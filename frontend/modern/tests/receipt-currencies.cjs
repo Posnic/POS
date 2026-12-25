@@ -96,7 +96,9 @@ async function inspectSummary(page, capture) {
             const tabs = [...root.querySelectorAll('#defaultTabLine .nav-link')];
             const inView = tabs.length===3 && tabs.every(el=>{
                 const rect=el.getBoundingClientRect();
-                return rect.width>0 && rect.left>=0 && rect.right<=width+1 && el.scrollWidth<=el.clientWidth+1;
+                const label=el.querySelector('lang');
+                const readable = !label || label.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight)*2+1;
+                return readable && rect.width>0 && rect.left>=0 && rect.right<=width+1 && el.scrollWidth<=el.clientWidth+1;
             });
             return {width, tops, overflow, scroll:pane.scrollWidth-pane.clientWidth, overlap, inView};
         },width);

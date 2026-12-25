@@ -3984,6 +3984,7 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
         max-width: 100%;
     }
     #salereport_new .report-page-header .row_filter .page-title {
+        max-width: 100% !important;
         white-space: normal;
         overflow-wrap: anywhere;
     }
@@ -3991,18 +3992,18 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 @media (max-width: 620px) {
     #salereport_new .card-body > #defaultTabLine {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1fr);
         overflow: visible;
     }
-    #salereport_new .card-body > #defaultTabLine .nav-item { min-width: 0; }
+    #salereport_new .card-body > #defaultTabLine .nav-item { min-width: 0; width: 100%; margin: 0; }
     #salereport_new .card-body > #defaultTabLine .nav-link i { display: none; }
     #salereport_new .card-body > #defaultTabLine .nav-link {
-        justify-content: center;
-        text-align: center;
+        justify-content: flex-start;
+        text-align: start;
         font-size: 0.875rem;
         height: 100%;
         margin: 0;
-        padding: 0.375rem 0.125rem;
+        padding: 0.375rem 0.75rem !important;
         display: flex;
         align-items: center;
         min-height: 44px;
