@@ -23925,6 +23925,46 @@ test('mobile refund preview binds the active till, refuses changed sessions and 
   assert.equal(sale.return_refund_transactions.length,1);
   assert.equal(String(sale.return_refund_transactions[0].cashregister_id),String(till));
 });
+test('refund receipt replies keep the requested lines through corrections and recheck the outlet',async()=>{
+  const {rows,tea,milk,sales,effects,originalEffects}=await seedReceiptReview();
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const reply=(r,question,options)=>post('ask',{question,conversation_id:r.conversation_id},options);
+  for(const [answer,index,key,quantity] of [
+    ['the latest one',1,tea,2],['last sale',1,tea,2],['refund the latest sale',1,tea,2],
+    ['latest please',1,tea,2],['invoice number SHOP-002',1,tea,2],
+    ['my most recent receipt',0,milk,1],['Bill #MINE-001',0,milk,1],
+  ]){
+    const start=await ask(index?'Return 2 Tea.':'Return 1 Milk.');
+    assert.equal(start.awaiting_refund_receipt,true);
+    const wrong=await reply(start,'Bill REMOTE-003');
+    assert.equal(wrong.awaiting_refund_receipt,true);
+    assert.equal(wrong.receipt_context,undefined);
+    assert.equal(wrong.refund_request,undefined);
+    const review=await reply(wrong,answer);
+    assert.equal(review.intent,'sale_return',answer);
+    assert.equal(review.receipt_context,String(rows[index]._id),answer);
+    assert.deepEqual(review.refund_request.selection,[{key:String(key),quantity}],answer);
+    assert.equal(review.refund_request.expected_return_count,index?0:1);
+  }
+  const prompt=await ask('Process a return and issue a refund.');
+  const typo=await reply(prompt,'Bill BAD-123');
+  const corrected=await reply(typo,'I meant SHOP-002');
+  assert.equal(corrected.receipt_context,String(rows[1]._id));
+  assert.equal(corrected.intent,'sale_return');
+  assert.equal(corrected.refund_request,undefined);
+  const interrupted=await ask('Return 2 Tea.');
+  await reply(interrupted,'How do I find low stock?');
+  assert.notEqual((await reply(interrupted,'the latest one')).intent,'sale_return');
+  const restricted=await ask('Return 2 Tea.');
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.sales.write':false}});
+  try{await reply(restricted,'latest please',{status:403});}
+  finally{await users.updateOne({_id:owner},{$set:{'access.sales.write':true}});}
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('chat records selected and remaining refunds at reviewed prices with permission and replay checks',async()=>{
   const _id=await item('RETURN-A'),other=await item('RETURN-B'),sales=db.collection('sales');
   const lines=[{item_id:String(_id),item_name:'A',item_price:20,item_quantity:3,total_amount:60},
