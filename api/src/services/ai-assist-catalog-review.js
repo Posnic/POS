@@ -572,7 +572,12 @@ async function fromChat(req, question, preferences, intent) {
       return saveReply(req, question, {
         intent: 'help',
         cloud_offer: 'signup',
-        answer: step + '\n' + require('./ai-assist-inventory-guide').reportLimit(locale),
+        answer:
+          step +
+          '\n' +
+          (locale === 'en'
+            ? 'Use Posnic Cloud to run live shop reports in chat.'
+            : require('./ai-assist-inventory-guide').reportLimit(locale)),
       });
     }
     const { cloudPrompt } = require('./ai-assist-workflows');
