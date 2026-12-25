@@ -2314,7 +2314,7 @@ class UsersController extends BaseController {
       res.set?.('Cache-Control', 'no-store');
       const user_key = req.body?.user_key ?? req.query?.user_key;
       if (typeof user_key !== 'string' || !user_key || user_key.length > 250)
-        return res.status(400).json({ type: 'error', message: 'Reset link required.', data: null });
+        return res.status(400).json({ type: 'error', message: 'User key is required', data: null });
       const recovery = require('../utils/password-recovery');
       const user = await this.userModel
         .findOne({ 'passwordRecovery.digest': recovery.digest(user_key) })
