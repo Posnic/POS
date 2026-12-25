@@ -734,6 +734,9 @@
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
   ],
+  "Choose either setup or pack replacement.": [
+    "src/services/install.service.js"
+  ],
   "Choose your country and currency": [
     "src/models/setting.model.js"
   ],

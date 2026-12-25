@@ -14510,3 +14510,53 @@ $(window).on('focus.saleDrawer', function () {
     if (window.location.hash === '#/sales/new') PosnicPro.sales.refreshDrawer();
 });
 $(document).on('click', '#sale_open_drawer', function () { PosnicPro.sales.openDrawer(); });
+
+// The bottom corner belongs to the amount due on both sale and return.
+// Move the actual controls so the shell keeps its permissions, events and menus.
+$(function () {
+    const sale = document.getElementById('sales_new');
+    const header = sale?.querySelector('.sale-header-time');
+    if (!header || header.dataset.toolsReady || !window.MutationObserver) return;
+    header.dataset.toolsReady = 'true';
+    // The phone shell clears toggle-menu because it means an open drawer there.
+    // Restore the sale rail only on re-entry, leaving manual desktop toggles alone.
+    window.matchMedia?.('(min-width: 768px)')?.addEventListener?.('change', event => {
+        if (event.matches && sale.getClientRects().length) PosnicPro.collapseMenuForWorkspace();
+    });
+    const rail = document.querySelector('.leftbar');
+    const tender = document.getElementById('infobar-settings-sidebar-tender-details');
+    if (rail && tender) {
+        // Closing payment by keyboard should not expand the rail under an idle mouse.
+        const resumeRail = () => rail.classList.remove('sale-rail-resting');
+        new window.MutationObserver(() => {
+            if (!tender.classList.contains('sidebarview')) return;
+            rail.classList.add('sale-rail-resting');
+            // Bootstrap appends open hints to body, outside the hidden rail.
+            if ($.fn.tooltip) $(rail).find('[data-toggle="tooltip"][aria-describedby]').tooltip('hide');
+        }).observe(tender, {attributes:true, attributeFilter:['class']});
+        for (const event of ['pointermove', 'pointerdown', 'focusin']) rail.addEventListener(event, resumeRail);
+    }
+    const ids = ['ai-assist-launch', 'posnic-desktop-fab'];
+    function alignTools() {
+        const visible = !sale.hidden && sale.style.display !== 'none';
+        if (!visible) rail?.classList.remove('sale-rail-resting');
+        for (const id of ids) {
+            const control = document.getElementById(id);
+            if (!control) continue;
+            if (visible && control.parentNode === document.body) {
+                // Keep Desktop last so its menu opens toward the centre.
+                const desktop = header.querySelector('#posnic-desktop-fab');
+                header.insertBefore(control, desktop);
+            } else if (!visible && control.parentNode === header) {
+                document.body.append(control);
+            }
+        }
+    }
+    const observer = new window.MutationObserver(records => {
+        if (records.some(record => record.target === sale ||
+            Array.from(record.addedNodes).some(node => ids.includes(node.id)))) alignTools();
+    });
+    observer.observe(sale, {attributes:true, attributeFilter:['style','hidden']});
+    observer.observe(document.body, {childList:true});
+    alignTools();
+});
