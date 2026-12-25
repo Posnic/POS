@@ -42,6 +42,9 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "branch_logo_assets": "Only the installation that stored the image can confirm its tenant and branch. Copying an upload receipt would authorize a file that is absent on another till.",
+    "purchase_documents": "Private converted files stay with the installation holding the original purchase and its access rules. Retrieve files on that installation after reconnecting. A synced receiving reference does not grant file access.",
+    "purchase_orders": "Use the originating installation for purchase orders and attached files. Receiving records sync separately. Replaying drafts, supplier bills or uploads on another till would duplicate source records.",
     "owner_grants": "Verified account and company grants belong to this tenant authority. Never replicate permissions to a till.",
     "owner_variants": "Reviewed product pairs and carrying costs are private to the issuing authority.",
     "owner_transfers": "Cross-location state belongs to the transactional authority. Only posted stock and journals follow their usual sync paths.",
@@ -189,7 +192,6 @@
     "denomination": "cash denominations set in one place do not reach the other",
     "branch_preferences": "per-branch preferences set in one place do not reach the other",
     "transaction": "customer credit transactions on the till are unknown to the cloud",
-    "payment": "payment records on the till are unknown to the cloud",
-    "purchase_orders": "a purchase order raised on the till is unknown to the cloud, and the reverse; receivings already sync"
+    "payment": "payment records on the till are unknown to the cloud"
   }
 }
