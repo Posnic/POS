@@ -2328,19 +2328,8 @@ class AskPosnicController {
             };
         }
       }
-      if (!receiptReference && req.body.conversation_id) {
-        const supplied =
-          /^(?:(?:receipt|bill|invoice)\s+#?([\w./-]{1,100})|#?((?=[\w./-]*[\d-])[\w./-]{1,100}))$/i.exec(
-            question.trim()
-          );
-        const previousReturn =
-          supplied && (await platform.previousAnswer(req, req.body.conversation_id));
-        if (previousReturn?.awaiting_refund_receipt)
-          receiptReference = {
-            field: 'return',
-            number: supplied[1] || supplied[2],
-            requested: previousReturn.pending_return_items,
-          };
+      if (req.body.conversation_id && req.assistAccess.cloud) {
+        receiptReference = await receipts.refundReceiptReply(req, question, receiptReference);
       }
       if (receiptReference)
         return res.json({
