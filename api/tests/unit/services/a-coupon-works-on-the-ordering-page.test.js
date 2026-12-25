@@ -161,7 +161,7 @@ describe('the order is where the money is decided', () => {
      * not deliver under 200" still means 200 of food.
      */
     const minimumAt = order.indexOf("state: 'below_minimum'");
-    const couponAt = order.indexOf('const wantedCoupon =');
+    const couponAt = order.indexOf('await coupons.validate(wantedCoupon,');
     expect(minimumAt).toBeGreaterThan(-1);
     expect(couponAt).toBeGreaterThan(minimumAt);
   });
