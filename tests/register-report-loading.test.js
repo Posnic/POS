@@ -407,6 +407,10 @@ test('close review separates a missing count from zero and preserves branch prec
     respond(s, data({currencyCode, currencyDigits, paymentTally:{Cash:expected},
       countedAmount:counted === null ? [] : [{paymenttype:'cash',value:counted}]}));
     loaded(s);
+    const needsReason = counted !== null && expected !== counted;
+    assert.equal(s.$('label[for="register_close_reason"]').text().trim(), 'Reason for cash difference');
+    assert.equal(s.$('#close_reason_required').prop('hidden'), !needsReason);
+    assert.equal(s.$('#register_close_reason').attr('aria-required'), String(needsReason));
     assert.equal(s.$('#close_cash_review').prop('hidden'),false);
     assert.equal(s.$('#close_cash_expected').text(), currencyCode+' '+expected.toFixed(currencyDigits));
     assert.equal(s.$('#close_cash_counted').text(), counted === null ? '—' : currencyCode+' '+counted.toFixed(currencyDigits));
