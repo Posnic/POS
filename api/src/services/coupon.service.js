@@ -5,6 +5,12 @@ const BaseModel = require('../models/base.model');
 const { COUPON_TYPE, DEFAULT_COUPON, MESSAGES } = require('../constants/coupon.constants');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
+// Preserve stored BSON types for old string IDs and current ObjectIds.
+function couponKey(value) {
+  if (value instanceof ObjectId) return new ObjectId(value.toHexString());
+  if (typeof value === 'string' && value.trim()) return String(value);
+  throw new TypeError('A coupon record identifier is required');
+}
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const norm = (code) =>
   String(code || '')
@@ -115,9 +121,12 @@ class CouponService {
 
   // ============================ reads / CRUD ============================
 
-  async getByCode(code) {
+  async getByCode(code, license = BaseModel.license) {
+    if (!license) return null;
     const db = await BaseModel.getDb();
-    return db.collection('coupons').findOne({ license: BaseModel.license, code: norm(code) });
+    return db
+      .collection('coupons')
+      .findOne({ license: { $eq: couponKey(license) }, code: norm(code) });
   }
 
   async list(branchId, { activeOnly = false } = {}) {
@@ -277,8 +286,12 @@ class CouponService {
    * Validate a code against a live bill and customer, returning the coupon and
    * the discount it would give without writing anything. The till calls this.
    */
-  async validate(code, { billTotal, customerId, branchId, lines, deferQuantity } = {}) {
-    const coupon = await this.getByCode(code);
+  async validate(
+    code,
+    { billTotal, customerId, branchId, lines, deferQuantity } = {},
+    license = BaseModel.license
+  ) {
+    const coupon = await this.getByCode(code, license);
     if (!coupon || (coupon.branch_id && String(coupon.branch_id) !== String(branchId || ''))) {
       return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
     }
@@ -287,7 +300,7 @@ class CouponService {
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
       coupon_id: coupon._id,
-      license: BaseModel.license,
+      license: { $eq: couponKey(license) },
       voided: { $ne: true },
     });
     let customerUses = 0;
@@ -295,7 +308,7 @@ class CouponService {
       customerUses = await redemptions.countDocuments({
         coupon_id: coupon._id,
         customer_id: oid(customerId),
-        license: BaseModel.license,
+        license: { $eq: couponKey(license) },
         voided: { $ne: true },
       });
     }
@@ -320,11 +333,14 @@ class CouponService {
         // Concurrent checkouts can propose the same place but only one can commit.
         const prefix = String(coupon._id) + ':';
         const latest = await sales.findOne(
-          { license: BaseModel.license, single_use_coupon: { $gte: prefix, $lt: prefix + ';' } },
+          {
+            license: { $eq: couponKey(license) },
+            single_use_coupon: { $gte: prefix, $lt: prefix + ';' },
+          },
           { projection: { single_use_coupon: 1 }, sort: { single_use_coupon: -1 } }
         );
         const used = await redemptions.countDocuments({
-          license: BaseModel.license,
+          license: { $eq: couponKey(license) },
           coupon_id: coupon._id,
         });
         const next =
@@ -334,7 +350,7 @@ class CouponService {
         claim = prefix + String(next).padStart(7, '0');
       } else if (
         await sales.findOne(
-          { license: BaseModel.license, single_use_coupon: String(coupon._id) },
+          { license: { $eq: couponKey(license) }, single_use_coupon: String(coupon._id) },
           { projection: { _id: 1 } }
         )
       )
@@ -804,32 +820,33 @@ class CouponService {
 
   /** Void a sale's coupon redemptions and free the uses back up (on cancel/return). */
   async reverse(saleId) {
+    const license = couponKey(BaseModel.license);
+    const saleKey = oid(couponKey(saleId));
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
     const rows = await redemptions
-      .find({ sale_id: oid(saleId), license: BaseModel.license, voided: { $ne: true } })
+      .find({ sale_id: saleKey, license, voided: { $ne: true } })
       .toArray();
     if (!rows.length) return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
     const now = new Date();
     let reversed = 0;
     for (const row of rows) {
+      const redemptionId = couponKey(row._id);
+      const couponId = row.coupon_id == null ? null : couponKey(row.coupon_id);
       const changed = await redemptions.updateOne(
-        { _id: row._id, license: BaseModel.license, voided: { $ne: true } },
+        { _id: { $eq: redemptionId }, sale_id: saleKey, license, voided: { $ne: true } },
         { $set: { voided: true, voided_date: now } }
       );
       if (!changed.modifiedCount) continue;
-      if (row.coupon_id) {
+      if (couponId) {
         await db
           .collection('coupons')
-          .updateOne(
-            { _id: row.coupon_id, license: BaseModel.license },
-            { $inc: { times_used: -1 } }
-          );
+          .updateOne({ _id: { $eq: couponId }, license }, { $inc: { times_used: -1 } });
         await db.collection('sales').updateOne(
           {
-            _id: oid(saleId),
-            license: BaseModel.license,
-            single_use_coupon: String(row.coupon_id),
+            _id: saleKey,
+            license,
+            single_use_coupon: String(couponId),
           },
           { $unset: { single_use_coupon: '' } }
         );

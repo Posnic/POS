@@ -149,7 +149,7 @@ describe('the order is where the money is decided', () => {
   });
 
   test('the discount comes from the shop, never from the request', () => {
-    expect(order).toMatch(/await coupons\.validate\(wantedCoupon, \{/);
+    expect(order).toMatch(/await coupons\.validate\(\s*wantedCoupon,\s*\{/);
     expect(order).toMatch(/couponDiscount = round\(Number\(said\.data\.discount\) \|\| 0\)/);
     /* The request supplies a CODE and nothing else about money. */
     expect(order).not.toMatch(/coupon_discount:\s*Number\(data\./);
@@ -161,7 +161,7 @@ describe('the order is where the money is decided', () => {
      * not deliver under 200" still means 200 of food.
      */
     const minimumAt = order.indexOf("state: 'below_minimum'");
-    const couponAt = order.indexOf('await coupons.validate(wantedCoupon,');
+    const couponAt = order.search(/await coupons\.validate\(\s*wantedCoupon,/);
     expect(minimumAt).toBeGreaterThan(-1);
     expect(couponAt).toBeGreaterThan(minimumAt);
   });

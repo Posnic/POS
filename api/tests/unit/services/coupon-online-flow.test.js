@@ -17,9 +17,12 @@ test('online checkout saves the capped total once and leaves the ordinary basket
   try {
     await client.connect();
     const db = client.db('synthetic_checkout');
-    BaseModel.license = license;
+    BaseModel.license = null;
     jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
     jest.spyOn(BaseModel.prototype, 'initializeDB').mockResolvedValue(db);
+    jest
+      .spyOn(BaseModel.prototype, 'getCollection')
+      .mockImplementation(async (name) => db.collection(name));
     let number = 0;
     jest.spyOn(orders, 'generateSalesIdForBranch').mockImplementation(async () => 'QA-' + ++number);
     await db.collection('branches').insertOne({
@@ -57,6 +60,24 @@ test('online checkout saves the capped total once and leaves the ordinary basket
       idempotencyKey: 'qa-first-order',
     };
     const controller = require('../../../src/controllers/online-ordering.controller');
+    // The public ordering page has no signed-in till. Resolve the shop from its address.
+    let offer;
+    await controller.previewCoupon(
+      { params: { storeId: 'QAFOOD' }, body: { code: 'QA25' } },
+      {
+        status() {
+          return this;
+        },
+        json(payload) {
+          offer = payload;
+        },
+      }
+    );
+    expect(offer).toMatchObject({
+      type: 'success',
+      data: { code: 'QA25', value: 25, max_discount: 20 },
+    });
+    expect(BaseModel.license).toBeNull();
     const checkout = async (body) => {
       const req = {
         params: { storeId: String(branch_id) },
@@ -215,6 +236,31 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     expect(
       (await db.collection('coupon_redemptions').findOne({ sale_id: live._id })).bill_total
     ).toBe(200);
+
+    // A guest can claim the second place in a two-place campaign.
+    const coupons = new CouponService();
+    const budgetId = new ObjectId();
+    await db.collection('coupons').insertOne({
+      _id: budgetId,
+      branch_id,
+      license,
+      code: 'QA5',
+      active: true,
+      type: 'fixed',
+      value: 5,
+      min_spend: 5,
+      usage_limit: 2,
+      discount_budget: { total: 1000, each: 500, limit: 2 },
+    });
+    const quote = () => coupons.validate('QA5', { billTotal: 100, branchId: branch_id }, license);
+    await sales.insertOne({ license, single_use_coupon: String(budgetId) + ':0000001' });
+    const remaining = await quote();
+    expect(remaining.data).toMatchObject({
+      discount: 5,
+      singleUseCoupon: String(budgetId) + ':0000002',
+    });
+    await sales.insertOne({ license, single_use_coupon: remaining.data.singleUseCoupon });
+    expect((await quote()).valid).toBe(false);
   } finally {
     jest.restoreAllMocks();
     BaseModel.license = previous;
