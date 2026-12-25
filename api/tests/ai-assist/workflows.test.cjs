@@ -5893,6 +5893,52 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('Community tax-inclusive price questions give a short manual check without quoting shop data',async()=>{
+  cloud=false;
+  const {conversation_id}=await ask('we have coke already ?');
+  for(const question of ['How much is it with tax?','What is the price of Coke including GST?','What is its price?']){
+    const reply=await post('ask',{question,conversation_id});
+    assert.match(reply.answer,/New Sale.*total with tax[.]\nRemove it/);
+    assert.equal(reply.intent,'help');
+    assert(!reply.action&&!reply.presentation&&!reply.proposal&&!reply.cash_review);
+  }
+  assert.doesNotMatch((await ask('How much are sales today with tax?')).answer,/empty New Sale/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('tax-inclusive price follows a saved product and a catalog lookup without treating pronouns as SKUs',async()=>{
+  const {items,read,standard}=await taxCorrectionFixture();
+  const {conversation_id}=await ask('what is the sales today ?');
+  const chat=question=>post('ask',{question,conversation_id});
+  const saved=await chat('add coke to the items price 40rs plus tax');
+  const row=await read();
+  assert.equal(saved.intent,'catalog_created');
+  assert.equal(String(row.tax_id),String(standard));
+  const quote=async(question,cents)=>{
+    const reply=await chat(question);
+    assert.equal(reply.intent,'price_estimate',reply.answer);
+    assert.equal(reply.answer,'The total including tax is INR '+(cents/100).toFixed(2)+'.');
+    assert(!reply.proposal&&!reply.cash_review&&!reply.action);
+  };
+  await quote('How much is it with tax?',4720);
+  assert.equal((await chat('we have coke already ?')).intent,'item_availability');
+  await quote('What is the price of it including GST?',4720);
+  await quote('How much for two of those after applicable taxes?',9440);
+  await quote('What is its price with tax?',4720);
+  assert.deepEqual(await read(),row);
+  await chat('how to find low stock ?');
+  await item('LITERAL',{name:'It',selling_price:77});
+  for(const reply of [await chat('How much is it with tax?'),await ask('How much is it with tax?')]){
+    assert.match(reply.answer,/Which item/);
+    assert(!reply.presentation&&!reply.proposal);
+  }
+  await chat('we have coke already ?');
+  await items.updateOne({_id:row._id},{$set:{selling_price:50,name:'Coke Original'}});
+  await item('SECOND',{name:'Coke',selling_price:3});
+  await quote('How much for 2 of them plus tax?',11800);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('outlet default tax yields to explicit percent words in the request and follow-up',async()=>{
   await setMode('ask');
   const standard=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
@@ -33252,6 +33298,56 @@ test('original bill request opens a two-product checkout basket without assuming
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   if(process.env.ASSIST_EDIT_FOCUS)await require('./cart-focus.cjs')(t,{url,token,branch,scope,pepsi,db});
   if (process.env.ASSIST_BILL_BASKET) fs.writeFileSync(process.env.ASSIST_BILL_BASKET,JSON.stringify({instruction,reply,cart},null,2));
+});
+
+test('checkout preview resolves known package aliases without selecting another selling unit',async()=>{
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  const units=['packet','box','bottle','can','bag','pack'];
+  for(const [index,unit] of units.entries()){
+    const name='Snack '+String.fromCharCode(65+index);
+    const id=await item('PK'+index,{name,selling_price:17,unit:unit.toUpperCase()});
+    await item('WEIGHT'+index,{name,selling_price:99,unit:'kg'});
+    for(const alias of [unit,unit==='box'?'boxes':unit+'s']){
+      const preview=await post('checkout/preview',{lines_text:'2 x '+alias+' of '+name});
+      assert.deepEqual(preview.payload.lines.map(l=>[l.item_id,l.qty,l.unit_price]),[[String(id),2,17]]);
+    }
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('an unsubmitted checkout supplies exact quantities to tax, availability and shortage questions',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const pepsi=await item('PEPSI',{name:'Pepsi',selling_price:40,unit:'bottle',tax:18,tax_type:'exclusive'});
+ await item('CHIPS',{name:'Chips',selling_price:21,unit:'packet',tax:5,tax_type:'inclusive'});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const init=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
+ const basket=await post('checkout/preview',{lines_text:init.action.lines_text});
+ const checkout_draft={branch_id:String(branch),lines_text:basket.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
+ const tax='Calculate the total including applicable taxes.';
+ const stock='Identify whether the requested products are available.';
+ const alternatives='Recommend alternative products when stock is unavailable.';
+ const {conversation_id}=init;
+ const read=question=>post('ask',{question,conversation_id});
+ const before=await db.collection('assist_cash_reviews').countDocuments();
+ await post('ask',{question:tax,conversation_id,checkout_draft:{...checkout_draft,branch_id:String(new ObjectId())}},{status:409});
+ const result=await post('ask',{question:tax,conversation_id,checkout_draft});
+ assert.equal(basket.receipt_summary.total,299);
+ assert.equal(basket.receipt_summary.tax,39);
+ assert.equal(result.intent,'price_estimate');
+ assert.deepEqual(result.presentation.rows,[['Pepsi',5,'INR 36.00','INR 236.00'],['Chips',3,'INR 3.00','INR 63.00']]);
+ assert.match(result.answer,/299[.]00/);
+ await db.collection('items').updateOne({_id:pepsi},{$set:{available_quantity:2}});
+ const availability=await read(stock);
+ assert.deepEqual(availability.presentation.rows,[['Pepsi',5,2,'Short by 3'],['Chips',3,10,'Available']]);
+ const suggestions=await read(alternatives);
+ assert(!suggestions.proposal&&!suggestions.cash_review);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments(),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:pepsi})).available_quantity,2);
 });
 
 test('missing bill edits guide checkout and preserve a requested discount on a fresh draft', async t=>{

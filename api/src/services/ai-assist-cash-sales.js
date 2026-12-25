@@ -11,6 +11,7 @@ const money = require('../utils/currency');
 const drafts = require('./ask-posnic-sale-draft.service');
 const {
   chatLines,
+  checkoutLines,
   spokenNumber,
   startsWithQuantity,
   hasTrailingSpokenQuantity,
@@ -1661,16 +1662,7 @@ async function reviseFromChat(req, question) {
   let id = displayed?.[1] || prior?.[1];
   let revision = displayed ? Number(displayed[2]) : previous?.revision || 0;
   if (!displayed && req.body.checkout_draft) {
-    const { branch_id, lines_text } = req.body.checkout_draft;
-    if (
-      (previous && previous.intent !== 'sale_checkout_action') ||
-      branch_id !== String(req.tenantContext.branchId) ||
-      typeof lines_text !== 'string' ||
-      lines_text.length > 8000 ||
-      !lines_text.split('\n').every((line) => /^\d+(?:\.\d+)? x [a-f\d]{24}$/i.test(line))
-    )
-      fail('Review the basket again in the current outlet.', 409);
-    const draft = await prepareReview(req, preferences, lines_text);
+    const draft = await prepareReview(req, preferences, checkoutLines(req, previous));
     id = draft.cash_review;
     revision = draft.revision || 0;
   }
