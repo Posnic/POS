@@ -9025,3 +9025,58 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
     }
     #sales_view .order-total td.pull-right { float: none; text-align: end; }
 }
+
+#sale_return_view_list .prior-refund {
+    color: var(--theme-text-primary);
+    border-block: 1px solid var(--theme-border-color);
+    margin-block: .5rem;
+    font-variant-numeric: tabular-nums;
+}
+#sale_return_view_list .prior-refund > summary {
+    cursor: pointer;
+    display: list-item;
+    padding: .75rem .5rem;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
+#sale_return_view_list .prior-refund > summary::marker { color: var(--theme-primary-color); }
+#sale_return_view_list .prior-refund > summary:hover { background: var(--theme-table-row-hover); }
+#sale_return_view_list .prior-refund > summary:focus-visible { outline: 2px solid var(--theme-primary-color); outline-offset: -2px; }
+#sale_return_view_list .prior-refund .refund-facts {
+    display: inline-flex;
+    width: calc(100% - 1.75rem);
+    gap: .25rem 1rem;
+    align-items: baseline;
+    flex-wrap: wrap;
+    vertical-align: top;
+}
+#sale_return_view_list .prior-refund .refund-facts > * { min-width: 0; }
+#sale_return_view_list .prior-refund .refund-facts > strong { margin-inline-start: auto; }
+#sale_return_view_list .prior-refund .refund-id { color: var(--theme-text-secondary); }
+@media(max-width: 520px) {
+    #sale_return_view_list .prior-refund .refund-facts { gap: .375rem .75rem; }
+    #sale_return_view_list .prior-refund .refund-facts > b { flex: 1 0 100%; }
+}
+#sale_return_view_list .prior-refund .table { color: inherit; margin-bottom: 0; }
+#sale_return_view_list .prior-refund .table-responsive:focus-visible,
+#table_return_page button.button_qty_check:focus-visible {
+    outline: 2px solid var(--theme-primary-color);
+    outline-offset: -2px;
+}
+#table_return_page button.button_qty_check {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+}
+#table_return_page :is(button, input), #sale_return_view_list summary,
+#sales_return_items_table button { scroll-margin-block: 9rem 6rem; }
+@media (max-width: 1024px) {
+    #table_return_page td:has(input[id^="touchsale_item_return_qty"]) .input-group { flex-wrap: nowrap; }
+    #table_return_page input[id^="touchsale_item_return_qty"] { min-width: 40px; padding-inline: 2px; }
+    #sales_new #table_return_page tr:has(input[id^="touchsale_item_return_qty"]) {
+        grid-template-columns: minmax(138px, 1fr) minmax(0, 1fr) minmax(78px, 1fr);
+    }
+}

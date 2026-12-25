@@ -280,10 +280,17 @@ async function inspectReturnHistory(page, {db, capture}) {
     await sales.updateOne({_id:sale._id},{$set:{items_return:[event],sale_process:'PartialReturn',items:[{...item,item_quantity:2,total_amount:price*2}],sales_total:price*2,items_total:price*2,items_subtotal:price*2}});
     const before=await sales.findOne({_id:sale._id});
     await page.evaluate(id=>{location.hash='#/sales/'+id+'/return'},String(sale._id));
-    await page.waitForFunction(code=>document.querySelector('#table_return_item_length')?.innerText.includes('R-'+code),{timeout:12000},code);
+    const summary = '#sale_return_view_list summary';
+    await page.waitForFunction(code=>document.querySelector('#sale_return_view_list summary')?.innerText.includes('R-'+code),{timeout:15000},code);
+    await page.focus(summary);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#table_return_item_length',{visible:true});
     const history=await page.$eval('#table_return_item_length',e=>e.innerText.replace(/\s+/g,' '));
     await page.$eval('#table_return_item_length', el => el.scrollIntoView({block:'center'}));
     await capture('prior-return-'+code);
+    await page.focus(summary);
+    await page.keyboard.press('Space');
+    await page.waitForSelector('#table_return_item_length',{hidden:true});
     const originalPrice = await page.$eval('td[name="addSalesLineItemPrice"]', el => el.firstChild.textContent.trim());
     assert.equal(originalPrice, price.toFixed(digits));
     const choose = '[onclick*="qtyreturnDecrease(this.id,0)"]';
@@ -291,15 +298,44 @@ async function inspectReturnHistory(page, {db, capture}) {
     const lineTotal = pending + ' [id^="returnSalesLineTotal_"]';
     const amount = async selector => page.$eval(selector, el => el.textContent.trim());
     for (let attempt = 0; attempt < 2; attempt++) {
-        await page.click(choose);
+        await page.$eval(choose,el=>el.scrollIntoView({block:'center'}));
+        if (attempt) {
+            await page.focus(choose);
+            await page.keyboard.press('Enter');
+        } else {
+            await page.click(choose);
+        }
         await page.waitForSelector(lineTotal, {visible:true,timeout:5000});
         await page.$eval('#refund_grand_total',el=>el.scrollIntoView({block:'center'}));
         await capture('pending-'+code);
+        if (!attempt) {
+            for (const width of [1366,390,320]) {
+                await page.setViewport({width,height:768});
+                await page.$eval(summary,el=>window.scrollBy(0,el.getBoundingClientRect().top-250));
+                await new Promise(resolve=>setTimeout(resolve,300));
+                await capture('summary-'+code+'-'+width);
+                const ok = await page.evaluate(() => {
+                    const row = document.querySelector('#table_return_page tr[id^="touch_row_"]');
+                    const cells = [...row.cells].slice(0,8).map(c=>c.getBoundingClientRect()).filter(r=>r.width&&r.height);
+                    return cells.every((r,i)=> r.left>=-1 && r.right<=innerWidth+1 &&
+                        cells.slice(i+1).every(t=>r.right<=t.left+1||r.left>=t.right-1||r.bottom<=t.top+1||r.top>=t.bottom-1));
+                });
+                assert.ok(ok, 'Sold item cells overlap or extend beyond '+width);
+            }
+            await page.setViewport({width:1366,height:768});
+        }
         for (const selector of [lineTotal, '#refund_subtotal', '#refund_grand_total']) {
             assert.equal(await amount(selector),price.toFixed(digits),code+' '+selector);
         }
         assert.equal(await page.$eval('#refund_grand_total',el=>el.parentElement.querySelector('.display-currency').textContent),code);
-        await page.click(pending+' button[onclick*="removeReturnLineRowItems"]');
+        const cancel = pending+' button[onclick*="removeReturnLineRowItems"]';
+        await page.$eval(cancel,el=>el.scrollIntoView({block:'center'}));
+        if (attempt) {
+            await page.focus(cancel);
+            await page.keyboard.press('Space');
+        } else {
+            await page.click(cancel);
+        }
         await page.waitForSelector(lineTotal, {hidden:true,timeout:5000});
         assert.equal(await amount('#refund_grand_total'),(0).toFixed(digits));
     }

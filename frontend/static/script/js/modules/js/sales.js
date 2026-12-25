@@ -147,7 +147,7 @@ PosnicPro.sales = {
         var element = document.getElementById("table_return_page_parent");
         element.appendChild(newDiv);
         $('#sales_table').find('table').attr('id', 'sales_new_items_table');
-        $('#show-sale-already-return-table').hide();
+        $('#sale_return_view_list').remove();
         if (PosnicPro.sales.SaleAction === 'return' || PosnicPro.sales.SaleAction === 'edit') {
             PosnicPro.sales.setDefaults();
         }
@@ -269,7 +269,7 @@ PosnicPro.sales = {
         if (!(PosnicPro.sales.kotPaymentMode === true && PosnicPro.sales.paymentOnlyMode === true)) {
             PosnicPro.collapseMenuForWorkspace();
         }
-        $('#show-sale-already-return-table').hide();
+        $('#sale_return_view_list').remove();
         $('#v-pills-dashboard-tab').addClass('active');
         $('#v-pills-dashboard').addClass('show active');
 
@@ -628,7 +628,7 @@ PosnicPro.sales = {
         $('#sales_table').find('table').attr('id', 'sales_new_items_table');
         (PosnicPro.local.get('gst_action') === 'enable') ? $('.indian-gstr').show() : $('.indian-gstr').hide();
         PosnicPro.collapseMenuForWorkspace();
-        $('#show-sale-already-return-table').hide();
+        $('#sale_return_view_list').remove();
         $('#v-pills-dashboard-tab').addClass('active');
         $('#v-pills-dashboard').addClass('show active');
         $("#refund_pay_total,#refund_sub_total,#refund_pay_hide,#refund_sub_hide").hide();
@@ -1814,13 +1814,15 @@ PosnicPro.sales = {
             $('#v-pills-dashboard-tab').addClass('active');
             $('#v-pills-dashboard').addClass('show active');
             var addLineItemQty = '<div class="input-group">' +
-                '<div class="input-group-prepend" id = ' + id + '  onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.id,0);">' +
-                '<span class="btn btn-secondary-rgba button_qty_check"><i class="feather icon-minus"></i></span>' +
-                '</div>' +
+                '<button type="button" class="input-group-prepend btn btn-secondary-rgba button_qty_check" ' +
+                'aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" aria-describedby="addSalesLineItemName_' + id + '" ' +
+                'data-line="' + id + '" onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.dataset.line,0);">' +
+                '<i aria-hidden="true" class="feather icon-minus"></i></button>' +
                 '<input type="text" class="form-control cart-qty font_size14" style="text-align:center;background-color:#fff;" minlength="1" maxlength="7" size="3" min="0" max="10000" inputmode="decimal" name="addSalesLineItemQty" id="touchsale_item_return_qty' + id + '" value=' + item_quantity + ' onfocusout="PosnicPro.sales.quantity.returntextOnChange(\'' + id + '\');"  oninput="this.value = PosnicPro.minmax(this.value, 0, 100000)" onkeypress="PosnicPro.validate(event)" autocomplete="off">' +
-                '<div class="input-group-append" id = ' + id + '  onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.id,1);">' +
-                '<span class="btn btn-success-rgba button_qty_check"><i class="feather icon-plus"></i></span>' +
-                '</div>' +
+                '<button type="button" class="input-group-append btn btn-success-rgba button_qty_check" ' +
+                'aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" aria-describedby="addSalesLineItemName_' + id + '" ' +
+                'data-line="' + id + '" onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.dataset.line,1);">' +
+                '<i aria-hidden="true" class="feather icon-plus"></i></button>' +
                 '</div>';
             var removeLineItem = '<button type="button" class="btn-danger-rgba mb-1" onclick="PosnicPro.sales.quantity.removeReturnsalesLineRowItems(\'' + id + '\');" aria-label="Move to returns" data-t-aria-label="lang_move_to_returns"><i class="feather icon-arrow-right-circle"></i></button>';
         } else {

@@ -3875,42 +3875,42 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new .sale-header .sale-header-actions .btn { padding-inline:5px; }
     #sales_new #sales_table :is(td,th) { padding-block:4px; }
     /* One native row per item. Preserve hidden KOT amounts and metadata cells. */
-    #sales_new #sales_new_items_table:has(td[data-cart-label]) { display:block; width:100%; }
-    #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(thead,tbody) { display:block; }
-    #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(tr.sales_new_class,tr:has(> td[data-cart-label])) {
+    #sales_new :where(#sales_table) #sales_new_items_table:has(td[data-cart-label]) { display:block; width:100%; }
+    #sales_new :where(#sales_table) #sales_new_items_table:has(td[data-cart-label]) :is(thead,tbody) { display:block; }
+    #sales_new :where(#sales_table) #sales_new_items_table:has(td[data-cart-label]) :is(tr.sales_new_class,tr:has(> td[data-cart-label])) {
         display:grid; grid-template-columns:minmax(0,1fr) minmax(52px,0.7fr) minmax(48px,0.6fr) minmax(46px,0.6fr) minmax(0,1fr);
         grid-template-areas:"item qty qty qty amount" "unit price disc tax actions";
         align-items:center; padding-block:0 !important;
     }
-    #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(th,td) {
+    #sales_new :where(#sales_table) #sales_new_items_table:has(td[data-cart-label]) :is(th,td) {
         min-width:0; width:auto; white-space:normal; overflow-wrap:anywhere; padding-inline:2px;
     }
-    #sales_new #sales_new_items_table:has(td[data-cart-label]) th:not(:is(:first-child,:nth-child(2),:nth-child(7))) {
+    #sales_new :where(#sales_table) #sales_new_items_table:has(td[data-cart-label]) th:not(:is(:first-child,:nth-child(2),:nth-child(7))) {
         position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; padding:0;
     }
-    #sales_new #sales_new_items_table :is(th:first-child,td[id^="addSalesLineItemName_"]) { grid-area:item; }
-    #sales_new #sales_new_items_table :is(th:nth-child(2),td[id^="addSalesLineItemQty_"]) { grid-area:qty; }
-    #sales_new #sales_new_items_table :is(th:nth-child(7),td[name="addSalesLineTotal"]) { grid-area:amount; text-align:end; font-weight:700; }
-    #sales_new #sales_new_items_table td[name="addSalesLineItemUnit"] { grid-area:unit; }
-    #sales_new #sales_new_items_table td[name="addSalesLineItemPrice"] { grid-area:price; }
-    #sales_new #sales_new_items_table td[name="addSalesLineItemDiscount"] { grid-area:disc; }
-    #sales_new #sales_new_items_table td[name="addSalesLineItemTax"] { grid-area:tax; }
-    #sales_new #sales_new_items_table:has(td[data-cart-label]) tr.sales_new_class th {
+    #sales_new :where(#sales_table) #sales_new_items_table :is(th:first-child,td[id^="addSalesLineItemName_"]) { grid-area:item; }
+    #sales_new :where(#sales_table) #sales_new_items_table :is(th:nth-child(2),td[id^="addSalesLineItemQty_"]) { grid-area:qty; }
+    #sales_new :where(#sales_table) #sales_new_items_table :is(th:nth-child(7),td[name="addSalesLineTotal"]) { grid-area:amount; text-align:end; font-weight:700; }
+    #sales_new :where(#sales_table) #sales_new_items_table td[name="addSalesLineItemUnit"] { grid-area:unit; }
+    #sales_new :where(#sales_table) #sales_new_items_table td[name="addSalesLineItemPrice"] { grid-area:price; }
+    #sales_new :where(#sales_table) #sales_new_items_table td[name="addSalesLineItemDiscount"] { grid-area:disc; }
+    #sales_new :where(#sales_table) #sales_new_items_table td[name="addSalesLineItemTax"] { grid-area:tax; }
+    #sales_new :where(#sales_table) #sales_new_items_table:has(td[data-cart-label]) tr.sales_new_class th {
         padding:5px 2px !important; align-self:stretch; line-height:1.3;
     }
-    #sales_new #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] {
+    #sales_new :where(#sales_table) #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] {
         grid-area:actions; display:flex; align-items:center; justify-content:center; padding:0 !important;
     }
-    #sales_new #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] > a {
+    #sales_new :where(#sales_table) #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] > a {
         flex:1 1 0; min-width:0; max-width:48px; margin:0 !important; padding:0 !important; min-height:44px;
         display:inline-flex; align-items:center; justify-content:center;
     }
-    #sales_new #sales_new_items_table td[data-cart-label] { font-size:13px; text-align:center; }
-    #sales_new #sales_new_items_table td[data-cart-label]::before {
+    #sales_new :where(#sales_table) #sales_new_items_table td[data-cart-label] { font-size:13px; text-align:center; }
+    #sales_new :where(#sales_table) #sales_new_items_table td[data-cart-label]::before {
         display:block; content:attr(data-cart-label); font-size:12px; font-weight:600;
     }
-    #sales_new #sales_new_items_tbody .cart-qty { flex:0 0 46px; width:46px !important; min-width:46px; padding-inline:2px !important; }
-    #sales_new #sales_new_items_tbody .button_qty_check { min-width:44px; width:44px !important; min-height:44px; }
+    #sales_new :where(#sales_table) #sales_new_items_tbody .cart-qty { flex:0 0 46px; width:46px !important; min-width:46px; padding-inline:2px !important; }
+    #sales_new :where(#sales_table) #sales_new_items_tbody .button_qty_check { min-width:44px; width:44px !important; min-height:44px; }
     /* Place the payable amount and action row together just below the cart.
        Keep notes, the tax breakdown and discounts in the same scroll area. */
     #sales_new:not(:has(#sales-text-change .lang_return_sale)) #paymentdisplay > tbody:has(#edit_style_button) {
