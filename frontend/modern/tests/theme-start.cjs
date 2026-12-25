@@ -8,14 +8,25 @@ module.exports = async function themeStart(page,{origin,db}) {
     const shop=await branches.findOne(match);
     assert.equal(await branches.countDocuments(match),1);
     const key='posnic_theme_settings';
-    async function open(expected){
+    let verifiedETag;
+    async function open(expected,warm=false){
+        // The signed-in dashboard may already have cached this branch's response.
+        // Force a fresh body for the API assertion, then revalidate with the browser cache.
+        await page.setCacheEnabled(warm);
         await page.evaluate(k=>localStorage.removeItem(k),key);
         const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/setting/getThemeSettings' &&
             r.request().method()==='GET',{timeout:45000});
         await page.goto(origin+'/public/dashboard.html',{waitUntil:'domcontentloaded'});
         const result=await response;
-        assert.equal(result.status(),200);
-        assert.deepEqual((await result.json()).data,{theme_settings:expected});
+        if(warm && result.status()===304){
+            assert.ok(verifiedETag,'a cached response needs a previously verified representation');
+            assert.equal(result.headers().etag,verifiedETag);
+        }else{
+            assert.equal(result.status(),200);
+            assert.deepEqual((await result.json()).data,{theme_settings:expected});
+            verifiedETag=result.headers().etag;
+        }
+        console.log('STATE theme response',warm?'warm':'cold',result.status());
         await page.waitForFunction(color=>{
             const root=getComputedStyle(document.documentElement);
             const applied=root.getPropertyValue('--theme-primary-color').trim();
@@ -43,11 +54,13 @@ module.exports = async function themeStart(page,{origin,db}) {
     try {
         await update(undefined);
         assert.equal(await open(null),null);
+        assert.equal(await open(null,true),null);
         assert.equal((await branches.findOne(match)).theme_settings,undefined);
         console.log('STATE existing branch with no choice uses default and stores no preference');
         const saved={preset:'github',overrides:{primaryColor:'#176541',cardBg:'#ecf8ef'}};
         await update(saved);
         assert.deepEqual(await open(saved),saved);
+        assert.deepEqual(await open(saved,true),saved);
         assert.deepEqual((await branches.findOne(match)).theme_settings,saved);
         console.log('STATE custom server theme applied and cached');
         const checked=await page.evaluate(()=>{
@@ -70,6 +83,7 @@ module.exports = async function themeStart(page,{origin,db}) {
         console.log('STATE override and reset',checked.join(','));
         assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),saved);
     } finally {
+        await page.setCacheEnabled(true);
         await update(shop.theme_settings);
         await page.evaluate(k=>localStorage.removeItem(k),key);
     }
