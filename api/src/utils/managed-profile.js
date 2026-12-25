@@ -152,6 +152,7 @@ async function branchRequest(db, user, label) {
     { ...key, expiresAt: { $gt: now } },
     { projection: { status: 1 } }
   );
+  if (row?.status === 'declined') return { branches, status: 'declined' };
   return { branches, status: row?.status === 'sent' ? 'sent' : row ? 'queued' : 'available' };
 }
 

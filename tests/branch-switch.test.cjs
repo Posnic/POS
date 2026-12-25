@@ -178,11 +178,22 @@ test('a managed till requests a label once and cannot grant itself a location', 
     assert.deepEqual(JSON.parse(requests[0].body.data),{label:'South'});
     requests[0].done({type:'success',data:{status:'queued'}});
     assert.match($('dialog').text(),/Queued on this till/);
+    PosnicPro.get=(url,done)=>{
+        assert.equal(url,'branches/getBranchList');
+        done({offlineRequest:'declined'});
+    };
+    $('dialog button:contains("Check status")').trigger('click');
+    assert.match($('dialog').text(),/owner declined/);
+    assert.equal(requests.length,1);
     assert.equal($('dialog input').length,0);
     $('dialog').remove();
     api.offlineBranchRequest('sent');
     $('#offline_branch_request button').trigger('click');
     assert.match($('dialog').text(),/Sent to the owner/);
+    $('dialog').remove();
+    api.offlineBranchRequest('declined');
+    $('#offline_branch_request button').trigger('click');
+    assert.match($('dialog').text(),/owner declined/);
     assert.equal($('dialog input').length,0);
     assert.equal($('#logout').length,1);
     win.close();

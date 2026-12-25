@@ -596,7 +596,7 @@ PosnicPro = {
     offlineBranchRequest: function (status) {
         var row = $('#offline_branch_request');
         row.remove();
-        if (['available', 'queued', 'sent'].indexOf(status) < 0) return;
+        if (['available', 'queued', 'sent', 'declined'].indexOf(status) < 0) return;
         row = $('<li id="offline_branch_request" class="media dropdown-item">').insertBefore($('#logout').closest('li'));
         var launch = $('<button type="button" class="btn btn-link text-left">').appendTo(row);
         launch.text(status === 'available' ? 'Request offline branch' : 'Offline branch request');
@@ -609,10 +609,33 @@ PosnicPro = {
             var close = $('<button type="button" class="btn btn-light">').text('Close').appendTo(form);
             close.on('click', function () { dialog[0].close(); });
             dialog.on('close', function () { dialog.remove(); });
+            var refresh = $('<button type="button" class="btn btn-primary ml-2" hidden>').text('Check status').appendTo(form);
+            refresh.on('click', function () {
+                refresh.prop('disabled', true);
+                function failed() {
+                    info.text('The till could not check this request. Try again.');
+                    refresh.prop('disabled', false);
+                }
+                PosnicPro.get('branches/getBranchList', function (r) {
+                    refresh.prop('disabled', false);
+                    if (!dialog[0].open) return;
+                    if (r.offlineRequest === 'available') {
+                        info.text('No request is pending. Reopen this menu to request another branch.');
+                        status = 'available';
+                        launch.text('Request offline branch');
+                        refresh.prop('hidden', true);
+                        close.trigger('focus');
+                    } else if (['queued', 'sent', 'declined'].indexOf(r.offlineRequest) >= 0) {
+                        describe(r.offlineRequest);
+                    } else failed();
+                }, failed);
+            });
             function describe(state) {
+                refresh.prop('hidden', false);
                 status = state;
-                info.text(state === 'sent' ? 'Sent to the owner. Restart POS after approval to prepare the branch.' :
-                    'Queued on this till. It will send when sync is online. Check again after reopening POS.');
+                info.text(state === 'declined' ? 'The owner declined this request. Your current branches and registers are unchanged. You can request again when the 24-hour request period ends.' :
+                    state === 'sent' ? 'Sent to the owner. Restart POS after approval to prepare the branch.' :
+                    'Queued on this till. It will send when sync is online.');
                 launch.text('Offline branch request');
             }
             if (status !== 'available') {
