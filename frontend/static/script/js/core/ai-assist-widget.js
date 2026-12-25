@@ -5789,14 +5789,15 @@ $(function () {
         },i18n.t('lang_download_csv','Download CSV'));
     }
     function salesSummary(summary){
+        const labels=summary.labels||{};
         const card=$('<section class="assist-report-summary">').appendTo(feed);
-        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.day?(summary.period==='today'?i18n.t('lang_today_so_far','Today so far'):summary.period)+' · '+summary.day:summary.period).appendTo(card);
+        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.day?(summary.period==='today'?labels.day||i18n.t('lang_today_so_far','Today so far'):summary.period)+' · '+summary.day:summary.period).appendTo(card);
         if(summary.outlet)$('<span>').text(summary.outlet).appendTo(card);
-        $('<div>').text(i18n.t('lang_total_sales','Total sales')).appendTo(card);
+        $('<div>').text(labels.total||i18n.t('lang_total_sales','Total sales')).appendTo(card);
         $('<strong>').text(summary.amount).appendTo(card);
         if(summary.day){
             const metrics=$('<dl class="assist-day-metrics">').appendTo(card);
-            for(const [label,value] of [[i18n.t('lang_bills','Bills'),summary.bills],[i18n.t('lang_average_bill','Average bill'),summary.average],[i18n.t('lang_highest_bill','Highest bill'),summary.highest]]){
+            for(const [label,value] of [[labels.bills||i18n.t('lang_bills','Bills'),summary.bills],[labels.average||i18n.t('lang_average_bill','Average bill'),summary.average],[labels.highest||i18n.t('lang_highest_bill','Highest bill'),summary.highest]]){
                 const cell=$('<div>').appendTo(metrics);
                 $('<dt>').text(label).appendTo(cell);
                 $('<dd>').text(value??'—').appendTo(cell);
