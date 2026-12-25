@@ -1635,8 +1635,8 @@ PosnicPro.sales = {
             PosnicPro.sales.addSalesLineItems(params, stillCurrent);
         }).catch(function () { /* dismissed */ });
     },
-    addSalesLineItems: function (params, stillCurrent) {
-        const digits = PosnicPro.sales.currencyDigits ?? 2;
+    addSalesLineItems: function (params, stillCurrent, returnDigits) {
+        const digits = Number.isInteger(returnDigits) && returnDigits >= 0 && returnDigits <= 4 ? returnDigits : (PosnicPro.sales.currencyDigits ?? 2);
         if (stillCurrent && !stillCurrent()) return;
         if (!params._quantityConfirmed && PosnicPro.sales.isWeighedItem && PosnicPro.sales.isWeighedItem(params) && PosnicPro.sales.SaleAction !== 'return') {
             PosnicPro.sales.askSearchQuantity(Object.assign({}, params, { _searchDetailsLoaded: true }), params.id || params.item_id, stillCurrent);
@@ -9402,6 +9402,8 @@ PosnicPro.sales.recentMenu = {
             /* recent Sale Document Id store in array recentSaleId*/
             PosnicPro.sales.refundSaleId = id;
             PosnicPro.sales.salesId = result.sales_id;
+            // A return can refer to a sale from before the outlet currency changed.
+            const returnDigits = window.PosnicReceiptDesign.receiptMoney(result).digits;
             $.each(EditRecentSaleItems, function (key, val) {
                 lineItem = {
                     "sale_inline_item_price": PosnicPro.sales.savedSellingPrice(val),
@@ -9430,7 +9432,7 @@ PosnicPro.sales.recentMenu = {
                     "sales_type": val.item_status,
                     "unit": val.item_unit
                 };
-                PosnicPro.sales.addSalesLineItems(lineItem);
+                PosnicPro.sales.addSalesLineItems(lineItem, undefined, returnDigits);
             });
         } else {
             PosnicPro.commonEditDate(result.date);

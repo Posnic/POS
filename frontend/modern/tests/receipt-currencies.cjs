@@ -284,6 +284,8 @@ async function inspectReturnHistory(page, {db, capture}) {
     const history=await page.$eval('#table_return_item_length',e=>e.innerText.replace(/\s+/g,' '));
     await page.$eval('#table_return_item_length', el => el.scrollIntoView({block:'center'}));
     await capture('prior-return-'+code);
+    const originalPrice = await page.$eval('td[name="addSalesLineItemPrice"]', el => el.firstChild.textContent.trim());
+    assert.equal(originalPrice, price.toFixed(digits));
     console.log('STATE prior return',code,price.toFixed(digits));
     assert.deepEqual(await sales.findOne({_id:sale._id}),before);
     assert.equal(history.split(code+' '+price.toFixed(digits)).length-1,4);
