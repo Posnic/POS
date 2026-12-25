@@ -393,7 +393,25 @@ function cartQuantity(question) {
   };
 }
 
+// A displayed checkout can supply quantities and exact item IDs only.
+// Look up price, tax and stock again under the current operator's permissions.
+function checkoutLines(req, previous) {
+  const { branch_id, lines_text } = req.body.checkout_draft;
+  if (
+    (previous && previous.intent !== 'sale_checkout_action') ||
+    branch_id !== String(req.tenantContext.branchId) ||
+    typeof lines_text !== 'string' ||
+    lines_text.length > 8000 ||
+    !lines_text.split('\n').every((line) => /^\d+(?:\.\d+)? x [a-f\d]{24}$/i.test(line))
+  )
+    throw Object.assign(new Error('Review the basket again in the current outlet.'), {
+      statusCode: 409,
+    });
+  return lines_text;
+}
+
 module.exports = {
+  checkoutLines,
   cartQuantity,
   chatLines,
   spokenNumber,
