@@ -1756,6 +1756,21 @@ class AskPosnicController {
       }
       const customerPurchases = require('../services/ai-assist-customer-purchases');
       const stockChange = req.body?.conversation_id && stockMovements.refinement(question);
+      const stockLanguage = require('../services/ai-assist-stock-snapshot');
+      const stockRequest = req.body?.conversation_id && stockLanguage.refinement(question);
+      const lastStockTurn =
+        stockRequest &&
+        (await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        }));
+      const stockFollowup =
+        req.assistAccess.cloud &&
+        stockRequest &&
+        stockLanguage.resolveRefinement(
+          stockRequest,
+          lastStockTurn,
+          String(req.tenantContext.branchId)
+        );
       const contextNeeded =
         !!stockChange ||
         /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(
@@ -1767,12 +1782,13 @@ class AskPosnicController {
         ? priorReport || (await platform.previousAnswer(req, req.body?.conversation_id))
         : null;
       const followup =
-        req.assistAccess.cloud &&
+        stockFollowup ||
+        (req.assistAccess.cloud &&
         require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
           ? { intent: 'no_sale_items', period: 'all_time' }
           : contextNeeded
             ? conversation.resolve(question, priorAnswer)
-            : {};
+            : {});
       const movement =
         stockMovements.query(question) ||
         (stockChange &&
@@ -1974,7 +1990,8 @@ class AskPosnicController {
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
                 question,
                 preferences.response_language,
-                req.body?.client
+                req.body?.client,
+                lastStockTurn?.intent === 'help' ? lastStockTurn.stock_guide : undefined
               )
             : undefined;
         if (answer || guide) {
@@ -1985,7 +2002,7 @@ class AskPosnicController {
             { question }
           );
           const localized =
-            guide ||
+            guide?.answer ||
             (await require('../services/ai-assist-feature-guides').localized(
               req,
               question,
@@ -1995,7 +2012,12 @@ class AskPosnicController {
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
           if (guide) data.cloud_offer = 'signup';
           if (answer === directory.supportGuide) data.tool = 'support';
-          await platform.saveMessage(req, conversation_id, 'assistant', data);
+          await platform.saveMessage(
+            req,
+            conversation_id,
+            'assistant',
+            guide ? { ...data, stock_guide: guide.topic } : data
+          );
           return res.json({ type: 'success', data });
         }
       }
@@ -2105,7 +2127,8 @@ class AskPosnicController {
       const catalogReview = await require('../services/ai-assist-catalog-review').fromChat(
         req,
         question,
-        preferences
+        preferences,
+        stockFollowup && !stockFollowup.stockComparison ? stockFollowup.intent : undefined
       );
       if (catalogReview) return res.json({ type: 'success', data: catalogReview });
       const estimate = await require('../services/ai-assist-price-estimate').fromChat(
@@ -3656,7 +3679,7 @@ class AskPosnicController {
         );
       }
       if (intent === 'low_stock') {
-        const snapshot = require('../services/ai-assist-stock-snapshot').snapshot(question);
+        const snapshot = stockFollowup?.stockComparison || stockLanguage.snapshot(question);
         const data = {
           ...(await outletLowStock(snapshot?.below, snapshot?.exact)),
           intent,

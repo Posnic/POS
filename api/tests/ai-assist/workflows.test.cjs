@@ -75418,6 +75418,97 @@ test('current stock quantity parser leaves compound, dated and scoped questions 
   ])assert.equal(quantityReport(question),undefined,question);
 });
 
+test('stock follow-ups reuse the comparison and read fresh outlet balances, never cached rows',async t=>{
+  await setMode('read');
+  const users=db.collection('users'),key={_id:cashier},prior=await users.findOne(key);
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await users.updateOne(key,{$set:{'access.item.read':true,'access.dashboard.financials':false}});
+  const auth={bearer:staffToken};
+  const balances={Deficit:-3,Empty:0,Boundary:4,Surplus:5};
+  const ids={};
+  for(const [name,n] of Object.entries(balances))
+    ids[name]=await item(name.toUpperCase(),{name,track_inventory:true,available_quantity:n,reorder_point:4});
+  await item('OTHER',{name:'Other branch',branch_id:otherBranch,track_inventory:true,available_quantity:-5,reorder_point:4});
+  let conversation_id;
+  const askStock=async(question,intent,filter,link)=>{
+    const r=await post('ask',{question,conversation_id},auth);
+    conversation_id??=r.conversation_id;
+    assert.equal(r.conversation_id,conversation_id);
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert(!r.proposal&&!r.action);
+    if(!filter){assert(!r.presentation&&!r.metrics);return r;}
+    const expected=Object.keys(balances).filter(k=>filter(balances[k])).sort();
+    assert.deepEqual(r.presentation.rows.map(row=>row[0]).sort(),expected,question);
+    if(link)assert.equal(r.link,link);
+    return r;
+  };
+  await askStock('How many products are at or below their reorder level?','low_stock',n=>n<=4);
+  await askStock('How many are below it?','low_stock',n=>n<4,'#/lowstockitems/filter/below');
+  await askStock('And exactly at it?','low_stock',n=>n===4,'#/lowstockitems/filter/at');
+  await db.collection('items').updateOne({_id:ids.Surplus},{$set:{available_quantity:4}});
+  balances.Surplus=4;
+  await askStock('Which ones?','low_stock',n=>n===4,'#/lowstockitems/filter/at');
+  await askStock('How many are out of stock?','out_of_stock',n=>n<=0);
+  await askStock('And how many have negative stock?','negative_stock',n=>n<0);
+  await askStock('How many are at zero?','zero_stock',n=>n===0);
+  await askStock('Show them','zero_stock',n=>n===0);
+  const other=await askStock('How many low stock products are in Chennai?','clarification');
+  assert.match(other.answer,/current outlet/);
+  await askStock('Yes','low_stock',n=>n<=4);
+  await askStock('What about yesterday?','clarification');
+  await askStock('How to find low stock?','help');
+  const unrelated=await post('ask',{question:'Which ones?',conversation_id},auth);
+  assert.equal(unrelated.intent,'help');
+  assert(!unrelated.presentation&&!unrelated.metrics?.length&&!unrelated.link);
+  const low=await post('ask',{question:'Show low stock items'},auth);
+  assert.equal(low.intent,'low_stock');
+  await askStock('How many items are out of stock?','out_of_stock',n=>n<=0);
+  await users.updateOne(key,{$set:{'access.item.read':false}});
+  await post('ask',{question:'Which ones?',conversation_id},{...auth,status:403});
+  await post('ask',{question:'How many are below it?',conversation_id:low.conversation_id},{...auth,status:403});
+  const result=await db.collection('items').find({_id:{$in:Object.values(ids)}}).toArray();
+  assert.deepEqual(Object.fromEntries(result.map(x=>[x.name,x.available_quantity])),balances);
+});
+
+test('Community inventory help follows the prior comparison without returning any live stock',async()=>{
+  cloud=false;subscriptionState='community';
+  await item('PRIVATE',{name:'PRIVATE',available_quantity:-20,reorder_point:4});
+  let conversation_id;
+  for(const [question,pattern] of [
+    ['Which products are running out of stock?',/Open Low Stock/],
+    ['How many are below it?',/below the alert level/],
+    ['And exactly at it?',/equal to the alert level/],
+    ['Which ones?',/equal to the alert level/],
+    ['How many are out of stock?',/at 0 or below/],
+    ['And how many have negative stock?',/below 0/],
+    ['How many are at zero?',/exactly 0/],
+    ['Show them',/exactly 0/],
+  ]){
+    const r=await post('ask',{question,conversation_id});
+    conversation_id??=r.conversation_id;
+    assert.equal(r.intent,'help');
+    assert.equal(r.cloud_offer,'signup');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.match(r.answer,pattern);
+    assert.doesNotMatch(r.answer,/PRIVATE|-20/);
+    assert(!r.presentation&&!r.proposal&&!r.action&&!r.metrics?.length);
+  }
+});
+
+test('stock refinements reject stale context, mixed requests and unspecified subsets',()=>{
+  const stock=require('../../src/services/ai-assist-stock-snapshot');
+  const previous={intent:'low_stock',scope:{branch_id:'A'},link:'#/lowstockitems'};
+  const which=stock.refinement('Which ones?');
+  assert.equal(stock.resolveRefinement(which,previous,'B'),undefined);
+  assert.equal(stock.resolveRefinement(which,{...previous,link:'#/items'},'A'),undefined);
+  assert.equal(stock.resolveRefinement(which,{intent:'top_items'},'A'),undefined);
+  assert.equal(stock.resolveRefinement(stock.refinement('Yes'),{intent:'clarification',low_stock_offer:'A'},'B'),undefined);
+  for(const q of ['How many of those are at zero?','How many were below it yesterday?',
+    'And exactly at it in Chennai?','How many are below it except drinks?','Show them and order 20',
+    'How many are at zero or at the reorder point?','How many units of tea are left?'])
+    assert.equal(stock.refinement(q),undefined,q);
+});
+
 test('product counts honor the requested threshold, active outlet and item access',async t=>{
   const users=db.collection('users'),key={_id:cashier},prior=await users.findOne(key);
   t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
