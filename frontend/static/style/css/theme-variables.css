@@ -3824,6 +3824,13 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new .sales-search-toolbar .sales-customer-entry { flex:1 1 calc(100% - var(--sale-browse-width) - 6px); min-width:136px; }
     #sales_new :is(.sales-search-toolbar input,#sales_coupon_code)::placeholder { color:var(--theme-text-primary) !important; opacity:.76; }
     #sales_new #sales_customer_btn { flex-basis:44px; }
+    #sales_new .sales-search-toolbar #sales_new_customer_name {
+        padding-inline:clamp(4px,calc(10vw - 28px),12px) !important;
+        text-overflow:ellipsis;
+    }
+    @media (max-width:350px) {
+        #sales_new .sales-search-toolbar #sales_new_customer_name { font-size:.875rem !important; }
+    }
     #sales_new #items_view_hide :is(#quick_sale_btn,#camera_scan_btn,#qs-sale) { min-width:44px; min-height:44px; }
     #sales_new .sales-search-toolbar :is(#sales_new_item_name,#sales_new_customer_name,#sales_customer_btn) { height:44px; }
     #sales_new #sales_customer_search { min-width:0; width:min(286px, calc(100vw - 36px)); inset-inline-start:0; inset-inline-end:auto; }

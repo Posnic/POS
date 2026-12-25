@@ -98,6 +98,15 @@ module.exports=async function saleTools(page,{origin,db}){
                 assert.deepEqual(line,{count:8,labels:4,fits:true,clipped:[],overlap:false});
             }
             assert.ok(pay?.visible);
+            const customerFit=await page.$eval('#sales_new_customer_name',el=>{
+                const css=getComputedStyle(el);
+                const ctx=document.createElement('canvas').getContext('2d');
+                ctx.font=css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
+                const available=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+                return {available,required:Math.ceil(ctx.measureText('Walk-in Customer').width)};
+            });
+            console.log('STATE customer width',width,customerFit);
+            assert.ok(customerFit.available>=customerFit.required);
             const toggle='#sale-browse-toggle';
             const labels=await page.$eval(toggle,b=>{
                 const text=b.querySelector('lang');
