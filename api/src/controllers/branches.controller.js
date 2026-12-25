@@ -509,10 +509,18 @@ class BranchesController extends BaseController {
         branch_image: entry.branch_image || 'store.png',
       }));
 
+      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
+      const offline = managed
+        ? await require('../utils/managed-profile').branchRequest(
+            require('../db/tenant-context').currentConnection(require('mongoose').connection).db,
+            req.user
+          )
+        : null;
       return res.status(200).json({
         type: 'success',
         message: 'Branches retrieved successfully',
-        data: branches,
+        ...(offline ? { offlineRequest: offline.status } : {}),
+        data: managed ? branches.filter((b) => offline?.branches.includes(b.id)) : branches,
       });
     } catch (error) {
       console.error('Error in getBranchList:', error);

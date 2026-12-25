@@ -587,9 +587,60 @@ PosnicPro = {
             if (response.type === 'success') {
                 var data = response.data;
                 PosnicPro.setBranchDropdownOption(data);
+                PosnicPro.offlineBranchRequest(response.offlineRequest);
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
+        });
+    },
+    offlineBranchRequest: function (status) {
+        var row = $('#offline_branch_request');
+        row.remove();
+        if (['available', 'queued', 'sent'].indexOf(status) < 0) return;
+        row = $('<li id="offline_branch_request" class="media dropdown-item">').insertBefore($('#logout').closest('li'));
+        var launch = $('<button type="button" class="btn btn-link text-left">').appendTo(row);
+        launch.text(status === 'available' ? 'Request offline branch' : 'Offline branch request');
+        launch.on('click', function () {
+            var dialog = $('<dialog aria-labelledby="offline-request-title">').appendTo(document.body);
+            dialog.css({width: 'min(430px, 92vw)', padding: '24px', border: '1px solid #bad4ec', borderRadius: '12px', background: '#f6faff', color: '#153452'});
+            $('<h4 id="offline-request-title">').text('Offline branch access').appendTo(dialog);
+            var form = $('<form>').appendTo(dialog);
+            var info = $('<p role="status">').appendTo(form);
+            var close = $('<button type="button" class="btn btn-light">').text('Close').appendTo(form);
+            close.on('click', function () { dialog[0].close(); });
+            dialog.on('close', function () { dialog.remove(); });
+            function describe(state) {
+                status = state;
+                info.text(state === 'sent' ? 'Sent to the owner. Restart POS after approval to prepare the branch.' :
+                    'Queued on this till. It will send when sync is online. Check again after reopening POS.');
+                launch.text('Offline branch request');
+            }
+            if (status !== 'available') {
+                describe(status);
+            } else {
+                info.text('The owner must approve the branch and registers before any records download. Requests expire after 24 hours.');
+                var label = $('<label for="offline-request-name">').text('Branch name').insertBefore(close);
+                var input = $('<input required maxlength="80" autocomplete="off" id="offline-request-name" class="form-control mb-3">').insertBefore(close);
+                var submit = $('<button type="submit" class="btn btn-primary ml-2">').text('Send request').appendTo(form);
+                form.on('submit', function (event) {
+                    event.preventDefault();
+                    var name = input.val().trim();
+                    if (!name || /[<>]/.test(name)) { info.text('Enter a branch name without angle brackets.'); input.trigger('focus'); return; }
+                    if (submit.prop('disabled')) return;
+                    submit.prop('disabled', true);
+                    function failed() {
+                        info.text('Could not confirm this request. Reopen POS to check for a pending request.');
+                        submit.prop('disabled', false);
+                    }
+                    PosnicPro.post({url:'users/offline-branch-request',data:JSON.stringify({label:name})}, function (r) {
+                        if (r.type !== 'success' || !r.data) return failed();
+                        label.remove(); input.remove(); submit.remove();
+                        describe(r.data.status);
+                        close.trigger('focus');
+                    }, failed);
+                });
+            }
+            dialog[0].showModal();
         });
     },
     // Select2 4.0.6 measures the whole dashboard twice per search box on

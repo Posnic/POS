@@ -152,3 +152,38 @@ test('branch search skips idle measurements but preserves placeholders, changes 
     field.select2('destroy');
     win.close();
 });
+
+test('a managed till requests a label once and cannot grant itself a location', () => {
+    const dom = new JSDOM('<ul><li><a id="logout">Sign out</a></li></ul>', {runScripts:'outside-only'});
+    const win=dom.window;
+    win.eval(fs.readFileSync(require.resolve('../frontend/static/script/js/jquery.min.js'), 'utf8'));
+    const $=win.jQuery;
+    win.HTMLDialogElement.prototype.showModal=function () {this.open=true;};
+    const source=fs.readFileSync(require.resolve('../frontend/static/script/js/core/PosnicPro.js'),'utf8');
+    const method=source.slice(source.indexOf('    offlineBranchRequest:'),source.indexOf('    // Select2 4.0.6'));
+    const requests=[];
+    const PosnicPro={post: (body,done)=>requests.push({body,done})};
+    const api=vm.runInNewContext('({'+method+'})',{$,document:win.document,PosnicPro});
+    api.offlineBranchRequest(undefined);
+    assert.equal($('#offline_branch_request').length,0);
+    api.offlineBranchRequest('available');
+    $('#offline_branch_request button').trigger('click');
+    $('dialog input').val('   ');
+    $('dialog form').trigger('submit');
+    assert.equal(requests.length,0);
+    $('dialog input').val('  South  ');
+    $('dialog form').trigger('submit').trigger('submit');
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].body.url,'users/offline-branch-request');
+    assert.deepEqual(JSON.parse(requests[0].body.data),{label:'South'});
+    requests[0].done({type:'success',data:{status:'queued'}});
+    assert.match($('dialog').text(),/Queued on this till/);
+    assert.equal($('dialog input').length,0);
+    $('dialog').remove();
+    api.offlineBranchRequest('sent');
+    $('#offline_branch_request button').trigger('click');
+    assert.match($('dialog').text(),/Sent to the owner/);
+    assert.equal($('dialog input').length,0);
+    assert.equal($('#logout').length,1);
+    win.close();
+});
