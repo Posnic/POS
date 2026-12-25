@@ -11,6 +11,10 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        if(process.argv.includes('--ask-quantity')){
+            const result=await branches.updateOne({branch_name:'Test Bakery'},{$set:{sales_ask_quantity:true}});
+            assert.equal(result.matchedCount,1);
+        }
         if(process.argv.includes('--dining-entry')){
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{table_options:true}});
         }
@@ -474,6 +478,29 @@ async function run(){
         }
         if(process.argv.includes('--sale-labels')){
             await require('./sale-labels.cjs')(page);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--ask-quantity')){
+            for(const [i,layout] of ['grid','modern','keyboard'].entries()){
+                await page.select('.layout-choice',layout);
+                await page.keyboard.press('F2');
+                await page.keyboard.sendCharacter('Croiss');
+                await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===1,{timeout:6000});
+                await page.click('.shelf button');
+                await page.waitForSelector('#ask-quantity[open]',{timeout:5000});
+                await page.keyboard.sendCharacter('1.5');
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#quantity-value[aria-invalid=true]',{timeout:3000});
+                await page.keyboard.sendCharacter('1');
+                await page.click('#quantity-more');
+                assert.equal(await page.$eval('#quantity-value',e=>e.value),'2');
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
+                await page.keyboard.press(i===1?'Enter':'Tab');
+                await page.waitForFunction(expected=>document.querySelector('.lines [role=spinbutton]')?.getAttribute('aria-valuenow')===String(expected),{timeout:4000},2*(i+1));
+                console.log('STATE manual quantity',layout,2*(i+1));
+            }
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             assert.deepEqual(errors,[]);
             return;
         }
