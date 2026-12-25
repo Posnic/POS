@@ -148,6 +148,32 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
     await snap('chosen');
+    const geometry=await page.evaluate(()=>{
+        const row=document.querySelector('.kv2-line');
+        const pane=row.closest('.kv2-lines');
+        const label=row.querySelector('[data-action=again] span');
+        const original=label.textContent;
+        const previous=pane.style.maxWidth;
+        const check=()=>row.scrollWidth<=row.clientWidth+1 &&
+            [...row.querySelectorAll('button')].every(b=>{
+                const box=b.getBoundingClientRect();
+                return box.width>=44 && box.height>=44 && b.scrollWidth<=b.clientWidth+1 &&
+                    b.querySelector('span').scrollWidth<=b.querySelector('span').clientWidth+1;
+            });
+        try{
+            const regular=check();
+            label.textContent='Bestellmenge erhöhen';
+            return [regular,...[560,390,300].map(width=>{
+                pane.style.maxWidth=width+'px';
+                return pane.clientWidth<=width && check();
+            })];
+        } finally {
+            label.textContent=original;
+            pane.style.maxWidth=previous;
+        }
+    });
+    console.log('STATE ticket controls normal, 560, 390, 300',geometry);
+    assert.ok(geometry.every(Boolean));
     assert.ok(await page.evaluate(()=>{
         const pay=document.querySelector('.kv2-order footer [data-action="pay"]');
         const rect=pay.getBoundingClientRect();
