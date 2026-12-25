@@ -151,7 +151,7 @@ function reference(question) {
   )
     return { field: 'tax', latestInOutlet: true };
   const ordinal = request.match(
-    /^(reprint|print|edit|correct|amend|modify|refund|return|(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst) (?:on|for))\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill|invoice|sale|transaction)(?:\s+(?:on|in|from)\s+(?:the|that)\s+list)?$/
+    /^(show(?: me)?|view|open|reprint|print|edit|correct|amend|modify|refund|return|(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst) (?:on|for))\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill|invoice|sale|transaction)(?:\s+(?:on|in|from)\s+(?:the|that)\s+list)?$/
   );
   if (ordinal) {
     const [, action, word] = ordinal;
@@ -160,6 +160,7 @@ function reference(question) {
       : 'first second third fourth fifth sixth seventh eighth ninth tenth'
           .split(' ')
           .indexOf(word) + 1;
+    if (/^(show|view|open)/.test(action)) return { field: 'view', position };
     if (action.endsWith('print')) return { position };
     const field = /^(refund|return)$/.test(action)
       ? 'return'
@@ -1138,7 +1139,7 @@ async function priorReport(req, prefs, previous, filter) {
   return previous;
 }
 
-async function timedView(req, question, ref, prefs) {
+async function receiptView(req, question, ref, prefs) {
   const dashboard = require('../controllers/dashboard.controller');
   const reports = require('./ai-assist-largest-bill');
   if (
@@ -1153,15 +1154,29 @@ async function timedView(req, question, ref, prefs) {
   const db = await Base.getDb();
   const filter = await saleFilter(req, db);
   const model = await dashboard.ensureContext(req);
-  const window = await require('./ai-assist-receipt-window').constrain(
-    req,
-    db,
-    filter,
-    ref.window,
-    prefs.store_conversations !== false,
-    'view',
-    model.timeZone
-  );
+  const displayed =
+    ref.position !== undefined && (await displayedReceipt(req, prefs, ref.position));
+  const window =
+    ref.position !== undefined
+      ? displayed
+        ? {
+            range: {
+              start_date: null,
+              end_date: new Date(),
+              period: 'all_time',
+              label: 'all time',
+            },
+          }
+        : { answer: 'Show the receipt list again and choose a visible row.' }
+      : await require('./ai-assist-receipt-window').constrain(
+          req,
+          db,
+          filter,
+          ref.window,
+          prefs.store_conversations !== false,
+          'view',
+          model.timeZone
+        );
   let result;
   if (window.answer) result = { intent: 'receipt_help', mode: 'clarification', ...window };
   else {
@@ -1174,18 +1189,23 @@ async function timedView(req, question, ref, prefs) {
       window.range,
       undefined,
       undefined,
-      { count: ref.window.findOne ? '11' : '1', single: true }
+      { count: ref.window?.findOne ? '11' : '1', single: true, displayed }
     );
     result = { ...report, intent: 'recent_sales', mode: 'direct', source: 'Sales report' };
     const list = result.recent_sales;
-    if (ref.window.findOne && list.entries.length > 1) {
+    if (displayed && report.receipt_context !== displayed.id)
+      result = {
+        intent: 'receipt_help',
+        answer: 'Show the receipt list again and choose a visible row.',
+      };
+    else if (ref.window?.findOne && list.entries.length > 1) {
       const more = list.entries.length > 10;
       list.entries = list.entries.slice(0, 10).map(({ lines, returnBreakdown, ...entry }) => entry);
       delete list.single;
       list.heading =
         (more ? 'Latest 10 matching receipts' : 'Matching receipts') + ' · ' + window.label;
       result.answer = list.heading + '\nChoose a receipt to view its details.';
-    } else if (report.receipt_context) {
+    } else if (report.receipt_context && ref.window) {
       result.recent_sales.heading += ' · ' + window.label;
       result.answer += ' · ' + window.label;
     }
@@ -1200,7 +1220,20 @@ async function timedView(req, question, ref, prefs) {
 }
 
 async function propose(req, question, ref, prefs) {
-  if (ref.field === 'view' && ref.window) return timedView(req, question, ref, prefs);
+  if (ref.field === 'view' && ref.position !== undefined && !req.assistAccess.cloud) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const result = {
+      intent: 'receipt_help',
+      answer:
+        'Open Sales History and filter by customer or date.\nSelect the matching receipt to see its items and total.',
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', result);
+    return { ...result, conversation_id };
+  }
+  if (ref.field === 'view' && (ref.window || ref.position !== undefined))
+    return receiptView(req, question, ref, prefs);
   const selected =
     ref.position === undefined ? undefined : await displayedReceipt(req, prefs, ref.position);
   const rankedId = selected?.id;
