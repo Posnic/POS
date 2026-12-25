@@ -3750,6 +3750,8 @@ class SalesController extends BaseController {
           item_name: doc.item_name || '',
           customer_name: doc.customer_name || '',
           user_name: doc.user_name || '',
+          currencyCode: doc.currencyCode || doc.currency_code,
+          currencyDigits: doc.currencyDigits,
           item_quantity: doc.item_quantity || 0,
           total_qty: doc.item_quantity || 0, // PHP maps item_quantity to total_qty
           total_amount: doc.total_amount || 0,
@@ -3849,17 +3851,20 @@ class SalesController extends BaseController {
         sale.alternative_id ||
         (sale._id && sale._id.toString ? sale._id.toString() : '');
 
+      const digits = sale.currencyDigits;
+      const currencyDigits = Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2;
+      const amountOf = (item) =>
+        numberOrZero(item?.total ?? item?.total_amount ?? item?.line_total ?? item?.items_total, 0);
+      const quantityOf = (item) =>
+        numberOrZero(item?.quantity ?? item?.item_quantity ?? item?.qty ?? item?.count, 0);
+      const scale = 10 ** currencyDigits;
+      const totalMinor = sortedItems.reduce(
+        (sum, item) => sum + Math.round(amountOf(item) * scale),
+        0
+      );
       const list = pagedItems.map((item) => {
-        const amount = roundToTwo(
-          numberOrZero(
-            item?.total ?? item?.total_amount ?? item?.line_total ?? item?.items_total ?? 0,
-            0
-          )
-        );
-        const quantity = numberOrZero(
-          item?.quantity ?? item?.item_quantity ?? item?.qty ?? item?.count ?? 0,
-          0
-        );
+        const amount = Math.round(amountOf(item) * scale) / scale;
+        const quantity = quantityOf(item);
         const itemIdCandidate =
           (item.item && (item.item._id || item.item.id)) ||
           item.item ||
@@ -3883,6 +3888,10 @@ class SalesController extends BaseController {
       return this.success(
         res,
         {
+          currencyCode: sale.currencyCode || sale.currency_code,
+          currencyDigits,
+          totalAmount: totalMinor / scale,
+          totalQuantity: sortedItems.reduce((sum, item) => sum + quantityOf(item), 0),
           total,
           current_page: page,
           total_pages: totalPages,

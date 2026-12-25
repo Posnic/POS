@@ -4132,6 +4132,9 @@ module.exports = {
               $project: {
                 _id: 1,
                 sales_id: 1,
+                currencyCode: 1,
+                currency_code: 1,
+                currencyDigits: 1,
                 customer_name: 1,
                 customer_phone: 1,
                 items_total: 1,
@@ -4193,6 +4196,9 @@ module.exports = {
         $project: {
           _id: 1,
           sales_id: 1,
+          currencyCode: 1,
+          currency_code: 1,
+          currencyDigits: 1,
           date: 1,
           string_date: 1,
           customer_name: 1,
