@@ -1,4 +1,5 @@
 {
+  "lang_lv_subitems": "Dodaj action i group_sku. Każdy wiersz wymaga unikalnego SubItem_SKU. Kody i kody kreskowe produktu głównego są pomijane. Przy sprzedaży na wagę wpisz kg lub g w unit. Usuń puste wiersze.",
   "lang_lv_1_change_n_unchanged": "Zmiany 1 · Bez zmian {n}",
   "lang_lv_1_change_saved": "Zapisane · Zmiany 1",
   "lang_lv__count_changes_n_unchanged": "Zmiany {count} · Bez zmian {n}",

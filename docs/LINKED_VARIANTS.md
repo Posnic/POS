@@ -19,6 +19,15 @@ Each row represents one sellable combination. These rows create two shirts.
 
 Check the proposed mappings. Map custom columns to **Attribute** and name each one. Prefix attribute names with `attr:` for automatic recognition. Different families can use different columns. Leave unrelated attribute cells blank. Each family needs a consistent set of attributes. A slash surrounded by spaces separates legacy attributes and cannot appear within an attribute name or value.
 
+## Converting a subitem worksheet
+
+Save a copy of one sheet as CSV UTF-8. Format identifiers as text before entering them. Verify that leading zeros and long numbers have survived the conversion. Keep one heading row and one row per option. Blank separator rows are skipped and still count toward the original record numbers. An XLSX file cannot be imported directly.
+
+1. Add **action** and **group_sku**. Choose create or append. Give each option its own confirmed **SubItem_SKU**. Repeat one member SKU for each new family or an existing member SKU for additions. Parent Item_SKU and Item_Barcode are ignored because different products can share them. Never infer a family from these codes.
+2. Check **Item_Name** maps to product, **SubItem_Name** to the Option attribute and **SubItem_barcode** to barcode. A missing barcode is allowed. Use **Selling_Price_SubItem**, **Cost_Price_SubItem** and **Stock_Count_SubItem** for selling price, cost and opening stock. Enter a confirmed cost on new subitems. Use zero only when intended. For ordinary CSV creation a mapped cost column also requires a value. Omitting the column in an ordinary file uses the shop's default zero cost.
+3. Match **Category** to one active category in the selected branch. Create missing categories separately. Keep each family in one category and unit. **Sell_by_Unit_or_Fraction** maps to sale_mode. Unit sales use qty. For fraction, add a **unit** column and explicitly choose kg or g for weighed sales. Check that quantities, prices and costs use that same basis. No conversion is performed. Other fractional measures require separate review.
+4. Review the preview before applying. To update, start from a fresh linked export. Category, sale mode and unit are checked against saved values. This workflow does not change them on existing items.
+
 ## Preview, recovery and limits
 
 Inspect changes before applying. Record numbers count the header as record 1. Resolve all issues and preview again. Repeating creation skips matching existing combinations and preserves later price and stock changes. Use update for intentional changes. Omitted rows are never deleted.

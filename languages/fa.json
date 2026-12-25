@@ -1,4 +1,5 @@
 {
+  "lang_lv_subitems": "ستون‌های action و group_sku را اضافه کنید. برای هر ردیف یک SubItem_SKU یکتا وارد کنید. کد و بارکد کالای اصلی نادیده گرفته می‌شود. برای فروش وزنی در unit مقدار kg یا g بنویسید. ردیف‌های خالی را حذف کنید.",
   "lang_lv_1_change_n_unchanged": "تغییرات 1 · بدون تغییر {n}",
   "lang_lv_1_change_saved": "ذخیره شده · تغییرات 1",
   "lang_lv__count_changes_n_unchanged": "تغییرات {count} · بدون تغییر {n}",
