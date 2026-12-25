@@ -8934,3 +8934,10 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new #paymentdisplay .RoundOff-hide-show td:first-child { grid-column:1/-1; padding:0; }
     #sales_new #paymentdisplay :is(#pay_total_hide,#sub_total_hide) { text-align:end; }
 }
+@media(max-width:575px) {
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .contentbar { padding-inline:8px; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .contentbar > .breadcrumbbar:has(.sale-header) { padding:4px 0 !important; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-header { gap:4px; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-header-main { gap:6px; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-actionbar-sep { display:none; }
+}

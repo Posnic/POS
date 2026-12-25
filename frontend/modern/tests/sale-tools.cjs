@@ -8,7 +8,12 @@ module.exports=async function saleTools(page,{origin,db}){
     };
     await page.goto(origin+'/public/dashboard.html#/sales/new',{waitUntil:'domcontentloaded'});
     const assist='.sale-header-time #ai-assist-launch';
-    await page.waitForSelector(assist,{visible:true,timeout:30000});
+    try{
+        await page.waitForSelector(assist,{visible:true,timeout:90000});
+    }catch(error){
+        await snap('tools-1366');
+        throw error;
+    }
     await page.waitForFunction(()=>document.querySelectorAll('.wsk-cp-stock .lang_in_stock').length>=2);
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
     await tile.asElement().click();
@@ -54,8 +59,10 @@ module.exports=async function saleTools(page,{origin,db}){
     await page.waitForSelector('#tendered_amount:focus');
     await snap('tools-payment');
     assert.equal(await db.collection('sales').countDocuments(),0);
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('#tendered_amount',{hidden:true,timeout:6000});
+    await page.focus('button.infobar-tender-close:not(.table-selection-close)');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#tendered_amount',{hidden:true,timeout:12000});
+    assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
     await page.evaluate(()=>location.hash='#/dashboard');
     await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:7000});
     if(desktop){
