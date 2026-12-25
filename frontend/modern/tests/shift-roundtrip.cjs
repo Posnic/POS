@@ -49,12 +49,24 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model', { visible:true });
         const option = '#sales_choose_register_model option[value="' + physical + '"]';
         await page.waitForSelector(option);
-        assert.ok(await page.$eval(option, el => el.dataset.inuse === '1' && el.dataset.mine === '0' && !el.dataset.session));
+        assert.ok(await page.$eval(option, el => el.dataset.inuse === '1' && el.dataset.mine === '' && !el.dataset.session));
         await page.goto(origin + '/public/dashboard.html#/registers');
         const rows = '#register_overview_body tr';
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('Read only'), {}, rows);
         assert.equal(await page.$(rows + ' .register-open-btn'), null);
         assert.ok(await page.$eval('#register_cloeButton', el => el.disabled || !el.offsetWidth));
+        const label = await page.$eval(rows + ' .register-replica', el => {
+            const style = getComputedStyle(el);
+            const light = value => {
+                const rgb = value.match(/\d+/g).slice(0,3).map(Number).map(n => n/255)
+                    .map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4);
+                return rgb[0]*.2126 + rgb[1]*.7152 + rgb[2]*.0722;
+            };
+            const a=light(style.color), b=light(style.backgroundColor);
+            return {contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05), size:parseFloat(style.fontSize)};
+        });
+        console.log('STATE read only label', label);
+        assert.ok(label.contrast>=4.5 && label.size>=14);
         await capture('replica-shift');
         assert.deepEqual(await registers.findOne(), copy);
         assert.equal(await sales.countDocuments(), 0);

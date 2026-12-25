@@ -33,7 +33,7 @@ PosnicPro.registers = {
                 var r = rows[i];
                 var status, action = '';
                 if (r.read_only) {
-                    status = '<span class="badge badge-warning">' +
+                    status = '<span class="register-replica"><i class="feather icon-lock" aria-hidden="true"></i>' +
                         $('<span>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')).html() + '</span> ' +
                         $('<bdi>').text(r.in_use_by || '').prop('outerHTML');
                 } else if (r.in_use && r.in_use_by_me) {
