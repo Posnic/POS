@@ -7,6 +7,7 @@ jest.mock('mongoose', () => {
 const mongoose = require('mongoose');
 const {
   attachTenantContext,
+  setActiveTenantContext,
   idString,
   TenantContextError,
 } = require('../../../src/utils/tenant-context');
@@ -61,6 +62,38 @@ describe('tenant context', () => {
     expect(req.query.branch_id).toBe(OTHER_BRANCH);
     expect(req.query.branch).toBe(OTHER_BRANCH);
     expect(req.query.license).toBe(LICENSE);
+  });
+
+  test('simultaneous tills and report filters do not overwrite the active selling branch', async () => {
+    const saved = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    process.env.POSNIC_SESSION_BRANCH_LICENSE = LICENSE;
+    try {
+      const till = () => ({
+        session: { selectedBranchId: BRANCH, branch_id: BRANCH, register_id: 'one' },
+        user: { _id: USER, license: LICENSE },
+        headers: {},
+        query: {},
+        body: {},
+      });
+      const left = till(),
+        right = till();
+      setActiveTenantContext(left, { branchId: OTHER_BRANCH, licenseId: LICENSE });
+      expect(left.session.register_id).toBeUndefined();
+      expect(right.session.register_id).toBe('one');
+      left.query.branch_id = BRANCH;
+      right.query.branch_id = OTHER_BRANCH;
+      const [a, b] = await Promise.all(
+        [left, right].map((req) => attachTenantContext(req, req.user))
+      );
+      expect(String(a.branchId)).toBe(BRANCH);
+      expect(String(b.branchId)).toBe(OTHER_BRANCH);
+      expect(left.session.selectedBranchId).toBe(OTHER_BRANCH);
+      expect(right.session.selectedBranchId).toBe(BRANCH);
+      expect(right.session.register_id).toBe('one');
+    } finally {
+      if (saved === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      else process.env.POSNIC_SESSION_BRANCH_LICENSE = saved;
+    }
   });
 
   test('uses the selected session branch when the request has no branch override', async () => {

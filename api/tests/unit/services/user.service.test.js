@@ -565,6 +565,25 @@ describe('UsersService (singleton)', () => {
       expect(r).toEqual({ status: false, data: null, message: 'Branch not found' });
     });
 
+    test('session branch changes recheck membership without updating the shared login', async () => {
+      const saved = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      process.env.POSNIC_SESSION_BRANCH_LICENSE = FAKE_LICENSE;
+      try {
+        repository.findOne.mockResolvedValueOnce({ _id: FAKE_USER_ID }).mockResolvedValueOnce(null);
+        const switchBranch = () => service.changeBranch(FAKE_BRANCH_ID, FAKE_USER_ID, FAKE_LICENSE);
+        expect((await switchBranch()).status).toBe(true);
+        expect((await switchBranch()).status).toBe(false);
+        expect(repository.findOne).toHaveBeenCalledWith(
+          { _id: FAKE_USER_ID, license: FAKE_LICENSE, 'branch_access.branch_id': FAKE_BRANCH_ID },
+          { select: '_id', lean: true }
+        );
+        expect(repository.updateOne).not.toHaveBeenCalled();
+      } finally {
+        if (saved === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+        else process.env.POSNIC_SESSION_BRANCH_LICENSE = saved;
+      }
+    });
+
     test('returns status:true with branch data', async () => {
       repository.updateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
       const r = await service.changeBranch(FAKE_BRANCH_ID, FAKE_USER_ID, FAKE_LICENSE);

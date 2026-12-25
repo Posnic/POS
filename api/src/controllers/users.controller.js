@@ -1098,6 +1098,14 @@ class UsersController extends BaseController {
 
       const usersService = require('../services/user.service');
       const licenseId = req.tenantContext?.licenseId || req.user?.license;
+      if (
+        require('../utils/tenant-context').sessionBranches(licenseId) &&
+        (!req.session?.userId ||
+          String(req.session.userId) !== String(req.user?._id) ||
+          typeof req.session.save !== 'function')
+      ) {
+        return this.error(res, 'Sign in to this till before switching branches.', 409);
+      }
       const result = await usersService.changeBranch(id, req.user?._id, licenseId);
 
       if (result.status === true) {
@@ -2097,6 +2105,14 @@ class UsersController extends BaseController {
 
       const usersService = require('../services/user.service');
       const licenseId = req.tenantContext?.licenseId || req.user?.license;
+      if (
+        require('../utils/tenant-context').sessionBranches(licenseId) &&
+        (!req.session?.userId ||
+          String(req.session.userId) !== String(req.user?._id) ||
+          typeof req.session.save !== 'function')
+      ) {
+        return this.error(res, 'Sign in to this till before switching branches.', 409);
+      }
       const result = await usersService.changeBranch(branch_no, req.user?._id, licenseId);
 
       if (result.status === true) {
