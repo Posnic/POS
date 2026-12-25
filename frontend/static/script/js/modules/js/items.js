@@ -624,6 +624,25 @@ PosnicPro.items = {
     itemsTable: function () {
         PosnicPro.items.loadList(1);
     },
+    stockCell: function (r) {
+        if (r.track_inventory !== true && r.track_inventory !== 'true') {
+            return '<span class="q-muted">-</span>';
+        }
+        var low = Number(r.available_quantity) <= Number(r.low_stock || 0);
+        var value = String(r.available_quantity == null ? '' : r.available_quantity) + ' ' + (r.unit || 'qty');
+        return (low ? '<span class="rs-pill unpaid">' : '<span>') + $('<span>').text(value).html() + '</span>';
+    },
+    refreshRowStock: function (detail) {
+        // A different till can sell the last unit after this page was fetched.
+        var id = String(detail._id || '');
+        if (id !== this._openDocId || !/^[a-z0-9_-]+$/i.test(id)) { return; }
+        var row = this._lastRows.find(function (item) { return String(item._id) === id; });
+        if (!row) { return; }
+        ['available_quantity', 'track_inventory', 'low_stock', 'unit'].forEach(function (key) {
+            if (detail[key] !== undefined) { row[key] = detail[key]; }
+        });
+        $('#items_list_rows tr.items-row[data-id="' + id + '"] .i-col-stock').html(this.stockCell(row));
+    },
     loadList: function (page) {
         PosnicPro.items.mountFilters();
         $('#items_stock_summary').empty();
@@ -667,7 +686,6 @@ PosnicPro.items = {
                 + '<th class="text-right i-col-tax"><lang class="lang_module_tax">Tax</lang></th>'
                 + '</tr></thead><tbody>';
             list.forEach(function (r) {
-                var unit = r.unit || 'qty';
                 var thumb;
                 var tile = PosnicPro.resolveTile ? PosnicPro.resolveTile(r) : { color: r.tile_color, shape: r.tile_shape };
                 if ((!r.image || r.image === 'item.svg') && tile.color) {
@@ -680,11 +698,6 @@ PosnicPro.items = {
                     thumb = '<img loading="lazy" decoding="async" src="' + esc(img) + '" width="32" height="32" style="object-fit:cover;border-radius:6px;"'
                         + " onerror=\"this.onerror=null;this.src='static/images/default/item.svg';\">";
                 }
-                var tracked = r.track_inventory === true || r.track_inventory === 'true';
-                var low = tracked && Number(r.available_quantity) <= Number(r.low_stock || 0);
-                var stockCell = tracked
-                    ? (low ? '<span class="rs-pill unpaid">' : '<span>') + esc(r.available_quantity) + ' ' + esc(unit) + (low ? '</span>' : '</span>')
-                    : '<span class="q-muted">-</span>';
                 /* The margin the shop actually keeps on a unit - the number a
                    retailer scans a catalogue for. Blank when either price is
                    missing: a made-up 100% is worse than a dash. */
@@ -701,7 +714,7 @@ PosnicPro.items = {
                     + '<td class="i-col-sku">' + esc(r.itemid || '-') + '</td>'
                     + '<td class="i-col-category">' + esc(r.category_name || '-') + '</td>'
                     + '<td class="i-col-supplier">' + esc(r.supplier_name || '-') + '</td>'
-                    + '<td class="text-right">' + stockCell + '</td>'
+                    + '<td class="text-right i-col-stock">' + self.stockCell(r) + '</td>'
                     + '<td class="text-right i-col-cost q-muted">' + (cost > 0 ? cur + '&nbsp;' + cost.toFixed(2) : '-') + '</td>'
                     + '<td class="text-right i-col-price">' + cur + '&nbsp;' + sell.toFixed(2) + '</td>'
                     + '<td class="text-right i-col-margin">' + marginCell + '</td>'
@@ -791,6 +804,7 @@ PosnicPro.items = {
                 $('#items_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_item">Could not open this item.</lang></div>');
                 return;
             }
+            self.refreshRowStock(response.data);
             PosnicPro.items.renderItemDoc(response.data);
         }, function () {
             if (self._openDocId !== String(id)) { return; }
