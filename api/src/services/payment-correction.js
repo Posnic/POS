@@ -1,4 +1,5 @@
 'use strict';
+const { localRegister, isReplica } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const { context, allowed, fail } = require('../utils/branch-access');
@@ -149,7 +150,7 @@ async function recover(db, c, id) {
       )
         continue;
       const locked = await registers.updateOne(
-        { ...scope(c), _id: registerId, register_status: 'Opened' },
+        { ...scope(c), _id: registerId, ...localRegister, register_status: 'Opened' },
         { $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
@@ -163,6 +164,7 @@ async function recover(db, c, id) {
             {
               ...scope(c),
               _id: { $in: job.registers },
+              ...localRegister,
               register_status: 'Opened',
               payment_correction_locks: operation,
             },
@@ -207,6 +209,7 @@ async function recover(db, c, id) {
         {
           ...scope(c),
           _id: registerId,
+          ...localRegister,
           register_status: 'Opened',
           payment_correction_locks: operation,
         },
@@ -238,6 +241,7 @@ async function recover(db, c, id) {
       {
         ...scope(c),
         _id: { $in: job.registers },
+        ...localRegister,
         register_status: 'Opened',
         payment_correction_locks: operation,
       },
@@ -314,6 +318,7 @@ async function save(req) {
   if (reason.length < 3 || reason.length > 300)
     fail('Choose a reason or enter 3 to 300 characters.');
   const registers = await req.db.collection('cashregister').find(registerQuery(c, id)).toArray();
+  if (registers.some(isReplica)) fail('Use the original register for this correction.', 409);
   if (registers.some((r) => r.register_status !== 'Opened'))
     fail('This register is closed. A closed shift cannot be rewritten.', 409);
   // More than one register entry means multiple collections; do not replicate the

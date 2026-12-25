@@ -1,4 +1,5 @@
 'use strict';
+const { localRegister } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const { isDeepStrictEqual } = require('node:util');
 const Base = require('../models/base.model');
@@ -489,6 +490,7 @@ async function currentRegister(req, db, branch) {
           license: req.tenantContext.licenseId,
           branch_id: req.tenantContext.branchId,
           current_user_id: req.user._id,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           lock_device_id: String(getRequestDeviceId(req) || 'unknown'),
         },

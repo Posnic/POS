@@ -1,3 +1,4 @@
+const { localRegister, isReplica } = require('../utils/register-authority');
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
 const {
   tally,
@@ -47,6 +48,7 @@ class RegisterRepository {
     const document = await collection.findOne({
       ...scope,
       _id: new ObjectId(registerId),
+      ...localRegister,
       register_status: REGISTER_STATUS.OPENED,
     });
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
@@ -74,6 +76,7 @@ class RegisterRepository {
           ...scope,
           _id: document._id,
           current_user_id: document.current_user_id ?? null,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           lock_device_id: document.lock_device_id ?? null,
         },
@@ -560,6 +563,8 @@ class RegisterRepository {
       )
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
+      if (isReplica(document))
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
@@ -588,6 +593,7 @@ class RegisterRepository {
             register_id: registerId,
             branch_id: branchIdToSave,
             license: licenseToSave,
+            ...localRegister,
             register_status: REGISTER_STATUS.OPENED,
             current_user_id: document.current_user_id ?? null,
             lock_device_id: document.lock_device_id ?? null,
@@ -741,6 +747,7 @@ class RegisterRepository {
 
       const filter = {
         _id: new ObjectId(data.cash_register_id),
+        ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         current_user_id: this.model.user?._id || BaseModel.loggedUser,
         lock_device_id: String(data.lock_device_id || 'unknown'),
@@ -981,6 +988,7 @@ class RegisterRepository {
           _id: cashRegisterRowId,
           branch_id: branchIdToMatch,
           license: licenseToMatch,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
         });
         if (!session)
@@ -1168,6 +1176,7 @@ class RegisterRepository {
           _id: cashRegisterRowId,
           branch_id: branchIdToMatch,
           license: licenseToMatch,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           'invoice_payment_locks.0': { $exists: false },
           'refund_locks.0': { $exists: false },
@@ -1223,6 +1232,7 @@ class RegisterRepository {
         {
           register_id: new ObjectId(id),
           ...this.reportScope(),
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
         },
         {
@@ -1309,6 +1319,7 @@ class RegisterRepository {
   activeTillFilter(data) {
     const user = this.model.user?._id || BaseModel.loggedUser;
     return {
+      ...localRegister,
       register_status: REGISTER_STATUS.OPENED,
       current_user_id: typeof user === 'string' ? new ObjectId(user) : user,
       lock_device_id: String(data.lock_device_id || 'unknown'),
@@ -1845,6 +1856,7 @@ class RegisterRepository {
       ...(registerId
         ? {
             _id: new ObjectId(registerId),
+            ...localRegister,
             register_status: REGISTER_STATUS.OPENED,
             current_user_id: userId,
             lock_device_id: String(deviceId || 'unknown'),
@@ -1922,7 +1934,11 @@ class RegisterRepository {
     const collection = await this.model.getCollection(
       session.register_status ? 'cashregister' : 'sales'
     );
-    const scope = { license: session.license, branch_id: session.branch_id };
+    const scope = {
+      ...(session.register_status ? localRegister : {}),
+      license: session.license,
+      branch_id: session.branch_id,
+    };
     await require('../services/parked-sale-stock').retire(await BaseModel.getDb(), scope, marker);
     await collection.updateOne(
       { ...scope, _id: session._id },
@@ -1951,6 +1967,7 @@ class RegisterRepository {
         ...(registerId
           ? {
               _id: new ObjectId(registerId),
+              ...localRegister,
               register_status: REGISTER_STATUS.OPENED,
               current_user_id: userId,
               lock_device_id: String(deviceId || 'unknown'),
@@ -1988,6 +2005,7 @@ class RegisterRepository {
         ...(registerId
           ? {
               _id: new ObjectId(registerId),
+              ...localRegister,
               register_status: REGISTER_STATUS.OPENED,
               current_user_id: userId,
               lock_device_id: String(deviceId || 'unknown'),
@@ -2039,7 +2057,7 @@ class RegisterRepository {
         _id: session._id,
         branch_id: session.branch_id,
         license: session.license,
-        ...(registered ? { register_status: REGISTER_STATUS.OPENED } : {}),
+        ...(registered ? { ...localRegister, register_status: REGISTER_STATUS.OPENED } : {}),
         'parked_checkout_locks.attempt': lock.attempt,
         ...(replace
           ? {
@@ -2139,6 +2157,7 @@ class RegisterRepository {
     const result = await collection.updateOne(
       {
         ...session,
+        ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         current_user_id: userId,
         lock_device_id: String(deviceId || 'unknown'),
@@ -2168,6 +2187,7 @@ class RegisterRepository {
         _id: session._id,
         license: session.license,
         branch_id: session.branch_id,
+        ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         'checkout_locks.attempt': lock.attempt,
       },
@@ -2187,6 +2207,7 @@ class RegisterRepository {
           _id,
           license: licenseId,
           branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           ...(id
             ? { 'register_sales.sales_id': { $nin: ids }, 'register_sales.sale_id': { $nin: ids } }
@@ -2223,6 +2244,7 @@ class RegisterRepository {
           license: licenseId,
           ...(registerId ? { _id: new ObjectId(registerId) } : {}),
           ...(branchId ? { branch_id: branchId } : {}),
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           register_sales: {
             $elemMatch: { $or: [{ sales_id: { $in: ids } }, { sale_id: { $in: ids } }] },

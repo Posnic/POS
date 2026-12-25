@@ -35,6 +35,33 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(Number(shift.opening_float), 100);
     assert.equal(String(shift._id), sessionId);
     console.log('STATE opened float 100');
+    if (process.argv.includes('--replica-shift')) {
+        // Model the disconnected copy with matching cached cashier and device.
+        const copy = { ...shift, _syncMeta: { src: 'remote', at: new Date() } };
+        await registers.replaceOne({ _id: shift._id }, copy);
+        const rejected = watch('/sales/keyboard-preview');
+        await page.goto(origin + '/public/keyboard-sale.html');
+        const response = await rejected;
+        assert.equal(response.status(), 409);
+        assert.equal((await response.json()).code, 'REGISTER_REQUIRED');
+        await page.waitForSelector('.sale-recovery a:focus');
+        await press('Enter');
+        await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model', { visible:true });
+        const option = '#sales_choose_register_model option[value="' + physical + '"]';
+        await page.waitForSelector(option);
+        assert.ok(await page.$eval(option, el => el.dataset.inuse === '1' && el.dataset.mine === '0' && !el.dataset.session));
+        await page.goto(origin + '/public/dashboard.html#/registers');
+        const rows = '#register_overview_body tr';
+        await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('Read only'), {}, rows);
+        assert.equal(await page.$(rows + ' .register-open-btn'), null);
+        assert.ok(await page.$eval('#register_cloeButton', el => el.disabled || !el.offsetWidth));
+        await capture('replica-shift');
+        assert.deepEqual(await registers.findOne(), copy);
+        assert.equal(await sales.countDocuments(), 0);
+        assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+        console.log('STATE mirrored shift read only, checkout rejected, no resume, no postings');
+        return;
+    }
     const preview = watch('/sales/keyboard-preview');
     await page.goto(origin + '/public/keyboard-sale.html');
     const session = await (await preview).json();

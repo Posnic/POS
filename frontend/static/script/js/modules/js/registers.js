@@ -32,7 +32,11 @@ PosnicPro.registers = {
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
                 var status, action = '';
-                if (r.in_use && r.in_use_by_me) {
+                if (r.read_only) {
+                    status = '<span class="badge badge-warning">' +
+                        $('<span>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')).html() + '</span> ' +
+                        $('<bdi>').text(r.in_use_by || '').prop('outerHTML');
+                } else if (r.in_use && r.in_use_by_me) {
                     status = '<span class="badge badge-success"><lang class="lang_open_your_session">Open, your session</lang></span>';
                     // Resume covers the browser that lost its local session
                     // record; when the session is already live here the
@@ -69,7 +73,7 @@ PosnicPro.registers = {
     promptOpen: function (idx) {
         var r = (PosnicPro.registers._overviewRows || [])[idx];
         if (!r) return;
-        if (r.in_use && (!r.in_use_by_me || !r.resume_session_id)) {
+        if (r.read_only || (r.in_use && (!r.in_use_by_me || !r.resume_session_id))) {
             PosnicPro.registers.renderOverview();
             return;
         }

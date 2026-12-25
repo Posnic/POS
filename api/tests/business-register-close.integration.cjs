@@ -69,6 +69,81 @@ async function fixture() {
   assert.equal(opened.status, true);
   return { repository, context, branchId, sessionId: opened.data, user };
 }
+for (const source of ['remote', 'synthetic-device']) {
+  test('an imported open register is not a local checkout session: ' + source, async () => {
+    const f = await fixture();
+    const shifts = db.collection('cashregister');
+    const key = { _id: new ObjectId(f.sessionId) };
+    const meta = { src: source, at: new Date() };
+    await shifts.updateOne(key, { $set: { _syncMeta: meta } });
+    const original = await shifts.findOne(key);
+    const repo = f.repository;
+    const id = String(f.sessionId);
+    const device = { lock_device_id: 'till-a' };
+    assert.equal((await repo.validateSessionOwner(id, f.user._id, 'till-a')).status, false);
+    for (const lock_device_id of ['till-a', 'till-b']) {
+      const resume = await repo.registeraddInsert({
+        register_Id: String(original.register_id),
+        lock_device_id,
+        resume_session_id: id,
+      });
+      assert.equal(resume.statusCode, 409);
+    }
+    assert.equal(
+      (await repo.registerPaymentNoteModel({ ...device, id, note: 'Test' })).status,
+      false
+    );
+    assert.equal(
+      (
+        await repo.registerDenomsubmitModel({
+          ...device,
+          register_id: id,
+          denomination_values: [{ cash: '100', value: '1', amount: '100' }],
+        })
+      ).status,
+      false
+    );
+    assert.equal((await repo.deleteCashDenominationModel({ ...device, id })).status, false);
+    assert.equal(
+      (
+        await repo.registerCountedAmount({
+          ...device,
+          register_row_Id: id,
+          payment_Type: 'Cash',
+          countedAmount: 100,
+        })
+      ).status,
+      false
+    );
+    repo.model.user.usertype = 'owner';
+    const close = await repo.registercloseUpdate({
+      cash_register_id: id,
+      lock_device_id: 'till-b',
+      closing_reason: 'Test override',
+    });
+    assert.equal(close.statusCode, 409);
+    assert.deepEqual(await shifts.findOne(key), original);
+    assert.equal(await shifts.countDocuments({ register_id: original.register_id }), 1);
+  });
+}
+test('the issuing API still permits the same cashier to move browsers', async () => {
+  const f = await fixture();
+  const row = await db.collection('cashregister').findOne({ _id: new ObjectId(f.sessionId) });
+  const result = await f.repository.registeraddInsert({
+    register_Id: String(row.register_id),
+    lock_device_id: 'till-b',
+    resume_session_id: String(f.sessionId),
+  });
+  assert.equal(result.transferred, true);
+  assert.equal(
+    (await f.repository.validateSessionOwner(f.sessionId, f.user._id, 'till-a')).status,
+    false
+  );
+  assert.equal(
+    (await f.repository.validateSessionOwner(f.sessionId, f.user._id, 'till-b')).status,
+    true
+  );
+});
 test('a worksheet change and the eventual close advance the branch sync cursor', async () => {
   const f = await fixture();
   const shifts = db.collection('cashregister');

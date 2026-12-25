@@ -1,5 +1,6 @@
 'use strict';
 
+const { localRegister } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const { snapshot, toMinor, fromMinor } = require('../utils/currency');
 const { tender } = require('../helpers/register-tally');
@@ -46,6 +47,7 @@ async function target(db, context, payment) {
     license,
     current_user_id: new ObjectId(String(context.userId)),
     lock_device_id: context.deviceId,
+    ...localRegister,
     register_status: 'Opened',
   };
   const row = await db.collection('cashregister').findOne(query, {
@@ -96,7 +98,12 @@ async function finish(collection, session, attempt, receipt) {
   const update = { $pull: { invoice_payment_locks: { attempt } } };
   if (receipt) update.$push = { invoice_collections: receipt };
   const result = await collection.updateOne(
-    { ...session, register_status: 'Opened', 'invoice_payment_locks.attempt': attempt },
+    {
+      ...session,
+      ...localRegister,
+      register_status: 'Opened',
+      'invoice_payment_locks.attempt': attempt,
+    },
     update
   );
   if (

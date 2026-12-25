@@ -1,5 +1,6 @@
 'use strict';
 
+const { localRegister } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const { isDemoMode } = require('../config/demo-mode');
 const BaseModel = require('../models/base.model');
@@ -126,6 +127,7 @@ async function keyboardSale(req, res, next, operation) {
             _id: new ObjectId(register_id),
             license,
             branch_id: branchId,
+            ...localRegister,
             register_status: 'Opened',
             current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
             lock_device_id: scope.deviceId,
