@@ -56159,6 +56159,70 @@ test('branch stock and transfer recommendations preserve reserve, incoming suppl
     scope,outlets,assigned,prompts,bill,order,before,after,comparison,advice,history:[hidden,restricted].map(h=>h.messages.at(-1).payload.intent)},null,2));
 });
 
+test('stock transfer product replies preserve the route only until review, cancellation or expiry',async t=>{
+ await setMode('ask');
+ const destination=new ObjectId(),users=db.collection('users'),items=db.collection('items');
+ await db.collection('branches').insertOne({_id:destination,license,branch_name:'River'});
+ t.after(()=>db.collection('branches').deleteOne({_id:destination}));
+ await users.updateOne({_id:owner},{$push:{branch_access:{branch_id:destination}}});
+ const a=await item('T-04',{name:'Green rice',unit:'packs',available_quantity:100});
+ const b=await item('T-04',{name:'Green rice',unit:'packs',branch_id:destination,available_quantity:10});
+ const balances=async()=>Promise.all([a,b].map(async id=>(await items.findOne({_id:id})).available_quantity));
+ const prompt='Transfer 50 units from Test outlet to River.';
+ const next=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+ const begin=async()=>{
+   const first=await ask(prompt);
+   assert.ok(first.conversation_id);assert.match(first.answer,/50 units from Test outlet to River/);
+   assert.equal(first.transfer_review,undefined);
+   return first;
+ };
+ const draft=await begin();
+ const stop=await next(draft,'Cancel');
+ assert.match(stop.answer,/cancelled/i);
+ assert.equal((await next(stop,'SKU T-04')).transfer_review,undefined);
+ const stale=await begin();
+ await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(stale.conversation_id)},{$set:{'messages.1.payload.transfer_input.expires':1}});
+ assert.match((await next(stale,'T-04')).answer,/expired/);
+ const other=await next(await begin(),'What are my sales today?');
+ assert.notEqual(other.intent,'stock_transfer');
+ assert.equal((await next(other,'T-04')).transfer_review,undefined);
+ const bad=await next(await begin(),'SKU t-04');
+ assert.equal(bad.transfer_review,undefined);
+ assert.match(bad.answer,/exact SKU/);
+ for (const [first,reply] of [[bad,'SKU T-04'],[await begin(),'Green rice'],[await begin(),'T-04']]){
+   const result=await next(first,reply);
+   assert.ok(result.transfer_review,JSON.stringify(result));
+   assert.equal(result.conversation_id,first.conversation_id);
+   const {plan}=result.transfer_snapshot;
+   assert.deepEqual([plan.quantity,plan.source.before,plan.source.after,plan.destination.before,plan.destination.after],[50,100,50,10,60]);
+   assert.deepEqual(await balances(),[100,10]);
+   await post('transfers/'+result.transfer_review+'/cancel');
+   const stored=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(first.conversation_id)});
+   const last=stored.messages.at(-1).payload;
+   assert.ok(!last.transfer_review&&!last.transfer_snapshot&&!last.transfer_input);
+ }
+ const pending=await next(await begin(),'T-04');
+ assert.ok(pending.transfer_review);
+ const ambiguity=await begin();
+ await item('OTHER',{name:'T-04',unit:'packs',available_quantity:100});
+ const ambiguous=await next(ambiguity,'T-04');
+ assert.equal(ambiguous.transfer_review,undefined);
+ assert.match(ambiguous.answer,/Several products/);
+ if(process.env.ASSIST_REFUND_REPLICA==='1'){
+   await post('transfers/'+pending.transfer_review+'/confirm',{transfer_snapshot:pending.transfer_snapshot},{status:409});
+   assert.deepEqual(await balances(),[100,10]);
+   const explicit=await next(ambiguous,'SKU T-04');
+   const route='transfers/'+explicit.transfer_review+'/confirm',body={transfer_snapshot:explicit.transfer_snapshot};
+   assert.equal((await post(route,body)).replay,false);
+   assert.equal((await post(route,body)).replay,true);
+   assert.deepEqual(await balances(),[50,60]);
+ }else assert.deepEqual(await balances(),[100,10]);
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+ const single=await ask(prompt);
+ assert.ok(!single.conversation_id);
+ assert.match(single.answer,/both branch names/);
+});
+
 test('approved branch transfer conserves stock, rolls back failures and resists replay',async t=>{
   const destination=new ObjectId(), users=db.collection('users'),items=db.collection('items');
   await db.collection('branches').insertOne({_id:destination,license,branch_name:'River'});

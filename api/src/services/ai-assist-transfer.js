@@ -24,13 +24,69 @@ async function context(req) {
   return { ctx, verify: require('./ai-assist-verified-read').beforeWrite(req, prefs) };
 }
 
-async function fromChat(req, text) {
+async function remember(req, question, data, transfer_input) {
+  const platform = require('./ask-posnic-platform.service');
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  if (!conversation_id) return data;
+  // A saved answer must never restore a live approval control.
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    intent: data.intent,
+    answer: data.transfer_review
+      ? 'Transfer review requested. Check the stock log for recorded movements.'
+      : data.answer,
+    transfer_input,
+  });
+  return { ...data, conversation_id };
+}
+
+function productReply(text) {
+  const value = text.trim();
+  if (/^(?:cancel|stop|never mind|nevermind|no)[.!]?$/i.test(value)) return { cancel: true };
+  const sku = /^sku(?:\s*:\s*|\s+)([\p{L}\p{N}._/-]{1,100})$/iu.exec(value);
+  if (sku) return { field: 'itemid', product: sku[1] };
+  if (
+    /^(?:yes|ok|okay|confirm|approve|transfer|move|shift|sku|today|yesterday|thanks|please|do|is|are|i|use|from|to)\b/i.test(
+      value
+    )
+  )
+    return null;
+  if (
+    /^(?:show|list|find|how|what|when|which|where|why|who|can|could|tell|give|create|add|edit|delete|return|refund|print|sell|pay|buy|order|prepare|draft|make|check|open|view|review|compare|sales|stock|inventory|purchase|report|help)\b/i.test(
+      value
+    )
+  )
+    return null;
+  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &.'’(),_/-]{0,159}$/u.test(value)
+    ? { field: 'name', product: value, matchCode: true }
+    : null;
+}
+
+async function resume(req, text, previous, reply) {
+  const pending = previous?.transfer_input;
+  if (previous?.intent !== 'stock_transfer' || !pending || !reply) return null;
+  const auth = await context(req);
+  if (reply.cancel || !(pending.expires > Date.now())) {
+    return remember(req, text, {
+      intent: 'stock_transfer',
+      answer: reply.cancel
+        ? 'Transfer request cancelled. No stock moved.'
+        : 'That request expired. Enter the transfer again. No stock moved.',
+    });
+  }
+  const { quantity, unit, from, to } = pending;
+  const data = await review(auth, { quantity, unit, from, to, ...reply });
+  return remember(req, text, data, data.transfer_review ? undefined : pending);
+}
+
+async function fromChat(req, text, preferences) {
   const m =
     /^(?:(?:please|can you|could you)\s+)*(?:transfer|move|shift)\s+(\d+)\s+(.+?)\s+from\s+(?:the\s+)?(.+?)\s+to\s+(?:the\s+)?(.+?)[.?!]?$/i.exec(
       text.trim()
     );
   if (!m) return null;
-  const { ctx, verify } = await context(req);
+  const auth = await context(req);
   const prefix = m[2].match(
     /^(?:(packs?|pieces?|bottles?|bags?|cartons?)|units?|items?|stock)(?:\s+of(?=\s|$))?(?:\s+|$)/i
   );
@@ -39,19 +95,46 @@ async function fromChat(req, text) {
   const field = /^sku\s+/i.test(description) ? 'itemid' : 'name';
   const product = description.replace(/^sku\s+/i, '').trim();
   const fullName = prefix && field === 'name' ? m[2].trim() : undefined;
-  const intent = 'stock_transfer';
-  if (!product)
-    return {
-      intent,
-      answer:
-        'Which product should I transfer? Include the product name or SKU with the quantity and both branch names. No stock moved.',
-    };
-  try {
-    const { id, plan } = await transfers.preview(
-      ctx,
-      { unit, quantity: Number(m[1]), field, product, fullName, from: m[3], to: m[4] },
-      verify
+  const order = { unit, quantity: Number(m[1]), from: m[3], to: m[4] };
+  if (!product) {
+    const intent = 'stock_transfer';
+    if (!Number.isSafeInteger(order.quantity) || order.quantity <= 0)
+      return { intent, answer: 'Enter a positive whole quantity. No stock moved.' };
+    if (!preferences?.store_conversations)
+      return {
+        intent,
+        answer:
+          'Which product should I transfer? Include the product name or SKU with the quantity and both branch names. No stock moved.',
+      };
+    return remember(
+      req,
+      text,
+      {
+        intent,
+        answer:
+          'Which product should I transfer? Enter the exact name or SKU.\n' +
+          order.quantity +
+          ' ' +
+          (unit || 'units') +
+          ' from ' +
+          order.from +
+          ' to ' +
+          order.to +
+          ' · No stock moved.',
+      },
+      { ...order, expires: Date.now() + 10 * 60 * 1000 }
     );
+  }
+  const data = await review(auth, { ...order, field, product, fullName });
+  return preferences?.store_conversations && req.body.conversation_id
+    ? remember(req, text, data)
+    : data;
+}
+
+async function review({ ctx, verify }, order) {
+  const intent = 'stock_transfer';
+  try {
+    const { id, plan } = await transfers.preview(ctx, order, verify);
     return {
       intent,
       transfer_review: id,
@@ -123,4 +206,4 @@ async function decide(req, res) {
     });
   }
 }
-module.exports = { fromChat, decide };
+module.exports = { fromChat, decide, productReply, resume };
