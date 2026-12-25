@@ -157,8 +157,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const check=()=>row.scrollWidth<=row.clientWidth+1 &&
             [...row.querySelectorAll('button')].every(b=>{
                 const box=b.getBoundingClientRect();
-                return box.width>=44 && box.height>=44 && b.scrollWidth<=b.clientWidth+1 &&
-                    b.querySelector('span').scrollWidth<=b.querySelector('span').clientWidth+1;
+                const span=b.querySelector('span');
+                // Icon actions have a clipped label for assistive technology.
+                const icon=b.matches('[data-action=editLine],[data-action=cancelLine]');
+                const readable=icon ? !!(b.querySelector('svg') && b.getAttribute('aria-label')) :
+                    span.scrollWidth<=span.clientWidth+1;
+                return box.width>=44 && box.height>=44 && b.scrollWidth<=b.clientWidth+1 && readable;
             });
         try{
             const regular=check();
