@@ -38883,6 +38883,51 @@ test('customer invoice lookup lists receipts for the named customer and period',
     JSON.stringify({result,today,ambiguous,selected},null,2));
 });
 
+test('invoice name corrections keep the original date and filters, then open only the displayed row',async()=>{
+ const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+ const customer=new ObjectId(),other=new ObjectId();
+ const customers=db.collection('customers'),sales=db.collection('sales');
+ await customers.insertMany([{...scope,_id:customer,name:'Kumar Ridge',phone:'55508291'},
+   {...scope,branch_id:otherBranch,name:'Kumar Ridge',phone:'55508291'}]);
+ const base={...scope,customer_id:customer,customer_name:'Kumar Ridge',sale_process:'Add',items_total:90,
+   payment_mode:'Cash',payment_status:'Paid',date:yesterday,items:[{item_name:'Oats',item_price:90,item_quantity:1}]};
+ await sales.insertMany([{...base,sales_id:'KR-1'},{...base,sales_id:'KR-2',payment_mode:'Card',items:[{item_name:'Tea',item_price:90,item_quantity:1}]},
+   {...base,sales_id:'KR-TODAY',date:new Date()},{...base,sales_id:'WRONG-CUSTOMER',customer_id:other},
+   {...base,sales_id:'WRONG-OUTLET',branch_id:otherBranch}]);
+ const query="Find yesterday's invoice for customer Kumer Ridge.";
+ const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+ const invoices=r=>r.recent_sales?.entries.map(e=>e.receipt);
+ for(const correction of ['Kumar Ridge','I meant Kumar Ridge','55508291']){
+   const miss=await ask(query);
+   assert(!miss.invoice_retry&&!miss.recent_sales);
+   const list=await next(miss,correction);
+   assert.deepEqual(invoices(list),['KR-2','KR-1'],list.answer);
+   const view=await next(list,'Show the second one');
+   assert.deepEqual(invoices(view),['KR-1'],view.answer);
+   assert.equal(view.receipt_context,list.recent_sales.entries[1].id);
+   assert.ok(view.recent_sales.entries[0].lines.length);
+   assert(!view.receipt_print&&!view.proposal&&!view.action);
+ }
+ for(const [filter,expected] of [["Find yesterday's cash invoices for customer Kumer Ridge.",['KR-1']],
+   ["Find invoices for customer Kumer Ridge containing Tea yesterday",['KR-2']],
+   ['Find unpaid invoices for customer Kumer Ridge yesterday',[]]]){
+   const result=await next(await ask(filter),'Kumar Ridge');
+   assert.deepEqual(invoices(result),expected,filter+' '+result.answer);
+ }
+ const miss=await ask(query);
+ await next(miss,'How to find low stock?');
+ assert(!(await next(miss,'Kumar Ridge')).recent_sales);
+ const list=await next(await ask(query),'Kumar Ridge');
+ await sales.updateOne({sales_id:'KR-1'},{$set:{customer_id:other}});
+ const stale=await next(list,'Open the second invoice');
+ assert(!stale.receipt_context&&!stale.receipt_print&&!stale.recent_sales);
+ await customers.insertOne({...scope,_id:other,name:'Kumar Ridge',phone:'55504782'});
+ const ambiguous=await next(await ask(query),'Kumar Ridge');
+ const choice=ambiguous.suggestions.find(s=>s.includes('8291'));
+ assert.ok(choice&&!choice.includes('55508291'));
+ assert.deepEqual(invoices(await next(ambiguous,choice)),['KR-2']);
+});
+
 test('customer invoice filters survive a date change and can be cleared independently',async()=>{
   const clock=require('moment-timezone').tz('Asia/Kolkata');
   const person=new ObjectId();
