@@ -2981,15 +2981,21 @@ $(document).on('click', '.po-download', async function () {
     var po = PosnicPro.purchaseorders._detail;
     var id = this.getAttribute('data-att');
     if (!po || !/^[a-f0-9]{24}$/.test(po._id) || !/^[a-f0-9]{24}$/.test(id)) return;
-    var token = PosnicPro.local.get('posnic_jwt_token');
+    var branch = PosnicPro.local.get('branch_id_set');
+    var headers = {};
+    if (branch) headers['X-Branch-Id'] = branch;
+    var device = PosnicPro.requestDeviceId();
+    if (device) headers['X-Device-Id'] = device;
+    var token = navigator.userAgent.includes('Electron') && localStorage.getItem('posnic_jwt_token');
+    if (token) headers.Authorization = 'Bearer ' + token;
     try {
-        var response = await fetch('api/receivings/' + po._id + '/attachments/' + id, {
-            headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', redirect: 'error'
+        var response = await fetch(API_URL + 'receivings/' + po._id + '/attachments/' + id, {
+            credentials: 'include', headers: headers, cache: 'no-store', redirect: 'error'
         });
         var ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' }[response.headers.get('Content-Type')];
         if (!response.ok || !ext) throw new Error();
         var blob = await response.blob();
-        if (po !== PosnicPro.purchaseorders._detail || token !== PosnicPro.local.get('posnic_jwt_token')) return;
+        if (po !== PosnicPro.purchaseorders._detail || branch !== PosnicPro.local.get('branch_id_set') || (token && token !== localStorage.getItem('posnic_jwt_token'))) return;
         var link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
         link.download = 'purchase-' + id + '.' + ext;
@@ -3007,22 +3013,16 @@ $(document).on('change', '#po_attach_file', function () {
     if (file.size > 10 * 1024 * 1024) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_that_file_is_over_10mb', 'That file is over 10MB.')); return; }
     var fd = new FormData();
     fd.append('file', file);
-    $.ajax({
-        url: 'api/receivings/' + po._id + '/attachments',
-        method: 'POST',
-        data: fd,
-        processData: false,
-        contentType: false,
-        headers: { Authorization: 'Bearer ' + PosnicPro.local.get('posnic_jwt_token') },
-        success: function (r) {
-            po.attachments = (po.attachments || []).concat([(r && r.data) || {}]);
-            PosnicPro.purchaseorders.renderAttachments(po.attachments);
-            PosnicPro.alert('success', PosnicPro.i18n.t('lang_attached', 'Attached.'));
-        },
-        error: function (xhr) {
-            var m = {}; try { m = JSON.parse(xhr.responseText); } catch (e) { }
-            PosnicPro.alert('error', m.message || 'Could not attach the file.');
-        }
+    PosnicPro.request({
+        url: 'receivings/' + po._id + '/attachments',
+        method: 'POST', data: fd, processData: false, contentType: false
+    }, function (r) {
+        if (po !== PosnicPro.purchaseorders._detail) return;
+        po.attachments = (po.attachments || []).concat([r.data]);
+        PosnicPro.purchaseorders.renderAttachments(po.attachments);
+        PosnicPro.alert('success', PosnicPro.i18n.t('lang_attached', 'Attached.'));
+    }, function (xhr) {
+        PosnicPro.alert('error', (xhr.responseJSON || {}).message || 'Could not attach the file.');
     });
 });
 $(document).on('click', '.po-attach-remove', function () {
