@@ -16,6 +16,22 @@ function gateway(branch) {
         test: key.startsWith('rzp_test_'),
       },
       client: () => new (require('razorpay'))({ key_id: key, key_secret: secret }),
+      // The Node SDK filters out X-Refund-Idempotency. Use the normal refund
+      // endpoint directly so only this POST receives the review-specific key.
+      async refund(paymentId, payload, refundKey) {
+        if (!/^pay_[a-zA-Z0-9]+$/.test(paymentId) || !refundKey) throw Error('Invalid refund');
+        const { data } = await require('axios').post(
+          'https://api.razorpay.com/v1/payments/' + paymentId + '/refund',
+          payload,
+          {
+            auth: { username: key, password: secret },
+            headers: { 'X-Refund-Idempotency': refundKey },
+            timeout: 15000,
+            maxRedirects: 0,
+          }
+        );
+        return data;
+      },
     };
   } catch {
     return null;
