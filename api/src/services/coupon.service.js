@@ -224,15 +224,19 @@ class CouponService {
   async commitOrder(db, order, quote, billTotal, insert) {
     if (!order.license || !order.branch_id || !quote.couponId || !db.client?.startSession)
       throw new Error('Coupon checkout unavailable');
+    const license = new ObjectId(String(order.license));
+    const branchId = new ObjectId(String(order.branch_id));
+    const couponId = new ObjectId(String(quote.couponId));
+    const code = norm(quote.code);
     const session = db.client.startSession();
     try {
       return await session.withTransaction(
         async () => {
           const filter = {
-            _id: oid(quote.couponId),
-            license: order.license,
-            code: norm(quote.code),
-            $or: [{ branch_id: null }, { branch_id: order.branch_id }],
+            _id: couponId,
+            license,
+            code,
+            $or: [{ branch_id: null }, { branch_id: branchId }],
           };
           const now = new Date();
           const coupon = await db
@@ -244,7 +248,7 @@ class CouponService {
             );
           if (!coupon) throw new Error('Coupon unavailable');
           const ledger = db.collection('coupon_redemptions');
-          const active = { license: order.license, coupon_id: coupon._id, voided: { $ne: true } };
+          const active = { license, coupon_id: couponId, voided: { $ne: true } };
           const timesUsed = await ledger.countDocuments(active, { session });
           // Public online orders do not supply a verified customer identity.
           const price = CouponService.computeDiscount(coupon, billTotal, { timesUsed, now });
@@ -260,10 +264,10 @@ class CouponService {
           if (!saved?.insertedId) throw new Error('Order was not saved');
           await ledger.insertOne(
             {
-              license: order.license,
-              branch_id: order.branch_id,
+              license,
+              branch_id: branchId,
               sale_id: saved.insertedId,
-              coupon_id: coupon._id,
+              coupon_id: couponId,
               code: coupon.code,
               customer_id: null,
               customer_name: '',
