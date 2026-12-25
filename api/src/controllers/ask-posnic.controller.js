@@ -278,6 +278,15 @@ async function requirePurchaseAccess(req, preferences) {
     );
 }
 
+// Enforce the permissions on the server-built draft regardless of which
+// conversation path selected its products.
+async function createPurchaseReview(req, payload) {
+  const current = await platform.getPreferences(req);
+  await requirePurchaseAccess(req, current);
+  if (payload.from_stock_report) requireReorderAccess(req, current);
+  return platform.createDraft(req, 'purchase_order', payload);
+}
+
 function aiContext(req) {
   const value = platform.scope(req);
   return { branchId: value.branch_id, licenseId: value.license };
@@ -1467,7 +1476,10 @@ class AskPosnicController {
         (priorReport?.intent === 'expiry_report'
           ? expiryPeriod
           : inventoryChat.expiryFilter(question));
-      if (reorderRequest || purchase || namedOrder || pendingPurchase || expiry) {
+      // Treat a report reference as a purchase request, including when a prior
+      // supplier prompt was pending. Use the same permission gate for every source.
+      if (reorderRequest) purchase = question;
+      if (purchase || namedOrder || pendingPurchase || expiry) {
         let data, mobileGroups;
         if (reorderRequest && req.assistAccess.state === 'community' && !req.assistAccess.cloud) {
           data = {
@@ -1672,7 +1684,7 @@ class AskPosnicController {
           }
           if (payload) {
             if (currency) payload.review_currency = currency;
-            const draft = await platform.createDraft(req, 'purchase_order', payload);
+            const draft = await createPurchaseReview(req, payload);
             if (!payload.from_stock_report)
               data.answer = payload.orders
                 .map(
