@@ -121,7 +121,7 @@ async function checkExport(req, res) {
   return res.json({ type: 'success', data: { rows, check } });
 }
 
-async function read(req, model, intent, period, current, previous, explain = false) {
+async function read(req, model, intent, period, current, previous, explain = false, daily = null) {
   if (!permitted(req.user, intent, false))
     return assistant.answerOverview('profit', { financials: false }, period);
   const { branchId, licenseId } = req.tenantContext;
@@ -162,9 +162,11 @@ async function read(req, model, intent, period, current, previous, explain = fal
       const missing = row.cost_missing_sales + prior.cost_missing_sales;
       if (missing)
         return unavailable(
-          'Profit unavailable because purchase cost is missing or invalid on ' +
-            missing +
-            (missing === 1 ? ' sale.' : ' sales.')
+          daily
+            ? daily.missingCost(missing)
+            : 'Profit unavailable because purchase cost is missing or invalid on ' +
+                missing +
+                (missing === 1 ? ' sale.' : ' sales.')
         );
       const prefix = code ? code + ' · ' : '';
       const fmt = (v) => v.toFixed(digits);
@@ -255,6 +257,7 @@ async function read(req, model, intent, period, current, previous, explain = fal
                   : ' Cash Book expenses excluded by the outlet setting.'),
           },
         };
+        if (daily && gross) daily.profit(report, code, value);
       } else {
         report = assistant.answerOverview(intent, overview(row), period, currency);
         if (intent !== 'profit') report.answer = prefix + report.answer;

@@ -2602,7 +2602,11 @@ class AskPosnicController {
         const manualTotal =
           state === 'community' &&
           recordedTotal &&
-          require('../services/ai-assist-daily-measure').manualMeasure(question, questionIntent);
+          require('../services/ai-assist-daily-measure').manualMeasure(
+            question,
+            questionIntent,
+            preferences.response_language
+          );
         if (manualTotal) answer = manualTotal;
         else if (recordedTotal && !assistant.allTime.test(question))
           answer =
@@ -3200,8 +3204,11 @@ class AskPosnicController {
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
         if (data.cloud_offer === 'signup' && ['gross_profit', 'receipt_average'].includes(intent))
           data.answer =
-            require('../services/ai-assist-daily-measure').manualMeasure(question, intent) ||
-            data.answer;
+            require('../services/ai-assist-daily-measure').manualMeasure(
+              question,
+              intent,
+              preferences.response_language
+            ) || data.answer;
         if (intent === 'recent_sales' && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'view',
@@ -4217,7 +4224,8 @@ class AskPosnicController {
           invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales)
             ? { ...recent, customerInvoices: true, periodList: true }
             : recent,
-          followup.measure
+          followup.measure,
+          preferences.response_language
         );
         if (report.employee_options && !preferences.store_conversations) {
           report.answer =
@@ -5291,7 +5299,17 @@ class AskPosnicController {
           model,
           intent,
           sessionWindow ? 'the current session' : label,
-          dates
+          dates,
+          undefined,
+          false,
+          intent === 'gross_profit' && !sessionWindow && !measureRange
+            ? require('../services/ai-assist-daily-report').dailyReport(
+                question,
+                intent,
+                preferences.response_language,
+                period
+              )
+            : null
         );
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
