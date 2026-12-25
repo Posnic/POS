@@ -19486,7 +19486,8 @@ test('cash review applies a bill discount only to the sale and rejects a stale c
 });
 
 test('return review selects a paid receipt with remaining stock and preserves a specific receipt reference',async()=>{
-  const sales=db.collection('sales'),date=new Date();
+  // Keep the newest (+300 ms) fixture in the past even on fast runners.
+  const sales=db.collection('sales'),date=new Date(Date.now()-1000);
   const row={...scope,date,sale_process:'PartialReturn',payment_status:'Paid',sales_id:'PART-1',
     items:[{item_name:'Tea',item_quantity:2}],items_return:[{returnArray:{returnValue:[{item_name:'Tea',item_quantity:1}]}}]};
   const {insertedId}=await sales.insertOne({...row});
