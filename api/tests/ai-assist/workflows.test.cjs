@@ -76362,8 +76362,14 @@ test('Spanish receipt averages preserve the time window and reject unhandled fil
     const result=await ask(question);
     assert.equal(result.intent,'receipt_average',question+' '+result.answer);
     assert.equal(result.period,period,question);
+    assert.match(result.answer,question.includes('hoje')?/Média por venda/:/Promedio por ticket/,question);
     assert.ok(result.answer.includes(value+'.00'),result.answer);
   }
+  const {responseLocale}=require('../../src/services/ai-assist-daily-measure');
+  assert.equal(responseLocale('¿Cuál es el promedio por ticket hoy hasta ahora?', 'receipt_average','en'),'en');
+  assert.equal(responseLocale('¿Cuál es el promedio por ticket hoy hasta ahora?', 'receipt_average','pt'),'pt');
+  assert.equal(responseLocale('¿Cuál es el promedio por ticket en Madrid hoy?', 'receipt_average','auto'),null);
+  assert.equal(responseLocale('Promedio por ticket ayer y hoy', 'receipt_average','auto'),null);
   const {averageIntent}=require('../../src/services/ai-assist-report-language');
   for(const q of ['promedio por ticket de Madrid','promedio por factura de Pedro','promedio por venta hasta ahora en caja 2','promedio por ticket ayer hasta ahora','promedio por ticket hoy y ayer'])
     assert.notEqual(averageIntent(q),'receipt_average',q);
