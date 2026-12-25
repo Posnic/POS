@@ -50898,6 +50898,14 @@ async function demandFixture(t){
   await orders.insertMany([order,{...order,status:'cancelled'},{...order,branch_id:otherBranch}]);
   return {orders,fixture,receipts,order};
 }
+test('forecast purchase follow-ups in Community give two manual steps without a draft',async()=>{
+ cloud=false;subscriptionState='community';
+ const report=await ask('Recommend reorder quantities');
+ assert.match(report.answer,/Low Stock.*incoming.*\nLive reports/);
+ const reply=await post('ask',{question:'Order those items',conversation_id:report.conversation_id});
+ assert.match(reply.answer,/Low Stock.*Restock/);
+ assert(!report.action&&!reply.purchase_review&&!reply.action);
+});
 async function forecastOrderFixture(t){
  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
  const old=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
