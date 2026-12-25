@@ -252,17 +252,26 @@ test('worksheet removal accepts legacy keys, rejects a different device and pres
 test('the actual close writer creates a stable scoped fact only after authorized close', async () => {
   const f = await fixture();
   assert.equal(await readRegisterClose(db, f.context, f.branchId, f.sessionId), null);
+  const shifts = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  assert.ok((await shifts.findOne(key)).updated_date instanceof Date);
+  // Simulate a database clock ahead of the closing process.
+  const checkpoint = new Date(Date.now() + 60000);
+  await shifts.updateOne(key, { $set: { updated_date: checkpoint } });
   const refused = await f.repository.registercloseUpdate({
     cash_register_id: f.sessionId,
     lock_device_id: 'wrong-till',
   });
   assert.equal(refused.statusCode, 409);
+  assert.deepEqual((await shifts.findOne(key)).updated_date, checkpoint);
   assert.equal(await readRegisterClose(db, f.context, f.branchId, f.sessionId), null);
   const closed = await f.repository.registercloseUpdate({
     cash_register_id: f.sessionId,
     lock_device_id: 'till-a',
   });
   assert.equal(closed.status, true);
+  const revision = (await shifts.findOne(key)).updated_date;
+  assert.ok(revision > checkpoint);
   const fact = await readRegisterClose(db, f.context, f.branchId, f.sessionId);
   assert.equal(fact.sessionId, f.sessionId);
   assert.equal(fact.registerName, 'Main till');
@@ -274,6 +283,7 @@ test('the actual close writer creates a stable scoped fact only after authorized
     lock_device_id: 'till-a',
   });
   assert.equal(duplicate.statusCode, 409);
+  assert.deepEqual((await shifts.findOne(key)).updated_date, revision);
   assert.deepEqual(await readRegisterClose(db, f.context, f.branchId, f.sessionId), fact);
   const source = await db.collection('cashregister').findOne({ _id: new ObjectId(f.sessionId) });
   const next = await f.repository.registeraddInsert({

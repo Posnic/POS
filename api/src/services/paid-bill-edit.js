@@ -79,7 +79,7 @@ async function recover(db, c, id) {
     for (const rid of job.registers) {
       const locked = await registers.updateOne(
         { ...scope(c), _id: rid, ...localRegister, register_status: 'Opened' },
-        { $addToSet: { payment_correction_locks: operation } }
+        { $currentDate: { updated_date: true }, $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
         // Unlock is the last drawer write. A close can win before the sale
@@ -120,7 +120,7 @@ async function recover(db, c, id) {
               register_status: 'Opened',
               payment_correction_locks: operation,
             },
-            { $pull: { payment_correction_locks: operation } }
+            { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
           );
         }
         fail('This register is closed. The bill cannot be corrected.', 409);
@@ -241,7 +241,7 @@ async function recover(db, c, id) {
         register_status: 'Opened',
         payment_correction_locks: operation,
       },
-      { $pull: { payment_correction_locks: operation } }
+      { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
     );
     return await finish();
   } finally {

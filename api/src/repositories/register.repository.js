@@ -81,6 +81,7 @@ class RegisterRepository {
           lock_device_id: document.lock_device_id ?? null,
         },
         {
+          $currentDate: { updated_date: true },
           $set: {
             current_user_id: typeof userId === 'string' ? new ObjectId(userId) : userId,
             lock_device_id: String(deviceId || 'unknown'),
@@ -599,6 +600,12 @@ class RegisterRepository {
             lock_device_id: document.lock_device_id ?? null,
           },
           {
+            ...(moved ||
+            !document.lock_device_id ||
+            !document.current_user_id ||
+            !document.lock_acquired_at
+              ? { $currentDate: { updated_date: true } }
+              : {}),
             $set: {
               current_user_id: currentUserIdToSave,
               lock_device_id: deviceId,
@@ -704,6 +711,9 @@ class RegisterRepository {
         opening_float: opening,
         register_status: REGISTER_STATUS.OPENED,
         register_opendate: new Date(),
+        // Incremental sync scans updated_date. An undated row is only
+        // discovered once, even when its journal changes after that scan.
+        updated_date: new Date(),
         register_closedate: '',
         register_sales: [],
         payment_note: '',
@@ -797,6 +807,7 @@ class RegisterRepository {
       }
 
       const result = await collection.updateOne(filter, {
+        $currentDate: { updated_date: true },
         $set: updateFields,
       });
 
@@ -900,7 +911,10 @@ class RegisterRepository {
         carried.length || row.cashInOutDetail === null
           ? { $set: { cashInOutDetail: [...carried, entry] } }
           : { $push: { cashInOutDetail: entry } };
-      const result = await collection.updateOne(filter, update);
+      const result = await collection.updateOne(filter, {
+        ...update,
+        $currentDate: { updated_date: true },
+      });
       if (!result.matchedCount) return conflict;
       return { status: true, data: entry, message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED };
     } catch {
@@ -953,7 +967,7 @@ class RegisterRepository {
       };
       const result = await collection.updateOne(
         { ...filter, cashInOutDetail: { $eq: entries } },
-        { $push: { cashInOutDetail: reversal } }
+        { $currentDate: { updated_date: true }, $push: { cashInOutDetail: reversal } }
       );
       if (!result.matchedCount)
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
@@ -990,7 +1004,7 @@ class RegisterRepository {
         licenseToMatch = new ObjectId(licenseToMatch);
       }
 
-      let correctionRevision, countedSnapshot, journal;
+      let correctionRevision, countedSnapshot, journal, closeRevision;
       const registerCollectionData = {
         register_status: REGISTER_STATUS.CLOSED,
         register_closedate: mongoDate,
@@ -1105,6 +1119,14 @@ class RegisterRepository {
             message: 'Check pending sales and refresh the register before closing.',
           };
         }
+        // Never leave the close at the same checkpoint as the last payment,
+        // even if both writes occur within one clock tick.
+        closeRevision = new Date(
+          Math.max(
+            Date.now(),
+            session.updated_date instanceof Date ? session.updated_date.getTime() + 1 : 0
+          )
+        );
         journal = {};
         for (const field of [
           'current_user_id',
@@ -1222,7 +1244,7 @@ class RegisterRepository {
                 lock_device_id: String(data.lock_device_id || 'unknown'),
               }),
         },
-        { $set: registerCollectionData, $currentDate: { updated_date: true } }
+        { $max: { updated_date: closeRevision }, $set: registerCollectionData }
       );
 
       if (!updateResult.matchedCount) {
@@ -1435,7 +1457,7 @@ class RegisterRepository {
           ...this.reportScope(),
           ...this.activeTillFilter(data),
         },
-        { $set: { payment_note: data.note }, $currentDate: { updated_date: true } }
+        { $currentDate: { updated_date: true }, $set: { payment_note: data.note } }
       );
       if (!result.matchedCount)
         return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
@@ -1935,6 +1957,7 @@ class RegisterRepository {
             }),
       },
       {
+        ...(registerId ? { $currentDate: { updated_date: true } } : {}),
         $push: { parked_checkout_locks: lock },
         $inc: { payment_correction_revision: 1 },
       }
@@ -1967,7 +1990,10 @@ class RegisterRepository {
     await require('../services/parked-sale-stock').retire(await BaseModel.getDb(), scope, marker);
     await collection.updateOne(
       { ...scope, _id: session._id },
-      { $pull: { parked_stock_cleanup: { attempt: marker.attempt } } }
+      {
+        ...(session.register_status ? { $currentDate: { updated_date: true } } : {}),
+        $pull: { parked_stock_cleanup: { attempt: marker.attempt } },
+      }
     );
   }
 
@@ -2190,7 +2216,7 @@ class RegisterRepository {
         'register_sales.sales_id': { $nin: ids },
         'register_sales.sale_id': { $nin: ids },
       },
-      { $push: { checkout_locks: lock } }
+      { $currentDate: { updated_date: true }, $push: { checkout_locks: lock } }
     );
     if (!result.matchedCount) return null;
     return {
@@ -2216,7 +2242,7 @@ class RegisterRepository {
         register_status: REGISTER_STATUS.OPENED,
         'checkout_locks.attempt': lock.attempt,
       },
-      update
+      { ...update, $currentDate: { updated_date: true } }
     );
   }
 
@@ -2238,7 +2264,7 @@ class RegisterRepository {
             ? { 'register_sales.sales_id': { $nin: ids }, 'register_sales.sale_id': { $nin: ids } }
             : {}),
         },
-        { $push: { register_sales: registerData } }
+        { $currentDate: { updated_date: true }, $push: { register_sales: registerData } }
       );
       if (!result.matchedCount)
         return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
@@ -2276,6 +2302,7 @@ class RegisterRepository {
           },
         },
         {
+          $currentDate: { updated_date: true },
           $set: {
             'register_sales.$.sales_id': saleObjectId,
             'register_sales.$.date': registerData.date,

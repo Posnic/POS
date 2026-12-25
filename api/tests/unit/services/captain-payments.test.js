@@ -1295,6 +1295,7 @@ test.each([
     expect(result.status).toBe(true);
     expect(after.register_sales).toEqual(before.register_sales);
     expect(after.refund_postings).toEqual(before.refund_postings);
+    expect(after.updated_date).toEqual(before.updated_date);
     expect(result.data.closing_expected).toBe(
       mixed ? (sameShift ? 140 : 80) : sameShift ? 170 : 65
     );
