@@ -159,6 +159,14 @@ test('both deploys stamp the asset version with the commit, and the tag they loo
   const products = read('order', 'products.html');
   const tag = (products.match(/\?v=([A-Za-z0-9._-]+)"/) || [])[1];
   assert.ok(tag, 'order/products.html carries no version tag');
+  const payment = read('order', 'payment.html');
+  for (const [page, asset] of [
+    [products, 'indexedDB.js'],
+    [payment, 'indexedDB.js'],
+    [payment, 'assets/payment/script.js'],
+  ]) {
+    assert.ok(page.includes('src="' + asset + '?v=' + tag + '"'), asset + ' must receive the deploy stamp');
+  }
   for (const { file, what } of DEPLOYS) {
     const workflow = read(file);
     assert.ok(
