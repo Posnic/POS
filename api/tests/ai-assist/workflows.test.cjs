@@ -75402,6 +75402,83 @@ test('unnamed checkout enquiries bind to an outlet basket or offer catalog selec
   if(process.env.ASSIST_BASKET_PROOF)fs.writeFileSync(process.env.ASSIST_BASKET_PROOF,JSON.stringify({proof,start,next,split,again},null,2));
 });
 
+test('daily product questions rank units independently from revenue and keep only unsold stock',async()=>{
+  await setMode('ask');
+  for(const [name,qty,price] of [['Pad',6,42],['Pen',2,210],['Binder',0,10]]){
+    const id=await item(name.toUpperCase(),{name,available_quantity:50,selling_price:price,company_price:4,tax_type:'inclusive',track_inventory:true});
+    const amount=price*qty;
+    if(qty)await call('/api/sales',{method:'POST',body:{sales_total:amount,payment_mode:'Cash',multi_payment:{Cash:amount},
+      billing_transaction_id:'units-'+name,items:[{item_id:String(id),item_name:name,item_quantity:qty,item_price_total:amount,sale_inline_item_price:price,tax:0,tax_type:'inclusive'}]}});
+  }
+  await item('AWAY',{available_quantity:50,branch_id:otherBranch});
+  await item('OUT',{available_quantity:0});
+  const snap=()=>Promise.all(['items','sales','stocklogs'].map(k=>db.collection(k).find({}).sort({_id:1}).toArray()));
+  const before=await snap();
+  const cases=[
+    ['What’s been flying off the shelves the most by unit count today?',/Best sellers/,true],
+    ['¿Qué se vendió más en unidades hoy?',/Más vendidos/,true],
+    ['Qual foi o produto mais vendido hoje em quantidade de unidades?',/Mais vendidos/,true],
+    ['आज सबसे ज्यादा यूनिट में कौन सा सामान बिका है?',/बिके उत्पाद/,true],
+    ['இன்றைக்கு எந்த பொருளை அதிக எண்ணிக்கையில் விற்றோம்?',/விற்ற பொருட்கள்/,true],
+    ['Which items that are currently in stock have not been sold even once today?',/no sales/],
+    ['¿Qué artículos en inventario no han vendido nada hoy?',/sin ventas/],
+    ['Quais itens estão sem venda hoje mas ainda têm estoque?',/sem vendas/],
+    ['आज कोई बिक्री न होने वाले स्टॉक में मौजूद आइटम कौन से हैं?',/बिना बिक्री/],
+    ['இன்றைக்கு விற்பனை இல்லாமல் இருக்கும் ஸ்டாக் பொருட்கள் எவை?',/விற்பனையாகாத/],
+  ];
+  for(const [q,label,ranking] of cases){
+    const r=await ask(q);
+    assert.equal(r.intent,ranking?'top_items':'no_sale_items',q+' '+r.answer);
+    assert.equal(r.period,'today');
+    assert.match(r.answer,label);
+    assert(r.answer.split('\n').length<=2&&!r.action&&!r.proposal);
+    if(ranking)assert.deepEqual(r.presentation.rows,[['Pad',6],['Pen',2]]);
+    else assert.deepEqual(r.presentation.rows.map(row=>row.slice(0,3)),[['Binder',0,50]]);
+    const payload={intent:r.intent,from:r.scope.from,to:r.scope.to,report_branch:String(branch),check:r.ranking_export.check};
+    assert.deepEqual((await post('reports/product-ranking',payload)).rows,r.presentation.rows);
+    await post('reports/product-ranking',payload,{bearer:staffToken,status:403});
+  }
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Which items sold the most by revenue today?', 'What items sold the most by units today in Outlet 2?',
+    'Which products have no stock today?', 'Which products sold nothing today except Pad?',
+    '¿Qué productos no han vendido nada hoy en Madrid?', 'Quais itens estão sem venda hoje e ontem?', 'Quais itens sem nenhuma saída hoje?',
+    'आज तक किन चीज़ों की एक भी बिक्री नहीं हुई है?'])assert.equal(daily.dailyMeasure(q),null,q);
+  cloud=false;subscriptionState='community';
+  for(const [q] of cases){
+    const r=await ask(q);
+    assert.match(r.answer,/Sales History/,q+' '+r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert(!r.presentation&&!r.action&&!r.proposal);
+  }
+  assert.deepEqual(await snap(),before);
+});
+
+test('unsold stock distinguishes Hindi history from today and honours clarification choices',async()=>{
+  const prior=await item('PRIOR',{available_quantity:12});
+  await item('NEVER',{available_quantity:3});
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(Date.now()-86400000),items:[{item_id:prior,item_quantity:1}]});
+  const summary=await ask("What's not moving today? Got a list of things with no sales?");
+  assert.equal(summary.intent,'no_sale_items');
+  assert.match(summary.answer,/2 stocked products/);
+  assert.ok(summary.answer.length<100,summary.answer);
+  const history=await ask('आज तक किन चीज़ों की एक भी बिक्री नहीं हुई है?');
+  assert.equal(history.period,'all_time');
+  assert.equal(history.scope.from,null);
+  assert.match(history.answer,/पूरे उपलब्ध इतिहास में.*1$/);
+  assert.deepEqual(history.presentation.rows.map(a=>a[0]),['Drink NEVER']);
+  const today=await ask('आज अभी तक जिन चीज़ों की एक भी बिक्री नहीं हुई, उनकी लिस्ट बनाओ?');
+  assert.equal(today.period,'today');
+  assert.deepEqual(today.presentation.rows.map(a=>a[0]).sort(),['Drink NEVER','Drink PRIOR']);
+  for(const question of ["What's been sitting there all day with no takers?",'இன்றைக்கு சில்லறை ரூப்பாத்துல ஒண்ணும் விற்காத, ஸ்டாக்ல இருக்கிற பொருட்கள் எவை?']){
+    const choice=await ask(question);
+    assert.equal(choice.intent,'clarification');
+    assert(!choice.presentation&&!choice.action);
+    const matched=await post('ask',{conversation_id:choice.conversation_id,question:choice.suggestions[0]});
+    assert.equal(matched.intent,'no_sale_items');
+    assert.deepEqual(matched.presentation.rows,today.presentation.rows);
+  }
+});
+
 test('zero sales across languages exclude one-unit sellers without confusing empty shelves',async t=>{
   const lang=require('../../src/services/ai-assist-report-language');
   const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,
