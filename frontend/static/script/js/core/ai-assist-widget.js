@@ -10809,7 +10809,13 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatSession())return;
+            const draftActions=feed.find('.assist-sale-review .assist-record-actions').last();
+            const checkoutDraft=!cashReview&&draftActions.data('checkoutDraft')||undefined;
+            const r=await request('ask',{question,checkout_draft:checkoutDraft,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatSession())return;
+            if(checkoutDraft){
+                draftActions.removeData('checkoutDraft');
+                if(r.cash_review||r.split_amounts)draftActions.remove();
+            }
             await refreshOpenReports(r,revision);
             if(revision!==turn||!currentChatSession())return;
             clearInterval(elapsedTimer);
@@ -10975,6 +10981,7 @@ $(function () {
                 }
                 const actions=$('<div class="assist-record-actions">').appendTo(card);
                 const branch=String(preview.scope.branch_id);
+                actions.data('checkoutDraft',{branch_id:branch,lines_text:basket.lines.map(l=>l.qty+' x '+l.item_id).join('\n')});
                 const current=()=>String(PosnicPro.local.get('branch_id_set'))===branch && revision===turn;
                 approvalButton(actions,'Review cash payment',revision,async button=>{
                     if(!current())throw new Error('The outlet changed. Prepare the basket again.');
