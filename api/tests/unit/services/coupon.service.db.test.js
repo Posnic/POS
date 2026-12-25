@@ -17,6 +17,7 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$eq' in qv) return String(dv) === String(qv.$eq);
       if ('$ne' in qv)
         return String(dv) !== String(qv.$ne) && !(dv === undefined && qv.$ne === true);
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
@@ -250,6 +251,8 @@ describe('CouponService.reverse (DB)', () => {
     const r = await svc.reverse(SALE_ID);
     expect(r.data.reversed).toBe(1);
     expect(redemptions._docs[0].voided).toBe(true);
+    expect(coupons._docs[0].times_used).toBe(0);
+    expect((await svc.reverse(SALE_ID)).data.reversed).toBe(0);
     expect(coupons._docs[0].times_used).toBe(0);
   });
 

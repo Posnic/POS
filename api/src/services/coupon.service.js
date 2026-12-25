@@ -5,6 +5,12 @@ const BaseModel = require('../models/base.model');
 const { COUPON_TYPE, DEFAULT_COUPON, MESSAGES } = require('../constants/coupon.constants');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
+// Preserve stored BSON types for old string IDs and current ObjectIds.
+function couponKey(value) {
+  if (value instanceof ObjectId) return new ObjectId(value.toHexString());
+  if (typeof value === 'string' && value.trim()) return String(value);
+  throw new TypeError('A coupon record identifier is required');
+}
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const norm = (code) =>
   String(code || '')
@@ -94,7 +100,9 @@ class CouponService {
   async getByCode(code, license = BaseModel.license) {
     if (!license) return null;
     const db = await BaseModel.getDb();
-    return db.collection('coupons').findOne({ license, code: norm(code) });
+    return db
+      .collection('coupons')
+      .findOne({ license: { $eq: couponKey(license) }, code: norm(code) });
   }
 
   async list(branchId, { activeOnly = false } = {}) {
@@ -629,27 +637,28 @@ class CouponService {
 
   /** Void a sale's coupon redemptions and free the uses back up (on cancel/return). */
   async reverse(saleId) {
+    const license = couponKey(BaseModel.license);
+    const saleKey = oid(couponKey(saleId));
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
     const rows = await redemptions
-      .find({ sale_id: oid(saleId), license: BaseModel.license, voided: { $ne: true } })
+      .find({ sale_id: saleKey, license, voided: { $ne: true } })
       .toArray();
     if (!rows.length) return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
     const now = new Date();
     let reversed = 0;
     for (const row of rows) {
+      const redemptionId = couponKey(row._id);
+      const couponId = row.coupon_id == null ? null : couponKey(row.coupon_id);
       const changed = await redemptions.updateOne(
-        { _id: row._id, license: BaseModel.license, voided: { $ne: true } },
+        { _id: { $eq: redemptionId }, sale_id: saleKey, license, voided: { $ne: true } },
         { $set: { voided: true, voided_date: now } }
       );
       if (!changed.modifiedCount) continue;
-      if (row.coupon_id) {
+      if (couponId) {
         await db
           .collection('coupons')
-          .updateOne(
-            { _id: row.coupon_id, license: BaseModel.license },
-            { $inc: { times_used: -1 } }
-          );
+          .updateOne({ _id: { $eq: couponId }, license }, { $inc: { times_used: -1 } });
       }
       reversed += 1;
     }
