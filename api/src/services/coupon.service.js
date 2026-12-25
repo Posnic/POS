@@ -219,6 +219,75 @@ class CouponService {
     };
   }
 
+  // Serialize final decisions for a campaign by writing its document first.
+  // A transaction retry gets a fresh snapshot of the active redemption ledger.
+  async commitOrder(db, order, quote, billTotal, insert) {
+    if (!order.license || !order.branch_id || !quote.couponId || !db.client?.startSession)
+      throw new Error('Coupon checkout unavailable');
+    const session = db.client.startSession();
+    try {
+      return await session.withTransaction(
+        async () => {
+          const filter = {
+            _id: oid(quote.couponId),
+            license: order.license,
+            code: norm(quote.code),
+            $or: [{ branch_id: null }, { branch_id: order.branch_id }],
+          };
+          const now = new Date();
+          const coupon = await db
+            .collection('coupons')
+            .findOneAndUpdate(
+              filter,
+              { $inc: { times_used: 1 }, $set: { updated_date: now } },
+              { session, returnDocument: 'before', includeResultMetadata: false }
+            );
+          if (!coupon) throw new Error('Coupon unavailable');
+          const ledger = db.collection('coupon_redemptions');
+          const active = { license: order.license, coupon_id: coupon._id, voided: { $ne: true } };
+          const timesUsed = await ledger.countDocuments(active, { session });
+          // Public online orders do not supply a verified customer identity.
+          const price = CouponService.computeDiscount(coupon, billTotal, { timesUsed, now });
+          if (
+            !price.valid ||
+            price.discount !== round2(order.coupon_discount) ||
+            price.discount !== round2(quote.discount) ||
+            price.discount > round2(billTotal) ||
+            (coupon.currency || '') !== (quote.currency || '')
+          )
+            throw new Error('Coupon must be reviewed');
+          const saved = await insert(session);
+          if (!saved?.insertedId) throw new Error('Order was not saved');
+          await ledger.insertOne(
+            {
+              license: order.license,
+              branch_id: order.branch_id,
+              sale_id: saved.insertedId,
+              coupon_id: coupon._id,
+              code: coupon.code,
+              customer_id: null,
+              customer_name: '',
+              reference: order.sales_id,
+              discount: price.discount,
+              bill_total: round2(billTotal),
+              currency: coupon.currency || '',
+              voided: false,
+              date: now,
+              created_date: now,
+              changed_by: '',
+              changed_by_id: null,
+            },
+            { session }
+          );
+          return saved;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+      );
+    } finally {
+      await session.endSession();
+    }
+  }
+
   /**
    * Record a coupon redemption against a committed sale and bump the coupon's
    * usage counter. Idempotent per sale, so a retry cannot count a coupon twice.
@@ -279,11 +348,18 @@ class CouponService {
     const now = new Date();
     let reversed = 0;
     for (const row of rows) {
-      await redemptions.updateOne({ _id: row._id }, { $set: { voided: true, voided_date: now } });
+      const changed = await redemptions.updateOne(
+        { _id: row._id, license: BaseModel.license, voided: { $ne: true } },
+        { $set: { voided: true, voided_date: now } }
+      );
+      if (!changed.modifiedCount) continue;
       if (row.coupon_id) {
         await db
           .collection('coupons')
-          .updateOne({ _id: row.coupon_id }, { $inc: { times_used: -1 } });
+          .updateOne(
+            { _id: row.coupon_id, license: BaseModel.license },
+            { $inc: { times_used: -1 } }
+          );
       }
       reversed += 1;
     }
