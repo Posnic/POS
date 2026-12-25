@@ -260,6 +260,7 @@ PosnicPro.users = {
         if (!$('#users_filter_panel').length) { return; }
         if (!force && $('#users_filter_panel').data('mounted')) { return; }
         $('#users_filter_panel').data('mounted', true);
+        var canSeeEmail = ['owner', 'super_admin'].includes(PosnicPro.local.get('usertype'));
         PosnicPro.listFilter.mount({
             key: 'users',
             rows: '#users_list_rows',
@@ -268,12 +269,12 @@ PosnicPro.users = {
             showTotal: true,
             button: '#users_filter_btn',
             dateField: PosnicPro.i18n.t('lang_created_date', 'Created date'),
-            searchPlaceholder: PosnicPro.i18n.t('lang_search_employee_records', 'Search employees by name or email'),
+            searchPlaceholder: canSeeEmail ? PosnicPro.i18n.t('lang_search_employee_records', 'Search employees by name or email') : 'Search employees by name',
             searchFields: [
                 { value: 'all', label: PosnicPro.i18n.t('lang_all_fields', 'All fields') },
                 { value: 'username', label: PosnicPro.i18n.t('lang_name_title', 'Name') },
                 { value: 'email', label: PosnicPro.i18n.t('lang_email_title', 'Email') }
-            ],
+            ].filter(function (field) { return canSeeEmail || field.value !== 'email'; }),
             onChange: function () { PosnicPro.users.loadList(1); }
         });
     },
@@ -281,7 +282,15 @@ PosnicPro.users = {
         PosnicPro.users.mountFilters();
         var self = PosnicPro.users;
         if (page) { self._page = page; }
-        var filters = PosnicPro.listFilter.legacyFilters('users', { dateKey:'created_date' });
+        var state = PosnicPro.listFilter.state('users');
+        var filters = {
+            term: PosnicPro.listFilter._applied(state) || '',
+            field: state.field || 'all',
+            exact: !!state.exact,
+            from: state.from ? state.from.toISOString() : undefined,
+            to: state.to ? state.to.toISOString() : undefined,
+            id: state.pickedId && state._picked ? state.pickedId : undefined
+        };
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         PosnicPro.listFilter.request('users', {
             url: 'users',
@@ -2588,10 +2597,10 @@ $(function () {
             var suggestions = [];
             var params = {
                 url: 'users/getUserAjaxList',
-                data: 'query=' + query
+                data: { query: query }
             };
             PosnicPro.get(params, function (response) {
-                suggestions: $.map(response.suggestions, function (dataItem) {
+                $.map(response.data.suggestions, function (dataItem) {
                     suggestions.push({"value": dataItem.name, "data": dataItem});
                 });
                 result["suggestions"] = suggestions;
@@ -2603,7 +2612,7 @@ $(function () {
         },
         autoSelectFirst: true,
         onSelect: function (suggestion) {
-            $('#search_user_id').val(suggestion.data.userid);
+            $('#search_user_id').val(suggestion.data.id);
             $('#search_register_id').val(suggestion.data.registerid);
             $('#search_register_name').val(suggestion.data.registername);
         }
