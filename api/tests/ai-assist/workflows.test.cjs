@@ -33316,6 +33316,37 @@ test('checkout preview resolves known package aliases without selecting another 
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('checkout keeps the displayed basket through tax and stock reads until the next edit',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const id=await item('OATS',{selling_price:80,available_quantity:10});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const {conversation_id}=await ask('Create a bill for 2 OATS.');
+ assert.ok(conversation_id);
+ const checkout_draft={branch_id:String(branch),lines_text:'2 x '+id};
+ const follow=question=>post('ask',{question,conversation_id,checkout_draft});
+ const edit='Apply a 10% discount and complete the sale.';
+ const tax='Calculate the total including applicable taxes.';
+ const quote=await follow(tax);
+ assert.equal(quote.checkout_draft_active,true,quote.answer);
+ await post('ask',{question:edit,conversation_id,checkout_draft:{...checkout_draft,lines_text:'3 x '+id}},{status:409});
+ const stock=await follow('Identify whether the requested products are available.');
+ assert.equal(stock.checkout_draft_active,true,stock.answer);
+ await db.collection('items').updateOne({_id:id},{$set:{selling_price:90}});
+ const review=await follow(edit);
+ assert.ok(review.cash_review,review.answer);
+ assert.equal(review.receipt_summary.total,162);
+ await post('ask',{question:edit,conversation_id,checkout_draft},{status:409});
+ const other=await ask('Calculate the total for 2 OATS');
+ assert.equal(other.intent,'price_estimate');
+ assert(!other.checkout_draft_active);
+ await post('ask',{question:edit,conversation_id:other.conversation_id,checkout_draft},{status:409});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+});
+
 test('an unsubmitted checkout supplies exact quantities to tax, availability and shortage questions',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
