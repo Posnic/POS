@@ -493,6 +493,8 @@ PosnicPro.registerroot = {
         picker.off('select2:open.registerReport').on('select2:open.registerReport', function () {
             var dropdown = picker.data('select2')?.dropdown;
             if (dropdown?._keyUpPrevented) dropdown._keyUpPrevented = false;
+            // Accept the first keystroke immediately, even in a background Electron window.
+            dropdown?.$search?.[0]?.focus();
         });
         picker.empty().trigger('change.select2');
         loader.find('.loadingSpinner,.register-report-error').remove();
