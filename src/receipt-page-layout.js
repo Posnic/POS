@@ -23,13 +23,14 @@
     var headLimit = doc.getElementById('rd-print-head-limit');
     if (headLimit) headLimit.remove();
     // Chromium rounds the paper box and glyph advances independently.
-    // Leave half a millimetre inside the head for the rightmost amount.
+    // Legacy receipts need a rounding guard. New 80 mm designs already
+    // reserve 3 mm on the right, so keep their full head width like raster.
     if (receipt && (format === '80' || fourInch)) {
       headLimit = doc.createElement('style');
       headLimit.id = 'rd-print-head-limit';
       headLimit.textContent = fourInch
         ? '.rd-document[data-receipt-design]{box-sizing:border-box!important;width:99.5mm!important;max-width:99.5mm!important;margin:0!important}'
-        : '.rd-document[data-receipt-design="80"]{max-width:' + (width - 0.5) + 'mm!important;}';
+        : '.rd-document[data-receipt-design="80"]{max-width:' + (receipt.getAttribute('data-roll-insets') != null ? width : width - 0.5) + 'mm!important;}';
       (doc.body || doc.head).appendChild(headLimit);
     }
     // Plain HTML slips have no designer marker. Constrain their containing
