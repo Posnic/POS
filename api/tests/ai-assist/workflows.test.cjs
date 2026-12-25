@@ -33297,6 +33297,40 @@ test('original bill request opens a two-product checkout basket without assuming
   if (process.env.ASSIST_BILL_BASKET) fs.writeFileSync(process.env.ASSIST_BILL_BASKET,JSON.stringify({instruction,reply,cart},null,2));
 });
 
+test('an unsubmitted checkout supplies exact quantities to tax, availability and shortage questions',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const pepsi=await item('PEPSI',{name:'Pepsi',selling_price:40,unit:'bottle',tax:18,tax_type:'exclusive'});
+ await item('CHIPS',{name:'Chips',selling_price:21,unit:'packet',tax:5,tax_type:'inclusive'});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const init=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
+ const basket=await post('checkout/preview',{lines_text:init.action.lines_text});
+ const checkout_draft={branch_id:String(branch),lines_text:basket.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
+ const tax='Calculate the total including applicable taxes.';
+ const stock='Identify whether the requested products are available.';
+ const alternatives='Recommend alternative products when stock is unavailable.';
+ const {conversation_id}=init;
+ const read=question=>post('ask',{question,conversation_id});
+ const before=await db.collection('assist_cash_reviews').countDocuments();
+ await post('ask',{question:tax,conversation_id,checkout_draft:{...checkout_draft,branch_id:String(new ObjectId())}},{status:409});
+ const result=await post('ask',{question:tax,conversation_id,checkout_draft});
+ assert.equal(basket.receipt_summary.total,299);
+ assert.equal(basket.receipt_summary.tax,39);
+ assert.equal(result.intent,'price_estimate');
+ assert.deepEqual(result.presentation.rows,[['Pepsi',5,'INR 36.00','INR 236.00'],['Chips',3,'INR 3.00','INR 63.00']]);
+ assert.match(result.answer,/299[.]00/);
+ await db.collection('items').updateOne({_id:pepsi},{$set:{available_quantity:2}});
+ const availability=await read(stock);
+ assert.deepEqual(availability.presentation.rows,[['Pepsi',5,2,'Short by 3'],['Chips',3,10,'Available']]);
+ const suggestions=await read(alternatives);
+ assert(!suggestions.proposal&&!suggestions.cash_review);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments(),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:pepsi})).available_quantity,2);
+});
+
 test('missing bill edits guide checkout and preserve a requested discount on a fresh draft', async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

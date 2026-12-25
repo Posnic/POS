@@ -8,7 +8,7 @@ const {
 } = require('./ai-assist-sale-values');
 const platform = require('./ask-posnic-platform.service');
 const { allowed } = require('./ai-assist-operator');
-const { chatLines, countedItem } = require('./ai-assist-order-lines');
+const { chatLines, checkoutLines, countedItem } = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
 const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
@@ -420,6 +420,27 @@ async function followUp(req, text, subject, local) {
     .replace(/^(?:please |can you |could you )/, '')
     .replace(/\s+/g, ' ');
   const { price, unit } = priceReference(input);
+  if (subject && req.body.checkout_draft) {
+    const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    const lines = checkoutLines(req, previous)
+      .split('\n')
+      .map((line) => {
+        const [qty, id] = line.split(' x ');
+        return { qty: Number(qty), id };
+      });
+    if (lines.length > 30 || lines.some((line) => !validQuantity(line.qty)))
+      return {
+        kind: subject,
+        clarify: 'Review the quantities and check up to 30 items at a time.',
+      };
+    return {
+      kind: subject,
+      lines: lines.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'),
+      shortagesOnly: subject === 'alternatives' && /\b(?:when|if)\b/.test(input),
+    };
+  }
   if (!req.body.conversation_id && !price && !unit) return null;
   if (
     /^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(
