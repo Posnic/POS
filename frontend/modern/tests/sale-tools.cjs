@@ -104,6 +104,10 @@ module.exports=async function saleTools(page,{origin,db}){
         await page.keyboard.press('Enter');
         await page.waitForSelector('#classic-salesperson .seller-trigger.assigned',{visible:true});
     }
+    if(!desktop){
+        await page.mouse.move(25,175);
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
+    }
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#tendered_amount:focus');
@@ -114,6 +118,7 @@ module.exports=async function saleTools(page,{origin,db}){
             host?.querySelector('iframe')?.contentDocument?.body?.innerText.length>20;
     },{timeout:45000});
     await snap('tools-payment');
+    assert.equal(await page.$eval('.leftbar',el=>getComputedStyle(el).visibility),'hidden');
     assert.equal(await db.collection('sales').countDocuments(),0);
     await page.focus('button.infobar-tender-close:not(.table-selection-close)');
     await page.keyboard.press('Enter');
@@ -126,6 +131,11 @@ module.exports=async function saleTools(page,{origin,db}){
     },{timeout:12000});
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+    if(!desktop){
+        await page.mouse.move(30,180);
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
+        await page.mouse.move(650,300);
+    }
     await page.evaluate(()=>location.hash='#/dashboard');
     await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:7000});
     if(desktop){

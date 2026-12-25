@@ -8961,3 +8961,8 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     object-fit: contain;
     max-height: clamp(48px, 10vh, 112px);
 }
+
+/* A parked pointer must not open the navigation over tender or its cash keys. */
+body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
+    visibility: hidden;
+}
