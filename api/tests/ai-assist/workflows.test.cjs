@@ -5847,6 +5847,9 @@ test('item tax correction only uses one exact active product in the current outl
  assert.deepEqual(await read(),before);
 });
 test('outlet default tax keeps multiple prices and conflicting rates out of automatic item creation',async()=>{
+  // Prior cases share this disposable outlet. Its TTL monitor can remove
+  // their expired proposals between the two full-outlet snapshots.
+  await db.collection('assist_proposals').deleteMany(scope);
   await setMode('auto');
   const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
   await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
