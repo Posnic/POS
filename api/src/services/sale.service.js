@@ -4653,7 +4653,13 @@ module.exports = {
     salesRepository.markKitchenPrintedModel(saleIds, printedIndexes, printedKeys),
   createOnlineOrder: async (
     data,
-    { SaleModel, staffOrder = false, paperOrder = null, trustedCheckout = false } = {}
+    {
+      SaleModel,
+      staffOrder = false,
+      paperOrder = null,
+      trustedCheckout = false,
+      reviewCoupon = false,
+    } = {}
   ) =>
     salesRepository.createOnlineOrder(data, {
       SaleModel: getModel(SaleModel),
@@ -4661,6 +4667,7 @@ module.exports = {
       staffOrder,
       paperOrder,
       trustedCheckout,
+      reviewCoupon,
       // All configured-table submissions participate, including older clients.
       seatingProtocol: true,
     }),
