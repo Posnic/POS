@@ -599,11 +599,29 @@ PosnicPro = {
         if (['available', 'queued', 'sent', 'declined'].indexOf(status) < 0) return;
         row = $('<li id="offline_branch_request" class="media dropdown-item">').insertBefore($('#logout').closest('li'));
         var launch = $('<button type="button" class="btn btn-link text-left">').appendTo(row);
-        launch.text(status === 'available' ? 'Request offline branch' : 'Offline branch request');
+        var cloud = document.defaultView.electronAPI && document.defaultView.electronAPI.cloud;
+        var online = cloud && typeof cloud.openWebPOS === 'function';
+        launch.text(online ? 'More branches' : status === 'available' ? 'Request offline branch' : 'Offline branch request');
         launch.on('click', function () {
             var dialog = $('<dialog aria-labelledby="offline-request-title">').appendTo(document.body);
             dialog.css({width: 'min(430px, 92vw)', padding: '24px', border: '1px solid #bad4ec', borderRadius: '12px', background: '#f6faff', color: '#153452'});
-            $('<h4 id="offline-request-title">').text('Offline branch access').appendTo(dialog);
+            $('<h4 id="offline-request-title">').text(online ? 'More branches' : 'Offline branch access').appendTo(dialog);
+            if (online) {
+                $('<p>').text('Use another branch online without downloading it to this till. Check which account is signed in before choosing a branch.').appendTo(dialog);
+                var web = $('<button type="button" class="btn btn-outline-primary">').text('Open Web POS ↗').appendTo(dialog);
+                var message = $('<p role="status" class="mt-2">').appendTo(dialog);
+                web.on('click', async function () {
+                    if (web.prop('disabled')) return;
+                    web.prop('disabled', true);
+                    message.text('Checking the linked shop…');
+                    var opened = false;
+                    try { opened = await cloud.openWebPOS(); } catch (_) { /* Keep local billing available. */ }
+                    message.text(opened ? 'Continue in your browser. Sign out when finished.' : 'Could not open Web POS. Check your internet connection and shop link.');
+                    web.prop('disabled', false);
+                });
+                $('<hr>').appendTo(dialog);
+                $('<h5>').text('Request offline access').appendTo(dialog);
+            }
             var form = $('<form>').appendTo(dialog);
             var info = $('<p role="status">').appendTo(form);
             var close = $('<button type="button" class="btn btn-light">').text('Close').appendTo(form);
@@ -636,7 +654,7 @@ PosnicPro = {
                 info.text(state === 'declined' ? 'The owner declined this request. Your current branches and registers are unchanged. You can request again when the 24-hour request period ends.' :
                     state === 'sent' ? 'Sent to the owner. Restart POS after approval to prepare the branch.' :
                     'Queued on this till. It will send when sync is online.');
-                launch.text('Offline branch request');
+                if (!online) launch.text('Offline branch request');
             }
             if (status !== 'available') {
                 describe(status);

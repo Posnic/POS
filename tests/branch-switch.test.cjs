@@ -153,7 +153,7 @@ test('branch search skips idle measurements but preserves placeholders, changes 
     win.close();
 });
 
-test('a managed till requests a label once and cannot grant itself a location', () => {
+test('a managed till requests a label once and cannot grant itself a location', async () => {
     const dom = new JSDOM('<ul><li><a id="logout">Sign out</a></li></ul>', {runScripts:'outside-only'});
     const win=dom.window;
     win.eval(fs.readFileSync(require.resolve('../frontend/static/script/js/jquery.min.js'), 'utf8'));
@@ -164,10 +164,27 @@ test('a managed till requests a label once and cannot grant itself a location', 
     const requests=[];
     const PosnicPro={post: (body,done)=>requests.push({body,done})};
     const api=vm.runInNewContext('({'+method+'})',{$,document:win.document,PosnicPro});
+    let calls=0;
+    win.electronAPI={cloud:{openWebPOS: async (...args) => {
+        assert.equal(args.length,0);
+        if (++calls===1) throw Error('offline');
+        return true;
+    }}};
     api.offlineBranchRequest(undefined);
     assert.equal($('#offline_branch_request').length,0);
     api.offlineBranchRequest('available');
     $('#offline_branch_request button').trigger('click');
+    const open=$('dialog button:contains("Open Web POS")');
+    assert.equal(open.length,1);
+    open.trigger('click').trigger('click');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match($('dialog').text(),/Could not open Web POS/);
+    assert.equal(calls,1);
+    open.trigger('click');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match($('dialog').text(),/Continue in your browser/);
+    assert.equal(calls,2);
+    assert.equal(requests.length,0);
     $('dialog input').val('   ');
     $('dialog form').trigger('submit');
     assert.equal(requests.length,0);
