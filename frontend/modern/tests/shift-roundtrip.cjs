@@ -311,6 +311,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const sale = await sales.findOne();
     assert.equal(String(sale.cashregister_id), sessionId);
     console.log('STATE posted one sale to opened register');
+    if (process.argv.includes('--shift-reports')) {
+        await require('./shift-reports.cjs')(page, { origin, sale, physical, capture });
+    }
     await page.goto(origin + '/public/dashboard.html#/registers');
     await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
     assert.equal(await page.$eval('#close_cash_counted', el => el.textContent), '—');

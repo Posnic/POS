@@ -9,10 +9,19 @@ async function run(){
         throw Error('--scanner-interval requires --minute --barcodes');
     }
     const restricted=process.argv.includes('--restricted');
+    const shiftReports=process.argv.includes('--shift-reports');
+    if(shiftReports && (restricted || !process.argv.includes('--shift-roundtrip') || !process.argv.includes('--many-registers'))){
+        throw Error('--shift-reports requires an unrestricted --shift-roundtrip --many-registers fixture');
+    }
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        if(shiftReports){
+            const grant=await fixture.db.collection('users').updateOne(
+                {username:'bakery',usertype:'owner'},{$set:{'access.report.read':true,plan:{name:'premium'}}});
+            assert.equal(grant.matchedCount,1);
+        }
         if(process.argv.includes('--ask-quantity')){
             const result=await branches.updateOne({branch_name:'Test Bakery'},{$set:{sales_ask_quantity:true}});
             assert.equal(result.matchedCount,1);
