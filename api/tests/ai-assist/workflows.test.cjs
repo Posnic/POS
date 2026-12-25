@@ -50917,6 +50917,18 @@ async function forecastOrderFixture(t){
  const follow=(r,q='Order those items')=>post('ask',{question:q,conversation_id:r.conversation_id,client:{surface:'mobile'}});
  return {orders,items,report,follow};
 }
+test('forecast purchase follow-ups keep an empty plan empty even if a new product needs stock',async()=>{
+ const empty=await ask('Recommend reorder quantities');
+ assert.equal(empty.scope.product_count,0);
+ assert.match(empty.answer,/No items were recommended/);
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ await item('NEW-LOW',{name:'Later',track_inventory:true,available_quantity:0,reorder_point:12,supplier_id:new ObjectId(),supplier_name:'New Mill'});
+ const reply=await post('ask',{conversation_id:empty.conversation_id,question:'Order those items'});
+ assert.equal(reply.answer,'That forecast had no items to order. No draft was created.');
+ assert(!reply.action&&!reply.purchase_review);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('forecast purchase follow-ups preserve recommended quantities and save exactly one reviewed draft',async t=>{
  const {orders,items,report,follow}=await forecastOrderFixture(t);
  const count=await orders.countDocuments({});
