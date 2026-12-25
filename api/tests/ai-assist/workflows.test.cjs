@@ -77291,3 +77291,89 @@ test('daily totals require a recent unfiltered sales topic and recompute the req
   }
   assert.deepEqual(await snapshot(),before);
 });
+
+test('daily payment selections show only requested portions beside the full recorded value',async()=>{
+  const sales=db.collection('sales');
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const bill=(total,methods,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:day.toDate(),
+    sales_total:total,items_total:total,payment_mode:'Cash',multi_payment:methods,...extra});
+  await sales.insertMany([
+    bill(79,{Cash:15,Card:20,UPI:34,Wallet:10}),bill(31,{Cash:31},{date:day.clone().subtract(1,'day').toDate()}),
+    bill(410,{Cash:410},{branch_id:otherBranch}),bill(600,{Cash:600},{license:new ObjectId()}),
+    bill(900,{Cash:900},{training:true}),
+  ]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const ta='இன்றைக்கு எல்லா கேஷ், கார்டு, யூபிஐன் விற்பனையும் சேர்த்து மொத்தம் எவ்வளவு வந்திருக்கு?';
+  const pt='Quanto deu no total hoje em tudo que entrou, por todos os meios?';
+  for(const [question,expected] of [[ta,'69.00'],['இன்று கார்டு கேஷ் விற்பனை சேர்த்து மொத்தம் எவ்வளவு?', '35.00'],[pt,'79.00']]){
+    const r=await ask(question);
+    assert.equal(r.intent,'payment_mix',r.answer);
+    assert.ok(r.answer.includes('INR '+expected),r.answer);
+    assert.ok(r.answer.includes('INR 79.00'),r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert.deepEqual(r.presentation.rows.map(row=>row.slice(0,2)),[['Card','20.00'],['Cash','15.00'],['UPI','34.00'],['Wallet','10.00']]);
+    const follow=await post('ask',{question:question===pt?'E ontem?':'நேற்று?',conversation_id:r.conversation_id});
+    assert.equal(follow.intent,'payment_mix',follow.answer);
+    assert.equal(follow.period,'yesterday',follow.answer);
+    assert.ok(follow.answer.includes('31.00'),follow.answer);
+    if(question!==pt)assert.match(follow.answer,/நேற்று.*31\.00\n/);
+    if(question===pt)assert.match(r.answer,/Hoje.*Vendas.*\n.*recebido/);
+    else assert.match(r.answer,/இன்று.*\nஅனைத்து முறைகளும்/);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const prev=await ask(pt.replace('hoje','ontem'));
+  assert.match(prev.answer,/Ontem.*31\.00/);
+  const {paymentSelection}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of [ta+' நேற்று',ta.replace('கார்டு','தவிர கார்டு'),ta.replace('கார்டு','கேஷ்'),pt+' menos dinheiro',pt+' da Ana',pt+' ontem'])
+    assert.equal(paymentSelection(q),undefined,q);
+  const {paymentViews}=require('../../src/services/ask-posnic-scheduled-financials');
+  const totals=[{_id:'KWD',digits:3,amount:1.234,bills:1}];
+  const row=(mode,amount)=>({_id:{code:'KWD',mode},amount});
+  const split=paymentViews({totals,tenders:[row('Cash',1.123),row('Wallet',.111)]},{},'today',ta);
+  assert.match(split.answer,/KWD 1\.123\n.*KWD 1\.234/);
+  const unclear=paymentViews({totals,tenders:[row('Unallocated after return',1.234)]},{},'today',ta);
+  assert.doesNotMatch(unclear.answer,/0\.000|ரொக்கம்/);
+  assert.match(unclear.answer,/சரிபார்க்கவும்/);
+  cloud=false;subscriptionState='community';
+  for(const [question,pattern] of [[pt,/Abra Payment Report/],[ta,/Payment Report-ல்/],['Total sales yesterday by this time',/midnight/]]){
+    const guide=await ask(question);
+    assert.match(guide.answer,pattern);
+    assert.equal(guide.answer.split('\n').length,2);
+    assert.ok(!guide.presentation&&!guide.metrics&&!guide.action&&!guide.proposal);
+  }
+  assert.deepEqual(await snapshot(),before);
+});
+test('same clock sales resolves the local cutoff and never expands to the full previous day',async()=>{
+  const clock=require('../../src/services/ai-assist-stock-window');
+  const zone='America/New_York';
+  const range=(start,end,now)=>clock.resolve({sameClock:true,start:0},{start_date:start,end_date:end},zone,Date.parse(now));
+  assert.equal(range('2026-03-08T05:00Z','2026-03-09T03:59Z','2026-03-09T06:30Z'),undefined);
+  assert.equal(range('2026-11-01T04:00Z','2026-11-02T04:59Z','2026-11-02T06:30Z'),undefined);
+  assert.equal(range('2026-03-08T05:00Z','2026-03-09T03:59Z','2026-03-09T14:31:07Z').end_date.toISOString(),'2026-03-08T14:31:06.999Z');
+  const sales=db.collection('sales');
+  const moment=require('moment-timezone');
+  const now=moment.tz('Asia/Kolkata');
+  const day=now.clone().startOf('day');
+  const bill=(total,date,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:date.toDate(),
+    sales_total:total,items_total:total,payment_mode:'Cash',...extra});
+  const start=day.clone().subtract(1,'day');
+  await sales.insertMany([bill(35,start),bill(123,day.clone().subtract(1,'millisecond')),bill(500,day),bill(400,start,{branch_id:otherBranch})]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  for(const question of ['What did we ring up in total yesterday, same as now?', 'Total sales yesterday by this time']){
+    const r=await ask(question);
+    if(!now.diff(day,'seconds')&&r.intent==='clarification')continue;
+    assert.equal(r.intent,'recorded_total',r.answer);
+    assert.equal(r.period,'custom');
+    assert.match(r.answer,/Asia\/Kolkata.*INR 35\.00/);
+    assert.equal(r.sales_export.totals[0].amount,'35.00');
+    assert.equal(r.scope.from,start.toISOString());
+    assert.ok(Date.parse(r.scope.to)<day.valueOf()-1);
+    assert.ok(!r.sales_hours);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const {sameClock}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Total sales yesterday by Pat','Total sales yesterday by this time for Pat','Total sales today and yesterday by now','Total card sales yesterday by now'])
+    assert.equal(sameClock(q),false);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});

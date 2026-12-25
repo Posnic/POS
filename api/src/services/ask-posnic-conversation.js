@@ -170,7 +170,9 @@ function productMeasureReply(question) {
   return { intent, period: match[2] && assistant.periodFrom(match[2]) };
 }
 
+const paymentDay = /^(?:e )?(?:hoje|ontem)[?.!]*$|^(?:இன்று|இன்றைக்கு|நேற்று|நேத்து)[?.!]*$/iu;
 function needsContext(question) {
+  if (paymentDay.test(question.trim())) return true;
   if (productMeasureReply(question)) return true;
   if (require('./ai-assist-stock-window').rangeReply(question)) return true;
   if (require('./ai-assist-stock-window').reply(question)) return true;
@@ -219,6 +221,19 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if (
+    previous?.intent === 'payment_mix' &&
+    previous.payment_selection &&
+    previous.scope?.branch_id &&
+    (paymentDay.test(question.trim()) || periodOnly.test(question.trim()))
+  ) {
+    return {
+      intent: 'payment_mix',
+      period: assistant.periodFrom(question),
+      receiptBranch: previous.scope.branch_id,
+      paymentSelection: previous.payment_selection,
+    };
+  }
   if (
     ['product_margin', 'product_profit', 'product_revenue', 'product_loss'].includes(
       previous?.intent

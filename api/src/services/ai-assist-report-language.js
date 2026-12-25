@@ -444,7 +444,11 @@ function rankingHours(question) {
 // Parse the measure and both endpoints together. A named opening time
 // is not midnight and bare clock numbers have no reliable meridiem.
 function salesHours(question) {
-  if (!/\d/.test(question)) return;
+  if (!/\d/.test(question)) {
+    if (/yesterday/i.test(question) && require('./ai-assist-daily-measure').sameClock(question))
+      return { intent: 'recorded_total', period: 'yesterday', start: 0, sameClock: true };
+    return;
+  }
   const text = question
     .normalize('NFC')
     .trim()

@@ -9,6 +9,9 @@ const languages = [
     // Bare sales already has an outlet-currency-aware report route.
     sales: 'sales value|sales amount|sales number|takings|ring up|pull in|brought in',
     total: 'total|in total',
+    clock:
+      'same as now|by this time|as of this time|up to this time|through this time|by now|by the same time|up to now',
+    plainSales: 'sales|turnover|revenue',
     all: 'all payments added up|all payments included|counting every single payment',
     average: 'average',
     receipt: 'per docket|per receipt|per bill',
@@ -19,6 +22,8 @@ const languages = [
     locale: 'pt',
     day: 'hoje|ontem',
     sales: 'vendas registradas|vendas|faturamos',
+    inflow: 'tudo que entrou|tudo o que entrou|o que entrou|entradas',
+    methods: 'por todos os meios|por todos os meios de pagamento|por todas as formas de pagamento',
     total: 'total',
     all: 'em todos os métodos de pagamento|em todas as formas de pagamento|somando todas as formas de pagamento',
     average: 'média',
@@ -61,7 +66,12 @@ const languages = [
   {
     locale: 'ta',
     day: 'இன்றைக்கு|இன்று|நேத்து|நேற்றைய தினம்|நேற்று',
-    sales: 'விற்பனை|சேல்ஸ்|விற்பனையில்|சேல்ஸ்ல',
+    sales: 'விற்பனை|சேல்ஸ்|விற்பனையில்|சேல்ஸ்ல|விற்பனையும்',
+    Cash: 'கேஷ்|ரொக்கம்|பணம்',
+    Card: 'கார்டு|கார்டு மூலம்|கார்டின்|கார்ட்|அட்டை',
+    UPI: 'யூபிஐ|யூபிஐன்|யுபிஐ|யூபிஐயின்',
+    combine: 'சேர்த்து|மொத்தமாக சேர்த்து|கூட்டி',
+    list: 'எல்லா|அனைத்து',
     total: 'மொத்தம்|மொத்தமா|மொத்த',
     all: 'அனைத்து பணம் செலுத்தும் முறைகளிலும்|எல்லா பேமெண்ட் முறைகளிலும் சேர்த்து|எல்லா பேமெண்ட் முறையிலும் சேர்த்து',
     average: 'சராசரி|சராசரியா',
@@ -89,7 +99,7 @@ const lexicons = languages.map(({ locale, ...language }) => {
 });
 
 function parseMeasure(question) {
-  if (!question || question.length > 240) return null;
+  if (typeof question !== 'string' || !question || question.length > 240) return null;
   const text = question
     .normalize('NFC')
     .toLowerCase()
@@ -112,6 +122,31 @@ function parseMeasure(question) {
       i = end;
     }
     if (i !== tokens.length || !roles.delete('day')) continue;
+    if (
+      roles.has('clock') &&
+      tokens.includes('yesterday') &&
+      roles.has('total') &&
+      roles.size === 3 &&
+      (roles.has('sales') || roles.has('plainSales'))
+    )
+      return { intent: 'recorded_total', locale, sameClock: true };
+    if (
+      roles.has('total') &&
+      roles.has('methods') &&
+      roles.size === 3 &&
+      (roles.has('inflow') || roles.has('sales'))
+    )
+      return { intent: 'payment_mix', locale, modes: [] };
+    const modes = [...roles].filter((key) => ['Cash', 'Card', 'UPI'].includes(key));
+    if (
+      modes.length >= 2 &&
+      roles.has('combine') &&
+      roles.has('sales') &&
+      [...roles].every(
+        (k) => modes.includes(k) || ['list', 'combine', 'sales', 'total'].includes(k)
+      )
+    )
+      return { intent: 'payment_mix', locale, modes };
     if (
       roles.has('earnings') &&
       roles.has('basis') &&
@@ -184,6 +219,15 @@ const directions = {
   ],
 };
 
+function paymentSelection(question) {
+  const parsed = parseMeasure(question);
+  if (parsed?.intent === 'payment_mix') return parsed;
+}
+
+function sameClock(question) {
+  return parseMeasure(question)?.sameClock === true;
+}
+
 function dailyMeasure(question) {
   return parseMeasure(question)?.intent || null;
 }
@@ -240,6 +284,16 @@ function responseLocale(question, intent, preference) {
 }
 
 function manualMeasure(question, intent, preference) {
+  if (intent === 'payment_mix' && paymentSelection(question)) {
+    const lang = responseLocale(question, intent, preference);
+    if (lang === 'ta')
+      return 'Payment Report-ல் தேதியைத் தேர்ந்தெடுக்கவும்.\nதேவையான கட்டண முறைகளின் தொகைகளைக் கூட்டவும்.';
+    if (lang === 'pt')
+      return 'Abra Payment Report e escolha a data.\nConfira as vendas por forma de pagamento.';
+    return 'Open Payment Report and choose the date.\nAdd the amounts for the requested payment methods.';
+  }
+  if (intent === 'recorded_total' && sameClock(question))
+    return 'Filter Sales History to yesterday.\nSum sales from midnight up to the current outlet time.';
   const index = ['recorded_total', 'receipt_average', 'gross_profit'].indexOf(intent) + 1;
   const locale = responseLocale(question, intent, preference);
   if (!index || !locale) return null;
@@ -247,4 +301,12 @@ function manualMeasure(question, intent, preference) {
   return guide[0] + '\n' + guide[index];
 }
 
-module.exports = { dailyMeasure, manualMeasure, responseLocale, totalLocale, totalFollowup };
+module.exports = {
+  sameClock,
+  paymentSelection,
+  dailyMeasure,
+  manualMeasure,
+  responseLocale,
+  totalLocale,
+  totalFollowup,
+};
