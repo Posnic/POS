@@ -67,7 +67,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             <button id="barcode-mode" aria-pressed="false" title="Search only exact barcodes">Barcode</button>
           </div>
           <div><input id="product-query" type="search" autocomplete="off" placeholder="Name, SKU or barcode">
-            <button id="lookup-code" hidden>Find</button>
+            <button id="lookup-code" hidden></button>
           </div>
           <div id="scan-notice" aria-live="polite"></div>
         </div>
@@ -163,6 +163,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     get('label[for="product-query"]').textContent = t('lang_search_products', 'Search products');
     get('#shelf-photos bdi').textContent=t('lang_item_photos_title','Photos');
     get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
+    const findCode=get('#lookup-code');
+    findCode.textContent=t('lang_search','Search');
+    const submitHint=findCode.textContent+' · Enter ↵';
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
     get('.customer-label').textContent = t('lang_customer', 'Customer');
@@ -531,16 +534,20 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         waiting = acceptUnique = false;
         const term = search.value.trim();
         if(term)visibleCatalogue=undefined;
-        const findCode=get('#lookup-code'), hideLookup=!barcode?.exact();
+        const hideLookup=!barcode?.exact();
         if (findCode.hidden!==hideLookup) findCode.hidden=hideLookup;
         if ((barcode?.exact() || isSellerBadge(term)) && term) {
+            // Keep a single prompt throughout a scan. A seller badge can
+            // arrive while the explicit barcode search button is hidden.
+            const hint=hideLookup?'Enter ↵':submitHint;
+            if(grid.childNodes.length===1 && grid.firstChild.nodeValue===hint)return;
             searchState('idle');
-            grid.textContent = 'Press Enter or Find to check this barcode.';
+            grid.textContent=hint;
             return;
         }
         if (products && term) {
             waiting = true;
-            grid.replaceChildren();
+            if(grid.firstChild)grid.replaceChildren();
             searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
             runSearch = async () => {
                 runSearch=undefined;
