@@ -40,6 +40,47 @@ app.whenReady().then(async () => {
     for (const file of ['api/src/helpers/receipt-design.js', 'api/src/helpers/sale-payment-summary.js', 'frontend/static/script/js/core/receipt-designer.js']) {
       w.eval(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8'));
     }
+    // Compare the same saved design through both driver sizing paths and
+    // the head geometry used by image printing, without spooling anything.
+    const { fitDocument } = require('../../src/receipt-page-layout');
+    const { fitReceiptMedia } = require('../../src/receipt-media');
+    const engine = w.PosnicPro.receiptDesigner;
+    const ticket = { branch_name: 'Test', sales_id: 'SB1D28-27-000130', created_date: '20/12/2026 23:12',
+      table_options: true, bill_print_table: true, bill_print_dine_type: true, table_number: 2, dine_type: 'Dine-in',
+      items: [{ item_name: 'Tea', item_quantity: 2, item_price: 12, total_amount: 24 }], items_subtotal: 24, items_total: 24 };
+    ticket.receipt_designs = engine.defaults(ticket);
+    for (const block of ticket.receipt_designs.layouts['80'].blocks) {
+      if (['table','order_type'].includes(block.field)) Object.assign(block, { width: 50, fontSize: 11 });
+      if (block.type === 'transaction') Object.assign(block, { labelText: 'Bill No', fontSize: 11, dateFormat: 'dmy-short', timeFormat: '24h', showTitle: true });
+    }
+    const markup = engine.render(ticket, '80', false);
+    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+    try {
+      for (const dots of [576, 512]) {
+        const media = { source: 'system', width: 80, printable: dots / 8, height: 0, left: 0, right: 0, top: 0, bottom: 0, landscape: false };
+        let baseline;
+        for (const command of [
+          'document.querySelector(".rd-document").style.width="' + media.printable + 'mm"',
+          '(' + fitDocument + ')(document,{roll:"80",rollDots:' + dots + '})',
+          '(' + fitReceiptMedia + ')(document,' + JSON.stringify(media) + ')'
+        ]) {
+          await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(markup));
+          await win.webContents.executeJavaScript(command + ';void 0');
+          const metrics = await win.webContents.executeJavaScript('(' + function () {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const left = rect('.rd-document').left;
+            return { width: rect('.rd-field-row').width, amount: rect('.rd-grand-total').right - left,
+              dateOffset: rect('.rd-transaction-date').top - rect('.rd-transaction strong').top,
+              table: rect('.rd-field-table .rd-text').height, order: rect('.rd-field-order_type .rd-text').height };
+          } + ')()');
+          assert.ok(Math.abs(metrics.width - (media.printable - 4) * 96 / 25.4) < 0.1);
+          assert.equal(metrics.table, metrics.order);
+          if (dots === 576) assert.equal(metrics.dateOffset, 0);
+          if (baseline) assert.deepEqual(metrics, baseline);
+          baseline = metrics;
+        }
+      }
+    } finally { win.destroy(); }
     for (const paper of ['58', '80']) {
       for (const count of [2, 100]) {
         const sale = { branch_name: 'Local shop', sales_id: 'PK-1', created_date: '01/10/2026 08:20 AM',
