@@ -64,6 +64,8 @@ function containsPrice(name) {
 }
 
 function parse(question) {
+  const correction = require('./ai-assist-item-tax').parse(question);
+  if (correction) return correction;
   const command = require('./ai-assist-catalog-language').catalogCommand(question);
   if (command) return command;
   const text = question
@@ -409,6 +411,7 @@ async function authorize(req, kind) {
   if (
     ![
       ...couponKinds,
+      'item_tax',
       'merge_items',
       'create',
       'category',
@@ -441,6 +444,7 @@ async function authorize(req, kind) {
   if (
     [
       'file',
+      'item_tax',
       'price',
       'discount',
       'merge_items',
@@ -857,7 +861,7 @@ async function itemTax(db, req, choice, defaultId) {
   }
   return db
     .collection('grouptax')
-    .find(filter, { projection: { name: 1, rate: 1 } })
+    .find(filter, { projection: { name: 1, rate: 1, tax_fields: 1 } })
     .collation({ locale: 'en', strength: 2 })
     .sort({ name: 1 })
     .limit(choice ? 2 : 6)
@@ -1147,6 +1151,12 @@ async function priceInput(req, db, question, op) {
 async function propose(req, question, op) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
+  if (op.kind === 'item_tax')
+    return require('./ai-assist-item-tax').propose(req, db, question, op, {
+      scope: outlet(req),
+      itemTax,
+      usableItemTax,
+    });
   if (op.setup && (op.kind === 'bundle' || op.kind === 'branch_share')) {
     const sharing = op.kind === 'branch_share';
     const branches = [];
@@ -1968,6 +1978,15 @@ async function applyReview(req, id, automatic) {
   }
   const scope = outlet(req);
   if (row.state === 'executing' || Object.hasOwn(batches, op.kind)) await verify();
+  if (op.kind === 'item_tax')
+    return require('./ai-assist-item-tax').confirm(req, db, row, filter, {
+      scope,
+      verify,
+      itemTax,
+      fail,
+      completeReview,
+      completedReview,
+    });
   if (op.kind === 'customer' && row.state === 'executing' && row.customerWrite)
     return finishCustomer(req, rows, filter, row, scope);
   if (row.state === 'executing' && row.priceWrite && ['price', 'cost'].includes(op.kind))
@@ -2508,6 +2527,7 @@ function canReadHistory(req, payload, preferences, destinations) {
     if (
       [
         'create',
+        'item_tax',
         'price',
         'discount',
         'cost',

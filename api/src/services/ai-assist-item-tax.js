@@ -1,0 +1,245 @@
+'use strict';
+const { ObjectId } = require('mongodb');
+const { isDeepStrictEqual } = require('node:util');
+const platform = require('./ask-posnic-platform.service');
+const access = require('./ai-assist-access');
+const { activeCatalog } = require('./ask-posnic-catalog');
+const ItemService = require('./item.service');
+
+function parse(question) {
+  const text = require('./ai-assist-request-prefix')
+    .conversationalBody(question)
+    .replace(/^(?:can|would|could) you (?:please )?/, '');
+  if (
+    /^(?:make (?:it|this item) tax (?:inclusive|exclusive)|remove tax (?:for|from) (?:it|this item))$/.test(
+      text
+    )
+  )
+    return { kind: 'item_tax', manual: true };
+  const edit =
+    /^(?:change|update|set|edit) (?:(?:the )?tax (?:on|for) (.+?)|(.+?) tax|tax|(.+?)) (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent)( tax)?$/.exec(
+      text
+    );
+  const amend = /^(?:make it|actually,?) (\d+(?:\.\d+)?)\s*(?:%|percent) tax(?: instead)?$/.exec(
+    text
+  );
+  if (!amend && (!edit || (edit[3] && !edit[5]))) return null;
+  const ref = edit?.[1] || edit?.[2] || edit?.[3];
+  if (ref && /^(?:default|outlet|shop|branch|sales|gst|our|my|all|every)\b/.test(ref)) return null;
+  return {
+    kind: 'item_tax',
+    rate: amend?.[1] ?? edit[4],
+    target:
+      ref && !/^(?:it|its|this|this item|this product|the item|the product|the)$/.test(ref)
+        ? ref
+        : null,
+  };
+}
+
+async function propose(req, db, question, op, { scope, itemTax, usableItemTax }) {
+  const last =
+    !op.target && req.body.conversation_id
+      ? await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true })
+      : null;
+  const id =
+    last?.intent === 'item_availability'
+      ? last.catalogTargetId
+      : ['catalog_saved', 'catalog_existing'].includes(last?.intent) &&
+          ['create', 'price', 'item_tax'].includes(last.catalog_kind)
+        ? last.itemId
+        : null;
+  const selector = op.target
+    ? { name: op.target }
+    : last?.catalog_branch === String(scope.branch_id) && /^[a-f0-9]{24}$/i.test(id)
+      ? { _id: new ObjectId(id) }
+      : null;
+  const items = selector
+    ? await db
+        .collection('items')
+        .find({
+          ...scope,
+          ...activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          ...selector,
+        })
+        .collation({ locale: 'en', strength: 2 })
+        .limit(2)
+        .toArray()
+    : [];
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  async function reply(answer, proposal) {
+    const data = {
+      conversation_id,
+      intent: 'catalog_review',
+      catalog_kind: op.kind,
+      catalog_branch: String(scope.branch_id),
+      answer,
+      ...(proposal ? { proposal: String(proposal) } : {}),
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
+  if (op.manual)
+    return reply('Open Items, select the product and edit its tax settings. No tax was changed.');
+  if (items.length !== 1)
+    return reply('Which product needs the tax change? Look up one exact item first.');
+  const item = items[0];
+  if (
+    item.tax_method !== 'default' ||
+    item.hsncode ||
+    !['inclusive', 'exclusive'].includes(item.tax_type) ||
+    !Number.isFinite(item.selling_price) ||
+    !Number.isFinite(item.tax)
+  )
+    return reply('Open this product in Items to review its tax settings. Nothing changed.');
+  const rates = await itemTax(db, req, op.rate);
+  if (rates.length !== 1 || !usableItemTax(rates[0]) || !Array.isArray(rates[0].tax_fields ?? []))
+    return reply(
+      'That percentage does not identify one configured outlet tax. Check Tax settings first.'
+    );
+  const rate = rates[0];
+  if (String(rate._id) === String(item.tax_id) && item.tax === Number(rate.rate))
+    return reply(item.name + ' already uses ' + item.tax + '% tax.');
+  const before = Object.fromEntries(
+    [
+      'name',
+      'itemid',
+      'selling_price',
+      'tax_method',
+      'tax_type',
+      'tax',
+      'tax_id',
+      'tax_name',
+      'tax_fields',
+      'hsncode',
+      'updated_date',
+      'branch_access',
+    ].map((k) => [k, item[k] ?? null])
+  );
+  const after = {
+    tax: Number(rate.rate),
+    tax_id: rate._id,
+    tax_name: rate.name,
+    tax_fields: rate.tax_fields ?? [],
+  };
+  const rows = db.collection('assist_proposals');
+  await rows.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  const { insertedId } = await rows.insertOne({
+    session: access.session(req),
+    op,
+    before,
+    after,
+    itemId: item._id,
+    state: 'pending',
+    conversation_id,
+    expires: new Date(Date.now() + 600000),
+  });
+  return reply(
+    'Change ' +
+      item.name +
+      ' (SKU ' +
+      item.itemid +
+      ') from ' +
+      item.tax +
+      '% to ' +
+      rate.name +
+      ' (' +
+      after.tax +
+      '%)?\n' +
+      (item.tax_type === 'inclusive' ? 'Price including tax stays ' : 'Price before tax stays ') +
+      item.selling_price +
+      '.',
+    insertedId
+  );
+}
+
+async function confirm(
+  req,
+  db,
+  row,
+  filter,
+  { scope, verify, itemTax, fail, completeReview, completedReview }
+) {
+  const rows = db.collection('assist_proposals');
+  const { before, after, itemId, _id, op } = row;
+  const items = db.collection('items');
+  const match = {
+    ...scope,
+    ...activeCatalog(),
+    ...(await require('./demo-data').filter(req.tenantContext)),
+    _id: itemId,
+  };
+  const saved = () =>
+    items.findOne({ ...match, ...after, tax_revision: _id, tax_type: before.tax_type });
+  if (row.state === 'pending') {
+    const rates = await itemTax(db, req, op.rate);
+    if (
+      rates.length !== 1 ||
+      String(rates[0]._id) !== String(after.tax_id) ||
+      rates[0].name !== after.tax_name ||
+      !isDeepStrictEqual(rates[0].tax_fields ?? [], after.tax_fields)
+    )
+      fail('The configured tax changed. Ask for a new review.', 409);
+    await verify();
+    const appliedAt = new Date();
+    const claimed = await rows.updateOne(
+      { ...filter, state: 'pending' },
+      { $set: { state: 'executing', appliedAt, ...scope } }
+    );
+    if (claimed.modifiedCount) {
+      const result = await new ItemService().quickPatch(
+        itemId,
+        after,
+        req.tenantContext,
+        { ...match, ...before },
+        undefined,
+        _id,
+        appliedAt
+      );
+      if (!result.status && !result.unconfirmed) {
+        await rows.updateOne({ ...filter, state: 'executing' }, { $set: { state: 'invalidated' } });
+        fail('The product changed. Ask for a new tax review.', 409);
+      }
+    } else {
+      const latest = await rows.findOne(filter);
+      if (latest?.state === 'done') return completedReview(req, latest);
+      if (latest?.state !== 'executing') fail('This review is no longer active.', 409);
+    }
+  } else if (row.state !== 'executing') fail('This review is no longer active.', 409);
+  const verified = await saved();
+  if (!verified) fail('Tax change not verified. Check the item before trying again.', 409);
+  const data = {
+    intent: 'catalog_saved',
+    catalog_kind: op.kind,
+    catalog_branch: String(scope.branch_id),
+    itemId: String(itemId),
+    confirmed_review: String(_id),
+    answer: before.name + ' now uses ' + after.tax + '% tax (' + before.tax_type + ').',
+  };
+  try {
+    await new ItemService().repository.logItemChanges(
+      { _id: itemId, name: before.name, branch_id: scope.branch_id },
+      { tax: before.tax, tax_name: before.tax_name },
+      { tax: after.tax, tax_name: after.tax_name },
+      { userName: req.user.username, userId: req.user._id },
+      'Edit',
+      undefined,
+      // Tax name and rate have separate history rows. Reuse the repository's
+      // per-field retry keys so recovery cannot duplicate either entry.
+      { importStamp: 'item-tax-' + _id, at: row.appliedAt ?? verified.updated_date }
+    );
+  } catch {
+    data.answer += ' The item history entry could not be recorded.';
+  }
+  return completeReview(req, rows, filter, row, data, {
+    kind: op.kind,
+    proposal: String(_id),
+    itemId: String(itemId),
+    previous_tax: before.tax,
+    tax: after.tax,
+    automatic: false,
+  });
+}
+module.exports = { parse, propose, confirm };
