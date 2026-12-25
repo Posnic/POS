@@ -14510,3 +14510,34 @@ $(window).on('focus.saleDrawer', function () {
     if (window.location.hash === '#/sales/new') PosnicPro.sales.refreshDrawer();
 });
 $(document).on('click', '#sale_open_drawer', function () { PosnicPro.sales.openDrawer(); });
+
+// The bottom corner belongs to the amount due on both sale and return.
+// Move the actual controls so the shell keeps its permissions, events and menus.
+$(function () {
+    const sale = document.getElementById('sales_new');
+    const header = sale?.querySelector('.sale-header-time');
+    if (!header || header.dataset.toolsReady || !window.MutationObserver) return;
+    header.dataset.toolsReady = 'true';
+    const ids = ['ai-assist-launch', 'posnic-desktop-fab'];
+    function alignTools() {
+        const visible = !sale.hidden && sale.style.display !== 'none';
+        for (const id of ids) {
+            const control = document.getElementById(id);
+            if (!control) continue;
+            if (visible && control.parentNode === document.body) {
+                // Keep Desktop last so its menu opens toward the centre.
+                const desktop = header.querySelector('#posnic-desktop-fab');
+                header.insertBefore(control, desktop);
+            } else if (!visible && control.parentNode === header) {
+                document.body.append(control);
+            }
+        }
+    }
+    const observer = new window.MutationObserver(records => {
+        if (records.some(record => record.target === sale ||
+            Array.from(record.addedNodes).some(node => ids.includes(node.id)))) alignTools();
+    });
+    observer.observe(sale, {attributes:true, attributeFilter:['style','hidden']});
+    observer.observe(document.body, {childList:true});
+    alignTools();
+});
