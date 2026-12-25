@@ -472,6 +472,8 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
+  if (daily && activityPeriod(question, null)) return daily;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
   if (reportLanguage.salesActivity(question)) return 'sales';
   if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';

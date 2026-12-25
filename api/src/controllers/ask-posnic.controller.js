@@ -2599,7 +2599,12 @@ class AskPosnicController {
           answer =
             'Open Home → Sales History, select Filter, choose the period and compare the totals of the saved bills. ' +
             answer;
-        if (recordedTotal && !assistant.allTime.test(question))
+        const manualTotal =
+          state === 'community' &&
+          recordedTotal &&
+          require('../services/ai-assist-daily-measure').manualMeasure(question, questionIntent);
+        if (manualTotal) answer = manualTotal;
+        else if (recordedTotal && !assistant.allTime.test(question))
           answer =
             'Open Payment Report and choose the period to see the amount collected through each payment method, including split payments. ' +
             answer;
@@ -2838,7 +2843,16 @@ class AskPosnicController {
           const branches = await model.getCollection('branches');
           const outlet = await branches.findOne(
             { _id: model.branchId, license: model.licenseId },
-            { projection: { currency: 1, currencyCode: 1, currency_code: 1 } }
+            // Installed branches store a symbol in currency and the ISO label in currency_text.
+            {
+              projection: {
+                currency: 1,
+                currencyCode: 1,
+                currency_code: 1,
+                currency_text: 1,
+                currency_type: 1,
+              },
+            }
           );
           const code = require('../utils/currency').policy(outlet || {}).currencyCode;
           if (!code || units.length !== 1 || units[0] !== code) {
@@ -3184,6 +3198,10 @@ class AskPosnicController {
         if (data.cloud_offer === 'signup' && intent === 'receipt_average')
           data.answer =
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
+        if (data.cloud_offer === 'signup' && ['gross_profit', 'receipt_average'].includes(intent))
+          data.answer =
+            require('../services/ai-assist-daily-measure').manualMeasure(question, intent) ||
+            data.answer;
         if (intent === 'recent_sales' && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'view',
