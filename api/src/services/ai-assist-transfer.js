@@ -86,6 +86,18 @@ async function fromChat(req, text, preferences) {
       text.trim()
     );
   if (!m) return null;
+  if (
+    preferences &&
+    !req.assistAccess.cloud &&
+    req.assistAccess.state === 'community' &&
+    require('./ask-posnic-platform.service').capabilityAllowed(preferences, 'help', req.user)
+  ) {
+    return remember(req, text, {
+      intent: 'help',
+      answer: 'Transfers between branches require Posnic Cloud.\nNo stock moved.',
+      cloud_offer: 'signup',
+    });
+  }
   const auth = await context(req);
   const prefix = m[2].match(
     /^(?:(packs?|pieces?|bottles?|bags?|cartons?)|units?|items?|stock)(?:\s+of(?=\s|$))?(?:\s+|$)/i

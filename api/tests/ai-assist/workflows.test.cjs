@@ -26800,7 +26800,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|support|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|support|transfers\/[a-f0-9]{24}\/(?:confirm|cancel)|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -56157,6 +56157,18 @@ test('branch stock and transfer recommendations preserve reserve, incoming suppl
   assert.equal(restricted.messages.at(-1).payload.intent,'restricted');
   if(process.env.BRANCH_STOCK_PROOF)fs.writeFileSync(process.env.BRANCH_STOCK_PROOF,JSON.stringify({
     scope,outlets,assigned,prompts,bill,order,before,after,comparison,advice,history:[hidden,restricted].map(h=>h.messages.at(-1).payload.intent)},null,2));
+});
+
+test('Community transfer questions explain Cloud without creating a review',async()=>{
+  cloud=false;
+  const pending=db.collection('stock_transfer_reviews');
+  const before=await pending.countDocuments({});
+  const reply=await ask('Transfer 50 units from the warehouse to branch 2.');
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/Posnic Cloud.\nNo stock moved/);
+  assert.equal(reply.cloud_offer,'signup');
+  assert.ok(!reply.transfer_review&&!reply.transfer_snapshot&&!reply.transfer_input);
+  assert.equal(await pending.countDocuments({}),before);
 });
 
 test('stock transfer product replies preserve the route only until review, cancellation or expiry',async t=>{
