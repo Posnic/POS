@@ -22,9 +22,10 @@ module.exports=async function saleTools(page,{origin,db}){
         console.log('STATE Quick Stock and product widths',widths);
         assert.ok(widths[0]>0 && widths[1]>=230);
     }
-    for(const width of desktop?[1366]:[1366,1024,768,390,320,1366]){
+    for(const width of desktop?[1366]:[1366,1024,768,390,320,768,1366]){
         if(!desktop)await page.setViewport({width,height:768});
         await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+        if(width===768)await page.waitForFunction(()=>document.body.classList.contains('toggle-menu'),{timeout:3000});
         const empty=await page.evaluate(()=>{
             const total=document.getElementById('sales_new_grand_total');
             const rect=total.getBoundingClientRect();

@@ -14518,6 +14518,11 @@ $(function () {
     const header = sale?.querySelector('.sale-header-time');
     if (!header || header.dataset.toolsReady || !window.MutationObserver) return;
     header.dataset.toolsReady = 'true';
+    // The phone shell clears toggle-menu because it means an open drawer there.
+    // Restore the sale rail only on re-entry, leaving manual desktop toggles alone.
+    window.matchMedia?.('(min-width: 768px)')?.addEventListener?.('change', event => {
+        if (event.matches && sale.getClientRects().length) PosnicPro.collapseMenuForWorkspace();
+    });
     const ids = ['ai-assist-launch', 'posnic-desktop-fab'];
     function alignTools() {
         const visible = !sale.hidden && sale.style.display !== 'none';
