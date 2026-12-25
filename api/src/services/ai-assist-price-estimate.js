@@ -437,6 +437,7 @@ async function followUp(req, text, subject, local) {
       };
     return {
       kind: subject,
+      checkout: true,
       lines: lines.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'),
       shortagesOnly: subject === 'alternatives' && /\b(?:when|if)\b/.test(input),
     };
@@ -1302,6 +1303,14 @@ async function fromChat(req, question, prefs, selected) {
         );
     }
   }
+  if (
+    follow?.checkout &&
+    Array.isArray(context) &&
+    !replacements &&
+    ['price_estimate', 'item_availability'].includes(response.intent) &&
+    context.map(({ qty, id }) => qty + ' x ' + id).join('\n') === req.body.checkout_draft.lines_text
+  )
+    response.checkout_draft_active = true;
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
