@@ -22703,6 +22703,74 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   },null,2));
 });
 
+test('an unavailable split method can be replaced without taking payment or leaking into other chats',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{country:'US',currency:'USD'}});
+  const first=await ask('Split payment between cash, card and UPI.');
+  assert.match(first.answer,/UPI is unavailable.*\n.*Cash, Card/);
+  assert(!first.item_picker&&!first.cash_review);
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  const retry=await follow('Cash and card');
+  assert.match(retry.answer,/Cash.*Card.*\n.*equally/);
+  assert(!retry.cash_review&&!retry.item_picker);
+  const equal=await follow('equally');
+  assert.deepEqual(equal.item_picker.tender,{even:true,split:[{method:'Cash'},{method:'Card'}]});
+  assert(!(await ask('Cash and card')).pending_basket);
+  const cancelled=await ask('Split payment between cash and UPI');
+  const cancel=question=>post('ask',{conversation_id:cancelled.conversation_id,question});
+  assert.match((await cancel('Cancel bill setup')).answer,/cancelled/);
+  assert(!(await cancel('Cash and card')).pending_basket);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('assist_cash_reviews').countDocuments(scope),0);
+});
+
+test('a split before checkout retains chosen methods without assuming a cash sale',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[]}});
+  const oats=await item('OATS',{selling_price:80,available_quantity:20});
+  const question='Split payment between cash, card and UPI.';
+  const first=await ask(question);
+  assert.match(first.answer,/open bill.*Cash.*Card.*UPI.*\ne.*equally/i);
+  assert(!first.item_picker&&!first.cash_review);
+  const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+  const even=await next(first,'equally');
+  assert.equal(even.item_picker.newDraft,true,even.answer);
+  assert.deepEqual(even.item_picker.tender,{even:true,split:[{method:'Cash'},{method:'Card'},{method:'Upi'}]});
+  const draft=await next(even,'1 OATS');
+  assert.deepEqual(draft.receipt_summary?.allocation,{Cash:26.67,Card:26.67,Upi:26.66},draft.answer);
+  const manual=await next(await ask(question),'30 cash, 20 card and 30 UPI');
+  assert.ok(manual.item_picker,manual.intent+" "+manual.answer);
+  assert.equal(manual.item_picker.tender.split.length,3);
+  const basket=await next(manual,'1 OATS');
+  assert.deepEqual(basket.receipt_summary?.allocation,{Cash:30,Card:20,Upi:30},basket.answer);
+  const mismatch=await next(await ask(question),'40 cash and 40 card');
+  assert(!mismatch.item_picker&&!mismatch.cash_review&&!mismatch.pending_basket);
+  const duplicate=await ask('Split payment between card and debit card');
+  assert(!duplicate.item_picker&&!duplicate.pending_basket);
+  const short=await next(await ask(question),'20 cash, 20 card and 20 UPI');
+  await post('ask',{conversation_id:short.conversation_id,question:'1 OATS'},{status:400});
+  const cancel=await next(await ask(question),'Cancel bill setup');
+  assert.match(cancel.answer,/cancelled/);
+  const after=await next(cancel,'equally');
+  assert(!after.item_picker&&!after.cash_review);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+  const route='cash-sales/'+draft.cash_review+'/confirm';
+  const saved=await post(route,{revision:0});
+  assert.equal((await post(route,{revision:0})).duplicate,true);
+  const bills=await db.collection('sales').find(scope).toArray();
+  assert.equal(bills.length,1);
+  assert.equal(String(bills[0]._id),saved.sales_id);
+  assert.deepEqual(bills[0].multi_payment,{Cash:26.67,Card:26.67,Upi:26.66});
+  assert.equal(bills[0].sales_total,80);
+  assert.equal(bills[0].payment_status,'Paid');
+  assert.equal((await db.collection('items').findOne({_id:oats})).available_quantity,19);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),1);
+});
+
 test('an open bill can be split between cash, card and UPI before approval',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
