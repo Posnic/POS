@@ -1184,6 +1184,7 @@ PosnicPro.sales.view = {
             jQuery.extend($, jQuery);
         }
         var transferredBill = name === 'sale' ? data.transferred_bill : null;
+        // Saved receipts retain the bill's precision even after the operator changes outlets.
         var policy = window.PosnicReceiptDesign.receiptMoney(transferredBill || data, PosnicPro.local.get('currencySign'));
         var moneyDigits = policy.digits;
         if (transferredBill) {

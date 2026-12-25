@@ -14252,7 +14252,8 @@ test('calendar receipt views and returns use outlet dates across midnight withou
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
-  // Sales History falls back to UTC only for reads without an outlet zone.
+  // Read-only lookups share the dashboard reporting clock for outlets without a zone.
+  const reportZone=process.env.DEFAULT_TIMEZONE || process.env.TZ || 'UTC';
   // Seed yesterday in each clock so the half-open range is identical even near midnight.
   async function seedTimes(clock){
     const date=require('moment-timezone').tz(clock).subtract(1,'day').startOf('day');
@@ -14260,17 +14261,17 @@ test('timed receipt views keep the read-only operation after a day reply',async(
     for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
       await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
   }
-  await seedTimes('UTC');
+  await seedTimes(reportZone);
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
   const beforeFallback=await snapshot(),proof=[];
   const request='Show me the last sale between 14:00 and 15:00';
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$unset:{time_zone:1}});
   const fallback=await ask(request);
-  assert.equal(fallback.pending_receipt_window?.zone,'UTC',JSON.stringify(fallback));
+  assert.equal(fallback.pending_receipt_window?.zone,reportZone,JSON.stringify(fallback));
   const read=await post('ask',{conversation_id:fallback.conversation_id,question:'Yesterday'});
   assert.equal(read.receipt_context,String(rows[1]._id));
-  assert.match(read.answer,/UTC/);
+  assert.ok(read.answer.includes(reportZone),read.answer);
   for(const q of ['Edit the last sale','Refund the latest receipt in full']){
     const blocked=await ask(q+' between 14:00 and 15:00 yesterday');
     assert.match(blocked.answer,/time zone is unavailable/);
@@ -22704,6 +22705,74 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   fs.writeFileSync(path.join(process.env.EVEN_API_PROOF,currency+'.json'),JSON.stringify({
     currency,currencyDigits,minor,question,before,reply,expected,route,payload,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}
   },null,2));
+});
+
+test('an unavailable split method can be replaced without taking payment or leaking into other chats',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{country:'US',currency:'USD'}});
+  const first=await ask('Split payment between cash, card and UPI.');
+  assert.match(first.answer,/UPI is unavailable.*\n.*Cash, Card/);
+  assert(!first.item_picker&&!first.cash_review);
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  const retry=await follow('Cash and card');
+  assert.match(retry.answer,/Cash.*Card.*\n.*equally/);
+  assert(!retry.cash_review&&!retry.item_picker);
+  const equal=await follow('equally');
+  assert.deepEqual(equal.item_picker.tender,{even:true,split:[{method:'Cash'},{method:'Card'}]});
+  assert(!(await ask('Cash and card')).pending_basket);
+  const cancelled=await ask('Split payment between cash and UPI');
+  const cancel=question=>post('ask',{conversation_id:cancelled.conversation_id,question});
+  assert.match((await cancel('Cancel bill setup')).answer,/cancelled/);
+  assert(!(await cancel('Cash and card')).pending_basket);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('assist_cash_reviews').countDocuments(scope),0);
+});
+
+test('a split before checkout retains chosen methods without assuming a cash sale',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[]}});
+  const oats=await item('OATS',{selling_price:80,available_quantity:20});
+  const question='Split payment between cash, card and UPI.';
+  const first=await ask(question);
+  assert.match(first.answer,/open bill.*Cash.*Card.*UPI.*\ne.*equally/i);
+  assert(!first.item_picker&&!first.cash_review);
+  const next=(r,question)=>post('ask',{conversation_id:r.conversation_id,question});
+  const even=await next(first,'equally');
+  assert.equal(even.item_picker.newDraft,true,even.answer);
+  assert.deepEqual(even.item_picker.tender,{even:true,split:[{method:'Cash'},{method:'Card'},{method:'Upi'}]});
+  const draft=await next(even,'1 OATS');
+  assert.deepEqual(draft.receipt_summary?.allocation,{Cash:26.67,Card:26.67,Upi:26.66},draft.answer);
+  const manual=await next(await ask(question),'30 cash, 20 card and 30 UPI');
+  assert.ok(manual.item_picker,manual.intent+" "+manual.answer);
+  assert.equal(manual.item_picker.tender.split.length,3);
+  const basket=await next(manual,'1 OATS');
+  assert.deepEqual(basket.receipt_summary?.allocation,{Cash:30,Card:20,Upi:30},basket.answer);
+  const mismatch=await next(await ask(question),'40 cash and 40 card');
+  assert(!mismatch.item_picker&&!mismatch.cash_review&&!mismatch.pending_basket);
+  const duplicate=await ask('Split payment between card and debit card');
+  assert(!duplicate.item_picker&&!duplicate.pending_basket);
+  const short=await next(await ask(question),'20 cash, 20 card and 20 UPI');
+  await post('ask',{conversation_id:short.conversation_id,question:'1 OATS'},{status:400});
+  const cancel=await next(await ask(question),'Cancel bill setup');
+  assert.match(cancel.answer,/cancelled/);
+  const after=await next(cancel,'equally');
+  assert(!after.item_picker&&!after.cash_review);
+  await post('ask',{question},{bearer:staffToken,status:403});
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+  const route='cash-sales/'+draft.cash_review+'/confirm';
+  const saved=await post(route,{revision:0});
+  assert.equal((await post(route,{revision:0})).duplicate,true);
+  const bills=await db.collection('sales').find(scope).toArray();
+  assert.equal(bills.length,1);
+  assert.equal(String(bills[0]._id),saved.sales_id);
+  assert.deepEqual(bills[0].multi_payment,{Cash:26.67,Card:26.67,Upi:26.66});
+  assert.equal(bills[0].sales_total,80);
+  assert.equal(bills[0].payment_status,'Paid');
+  assert.equal((await db.collection('items').findOne({_id:oats})).available_quantity,19);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),1);
 });
 
 test('an open bill can be split between cash, card and UPI before approval',async()=>{
@@ -38984,6 +39053,28 @@ test('customer invoice lookup lists receipts for the named customer and period',
   assert.deepEqual(today.recent_sales.entries.map(r=>r.receipt),['K-TODAY']);
   assert.equal(today.customer_id,String(customer));
   assert.equal(today.sales_export,undefined);
+  for(const question of [
+    "Show me Kumar’s invoices from yesterday",
+    "Kumar's receipts yesterday",
+    "pull up yesterday’s bills for customer Kumar",
+    "Show invoices for Kumar from yesterday",
+    "Show yesterday's receipts for Kumar",
+    "Can you find Kumar's bills for yesterday?",
+    "Show me invoices from yesterday for Kumar",
+    "Muéstrame las facturas del cliente Kumar de ayer",
+    "Mostre as faturas de ontem do cliente Kumar",
+    "Could you show me all of Kumar’s receipts from yesterday?",
+    "Can I see Kumar’s invoices from yesterday?",
+    "Kumar ke kal ke bill dikhao",
+    "நேற்று Kumar வாடிக்கையாளரின் ரசீதுகளைக் காட்டு",
+    "कल ग्राहक Kumar के बिल दिखाओ"
+  ]) {
+    const receipts=await ask(question);
+    assert.equal(receipts.customer_id,String(customer),question);
+    assert.deepEqual(receipts.recent_sales.entries.map(r=>r.receipt).sort(),['K-1','K-2'],question);
+  }
+  const byOwner=await ask("Show me Kumar's receipts from today");
+  assert.deepEqual(byOwner.recent_sales.entries.map(r=>r.receipt),['K-TODAY']);
   await db.collection('customers').insertOne({...scope,name:'Kumar',phone:'55509876'});
   const ambiguous=await ask('Show receipts for customer Kumar yesterday');
   assert.match(ambiguous.answer,/more than one customer/i);

@@ -48,7 +48,7 @@ function loadDenominations() {
   };
 }
 
-function loadStatus() {
+function loadStatus(currencyDigits = 2) {
   const from = salesRaw.indexOf('    showTenderStatus: function (tendered, billAmount) {');
   assert.notStrictEqual(from, -1, 'showTenderStatus is gone');
   let depth = 0;
@@ -76,7 +76,7 @@ function loadStatus() {
     () => el,
     /* i18n answers with the English it is given, exactly as the real t()
        does before a language pack has loaded. */
-    { local: { get: () => '₹' }, i18n: { t: (key, english) => english } },
+    { sales: { currencyDigits }, local: { get: () => '₹' }, i18n: { t: (key, english) => english } },
   );
   return (tendered, bill) => {
     state.text = '';
@@ -122,6 +122,12 @@ test('a rounding difference is not called a shortfall', () => {
   /* Half a paisa under is arithmetic, not an unpaid bill. */
   const status = loadStatus();
   assert.ok(status(5262.645, 5262.65).cls.includes('is-exact'));
+});
+
+test('one fils short or over is visible at three decimals', () => {
+  const status = loadStatus(3);
+  assert.match(status(40.124, 40.125).text, /0\.001 still to pay/);
+  assert.match(status(40.126, 40.125).text, /0\.001 change/);
 });
 
 test('nothing counted yet says nothing', () => {
