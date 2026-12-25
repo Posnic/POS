@@ -14,6 +14,15 @@ const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
 const inventoryLanguage = require('./ai-assist-on-hand');
 
+// Parse the same tax qualifiers for named items and conversational references.
+// Keep the original question intact for stock, reports and sale actions.
+function priceSubject(value) {
+  return value.replace(
+    /\s+(?:including|with|after|plus)\s+(?:(?:all|the)\s+)?(?:applicable\s+)?(?:tax(?:es)?|GST)$/i,
+    ''
+  );
+}
+
 function basket(question) {
   const text = question.trim().replace(/[?.!]$/, '');
   const priced =
@@ -21,10 +30,7 @@ function basket(question) {
       text
     );
   if (!priced) return null;
-  const query = priced[1].replace(
-    /\s+(?:including|with|after)\s+(?:applicable\s+)?(?:tax(?:es)?|GST)$/i,
-    ''
-  );
+  const query = priceSubject(priced[1]);
   // Historical totals and operational metrics have their own scoped report handlers.
   if (
     /\b(?:sales?|transactions?|revenue|profit|inventory|stock|invoices?|bills?|purchases?|refunds?|yesterday|today|this (?:month|week)|last (?:month|week))\b/i.test(
@@ -399,11 +405,17 @@ function basketSubject(text) {
     return 'price';
 }
 async function followUp(req, text, subject, local) {
-  if (!req.body.conversation_id || req.body.cart_review) return null;
+  if (req.body.cart_review) return null;
   const input = text
     .toLowerCase()
     .replace(/^(?:please |can you |could you )/, '')
     .replace(/\s+/g, ' ');
+  const priceText = priceSubject(input);
+  const price =
+    basket(input) ||
+    /^(?:(?:check|show) (?:the )?price (?:of|for)|price (?:of|for)) (.+)$/.exec(priceText)?.[1];
+  const unit = /^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(priceText);
+  if (!req.body.conversation_id && !price && !unit) return null;
   if (
     /^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(
       input
@@ -421,20 +433,15 @@ async function followUp(req, text, subject, local) {
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
   const sale = /^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
-  const price =
-    /^(?:how much (?:for|is|are)|(?:check|show) the price (?:of|for)|price (?:of|for)) (.+)$/.exec(
-      input
-    );
   const stock =
     local?.position !== undefined ||
     local?.again ||
     /^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(
       input
     );
-  const unit = /^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(input);
   const available = /^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision = /^(?:what|how) about (.+)$/.exec(input);
-  const ref = subject ? 'them' : stock ? undefined : (sale || price || available || revision)?.[1];
+  const ref = subject ? 'them' : stock ? undefined : price || (sale || available || revision)?.[1];
   if (!ref && !stock && !unit) return null;
   // Bare numeric price lookups may be barcodes. A revision or a spoken
   // number can change the count without naming the product again.
@@ -452,22 +459,31 @@ async function followUp(req, text, subject, local) {
     !/^(?:it|that|this|these|those|them|the same|the same items?)$/.test(target)
   )
     return null;
+  const missingItem =
+    unit || (price && !subject && quantityOnly?.name !== 'them' && !ordinal)
+      ? { kind: 'price', clarify: 'Which item do you mean? Give the item name or SKU.' }
+      : null;
+  if (!req.body.conversation_id) return missingItem;
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
   const branchId = String(req.tenantContext.branchId);
   // An existence check is not a cart. Only carry a unique active item
   // into a read, and resolve it again by ID in the current outlet.
+  const savedProduct =
+    ['catalog_saved', 'catalog_existing'].includes(prior?.intent) &&
+    ['create', 'price', 'item_tax'].includes(prior.catalog_kind);
+  const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
   const fromCatalog =
-    prior?.intent === 'item_availability' &&
-    prior.catalogItemName &&
+    ((prior?.intent === 'item_availability' && prior.catalogItemName) ||
+      (savedProduct && (price || unit))) &&
     !sale &&
     !subject &&
     !revision &&
     !ordinal &&
     local?.position === undefined;
   if (fromCatalog) {
-    if (prior.catalog_branch !== branchId || !/^[a-f0-9]{24}$/.test(prior.catalogTargetId))
+    if (prior.catalog_branch !== branchId || !/^[a-f0-9]{24}$/.test(catalogId))
       return {
         kind: stock ? 'stock' : available ? 'availability' : 'price',
         clarify: 'Which item do you mean? Give the item name or SKU.',
@@ -476,7 +492,7 @@ async function followUp(req, text, subject, local) {
     !['price_estimate', 'item_availability'].includes(prior?.intent) ||
     prior.scope?.branch_id !== branchId
   )
-    return null;
+    return missingItem;
   if (revision && !counted && !ordinal) return null;
   // A conditional request refers to shortages in the requested basket.
   // The alternatives table only lists possible swaps. Re-read stock before
@@ -490,7 +506,7 @@ async function followUp(req, text, subject, local) {
     return {
       clarify: 'Do you mean the requested product or an alternative? Give the item name or code.',
     };
-  let selected = fromCatalog ? [{ id: prior.catalogTargetId }] : prior.basket_context;
+  let selected = fromCatalog ? [{ id: catalogId }] : prior.basket_context;
   if (
     !Array.isArray(selected) ||
     !selected.length ||

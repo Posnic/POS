@@ -5890,6 +5890,39 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('tax-inclusive price follows a saved product and a catalog lookup without treating pronouns as SKUs',async()=>{
+  const {items,read,standard}=await taxCorrectionFixture();
+  const {conversation_id}=await ask('what is the sales today ?');
+  const chat=question=>post('ask',{question,conversation_id});
+  const saved=await chat('add coke to the items price 40rs plus tax');
+  const row=await read();
+  assert.equal(saved.intent,'catalog_created');
+  assert.equal(String(row.tax_id),String(standard));
+  const quote=async(question,cents)=>{
+    const reply=await chat(question);
+    assert.equal(reply.intent,'price_estimate',reply.answer);
+    assert.equal(reply.answer,'The total including tax is INR '+(cents/100).toFixed(2)+'.');
+    assert(!reply.proposal&&!reply.cash_review&&!reply.action);
+  };
+  await quote('How much is it with tax?',4720);
+  assert.equal((await chat('we have coke already ?')).intent,'item_availability');
+  await quote('What is the price of it including GST?',4720);
+  await quote('How much for two of those after applicable taxes?',9440);
+  await quote('What is its price with tax?',4720);
+  assert.deepEqual(await read(),row);
+  await chat('how to find low stock ?');
+  await item('LITERAL',{name:'It',selling_price:77});
+  for(const reply of [await chat('How much is it with tax?'),await ask('How much is it with tax?')]){
+    assert.match(reply.answer,/Which item/);
+    assert(!reply.presentation&&!reply.proposal);
+  }
+  await chat('we have coke already ?');
+  await items.updateOne({_id:row._id},{$set:{selling_price:50,name:'Coke Original'}});
+  await item('SECOND',{name:'Coke',selling_price:3});
+  await quote('How much for 2 of them plus tax?',11800);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('outlet default tax yields to explicit percent words in the request and follow-up',async()=>{
   await setMode('ask');
   const standard=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
