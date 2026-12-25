@@ -100,7 +100,7 @@ PosnicPro.registers = {
         var params = {
             method: 'POST',
             url: 'registers/registerAdd',
-            quietStatuses: [400],
+            quietStatuses: [400, 403, 409],
             data: JSON.stringify({
                 register_name: r.register_name,
                 register_Id: r.register_id,
@@ -139,8 +139,7 @@ PosnicPro.registers = {
             }
             $('#register_open_modal').modal('hide');
             PosnicPro.registers.renderOverview();
-            PosnicPro.alert('error', (xhr.responseJSON && xhr.responseJSON.message) ||
-                PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.'));
+            PosnicPro.alert('error', PosnicPro.users.registerOpenFailure(xhr));
         });
         return false;
     },
