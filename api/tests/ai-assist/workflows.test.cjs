@@ -563,12 +563,7 @@ test('action discovery applies each current module permission to full and select
 test('earnings reports, saved answers and exports respect the active outlet session',async t=>{
   const auth={bearer:staffToken},sessions=db.collection('user_sessions');
   const users=db.collection('users'),question='Show net profit this year';
-  // Exercise the outlet clock regardless of the test runner's default zone.
-  const outlets=db.collection('branches');
-  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
-  await outlets.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
-  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
-    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('year').valueOf();
   const span=Date.now()-start;
   const when=fraction=>new Date(start+Math.floor(span*fraction));
@@ -14256,27 +14251,34 @@ test('calendar receipt views and returns use outlet dates across midnight withou
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
-  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
-  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
-  const at=(hour,minute)=>date.clone().hour(hour).minute(minute).toDate();
-  for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
-    await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
+  // Sales History falls back to UTC only for reads without an outlet zone.
+  // Seed yesterday in each clock so the half-open range is identical even near midnight.
+  async function seedTimes(clock){
+    const date=require('moment-timezone').tz(clock).subtract(1,'day').startOf('day');
+    const at=(hour,minute)=>date.clone().hour(hour).minute(minute).toDate();
+    for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
+      await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
+  }
+  await seedTimes('UTC');
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
-  const before=await snapshot(),proof=[];
+  const beforeFallback=await snapshot(),proof=[];
   const request='Show me the last sale between 14:00 and 15:00';
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$unset:{time_zone:1}});
   const fallback=await ask(request);
-  assert.equal(fallback.pending_receipt_window?.zone,zone,JSON.stringify(fallback));
+  assert.equal(fallback.pending_receipt_window?.zone,'UTC',JSON.stringify(fallback));
   const read=await post('ask',{conversation_id:fallback.conversation_id,question:'Yesterday'});
   assert.equal(read.receipt_context,String(rows[1]._id));
-  assert.match(read.answer,/Asia\/Kolkata/);
+  assert.match(read.answer,/UTC/);
   for(const q of ['Edit the last sale','Refund the latest receipt in full']){
     const blocked=await ask(q+' between 14:00 and 15:00 yesterday');
     assert.match(blocked.answer,/time zone is unavailable/);
     assert.ok(!blocked.refund_request && !blocked.receipt_context);
   }
   await branches.updateOne({_id:branch},{$set:{time_zone:zone}});
+  assert.deepEqual(await snapshot(),beforeFallback);
+  await seedTimes(zone);
+  const before=await snapshot();
   for(const [question,day] of [
     [request,'Yesterday'],
     ['Hey just a sec, can you pull up the last sale info real quick? Like, the one that came through between 2 and 3 pm?','Yesterday'],
@@ -22751,7 +22753,8 @@ async function checkSavedBreakdown(report){
   }
 }
 
-test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async()=>{
+test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await setMode('read');
   const sales=db.collection('sales');
   const bill=(iso,fields)=>({...scope,date:new Date(iso+'+05:30'),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,...fields});
@@ -22827,7 +22830,8 @@ test('discount trend reads checkout snapshots after partial return and full retu
   if(process.env.ASSIST_DISCOUNT_DAILY)fs.writeFileSync(process.env.ASSIST_DISCOUNT_DAILY.replace('.json','-native.json'),JSON.stringify({prompt,stages},null,2));
 });
 
-test('daily refunds use return dates, separate partial events and reject inconsistent ledgers',async()=>{
+test('daily refunds use return dates, separate partial events and reject inconsistent ledgers',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await setMode('read');
   const sales=db.collection('sales');
   const stamp=iso=>new Date(iso+'+05:30');
