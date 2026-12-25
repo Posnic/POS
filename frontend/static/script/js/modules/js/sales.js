@@ -4940,7 +4940,7 @@ PosnicPro.sales.addSale = {
                     var actions = savingButton[0] && savingButton[0].closest('.cancel-save-hide-show');
                     if (actions && actions.isConnected) {
                         var warning = PosnicPro.sales._paymentWarning || document.createElement('div');
-                        warning.className = 'alert alert-warning text-break mb-2';
+                        warning.className = 'sale-payment-warning';
                         warning.setAttribute('role', 'alert');
                         actions.before(warning);
                         warning.textContent = PosnicPro.i18n.say(response.message);

@@ -280,6 +280,16 @@
 .save_btn#save_btn[disabled] {
     cursor: not-allowed !important;
 }
+.sale-payment-warning {
+    background: #fff4d6;
+    color: #593700;
+    border-inline-start: 4px solid #9b5f00;
+    border-radius: 4px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
 #save_btn[aria-busy="true"] {
     position: relative;
     overflow: hidden;
