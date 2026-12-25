@@ -1510,6 +1510,112 @@ async function planLines(req, bill, plan) {
   return encodeLines(lines);
 }
 
+function customerPriceRequest(question, visible = true) {
+  const namedPrice =
+    /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+(?:the\s+)?(?:saved|existing)\s+(?:pricing|prices|discount|price list)\s+for\s+(?:customer|client|member)\s+([\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})[!?]?$/iu.exec(
+      question.trim().replace(/\.$/, '')
+    ) ||
+    (visible &&
+      !/\b(?:customer|client|member)['’]s\s/i.test(question) &&
+      /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+([\p{L}\p{M} .’'-]{1,100})['’]s\s+(?:saved|existing)\s+(?:discount|pricing|prices|price list)[.!?]?$/iu.exec(
+        question.trim()
+      ));
+  const customerPrice =
+    !!namedPrice ||
+    /^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(
+      question.trim()
+    );
+  return { namedPrice, customerPrice };
+}
+
+// A saved price on a bill is separate from configuring an ongoing price list.
+// Ask for the buyer before creating a payment review, and only accept a short
+// answer on the same displayed basket or revision.
+async function priceForCustomer(
+  req,
+  preferences,
+  question,
+  { draftLines, review, id, revision, namedPrice, pending }
+) {
+  requireCustomerPricing(req);
+  if (review?.bill.credit || review?.offer)
+    fail('Review this customer or offer in New Sale before changing pricing.');
+  const { branchId, licenseId } = req.tenantContext;
+  const discountOnly = pending ? pending.discountOnly : /\bdiscount\b/i.test(question);
+  const target = pending ? question.trim() : namedPrice?.[1]?.trim();
+  let selectedCustomer = req.body.customer_context || review?.bill.priceCustomer;
+  if (target) {
+    const matches = await require('./ai-assist-group-pricing').matchCustomers(
+      req.db,
+      { branch_id: branchId, license: licenseId },
+      target
+    );
+    // Let a new question or command leave the customer prompt normally.
+    if (
+      !matches.length &&
+      pending &&
+      /^(?:show|find|list|check|what|when|which|where|how|why|can|calculate|cancel|stop|never mind|create|sell|add|remove|apply|use|give|pay|print|open|help|stock|sales)\b/i.test(
+        target
+      )
+    )
+      return null;
+    if (matches.length !== 1)
+      fail(
+        matches.length
+          ? 'Several customers match. Choose the customer record or use their unique phone number.'
+          : 'No active customer matches in this outlet. Check the name or phone number.'
+      );
+    selectedCustomer = String(matches[0]._id);
+    if (req.body.customer_context && req.body.customer_context !== selectedCustomer)
+      fail('The selected customer is different. Open the matching customer record first.');
+  }
+  if (!selectedCustomer) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const response = {
+      intent: 'receipt_help',
+      answer:
+        conversation_id && (draftLines || req.body.cart_review)
+          ? 'Which customer? Enter their exact name or phone number.\nI’ll use their saved ' +
+            (discountOnly ? 'discount' : 'pricing') +
+            ' for this bill only.'
+          : 'Who is this bill for? Say “Use the saved ' +
+            (discountOnly ? 'discount' : 'pricing') +
+            ' for customer” followed by their name.',
+      ...(draftLines ? { checkout_draft_active: true } : {}),
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', {
+      ...response,
+      scope: { branch_id: String(branchId) },
+      customer_pricing: { discountOnly, ...(id ? { cart: id + ':' + revision } : {}) },
+      ...(draftLines
+        ? {
+            basket_context: draftLines.split('\n').map((line) => {
+              const [qty, id] = line.split(' x ');
+              return { qty: Number(qty), id };
+            }),
+          }
+        : {}),
+    });
+    return { ...response, conversation_id };
+  }
+  if (typeof selectedCustomer !== 'string' || !/^[a-f0-9]{24}$/i.test(selectedCustomer))
+    fail('Open the customer record, then ask to use their saved pricing on this bill.');
+  const edited = await prepareReview(
+    req,
+    preferences,
+    draftLines,
+    undefined,
+    id,
+    undefined,
+    undefined,
+    { revision },
+    { selectedCustomer, discountOnly }
+  );
+  return saveEditedReview(req, question, edited, true);
+}
+
 async function reviseFromChat(req, question) {
   const splitRequest = requestsSplit(question);
   // Never substitute a saved receipt for a missing draft or silently start
@@ -1635,18 +1741,27 @@ async function reviseFromChat(req, question) {
     : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(
         question
       );
-  const namedPrice =
-    /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+(?:the\s+)?(?:saved|existing)\s+(?:pricing|prices|discount|price list)\s+for\s+(?:customer|client|member)\s+([\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})[!?]?$/iu.exec(
-      question.trim().replace(/\.$/, '')
-    );
-  const customerPrice =
-    !!namedPrice ||
-    /^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(
-      question.trim()
-    );
-  if (!customerPrice && !plan && !discount && !itemDeal && !change && !split && !switchMethod)
-    return null;
-  const previous = await platform.previousAnswer(req, req.body.conversation_id);
+  const visible = req.body.cart_review || req.body.checkout_draft;
+  const { namedPrice, customerPrice } = customerPriceRequest(question, !!visible);
+  const edit = customerPrice || plan || discount || itemDeal || change || split || switchMethod;
+  const candidate =
+    !edit &&
+    visible &&
+    req.body.conversation_id &&
+    /^(?:[\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})$/u.test(question.trim());
+  if (!edit && !candidate) return null;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: !!candidate,
+  });
+  const pending =
+    candidate &&
+    previous?.intent === 'receipt_help' &&
+    previous.scope?.branch_id === String(req.tenantContext.branchId) &&
+    (req.body.cart_review
+      ? previous.customer_pricing?.cart === req.body.cart_review
+      : previous.checkout_draft_active === true) &&
+    previous.customer_pricing;
+  if (!edit && !pending) return null;
   const displayed = /^([a-f\d]{24}):(\d+)$/i.exec(req.body.cart_review || '');
   const prior =
     previous?.intent === 'cash_sale_action' &&
@@ -1659,8 +1774,12 @@ async function reviseFromChat(req, question) {
   // in this outlet only for a recognised edit. Never revive it from chat text.
   let id = displayed?.[1] || prior?.[1];
   let revision = displayed ? Number(displayed[2]) : previous?.revision || 0;
-  if (!displayed && req.body.checkout_draft) {
-    const draft = await prepareReview(req, preferences, checkoutLines(req, previous));
+  const draftLines =
+    !displayed && req.body.checkout_draft ? checkoutLines(req, previous) : undefined;
+  if (draftLines && (customerPrice || pending))
+    return priceForCustomer(req, preferences, question, { draftLines, namedPrice, pending });
+  if (draftLines) {
+    const draft = await prepareReview(req, preferences, draftLines);
     id = draft.cash_review;
     revision = draft.revision || 0;
   }
@@ -1674,31 +1793,14 @@ async function reviseFromChat(req, question) {
     expires: { $gt: new Date() },
   });
   if (!review) fail('This receipt changed or closed. Review the current bill.', 409);
-  let selectedCustomer;
-  if (customerPrice) {
-    requireCustomerPricing(req);
-    if (review.bill.credit || review.offer)
-      fail('Review this customer or offer in New Sale before changing pricing.');
-    if (namedPrice) {
-      const { branchId, licenseId } = req.tenantContext;
-      const matches = await require('./ai-assist-group-pricing').matchCustomers(
-        req.db,
-        { branch_id: branchId, license: licenseId },
-        namedPrice[1].trim()
-      );
-      if (matches.length !== 1)
-        fail(
-          matches.length
-            ? 'Several customers match. Choose the customer record or use their unique phone number.'
-            : 'No active customer matches in this outlet. Check the name or phone number.'
-        );
-      selectedCustomer = String(matches[0]._id);
-      if (req.body.customer_context && req.body.customer_context !== selectedCustomer)
-        fail('The selected customer is different. Open the matching customer record first.');
-    } else selectedCustomer = req.body.customer_context || review.bill.priceCustomer;
-    if (typeof selectedCustomer !== 'string' || !/^[a-f0-9]{24}$/i.test(selectedCustomer))
-      fail('Open the customer record, then ask to use their saved pricing on this bill.');
-  }
+  if (customerPrice || pending)
+    return priceForCustomer(req, preferences, question, {
+      review,
+      id,
+      revision,
+      namedPrice,
+      pending,
+    });
   let lineEdit;
   if (itemDeal) {
     const keys = await cartKeys(req, review.bill.lines);
@@ -1823,8 +1925,7 @@ async function reviseFromChat(req, question) {
           : {}),
         ...(lineEdit ? { line_discounts: lineEdit } : {}),
         ...(discount ? { discount_percent: Number(discount[1]) } : {}),
-      },
-      { selectedCustomer, discountOnly: customerPrice && /\bdiscount\b/i.test(question) }
+      }
     );
   } catch (error) {
     if (change?.adding && error.picker) {
@@ -1842,6 +1943,10 @@ async function reviseFromChat(req, question) {
     }
     throw error;
   }
+  return saveEditedReview(req, question, edited, review.bill.credit || review.bill.priceCustomer);
+}
+
+async function saveEditedReview(req, question, edited, withCustomer) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
@@ -1849,8 +1954,8 @@ async function reviseFromChat(req, question) {
   const reply = { ...summary, conversation_id, intent: 'cash_sale_action' };
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...reply,
-    checkoutKey: 'assist-cash-' + id,
-    ...(review.bill.credit || selectedCustomer || review.bill.priceCustomer
+    checkoutKey: 'assist-cash-' + cash_review,
+    ...(withCustomer
       ? {
           customer_id: reply.receipt_summary.customer_id,
           scope: { branch_id: String(req.tenantContext.branchId) },
@@ -2308,6 +2413,7 @@ async function search(req, res) {
 }
 module.exports = {
   requestsSplit,
+  customerPriceRequest,
   billDiscount,
   basketSummary,
   repairStock,
