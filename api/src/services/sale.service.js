@@ -216,6 +216,7 @@ const processSale = async (
   const decisionContext = context;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let savedRegisterBill;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -2374,6 +2375,10 @@ const processSale = async (
           ? existingSale.sales_id
           : '';
 
+    // Only a confirmed insert may publish the reserved register entry.
+    // Later failures must never tell the cashier that this bill was rejected.
+    if (checkout) savedRegisterBill = { number: salePrefixedId, pending: checkout };
+
     // The till saves through this service; handset orders notify from the
     // repository. Wake the same kitchen queue as soon as this write commits,
     // otherwise desktop orders wait for its 30-second fallback poll.
@@ -2557,6 +2562,7 @@ const processSale = async (
       // The durable reservation also allows close to replay this publication.
       try {
         await checkout.finish(salePrefixedId);
+        savedRegisterBill.pending = null;
       } catch {
         console.warn('Register publication pending reconciliation.');
       }
@@ -2837,6 +2843,24 @@ const processSale = async (
     return answer;
   } catch (error) {
     console.error('processSale Error:', error);
+    if (savedRegisterBill) {
+      const { pending, number } = savedRegisterBill;
+      if (pending) {
+        try {
+          // The attempt is consumed atomically, including when close raced us.
+          await pending.finish(number);
+        } catch {
+          console.warn('Register publication pending reconciliation.');
+        }
+      }
+      return {
+        status: false,
+        stockUncertain: true,
+        savedNumber: number,
+        message:
+          'Bill saved. Do not collect again or submit another bill. Check Sales History, stock and the register.',
+      };
+    }
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,

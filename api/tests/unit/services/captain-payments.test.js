@@ -10,13 +10,20 @@ jest.mock('../../../src/repositories/print-job.repository', () => ({
 }));
 const service = require('../../../src/services/captain-payments');
 const guard = require('../../../src/services/captain-payment-guard');
-let mem, db, branch, license, user, sale;
+let mem, db, branch, license, user, sale, Register, salesRepository;
+const Base = require('../../../src/models/base.model');
 beforeAll(async () => {
   mem = await MongoMemoryServer.create();
   await mongoose.connect(mem.getUri('captain-payments'));
   db = mongoose.connection.db;
+  // Native repositories start connecting at import. Bind them to this suite's
+  // temporary database before loading either module, including isolated runs.
+  Base.database = db;
+  Register = require('../../../src/repositories/register.repository');
+  salesRepository = require('../../../src/repositories/sale.repository');
 }, 60000);
 afterAll(async () => {
+  Base.database = null;
   await mongoose.disconnect();
   await mem?.stop();
 });
@@ -57,7 +64,6 @@ test.each([
   'other user',
   'other device',
 ])('parked checkout recovery respects edit ownership and scope (%s)', async (mode) => {
-  const Register = require('../../../src/repositories/register.repository');
   const repo = new Register({ getCollection: (name) => db.collection(name) });
   const sales = db.collection('sales'),
     tills = db.collection('cashregister');
@@ -160,9 +166,6 @@ test.each([false, true])(
       license,
       register_sales: [{ sales_id: sale._id, multi_payment: { Cash: 105 } }],
     });
-    const Base = require('../../../src/models/base.model');
-    const repo = require('../../../src/repositories/sale.repository');
-    Base.database = db;
     Base.currentBranch = branch;
     Base.license = license;
     Base.loggedUser = user;
@@ -178,7 +181,9 @@ test.each([false, true])(
       await db
         .collection('branches')
         .updateOne({ _id: branch }, { $set: { module_recyclebin_enable: false } });
-      const blocked = await repo.deleteSales([String(sale._id)], { requireRecycleBackup: true });
+      const blocked = await salesRepository.deleteSales([String(sale._id)], {
+        requireRecycleBackup: true,
+      });
       expect(blocked).toMatchObject({ status: false, statusCode: 409 });
       expect((await db.collection('captain_payment_plans').findOne({ _id: plan.id })).state).toBe(
         'paid'
@@ -189,7 +194,9 @@ test.each([false, true])(
       await db
         .collection('branches')
         .updateOne({ _id: branch }, { $set: { module_recyclebin_enable: true } });
-      const result = await repo.deleteSales([String(sale._id)], { requireRecycleBackup: true });
+      const result = await salesRepository.deleteSales([String(sale._id)], {
+        requireRecycleBackup: true,
+      });
       expect(result.status).toBe(true);
       expect(await db.collection('sales').findOne({ _id: sale._id })).toBeNull();
       const backup = await db.collection('recycle_bin').findOne({ _id: sale._id });
@@ -202,7 +209,8 @@ test.each([false, true])(
         (await db.collection('cashregister').findOne({ branch_id: branch })).register_sales
       ).toEqual([]);
       expect(
-        (await repo.deleteSales([String(sale._id)], { requireRecycleBackup: true })).status
+        (await salesRepository.deleteSales([String(sale._id)], { requireRecycleBackup: true }))
+          .status
       ).toBe(true);
       if (tracked)
         expect((await db.collection('items').findOne({ _id: itemId })).available_quantity).toBe(10);
@@ -1113,7 +1121,6 @@ test('a partial guest payment separates pending cash and keeps its linked till o
   expect(report.rows[0]).toMatchObject({ method: 'cash', expected: 152.5 });
   expect(report.net).toBe(52.5);
   expect(report.total).toBe(105);
-  const Register = require('../../../src/repositories/register.repository');
   const repo = new Register({
     getCollection: (name) => db.collection(name),
     branchId: branch,
@@ -1150,7 +1157,6 @@ test.each(['before', 'after', 'cancel'])(
         { sales_id: sale._id, register_amount: 105, register_paymentmode: 'Pending' },
       ],
     });
-    const Register = require('../../../src/repositories/register.repository');
     const repo = new Register({
       getCollection: (name) => db.collection(name),
       branchId: branch,
@@ -1233,7 +1239,6 @@ test.each([
     });
     await rows.insertOne(first);
     await service.record(input);
-    const Register = require('../../../src/repositories/register.repository');
     const repo = new Register({
       getCollection: (name) => db.collection(name),
       branchId: branch,
