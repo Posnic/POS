@@ -25,6 +25,8 @@ test('translated names, accents and explicit short codes remain searchable',()=>
 });
 test('tax is not displayed as a discount',()=> {
  assert.deepEqual(engine.price({selling_price:50,tax:5,tax_type:'exclusive'}),{price:52.5,was:null,tax:5});
+ assert.deepEqual(engine.price({selling_price:40.125,discount_amount:0.005},true,3),{price:40.12,was:40.125,tax:0});
+ assert.equal(engine.price({selling_price:40.6},true,0).price,41);
  assert.equal(engine.price({selling_price:52.5,tax:5,tax_type:'inclusive'}).price,52.5);
  assert.equal(engine.price({selling_price:50,tax:5,tax_type:'exclusive'},false).price,50);
  assert.deepEqual(engine.price({selling_price:50,tax:5,tax_type:'exclusive',discount_percentage:10}),{price:47.25,was:52.5,tax:5});

@@ -504,3 +504,66 @@ test('single-tender counter payment uses the selected method with tables enabled
   assert.equal(submit(), '');
   dom.window.close();
 });
+
+for (const [digits, total, cash, rest] of [[3, 40.125, '40.12', '0.005'], [0, 40, '10', '30'], [2, 40.12, '10', '30.12']]) {
+  test('Classic tender keeps the branch scale for cash and split payments: ' + digits, () => {
+    const { dom, $, sales } = setup('Unpaid', { Cash: total });
+    try {
+      sales.currencyDigits = digits;
+      sales.extraDiscount.sale_new_tot = total;
+      sales.EditRecentSaleParams.sales_total = total;
+      $('#Partial_amount').val(total);
+      assert.equal(sales.payableCap(), total);
+      sales.showMultiPaymentMode();
+      $('#cash_input').val(cash).trigger('input');
+      $('#upi_input').closest('.payment-method-card').find('button').trigger('click');
+      assert.equal($('#cash_input').val(), cash);
+      assert.equal($('#upi_input').val(), rest);
+      assert.equal($('#save_btn').prop('disabled'), false);
+      assert.equal(sales.getPaymentObject().Upi, Number(rest));
+    } finally { dom.window.close(); }
+  });
+}
+
+test('Classic cart retains a three-decimal item through tender calculation', () => {
+  const { dom, $, sales } = savedOrderSetup();
+  try {
+    sales.currencyDigits = 3;
+    $('#sales_new_items_table tbody').append('<tr>' + '<td>1</td>'.repeat(10) + '</tr>');
+    $('#grand_total').val('40.125');
+    $('#sales_new_total_amount').val('40.125');
+    sales.calculation.extraDiscoundCalculation();
+    assert.equal(sales.extraDiscount.sale_new_tot, 40.125);
+  } finally { dom.window.close(); }
+});
+
+test('Classic reads precision for the active branch and defaults legacy settings to two', () => {
+  const { dom, win, sales } = setup();
+  try {
+    const values = { branch_id_set: 'a', checkout_digits_a: '3', checkout_digits_b: '0', checkout_digits_bad: '7' };
+    win.PosnicPro.local.get = key => values[key];
+    const start = source.indexOf('get currencyDigits()');
+    const end = source.indexOf('\n    },', start);
+    win.eval('Object.defineProperty(PosnicPro.sales, "currencyDigits", Object.getOwnPropertyDescriptor({' +
+      source.slice(start, end + 6) + '}, "currencyDigits"));');
+    for (const [branch, expected] of [['a', 3], ['b', 0], ['bad', 2], ['legacy', 2]]) {
+      values.branch_id_set = branch;
+      assert.equal(sales.currencyDigits, expected);
+    }
+  } finally { dom.window.close(); }
+});
+
+test('Classic split validation detects a single missing or extra fils', () => {
+  const { dom, $, sales } = setup('Unpaid', { Cash: 40.125 });
+  try {
+    sales.currencyDigits = 3;
+    sales.extraDiscount.sale_new_tot = sales.EditRecentSaleParams.sales_total = 40.125;
+    $('#Partial_amount').val('40.125');
+    sales.showMultiPaymentMode();
+    for (const [amount, disabled] of [['40.124', true], ['40.125', false], ['40.126', true]]) {
+      $('#cash_input').val(amount);
+      sales.initPaymentValidation();
+      assert.equal($('#save_btn').prop('disabled'), disabled, amount);
+    }
+  } finally { dom.window.close(); }
+});
