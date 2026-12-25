@@ -2811,6 +2811,9 @@
   "Review the campaign minimum and other discounts before checkout.": [
     "src/services/sale.service.js"
   ],
+  "Review the coupon against the current bill.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Review the customer group before setting prices.": [
     "src/controllers/ask-posnic.controller.js"
   ],

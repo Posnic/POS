@@ -9324,6 +9324,7 @@ class SalesRepository {
               JSON.stringify(
                 {
                   code: wantedCoupon.toUpperCase(),
+                  fulfilment: data.fulfilment,
                   items,
                   order,
                   dine_type,
@@ -10122,7 +10123,15 @@ class SalesRepository {
         coupon_id: couponUsed ? couponUsed.couponId : null,
         ...(couponUsed?.singleUseCoupon ? { single_use_coupon: couponUsed.singleUseCoupon } : {}),
         coupon_discount: couponDiscount,
-        ...(requestDigest ? { coupon_request_digest: requestDigest } : {}),
+        ...(requestDigest
+          ? {
+              coupon_request_digest: requestDigest,
+              coupon_discount_value: couponDiscount,
+              coupon_pricing: CouponService.allocation(saleItems, couponDiscount, monetary),
+              money: monetary,
+              coupon_round_off: branchDoc.roundOff,
+            }
+          : {}),
         extra_discount_type: 'price',
         discount_description: trustedCheckout === true ? kiosk_discount_description || '' : '',
         customer_phone: customerMobile || '',
@@ -13099,34 +13108,36 @@ class SalesRepository {
   }
 
   /** What the order's totals come to, from its lines. */
-  _onlineOrderTotals(lines, orderDoc) {
+  _onlineOrderTotals(lines, orderDoc, money) {
+    const rounded = money ? (value) => Money.fromMinor(Money.toMinor(value, money), money) : round;
     const qtyOf = (l) => Number(l.item_quantity != null ? l.item_quantity : l.quantity || 0);
     const unitOf = (l) => Number(l.unit_price != null ? l.unit_price : l.item_price || 0);
     const lineTotalOf = (l) =>
       Number(l.total != null ? l.total : l.item_total || l.total_amount || 0);
-    const subtotal = round(
+    const subtotal = rounded(
       lines.reduce((s, l) => s + Number(l.item_subtotal ?? unitOf(l) * qtyOf(l)), 0)
     );
-    const tax = round(lines.reduce((s, l) => s + Number(l.tax_amount || l.item_tax || 0), 0));
-    const itemDiscount = round(lines.reduce((s, l) => s + Number(l.item_discount || 0), 0));
+    const tax = rounded(lines.reduce((s, l) => s + Number(l.tax_amount || l.item_tax || 0), 0));
+    const itemDiscount = rounded(lines.reduce((s, l) => s + Number(l.item_discount || 0), 0));
     const extra = Number((orderDoc && orderDoc.extra_discount) || 0);
-    const food = round(lines.reduce((s, l) => s + lineTotalOf(l), 0) - extra);
+    const food = rounded(lines.reduce((s, l) => s + lineTotalOf(l), 0) - extra);
     const charges = require('../services/parcel-charge').withParcelCharge(
       orderDoc?.charges,
       orderDoc?.fulfilment || orderDoc?.dine_type,
       lines
     );
-    const total = round(
+    const total = rounded(
       food +
         Number(orderDoc?.delivery_fee || 0) +
         charges.reduce((sum, c) => sum + Number(c.amount) + Number(c.tax_amount || 0), 0)
     );
     return {
+      ...(money ? { food } : {}),
       subtotal,
       tax,
       total,
       ...(charges.length || orderDoc?.charges ? { charges } : {}),
-      discount: round(itemDiscount + extra),
+      discount: rounded(itemDiscount + extra),
       number_of_items: lines.reduce((s, l) => s + qtyOf(l), 0),
     };
   }
@@ -13142,6 +13153,25 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const salesCollection = db.collection('sales');
     await require('../services/captain-payment-guard').mutable(db, orderDoc);
+    const pricedCoupon = !!(orderDoc.coupon_id || orderDoc.coupon_code);
+    const review = {
+      status: false,
+      message: 'Review the coupon against the current bill.',
+      data: null,
+    };
+    if (
+      pricedCoupon &&
+      (!orderDoc.coupon_request_digest ||
+        !orderDoc.money ||
+        orderDoc.venue ||
+        orderDoc.delivery_fee ||
+        orderDoc.venue_commission ||
+        orderDoc.transaction_id ||
+        orderDoc.paid_amount ||
+        orderDoc.payment_status !== 'Unpaid')
+    )
+      return review;
+    const money = pricedCoupon ? orderDoc.money : undefined;
     const lines = Array.isArray(orderDoc.items) ? orderDoc.items : [];
 
     const asked = new Map();
@@ -13188,7 +13218,7 @@ class SalesRepository {
           total: round(unit * moved),
         });
       }
-      if (now > 0) kept.push(this._scaleOrderLine(line, was, now));
+      if (now > 0) kept.push(this._scaleOrderLine(line, was, now, money));
     }
 
     for (const line of added) {
@@ -13215,33 +13245,45 @@ class SalesRepository {
        already been told. */
     if (!kept.length) return this.cancelCustomerOrder(orderDoc, how);
 
-    const totals = this._onlineOrderTotals(kept, orderDoc);
+    const totals = this._onlineOrderTotals(kept, orderDoc, money);
     const at = new Date();
     const log = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
     log.push({ timestamp: at, items: changes });
 
-    const result = await salesCollection.updateOne(
-      { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
-      {
-        $set: {
-          items: kept,
-          changes: log,
-          ...(totals.charges ? { charges: totals.charges } : {}),
-          subtotal: totals.subtotal,
-          sales_sub_total: totals.subtotal,
-          items_subtotal: totals.subtotal,
-          total: totals.total,
-          sales_total: totals.total,
-          items_total: totals.total,
-          tax: totals.tax,
-          discount: totals.discount,
-          number_of_items: totals.number_of_items,
-          updated_date: at,
-          updated_by: 'Customer',
-        },
-      }
-    );
-    if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
+    const values = {
+      items: kept,
+      changes: log,
+      ...(totals.charges ? { charges: totals.charges } : {}),
+      subtotal: totals.subtotal,
+      sales_sub_total: totals.subtotal,
+      items_subtotal: totals.subtotal,
+      total: totals.total,
+      sales_total: totals.total,
+      items_total: totals.total,
+      tax: totals.tax,
+      discount: totals.discount,
+      number_of_items: totals.number_of_items,
+      updated_date: at,
+      updated_by: 'Customer',
+    };
+    if (pricedCoupon) {
+      const revised = await coupons.amendOrder(
+        db,
+        orderDoc,
+        values,
+        totals.food,
+        money,
+        orderDoc.coupon_round_off
+      );
+      if (revised === null) return review;
+      totals.total = revised;
+    } else {
+      const result = await salesCollection.updateOne(
+        { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
+        { $set: values }
+      );
+      if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
+    }
 
     notifyKotReady({
       branchId: String(orderDoc.branch_id || ''),
