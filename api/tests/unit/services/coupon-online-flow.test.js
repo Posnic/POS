@@ -17,9 +17,12 @@ test('online checkout saves the capped total once and leaves the ordinary basket
   try {
     await client.connect();
     const db = client.db('synthetic_checkout');
-    BaseModel.license = license;
+    BaseModel.license = null;
     jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
     jest.spyOn(BaseModel.prototype, 'initializeDB').mockResolvedValue(db);
+    jest
+      .spyOn(BaseModel.prototype, 'getCollection')
+      .mockImplementation(async (name) => db.collection(name));
     let number = 0;
     jest.spyOn(orders, 'generateSalesIdForBranch').mockImplementation(async () => 'QA-' + ++number);
     await db.collection('branches').insertOne({
@@ -57,6 +60,24 @@ test('online checkout saves the capped total once and leaves the ordinary basket
       idempotencyKey: 'qa-first-order',
     };
     const controller = require('../../../src/controllers/online-ordering.controller');
+    // The public ordering page has no signed-in till. Resolve the shop from its address.
+    let offer;
+    await controller.previewCoupon(
+      { params: { storeId: 'QAFOOD' }, body: { code: 'QA25' } },
+      {
+        status() {
+          return this;
+        },
+        json(payload) {
+          offer = payload;
+        },
+      }
+    );
+    expect(offer).toMatchObject({
+      type: 'success',
+      data: { code: 'QA25', value: 25, max_discount: 20 },
+    });
+    expect(BaseModel.license).toBeNull();
     const checkout = async (body) => {
       const req = {
         params: { storeId: String(branch_id) },

@@ -91,9 +91,10 @@ class CouponService {
 
   // ============================ reads / CRUD ============================
 
-  async getByCode(code) {
+  async getByCode(code, license = BaseModel.license) {
+    if (!license) return null;
     const db = await BaseModel.getDb();
-    return db.collection('coupons').findOne({ license: BaseModel.license, code: norm(code) });
+    return db.collection('coupons').findOne({ license, code: norm(code) });
   }
 
   async list(branchId, { activeOnly = false } = {}) {
@@ -178,14 +179,16 @@ class CouponService {
    * Validate a code against a live bill and customer, returning the coupon and
    * the discount it would give without writing anything. The till calls this.
    */
-  async validate(code, { billTotal, customerId, branchId } = {}) {
-    const coupon = await this.getByCode(code);
-    if (!coupon) return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
+  async validate(code, { billTotal, customerId, branchId } = {}, license = BaseModel.license) {
+    const coupon = await this.getByCode(code, license);
+    if (!coupon || (coupon.branch_id && String(coupon.branch_id) !== String(branchId || ''))) {
+      return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
+    }
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
       coupon_id: coupon._id,
-      license: BaseModel.license,
+      license,
       voided: { $ne: true },
     });
     let customerUses = 0;
@@ -193,7 +196,7 @@ class CouponService {
       customerUses = await redemptions.countDocuments({
         coupon_id: coupon._id,
         customer_id: oid(customerId),
-        license: BaseModel.license,
+        license,
         voided: { $ne: true },
       });
     }
