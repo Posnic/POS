@@ -1153,7 +1153,37 @@ PosnicPro.users = {
                     language: { noResults: function () { return PosnicPro.i18n.t('lang_no_matches', 'No matches.'); } },
                     dir: document.documentElement.dir || 'ltr'
                 });
-                $sel.next('.select2').find('.select2-selection').attr('aria-label', label);
+                var $selection = $sel.next('.select2').find('.select2-selection').attr('aria-label', label);
+                var dropdown = $sel.data('select2').$dropdown[0];
+                // A still pointer can emit mouseover after a list reflow or window repaint.
+                // Keep the keyboard highlight until the operator actually moves or clicks.
+                var navigating = false;
+                dropdown.addEventListener('keydown', function (event) {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') navigating = true;
+                }, true);
+                dropdown.addEventListener('mouseover', function (event) {
+                    if (navigating) event.stopPropagation();
+                }, true);
+                dropdown.addEventListener('mousemove', function (event) {
+                    if (!navigating || !(event.movementX || event.movementY)) return;
+                    navigating = false;
+                    $(event.target).closest('.select2-results__option[aria-selected]').trigger('mouseenter');
+                });
+                dropdown.addEventListener('mousedown', function () { navigating = false; });
+                // Select2 4.0.6 refocuses the selection a second time on a timer.
+                // A fast Tab between those two focus calls must keep its destination.
+                $sel.on('select2:close.registerPicker', function () {
+                    navigating = false;
+                    var next = null;
+                    var remember = function (event) {
+                        if (event.target !== $selection[0]) next = event.target;
+                    };
+                    document.addEventListener('focusin', remember);
+                    setTimeout(function () {
+                        document.removeEventListener('focusin', remember);
+                        if (next && next.isConnected && document.activeElement === $selection[0]) next.focus();
+                    }, 0);
+                });
                 $sel.on('select2:open.registerPicker', function () {
                     var $dropdown = $sel.data('select2').$dropdown;
                     $dropdown.addClass('register-picker-list');

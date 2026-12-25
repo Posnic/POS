@@ -51,7 +51,10 @@ module.exports = async function verifyShift(page, { origin, db }) {
             await press('ArrowUp');
         }
         assert.equal(await counter(), 'Counter 703');
+        // Reproduce the desktop repaint with a stationary pointer on the first row.
+        await page.$eval(results, el => el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
         await capture('picker-filter');
+        assert.equal(await counter(), 'Counter 703');
         await press('Enter');
     } else {
         await browse();
