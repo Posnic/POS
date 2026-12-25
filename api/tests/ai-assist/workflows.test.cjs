@@ -73822,6 +73822,19 @@ test('customer reports preserve counts and withhold unverified spend after parti
     JSON.stringify({prompts,invalid,valid,zero,mixed,trends,held,recovered},null,2));
 });
 
+test('Community average guides explain the denominator without claiming a live calculation',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const [question,unit] of [
+    ["So, what's the average spend per customer so far today?",'distinct customers'],
+    ["Well, what's the average bill size per customer so far today?",'number of bills'],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.ok(r.answer.includes(unit),r.answer);
+    assert(!r.metrics&&!r.presentation);
+  }
+});
 test('distinct customer spending separates receipt value, guest sales and calendar windows',async t=>{
   const ai=require('../../src/services/ai.service');
   const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
