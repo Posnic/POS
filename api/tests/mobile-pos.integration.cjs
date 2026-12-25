@@ -2877,3 +2877,35 @@ test('mobile bill retry is bounded and never renumbers a duplicate transaction',
     assert.equal(await db.collection('sales').countDocuments({ _id: journal.serverId }), 0);
   }
 });
+
+test('a mobile receipt keeps the paid currency and precision after the branch changes', async () => {
+  const branches = db.collection('branches');
+  const scope = { _id: branch._id, license: branch.license };
+  const original = await branches.findOne(scope);
+  const setCurrency = (code) =>
+    branches.updateOne(scope, { $set: { currency_value: [{ currency_text: code }] } });
+  try {
+    await setCurrency('EUR');
+    const grant = await mobile.bootstrap(req);
+    assert.equal(grant.shop.currency, 'EUR');
+    const paid = sale({
+      receipt: 'QA-currency',
+      currency: grant.shop.currency,
+      snapshotVersion: grant.shop.snapshotVersion,
+    });
+    const actor = { ...req, body: { sale: paid, idempotencyKey: paid.id } };
+    const ack = await mobile.ingest(actor);
+    const movements = await db.collection('stocklogs').countDocuments();
+    await setCurrency('USD');
+    assert.equal((await mobile.bootstrap(req)).shop.currency, 'USD');
+    const replay = await mobile.ingest(actor);
+    assert.equal(replay.serverId, ack.serverId);
+    const receipt = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.equal(receipt.currencyCode, 'EUR');
+    assert.equal(receipt.currencyDigits, 2);
+    assert.equal(await db.collection('stocklogs').countDocuments(), movements);
+    assert.equal(receipt.sales_total, paid.total / 100);
+  } finally {
+    await branches.updateOne(scope, { $set: { currency_value: original.currency_value } });
+  }
+});
