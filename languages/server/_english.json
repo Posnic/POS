@@ -932,6 +932,9 @@
   "Coupon already redeemed. Review payment before retrying.": [
     "src/services/sale.service.js"
   ],
+  "Coupon checkout could not be confirmed. Review your order before retrying.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Coupon redemptions reversed": [
     "src/services/coupon.service.js"
   ],

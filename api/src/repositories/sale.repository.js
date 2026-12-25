@@ -10157,11 +10157,16 @@ class SalesRepository {
         if (previous) return this._duplicateOrderAnswer(previous);
       }
       try {
-        insertResult = await this.insertSaleWithFreshNumber(
-          salesCollection,
-          saleDocument,
-          branchObjectId
-        );
+        const insert = (session) =>
+          this.insertSaleWithFreshNumber(
+            salesCollection,
+            saleDocument,
+            branchObjectId,
+            session ? { session, attempts: 1 } : {}
+          );
+        insertResult = couponUsed
+          ? await coupons.commitOrder(db, saleDocument, couponUsed, foodTotal, insert)
+          : await insert();
       } catch (error) {
         if (seatingClaim && error.code === 11000) {
           const previous = await salesCollection.findOne({
@@ -10193,37 +10198,18 @@ class SalesRepository {
           });
           if (winner) return this._duplicateOrderAnswer(winner);
         }
+        if (couponUsed) {
+          return {
+            status: false,
+            data: { state: 'coupon_refused', code: wantedCoupon },
+            message: 'Coupon checkout could not be confirmed. Review your order before retrying.',
+          };
+        }
         throw error;
       }
       salesId = saleDocument.sales_id;
 
       const insertedId = insertResult.insertedId.toString();
-
-      /*
-       * THE REDEMPTION IS RECORDED AFTER THE ORDER EXISTS, never before.
-       *
-       * A coupon with a usage limit is a promise to everybody who has not used
-       * it yet. Counting it against an order that then failed to save would
-       * spend somebody else's turn on nothing, and the count is the only thing
-       * standing between "first fifty customers" and the fifty-first.
-       *
-       * `apply` is idempotent per sale, so a retry cannot count one twice, and
-       * a failure here is deliberately not fatal: the customer's order is
-       * placed and the shop's own record of the redemption is worth less than
-       * the order. It is logged so a shop can find it.
-       */
-      if (couponUsed && couponDiscount > 0) {
-        try {
-          await coupons.apply(couponUsed.code, {
-            saleId: insertedId,
-            billTotal: foodTotal,
-            discount: couponDiscount,
-            reference: salesId,
-          });
-        } catch (e) {
-          console.warn('[online order] the coupon was given but not recorded:', e.message);
-        }
-      }
 
       /*
        * The kitchen is told only if this shop lets orders through on their own.
@@ -15533,7 +15519,12 @@ class SalesRepository {
    * idempotency key above all, which means this very order is already saved -
    * is raised, because retrying it would be how one order becomes two.
    */
-  async insertSaleWithFreshNumber(salesCollection, document, branchId, { attempts = 5 } = {}) {
+  async insertSaleWithFreshNumber(
+    salesCollection,
+    document,
+    branchId,
+    { attempts = 5, session } = {}
+  ) {
     document.origin = require('../utils/sale-origin').stamp(document);
     if (document.license && branchId) {
       const settings = (await BaseModel.getDb()).collection('settings');
@@ -15545,6 +15536,7 @@ class SalesRepository {
     }
     for (let attempt = 1; ; attempt++) {
       try {
+        if (session) return await salesCollection.insertOne(document, { session });
         return await salesCollection.insertOne(document);
       } catch (error) {
         if (attempt >= attempts || !this.isDuplicateSalesIdError(error)) throw error;
