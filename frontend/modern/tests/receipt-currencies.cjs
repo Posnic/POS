@@ -35,6 +35,7 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         assert.deepEqual(statuses,[403,403,403]);
         console.log('STATE restricted cashier denied all three reports');
         assert.deepEqual(await snapshot(),before);
+    if (process.argv.includes('--return-history')) await inspectReturnHistory(page, {db, capture});
         return;
     }
     const capture = async name => {
@@ -256,4 +257,26 @@ async function inspectDetails(page, capture) {
         console.log('STATE focus restored', code);
         await page.setViewport({width:1366,height:768});
     }
+}
+
+async function inspectReturnHistory(page, {db, capture}) {
+ const assert=require('node:assert/strict');
+
+ const sales=db.collection('sales');
+ for(const [code,price,digits] of [['KWD',2.125,3],['JPY',500,0]]){
+  const sale=await sales.findOne({sales_id:'QA-'+code});
+  const item={...sale.items[0],tax:0,tax_type:'exclusive',item_discount:0,item_discount_percentage:0};
+  const event={returnArray:{returnId:'R-'+code,returnDate:new Date(),returnValue:[item],extraDiscount:0,roundOff:0,itemsTotalAmount:price}};
+  await sales.updateOne({_id:sale._id},{$set:{items_return:[event],sale_process:'PartialReturn',items:[{...item,item_quantity:2,total_amount:price*2}],sales_total:price*2,items_total:price*2,items_subtotal:price*2}});
+  const before=await sales.findOne({_id:sale._id});
+  await page.evaluate(id=>{location.hash='#/sales/'+id+'/return'},String(sale._id));
+  await page.waitForFunction(code=>document.querySelector('#table_return_item_length')?.innerText.includes('R-'+code),{timeout:12000},code);
+  const history=await page.$eval('#table_return_item_length',e=>e.innerText.replace(/\s+/g,' '));
+  await page.$eval('#table_return_item_length', el => el.scrollIntoView({block:'center'}));
+  await capture('prior-return-'+code);
+  console.log('STATE prior return',code,price.toFixed(digits));
+  assert.deepEqual(await sales.findOne({_id:sale._id}),before);
+  assert.equal(history.split(code+' '+price.toFixed(digits)).length-1,4);
+  assert.ok(!history.includes('JPY 500.00'));
+ }
 }

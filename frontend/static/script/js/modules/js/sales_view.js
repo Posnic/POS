@@ -832,9 +832,11 @@ PosnicPro.sales.view = {
                     $('#sale_return_view_table').html('');
                     $('#sale_return_view_list').remove();
                     $('#sale_return_view_table').append('<div id="sale_return_view_list">');
-                    var currency = PosnicPro.local.get('currencySign');
+                    var returnMoney = window.PosnicReceiptDesign.receiptMoney(response.data, PosnicPro.local.get('currencySign'));
+                    var currency = $('<span>').text(returnMoney.label).html();
+                    var returnDigits = returnMoney.digits;
                     (response.data.items_return.length !== 0) ? $('#show-sale-already-return-table').show() : $('#show-sale-already-return-table').hide();
-                    var app = "<div><h4 class='text-center' style='display:none;' id='show-sale-already-return-table'>Already Returned</h4><div class='table-responsive'><table id='table_return_item_length' class='table style='background:#f3f5fd;'>";
+                    var app = "<div><h4 class='text-center' style='display:none;' id='show-sale-already-return-table'>Already Returned</h4><div class='table-responsive'><table id='table_return_item_length' class='table' style='background:#f3f5fd;'>";
                     let returnTotal = 0.00;
                     let returnRoundOff = 0.00;
                     let returnExtraDiscount = 0.00;
@@ -845,7 +847,7 @@ PosnicPro.sales.view = {
                         var DateFormat = moment(timeStamp_value).tz(timeZone).format('YYYY/MM/DD LT');
                         var updateDate = PosnicPro.convertDate(DateFormat);
                         var head = '<thead><tr><td colspan="7"></td></tr><tr style="background:#e1e6f5;">' +
-                            '<td>' + (i + 1) + '</td><td colspan="3"><span class="text-danger">' + response.data.items_return[i].returnArray['returnId'] + '</span></td><td colspan="3"><span class="text-danger">' + updateDate + '</span></td></tr>' +
+                            '<td>' + (i + 1) + '</td><td colspan="3"><span class="text-danger">' + $('<span>').text(response.data.items_return[i].returnArray['returnId'] || '').html() + '</span></td><td colspan="3"><span class="text-danger">' + updateDate + '</span></td></tr>' +
                             '<tr><th class="text-left"><lang class="lang_name_title">Name </lang></th>' +
                             '<th class="text-right"><lang class="lang_price_title">Price </lang></th>' +
                             '<th class="text-center"><lang class="lang_qty_title">Qty </lang></th>' +
@@ -854,7 +856,7 @@ PosnicPro.sales.view = {
                             '<th class="text-right"><lang class="lang_total_title">Total </lang></th>' +
                             '</tr></thead>';
                         app = app + '' + head + '';
-                        var total = 0, priceValue = 0, discountTotal = 0, priceAmount = 0;
+                        var total = 0, priceValue = 0, discountTotal = 0;
                         returnRoundOff = response.data.items_return[i].returnArray.roundOff;
                         returnExtraDiscount = response.data.items_return[i].returnArray.extraDiscount;
                         returnTotal = response.data.items_return[i].returnArray.itemsTotalAmount;
@@ -862,7 +864,7 @@ PosnicPro.sales.view = {
                             total += val.total_amount;
 
                             var addSalesLineDiscount = (val.item_discount > 0) ? val.item_discount : val.item_discount_percentage;
-                            var discountSign = (val.item_discount > 0) ? currency : '%';
+                            var fixedDiscount = val.item_discount > 0;
                             var tax_type = val.tax_type;
                             var taxTypeText;
                             if (tax_type === 'exclusive') {
@@ -876,13 +878,11 @@ PosnicPro.sales.view = {
 
                             var discount_percentage = '--';
                             if (addSalesLineDiscount !== 0) {
-                                if (discountSign === '%') {
-                                    discount_percentage = '' + addSalesLineDiscount + ' ' + discountSign + '';
-                                    priceAmount += (((price.toFixed(2)) * val.item_quantity) - (((price.toFixed(2)) * val.item_quantity) * (addSalesLineDiscount / 100)));
-                                    discountTotal += (((price.toFixed(2)) * val.item_quantity) * (addSalesLineDiscount / 100));
+                                if (!fixedDiscount) {
+                                    discount_percentage = Number(addSalesLineDiscount) + ' %';
+                                    discountTotal += (((price.toFixed(returnDigits)) * val.item_quantity) * (addSalesLineDiscount / 100));
                                 } else {
-                                    discount_percentage = '' + discountSign + ' ' + addSalesLineDiscount + '';
-                                    priceAmount += (((price.toFixed(2)) * val.item_quantity) - (addSalesLineDiscount * val.item_quantity));
+                                    discount_percentage = currency + ' ' + Number(addSalesLineDiscount).toFixed(returnDigits);
                                     discountTotal += (addSalesLineDiscount * val.item_quantity);
                                 }
                             }
@@ -891,12 +891,12 @@ PosnicPro.sales.view = {
                                 tax = '' + val.tax + '%';
                             }
                             var body = '<tbody><tr>' +
-                                '    <td  class="text-left" width="30%">' + val.item_name + '</td>' +
-                                '    <td class="text-right">' + currency + '&nbsp;<span class="number">' + price.toFixed(2) + '</span></td>' +
+                                '    <td  class="text-left" width="30%">' + $('<span>').text(val.item_name || '').html() + '</td>' +
+                                '    <td class="text-right">' + currency + '&nbsp;<span class="return-history-amount">' + price.toFixed(returnDigits) + '</span></td>' +
                                 '    <td class="text-center">' + val.item_quantity + '</td>' +
                                 '    <td class="text-center">' + discount_percentage + '</td>' +
                                 '    <td class="text-center">' + tax + '</td>' +
-                                '    <td class="text-right">' + currency + '&nbsp;<span class="number">' + val.total_amount.toFixed(2) + '</span></td>' +
+                                '    <td class="text-right">' + currency + '&nbsp;<span class="return-history-amount">' + val.total_amount.toFixed(returnDigits) + '</span></td>' +
                                 '</tr></tbody>';
 
                             app = app + '' + body + '';
@@ -907,12 +907,12 @@ PosnicPro.sales.view = {
                         let sign = returnViewRoundOff >= 0 ? '(+)' : '(-)';
                         let returnViewTotal = (returnTotal !== 0) ? returnTotal : total;
                         var foot = '<tbody><tr>' +
-                            '<td colspan="5"><span class="pull-right"><b><lang class="lang_sub_total">Sub Total</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + priceValue.toFixed(2) + '</b></span></td></tr>' +
-                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_discount_amount_2">Discount Amount</lang></b></span></td><td colspan="2"><span class="pull-right">-<b>' + currency + '&nbsp;' + discountTotal.toFixed(2) + '</b></span></td>' +
-                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_tax_amount">Tax Amount</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + (total - (priceValue - discountTotal)).toFixed(2) + '</b></span></td>' +
-                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_round_off">Round Off</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + sign + '&nbsp;' + Math.abs(returnViewRoundOff).toFixed(2) + '</b></span></td>' +
-                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_extra_discount">Extra Discount</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + Math.abs(returnViewExtraDiscount).toFixed(2) + '</b></span></td>' +
-                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_grand_total">Grand Total</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + returnViewTotal.toFixed(2) + '</b></span></td>' +
+                            '<td colspan="5"><span class="pull-right"><b><lang class="lang_sub_total">Sub Total</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + priceValue.toFixed(returnDigits) + '</b></span></td></tr>' +
+                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_discount_amount_2">Discount Amount</lang></b></span></td><td colspan="2"><span class="pull-right">-<b>' + currency + '&nbsp;' + discountTotal.toFixed(returnDigits) + '</b></span></td>' +
+                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_tax_amount">Tax Amount</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + (total - (priceValue - discountTotal)).toFixed(returnDigits) + '</b></span></td>' +
+                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_round_off">Round Off</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + sign + '&nbsp;' + Math.abs(returnViewRoundOff).toFixed(returnDigits) + '</b></span></td>' +
+                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_extra_discount">Extra Discount</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + Math.abs(returnViewExtraDiscount).toFixed(returnDigits) + '</b></span></td>' +
+                            '<tr><td colspan="5"><span class="pull-right"><b><lang class="lang_grand_total">Grand Total</lang></b></span></td><td colspan="2"><span class="pull-right"><b>' + currency + '&nbsp;' + returnViewTotal.toFixed(returnDigits) + '</b></span></td>' +
                             '</tr><tr><td colspan="7"></td></tr></tbody>';
                         app = app + '' + foot + '';
                     }
@@ -920,7 +920,7 @@ PosnicPro.sales.view = {
                     $('#sale_return_view_list').append(app);
                     $("#sale_return_view_list").insertAfter($("#table_return_page"));
                     ($('table#table_return_item_length tbody tr').length > 0) ? $('#show-sale-already-return-table').show() : $('#show-sale-already-return-table').hide();
-                    $('span.number').number(true, 2);
+                    $('#table_return_item_length .return-history-amount').number(true, returnDigits);
 
                     $('.sales-inline-hide').hide();
                 } else {
