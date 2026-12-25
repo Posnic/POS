@@ -78,6 +78,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
         assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
         assert.equal(Number(await page.$eval('#opening_float', el => el.value)), 100);
         assert.equal(await registers.countDocuments(), 0);
+        await branches.updateOne({branch_name:'Test Bakery'}, {$pull:{register:{register_id:extra.register_id}}});
         await page.focus('#opening_float');
         console.log('STATE signed-in refresh kept counter 703 and float 100 after reorder without opening');
     }
@@ -136,6 +137,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
                 await page.setOfflineMode(false);
             }
             assert.equal(await page.$eval(refresh, el => document.activeElement === el), true);
+            await db.collection('branches').updateOne({branch_name:'Test Bakery'}, {$push:{register:{
+                register_id:'000000000000000000000704', register_name:'Counter 704'
+            }}});
             await press('Enter');
             await page.waitForSelector(combo + ':focus');
             assert.equal(await page.$eval('#sales_choose_register_model', el => el.value), physical);
