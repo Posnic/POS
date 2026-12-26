@@ -291,3 +291,43 @@ describe('what the token says and what the door does', () => {
     expect(signed).toBeGreaterThan(wrote);
   });
 });
+
+describe('handset decisions stay with the business database', () => {
+  it('keeps independent decisions for the same phone on different databases and clients', async () => {
+    const id = PHONE.device_id;
+    const client = {};
+    const shop = (name, connection, revoked) => ({
+      ...fakeDb([{ device_id: id, revoked }]),
+      client: connection,
+      databaseName: name,
+    });
+    const first = shop('one', client, true);
+    const second = shop('two', client, false);
+    const third = shop('one', {}, false);
+    expect(await handsets.revoked(first, id)).toBe(true);
+    expect(await handsets.revoked(second, id)).toBe(false);
+    expect(await handsets.revoked(third, id)).toBe(false);
+    expect(await handsets.setRevoked({ ...second }, id, true, 'owner')).toBe(true);
+    expect(await handsets.revoked(second, id)).toBe(true);
+    await handsets.remember(first, { device: PHONE, user: USER });
+    expect(await handsets.revoked(first, id)).toBe(false);
+    expect(await handsets.revoked(second, id)).toBe(true);
+  });
+
+  it('does not repopulate a cleared decision from a read started before revocation', async () => {
+    const id = PHONE.device_id;
+    const db = fakeDb([{ device_id: id, revoked: false }]);
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    const original = db.collection;
+    db.collection = () => ({ ...original(), findOne: () => pending });
+    const earlier = handsets.revoked(db, id);
+    db.collection = original;
+    expect(await handsets.setRevoked(db, id, true, 'owner')).toBe(true);
+    release({ revoked: false });
+    await earlier;
+    expect(await handsets.revoked(db, id)).toBe(true);
+  });
+});
