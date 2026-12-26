@@ -22,7 +22,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.keyboard.sendCharacter('Croissant');
     await press('Enter');
     await wait('#kb-save:enabled');
-    const closed=async()=>assert.ok(await page.$eval('#coupon',el=>!el.offsetWidth));
+    const closed=async()=>assert.ok(await page.$eval('#coupon',el=>!el.checkVisibility() && !!el.closest('details:not([open])')));
     await closed();
     await snap('till-before');
     await page.click('.kb-extra summary');

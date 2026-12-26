@@ -163,7 +163,7 @@ async function start(client) {
     }
     const shift=session.registerId?{register_id:session.registerId}:{};
     const root=document.querySelector('main');
-    const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5','Alt+8','F6','F9'],local);
+    const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5',...(session.couponsEnabled?['Alt+7']:[]),'Alt+8','F6','F9'],local);
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
     async function submit(draft,total,key,payments){

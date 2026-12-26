@@ -63,7 +63,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     });
     on(dialog,'close',()=>{
         if(signal.aborted || root.querySelector('dialog[open]'))return;
-        if(document.activeElement===document.body || document.activeElement===launch){
+        if(document.activeElement===document.body || document.activeElement===launch || dialog.contains(document.activeElement)){
             const target=current?launch:workspace?.more.querySelector('summary') || summary;
             target.focus({preventScroll:true});
         }
@@ -148,7 +148,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         if (offer) {
             const saving=isolate(money(-offer.discount));
             saving.className='coupon-saving';
-            launch.append(saving);
+            launch.append(' ',saving);
         }
     }
     function customerChanged() {
