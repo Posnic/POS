@@ -412,6 +412,7 @@ describe('InvoiceRepository', () => {
       customer_name: 'Acme Traders',
       payment_method: 'NEFT',
       terms: 'Prices valid till the date above.',
+      counter_discount_note: 'Opened box',
       items: [
         {
           kind: 'item',
@@ -440,6 +441,8 @@ describe('InvoiceRepository', () => {
     expect(doc.total).toBe(125);
     expect(doc.customer_name).toBe('Acme Traders');
     expect(doc.payment_method).toBe('NEFT');
+    expect(doc.counter_discount_note).toBe('Opened box');
+    expect(doc.notes).not.toContain('Opened box');
     /* a quotation's wording has no place on a bill: the shop's invoice terms */
     expect(doc.terms).toBe('Pay in 30 days.');
     expect(String(doc.source_quote_id)).toBe(QUOTE);

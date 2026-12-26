@@ -209,6 +209,9 @@ async function buildSalePayload(invoice, context, itemRepository, beforeItems) {
     sales_sub_total: round2(invoice.subtotal),
     tax: round2(invoice.tax_total),
     payment_descriptiondiscount: '',
+    ...(invoice.counter_discount_note
+      ? { discount_description: invoice.counter_discount_note }
+      : {}),
     /* Issued, not paid: the customer owes the whole document from today. */
     unpaid: 'true',
     payment_mode: '',

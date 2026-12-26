@@ -252,6 +252,7 @@ class QuoteRepository extends BaseModel {
       if (context.counterQuote) {
         doc._id = context.counterQuote.id;
         doc.counter_revision = context.counterQuote.revision;
+        if (data.counter_discount_note) doc.counter_discount_note = data.counter_discount_note;
       }
       doc.quote_id = await this._nextQuoteId(collection, wall);
       doc.status = context.askPosnicAction ? 'draft' : 'open';

@@ -245,10 +245,27 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         await wait('#cart-invoice .primary:not([hidden])');
     };
     const issueNamed=process.argv.includes('--invoice-issue');
+    const layout=process.argv.includes('--issue-touch')?'grid':process.argv.includes('--issue-modern')?'modern':'keyboard';
+    const discounted=issueNamed && layout!=='keyboard';
+    const due=discounted?34:40;
+    const reason='Damaged box · 店頭 <QA>';
+    const storedReason='Damaged box · 店頭 &lt;QA&gt;';
+    const activate=async selector=>{
+        if(layout==='keyboard')return press('Enter');
+        const el=await wait(selector);
+        await el.scrollIntoView();
+        const hit=await el.evaluate(button=>{
+            const b=button.getBoundingClientRect();
+            return {height:b.height,inside:button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))};
+        });
+        assert.ok(hit.inside && hit.height>=44,selector+' '+JSON.stringify(hit));
+        if(layout==='grid')await el.tap();
+        else await el.click();
+    };
     if(issueNamed){
         const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
         await db.collection('customers').insertOne({branch_id:branch._id,license:branch.license,
-            name:'River Books',is_deleted:false,phone:'5550123',creditLimit:39});
+            name:'River Books',is_deleted:false,phone:'5550123',creditLimit:due-1});
         await page.click('#choose-customer');
         await wait('#customer-picker input:focus');
         await page.keyboard.sendCharacter('River Books');
@@ -265,9 +282,29 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         await press('Enter');
         await wait('.seller-trigger.assigned');
     }
+    if(discounted){
+        await press('F2');
+        await page.keyboard.down('Alt');
+        try{await press('9');}finally{await page.keyboard.up('Alt');}
+        await wait('#line-discount[open] input:focus');
+        await page.keyboard.sendCharacter('10%');
+        await wait('#line-discount [type=submit]:enabled');
+        await press('Enter');
+        await wait('.edit-discount[data-applied]');
+        await page.focus('.discount input');
+        await page.keyboard.sendCharacter('2');
+        await wait('#discount-note');
+        await page.focus('#discount-note');
+        await page.keyboard.sendCharacter(reason);
+        await wait('#kb-save:enabled');
+        await page.select('.layout-choice',layout);
+        if(layout==='grid')await page.setViewport({width:1024,height:768});
+        await snap('adjusted-basket');
+    }
     await press('F2');
     await open();
     if(seller)assert.match(await page.$eval('#cart-invoice [role=status]',e=>e.innerText),/Meena/);
+    if(discounted)assert.ok(await page.$eval('#cart-invoice [role=status]',(e,s)=>e.textContent.includes(s),reason));
     await snap('review-draft');
     await press('Escape');
     assert.equal(await ledger.countDocuments(),14);
@@ -305,7 +342,16 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     assert.equal(seq.license_key,String(doc.license));
     assert.equal(seq.kind,'invoice_id');
     assert.equal((await counters.findOne({kind:'sales_id'})).seq,43);
-    assert.equal(doc.total,40);
+    assert.equal(doc.total,due);
+    if(discounted){
+        assert.equal(doc.items[0].discount.computed,4);
+        assert.equal(doc.discount.computed,2);
+        assert.equal(doc.counter_discount_note,storedReason);
+        assert.ok(!doc.notes.includes('Damaged box'));
+        assert.equal(lookup.discount_description,undefined);
+        assert.equal((await api({id:String(doc._id)})).body.discountNote,storedReason);
+        assert.equal((await api({search:doc.invoice_id})).body.rows[0].discountNote,undefined);
+    }
     assert.equal(doc.currencyCode,session.currency);
     assert.equal(doc.items[0].qty,1);
     assert.equal(doc.sale_id,null);
@@ -338,19 +384,21 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         assert.equal(await postIssue({reviewedTotal:1}),409);
         await wait('#invoice-issue');
         await page.focus('#invoice-issue');
-        await press('Enter');
+        await activate('#invoice-issue');
         await wait('#invoice-cancel-issue:focus');
+        assert.ok((await page.$eval('#invoice-unpaid',e=>e.textContent)).includes(due+'.00'));
+        if(discounted)assert.ok(await page.$eval('#invoice-browser .qb-detail',(e,s)=>e.textContent.includes(s),reason));
         await snap('confirm-issue');
-        await press('Enter');
+        await activate('#invoice-cancel-issue');
         await wait('#invoice-issue:focus');
         assert.deepEqual(await counts(),before);
         const submit=async()=>{
-            await press('Enter');
+            await activate('#invoice-issue');
             await wait('#invoice-cancel-issue:focus');
             await press('Tab');
             await wait('#invoice-confirm-issue:focus');
             const post=request();
-            await press('Enter');
+            await activate('#invoice-confirm-issue');
             const body=JSON.parse((await post).postData());
             assert.equal(body.action,'issue');
             assert.equal(body.id,String(doc._id));
@@ -361,8 +409,8 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         console.log('STATE invoice decline',await page.$eval('#invoice-browser [role=alert]',e=>e.innerText));
         assert.match(await page.$eval('#invoice-browser [role=alert]',e=>e.innerText),/credit limit/i);
         assert.deepEqual(await counts(),before);
-        await db.collection('customers').updateOne({_id:doc.customer_id},{$set:{creditLimit:40}});
-        await press('Enter');
+        await db.collection('customers').updateOne({_id:doc.customer_id},{$set:{creditLimit:due}});
+        await activate('#invoice-retry');
         await wait('#invoice-issue');
         await page.focus('#invoice-issue');
         await submit();
@@ -372,11 +420,14 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         await snap('issued');
         const saved=await ledger.findOne({_id:doc._id});
         assert.equal(saved.status,'unpaid');
-        assert.equal(saved.balance,40);
+        assert.equal(saved.balance,due);
         assert.equal(await postIssue({}),409);
         const sale=await db.collection('sales').findOne({_id:doc._id});
         assert.equal(String(sale.customer_id),String(doc.customer_id));
-        assert.equal(sale.payment_pending,40);
+        assert.equal(sale.payment_pending,due);
+        assert.equal(sale.sales_total,due);
+        if(discounted)assert.equal(sale.discount_description,storedReason);
+        console.log('STATE invoice confirmed',layout,doc.total,saved.balance,sale.payment_pending);
         assert.equal(sale.salesperson_credit.id,doc.counter_seller.id);
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);

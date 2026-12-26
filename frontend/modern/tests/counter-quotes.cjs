@@ -132,6 +132,15 @@ exports.exercise=async(page,{db},session,docs)=>{
     await page.select('.layout-choice','keyboard');
     await wait('.kb-extra summary');
     assert.equal(quoteRequests,0);
+    const reason=process.argv.includes('--quote-reason')?'Packing damaged · 箱':'';
+    if(reason){
+        await page.focus('.discount input');
+        await page.keyboard.sendCharacter('2');
+        await wait('#discount-note');
+        await page.focus('#discount-note');
+        await page.keyboard.sendCharacter(reason);
+        await wait('#kb-save:enabled');
+    }
     const review=async()=>{
         await page.click('.kb-extra summary');
         await page.click('#save-quotation');
@@ -166,6 +175,11 @@ exports.exercise=async(page,{db},session,docs)=>{
         const {id,number}=await (await saved).json();
         const created=await db.collection('quotes').findOne({quote_id:number});
         assert.equal(String(created._id),id);
+        if(reason){
+            assert.equal(created.counter_discount_note,reason);
+            assert.equal(created.total,38);
+            assert.ok(!created.notes.includes(reason));
+        }
         await wait('#view-cart-quotation');
         await snap('saved-'+layout);
         const fits=selector=>page.$eval(selector,el=>el.scrollWidth<=el.clientWidth+1);
@@ -174,6 +188,7 @@ exports.exercise=async(page,{db},session,docs)=>{
         await wait('#quote-browser .qb-detail dl');
         assert.equal(await page.$eval('#quotes-heading',el=>el.textContent),number);
         assert.ok(await fits('#quote-browser'));
+        if(reason)assert.ok(await page.$eval('#quote-browser .qb-detail',(e,s)=>e.innerText.includes(s),reason));
         await snap('direct-'+layout);
         await page.tap('#quote-browser .qb-head button:last-child');
         await page.waitForSelector('#quote-browser',{hidden:true});

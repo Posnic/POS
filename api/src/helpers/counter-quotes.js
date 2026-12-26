@@ -73,6 +73,7 @@ function present(doc, options, today, detail, invoices) {
   if (!detail) return row;
   return {
     ...row,
+    ...(doc.counter_discount_note ? { discountNote: doc.counter_discount_note } : {}),
     ...(invoices && options.write && doc.issue_pending ? { checkIssue: true } : {}),
     ...(invoices && reviewable(doc, options)
       ? {
@@ -241,10 +242,15 @@ function prepare(pricing, buyer, inputs, policy, draft, seller) {
     money.tax_total !== math.round2(pricing.tax || 0)
   )
     return { issue: 'amount' };
+  const reason =
+    typeof draft.discount_description === 'string' ? draft.discount_description.trim() : '';
+  if (reason && !money.discount?.computed && !lines.some((line) => line.discount?.computed))
+    return { issue: 'amount' };
   const data = {
     items,
     charges,
     discount,
+    ...(reason ? { counter_discount_note: reason } : {}),
     customer_id: draft.customer_id,
     ...buyerSnapshot(buyer),
     ...(seller ? { counter_seller: seller } : {}),
@@ -349,6 +355,7 @@ async function issue({ db, scope, access, price, filter, input, res }) {
   const draft = {
     items,
     customer_id: String(doc.customer_id),
+    discount_description: doc.counter_discount_note,
     extra_discount: doc.discount?.computed || 0,
     extra_discount_type: 'price',
     ...(charges.length ? { charges } : {}),

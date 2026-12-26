@@ -555,6 +555,13 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             for(const c of q.charges || [])row(c.name,c.amount);
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
+            if(q.discountNote){
+                const reason=node('p',t('lang_discountnote_title','Discount note')+' · ');
+                // Existing API encodes angle brackets. Always render the result as text.
+                const text=q.discountNote.replaceAll('&lt;','<').replaceAll('&gt;','>');
+                reason.append(node('bdi',text));
+                detail.append(reason);
+            }
             if(localInvoices && q.seller){
                 const name=node('bdi',q.seller);
                 const seller=node('p',t('lang_salesperson','Salesperson')+' · ');

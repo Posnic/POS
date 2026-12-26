@@ -1,6 +1,6 @@
 // Never send a quote through the sale journal. Only opaque recovery IDs
 // survive a reload. Recovery checks the original document without selling.
-export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,seller,ready,refresh,saved,view}) {
+export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,seller,discountReason,ready,refresh,saved,view}) {
     const button=document.createElement('button');
     const kind=invoice?'invoice':'quotation';
     button.id='save-'+kind;
@@ -32,8 +32,17 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     retry.textContent=t('lang_retry','Retry');
     const check=invoice?t('lang_invoice_draft_check','Check Invoices before creating another draft.'):
         t('lang_modern_quote_check','Check Quotes before starting another quotation.');
-    let sellerCode;
-    const withSeller=draft=>seller && draft ? {...draft,salesperson_code:sellerCode}:draft;
+    let sellerCode,reason;
+    function reviewedDraft(draft){
+        if(!draft || (!seller && !reason && !(discountReason && draft.discount_description)))return draft;
+        const copy={...draft};
+        if(seller)copy.salesperson_code=sellerCode;
+        if(discountReason){
+            if(reason)copy.discount_description=reason;
+            else delete copy.discount_description;
+        }
+        return copy;
+    }
     let active, identity, pending=false, uncertain=false, reviewing=false;
     function clearMarker(){
         try{sessionStorage.removeItem(client.storageKey);}
@@ -64,7 +73,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     async function submit(){
         if(pending || !identity)return;
         if(reviewing){
-            if(current()!==active || (seller && seller.value()!==sellerCode)){
+            if(current()!==active || (seller && seller.value()!==sellerCode) || discountReason?.()!==reason){
                 retry.hidden=true;
                 alert.textContent=t('lang_modern_quote_changed','Check the cart and current prices before saving again.');
                 back.focus();
@@ -87,7 +96,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         try{
             // A disconnected confirmation may already have committed. Check the
             // original reference without issuing another write.
-            const result=await client.submit(identity,withSeller(active?.draft),uncertain);
+            const result=await client.submit(identity,reviewedDraft(active?.draft),uncertain);
             if(!root.contains(panel))return;
             uncertain=false;
             clearMarker();
@@ -164,6 +173,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         if(!attempt || pending || panel.open)return;
         if(seller && !seller.valid())return;
         sellerCode=seller?.value();
+        reason=discountReason?.();
         let result=attempt.pricing[kind];
         const request=++reviewRequest;
         open();
@@ -177,7 +187,8 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         if(client.review){
             info.textContent=t('lang_loading_3','Loading…');
             back.focus();
-            try{result=await client.review(seller?{...attempt,draft:withSeller(attempt.draft)}:attempt);}
+            const draft=reviewedDraft(attempt.draft);
+            try{result=await client.review(draft===attempt.draft?attempt:{...attempt,draft});}
             catch(error){
                 if(request!==reviewRequest || !panel.open)return;
                 info.textContent='';
@@ -228,6 +239,11 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
             const name=document.createElement('bdi');
             name.textContent=result.seller;
             info.append(document.createElement('br'),t('lang_salesperson','Salesperson')+' · ',name);
+        }
+        if(reason){
+            const text=document.createElement('bdi');
+            text.textContent=reason;
+            info.append(document.createElement('br'),t('lang_discountnote_title','Discount note')+' · ',text);
         }
         retry.textContent=invoice?t('lang_save_draft','Save draft'):button.textContent;
         retry.hidden=false;
