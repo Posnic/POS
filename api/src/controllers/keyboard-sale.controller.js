@@ -391,11 +391,14 @@ async function keyboardSale(req, res, next, operation) {
     )
       return res.status(422).json({ message: 'Check item availability.' });
     const { coupon_code } = req.body;
-    if (coupon_code && !couponsEnabled) return res.sendStatus(403);
+    // Only identify an adjustment already submitted by this cashier.
+    if (coupon_code && !couponsEnabled)
+      return res.status(403).json({ unavailableAdjustment: 'coupon' });
     if (coupon_code && (typeof coupon_code !== 'string' || !coupon_code.trim()))
       return res.sendStatus(422);
     const { charges, tip_amount, tip_in_total } = req.body;
-    if (charges !== undefined && !chargesEnabled) return res.sendStatus(403);
+    if (charges !== undefined && !chargesEnabled)
+      return res.status(403).json({ unavailableAdjustment: 'charges' });
     if (
       charges !== undefined &&
       (!Array.isArray(charges) ||
@@ -412,7 +415,7 @@ async function keyboardSale(req, res, next, operation) {
       return res.sendStatus(422);
     const hasTip = tip_amount !== undefined || tip_in_total !== undefined;
     if (hasTip && !require('../services/sale-header').staffTipsEnabled(branch))
-      return res.sendStatus(403);
+      return res.status(403).json({ unavailableAdjustment: 'tip' });
     if (hasTip && (!(tip_amount > 0) || typeof tip_in_total !== 'boolean'))
       return res.sendStatus(422);
     const result = await price({

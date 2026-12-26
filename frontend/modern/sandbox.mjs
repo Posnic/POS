@@ -119,6 +119,13 @@ async function start(client) {
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
                 error.status=xhr.status;
                 error.response=xhr.responseJSON;
+                if(xhr.status===403 && url==='sales/keyboard-preview'){
+                    const kind=error.response?.unavailableAdjustment;
+                    const label=kind==='charges'?t('lang_additional_charges','Additional charges'):
+                        kind==='coupon'?t('lang_coupon_code','Coupon code'):
+                        kind==='tip'?t('lang_tip_title','Staff tip'):null;
+                    if(label)error.message=label+' · '+t('lang_about_unavailable','Unavailable');
+                }
                 if(xhr.status===400)error.refusedAttempt=xhr.getResponseHeader?.('X-Posnic-Stock-Rejected');
                 error.uncertain=!xhr.status || xhr.status===408 || xhr.status>=500;
                 reject(error);

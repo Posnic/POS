@@ -1579,7 +1579,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                         dialog.close();
                         await update();
                         if(cause.response?.couponIssue==='expired' && coupon?.recoverExpired(draft.coupon_code))return;
-                        get(draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':draft.coupon_code?'#coupon':'#charges').focus();
+                        const kind=cause.response?.unavailableAdjustment;
+                        const target=kind==='charges' && draft.charges?'#charges':
+                            kind==='coupon' && draft.coupon_code?'#coupon':
+                            kind==='tip' && draft.tip_amount?'#staff-tip':null;
+                        get(target || (draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':draft.coupon_code?'#coupon':'#charges')).focus();
                         return;
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
