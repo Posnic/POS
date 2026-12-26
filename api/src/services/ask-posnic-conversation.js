@@ -196,7 +196,7 @@ function needsContext(question) {
     purchasing.stockList.test(question.trim()) ||
     purchasing.spendingReply(question) ||
     purchasing.shortfallRequest(question) ||
-    purchasing.follow.test(question.trim()) ||
+    purchasing.followAmount(question) ||
     purchasing.supplierFollow.test(question.trim()) ||
     purchasing.lotFollow.test(question.trim())
   )
@@ -640,7 +640,7 @@ function resolve(question, previous, { community = false } = {}) {
     previous?.intent === 'help' &&
     previous.report_guide === 'purchase_budget' &&
     (purchasing.spendingReply(question) ||
-      purchasing.follow.test(question.trim()) ||
+      purchasing.followAmount(question) ||
       purchasing.shortfallRequest(question))
   )
     return { intent: 'purchase_budget' };
@@ -653,13 +653,13 @@ function resolve(question, previous, { community = false } = {}) {
   if (
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&
-    (purchasing.follow.test(question.trim()) || purchasing.spendingReply(question))
+    (purchasing.followAmount(question) || purchasing.spendingReply(question))
   )
     return { intent: 'purchase_budget', planning: previous.scope };
   if (
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
-    (purchasing.follow.test(question.trim()) ||
+    (purchasing.followAmount(question) ||
       purchasing.spendingReply(question) ||
       purchasing.shortfallRequest(question) ||
       purchasing.supplierFollow.test(question.trim()) ||

@@ -11,13 +11,22 @@ function moneyMention(text) {
   );
 }
 const follow =
-  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakhs?|lacs?)?\s*(?:rupees?|inr)?[?!.]*$/i;
+  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|inr))?$/i;
+function sentence(text) {
+  const value = text.trim();
+  let end = value.length;
+  while (end && '.!?'.includes(value[end - 1])) end--;
+  return value.slice(0, end).trimEnd();
+}
+function followAmount(text) {
+  return follow.test(sentence(text));
+}
 // A budget reply must name money or spending. A bare number after
 // inventory could just as easily be an item count or reorder point.
 const spending =
-  /^(?:(?:i|we) (?:have|can spend|have got)|(?:my|our) budget is|budget(?: of)?)\s+(.+?)(?:\s+to spend)?[.!?]*$/i;
+  /^(?:(?:i|we) (?:have|can spend|have got)|(?:my|our) budget is|budget(?: of)?)\s+/i;
 function shortfallRequest(text) {
-  const value = text.trim().replace(/[.!?]+$/u, '');
+  const value = sentence(text);
   return (
     /^(?:(?:which|what) (?:items|products|skus) (?:are|remain)|what(?:'s|’s| is)) (?:still )?(?:short|unfunded|not covered|left to (?:order|buy))$/i.test(
       value
@@ -28,15 +37,21 @@ function shortfallRequest(text) {
 const stockList =
   /^(?:show|list)(?: me)? (?:them|those|these|the list|(?:those|these|the) (?:items|products|skus))(?: please)?[?!.]*$/i;
 function spendingReply(text) {
-  const value = text.trim();
-  const amount = spending.exec(value)?.[1];
+  const value = sentence(text);
+  const prefix = spending.exec(value);
+  const amount =
+    prefix &&
+    value
+      .slice(prefix[0].length)
+      .replace(/ to spend$/i, '')
+      .trimEnd();
   if (amount)
-    return follow.test(amount) && (moneyMention(amount) || /\b(?:spend|budget)\b/i.test(value));
-  return follow.test(value) && moneyMention(value);
+    return followAmount(amount) && (moneyMention(amount) || /\b(?:spend|budget)\b/i.test(value));
+  return followAmount(value) && moneyMention(value);
 }
 function budgetQuestion(text) {
   if (!moneyMention(text)) return false;
-  const request = text.trim().replace(/[.!?]+$/u, '');
+  const request = sentence(text);
   const parts = request.split(/[.!?]\s+|,\s+(?=what\b)/i);
   if (
     parts.length === 2 &&
@@ -48,7 +63,7 @@ function budgetQuestion(text) {
     /^(?:what|which (?:items|products|skus)) (?:can|should) (?:i|we) (?:reorder|restock|replenish|buy|purchase) for (.+)$/i.exec(
       request
     );
-  return !!match && follow.test(match[1]);
+  return !!match && followAmount(match[1]);
 }
 // Money and a replenishment goal disambiguate an allocation from a stock count.
 function allocationTopic(text) {
@@ -108,7 +123,7 @@ function parse(text, currency, previous) {
     /\b(?:only|from|for)\s+(?!a budget|the next|next|this outlet|replenishment|restocking|inventory|stock|purchasing|purchase|all items|all products|₹|\d|inr\b|rs\b)/i.test(
       clean
     ) ||
-    (/\b(?:except|excluding|only|just)\b/i.test(clean) && !follow.test(text.trim()))
+    (/\b(?:except|excluding|only|just)\b/i.test(clean) && !followAmount(text.trim()))
   )
     return {
       error:
@@ -654,7 +669,7 @@ module.exports = {
   shortfallRequest,
   allocationTopic,
   matches,
-  follow,
+  followAmount,
   supplierFollow,
   lotFollow,
   plan,

@@ -61443,6 +61443,8 @@ test('spoken replenishment limits reject stale costs, qualified lists and unrela
   assert.equal(changed.budget_review,undefined);
   assert.equal(changed.action,undefined);
   const service=require('../../src/services/ai-assist-purchase-budget');
+  for(const reply of ['I have ₹350!', 'I have 350 rupees to spend.', 'Budget of 1.5 lakh INR?', 'make it ₹250...'])
+    assert.equal(service.spendingReply(reply),true,reply);
   for(const reply of ['3','I have 3','350 packets','₹350 each','I have 350 rupees for Tea','I have ₹350 and ₹200'])
     assert.equal(service.spendingReply(reply),false,reply);
   for(const topic of ['Show items below their reorder point','Show total sales today']){
