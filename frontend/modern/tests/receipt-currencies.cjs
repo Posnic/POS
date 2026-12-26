@@ -405,7 +405,10 @@ async function inspectReturnHistory(page, {db, capture}) {
     await page.focus('#return_button');
     await page.keyboard.press('Enter');
     await page.waitForSelector(lineTotal,{visible:true,timeout:5000});
-    assert.equal(await amount('#refund_grand_total'),(2*price).toFixed(digits));
+    const expectedAll = new Intl.NumberFormat('en-US',{
+        minimumFractionDigits:digits,maximumFractionDigits:digits
+    }).format(2*price);
+    assert.equal(await amount('#refund_grand_total'),expectedAll);
     assert.ok(await page.$eval('#return_button',el=>el.disabled &&
         getComputedStyle(el).borderTopStyle==='dashed'));
     const undo = pending+' button[data-t-aria-label="lang_move_back_to_sale"]';
