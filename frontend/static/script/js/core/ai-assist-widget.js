@@ -5330,6 +5330,10 @@ $(function () {
         }
         if(report.intent==='purchase_return_review'){
             const form = /^#\/receivings\/[0-9a-f]{24}\/return$/i.test(report.link);
+            if(form && !saved){
+                // A typed follow-up can replace the earlier form link for this receipt.
+                feed.find('a.assist-inline-action').filter(function(){return this.getAttribute('href')===report.link;}).remove();
+            }
             if(form || report.link==='#/receivings')
                 recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,form ? (report.purchase_return_token ? i18n.t('lang_change_return_quantities','Change return quantities') : i18n.t('lang_review_purchase_return','Review purchase return')) : i18n.t('lang_purchases','Purchases'));
             return;
@@ -11036,6 +11040,7 @@ $(function () {
                     actions.remove();
                 });
             }
+            feed.find('[data-return-selection]').remove();
             reportActions(r);
             if(r.intent==='loyalty_points' && /^[a-f0-9]{24}$/i.test(r.customer_id)){
                 const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance" data-t-aria-label="lang_loyalty_balance">').appendTo(feed);
@@ -11300,6 +11305,7 @@ $(function () {
                 if(cashierPicker)choices.attr({role:'group','aria-label':'Choose a cashier'});
                 const receiptDay=r.intent==='receipt_help' && r.mode==='clarification' && r.pending_receipt_window;
                 if(receiptDay)choices.addClass('assist-receipt-day');
+                if(r.intent==='purchase_return_review')choices.attr('data-return-selection','');
                 const profileSwitch=['recommend','history'].includes(r.customer_profile);
                 if(profileSwitch)choices.addClass('assist-profile-switch assist-sales-downloads');
                 const contactFilters=r.intent==='customer_matches' && r.matchField ? new Map([

@@ -45503,6 +45503,63 @@ test('purchase refund clarification remembers the party only on the next turn an
   if(process.env.ASSIST_RETURN_PARTY)fs.writeFileSync(process.env.ASSIST_RETURN_PARTY,JSON.stringify(proof,null,2));
 });
 
+test('supplier return keeps spoken quantities and the selected receipt in either order',async()=>{
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+  const sku=await item('FILTER-98',{available_quantity:12,company_price:90});
+  const purchase={...scope,date:new Date(),receiving_id:'RCV-98',receiving_number:'GRN-0098',supplier_name:'Lake Foods',
+    currencyCode:'INR',receiving_status:'Received',balance:3.15,due_amount:3.15,
+    items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
+  const receipts=db.collection('receivings');
+  const {insertedId}=await receipts.insertOne({...purchase});
+  await receipts.insertOne({...purchase,branch_id:otherBranch});
+  const snapshot=async()=>Promise.all(['receivings','items','stocklogs','transaction','sales'].map(n=>db.collection(n).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const step=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  for(const prompts of [
+    ['Process supplier returns.','RCV-98','two filter coffee'],
+    ['Process supplier returns.','purchase GRN-0098','Return two filter coffee'],
+    ['Return purchase RCV-98','just two filter coffee'],
+    ['Return two filter coffee to supplier','GRN-0098'],
+    ['Send back 2 filter coffee to the vendor','Return purchase RCV-98'],
+  ]){
+    let reply=await ask(prompts[0]);
+    for(const prompt of prompts.slice(1)){
+      assert.equal(reply.intent,'purchase_return_review');
+      assert(!reply.purchase_return_token);
+      assert.equal(reply.answer.split('\n').length,2);
+      reply=await step(reply,prompt);
+    }
+    assert.equal(reply.link,'#/receivings/'+insertedId+'/return');
+    assert.deepEqual(reply.presentation.rows,[['Filter coffee',2,'6.67']]);
+    assert.ok(reply.purchase_return_token);
+  }
+  const selected=await ask('Return purchase RCV-98');
+  const sale=await step(selected,'How do I return a customer sale?');
+  assert.notEqual(sale.intent,'purchase_return_review');
+  const unrelated=await step(sale,'two filter coffee');
+  assert(!unrelated.purchase_return_token);
+  const unselected=await ask('Process supplier returns.');
+  const missing=await step(unselected,'PUR-404');
+  assert(!missing.purchase_return_token);
+  assert.match(missing.answer,/could not identify/);
+  const help=await ask('How do I return items to a supplier?');
+  assert.equal(help.mode,'purchase_guide');
+  assert.match(help.answer,/Purchases.*More.*Return items/);
+  assert.deepEqual(await snapshot(),before);
+  const stale=await ask('Return purchase RCV-98');
+  await receipts.updateOne({_id:insertedId},{$set:{'items.0.total_amount':11}});
+  const changed=await step(stale,'two filter coffee');
+  assert.match(changed.answer,/changed/);
+  assert(!changed.purchase_return_token);
+  cloud=false;subscriptionState='community';
+  for(const question of ['Process supplier returns.','How do I return items to a supplier?','Return two filter coffee to the supplier']){
+    const guide=await ask(question);
+    assert.equal(guide.mode,'purchase_guide',guide.answer);
+    assert.equal(guide.answer.split('\n').length,2);
+    assert(!guide.purchase_return_token&&!guide.presentation&&!guide.action&&!guide.cloud_offer);
+  }
+});
+
 test('supplier return intake chooses a purchase before applying a partial credit once',async t=>{
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
   const sku=await item('COFFEE-RETURN',{available_quantity:8});
@@ -46443,14 +46500,14 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
   t.after(()=>browser.close());
   const receipts=db.collection('receivings'),rows=[];
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
-  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
-    const sku=await item('FILTER-'+width,{available_quantity:12});
-    const number='GRN-00'+width;
-    const doc={...scope,receiving_id:'RCV-'+width,receiving_number:number,supplier_name:'Lake Foods',currencyCode:'INR',
+  for(const pathMode of ['numbered','conversation'])for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    const sku=await item('FILTER-'+pathMode+width,{available_quantity:12,company_price:90});
+    const number=(pathMode==='conversation'?'GRN-11':'GRN-00')+width;
+    const doc={...scope,receiving_id:'RCV-'+pathMode+width,receiving_number:number,supplier_name:'Lake Foods',currencyCode:'INR',
       date:new Date('2025-02-11'),receiving_status:'Received',balance:3.15,due_amount:3.15,
       items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
     const ids=(await receipts.insertMany([{...doc},{...doc,branch_id:otherBranch},
-      {...doc,receiving_id:'NEW-'+width,receiving_number:'NEW-'+width,date:new Date()}])).insertedIds;
+      {...doc,receiving_id:'NEW-'+pathMode+width,receiving_number:'NEW-'+pathMode+width,date:new Date()}])).insertedIds;
     const others=()=>receipts.find({_id:{$in:[ids[1],ids[2]]}}).sort({_id:1}).toArray();
     const untouched=await others();
     async function read(){
@@ -46463,23 +46520,37 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
     const before=await read();
     const page=await browser.newPage();
     page.setDefaultTimeout(7500);
-    const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+    const errors=await openTill(page,url,{width,height},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
     const question='Return two filter coffee from purchase receipt #'+number.toLowerCase();
-    await page.type('textarea[aria-label="Message AI Assist"]',question);
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>window.evidenceResult);
-    const result=await page.evaluate(()=>evidenceResult.json.data);
+    const prompts=pathMode==='numbered'?[question]:width===390?
+      ['Return two filter coffee to the supplier',number]:
+      ['Process supplier returns.',number,width===320?'just two filter coffee':'Return two filter coffee'];
+    const turns=[];
+    let result;
+    for(const prompt of prompts){
+      await page.evaluate(()=>{window.evidenceResult=null});
+      await page.type('textarea[aria-label="Message AI Assist"]',prompt);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>window.evidenceResult&&!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      result=await page.evaluate(()=>evidenceResult.json.data);
+      assert.equal(result.intent,'purchase_return_review',result.answer);
+      turns.push({prompt,answer:result.answer,intent:result.intent,approval:!!result.purchase_return_token});
+      assert.deepEqual(await read(),before);
+      if(prompt!==prompts.at(-1))assert(!result.purchase_return_token);
+    }
     assert.equal(result.link,'#/receivings/'+ids[0]+'/return',result.answer);
     assert.ok(result.purchase_return_token,result.answer);
-    assert.equal(result.presentation.title,'Return purchase RCV-'+width+' · INR');
+    assert.equal(result.presentation.title,'Return purchase RCV-'+pathMode+width+' · INR');
     assert.deepEqual(result.presentation.rows,[['Filter coffee',2,'6.67']]);
     assert.deepEqual(result.presentation.stats,[['Total return credit','6.67'],['Applied to balance','3.15'],
       ['Excess credit','3.52'],['Remaining due','0.00']]);
     assert.deepEqual(await read(),before);
     const panel=await page.$('#ai-assist-chat');
-    const capture=name=>panel.screenshot({path:require('path').join(dir,'supplier-'+width+'-'+name+'.png')});
+    const capture=name=>panel.screenshot({path:require('path').join(dir,'supplier-'+pathMode+'-'+width+'-'+name+'.png')});
     await page.waitForSelector('[data-pending-change]:enabled');
+    assert.equal((await page.$$('a[href="'+result.link+'"]')).length,1);
+    assert.equal(await page.$('[data-return-selection]'),null);
     await capture('review');
     await page.$eval('[data-pending-change]',el=>el.scrollIntoView({block:'center'}));
     await capture('approve');
@@ -46551,7 +46622,7 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
       const saved=object[key];object[key]=saved+1;assert.equal(check(),false);object[key]=saved;
     }
     assert.deepEqual(errors,[]);
-    rows.push({width,height,question,answer:result.answer,preview:result.presentation,before,after,
+    rows.push({pathMode,width,height,turns,question:prompts[0],answer:result.answer,preview:result.presentation,before,after,
       mixedFixture:mixed,rendered,reported:report.list[0].total_amount,applied:event.applied_to_balance,excess:event.excess_credit,audit:audit.event,action:draft.type,replay:400,othersUnchanged:true});
     await page.close();
   }
