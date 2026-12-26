@@ -1164,6 +1164,9 @@ class AskPosnicController {
                             ? 'Check your account email and customer invoice access before scheduling.'
                             : null);
         const monitor = schedules.monitors.get(scheduleDraft.report);
+        const period = { daily: 'day', weekly: 'seven days', monthly: 'month' }[
+          scheduleDraft.frequency
+        ];
         const description = monitor
           ? (scheduleDraft.report === 'stale_registers'
               ? monitor.summary.replace(
@@ -1206,7 +1209,7 @@ class AskPosnicController {
                   ? 'Profit and loss · Review revenue, cost of goods and recorded expenses.'
                   : 'Sales summary · Review sales, transaction count and payments by method.') +
                 ' Covers the previous complete ' +
-                { daily: 'day', weekly: 'seven days', monthly: 'month' }[scheduleDraft.frequency] +
+                period +
                 '. Choose a recipient and save to start delivery.';
         const review = monitor
           ? monitor.label +
@@ -1240,7 +1243,14 @@ class AskPosnicController {
               }[scheduleDraft.report] ||
               'Scheduled report',
             cadence: 'About once a minute',
-            description,
+            description:
+              scheduleDraft.report === 'sales'
+                ? 'Sales, transaction count and payments by method for the previous complete ' +
+                  period +
+                  '.'
+                : scheduleDraft.report === 'profit'
+                  ? 'Revenue, cost of goods and expenses for the previous complete ' + period + '.'
+                  : description,
           };
           if (scheduleDraft.frequency !== 'watch') {
             const day = [

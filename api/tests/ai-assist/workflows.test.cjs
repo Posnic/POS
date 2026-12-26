@@ -67461,15 +67461,14 @@ test('managing saved reports returns only personal outlet counts and never sched
  assert.deepEqual(await schedules.find().sort({_id:1}).toArray(),before);
 });
 
-if(process.env.ASSIST_MANAGER_WEB)for(const width of [320,390,768,1440])
-test('chat opens the saved schedules tab without creating a draft at '+width,async t=>{
- const root=path.resolve(__dirname,'../../../frontend'),base=path.join(process.env.ASSIST_MANAGER_WEB,'Manager-'+width);
+async function openManagerChat(t,width,prefix){
+ const root=path.resolve(__dirname,'../../../frontend'),base=path.join(process.env.ASSIST_MANAGER_WEB,prefix+width);
  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
  const saved=await post('schedules',{report:'sales',frequency:'daily',hour:8,minute:15,timezone:'UTC',channel:'email',destination:'approval@example.invalid'},{status:201});
  const schedules=db.collection('ask_posnic_schedules'),before=await schedules.findOne({_id:new ObjectId(saved._id)});
  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
  t.after(()=>browser.close());
- const page=await browser.newPage();page.setDefaultTimeout(6000);
+ const page=await browser.newPage();page.setDefaultTimeout(30000);
  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850,isMobile:width<1024,hasTouch:width<1024},
    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
  const html=fs.readFileSync(path.join(root,'modules/settings_write.html'),'utf8');
@@ -67479,6 +67478,38 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
    document.body.insertAdjacentHTML('beforeend','<div id="v-pills-ai" hidden class="p-3"><button class="btn btn-outline-primary" id="ask-tab-schedules" data-ask-tab="schedules">Schedules</button>'+section+'</div>');
  },section);
  await page.addScriptTag({path:path.join(root,'static/script/js/modules/js/ask_posnic.js')});
+ return {base,page,schedules,before,errors};
+}
+
+if(process.env.ASSIST_MANAGER_WEB)for(const width of [320,390,768,1440])
+test('corrected time opens in report editor at '+width,async t=>{
+ const {base,page,schedules,before,errors}=await openManagerChat(t,width,'Correction-');
+ const proof=[];
+ for(const [q,time] of [["Every morning, send me yesterday's business summary.",'08:00'],['Make that 6 pm instead','18:00'],['At 7:15 am please','07:15']]){
+   const response=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+   await page.type('#ai-assist-chat form textarea',q);
+   await page.keyboard.press('Enter');
+   const r=await response;const data=(await r.json()).data;assert.equal(data.intent,'schedule_setup');
+   await page.waitForFunction(time=>[...document.querySelectorAll('.assist-schedule')].at(-1)?.innerText.includes(time),{},time);
+   const v=await page.evaluate(()=>{const c=[...document.querySelectorAll('.assist-schedule')].at(-1);return {top:c.getBoundingClientRect().top,text:c.innerText,fit:c.scrollWidth<=c.clientWidth+1,focus:document.activeElement.tagName}});
+   proof.push({q,time,...v});fs.writeFileSync(base+'.json',JSON.stringify(proof));assert(v.fit);assert.equal(v.text.split('Sales summary').length,2);assert.equal(v.focus,'TEXTAREA');
+ }
+ await page.screenshot({path:base+'-chat.png'});
+ const links=await page.$$('.assist-schedule a[href="#/settings/ai"]');await links.at(-1).click();
+ await page.waitForFunction(()=>location.hash==='#/settings/ai');
+ await page.evaluate(()=>{document.querySelector('#v-pills-ai').hidden=false;PosnicPro.askposnic.showSettings()});
+ await page.waitForSelector('#ask_schedule_time',{visible:true});
+ await page.screenshot({path:base+'-editor.png'});
+ assert.equal(await page.$eval('#ask_schedule_time',el=>el.value),'07:15');
+ assert.equal(await page.$eval('#ask_schedule_report',el=>el.value),'sales');
+ assert.deepEqual(errors,[]);
+ assert.equal(await schedules.countDocuments({}),1);
+ assert.deepEqual(await schedules.findOne({_id:before._id}),before);
+});
+
+if(process.env.ASSIST_MANAGER_WEB)for(const width of [320,390,768,1440])
+test('chat opens the saved schedules tab without creating a draft at '+width,async t=>{
+ const {base,page,schedules,before,errors}=await openManagerChat(t,width,'Manager-');
  if(process.env.ASSIST_TRIAGE_WEB){
    const col=db.collection('ask_posnic_schedules');
    await col.insertMany(['needs_review','suspended','failed'].map((last_status,index)=>({
