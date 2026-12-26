@@ -351,6 +351,26 @@ async function inspectReturnHistory(page, {db, capture}) {
                 await page.$eval(summary,el=>window.scrollBy(0,el.getBoundingClientRect().top-250));
                 await new Promise(resolve=>setTimeout(resolve,300));
                 await capture('summary-'+code+'-'+width);
+                const controls = await page.evaluate(() => {
+                    const luminance = value => value.match(/[0-9.]+/g).slice(0,3).reduce((sum,n,i)=>{
+                        const v=Number(n)/255;
+                        return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+                    },0);
+                    return [...document.querySelectorAll('#return_button, #table_sale_page td > button[data-t-aria-label], #table_return_page td > button[data-t-aria-label]')]
+                        .filter(b=>b.getClientRects().length).map(b=>{
+                            const style=getComputedStyle(b);
+                            const rect=b.getBoundingClientRect();
+                            const ink=luminance(getComputedStyle(b.querySelector('i,lang') || b).color);
+                            const paper=luminance(style.backgroundColor);
+                            return {control:b.id || b.getAttribute('data-t-aria-label'),disabled:b.disabled,
+                                contrast:(Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05),
+                                size:Math.min(rect.width,rect.height),border:style.borderTopStyle};
+                        });
+                });
+                console.log('STATE refund controls',width,JSON.stringify(controls));
+                assert.ok(controls.some(b=>b.control==='return_button'));
+                assert.ok(controls.some(b=>b.control==='lang_move_back_to_sale'));
+                assert.ok(controls.every(b=>b.size>=44 && b.contrast>=4.5 && (!b.disabled || b.border==='dashed')));
                 const ok = await page.evaluate(() => {
                     const row = document.querySelector('#table_return_page tr[id^="touch_row_"]');
                     const cells = [...row.cells].slice(0,8).map(c=>c.getBoundingClientRect()).filter(r=>r.width&&r.height);

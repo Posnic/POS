@@ -8754,6 +8754,30 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     /* The ordinary sale's tax is distinct from the tax being refunded. */
     #sales_new #paymentdisplay .return_discount_hide { display: none !important; }
     #sales_new #paymentdisplay #return_button { max-width: 16rem; }
+    /* Return actions must stay legible against the branch palette, including
+       the arrow glyphs that inherit the button's foreground. */
+    #sales_new :is(#paymentdisplay #return_button, :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label]) {
+        background:var(--theme-card-bg) !important;
+        color:var(--theme-text-primary) !important;
+        border:1px solid currentColor !important;
+        border-radius:6px;
+        min-height:44px;
+        min-width:44px;
+        font-weight:600;
+    }
+    #sales_new :is(#paymentdisplay #return_button, :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label]):enabled:hover {
+        background:var(--theme-table-row-hover) !important;
+        border-color:var(--theme-primary-color) !important;
+    }
+    #sales_new :is(#paymentdisplay #return_button, :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label]):focus-visible {
+        outline:2px solid var(--theme-text-primary) !important;
+        outline-offset:2px;
+    }
+    #sales_new :is(#paymentdisplay #return_button, :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label]):disabled {
+        border-style:dashed !important;
+        cursor:not-allowed;
+        opacity:.75;
+    }
     #sales_new #paymentdisplay #payment_note { width: auto; }
     #sales_new #edit_style_button { flex-wrap: wrap; }
     #sales_new #edit_style_button > span { flex: 0 0 auto; }
@@ -8804,8 +8828,6 @@ dialog.lf-options-panel header button[aria-label="Close"] {
         text-align: center !important;
     }
     #sales_new :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label] {
-        min-width: 40px;
-        min-height: 40px;
         margin: 0 !important;
     }
     #sales_new :is(#table_return_page, #table_sale_page) table { min-width: 660px; }
