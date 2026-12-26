@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "కోరుకున్న మొత్తం",
+  "lang_record_sale": "అమ్మకాన్ని నమోదు చేయండి",
+  "lang_quick_default_name": "వస్తువు డిఫాల్ట్ పేరు",
+  "lang_quick_default_method": "డిఫాల్ట్ చెల్లింపు విధానం",
   "lang_lv_subitems": "action, group_sku చేర్చండి. ప్రతి వరుసకు ప్రత్యేక SubItem_SKU ఇవ్వండి. ప్రధాన వస్తువు కోడ్, బార్‌కోడ్ విస్మరించబడతాయి. బరువు కోసం unit లో kg లేదా g నమోదు చేయండి. ఖాళీ వరుసలు తీసివేయండి.",
   "lang_lv_1_change_n_unchanged": "మార్పులు 1 · మార్పు లేదు {n}",
   "lang_lv_1_change_saved": "సేవ్ చేయబడింది · మార్పులు 1",
