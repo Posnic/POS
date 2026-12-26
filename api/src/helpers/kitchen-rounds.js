@@ -19,16 +19,34 @@ function product(line) {
 function quantity(line) {
   return Math.max(0, Number(line.item_quantity ?? line.quantity ?? line.sale_inline_item_qty) || 0);
 }
-function rounds(sale, { descriptions = true } = {}) {
-  const result = [];
-  const current = new Map();
-  const items = (sale.items || []).filter(
+function currentItems(sale) {
+  return (Array.isArray(sale.items) ? sale.items : []).filter(
     (line) =>
       line &&
       !line.return &&
       !line.cancelled &&
       !['cancelled', 'canceled'].includes(String(line.status || '').toLowerCase())
   );
+}
+
+// Identify a table by its current dishes. Do not expose service notes, prices
+// or customer data, or imply that these are the portions still waiting.
+function tablePreview(sale) {
+  const dishes = [];
+  for (const item of currentItems(sale)) {
+    const qty = quantity(item);
+    const name = item.item_name || item.name;
+    if (!Number.isFinite(qty) || !qty || typeof name !== 'string' || !name.trim()) continue;
+    if (dishes.length === 2) return { dishes, more: true };
+    dishes.push({ name: name.trim(), quantity: qty });
+  }
+  return dishes.length ? { dishes, more: false } : undefined;
+}
+
+function rounds(sale, { descriptions = true } = {}) {
+  const result = [];
+  const current = new Map();
+  const items = currentItems(sale);
   for (const line of items) {
     const key = orderLine.key(line) || product(line);
     current.set(key, (current.get(key) || 0) + quantity(line));
@@ -287,4 +305,4 @@ function cancellations(sale, now = Date.now()) {
       : [];
   });
 }
-module.exports = { rounds, activeRounds, tickets, cancellations, progress };
+module.exports = { rounds, activeRounds, tickets, cancellations, progress, tablePreview };

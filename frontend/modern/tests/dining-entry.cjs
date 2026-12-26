@@ -115,7 +115,15 @@ module.exports = async function diningEntry(page,{db,origin}) {
         items:[{item_name:'Tea',item_quantity:2,item_price:30,line_id:'first'}]};
     const target=await tickets.insertOne(base);
     const { _id, ...template }=base;
-    await tickets.insertMany([...Array.from({length:12},(_,i)=>({table_number:i+1,sales_id:'K-'+(205+i)})),
+    const dishes=i=>[
+        {item_name:['Tea','Croissant','Espresso','Café latte','Orange juice','Toast',
+            'Iced tea','Bread','قهوة عربية','பால்','抹茶','Cappuccino'][i],item_quantity:2,item_price:30},
+        {item_name:'Removed',item_quantity:1,cancelled:true},
+        ...(i===11?[{item_name:'Toast',item_quantity:1},{item_name:'Water',item_quantity:1}]:[])
+    ];
+    await tickets.insertMany([...Array.from({length:12},(_,i)=>({
+        table_number:i+1,sales_id:'K-'+(205+i),items:dishes(i)
+    })),
         {payment_status:'Paid'},{payment_status:'Cancelled'},{order_state:'rejected'},
         {floor_closed_at:now},{dine_type:'Take away'},{branch_id:new shop._id.constructor()},
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
@@ -124,6 +132,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const rows='.table-orders nav a';
     await page.waitForSelector(rows);
     assert.equal(await page.$$eval(rows,els=>els.length),6);
+    assert.equal(await page.$eval(rows+' small',el=>el.textContent),'2 × Cappuccino · 1 × Toast …');
+    assert.equal(await page.$$eval(rows,els=>els.some(el=>el.textContent.includes('Removed'))),false);
+    console.log('STATE visible dishes excluded cancellations and marked extra lines');
+    const aligned=await page.$$eval(rows+' small',els=>new Set(els.map(el=>el.getBoundingClientRect().left)).size);
+    assert.equal(aligned,1);
     await snap('occupied');
     const checkPage=async(first,last,label)=>{
         await page.waitForFunction((selector,from,to,range)=>{
@@ -151,6 +164,22 @@ module.exports = async function diningEntry(page,{db,origin}) {
         assert.ok(compact.sideBySide && compact.fits);
         await page.setViewport({width:390,height:844});
         await snap('occupied-phone');
+        const dir=await page.evaluate(()=>{
+            const html=document.documentElement, previous=html.dir;
+            html.dir='rtl';
+            return previous;
+        });
+        await page.setViewport({width:320,height:800});
+        await snap('orders-rtl');
+        assert.ok(await page.$$eval(rows,els=>els.every(el=>{
+            const dish=el.querySelector('small'),number=el.querySelector('span');
+            const group=dish.querySelector('bdi[dir=ltr]');
+            return group.querySelector('bdi').getBoundingClientRect().left>group.getBoundingClientRect().left &&
+                dish.getBoundingClientRect().top>=number.getBoundingClientRect().bottom &&
+                el.getBoundingClientRect().height>=44 && el.scrollWidth<=el.clientWidth;
+        })));
+        await page.evaluate(previous=>{document.documentElement.dir=previous;},dir);
+        await page.setViewport({width:390,height:844});
         assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
         await page.setViewport({width:1366,height:768});
     }

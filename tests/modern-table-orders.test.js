@@ -24,8 +24,8 @@ async function setup(ctx){
     const pending=[];
     const client={get(options,done,fail){
         pending.push({offset:options.data.start,term:options.data.term,fail,
-            send(rows,more=false,exact=[]){done({branch:'a',user:'u',more,
-                rows:rows.map(id=>({id,table:id,order:'S-'+id,exact:exact.includes(id)}))});}});
+            send(rows,more=false,exact=[],preview){done({branch:'a',user:'u',more,
+                rows:rows.map(id=>({id,table:id,order:'S-'+id,exact:exact.includes(id),preview}))});}});
     }};
     tableOrders(query('main'),primary,client,()=>({branch,user:'u'}),(_,label)=>label);
     const next=async()=>{
@@ -149,4 +149,20 @@ test('fast Enter waits for this search and never opens an ambiguous table',async
     assert.deepEqual(opened,['#/kot_v2/1']);
     key('Enter');
     assert.deepEqual(opened,['#/kot_v2/1','#/kot_v2/5']);
+});
+
+test('a dish and quantity stay together in RTL and a stored name stays plain text',async ctx=>{
+    const {doc,next,query}=await setup(ctx);
+    doc.documentElement.dir='rtl';
+    (await next()).send(['A'],false,[],{dishes:[
+        {name:'قهوة',quantity:2},{name:'<b>Tea</b>',quantity:1.25}
+    ],more:true});
+    const summary=query('nav a small');
+    assert.equal(summary.children.length,2);
+    assert.equal(summary.firstElementChild.dir,'ltr');
+    assert.equal(summary.firstElementChild.textContent,'2 × قهوة');
+    assert.equal(summary.lastElementChild.textContent,'1.25 × <b>Tea</b>');
+    assert.equal(summary.querySelector('b'),null);
+    assert.ok(summary.textContent.endsWith(' …'));
+    assert.equal(query('nav a').hash,'#/kot_v2/A');
 });

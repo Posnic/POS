@@ -30,3 +30,24 @@ test('restaurant-only UI renders missing data honestly and escapes all stored te
   assert.equal(doc.querySelectorAll('script,img').length,0);assert.match(doc.body.textContent,/12:00:00/);assert.match(doc.body.textContent,/Samsung A15/);assert.match(doc.body.textContent,/Customer changed order/);
   assert.match(render(details({}),true,t),/Not recorded/);
 });
+
+test('table preview is limited to two active dishes without kitchen or payment metadata',()=>{
+  const { tablePreview }=require('../api/src/helpers/kitchen-rounds');
+  const excluded=[
+    null,{item_name:'Cancelled',item_quantity:1,cancelled:true},
+    {name:'Voided',quantity:5,status:'Canceled'},
+    {name:'Returned',quantity:4,return:true},
+    {name:'Zero',quantity:0},{name:'Blank',quantity:'n/a'}
+  ];
+  assert.equal(tablePreview({items:excluded}),undefined);
+  assert.equal(tablePreview({items:null}),undefined);
+  const items=[...excluded,
+    {item_name:'  茶  ',item_quantity:'1.5',item_price:30,item_note:'private',line_id:'1'},
+    {name:'قهوة',sale_inline_item_qty:2,allergy_note:'private'}
+  ];
+  const dishes=[{name:'茶',quantity:1.5},{name:'قهوة',quantity:2}];
+  assert.deepEqual(tablePreview({items}),{dishes,more:false});
+  items.push({name:'Toast',quantity:1});
+  assert.deepEqual(tablePreview({items}),{dishes,more:true});
+  assert.deepEqual(tablePreview(sale()),{dishes:[{name:'Tea',quantity:2}],more:false});
+});

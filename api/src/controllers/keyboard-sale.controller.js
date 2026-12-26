@@ -58,7 +58,19 @@ async function tableOrders(req, res, scope) {
     dine_type: { $not: /^take[\s_-]*away$/i },
     $and: [tableOccupancy(), { $expr: { $and: tests } }],
   };
-  const projection = { table_number: 1, sales_id: 1 };
+  const { tablePreview } = require('../helpers/kitchen-rounds');
+  const projection = {
+    table_number: 1,
+    sales_id: 1,
+    'items.item_name': 1,
+    'items.name': 1,
+    'items.item_quantity': 1,
+    'items.quantity': 1,
+    'items.sale_inline_item_qty': 1,
+    'items.return': 1,
+    'items.cancelled': 1,
+    'items.status': 1,
+  };
   // Rank before paging. A newer Table 12 must not displace Table 1.
   const exact = '^' + searchPattern(term) + '$';
   const rows = term.trim()
@@ -87,6 +99,7 @@ async function tableOrders(req, res, scope) {
       table: String(row.table_number),
       order: String(row.sales_id ?? ''),
       exact: row.exact === true,
+      preview: tablePreview(row),
     })),
   });
 }

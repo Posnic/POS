@@ -21,7 +21,7 @@ export function tableOrders(main,primary,client,owner,t){
     input.id=heading.htmlFor;
     input.maxLength=80;
     input.autocomplete='off';
-    input.placeholder=t('lang_search','Search')+' · '+t('lang_table','Table')+' / '+t('lang_order','Order');
+    input.placeholder=t('lang_table','Table')+' / '+t('lang_order','Order');
     const refresh=add('button',bar,t('lang_refresh','Refresh'));
     const status=add('span',box);
     status.setAttribute('role','status');
@@ -29,6 +29,7 @@ export function tableOrders(main,primary,client,owner,t){
     list.setAttribute('aria-label',heading.textContent);
     const pager=add('footer',box);
     const numbers=new Intl.NumberFormat(document.documentElement.lang || undefined);
+    const quantity=new Intl.NumberFormat(document.documentElement.lang || undefined,{maximumFractionDigits:20});
     const size=6;
     const prev=add('button',pager,t('lang_previous','Previous'));
     const range=add('bdi',pager);
@@ -93,6 +94,16 @@ export function tableOrders(main,primary,client,owner,t){
                         remember({user:session.user,branch:session.branch,term:input.value,start,ticket:row.id});
                     });
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
+                    if(row.preview?.dishes?.length){
+                        const summary=add('small',link);
+                        for(const dish of row.preview.dishes){
+                            if(summary.childNodes.length)summary.append(' · ');
+                            const line=add('bdi',summary,quantity.format(dish.quantity)+' × ');
+                            line.dir='ltr';
+                            add('bdi',line,dish.name);
+                        }
+                        if(row.preview.more)summary.append(' …');
+                    }
                     if(row.order)add('bdi',add('span',link,t('lang_order','Order')+' '),row.order);
                 }
                 status.textContent=data.rows.length?'':start || input.value.trim()?
