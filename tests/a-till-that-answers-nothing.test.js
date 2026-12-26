@@ -75,6 +75,35 @@ function lift(name) {
 
 const admitHandset = lift('admitHandset');
 
+test('retirement holds keep their response and a failed decision cannot reach checkout', async (t) => {
+  const allow = lift('allowDuringRetirement');
+  const http = require('node:http');
+  let gate;
+  let served = 0;
+  const server = http.createServer((req, res) => {
+    if (!allow(gate, req, res)) return;
+    served++;
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const post = () => fetch('http://127.0.0.1:' + server.address().port, {
+    method: 'POST', signal: AbortSignal.timeout(5000)
+  });
+  assert.strictEqual((await post()).status, 200);
+  gate = { admit: () => true };
+  assert.strictEqual((await post()).status, 200);
+  gate = { admit(req, res) { res.writeHead(423); res.end(); return false; } };
+  assert.strictEqual((await post()).status, 423);
+  for (const broken of [{}, { admit() {} }, { admit() { throw Error('unavailable'); } }]) {
+    gate = broken;
+    const response = await post();
+    assert.strictEqual(response.status, 503);
+    assert.strictEqual(response.headers.get('cache-control'), 'no-store');
+  }
+  assert.strictEqual(served, 2);
+});
+
 const ASK = Object.freeze({
   devices: {},
   blocked: [],
