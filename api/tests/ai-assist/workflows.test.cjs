@@ -30247,6 +30247,10 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   if(zoom)await zoom.apply(browser,page);
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
+  if(prompt==='Record goods received from a supplier.'){
+    await page.addStyleTag({path:assets('style/plugins/select2/select2.css')});
+    await page.addScriptTag({path:assets('script/js/plugins/select2/select2.min.js')});
+  }
   if(dashboardStyles){
     for(const name of ['bootstrap.min.css','theme-variables.css','custom.css'])
       await page.addStyleTag({path:assets('style/css/'+name)});
@@ -31348,8 +31352,15 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
     return {stock,received:doc.items.map(x=>x.qty_received||0),total:doc.total_amount,status:doc.receiving_status,
       movements:logs.map(row=>({product:String(row.view_item_id),qty:row.count,user:String(row.changed_by_userid)}))};
   };
-  const before=await read();
-  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,'Enter received quantities');
+  const search=mode==='normal';
+  const others=()=>db.collection('receivings').find({...scope,_id:{$ne:new ObjectId(purchase.receiving_id)}}).sort({_id:1}).toArray();
+  if(search)for(let i=1;i<=11;i++){
+    await call('/api/receivings',{method:'POST',body:{
+      supplier_id:String(new ObjectId()),supplier_name:'Outlet Goods '+i,status:'Open',invoice_total_declared:10,
+      items:[{item_id:String(tea),item_name:'Tea',item_quantity:1,item_tax:0}]}});
+  }
+  const untouched=await others(),before=await read();
+  const {page,panel,audit,clickText}=await openReviewWidget(t,width,dir,question,search?null:'Enter received quantities');
   page.setDefaultTimeout(6000);
   const card='.assist-delivery',screens=[];
   const capture=async stage=>{
@@ -31360,26 +31371,76 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
     assert.ok(await page.$eval(card,el=>el.scrollWidth<=el.clientWidth+1));
     await audit('goods-'+stage);
   };
+  if(search){
+    const trigger=card+' [role=combobox]',box=card+' .select2-search__field',options=card+' .select2-results__option';
+    const chosen=()=>page.$eval(card+' select',el=>el.selectedOptions[0].textContent);
+    const initial=await chosen();
+    await page.click(trigger);
+    await page.waitForSelector(box,{visible:true});
+    assert.equal((await page.$$(options)).length,12);
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(),initial);
+    assert.equal(await page.$(box),null);
+    await page.waitForSelector(trigger,{visible:true});
+    assert.ok(await page.$eval(trigger,e=>document.activeElement===e));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(box,{visible:true});
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.keyboard.type('LeT gOo');
+    assert.equal(await page.$eval(box,e=>e.value),'LeT gOo');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===11,{},options);
+    await capture('browse');
+    await page.keyboard.press('ArrowDown');
+    const next=await page.$eval(options+'--highlighted',el=>el.textContent);
+    await page.keyboard.press('Enter');
+    assert.equal(await chosen(),next);
+    await page.click(trigger);
+    await page.type(box,initial.split(' · ')[0].toLowerCase());
+    assert.deepEqual(await page.$$eval(options,els=>els.map(e=>e.textContent)),[initial]);
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(),next);
+    await page.click(trigger);
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.type(box,'oWn Su');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===1,{},options);
+    await capture('filter');
+    if(width===390)await page.tap(options);
+    else await page.click(options);
+    assert.match(await chosen(),/Town Supply/);
+    await clickText('Enter received quantities');
+    await page.waitForSelector(card+' form input');
+    await clickText('Cancel');
+    assert.match(await chosen(),/Town Supply/);
+    assert.deepEqual(await read(),before);
+    await clickText('Enter received quantities');
+  }
   const field=card+' input';
+  const submit=async()=>{
+    const sel=card+' [type=submit]';
+    await page.$eval(sel,b=>b.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.click(sel);
+  };
   await page.waitForSelector(field);
   assert.equal((await page.$$(field)).length,2);
   await page.evaluate(value=>{window.deliveryMode=value},mode);
   for(const value of ['','0','-1','1e0','2.1251','99']){
     await page.$eval(field,(el,v)=>{el.value=v},value);
-    await page.click(card+' [type=submit]');
+    await submit();
     assert.ok(await page.$eval(card+' [role=status]',el=>el.textContent.includes('Enter')));
-    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),1);
+    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),search?2:1);
   }
   await page.$eval(field,el=>{el.value=''});
   await page.type(field,'2,125');
   await capture('entry');
   await page.evaluate(()=>window.changePreview=true);
-  await page.click(card+' [type=submit]');
+  await submit();
   await page.waitForFunction(()=>document.querySelector('.assist-delivery').innerText.includes('does not match'));
   const button=card+' [data-pending-change]';
   assert.equal(await page.$(button),null);
   assert.deepEqual(await read(),before);
-  await page.click(card+' [type=submit]');
+  await submit();
   await page.waitForSelector(button);
   assert.deepEqual(await read(),before);
   await capture('review');
@@ -31398,11 +31459,14 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
   assert.deepEqual(before,{stock:[10,10],received:[0,0],total:120,status:'Open',movements:[]});
   assert.deepEqual(after,{stock:[12.125,10],received:[2.125,0],total:120,status:'Partial',movements:[{product:String(tea),qty:2.125,user:String(owner)}]});
   const events=await page.evaluate(()=>window.events.filter(x=>x.route.includes('/deliveries/')));
-  assert.deepEqual(events.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
-  assert.ok(events[1].altered);
-  assert.equal(events[3].lost,mode==='lost');
-  assert.equal(events[4].verified,uncertain?undefined:true);
+  const flow=events.slice(search?1:0);
+  if(search)assert.equal(events[0].route.split('/').at(-1),'review');
+  assert.deepEqual(flow.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
+  assert.ok(flow[1].altered);
+  assert.equal(flow[3].lost,mode==='lost');
+  assert.equal(flow[4].verified,uncertain?undefined:true);
   assert.doesNotMatch(result,/Choose the open purchase/);
+  assert.deepEqual(await others(),untouched);
   fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({mode,width,question,result,tea,milk,owner,before,after,events,screens},null,2));
 });
 
