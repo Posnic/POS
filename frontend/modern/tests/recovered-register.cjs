@@ -9,7 +9,8 @@ module.exports = async function recoveredRegister(page, {origin, db}) {
     const sales = db.collection('sales');
     const before = await sales.find({}).sort({_id:1}).toArray();
     await page.waitForFunction(()=>location.hash==='#/dashboard' && window.PosnicPro?.orderRecovery && PosnicPro.local.get('userid') &&
-        PosnicPro.local.get('branch_id_set') && document.readyState==='complete',{timeout:60000});
+        PosnicPro.local.get('branch_id_set') && document.readyState==='complete' &&
+        document.querySelector('#setup_checklist_cards a')?.offsetWidth,{timeout:60000});
     const retry = '#desktop-order-recovery[open] button[data-t="lang_retry"]';
     await page.evaluate(()=>{
         const app=PosnicPro, journal=app.sales.submissionJournal();
@@ -33,7 +34,10 @@ module.exports = async function recoveredRegister(page, {origin, db}) {
     });
     try {
         for(const mode of ['otherBranch','duplicate','fresh']){
-            await page.waitForSelector(retry,{visible:true,timeout:8000});
+            await page.waitForFunction(selector=>{
+                const button=document.querySelector(selector);
+                return button?.offsetWidth && !button.disabled;
+            },{timeout:15000},retry);
             await page.focus(retry);
             await page.keyboard.press('Enter');
             await page.waitForFunction(()=>!!window.registerFixture.reply,{timeout:5000});
