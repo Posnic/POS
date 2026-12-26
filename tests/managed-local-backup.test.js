@@ -55,3 +55,49 @@ test('an owner copy preserves existing local backups even when retention is enab
   assert.notEqual(first.path, copy.path);
   assert.ok(fs.existsSync(path.join(first.path, 'manifest.json')));
 });
+
+test('owner acknowledgement requires a readable copy matching the original dump', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { gzipSync } = require('node:zlib');
+  const { createHash } = require('node:crypto');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'owner-readback-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const BackupManager = require('../src/backup-manager');
+  const manager = new BackupManager({ userDataPath: root });
+  manager.grantBackupPath(root);
+  manager.saveConfig({ path: root });
+  const text = JSON.stringify([{ amount: 100 }]);
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  const compressed = gzipSync(text);
+  let fault;
+  manager._dumpDatabase = async folder => {
+    const file = path.join(folder, 'sales.json.gz');
+    if (fault !== 'missing') fs.writeFileSync(file,
+      fault === 'corrupt' ? Buffer.from('broken') : fault === 'changed' ? gzipSync('[]') : compressed);
+    return { collections: [{name:'sales', documents:1, hash:hash(text), size:compressed.length}],
+      totalDocs:1, totalSize:compressed.length, dataHash:hash('sales:' + hash(text)) };
+  };
+  const run = () => manager.runBackup({force:true, _manual:true, _ownerCopy:true});
+  const first = await run();
+  assert.equal(first.success, true);
+  const verify = manager._verifyCopy.bind(manager);
+  manager._verifyCopy = (dir, entry, ...args) => {
+    if (fault === 'manifest') {
+      const file = path.join(entry.path, 'manifest.json');
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      data.totalDocuments = 0;
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    }
+    return verify(dir, entry, ...args);
+  };
+  for (fault of ['missing','corrupt','changed','manifest']) {
+    const result = await run();
+    assert.equal(result.success, false, fault);
+    assert.match(result.error, /verification failed/);
+    assert.equal(manager.loadHistory().filter(row => row.status === 'success').length, 1);
+    assert.deepEqual(fs.readFileSync(path.join(first.path, 'sales.json.gz')), compressed);
+  }
+  fault = null;
+  assert.equal((await run()).success, true);
+});

@@ -117,6 +117,14 @@ class BackupManager {
   _hasIntactCopy(root, dataHash, collections) {
     try {
       const previous = this.loadHistory().find(entry => entry.status === 'success' && entry.hash === dataHash);
+      return this._verifyCopy(root, previous, dataHash, collections);
+    } catch {
+      return false;
+    }
+  }
+
+  _verifyCopy(root, previous, dataHash, collections, expectedManifest) {
+    try {
       if (!previous || !path.isAbsolute(previous.path) ||
           !path.basename(previous.path).startsWith('posnic-backup-') ||
           fs.lstatSync(previous.path).isSymbolicLink() ||
@@ -135,7 +143,9 @@ class BackupManager {
           fs.closeSync(fd);
         }
       };
-      const manifest = JSON.parse(read('manifest.json').toString('utf8'));
+      const raw = read('manifest.json');
+      if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
+      const manifest = JSON.parse(raw.toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
           manifest.dataHash !== dataHash || !Array.isArray(manifest.collections) ||
           manifest.collections.length !== collections.length) return false;
@@ -248,10 +258,14 @@ class BackupManager {
         durationMs: Date.now() - startTime
       };
       
-      fs.writeFileSync(
-        path.join(backupFolder, 'manifest.json'),
-        JSON.stringify(manifest, null, 2)
-      );
+      const manifestText = JSON.stringify(manifest, null, 2);
+      fs.writeFileSync(path.join(backupFolder, 'manifest.json'), manifestText);
+
+      // A remote acknowledgement must refer to this exact copy. Compare
+      // against the in-memory dump before recording success or pruning.
+      if (options._ownerCopy && !this._verifyCopy(
+        config.path, { path: backupFolder }, dataHash, collections, manifestText
+      )) throw new Error('Backup verification failed. The previous copies have been retained.');
       
       // Update config
       this._saveConfig({
