@@ -1271,9 +1271,11 @@ const processSale = async (
           pointsPreview.points
         );
       }
-      if (!loyalty)
+      if (!loyalty || loyalty.insufficient)
         return {
           status: false,
+          unavailableAdjustment: 'points',
+          ...(loyalty?.insufficient ? { pointsAvailable: loyalty.balance } : {}),
           message: 'Check the customer balance and points before continuing.',
         };
       data.loyalty_redeem_points = loyalty.used ?? 0;

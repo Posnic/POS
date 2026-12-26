@@ -260,7 +260,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled)});
     const renderPoints=mountLoyalty(root,{
-        actions:billActions,
+        actions:billActions,t,
         on,signal:life.signal,money,locale,customerName:customerLabel,
         async price(used) {
             const draft={...saleDraft(),redeem_points:used};
@@ -1176,6 +1176,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
                 keyboard.clear();
+                if (points && error.response?.unavailableAdjustment==='points') {
+                    const balance=error.response.pointsAvailable;
+                    if(Number.isSafeInteger(balance) && balance>=0)renderPoints(points,{balance});
+                }
                 status.textContent = couponCode && error.response?.couponIssue==='expired'
                     ? coupon.markExpired() : error.message;
                 recoverShift(error,status,update);
@@ -1588,7 +1592,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                         await update();
                         if(cause.response?.couponIssue==='expired' && coupon?.recoverExpired(draft.coupon_code))return;
                         const kind=cause.response?.unavailableAdjustment;
-                        const target=kind==='charges' && draft.charges?'#charges':
+                        const target=kind==='points' && draft.redeem_points?'#points':
+                            kind==='charges' && draft.charges?'#charges':
                             kind==='coupon' && draft.coupon_code?'#coupon':
                             kind==='tip' && draft.tip_amount?'#staff-tip':null;
                         get(target || (draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':draft.coupon_code?'#coupon':'#charges')).focus();

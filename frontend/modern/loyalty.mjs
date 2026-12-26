@@ -9,7 +9,7 @@ export function pointInput(locale) {
 }
 
 // Only the customer's selected points travel with the draft. The server quotes their value.
-export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,customerName}) {
+export function mountLoyalty(root,{actions,t,on,signal,money,locale,price,apply,customerName}) {
     const count=new Intl.NumberFormat(locale).format;
     const parse=pointInput(locale);
     const launch=document.createElement('button');
@@ -22,7 +22,7 @@ export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,cu
     dialog.innerHTML=`<form novalidate>
         <h2 id="points-title">Use points</h2>
         <bdi></bdi><div id="available" dir="auto"></div>
-        <label>Points to use<input dir="ltr" inputmode="numeric" autofocus autocomplete="off" aria-describedby="points-result"></label>
+        <label>Points to use<input dir="ltr" inputmode="numeric" autofocus autocomplete="off" aria-describedby="available points-result"></label>
         <div id="points-result" dir="auto" aria-live="polite"></div>
         <button class="primary" type="submit">Check discount</button>
         <button type="button" id="clear-points">Remove points</button>
@@ -32,6 +32,16 @@ export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,cu
     const place=actions.register(launch,dialog);
     const get=s=>dialog.querySelector(s);
     const input=get('input'), submit=get('button'), remove=get('#clear-points'), result=get('#points-result');
+    const pointsLabel=t('lang_points','Points');
+    const check=t('lang_check','Check');
+    const availableText=value=>t('lang_available','Available')+' · '+count(value);
+    const describeBalance=value=>{
+        get('#available').textContent=value===undefined?'':availableText(value);
+    };
+    get('h2').textContent=t('lang_redeem_points','Redeem points');
+    get('label').firstChild.textContent=pointsLabel;
+    remove.textContent=t('lang_remove','Remove');
+    get('#cancel-points').textContent=t('lang_cancel','Cancel');
     let used, balance, checked, generation=0;
     function reset(){
         generation++;
@@ -39,12 +49,16 @@ export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,cu
         result.textContent='';
         input.removeAttribute('aria-invalid');
         submit.disabled=false;
-        submit.textContent='Check discount';
+        submit.textContent=check;
     }
     on(launch,'click',()=>{
         reset();
         get('bdi').textContent=customerName();
-        get('#available').textContent=balance===undefined?'Check the current balance':count(balance)+' points available';
+        describeBalance(balance);
+        if(used!==undefined && balance!==undefined && used>balance){
+            input.setAttribute('aria-invalid','true');
+            result.textContent=t('lang_hold_unpaid','No payment taken');
+        }
         remove.hidden=!used;
         input.value=used || '';
         dialog.showModal();
@@ -64,7 +78,7 @@ export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,cu
         }
         const version=++generation;
         submit.disabled=true;
-        result.textContent='Checking points…';
+        result.textContent=t('lang_loading_2','Loading...');
         try {
             if (!points)
                 throw Error('Enter a whole number of points above zero.');
@@ -73,14 +87,20 @@ export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,cu
             if (loyalty?.used!==points || !(loyalty.discount>0) || !Number.isFinite(due) || due<0)
                 throw Error('Check the points and amount due.');
             checked=loyalty;
-            get('#available').textContent=count(loyalty.balance)+' points available';
-            result.textContent=money(loyalty.discount)+' off · '+(due?'Cash due '+money(due):'No payment due');
+            describeBalance(loyalty.balance);
+            result.textContent=t('lang_discount_title','Discount')+' '+money(loyalty.discount)+' · '+
+                t('lang_total_title','Total')+' '+money(due);
             submit.disabled=false;
-            submit.textContent='Apply points';
+            submit.textContent=t('lang_apply','Apply');
             submit.focus();
         } catch (error) {
             if (!dialog.open || version!==generation || signal.aborted) return;
             submit.disabled=false;
+            const available=error.response?.pointsAvailable;
+            if(error.response?.unavailableAdjustment==='points' && Number.isSafeInteger(available) && available>=0){
+                balance=available;
+                describeBalance(balance);
+            }
             result.textContent=error.message;
             input.setAttribute('aria-invalid','true');
             input.focus();
@@ -94,8 +114,8 @@ export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,cu
         place(!!used);
         launch.disabled=!used && !balance;
         launch.textContent=used ? (offer?.discount===selected.discount
-            ? count(used)+' points · '+money(-selected.discount) : 'Check '+count(used)+' points') :
-            balance ? 'Use points · '+count(balance)+' available' : '0 points available';
+            ? pointsLabel+' '+count(used)+' · '+money(-selected.discount) : check+' · '+pointsLabel+' '+count(used)) :
+            pointsLabel+' · '+count(balance ?? 0);
     };
 }
 

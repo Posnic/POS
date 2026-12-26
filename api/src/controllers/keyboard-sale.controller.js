@@ -444,6 +444,10 @@ async function keyboardSale(req, res, next, operation) {
     if (!result.status)
       return res.status(422).json({
         message: result.message,
+        ...(result.unavailableAdjustment === 'points' && {
+          unavailableAdjustment: 'points',
+          pointsAvailable: result.pointsAvailable,
+        }),
         ...(result.couponIssue === 'expired' ? { couponIssue: 'expired' } : {}),
         ...(canFind && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });

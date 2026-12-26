@@ -16,11 +16,13 @@ async function quotePoints(data, context, buyer, subtotal, requested) {
   )
     return null;
   const balance = buyer.loyalty?.points ?? 0;
-  if (!Number.isSafeInteger(balance) || balance < requested) return null;
+  if (!Number.isSafeInteger(balance) || balance < 0) return null;
   const rules = await new LoyaltyService().getConfig(context.branchId);
   if (rules.enabled !== true || String(rules.license) !== String(context.licenseId)) return null;
 
   if (requested === undefined) return { balance };
+  // Reveal a correction only after both customer scope and programme checks.
+  if (requested > balance) return { insufficient: true, balance };
 
   // Derive the limit from merchandise after manual discounts and coupons.
   // A delivery fee, tip or cash rounding must never increase that limit.

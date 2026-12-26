@@ -493,9 +493,14 @@ test('till points preview keeps the selected amount exact without spending or re
     assert.equal((await discounted(15)).status, false);
     assert.equal((await db.collection('coupons').findOne({code:'QA-OFF'})).times_used, 0);
     await db.collection('customers').updateOne({ _id: buyer._id }, { $set: { 'loyalty.points': 9 } });
-    assert.equal((await quote(10)).status, false);
+    const reduced = await quote(10);
+    assert.equal(reduced.status, false);
+    assert.equal(reduced.unavailableAdjustment, 'points');
+    assert.equal(reduced.pointsAvailable, 9);
+    assert.equal((await quote(10, {}, { canReadCustomer: false })).pointsAvailable, undefined);
     await db.collection('loyalty_config').updateOne({ _id: rules._id }, { $set: { enabled: false } });
     assert.equal((await quote(2)).status, false);
+    assert.equal((await quote(10)).pointsAvailable, undefined);
     assert.equal((await db.collection('customers').findOne({ _id: buyer._id })).loyalty.points, 9);
     assert.equal(await db.collection('sales').countDocuments({ customer_id: buyer._id }), 0);
     assert.equal(await db.collection('loyalty_ledger').countDocuments({ customer_id: buyer._id }), 0);

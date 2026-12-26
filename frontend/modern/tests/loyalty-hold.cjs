@@ -53,6 +53,41 @@ module.exports=async function reviewPoints(page,{db,origin}){
     assert.equal(await page.$eval('#sale-points input',el=>el.value),'10');
     await press('Escape');
     await due('35.00');
+    // Another till spends points between tender entry and confirmation.
+    await press('F9');
+    await wait('#cash-given:focus');
+    await press('Enter');
+    await wait('#confirm:focus:enabled');
+    const balance=async (before,after)=>assert.equal((await members.updateOne(
+        {_id:member,'loyalty.points':before},{$set:{'loyalty.points':after}})).matchedCount,1);
+    await balance(20,3);
+    try{
+        const denied=page.waitForResponse(r=>r.url().endsWith('/sales/keyboard-preview') && r.status()===422);
+        await press('Enter');
+        const refusal=await (await denied).json();
+        await wait('#points:focus');
+        assert.equal(await page.$eval('#cash',el=>el.open),false);
+        assert.ok(await page.$('#kb-save:disabled'));
+        assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
+        await snap('points-changed');
+        assert.equal(refusal.unavailableAdjustment,'points');
+        assert.equal(refusal.pointsAvailable,3);
+        await press('Enter');
+        await wait('#sale-points input:focus');
+        assert.equal(await page.$eval('#sale-points input',el=>el.value),'10');
+        assert.equal(await page.$eval('#sale-points #available',el=>el.innerText),'Available · 3');
+        assert.ok(await page.$('#sale-points input[aria-invalid=true]'));
+        assert.match(await page.$eval('#points-result',el=>el.innerText),/No payment taken/);
+        await snap('points-recover');
+        await page.keyboard.sendCharacter('2');
+        await press('Enter');
+        await wait('#sale-points button.primary:enabled:focus');
+        await press('Enter');
+        await due('39.00');
+        console.log('STATE lower balance stopped payment, 3 available, revised 2 worth 1');
+    }finally{
+        await balance(3,20);
+    }
     await page.focus('#points');
     await press('Enter');
     await wait('#clear-points');
