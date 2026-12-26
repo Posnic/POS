@@ -64812,8 +64812,8 @@ test('product quantity offers keep the exact item through approval and mixed-bil
  assert.equal(quote([{...lines[0],qty:2,total:80},lines[1]]).valid,false);
  const valid=await call('/api/coupons/validate',{method:'POST',body:{code,billTotal:390,lines}});
  assert.equal(valid.discount,40);
- const body={coupon_code:code,coupon_quote:40,billing_transaction_id:'named-fizz',sales_total:390,payment_mode:'Cash',multi_payment:{Cash:350},
-   items:lines.map(l=>({item_id:l.id,item_quantity:l.qty,item_price_total:l.total,sale_inline_item_price:l.total/l.qty,tax:0,tax_type:'inclusive'}))};
+ const body={coupon_code:code,coupon_quote:40,coupon_pricing:{paidMinor:1},billing_transaction_id:'named-fizz',sales_total:390,payment_mode:'Cash',multi_payment:{Cash:350},
+   items:lines.map(l=>({item_id:l.id,item_name:l.id===String(coke)?'Coke':'Diet Coke',item_quantity:l.qty,item_price_total:l.total,sale_inline_item_price:l.total/l.qty,tax:0,tax_type:'inclusive'}))};
  await call('/api/sales',{method:'POST',body:{...body,coupon_quote:130},status:400});
  assert.deepEqual(await stock(),before);
  await call('/api/sales',{method:'POST',body});
@@ -64826,6 +64826,27 @@ test('product quantity offers keep the exact item through approval and mixed-bil
  assert.equal(redemptions.length,1);
  assert.equal(String(redemptions[0].sale_id),String(bill._id));
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),initialOrders);
+ const route='receipts/'+bill._id+'/refund-';
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+ assert.deepEqual(bill.coupon_pricing.lineDiscountMinor,[4000,0]);
+ assert.deepEqual(bill.coupon_pricing.receipt.map(r=>r.paid),[8000,27000]);
+ // A new campaign or a changed price cannot reprice a historical return.
+ await coupons.updateOne({_id:coupon._id},{$set:{active:false}});
+ let cents=35000;
+ for(const [i,sku] of [diet,coke,coke,coke,diet,diet].entries()){
+   const expected=[9000,2667,2666,2667,9000,9000][i];
+   const preview=await post(route+'preview',{expected_return_count:i,selection:[{key:String(sku),quantity:1}]});
+   assert.equal(preview.return_amount,expected/100);
+   const confirmReturn=()=>post(route+'confirm',{review_id:preview.review_id});
+   assert.equal((await confirmReturn()).return_amount,expected/100);
+   assert.equal((await confirmReturn()).duplicate,true);
+   cents-=expected;
+   const row=await db.collection('sales').findOne({_id:bill._id});
+   assert.equal(row.items_return.length,i+1);
+   assert.equal(row.items_total,cents/100);
+   assert.equal(row.items_return_total,(35000-cents)/100);
+ }
+ assert.deepEqual(await stock(),before);
 });
 
 test('quantity promotion approvals and till reconciliation',async()=>{
