@@ -1009,8 +1009,10 @@ function setupFromQuestion(question) {
   return draft;
 }
 
-function scheduleRequestId(doc, requestId) {
-  const scope = [doc.license, doc.branch_id, doc.user_id, doc.source || 'assist', requestId];
+// Preserve the existing Mongo identity for retries. Only identifiers belong
+// in this tuple, never the delivery destination or an account object.
+function scheduleRequestId(licenseId, branchId, userId, source, requestId) {
+  const scope = [licenseId, branchId, userId, source, requestId];
   return new ObjectId(
     crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
   );
@@ -1042,15 +1044,23 @@ async function reviseClock(question, previous, context) {
     !supportsReport(draft.report)
   )
     return null;
-  const scope = {
-    license: String(context.licenseId),
-    branch_id: String(context.branchId),
-    user_id: String(context.userId),
-  };
+  const { license, branch_id, user_id } = draft;
+  if (
+    license !== String(context.licenseId) ||
+    branch_id !== String(context.branchId) ||
+    user_id !== String(context.userId) ||
+    !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)
+  )
+    return null;
   const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
   if (
     await col.findOne(
-      { ...scope, _id: scheduleRequestId(scope, requestId) },
+      {
+        license,
+        branch_id,
+        user_id,
+        _id: scheduleRequestId(license, branch_id, user_id, 'assist', requestId),
+      },
       { projection: { _id: 1 } }
     )
   )
@@ -1072,7 +1082,8 @@ async function reviseClock(question, previous, context) {
   ]) {
     if (Object.hasOwn(draft, key)) revised[key] = draft[key];
   }
-  if (clock.clarification) return { draft: clock, pending: revised, requestId };
+  if (clock.clarification)
+    return { draft: clock, pending: { ...revised, license, branch_id, user_id }, requestId };
   return { draft: { ...revised, ...clock }, requestId };
 }
 
@@ -1351,7 +1362,13 @@ async function save(context, input, resume) {
     if (typeof input.request_id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.request_id))
       throw new Error('Invalid schedule request ID.');
     doc.create_fingerprint = crypto.createHash('sha256').update(JSON.stringify(doc)).digest('hex');
-    doc._id = scheduleRequestId(doc, input.request_id);
+    doc._id = scheduleRequestId(
+      doc.license,
+      doc.branch_id,
+      doc.user_id,
+      doc.source || 'assist',
+      input.request_id
+    );
   }
   doc.updated_at = new Date();
   doc.next_run_at = nextRun(doc);

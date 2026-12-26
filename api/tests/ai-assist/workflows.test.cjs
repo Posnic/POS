@@ -78642,6 +78642,9 @@ test('report preview clock keeps weekday and alert rules after invalid time and 
   assert.deepEqual(later.schedule_setup,{...first.schedule_setup,hour:18,minute:45});
   assert.equal(later.schedule_request_id,first.schedule_request_id);
   const ctx={licenseId:license,branchId:branch,userId:owner};
+  for(const field of ['licenseId','branchId','userId']){
+    assert.equal(await service.reviseClock('at 7 pm',async()=>later,{...ctx,[field]:new ObjectId()}),null);
+  }
   const input={...later.schedule_setup,request_id:later.schedule_request_id,destination:'operator@example.invalid'};
   await service.save(ctx,input);
   await assert.rejects(service.save(ctx,{...input,hour:8,minute:0}),{status:409});
