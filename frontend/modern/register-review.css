@@ -57,7 +57,17 @@
     transition:none;
 }
 .register-movements .delete-cashinout-btn:hover { box-shadow:inset 0 0 0 1px currentColor; }
-.register-movements .delete-cashinout-btn:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.register-movements .delete-cashinout-btn:focus-visible,
+.register-movements .delete-cashinout-btn[aria-describedby="cash-movement-status"]:focus {
+    outline:2px solid currentColor !important;
+    outline-offset:2px;
+}
+.register-movements #cash-movement-status {
+    border-inline-start:3px solid currentColor;
+    margin-block-start:6px;
+    padding-inline-start:8px;
+    font-weight:600;
+}
 #delete_cashinout_modal .modal-footer button { min-height:44px; white-space:normal; }
 #delete_cashinout_modal .modal-body h6 { width:100%; padding-inline:16px; }
 @container (max-width: 22rem) {
@@ -74,6 +84,8 @@
     .register-movements td:first-child { grid-area:2 / 1; }
     .register-movements td:nth-child(2) { grid-area:1 / 1; }
     .register-movements td:last-child { grid-area:1 / 2 / 3; }
+    .register-movements tr:has(#cash-movement-status) td:first-child { grid-column:1 / -1; }
+    .register-movements tr:has(#cash-movement-status) td:last-child { grid-row:1; }
     .register-movements td.register-reversed { grid-area:3 / 1 / auto / -1; }
 }
 

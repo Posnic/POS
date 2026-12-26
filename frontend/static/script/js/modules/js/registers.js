@@ -362,7 +362,7 @@ PosnicPro.registers = {
                     const table = $(incoming ? '.cash_Intable' : '.cash_Outtable');
                     const row = $('<tr class="cashinout-row">').attr({
                         'data-type':incoming ? 'in' : 'out', 'data-index':index, 'data-amount':amount.toFixed(digits)
-                    }).appendTo(table);
+                    }).data('movementId',entry.movement_id || '').appendTo(table);
                     const ref = entry.legacy_summary ? '' : '#' + (index + 1);
                     const actor = entry.legacy_summary ? t('lang_total','Total') : data.current_user;
                     const note = incoming ? entry.cashin_description : entry.cashout_description;
@@ -711,13 +711,30 @@ PosnicPro.registers = {
                 return $(this).data('index') === movement.reversal && $(this).data('type') === movement.type;
             });
             const result = row.children('.register-reversed');
-            if (result.length) {
-                result.attr({tabindex:-1,role:'status'}).trigger('focus');
-                result[0].scrollIntoView?.({block:'center',inline:'nearest'});
+            const same = movement.id && movement.id === row.data('movementId');
+            const retry = row.find('.delete-cashinout-btn');
+            let target;
+            if (result.length && (!movement.id || same)) {
+                target = result.attr({tabindex:-1,role:'status'});
             } else {
-                $('<div id="cash-movement-status" role="alert" tabindex="-1">')
-                    .text(PosnicPro.i18n.t('lang_verify_cash_entry','Check cash movements before trying again.')).insertBefore(form).trigger('focus');
+                const alert = $('<div id="cash-movement-status" role="alert" tabindex="-1">')
+                    .text(movement.refusal || PosnicPro.i18n.t('lang_verify_cash_entry','Check cash movements before trying again.'));
+                if (same && retry.length) {
+                    // The draft lives only on this refreshed entry. Never resubmit automatically.
+                    alert.appendTo(row.children().first());
+                    target = retry.data('reasonDraft',movement.reason).attr('aria-describedby','cash-movement-status');
+                } else {
+                    target = alert.insertBefore(form);
+                }
             }
+            const restore = () => {
+                if (!target[0].isConnected || !this.reportReady || !this.canMoveCash()) return;
+                target.trigger('focus');
+                target[0].scrollIntoView?.({block:'center',inline:'nearest'});
+            };
+            const modal = $('#delete_cashinout_modal');
+            if (modal.is(':visible')) modal.one('hidden.bs.modal.cashReview',restore);
+            else restore();
             return;
         }
         const button = $(movement.incoming ? '#cash_button_in' : '#cash_button_out');
@@ -1615,14 +1632,16 @@ $(document).on('click', '.delete-cashinout-btn', function() {
     const confirm = $('#confirm_delete_cashinout');
     const reg = PosnicPro.registers;
     if (!reg.reportReady || reg.movementPending || reg.notePending || reg.denomPending || reg.countPending) return;
-    const field = $('#cash_reversal_reason').val('').removeAttr('aria-invalid');
+    const field = $('#cash_reversal_reason').val($(opener).data('reasonDraft') || '').removeAttr('aria-invalid');
+    $(opener).removeData('reasonDraft').removeAttr('aria-describedby');
+    $row.find('#cash-movement-status').remove();
     const summary = $('#cashinout_type_text');
     summary.append(document.createTextNode(' · '), $row.find('.movement-ref').clone(),
         document.createTextNode(' · '), $row.find('.movement-value').clone(),
         document.createTextNode(' · '), $row.find('.register_user_fields').clone(),
         $row.find('.movement-note').clone());
     modal.find('.modal-title').attr('id','cash-reversal-title');
-    confirm.data({session:reg.reportSession, index, type, requestId:reg.reportRequestId})
+    confirm.data({session:reg.reportSession, index, type, movementId:$row.data('movementId'), requestId:reg.reportRequestId})
         .text(PosnicPro.i18n.t('lang_reverse_movement','Reverse cash entry'));
     modal.attr({'aria-labelledby':'cash-reversal-title','aria-describedby':'cashinout_type_text'})
         .appendTo(document.body).off('.cashReview')
@@ -1662,6 +1681,7 @@ $('#confirm_delete_cashinout').off('click').on('click', function() {
     var params = {
         method: 'POST',
         url: 'registers/deleteCashInOut',
+        quietStatuses: [409], // Explain the refusal beside the refreshed entry once.
         data: JSON.stringify({
             register_id: register_id,
             index: index,
@@ -1676,7 +1696,8 @@ $('#confirm_delete_cashinout').off('click').on('click', function() {
     reg.movementPending = true;
     modal.find('button').prop('disabled',true);
     field.prop('readOnly',true);
-    function finish() {
+    const id = $(this).data('movementId');
+    function finish(xhr) {
         reg.movementPending = false;
         modal.find('button').prop('disabled',false);
         field.prop('readOnly',false);
@@ -1684,7 +1705,9 @@ $('#confirm_delete_cashinout').off('click').on('click', function() {
         if (requestId !== reg.reportRequestId || register_id !== PosnicPro.local.get('cash_register_id') ||
             reg.reportBranch !== PosnicPro.local.get('branch_id_set')) return;
         // The append-only journal is authoritative even if the reply was lost.
-        reg.cashReportRegister($('#register_id_hidden').val(),{owner,reversal:index,type});
+        const message = xhr?.responseJSON?.message;
+        const refusal = xhr?.status === 409 && typeof message === 'string' ? message : '';
+        reg.cashReportRegister($('#register_id_hidden').val(),{owner,reversal:index,type,id,reason,refusal});
     }
     params.timeout = 20000;
     PosnicPro.request(params,finish,finish);

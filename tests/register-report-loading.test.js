@@ -822,6 +822,32 @@ test('movement rows distinguish equal amounts and show a safe linked correction'
   assert.match(incoming.eq(2).find('button').attr('aria-label'),/#4.*INR 5.00.*Counter B/);
 });
 
+test('refused correction restores only a matching movement draft for the same cashier', t => {
+  const s = screen(true);
+  t.after(() => s.dom.window.close());
+  s.storage.set('cash_register_id','session');
+  s.storage.set('userid','one');
+  const render = (id, movement) => {
+    s.registers.cashReportRegister('till', movement);
+    respond(s, data({cashInOutDetail:[{cashin_amount:5,movement_id:id}]}));
+    loaded(s);
+    return s.$('.delete-cashinout-btn');
+  };
+  render('a');
+  const movement = {owner:s.$('#hide_show_cashbutton').data('movementOwner'), id:'a', type:'in',
+    reversal:0, reason:'Extra float', refusal:'Check <em>entry</em>'};
+  const same = render('a',movement);
+  assert.equal(same.data('reasonDraft'),'Extra float');
+  assert.equal(same.attr('aria-describedby'),'cash-movement-status');
+  assert.equal(s.$('#cash-movement-status').text(),movement.refusal);
+  assert.equal(s.$('#cash-movement-status em').length,0);
+  assert.equal(render('b',movement).data('reasonDraft'),undefined);
+  s.storage.set('userid','two');
+  assert.equal(render('a',movement).data('reasonDraft'),undefined);
+  assert.equal(s.$('#cash-movement-status').length,0);
+  assert.equal(s.writes.length,0);
+});
+
 test('carried totals are visible without attributing them to the cashier or offering reversal', () => {
   const s = screen();
   s.registers.cashReportRegister('till');

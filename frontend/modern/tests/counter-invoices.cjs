@@ -741,6 +741,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await wait('#cash_button_out:focus');
             assert.deepEqual(await page.$$eval('#cash_outbutton_amount,#cash_outbutton_note',els=>els.map(el=>el.value)),['','']);
             console.log('STATE cash movement cancelled, cleared and focus restored');
+            let correctionLayout;
             if(process.argv.includes('--test-movements')){
                 await page.evaluate(()=>{
                     const request=PosnicPro.request;
@@ -858,6 +859,41 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                     await page.click(confirm);
                     await wait(reason+':focus');
                     await page.keyboard.type('Duplicate float');
+                    await page.evaluate(()=>{
+                        const request=PosnicPro.request;
+                        window.refusedReversals=0;
+                        PosnicPro.request=function(options,done,fail){
+                            if(options.url!=='registers/deleteCashInOut')return request.call(this,options,done,fail);
+                            window.refusedReversals++;
+                            // Simulate a client dropping the reason in transit. Exercise the real API refusal.
+                            const data=JSON.stringify({...JSON.parse(options.data),reason:''});
+                            return request.call(this,{...options,data},done,xhr=>{
+                                window.refusedStatus=xhr.status;
+                                fail(xhr);
+                            });
+                        };
+                        window.restoreReverse=()=>{PosnicPro.request=request;};
+                    });
+                    await page.click(confirm);
+                    await wait(extra+':focus');
+                    assert.deepEqual(await page.evaluate(()=>[window.refusedReversals,window.refusedStatus]),[1,409]);
+                    correctionLayout=await page.$eval(extra,button=>{
+                        const status=document.querySelector('#cash-movement-status');
+                        const box=status.getBoundingClientRect();
+                        const control=button.getBoundingClientRect();
+                        return parseFloat(getComputedStyle(button).outlineWidth)>=2 &&
+                            parseFloat(getComputedStyle(status).borderInlineStartWidth)>=3 &&
+                            box.top>=0 && box.bottom<=innerHeight &&
+                            (box.top>=control.bottom || box.right<=control.left || box.left>=control.right);
+                    });
+                    await snap('refused-correction');
+                    assert.equal(await page.$$eval('.cashinout-row',rows=>rows.length),3);
+                    assert.match(await page.$eval('#cash-movement-status',e=>e.textContent),/Check the entry/);
+                    await page.evaluate(()=>window.restoreReverse());
+                    await press('Enter');
+                    await wait(reason+':focus');
+                    assert.equal(await page.$eval(reason,e=>e.value),'Duplicate float');
+                    console.log('STATE refused correction focused the same entry and restored the draft on explicit reopen');
                     await snap('reverse-cash');
                     await page.evaluate(()=>{
                         const request=PosnicPro.request;
@@ -978,6 +1014,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 assert.equal(journal[3].reason,'Duplicate float');
                 assert.equal(new Set(journal.map(entry=>entry.movement_id)).size,4);
                 console.log('STATE verified four distinct postings and one correction on closed shift');
+                assert.ok(correctionLayout,'Refusal outline and warning must be distinct and visible');
             }
             assert.equal(closed.closing_expected,expected);
             assert.equal(closed.closing_counted,expected);
