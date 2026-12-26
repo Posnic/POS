@@ -64747,6 +64747,10 @@ test('quantity coupon edits replace only the current pending review and retain u
  const separate=await ask(question);
  await follow(separate,'How to find low stock?');
  assert.ok(!(await follow(separate,'Change the code to NEWCODE')).proposal);
+ const different=await ask(question);
+ await db.collection('assist_proposals').updateOne({_id:new ObjectId(different.proposal)},{$set:{conversation_id:separate.conversation_id}});
+ await follow(different,'Change the code to NEWCODE',{status:409});
+ assert.equal((await db.collection('assist_proposals').findOne({_id:new ObjectId(different.proposal)})).state,'pending');
  const cancelled=await ask(question);
  await post('reviews/'+cancelled.proposal+'/cancel',{});
  await follow(cancelled,'Make it next weekend',{status:409});

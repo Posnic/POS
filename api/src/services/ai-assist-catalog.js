@@ -1279,10 +1279,13 @@ async function propose(req, question, op) {
       const prior = await db.collection('assist_proposals').findOne({
         ...reviewFilter(req, revision),
         state: 'pending',
-        conversation_id: req.body.conversation_id,
         'op.kind': 'quantity_coupon',
       });
-      if (!prior)
+      if (
+        !prior ||
+        typeof prior.conversation_id !== 'string' ||
+        prior.conversation_id !== req.body.conversation_id
+      )
         fail('This review is no longer pending. Check the record before trying again.', 409);
       // Preserve the dates actually reviewed, even across local midnight.
       const { start_date: start, end_date: end } = prior.plan.changes[0];
@@ -1359,7 +1362,11 @@ async function propose(req, question, op) {
     // Only one edit or confirmation can claim the previous review.
     if (revision) {
       const retired = await proposals.updateOne(
-        { ...reviewFilter(req, revision), state: 'pending', conversation_id },
+        {
+          ...reviewFilter(req, revision),
+          state: 'pending',
+          conversation_id: String(conversation_id),
+        },
         { $set: { state: 'cancelled', cancelledAt: new Date() } }
       );
       if (!retired.modifiedCount)
