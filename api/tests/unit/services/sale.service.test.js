@@ -1790,16 +1790,21 @@ describe('SalesService', () => {
       expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
       expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
     });
-    test.each([true, false])(
-      'managed checkout requires a register even for Quick Sale (registers enabled: %s)',
-      async (enabled) => {
+    test.each([
+      ['Add', true],
+      ['Add', false],
+      ['Hold', true],
+      ['Hold', false],
+    ])(
+      'managed counter %s requires an assigned register (registers enabled: %s)',
+      async (operation, enabled) => {
         const previous = process.env.POSNIC_MANAGED_PROFILE;
         process.env.POSNIC_MANAGED_PROFILE = 'training';
         try {
           const result = await salesService.processSale(
-            makeSaleData({ register_id: enabled ? '' : 'reg001', quick_sale: true }),
+            makeSaleData({ register_id: enabled ? '' : 'reg001', quick_sale: operation === 'Add' }),
             '',
-            'Add',
+            operation,
             makeContext({
               counterCheckout: true,
               quickSaleAllowed: true,

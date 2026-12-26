@@ -103,11 +103,20 @@ test('enrolment reads back a durable binding before releasing the sync agent',t=
   assert.throws(()=>save('desktop-2'),denied);
   assert.throws(()=>save('desktop-1',null),denied);
   assert.equal(fs.readFileSync(file,'utf8'),original);
-  const replaced={...fs,lstatSync:name=>{
-    const stat=fs.lstatSync(name);
-    stat.ino+=1;
-    return stat;
-  }};
+  const large=2n**60n;
+  const replaced={...fs,
+    fstatSync:(fd,options)=>{
+      const stat=fs.fstatSync(fd,options);
+      assert.equal(typeof stat.ino,'bigint');
+      stat.ino=large;
+      return stat;
+    },
+    lstatSync:(name,options)=>{
+      const stat=fs.lstatSync(name,options);
+      assert.equal(typeof stat.ino,'bigint');
+      stat.ino=large+1n;
+      return stat;
+    }};
   assert.throws(()=>persistBinding(replaced,file,'training','desktop-1',devicePolicy),denied);
   assert.equal(fs.readFileSync(file,'utf8'),original);
   fs.writeFileSync(file,' '.repeat(65537));

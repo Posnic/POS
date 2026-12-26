@@ -345,9 +345,10 @@ const processSale = async (
     // Apply the outlet policy only to counter sales, after idempotent replay.
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
     const counterBranch = context.branchSettings;
     if (
-      counter &&
+      (counter || counterHold) &&
       require('node:process').env.POSNIC_MANAGED_PROFILE &&
       (!data.register_id || counterBranch?.cash_register_enable === false)
     ) {
@@ -382,7 +383,6 @@ const processSale = async (
     }
     // A tab may still send its last shift after the outlet disabled registers.
     // Ignore it on new counter holds as well as sales, never on bill edits.
-    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
     if ((counter || counterHold) && counterBranch?.cash_register_enable === false) {
       data = { ...data, register_id: '' };
     }
