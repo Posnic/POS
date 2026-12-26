@@ -50,6 +50,26 @@ module.exports=async function checkout(page,db,session){
         await wait('#receipt-picker .receipt-lines div');
         if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'history.png')});
         assert.match(await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText),/2 × Croissant/);
+        if(process.argv.includes('--history-recovery')){
+            // Simulate a concurrent change after the cashier has read this page.
+            await press('Enter');
+            await db.collection('sales').updateOne({_id:rows[0]._id},{$set:{
+                sale_process:'FullReturn',items_total:0,items_return_total:10,items:[],updated_date:new Date()
+            }});
+            await press('Enter');
+            await wait(list+' li button:focus .return-state');
+            assert.match(await page.$eval(list+' [role=status]',el=>el.innerText),/USD\s*0\.00/);
+            assert.equal(await page.$eval(list+' input[name=number]',el=>el.value),'B.100');
+            await press('Enter');
+            await wait(list+' .receipt-lines div');
+            assert.match(await page.$eval(list+' .receipt-lines',el=>el.innerText),/USD\s*10\.00/);
+            await press('Enter');
+            await db.collection('sales').updateOne({_id:rows[0]._id},{$set:{is_deleted:true}});
+            await press('Enter');
+            await page.waitForFunction(()=>document.querySelector('#receipt-picker [role=status]').innerText.includes('No matching'),{timeout:5000});
+            assert.equal(await page.$(list+' li'),null);
+            console.log('STATE changed and withdrawn receipt refresh matched filter, focus and totals');
+        }
         await press('Escape');
         await page.waitForFunction(()=>document.activeElement.matches('.kb-extra summary'),{timeout:3000});
         assert.equal(await page.$eval('.lines',el=>el.innerText),before);

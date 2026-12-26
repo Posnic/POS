@@ -13,7 +13,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='browse-receipts';
-    trigger.textContent=t('lang_browse_receipts','Browse receipts');
+    trigger.textContent=t('lang_browse_receipts',t('lang_sales_history','Browse receipts'));
     trigger.setAttribute('aria-haspopup','dialog');
     lookup?.querySelector('form').after(trigger);
     const dialog=document.createElement('dialog');
@@ -32,7 +32,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     const form=get('form'),fields=form.elements,rows=get('ol'),status=get('[role=status]'),error=get('[role=alert]');
     const footer=get('footer'),prev=get('footer button'),next=get('footer button:last-child');
     const labels=[t('lang_rd_receipt_number','Receipt number'),t('lang_customer_name','Customer name'),
-        t('lang_receipt_sale_day','Sale date'),t('lang_sort','Sort')];
+        t('lang_receipt_sale_day',t('lang_date_title','Sale date')),t('lang_sort','Sort')];
     dialog.querySelectorAll('label span').forEach((node,i)=>node.textContent=labels[i]);
     fields.sort.add(new Option(t('lang_newest_first','Newest first'),'date_desc'));
     fields.sort.add(new Option(t('lang_oldest_first','Oldest first'),'date_asc'));
@@ -84,6 +84,15 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 button.innerHTML='<bdi dir="ltr"></bdi><bdi></bdi><bdi dir="auto"></bdi><time></time>';
                 const [id,total,name,when]=button.children;
                 id.textContent='#'+sale.sales_id;
+                const full=sale.sale_process==='FullReturn';
+                const returned=full || sale.sale_process==='PartialReturn';
+                if(returned){
+                    const state=document.createElement('span');
+                    state.className='return-state';
+                    state.textContent=t('lang_action_return_sale','Return')+' · '+
+                        (full?t('lang_full','Full'):t('lang_partial','Partial'));
+                    button.append(state);
+                }
                 total.textContent=amount(sale,sale.sales_total);
                 name.textContent=sale.customer_name;
                 when.textContent=sale.date?date.format(new Date(sale.date)):'—';
@@ -105,11 +114,30 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             const fresh=await browseReceipts({id:sale._id});
                             if(seq!==request || version!==current || !dialog.open)return;
                             const record=fresh.list[0];
-                            if(record?._id!==sale._id || record.sales_id!==sale.sales_id ||
-                                record.order_revision!==sale.order_revision || record.sales_total!==sale.sales_total ||
-                                !record.lines?.length)throw Error();
+                            // A changed or withdrawn sale needs a fresh list and totals.
+                            // Retrying its old revision would never succeed.
+                            if(!record || ['_id','sales_id','customer_name','date','order_revision','sales_total',
+                                'sale_process','items_return_total','currencyCode','currencyDigits','currencySymbol']
+                                .some(key=>record[key]!==sale[key])){
+                                const restoreFocus=document.activeElement===button;
+                                if(restoreFocus)status.focus({preventScroll:true});
+                                const completed=await query(page,sale._id);
+                                if(completed!==undefined && version===completed && dialog.open && restoreFocus &&
+                                    document.activeElement===status)(get('[data-restore]')||status).focus();
+                                return;
+                            }
+                            if(!Array.isArray(record.lines) || (!full && !record.lines.length))throw Error();
                             const qty=new Intl.NumberFormat(locale,{maximumFractionDigits:12});
-                            detail.replaceChildren(...record.lines.map(line=>{
+                            detail.replaceChildren();
+                            if(returned){
+                                const info=document.createElement('div');
+                                const value=document.createElement('bdi');
+                                value.textContent=amount(record,record.items_return_total);
+                                info.append(t('lang_return_amount','Return amount')+' · ',value);
+                                detail.append(info);
+                            }
+                            if(full)return;
+                            detail.append(...record.lines.map(line=>{
                                 const row=document.createElement('div');
                                 const product=document.createElement('bdi');
                                 product.textContent=line.name || '—';
@@ -145,13 +173,25 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 list.append(li);
             }
             const totals=result.summary?
-                [t('lang_picker_paid_sales','Paid sales')+' '+count.format(result.summary.count),
+                [t('lang_picker_paid_sales',t('lang_paid','Paid sales'))+' '+count.format(result.summary.count),
                     ...result.summary.currencies.map(group=>amount(group,group.total))]:
-                [t('lang_picker_totals_unavailable','Totals unavailable')];
-            status.textContent=result.total?[t('lang_modern_receipts','Receipts')+' · '+count.format(result.total),
-                ...totals,result.receiptZone].join('  ·  '):t('lang_receipt_no_matches','No matching receipts. Try fewer filters.');
+                [t('lang_picker_totals_unavailable',t('lang_totals','Totals')+' · '+t('lang_unavailable','Unavailable'))];
+            if(result.total){
+                // Isolate currency and time zone so the bidi algorithm cannot
+                // insert a Latin zone name between a number and its ISO code.
+                const summary=[t('lang_modern_receipts',t('lang_rgrp_sales','Receipts'))+' · '+count.format(result.total),
+                    ...totals,result.receiptZone];
+                status.replaceChildren();
+                for(const text of summary){
+                    const part=document.createElement('bdi');
+                    part.textContent=text;
+                    if(status.childNodes.length)status.append('  ·  ');
+                    status.append(part);
+                }
+            }else status.textContent=t('lang_receipt_no_matches',
+                t('lang_no_entries_match_these_filters','No matching receipts. Try fewer filters.'));
             if([...result.list,...(result.summary?.currencies||[])].some(r=>!r.currencyCode&&!r.currencySymbol))
-                get('small').textContent=t('lang_receipt_unspecified_currency','* No currency was recorded for this amount.');
+                get('small').textContent=t('lang_receipt_unspecified_currency','* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'));
             rows.replaceChildren(list);
             page=target;
             footer.hidden=result.total_pages<=1;

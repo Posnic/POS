@@ -42,6 +42,8 @@ function row({
   customer_name,
   date,
   sales_total,
+  sale_process,
+  items_return_total,
   currencyCode,
   currencyDigits,
   currencySymbol,
@@ -54,6 +56,9 @@ function row({
     customer_name,
     date,
     sales_total,
+    ...(['FullReturn', 'PartialReturn'].includes(sale_process)
+      ? { sale_process, items_return_total }
+      : {}),
     currencyCode,
     currencyDigits,
     currencySymbol,

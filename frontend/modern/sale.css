@@ -1035,10 +1035,13 @@
 .modern-sale #receipt-picker .receipt-lines button { display:block; margin-block-start:8px; min-height:44px; width:100%; text-align:center; }
 .modern-sale #receipt-picker .receipt-lines { padding:8px 14px; line-height:1.6; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker li button[aria-expanded]::before { content:'+'; grid-row:1/3; align-self:center; }
+.modern-sale #receipt-picker .return-state { grid-column:1/-1; font-size:.9em; font-weight:600; overflow-wrap:anywhere; }
+.modern-sale #receipt-picker li button[aria-expanded] .return-state { grid-column:2/-1; }
 .modern-sale #receipt-picker li button[aria-expanded=true]::before { content:'−'; }
 .modern-sale #receipt-picker li button[aria-expanded] { grid-template-columns:auto minmax(0,1fr) minmax(0,auto); }
 .modern-sale #receipt-picker ol { display:grid; padding:0; list-style:none; gap:6px; }
 .modern-sale #receipt-picker li > button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); text-align:start; gap:4px 12px; }
+.modern-sale #receipt-picker li > button > :is(bdi:first-child,bdi:nth-child(3)) { justify-self:start; }
 .modern-sale #receipt-picker li :is(time,bdi:nth-child(3)) { font-size:.9em; font-weight:400; }
 .modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:end; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker :is(bdi,time) { overflow-wrap:anywhere; }

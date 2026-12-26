@@ -265,6 +265,38 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await page.$('.sandbox-preview'),null);
         await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:5000});
         await capture('outcome'+i);
+        if(process.argv.includes('--return-receipts')){
+            const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
+            await page.click('.'+menu+' summary');
+            await page.click('#browse-receipts');
+            const row='#receipt-picker li:first-child';
+            await wait(row+' > button');
+            await page.click(row+' > button');
+            await wait(row+' .receipt-lines:not([hidden])');
+            await page.waitForFunction(()=>document.querySelector('#receipt-picker .receipt-lines bdi, #receipt-picker .receipt-lines div'),{timeout:5000});
+            if(localized && i){
+                const dialog=await page.$eval('#receipt-picker',el=>el.innerText);
+                for(const key of ['lang_sales_history','lang_date_title','lang_paid','lang_rgrp_sales'])
+                    assert.ok(dialog.includes(labels[key]),code+' missing '+key);
+            }
+            const parts=await page.$$eval('#receipt-picker [role=status] > bdi',els=>els.map(el=>el.textContent));
+            assert.equal(parts.at(-1),'UTC');
+            assert.ok(parts.at(-2).includes('INR'));
+            await capture('return-receipt'+i);
+            const info=await page.$eval(row,el=>el.innerText);
+            console.log('STATE receipt after return',JSON.stringify(info).slice(0,160));
+            assert.ok(info.includes(i===2?labels.lang_full:labels.lang_partial));
+            assert.ok(info.toLowerCase().includes(labels.lang_return_amount.toLowerCase()));
+            const money=new Intl.NumberFormat(code,{style:'currency',currency:'INR',currencyDisplay:'code'});
+            assert.ok(info.includes(money.format(40*(i+1))), 'Cumulative return amount');
+            assert.ok(info.includes(money.format(40*(2-i))), 'Remaining receipt total');
+            assert.ok(!await page.$(row+' .receipt-lines button'),'A fully returned bill is not a network failure');
+            if(i<2)assert.ok(info.includes(digits(2-i)+' × Croissant'));
+            else assert.ok(!info.includes('Croissant'));
+            await key('Escape');
+            await page.waitForFunction(()=>!document.querySelector('#receipt-picker').open);
+            await key('F2');
+        }
     }
     if(customerReturn){
         assert.equal(await db.collection('loyalty_ledger').countDocuments({sale_id:sale._id}),0);
