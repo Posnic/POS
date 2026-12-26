@@ -1542,6 +1542,9 @@
   "Import interrupted. Resume this approval to check saved rows and finish the remaining products.": [
     "src/services/ai-assist-files.js"
   ],
+  "In an empty New Sale, add the item and check the total with tax.\\nRemove it when you’re done checking the price.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
   "Include the displayed conversation with your request.": [
     "src/services/ai-assist-beta.js"
   ],
@@ -2291,6 +2294,9 @@
   ],
   "Only super admins can change the sale hard-delete setting": [
     "src/models/setting.model.js"
+  ],
+  "Open Inventory → Items and search by name or SKU.\\nCheck the quantity for this branch. Untracked items have no stock count.": [
+    "src/services/ai-assist-price-estimate.js"
   ],
   "Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.": [
     "src/services/ai-assist-workflows.js"
