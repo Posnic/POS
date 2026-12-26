@@ -4766,6 +4766,9 @@
                         <!-- General Tab Start -->
                         <div class="tab-pane fade show active" id="v-pills-general" role="tabpanel"
                             aria-labelledby="v-pills-general-tab">
+                                                        <!-- Keep provider submissions independent of the surrounding general settings form. -->
+                                                        <form method="post" name="qr_code" id="qr_code_form"></form>
+                                                        <form method="post" name="phonepe_qr_code" id="phonepe_qr_code_form"></form>
                                                         <form class="form-validate" method="post" name="tax_discount_add" id="tax_discount_add">
                                 <div class="card m-b-30">
                                     <div class="card-body loader-view-generalsetting">
@@ -5593,8 +5596,6 @@
                                             <div class="tab-content" id="defaultTabContentLine">
                                                 <div class="tab-pane fade show active" id="razorpay-line"
                                                     role="tabpanel" aria-labelledby="home-tab-line">
-                                                    <form class="validate" method="POST" name="qr_code"
-                                                        id="qr_code_form">
                                                         <div class="card border m-b-30">
                                                             <div class="card-header">
                                                                 <h5 class="card-title mb-0"><lang class="lang_webhook">Webhook</lang></h5>
@@ -5633,7 +5634,7 @@
                                                                             title="Enable(or)Disable payment gateway" data-t-title="lang_enable_or_disable_payment_gateway"><lang class="lang_enable_or_disable">Enable
                                                                             (or) Disable</lang></label>
                                                                         <div class="custom-control custom-switch mt-2">
-                                                                            <input type="checkbox"
+                                                                            <input form="qr_code_form" type="checkbox"
                                                                                 class="custom-control-input"
                                                                                 name="payment_gateway"
                                                                                 id="payment_gateway" />
@@ -5645,7 +5646,7 @@
                                                                 <div class="form-row">
                                                                     <div class="form-group col-9">
                                                                         <label for="site_key"><lang class="lang_key_id">Key id</lang></label>
-                                                                        <input type="text"
+                                                                        <input form="qr_code_form" type="text"
                                                                             class="form-control border-control"
                                                                             id="site_key" name="site_key"
                                                                             placeholder="Enter Your Site Key" data-t-placeholder="lang_enter_your_site_key"
@@ -5655,7 +5656,7 @@
                                                                 <div class="form-row">
                                                                     <div class="form-group col-9">
                                                                         <label for="secret_key"><lang class="lang_secret_key_2">Secret Key</lang></label>
-                                                                        <input type="text"
+                                                                        <input form="qr_code_form" type="text"
                                                                             class="form-control border-control"
                                                                             id="secret_key" name="secret_key"
                                                                             placeholder="Enter Your Secret Key" data-t-placeholder="lang_enter_your_secret_key"
@@ -5664,22 +5665,19 @@
                                                                 </div>
                                                             </div>
                                                             <div class="card-footer text-right">
-                                                                <button type="button"
+                                                                <button form="qr_code_form" type="button"
                                                                     class="btn btn-outline-secondary infobar-settings-reset settings_edit_reset"
                                                                     onclick="PosnicPro.settings.resetPaymentGateway();">
                                                                     <i class="feather icon-refresh-ccw mr-2"></i>
                                                                     <lang class="lang_reset_title">Reset</lang>
                                                                 </button>
-                                                                <button type="submit" class="btn btn-outline-primary"><i
+                                                                <button form="qr_code_form" type="submit" class="btn btn-outline-primary"><i
                                                                         class="feather icon-save mr-2"></i><lang class="lang_save_title">Save</lang></button>
                                                             </div>
                                                         </div>
-                                                    </form>
                                                 </div>
                                                 <div class="tab-pane fade" id="phonepe-line" role="tabpanel"
                                                     aria-labelledby="profile-tab-line">
-                                                    <form class="validate" method="POST" name="phonepe_qr_code"
-                                                        id="phonepe_qr_code_form">
                                                         <div class="card border m-b-30">
                                                             <!-- <div class="card-header">
                                                                 <h5 class="card-title mb-0">Webhook</h5>
@@ -5712,7 +5710,7 @@
                                                                             title="Enable(or)Disable payment gateway" data-t-title="lang_enable_or_disable_payment_gateway"><lang class="lang_enable_or_disable">Enable
                                                                             (or) Disable</lang></label>
                                                                         <div class="custom-control custom-switch mt-2">
-                                                                            <input type="checkbox"
+                                                                            <input form="phonepe_qr_code_form" type="checkbox"
                                                                                 class="custom-control-input"
                                                                                 name="phonepe_payment_gateway"
                                                                                 id="phonepe_payment_gateway" />
@@ -5725,7 +5723,7 @@
                                                                     <div class="form-group col-9">
                                                                         <label for="phonepe_merchant_id"><lang class="lang_merchant_id">Merchant
                                                                             id</lang></label>
-                                                                        <input type="text"
+                                                                        <input form="phonepe_qr_code_form" type="text"
                                                                             class="form-control border-control"
                                                                             id="phonepe_merchant_id"
                                                                             name="phonepe_merchant_id"
@@ -5736,7 +5734,7 @@
                                                                 <div class="form-row">
                                                                     <div class="form-group col-9">
                                                                         <label for="phonepe_salt_key"><lang class="lang_salt_key">Salt Key</lang></label>
-                                                                        <input type="text"
+                                                                        <input form="phonepe_qr_code_form" type="text"
                                                                             class="form-control border-control"
                                                                             id="phonepe_salt_key"
                                                                             name="phonepe_salt_key"
@@ -5746,17 +5744,16 @@
                                                                 </div>
                                                             </div>
                                                             <div class="card-footer text-right">
-                                                                <button type="button"
+                                                                <button form="phonepe_qr_code_form" type="button"
                                                                     class="btn btn-outline-secondary infobar-settings-reset settings_edit_reset"
                                                                     onclick="PosnicPro.settings.resetPhonepePaymentGateway();">
                                                                     <i class="feather icon-refresh-ccw mr-2"></i>
                                                                     <lang class="lang_reset_title">Reset</lang>
                                                                 </button>
-                                                                <button type="submit" class="btn btn-outline-primary"><i
+                                                                <button form="phonepe_qr_code_form" type="submit" class="btn btn-outline-primary"><i
                                                                         class="feather icon-save mr-2"></i><lang class="lang_save_title">Save</lang></button>
                                                             </div>
                                                         </div>
-                                                    </form>
                                                 </div>
                                             </div>
                                         </div>

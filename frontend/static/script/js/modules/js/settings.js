@@ -5305,54 +5305,18 @@ $('#setting_country').one('change', function () {
     });
 });
 
-// Initialize form validation
-
-$("#phonepe_qr_code_form").validate({
-    rules: {
-        phonepe_merchant_id: {
-            required: true
-        },
-        phonepe_salt_key: {
-            required: true
-        }
-    },
-    messages: {
-        phonepe_merchant_id: {
-            required: "Merchant Id is required."
-        },
-        phonepe_salt_key: {
-            required: "Salt key is required."
-        }
-    }
-});
-$("#phonepe_qr_code_form").submit(function (event) {
+// The general form delegates focus events to the validator of each field's
+// actual owner. Register both owners, leaving validation to the browser
+// because the provider controls are outside their forms.
+$("#phonepe_qr_code_form, #qr_code_form").each(function () {
+    $(this).validate({ onsubmit: false, ignore: "*" });
+    this.noValidate = false;
+}).on("submit", function (event) {
     event.preventDefault();
-    if ($('#phonepe_qr_code_form').valid()) {
+    if (!this.reportValidity()) return;
+    if (this.id === "phonepe_qr_code_form") {
         PosnicPro.settings.phonepePaymentKey();
-    }
-});
-
-$("#qr_code_form").validate({
-    rules: {
-        site_key: {
-            required: true
-        },
-        secret_key: {
-            required: true
-        }
-    },
-    messages: {
-        site_key: {
-            required: "Site key is required."
-        },
-        secret_key: {
-            required: "Secret key is required."
-        }
-    }
-});
-$("#qr_code_form").submit(function (event) {
-    event.preventDefault();
-    if ($('#qr_code_form').valid()) {
+    } else {
         PosnicPro.settings.paymentKey();
     }
 });

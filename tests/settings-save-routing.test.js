@@ -292,3 +292,49 @@ test('Core saves only changed, editable Quick Sale defaults', () => {
         assert.equal(cleared.quick_sale_method, undefined);
     } finally { h.dom.window.close(); }
 });
+
+test('each gateway owns its controls, validates independently and saves only its own settings', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/settings_write.html'), 'utf8');
+    const dom = new JSDOM(html, { runScripts: 'outside-only' });
+    const w = dom.window;
+    try {
+        const $ = w.$ = w.jQuery = require('jquery')(w);
+        w.eval(fs.readFileSync(path.join(__dirname, '../frontend/static/style/plugins/validatejs/validate.min.js'), 'utf8'));
+        $('#tax_discount_add').validate();
+        const calls = [];
+        w.PosnicPro = { settings: {
+            paymentKey: () => calls.push('razorpay'),
+            phonepePaymentKey: () => calls.push('phonepe')
+        } };
+        $('#tax_discount_add').on('submit', event => {
+            event.preventDefault();
+            calls.push('general');
+        });
+        const start = source.indexOf('$("#phonepe_qr_code_form, #qr_code_form")');
+        const end = source.indexOf('$("#payment_gateway").on', start);
+        assert.ok(start > 0 && end > start);
+        w.eval(source.slice(start, end));
+        assert.equal($('#settings_edit_reset + button')[0].form.id, 'tax_discount_add');
+        for (const [provider, id] of [['razorpay', 'qr_code_form'], ['phonepe', 'phonepe_qr_code_form']]) {
+            const form = w.document.getElementById(id);
+            const panel = $('#' + provider + '-line');
+            assert.equal(form.parentElement.closest('form'), null);
+            assert.ok($(form).data('validator'));
+            assert.equal(form.noValidate, false);
+            for (const control of panel.find('input, button').get()) assert.equal(control.form, form);
+            const inputs = panel.find('input[type=text]');
+            assert.equal(inputs.length, 2);
+            inputs.val('');
+            calls.length = 0;
+            const save = panel.find('button[type=submit]')[0];
+            save.click();
+            inputs.eq(0).val('fixture');
+            save.click();
+            assert.deepEqual(calls, []);
+            inputs.eq(1).val('fixture');
+            save.click();
+            assert.deepEqual(calls, [provider]);
+            inputs.val('');
+        }
+    } finally { w.close(); }
+});
