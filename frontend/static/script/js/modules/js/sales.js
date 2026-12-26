@@ -22,7 +22,8 @@ PosnicPro.sales = {
         } catch (_) { /* Keep the control hidden until settings can be loaded. */ }
     },
     canOpenDrawer: function () {
-        return !!(PosnicPro.sales.manualDrawerReady && window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true);
+        return !!(PosnicPro.sales.manualDrawerReady && window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true &&
+            PosnicPro.posCan('no_sale_open_drawer'));
     },
     openDrawer: function (saleId) {
         var drawer = window.electronAPI && window.electronAPI.cashDrawer;
