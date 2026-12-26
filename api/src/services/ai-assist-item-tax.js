@@ -9,9 +9,10 @@ const ItemService = require('./item.service');
 function parse(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
-    .replace(/^(?:can|would|could) you (?:please )?/, '');
+    .replace(/^(?:can|would|could) you (?:please )?/, '')
+    .replace(/ please$/, '');
   if (
-    /^(?:make (?:it|this item) tax (?:inclusive|exclusive)|remove tax (?:for|from) (?:it|this item))$/.test(
+    /^(?:make (?:it|this item) tax (?:inclusive|exclusive)|change (?:it|this item) to (?:inclusive|exclusive) tax|remove tax (?:for|from) (?:it|this item))$/.test(
       text
     )
   )
@@ -20,9 +21,13 @@ function parse(question) {
     /^(?:change|update|set|edit) (?:(?:the )?tax (?:on|for) (.+?)|(.+?) tax|tax|(.+?)) (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent)( tax)?$/.exec(
       text
     );
-  const amend = /^(?:make it|actually,?) (\d+(?:\.\d+)?)\s*(?:%|percent) tax(?: instead)?$/.exec(
-    text
-  );
+  const amend =
+    /^(?:(?:make it|actually,?|use) )?(\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst)(?: instead)?$/.exec(
+      text
+    );
+  // A rate alone can answer a pending creation or pricing question.
+  // Only redirect it here with an explicit correction cue.
+  if (amend && !/^(?:make it|actually|use) |^actually, | instead$/.test(text)) return null;
   if (!amend && (!edit || (edit[3] && !edit[5]))) return null;
   const ref = edit?.[1] || edit?.[2] || edit?.[3];
   if (ref && /^(?:default|outlet|shop|branch|sales|gst|our|my|all|every)\b/.test(ref)) return null;
