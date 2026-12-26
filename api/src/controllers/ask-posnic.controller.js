@@ -1434,7 +1434,8 @@ class AskPosnicController {
       const purchaseHelp =
         !req.body.checkout_draft &&
         (deliveryService.guidance(question, communityPurchases) ||
-          orderCheck.guidance(question, communityPurchases));
+          orderCheck.guidance(question, communityPurchases) ||
+          purchaseReturn.guidance(question, communityPurchases));
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
