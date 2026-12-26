@@ -19353,6 +19353,7 @@ test('combined tender subtotal counts split portions once and excludes other pay
 });
 
 test('registered commerce views compose sales, categories and tenders in requested order and retain the period scope',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const ai=require('../../src/services/ai.service');
   const planner=[];
   t.mock.method(ai,'ask',async input=>{
@@ -19492,7 +19493,8 @@ test('registered commerce views compose sales, categories and tenders in request
   if(process.env.COMBINED_PROOF)fs.writeFileSync(process.env.COMBINED_PROOF,JSON.stringify({before,turns,after,planner},null,2));
 });
 
-test('dashboard keeps payment, category, daily totals and gross profit on the same posted receipts per currency',async()=>{
+test('dashboard keeps payment, category, daily totals and gross profit on the same posted receipts per currency',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').add(9,'hours').toDate();
   const sale=(amount,extra={})=>({...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',date:day,
     sales_total:amount,items_total:amount,total_companyprice:30,tax:5,
@@ -19842,7 +19844,8 @@ test('dashboard sections select the requested table and restore keyboard focus a
   require('fs').writeFileSync(require('path').join(dir,'Sections-'+width+'.json'),JSON.stringify({names,expected,report,discovery,layouts}));
 });
 
-test('business review assembles outlet trends, sale categories and the payment breakdown',async()=>{
+test('business review assembles outlet trends, sale categories and the payment breakdown',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').add(9,'hours');
   const sales=[['Beverages','Cash',85],['Groceries','Card',65],['Beverages','Cash',90]].map(([category,mode,amount],index)=>({
     ...scope,sale_process:'Add',payment_mode:mode,payment_status:'Paid',date:day.clone().add(index,'days').toDate(),
@@ -60609,6 +60612,23 @@ test('sales by payment method reconciles split tenders, outlet scope and currenc
   if(process.env.TENDER_PROOF)fs.writeFileSync(process.env.TENDER_PROOF,JSON.stringify({question,scope,records,result,empty,exceptions,adjusted},null,2));
 });
 
+test('category revenue accepts a recorded free line return and flags incomplete refund histories',async()=>{
+ const sales=db.collection('sales');
+ const bill={...scope,date:new Date(),sale_process:'PartialReturn',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+   sales_total:50,items_total:50,items_return_total:0,coupon_discount_value:25,
+   items:[{item_id:'tea',category_name:'Tea',total_amount:50,item_quantity:2}],
+   coupon_pricing:{version:1,currencyDigits:2,paidMinor:5000,discountMinor:2500,lineDiscountMinor:[0,2500],
+     receipt:[{key:'tea',units:2000,paid:5000},{key:'free',units:1000,paid:0}]}};
+ const history=amount=>({returnArray:{itemsTotalAmount:amount}});
+ const {insertedId}=await sales.insertOne({...bill,items_return:[history(0)]});
+ const category=()=>ask('Sales by category today');
+ assert.deepEqual((await category()).presentation.rows,[['Tea',50,100,2]]);
+ for(const items_return of [[],[history(1)],[history(-1),history(1)],[history(null)]]){
+   await sales.updateOne({_id:insertedId},{$set:{items_return}});
+   assert.match((await category()).answer,/Excluded 1 receipt/);
+ }
+});
+
 test('category revenue preserves sale snapshots, reconciles adjustments and isolates mixed currencies',async()=>{
   const customer=new ObjectId(),beverages=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -64764,8 +64784,8 @@ test('quantity coupon edits replace only the current pending review and retain u
 test('product quantity offers keep the exact item through approval and mixed-bill checkout',async t=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
  await setMode('auto');
- const coke=await item('C-500',{name:'Coke 500ml',selling_price:40,tax_type:'inclusive',available_quantity:30});
- const diet=await item('DIET',{name:'Diet Coke',selling_price:90,tax_type:'inclusive',available_quantity:30});
+ const coke=await item('C-500',{name:'Coke 500ml',category_id:new ObjectId(),category_name:'Regular',selling_price:40,tax_type:'inclusive',available_quantity:30});
+ const diet=await item('DIET',{name:'Diet Coke',category_id:new ObjectId(),category_name:'Sugar free',selling_price:90,tax_type:'inclusive',available_quantity:30});
  await item('OTHER',{name:'Coke 500ml',branch_id:otherBranch});
  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
  const confirm=r=>'reviews/'+r.proposal+'/confirm',items=db.collection('items'),coupons=db.collection('coupons');
@@ -64826,6 +64846,14 @@ test('product quantity offers keep the exact item through approval and mixed-bil
  assert.equal(redemptions.length,1);
  assert.equal(String(redemptions[0].sale_id),String(bill._id));
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),initialOrders);
+ const category=()=>ask('Sales by category today');
+ const categories=await category();
+ assert.deepEqual(categories.presentation.rows,[['Sugar free',270,77.14,3],['Regular',80,22.86,3]]);
+ assert.deepEqual(categories.presentation.stats.map(r=>r[1]),['350.00',2,'0.00','350.00']);
+ const categoryReport={intent:categories.intent,from:categories.scope.from,to:categories.scope.to,report_branch:String(branch),check:categories.ranking_export.check};
+ const categoryCsv=await post('reports/product-ranking',categoryReport);
+ assert.deepEqual(categoryCsv.rows,[['INR','Sugar free','270.00',77.14,3],['INR','Regular','80.00',22.86,3]]);
+ await post('reports/product-ranking',categoryReport,{bearer:staffToken,status:403});
  const revenue=()=>ask('Which products generated the most revenue today?');
  const ranking=await revenue();
  const report={intent:ranking.intent,from:ranking.scope.from,to:ranking.scope.to,report_branch:String(branch),check:ranking.ranking_export.check};
@@ -64838,6 +64866,7 @@ test('product quantity offers keep the exact item through approval and mixed-bil
  const sales=db.collection('sales');
  await sales.updateOne({_id:bill._id},{$inc:{'coupon_pricing.receipt.0.paid':1}});
  assert.match((await revenue()).answer,/unallocated/);
+ assert.match((await category()).answer,/Excluded 1 receipt/);
  await sales.updateOne({_id:bill._id},{$set:{coupon_pricing:bill.coupon_pricing}});
  const route='receipts/'+bill._id+'/refund-';
  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
@@ -64862,7 +64891,16 @@ test('product quantity offers keep the exact item through approval and mixed-bil
    const remaining=facts.reduce((map,e)=>map.set(e.name,(map.get(e.name)||0)+e.billedSalesMinor-e.refundsMinor),new Map());
    assert.equal(remaining.get('Coke 500ml'),[8000,5333,2667,0,0,0][i]);
    assert.equal(remaining.get('Diet Coke'),[18000,18000,18000,18000,9000,0][i]);
+   const result=await category();
+   if(cents){
+     assert.equal(result.presentation.stats[0][1],(cents/100).toFixed(2));
+     assert.equal(result.presentation.stats[2][1],'0.00');
+     const net=new Map(result.presentation.rows.map(r=>[r[0],Math.round(r[1]*100)]));
+     assert.equal(net.get('Sugar free'),remaining.get('Diet Coke'));
+     assert.equal(net.get('Regular')??0,remaining.get('Coke 500ml'));
+   }else assert.match(result.answer,/No category sales/);
    if(i===1){
+     await post('reports/product-ranking',categoryReport,{status:409});
      const updated=await revenue();
      assert.deepEqual(updated.presentations[0].rows,[['Diet Coke',2,180],['Coke 500ml',2,53.33]]);
      await post('reports/product-ranking',report,{status:409});
