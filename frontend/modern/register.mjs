@@ -57,7 +57,7 @@ export function registerRecovery(root,{on,resumeRegister,registerName,signal}){
 }
 
 // Read a fresh snapshot only on demand. Never reuse figures across openings.
-export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal}){
+export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal,openRegister,canLeave}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='review-shift';
@@ -84,11 +84,25 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     const status=panel.querySelector('[role=status]');
     const rows=panel.querySelector('dl');
     const [refresh,close]=panel.querySelectorAll('button');
-    close.textContent=t('lang_close','Close');
+    // The shared register page owns counting and closing. Never navigate
+    // away from an unfinished sale or offer navigation on stale figures.
+    const details=document.createElement('button');
+    details.type='button';
+    details.hidden=true;
+    details.id='shift-details';
+    details.textContent=t('lang_registerdetail_title','Register Details');
+    close.before(details);
+    on(details,'click',()=>{
+        if(details.hidden || !panel.open || trigger.disabled || !canLeave?.())return;
+        try{openRegister();}
+        catch{load();}
+    });
+    close.textContent=t('lang_back_to_sale','Back to sale');
     root.append(panel);
 
     let generation=0;
     function clear(){
+        details.hidden=true;
         rows.hidden=true;
         rows.replaceChildren();
     }
@@ -118,10 +132,10 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
             if(!current())return;
             row('expected',t('lang_expected_cash','Expected cash'),data.expected);
             row('opening',t('lang_opening_float','Opening Float'),data.opening);
-            // Collapse only a verified invoice-only shift. Equal figures alone
-            // do not imply that payments and sales are the same activity.
+            // A coincidental match in totals never establishes tender type.
             const invoices=data.invoiceOnly && data.collections===data.received && !data.refunds;
-            const cashOnly=invoices && data.cashNet===data.received;
+            const cashOnly=data.cashOnly && data.cashNet===data.received && !data.refunds;
+            const cashSales=cashOnly && !data.collections && data.total===data.received;
             if(!cashOnly && (data.cashNet || data.received || data.refunds))
                 row('cash',t('lang_netrecpt','Net Receipts')+' · '+t('lang_cash','Cash'),data.cashNet);
             if(data.cashIn)row('in',t('lang_cash_in_title','Cash In'),data.cashIn);
@@ -131,16 +145,17 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
             if(invoices){
                 const label=cashOnly?t('lang_cash_received','Cash received'):received;
                 row('invoice-payments',invoiceLabel+' · '+label,data.collections);
-            }else{
-                row('received',received,data.received);
+            }else if(!cashSales){
+                row('received',cashOnly?t('lang_cash_received','Cash received'):received,data.received);
                 if(data.collections)row('collections',invoiceLabel,data.collections);
             }
             if(data.refunds){
                 row('refunds',t('lang_refund','Refunds'),data.refunds);
                 row('net',t('lang_netrecpt','Net Receipts'),data.net);
             }
-            row('sales',t('lang_total_sales','Total sales'),data.total);
+            row('sales',cashSales?t('lang_cash_sales','Cash sales'):t('lang_total_sales','Total sales'),data.total);
             rows.hidden=false;
+            details.hidden=!openRegister || !canLeave?.();
             status.textContent=rows.firstChild.textContent+' '+rows.children[1].textContent;
         }catch{
             if(!current())return;

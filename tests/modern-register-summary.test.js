@@ -16,10 +16,12 @@ test('Register summary reads on demand, discards late replies and clears figures
     });
     const life=new dom.window.AbortController();
     const pending=[];
+    let vacant=true,visits=0;
     const next=()=>new Promise(resolve=>setImmediate(resolve));
     const trigger=shiftSummary(doc.querySelector('main'),{
         on:(node,event,fn)=>node.addEventListener(event,fn,{signal:life.signal}),
         readShift:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),
+        canLeave:()=>vacant,openRegister:()=>{visits++;},
         signal:life.signal,shop:'Shop',registerName:'طاولة <QA>',money:String,t:(_,label)=>label
     });
     assert.equal(trigger.textContent,'طاولة <QA>');
@@ -31,6 +33,7 @@ test('Register summary reads on demand, discards late replies and clears figures
         panel.dispatchEvent(new dom.window.Event('close'));
     };
     const refresh=panel.querySelector('button');
+    const details=panel.querySelector('#shift-details');
     const figures=()=>[...panel.querySelectorAll('dd')].map(e=>e.textContent);
     const data={expected:12,opening:10,cashNet:2,received:2,total:2};
     assert.equal(pending.length,0);
@@ -44,7 +47,12 @@ test('Register summary reads on demand, discards late replies and clears figures
     pending[0].resolve({...data,expected:999});
     await next();
     assert.deepEqual(figures(),['12','10','2','2','2']);
+    assert.equal(details.hidden,false);
+    vacant=false;
+    details.click();
+    assert.equal(visits,0);
     refresh.click();
+    assert.equal(details.hidden,true);
     assert.deepEqual(figures(),[]);
     pending[2].reject(Error('Unavailable'));
     await next();
@@ -55,18 +63,32 @@ test('Register summary reads on demand, discards late replies and clears figures
     await next();
     assert.deepEqual(figures(),[]);
     refresh.click();
-    const invoice={...data,total:0,collections:2,invoiceOnly:true};
+    const invoice={...data,total:0,collections:2,invoiceOnly:true,cashOnly:true};
     pending[4].resolve(invoice);
     await next();
     assert.deepEqual(figures(),['12','10','2','0']);
     assert.match(panel.textContent,/Invoices · Cash received/);
+    assert.equal(details.hidden,true);
+    vacant=true;
     refresh.click();
-    pending[5].resolve({...invoice,invoiceOnly:false});
+    pending[5].resolve({...invoice,invoiceOnly:false,cashOnly:false});
     await next();
     assert.deepEqual(figures(),['12','10','2','2','2','0']);
+    assert.equal(details.hidden,false);
+    details.click();
+    assert.equal(visits,1);
+    refresh.click();
+    pending[6].resolve({...data,cashOnly:true});
+    await next();
+    assert.deepEqual(figures(),['12','10','2']);
+    assert.match(panel.textContent,/Cash sales/);
+    refresh.click();
+    pending[7].resolve({...invoice,invoiceOnly:false,total:4,received:6,cashNet:6,expected:16});
+    await next();
+    assert.deepEqual(figures(),['16','10','6','2','4']);
     refresh.click();
     life.abort();
-    pending[6].resolve(data);
+    pending[8].resolve(data);
     await next();
     assert.deepEqual(figures(),[]);
 });

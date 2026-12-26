@@ -31,7 +31,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { displayCheck, branchCountry, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { displayCheck, branchCountry, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -388,7 +388,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         label.classList.add('shift-shop');
     }
     const shiftButton=readShift && registerName ? shiftSummary(root,{
-        on,readShift,t,money,shop,registerName,signal:life.signal
+        on,readShift,t,money,shop,registerName,signal:life.signal,openRegister,
+        canLeave:()=>!get('#classic').disabled && !search.value && !seller?.value() &&
+            !cart.size && !customer.value && !deferred && !discount.value && !notes.conflict() &&
+            !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending && !quote
     }) : null;
     fixed.textContent = currency;
     for (const c of customers) customer.add(new Option(c.name, c.id));
@@ -1042,10 +1045,13 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     });
     const quotationControl=quotationClient?.submit && cartDocument(quotationClient);
     const invoiceControl=invoiceClient?.submit && cartDocument(invoiceClient,true);
+    function refreshShiftAvailability() {
+        if(shiftButton)shiftButton.disabled=!!(cameraOpen || scanning || pending || uncertain || receipt?.pending);
+    }
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
-        if(shiftButton)shiftButton.disabled=!!(cameraOpen || scanning || pending || uncertain || receipt?.pending);
+        refreshShiftAvailability();
         if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
         if(refund) refund.find.disabled=get('#classic').disabled;
         if(balance) balance.button.disabled=get('#classic').disabled;
@@ -1882,6 +1888,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             });
         } finally {
             pending = false;
+            // The basket resets while payment is still pending. Re-enable
+            // the drawer even when no further scan or receipt event follows.
+            refreshShiftAvailability();
             // A retry keeps the payment dialog open. Publishing a missed scan
             // behind it would let the successful retry clear the unseen alert.
             if(!dialog.open)barcode?.paymentSettled();

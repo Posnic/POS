@@ -314,6 +314,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         assert.equal(await page.$('#shift-summary [data-shift=collections]'),null);
         assert.equal((await api({kind:'register-summary',expectedBranch:'different'})).status,409);
         assert.equal((await api({kind:'register-summary',register_id:'000000000000000000000000'})).status,409);
+        assert.equal(await page.$('#shift-details:not([hidden])'),null);
         await snap('shift-basket');
         await press('Escape');
         await wait('#product-query:focus');
@@ -565,6 +566,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.equal(await page.$('#shift-summary [data-shift=received]'),null);
             assert.equal(await shiftAmount('sales'),0);
             await snap('shift-detail');
+            if(layout==='grid'){
+                const previous=page.viewport();
+                await page.setViewport({width:390,height:700});
+                await wait('#shift-details');
+                assert.ok(await page.$eval('#shift-summary',panel=>{
+                    const buttons=[...panel.querySelectorAll('button')];
+                    return panel.scrollWidth<=panel.clientWidth && buttons.every(button=>{
+                        const r=button.getBoundingClientRect();
+                        return r.height>=44 && button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                    });
+                }));
+                await snap('shift-narrow');
+                await page.setViewport(previous);
+            }
             await page.evaluate(()=>{
                 const client=window.PosnicPro;
                 const get=client.get;
@@ -576,6 +591,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             });
             await page.click('#shift-summary footer button');
             await wait('#shift-summary dl[hidden] + footer button:enabled');
+            assert.equal(await page.$('#shift-details:not([hidden])'),null);
             await snap('shift-retry');
             assert.equal(await page.$('#shift-summary dd'),null);
             await page.click('#shift-summary footer button');
@@ -587,7 +603,14 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             const expected=100+due-10;
             const origin=new URL(page.url()).origin;
             assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
-            await page.goto(origin+'/public/dashboard.html#/registers');
+            await page.click('#review-shift');
+            await wait('#shift-details');
+            await page.keyboard.down('Shift');
+            try{await press('Tab');}finally{await page.keyboard.up('Shift');}
+            await wait('#shift-details:focus');
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
+            assert.equal(new URL(page.url()).hash,'#/registers');
+            console.log('STATE register details reached from summary');
             if(process.argv.includes('--lost-invoice-register')){
                 await page.waitForSelector('#counted_cash_amount',{visible:true,timeout:60000});
                 // Clear only the synthetic browser's local drawer record. Keep

@@ -426,6 +426,10 @@ async function start(client) {
             }
         }:{}),
         ...(session.canReviewShift && session.registerId ? {
+            openRegister(){
+                check();
+                location.assign('dashboard.html#/registers');
+            },
             async readShift(){
                 check();
                 const view=await catalogue({kind:'register-summary',expectedUser:session.user,expectedBranch:session.branch});

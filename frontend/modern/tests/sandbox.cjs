@@ -106,7 +106,7 @@ async function run(){
             process.env.DEMO_MODE='true';
             await page.waitForSelector('#registerselect_form #choose_register_model',{visible:true});
             await require('./shift-roundtrip.cjs')(page,fixture);
-            if(!counterInvoices)return;
+            if(!counterInvoices && !process.argv.includes('--minute') && !process.argv.includes('--shift-sales'))return;
         }
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
@@ -699,13 +699,14 @@ async function run(){
             await page.click('#barcode-mode');
             assert.equal(await page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed')),'true');
         }
-        let scans=0,reprices=0,searches=0,receiptReads=0;
+        let scans=0,reprices=0,searches=0,receiptReads=0,drawerReads=0;
         const track=request=>{
             if(barcodes){
                 const url=new URL(request.url());
                 if(url.pathname==='/sales/keyboard-receipt')receiptReads++;
                 if(url.pathname==='/sales/keyboard-preview'){
                     if(request.method()==='POST')reprices++;
+                    if(url.searchParams.get('kind')==='register-summary')drawerReads++;
                     if(url.searchParams.get('kind')==='search')searches++;
                     if(url.searchParams.get('kind')==='barcode' && url.searchParams.get('firstUnit')==='true')scans++;
                 }
@@ -787,6 +788,7 @@ async function run(){
             assert.equal(scans,count,'each fresh sale uses one live scan');
             if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
             assert.equal(receiptReads,0,'ordinary sales do not fetch a receipt preview');
+            assert.equal(drawerReads,0,'ordinary sales do not fetch a drawer summary');
             assert.equal(reprices,0,'a simple first unit needs no extra pricing request');
         }
         const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
@@ -831,6 +833,28 @@ async function run(){
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
         if(count===60)console.log(JSON.stringify({samples}));
+        if(process.argv.includes('--shift-roundtrip')){
+            const register=await fixture.db.collection('cashregister').findOne({register_status:'Opened'});
+            assert.equal(String(register._id),session.registerId);
+            assert.equal(register.register_sales.length,count);
+            assert.equal(Number(register.opening_float),100);
+            const collected=count*50; // Alternating INR 40 and INR 60
+            assert.ok(await page.$('#review-shift:enabled'),'Drawer should reopen without a new scan');
+            await page.keyboard.down('Alt');
+            try{await page.keyboard.press('g');}finally{await page.keyboard.up('Alt');}
+            await page.waitForSelector('#shift-details',{visible:true,timeout:15000});
+            const figures=await page.$$eval('#shift-summary dd',rows=>Object.fromEntries(
+                rows.map(r=>[r.dataset.shift,Number(r.textContent.replace(/[^0-9.-]/g,''))])));
+            assert.deepEqual(figures,{expected:100+collected,opening:100,sales:collected});
+            console.log('STATE shift after checkout',JSON.stringify(figures),'drawer reads during sales',drawerReads);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/shift-minute.png'});
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('#product-query:focus');
+            // Simulate losing the lock after the last confirmed sale.
+            const released=await fixture.db.collection('cashregister').updateOne(
+                {_id:register._id,lock_device_id:register.lock_device_id},{$unset:{lock_device_id:''}});
+            assert.equal(released.modifiedCount,1);
+        }
         assert.equal(completedInMinute,count);
         await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:true}});
         const [locked]=await Promise.all([response(),open()]);

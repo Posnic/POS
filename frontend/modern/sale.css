@@ -2129,7 +2129,7 @@
 }
 .modern-sale #review-shift:enabled:hover { background:var(--theme-card-bg); border-color:currentColor; }
 .modern-sale #review-shift:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
-.modern-sale #shift-summary { overflow-wrap:anywhere; }
+.modern-sale #shift-summary { width:min(470px,95vw); overflow-wrap:anywhere; }
 .modern-sale #shift-summary dl { grid-template-columns:minmax(0,1fr) minmax(0,auto); font-variant-numeric:tabular-nums; }
 .modern-sale #shift-summary dl > :nth-child(-n+2) {
     font-size:1.18em;
@@ -2144,4 +2144,8 @@
 .modern-sale #shift-summary dl > :nth-last-child(-n+2) { font-weight:700; border-block-start:var(--edge); padding-block-start:.65em; }
 .modern-sale #shift-summary:has(dl:not([hidden])) [role=status] { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
 .modern-sale #shift-summary footer { margin-block-start:1em; justify-content:space-between; }
-.modern-sale #shift-summary button { min-height:44px; }
+.modern-sale #shift-summary button { min-height:44px; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:480px) {
+    .modern-sale #shift-summary footer { gap:8px; }
+    .modern-sale #shift-summary button { flex:1 1 auto; }
+}

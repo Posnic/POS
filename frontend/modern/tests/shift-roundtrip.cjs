@@ -146,7 +146,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(Number(shift.opening_float), 100);
     assert.equal(String(shift._id), sessionId);
     console.log('STATE opened float 100');
-    if(process.argv.includes('--counter-invoices'))return;
+    if(['--counter-invoices','--minute','--shift-sales'].some(flag=>process.argv.includes(flag)))return;
     if (process.argv.includes('--replica-shift')) {
         // Model the disconnected copy with matching cached cashier and device.
         const copy = { ...shift, _syncMeta: { src: 'remote', at: new Date() } };

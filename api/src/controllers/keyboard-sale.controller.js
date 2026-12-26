@@ -211,6 +211,7 @@ async function keyboardSale(req, res, next, operation) {
         net: summary.net,
         collections: summary.collections || 0,
         invoiceOnly: !summary.transactions && summary.collections > 0,
+        cashOnly: summary.rows.length === 1 && summary.received > 0 && !summary.refunds,
         total: summary.total,
       });
     }

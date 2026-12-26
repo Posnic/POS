@@ -24,3 +24,17 @@ node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-int
 ```
 
 The original mode passes a 35 ms delay to Puppeteer for each character. Its total time also includes browser automation overhead. The comparison sends one digit at a time and waits out the remainder of 35 ms from the start of each dispatch. A late digit delays the following digit. Both use real keyboard events, Enter and Shift+F9. Both require confirmed responses, empty baskets, restored focus, unique sales and correct stock and totals. Compare inputMode and completedInMinute, including misses. Keep the two results separate. Neither measures a physical scanner or a human cashier.
+
+## Open register and end-of-shift checks
+
+Run these separately with the disposable shop. For a quick two-sale register check use the first command. Run the minute and invoice scenarios independently.
+
+```sh
+node frontend/modern/tests/sandbox.cjs --shift-sales --barcodes --shift-roundtrip --many-registers
+node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-interval --shift-roundtrip --many-registers
+node frontend/modern/tests/sandbox.cjs --counter-invoices --invoice-draft --seller --invoice-issue --invoice-payment --shift-roundtrip --many-registers --issue-touch --upi
+```
+
+The minute run opens a drawer with INR 100 before starting the clock. Ordinary sales must make zero summary requests. After the timed run, Alt+G checks the register against the 60 stored sales and INR 3,100 expected cash. The fixture then simulates losing the device lock and checks refusal. This does not count as closing the register.
+
+The invoice run checks that an unfinished basket and a failed refresh both hide Register Details. From an empty till, open the summary, use Shift+Tab from Back to sale and press Enter on Register Details. The existing register page handles denomination counts, differences and confirmation. Verify the drawer total includes only the cash portion of invoice payments. The test intercepts the print request at the report boundary.
