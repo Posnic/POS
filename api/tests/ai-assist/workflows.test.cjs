@@ -5838,6 +5838,67 @@ test('item tax correction binds the recent product, rate and component fields wi
  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
  assert.match((await follow('change its tax to 5%')).answer,/already uses/);
 });
+test('tax comparisons preserve the basket and require a separate review to change the rate',async()=>{
+ const {standard,reduced,read}=await taxCorrectionFixture();
+ const other=await item('DIET',{name:'Diet Coke',selling_price:60,tax:18,tax_type:'exclusive'});
+ const items=db.collection('items');
+ const untouched=await items.findOne({_id:other});
+ const saved=await ask('add coke to the items price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id:saved.conversation_id});
+ const original=await read();
+ const proposals=()=>db.collection('assist_proposals').countDocuments({});
+ const count=await proposals();
+ await chat('How much do I collect for 3?');
+ const current=['Current 18%','INR 120.00','INR 21.60','INR 141.60'];
+ for(const question of ['What if tax is 5% instead?','How much would it be with 5% GST?','What would 3 cost with 5% tax?','How much if I change its tax to 5%?']){
+   const result=await chat(question);
+   assert.equal(result.intent,'price_estimate',question+' '+result.answer);
+   assert.deepEqual(result.presentation.rows,[current,['5% added','INR 120.00','INR 6.00','INR 126.00']]);
+   assert.match(result.answer,/Nothing changed/);
+   assert(!result.proposal&&!result.action&&!result.cash_review);
+ }
+ assert.deepEqual((await chat('What if the tax is included?')).presentation.rows,
+   [current,['18% included','INR 101.69','INR 18.31','INR 120.00']]);
+ assert.deepEqual((await chat('How much is it excluding GST?')).presentation.rows,[current]);
+ assert.deepEqual((await chat('What tax did you apply?')).presentation.rows,[[original.name,3,'INR 21.60','INR 141.60']]);
+ assert.equal(await proposals(),count);
+ assert.deepEqual(await read(),original);
+ const review=await chat('Use 5% tax instead');
+ assert.ok(review.proposal);assert.match(review.answer,/Reduced GST.*5%/);
+ assert.deepEqual(await read(),original);
+ const confirm=()=>post('reviews/'+review.proposal+'/confirm');
+ assert.equal((await confirm()).itemId,saved.itemId);
+ const changed=await read();
+ await confirm();
+ assert.deepEqual(await read(),changed);
+ assert.equal(String(changed.tax_id),String(reduced));
+ assert.equal(changed.selling_price,40);
+ assert.deepEqual(await items.findOne({_id:other}),untouched);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('price_history').countDocuments({...scope,item_id:changed._id,field:'tax',old_value:18,new_value:5}),1);
+});
+test('tax comparison rechecks the selected item and computes inclusive net amounts before rounding',async()=>{
+ const id=await item('TEA1',{name:'Green Tea',selling_price:105,tax:5,tax_type:'inclusive'});
+ await item('TEA2',{name:'Black Tea',selling_price:45,tax:0});
+ await item('TEA3',{name:'Green Tea',selling_price:500,tax:5,branch_id:otherBranch});
+ const question='How much for Tea with 12% tax?';
+ const choice=await ask(question);
+ assert.equal(choice.basket_picker.choices.length,2);
+ const input={question:'Green Tea',conversation_id:choice.conversation_id,basket_selection:{enquiry:'price',lines:'1 x @item:'+id}};
+ await db.collection('items').updateOne({_id:id},{$set:{selling_price:210}});
+ const quote=await post('ask',input);
+ assert.deepEqual(quote.presentation.rows,[['Current 5%','INR 200.00','INR 10.00','INR 210.00'],['12% included','INR 187.50','INR 22.50','INR 210.00']]);
+ assert.equal((await ask('How much for Green Tea before tax?')).presentation.rows[0][1],'INR 200.00');
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':true,'access.sales.read':false}});
+ await post('ask',{question},{bearer:staffToken,status:403});
+ assert.match((await ask('What if the tax is 5%?')).answer,/Which item/);
+ const {parse}=require('../../src/services/ai-assist-tax-comparison');
+ for(const prompt of ['Show tax on yesterday’s sales','Use 5% tax instead','How much for Tea with 5% discount?','What if tax is 101%?','How much for Tea at 5%?'])
+   assert.equal(parse(prompt),undefined,prompt);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('item tax correction follows a single quote and recalculates only after confirmation',async()=>{
  const {standard,reduced,read}=await taxCorrectionFixture();
  const created=await ask('add coke to the items price 40rs plus tax');
