@@ -8,7 +8,7 @@ module.exports = async function recoveredRegister(page, {origin, db}) {
     assert.equal(new URL(page.url()).origin, origin);
     const sales = db.collection('sales');
     const before = await sales.find({}).sort({_id:1}).toArray();
-    await page.waitForFunction(()=>window.PosnicPro?.orderRecovery && PosnicPro.local.get('userid') &&
+    await page.waitForFunction(()=>location.hash==='#/dashboard' && window.PosnicPro?.orderRecovery && PosnicPro.local.get('userid') &&
         PosnicPro.local.get('branch_id_set') && document.readyState==='complete',{timeout:60000});
     const retry = '#desktop-order-recovery[open] button[data-t="lang_retry"]';
     await page.evaluate(()=>{
