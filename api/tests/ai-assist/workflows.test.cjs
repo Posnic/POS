@@ -62095,7 +62095,7 @@ test('customer product history and recommendations share scoped receipts and req
     scope,question,records,who,tea,catalog,stockAfter,result,follow,window,clarify,named,direct,explicit,exhausted,ambiguous,selected,history},null,2));
 });
 
-if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purchase reconciliation follows local issue dates and exports the reviewed discrepancies at '+width,async t=>{
+if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,390,768,1440])test('purchase reconciliation follows local issue dates and exports the reviewed discrepancies at '+width,async t=>{
   const dir=process.env.ASSIST_ORDER_MATCH;
   const branches=db.collection('branches'),saved=await branches.findOne({_id:branch});
   await branches.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
@@ -62135,12 +62135,14 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
     assert.deepEqual(rows.map(row=>row[0]),[['OVER','SPLIT'],['OVER'],['CURRENT']][i]);
     assert.equal(rows[0][3],i===2?'Closed short':'Invoice total differs · Unit cost differs · Over-delivered');
     if(!i)assert.equal(rows[1][3],'Matched');
+    if(i!==2)assert.equal(rows[0][4],'C recorded 126.00, invoiced 126.51 (0.51 higher); Rice cost 20 → 21; Rice 5 → 6');
     const card=(await page.$$('.assist-business-report')).at(-1);
     const links=await card.$$eval('tbody a',els=>els.map(e=>e.getAttribute('href')));
     assert.deepEqual(links,rows.map(r=>'#/purchaseorders/'+list.find(p=>p.po_id===r[0])._id));
     await page.evaluate(()=>{window.exported=null;[...document.querySelectorAll('.assist-feed button')].filter(b=>b.textContent==='Download review CSV').at(-1).click();});
     await page.waitForFunction(()=>window.exported);
     const csv=await page.evaluate(()=>window.exported);
+    assert.ok(csv.includes(rows[0][4]));
     assert.ok(csv.includes(rows[0][0]));
     await card.evaluate(el=>{const feed=el.closest('.assist-feed');feed.scrollTop+=el.getBoundingClientRect().top-feed.getBoundingClientRect().top-5;});
     assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -62307,7 +62309,7 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     const proof={kind,change,question,before:view(initial),after:view(fresh),answer:fresh.answer,saved:saved.intent};
     try{
       const current=view(fresh).find(row=>row[0]==='CHECK');
-      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Matched':'On time');
+      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Receipts agree · Invoice unchecked':'On time');
       if(change==='order')assert.equal(current,undefined);
       else if(kind==='supplier_performance')assert.equal(current[4],'Unverified');
       else if(change==='pending')assert.match(current[3],/unfinished/i);
@@ -62347,6 +62349,53 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     }
   });
 }
+
+test('invoice review explains per-receipt differences in saved precision and never certifies missing totals',async()=>{
+  const supplier_id=new ObjectId(),item_id=new ObjectId(),orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
+  const samples=[
+    ['INR','125.00','125.50','Matched','125.50 (0.50 higher)'],
+    ['KWD','125.000','124.499','Invoice total differs','124.499 (0.501 lower)'],
+    ['KWD','125.000','125.500','Matched','125.500 (0.500 higher)'],
+    ['INR','125.00',null,'Receipts agree · Invoice unchecked','invoice total missing'],
+    ['INR','125.00','invalid','Verify invoice amount','invoice amount unverified'],
+    ['INR','125.00','125.000000000000001','Verify invoice amount','invoice amount unverified'],
+  ];
+  for(const [i,[currencyCode,total_amount,invoice_total_declared]] of samples.entries()){
+    const source_po_id=new ObjectId();
+    await orders.insertOne({...scope,_id:source_po_id,supplier_id,supplier_name:'River',status:'closed',order_date:new Date(),po_id:'Q'+i,
+      items:[{item_id,item_name:'Tea',unit_cost:25,qty_ordered:5,qty_received:5}]});
+    await receipts.insertOne({...scope,supplier_id,source_po_id,receiving_id:'R'+i,date:new Date(),receiving_status:'Received',
+      currencyCode,currencyDigits:currencyCode==='KWD'?3:2,total_amount,invoice_total_declared,items:[{item_id,item_quantity:5,item_price:25}]});
+  }
+  const snapshot=async()=>Promise.all(['purchase_orders','receivings','items','stocklogs','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const reply=await ask('Match supplier invoices with purchase orders.');
+  for(const [i,[code,,,status,detail]] of samples.entries()){
+    const row=reply.presentation.rows.find(r=>r[0]==='Q'+i);
+    assert.equal(row[3],status);
+    assert.ok(row[4].endsWith(detail),row[4]);
+    if(i<3)assert.ok(row[4].startsWith('R'+i+' recorded '+code+' '));
+  }
+  assert.match(reply.answer,/3 need review\. 2 matched\.\nMissing invoice totals on 1 order\./);
+  const diff=await ask('Identify purchase order discrepancies.');
+  assert.deepEqual(diff.presentation.rows.map(r=>r[0]).sort(),['Q1','Q4','Q5']);
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_ORDER_MATCH)fs.writeFileSync(path.join(process.env.ASSIST_ORDER_MATCH,'Invoice-precision.json'),
+    JSON.stringify({samples,answer:reply.answer,comparison:reply.presentation.rows,exceptions:diff.presentation.rows,unchanged:true},null,2));
+  const download={...reply.purchase_export,intent:reply.intent,report_branch:String(branch)};
+  await receipts.updateOne({...scope,receiving_id:'R1'},{$set:{invoice_total_declared:'124.498'}});
+  await post('reports/purchase-review',download,{status:409});
+  const help=await ask('How do I match supplier invoices with purchase orders?');
+  assert.equal(help.mode,'purchase_guide');
+  cloud=false;subscriptionState='community';
+  for(const q of ['Match supplier invoices with purchase orders.','Identify purchase order discrepancies.']){
+    const guide=await ask(q);
+    assert.equal(guide.mode,'purchase_guide');
+    assert.equal(guide.answer.split('\n').length,2);
+    assert.match(guide.answer,/Purchases/);
+    assert(!guide.presentation&&!guide.action&&!guide.cloud_offer);
+  }
+});
 
 test('purchase order checks reconcile split arrivals, returns, invoice values and uncapped quantities',async()=>{
   const orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
@@ -62393,11 +62442,11 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   finally { await orders.updateOne({_id:list[0]._id},{$set:{po_id:list[0].po_id}}); }
   const rows=Object.fromEntries(result.presentation.rows.map(r=>[r[0],r]));
   assert.equal(Object.keys(rows).length,5);
-  assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Matched','—']);
+  assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Receipts agree · Invoice unchecked','A invoice total missing; B recorded 60.00, invoiced 60.50 (0.50 higher)']);
   assert.match(rows.OVER[3],/Invoice total differs.*Unit cost differs.*Over-delivered/);
-  assert.equal(rows.OVER[4],'Rice cost 20 → 21; Rice 5 → 6');
+  assert.equal(rows.OVER[4],'C recorded 126.00, invoiced 128.00 (2.00 higher); Rice cost 20 → 21; Rice 5 → 6');
   assert.equal(rows.SHORT[3],'Supplier differs · Closed short');
-  assert.equal(rows.OPEN[4],'Rice 5 → 2');
+  assert.equal(rows.OPEN[4],'E invoice total missing; Rice 5 → 2');
   assert.match(rows.EMPTY[3],/No linked receipt/);
   const exceptions=await ask('Identify purchase order discrepancies');
   assert.deepEqual(exceptions.presentation.rows,result.presentation.rows.filter(row=>row[0]!=='SPLIT'));
