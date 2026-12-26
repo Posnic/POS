@@ -112,3 +112,43 @@ for (const change of ['omit empty collection', 'duplicate', 'wrong total', 'reor
     }
   });
 }
+
+test('restore retains the chosen copy on failure and disables duplicate requests while busy', async t => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.resolve(__dirname, '../src/backup-manager.html'), 'utf8');
+  const { window } = new JSDOM(html, { runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const calls = [];
+  let finish;
+  window.electron = {
+    getBackupConfig: async () => ({ success: true, config: {} }),
+    listBackups: async () => ({ success: true, backups: [] }),
+    restoreBackup: (folder, options) => {
+      calls.push([folder, options.dropExisting]);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  };
+  window.eval(window.document.querySelector('script:not([src])').textContent);
+  const el = id => window.document.getElementById(id);
+  window.openRestoreModal('copy-a', new Date().toISOString());
+  el('restoreConfirmBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(el('restoreCancelBtn').disabled, true);
+  assert.equal(el('restoreDropExisting').disabled, true);
+  assert.deepEqual(calls, [['copy-a', true]]);
+  finish({ success: false, error: 'Backup collection set checksum mismatch' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(el('restoreError').textContent, /No data was replaced/);
+  assert.equal(el('restoreError').hidden, false);
+  assert.equal(el('restoreCancelBtn').disabled, false);
+  el('restoreDropExisting').checked = false;
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls[1], ['copy-a', false]);
+  finish({ success: true, restored: [], size: 0, totalDocuments: 0, durationMs: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el('restoreModal').classList.contains('show'), false);
+  window.openRestoreModal('copy-b', new Date().toISOString());
+  el('restoreCancelBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(calls.length, 2);
+});
