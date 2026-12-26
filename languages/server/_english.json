@@ -944,6 +944,9 @@
   "Could not verify link.": [
     "src/controllers/users.controller.js"
   ],
+  "Could not verify outlet settings. Check the connection and retry.": [
+    "src/services/sale.service.js"
+  ],
   "Could not verify the AI spending limit. Try again.": [
     "src/services/ai.service.js"
   ],
