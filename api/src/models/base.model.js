@@ -398,9 +398,10 @@ class BaseModel {
   /**
    * Simplify MongoDB document (convert ObjectIds and Dates to strings)
    */
-  static simplifyFields(document) {
+  static simplifyFields(document, dateOptions) {
     if (!document) return document;
 
+    const stamp = dateOptions?.timeZone ? (date) => formatDate(date, dateOptions) : formatDate;
     const result = { ...document };
 
     if (result._id && ObjectId.isValid(result._id)) {
@@ -416,16 +417,16 @@ class BaseModel {
       if (result[key] instanceof ObjectId) {
         result[key] = result[key].toString();
       } else if (result[key] instanceof Date) {
-        result[key] = formatDate(result[key]);
+        result[key] = stamp(result[key]);
       } else if (Array.isArray(result[key])) {
         result[key] = result[key].map((item) => {
           if (item instanceof ObjectId) return item.toString();
-          if (item instanceof Date) return formatDate(item);
-          if (item && typeof item === 'object') return this.simplifyFields(item);
+          if (item instanceof Date) return stamp(item);
+          if (item && typeof item === 'object') return this.simplifyFields(item, dateOptions);
           return item;
         });
       } else if (result[key] && typeof result[key] === 'object') {
-        result[key] = this.simplifyFields(result[key]);
+        result[key] = this.simplifyFields(result[key], dateOptions);
       }
     }
 
