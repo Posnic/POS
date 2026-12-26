@@ -584,6 +584,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     function showPriceChange(previous,current) {
         const amounts=document.createElement('bdi');
         amounts.dir='ltr';
+        amounts.className='reviewed-price-change';
         amounts.textContent=money(previous)+' → '+money(current);
         status.replaceChildren(t('lang_hold_unpaid','No payment taken')+' · '+
             t('lang_total_title','Total')+' ',amounts,' · '+t('lang_ask_review_sale','Review sale'));
@@ -1694,6 +1695,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             const forcePrint=quote.printRequested;
             const recovering=uncertain;
             const priced=quote.pricing;
+            // The earlier refusal says nothing about this new submission.
+            if(status.querySelector('.reviewed-price-change'))status.replaceChildren();
             const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             quote.done?.();
             drawer?.afterSale(saved);

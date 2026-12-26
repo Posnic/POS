@@ -96,6 +96,7 @@ module.exports=async function priceReview(page,{db,origin}){
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
         await items.updateOne({_id:item._id},{$set:{selling_price:52,price:52}});
+        assert.equal(await page.$eval('#sale-cart > [role=status]',el=>el.innerText.trim()),'');
         await snap('uncertain-retry');
         await press('Enter');
     }else if(touch)await page.tap('#confirm');
