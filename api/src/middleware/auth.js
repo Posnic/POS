@@ -131,9 +131,7 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
           req.tenantContext?.branchId
         ))
       ) {
-        return res
-          .status(401)
-          .json({ status: 'error', message: 'This Web POS session has ended. Sign in again.' });
+        return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
       }
       req.webPosRegistration = registration;
     }
