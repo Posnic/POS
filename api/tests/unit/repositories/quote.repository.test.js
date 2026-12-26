@@ -463,10 +463,12 @@ describe('QuoteRepository', () => {
   });
 
   test('delete touches the editable family only, in the query itself', async () => {
+    mockCollection.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
     mockCollection.deleteOne.mockResolvedValue({ deletedCount: 0 });
     const r = await repo.deleteQuote(QUOTE_ID, ctx);
     expect(r.status).toBe(false);
     const filter = mockCollection.deleteOne.mock.calls[0][0];
+    expect(filter.counter_revision).toEqual({ $exists: false });
     expect(filter.status).toEqual({ $in: ['open', 'draft', 'sent'] });
   });
 

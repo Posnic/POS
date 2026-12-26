@@ -230,7 +230,7 @@ async function existing(db, scope, id) {
       branch_id: new ObjectId(scope.branchId),
       license: new ObjectId(scope.licenseId),
     },
-    { projection: { quote_id: 1, counter_revision: 1 } }
+    { projection: { quote_id: 1, counter_revision: 1, counter_removed: 1 } }
   );
 }
 
@@ -243,6 +243,7 @@ async function save(db, scope, id, proposal, res) {
   // A concurrent retry can lose the insert race but observe its own document.
   const prior = await existing(db, scope, id);
   if (!prior) return res.sendStatus(503);
+  if (prior.counter_removed) return res.sendStatus(410);
   if (prior.counter_revision !== proposal.revision) return res.sendStatus(409);
   return res.json({ number: prior.quote_id });
 }

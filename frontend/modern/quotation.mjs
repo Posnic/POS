@@ -82,7 +82,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         info.textContent=t('lang_loading_3','Loading…');
         try{
             // A disconnected confirmation may already have committed. Check the
-            // original reference before attempting another write.
+            // original reference without issuing another write.
             const result=await client.submit(identity,active?.draft,uncertain);
             if(!root.contains(panel))return;
             uncertain=false;
@@ -101,6 +101,18 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
             retry.hidden=true;
         }catch(error){
             info.textContent='';
+            if(client.review && (error.status===410 || (error.status===404 && (uncertain || !active)))){
+                uncertain=false;
+                clearMarker();
+                const removed=error.status===410;
+                title.textContent=removed?t('lang_quote_delete_done','Quote deleted.'):
+                    t('lang_quote_not_found','Quote not found');
+                alert.textContent=removed && active
+                    ? t('lang_quote_cart_kept','Your cart is unchanged. You can continue the sale.')
+                    : removed?'':check;
+                retry.hidden=true;
+                return;
+            }
             if(client.review && (error.sessionChanged ||
                 ((uncertain || !active) && [401,403,409].includes(error.status)))){
                 // A different session cannot verify a previous request. Keep

@@ -310,6 +310,7 @@ async function keyboardSale(req, res, next, operation) {
           return res.sendStatus(400);
         const prior = await quotes.existing(db, scope, quoteId);
         if (prior) {
+          if (prior.counter_removed) return res.sendStatus(410);
           if (prior.counter_revision !== revision) return res.sendStatus(409);
           return res.json({ number: prior.quote_id });
         }

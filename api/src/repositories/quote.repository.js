@@ -42,7 +42,7 @@ class QuoteRepository extends BaseModel {
     const branchId = context && context.branchId;
     const licenseId = context && context.licenseId;
     if (!branchId || !ObjectId.isValid(String(branchId))) return null;
-    const wall = { branch_id: new ObjectId(String(branchId)) };
+    const wall = { branch_id: new ObjectId(String(branchId)), counter_removed: { $ne: true } };
     if (licenseId && ObjectId.isValid(String(licenseId))) {
       wall.license = new ObjectId(String(licenseId));
     }
@@ -727,10 +727,28 @@ class QuoteRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid quote id' };
       }
       const collection = await this.getCollection(this.collectionName);
+      const editable = { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE } };
+      // Counter retries use the original _id. Atomically erase the document
+      // while retaining only its scoped key, so even an in-flight insert
+      // cannot recreate a deleted offer. Classic-only quotes keep hard delete.
+      const removed = await collection.updateOne(
+        { ...editable, counter_revision: { $exists: true } },
+        [
+          {
+            $project: {
+              _id: 1,
+              branch_id: 1,
+              license: 1,
+              counter_removed: { $literal: true },
+            },
+          },
+        ]
+      );
+      if (removed.matchedCount)
+        return { status: true, data: { id: String(id) }, message: 'Quote deleted' };
       const result = await collection.deleteOne({
-        _id: new ObjectId(String(id)),
-        ...wall,
-        status: { $in: EDITABLE },
+        ...editable,
+        counter_revision: { $exists: false },
       });
       if (!result.deletedCount) {
         return { status: false, data: null, message: 'Only an open quote can be deleted' };

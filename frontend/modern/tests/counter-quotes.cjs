@@ -136,6 +136,31 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.equal(await db.collection('quotes').countDocuments(),buyers?22:14);
     await review();
     const request=()=>page.waitForRequest(r=>new URL(r.url()).pathname==='/sales/keyboard-quotation');
+    if(process.argv.includes('--missing-quote')){
+        // Request lost before reaching the API. A failed lookup is not permission to write.
+        await page.evaluate(()=>{
+            const client=window.PosnicPro;
+            const original=client.post;
+            client.post=function(options,done,fail){
+                if(options.url!=='sales/keyboard-quotation')return original.apply(this,arguments);
+                client.post=original;
+                fail({status:0});
+            };
+        });
+        await page.click('#cart-quotation .primary');
+        await wait('#cart-quotation .primary:focus');
+        const recovery=request();
+        await press('Enter');
+        assert.equal(JSON.parse((await recovery).postData()).action,'recover');
+        await wait('#cart-quotation footer button:first-child:enabled');
+        assert.equal(await page.$eval('#cart-quotation h2',el=>el.innerText),'Quote not found');
+        await press('Escape');
+        await wait('.kb-extra summary:focus');
+        assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
+        assert.equal(await db.collection('quotes').countDocuments(),buyers?22:14);
+        console.log('STATE missing quote kept basket without writing');
+        return;
+    }
     // Drop only the first success callback after the API has committed.
     await page.evaluate(()=>{
         const client=window.PosnicPro;
@@ -146,6 +171,7 @@ exports.exercise=async(page,{db},session,docs)=>{
             return original.call(this,options,()=>fail({status:0}),fail);
         };
     });
+    const beforeSave=new Set((await db.collection('quotes').find({},{projection:{_id:1}}).toArray()).map(d=>String(d._id)));
     const capture=request();
     await page.click('#cart-quotation .primary');
     const payload=JSON.parse((await capture).postData());
@@ -153,6 +179,47 @@ exports.exercise=async(page,{db},session,docs)=>{
     await wait('#cart-quotation .primary:focus');
     assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
     await snap('uncertain-quote');
+    if(process.argv.includes('--deleted-quote')){
+        // Only the new quote in this isolated fixture may be removed.
+        const fresh=await db.collection('quotes').find({counter_revision:payload.revision})
+            .sort({created_date:-1}).limit(1).next();
+        assert.ok(fresh && fresh.total===40 && !beforeSave.has(String(fresh._id)));
+        const removed=await page.evaluate(id=>new Promise(resolve=>window.PosnicPro.delete(
+            {url:'quotes/'+id,data:'{}'},body=>resolve(body?.type),xhr=>resolve(xhr.status)
+        )),String(fresh._id));
+        assert.equal(removed,'success');
+        assert.equal(await db.collection('quotes').countDocuments({_id:fresh._id,quote_id:fresh.quote_id}),0);
+        const requests=[];
+        page.on('request',r=>{
+            if(new URL(r.url()).pathname==='/sales/keyboard-quotation')requests.push(JSON.parse(r.postData()).action);
+        });
+        await press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#cart-quotation footer button:first-child:enabled'));
+        console.log('STATE after deletion',requests);
+        assert.deepEqual(requests,['recover']);
+        assert.equal(await page.$eval('#cart-quotation h2',el=>el.innerText),'Quote deleted.');
+        await snap('removed-before-retry');
+        assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
+        await press('Escape');
+        await wait('.kb-extra summary:focus');
+        const replay=await page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-quotation',data:JSON.stringify(data),quietStatuses:[404,409,410]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),payload);
+        assert.equal(replay,410);
+        const marker=await db.collection('quotes').findOne({_id:fresh._id});
+        assert.deepEqual(Object.keys(marker).sort(),['_id','branch_id','counter_removed','license']);
+        assert.equal(marker.counter_removed,true);
+        const lookup=await page.evaluate(id=>new Promise(resolve=>window.PosnicPro.get({
+            url:'quotes/'+id,quietStatuses:[400,404]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),String(fresh._id));
+        assert.ok([400,404].includes(lookup));
+        console.log('STATE deleted reference cannot return',fresh.quote_id);
+        assert.equal((await api({id:String(fresh._id)})).status,404);
+        assert.equal((await api({search:fresh.quote_id})).body.rows.length,0);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        return;
+    }
     const recovery=request();
     await press('Enter');
     const lookup=JSON.parse((await recovery).postData());

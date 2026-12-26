@@ -112,7 +112,7 @@ async function start(client) {
     function post(url,data,key){
         return new Promise((resolve,reject)=>{
             client.post({url,data:JSON.stringify(data),idempotencyKey:key,timeout:20000,
-                quietStatuses:[400,403,404,409,422,500]},result=>{
+                quietStatuses:[400,403,404,409,410,422,500]},result=>{
                 if(result?.type==='error'||result?.status===false)reject(Error(result.message));
                 else resolve(result);
             },xhr=>{
@@ -279,14 +279,10 @@ async function start(client) {
                     return result;
                 },
                 async submit(identity,draft,uncertain){
-                    let result;
-                    if(!draft || uncertain){
-                        try{result=await quoteRequest('recover',undefined,identity);}
-                        catch(error){
-                            if(!draft || error.status!==404)throw error;
-                        }
-                    }
-                    if(!result && draft)result=await quoteRequest('save',draft,identity);
+                    // Retry is a lookup only. Missing can mean deleted or still in flight.
+                    const result=!draft || uncertain
+                        ? await quoteRequest('recover',undefined,identity)
+                        : await quoteRequest('save',draft,identity);
                     if(!result?.number)throw Error();
                     return result.number;
                 }
