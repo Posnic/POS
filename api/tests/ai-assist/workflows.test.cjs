@@ -30247,6 +30247,10 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   if(zoom)await zoom.apply(browser,page);
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
+  if(prompt==='Record goods received from a supplier.'){
+    await page.addStyleTag({path:assets('style/plugins/select2/select2.css')});
+    await page.addScriptTag({path:assets('script/js/plugins/select2/select2.min.js')});
+  }
   if(dashboardStyles){
     for(const name of ['bootstrap.min.css','theme-variables.css','custom.css'])
       await page.addStyleTag({path:assets('style/css/'+name)});
@@ -31348,8 +31352,15 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
     return {stock,received:doc.items.map(x=>x.qty_received||0),total:doc.total_amount,status:doc.receiving_status,
       movements:logs.map(row=>({product:String(row.view_item_id),qty:row.count,user:String(row.changed_by_userid)}))};
   };
-  const before=await read();
-  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,'Enter received quantities');
+  const search=mode==='normal';
+  const others=()=>db.collection('receivings').find({...scope,_id:{$ne:new ObjectId(purchase.receiving_id)}}).sort({_id:1}).toArray();
+  if(search)for(let i=1;i<=11;i++){
+    await call('/api/receivings',{method:'POST',body:{
+      supplier_id:String(new ObjectId()),supplier_name:'Outlet Goods '+i,status:'Open',invoice_total_declared:10,
+      items:[{item_id:String(tea),item_name:'Tea',item_quantity:1,item_tax:0}]}});
+  }
+  const untouched=await others(),before=await read();
+  const {page,panel,audit,clickText}=await openReviewWidget(t,width,dir,question,search?null:'Enter received quantities');
   page.setDefaultTimeout(6000);
   const card='.assist-delivery',screens=[];
   const capture=async stage=>{
@@ -31360,26 +31371,81 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
     assert.ok(await page.$eval(card,el=>el.scrollWidth<=el.clientWidth+1));
     await audit('goods-'+stage);
   };
+  if(search){
+    const trigger=card+' [role=combobox]',box=card+' .select2-search__field',options=card+' .select2-results__option';
+    const chosen=()=>page.$eval(card+' select',el=>el.selectedOptions[0].textContent);
+    const initial=await chosen();
+    await page.click(trigger);
+    await page.waitForSelector(box,{visible:true});
+    assert.equal((await page.$$(options)).length,12);
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(),initial);
+    assert.equal(await page.$(box),null);
+    await page.waitForSelector(trigger,{visible:true});
+    assert.ok(await page.$eval(trigger,e=>document.activeElement===e));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(box,{visible:true});
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.keyboard.type('LeT gOo');
+    assert.equal(await page.$eval(box,e=>e.value),'LeT gOo');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===11,{},options);
+    await capture('browse');
+    await page.keyboard.press('ArrowDown');
+    const next=await page.$eval(options+'--highlighted',el=>el.textContent);
+    await page.keyboard.press('Enter');
+    assert.equal(await chosen(),next);
+    await page.click(trigger);
+    await page.type(box,initial.split(' · ')[0].toLowerCase());
+    assert.deepEqual(await page.$$eval(options,els=>els.map(e=>e.textContent)),[initial]);
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(),next);
+    await page.click(trigger);
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.type(box,'oWn Su');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===1,{},options);
+    await capture('filter');
+    if(width===390)await page.tap(options);
+    else await page.click(options);
+    assert.match(await chosen(),/Town Supply/);
+    await clickText('Enter received quantities');
+    await page.waitForSelector(card+' form input');
+    await clickText('Cancel');
+    assert.match(await chosen(),/Town Supply/);
+    assert.deepEqual(await read(),before);
+    await clickText('Enter received quantities');
+  }
   const field=card+' input';
+  const submit=async()=>{
+    const sel=card+' [type=submit]';
+    // A review error can move the button below the visible part of the feed.
+    await page.$eval(sel,b=>b.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.waitForFunction(selector=>{
+      const button=document.querySelector(selector),r=button.getBoundingClientRect();
+      return !button.disabled&&button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    },{},sel);
+    await page.locator(sel).click();
+  };
   await page.waitForSelector(field);
   assert.equal((await page.$$(field)).length,2);
   await page.evaluate(value=>{window.deliveryMode=value},mode);
   for(const value of ['','0','-1','1e0','2.1251','99']){
     await page.$eval(field,(el,v)=>{el.value=v},value);
-    await page.click(card+' [type=submit]');
+    await submit();
     assert.ok(await page.$eval(card+' [role=status]',el=>el.textContent.includes('Enter')));
-    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),1);
+    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),search?2:1);
   }
   await page.$eval(field,el=>{el.value=''});
   await page.type(field,'2,125');
   await capture('entry');
   await page.evaluate(()=>window.changePreview=true);
-  await page.click(card+' [type=submit]');
+  await submit();
   await page.waitForFunction(()=>document.querySelector('.assist-delivery').innerText.includes('does not match'));
   const button=card+' [data-pending-change]';
   assert.equal(await page.$(button),null);
   assert.deepEqual(await read(),before);
-  await page.click(card+' [type=submit]');
+  await submit();
   await page.waitForSelector(button);
   assert.deepEqual(await read(),before);
   await capture('review');
@@ -31398,11 +31464,14 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
   assert.deepEqual(before,{stock:[10,10],received:[0,0],total:120,status:'Open',movements:[]});
   assert.deepEqual(after,{stock:[12.125,10],received:[2.125,0],total:120,status:'Partial',movements:[{product:String(tea),qty:2.125,user:String(owner)}]});
   const events=await page.evaluate(()=>window.events.filter(x=>x.route.includes('/deliveries/')));
-  assert.deepEqual(events.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
-  assert.ok(events[1].altered);
-  assert.equal(events[3].lost,mode==='lost');
-  assert.equal(events[4].verified,uncertain?undefined:true);
+  const flow=events.slice(search?1:0);
+  if(search)assert.equal(events[0].route.split('/').at(-1),'review');
+  assert.deepEqual(flow.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
+  assert.ok(flow[1].altered);
+  assert.equal(flow[3].lost,mode==='lost');
+  assert.equal(flow[4].verified,uncertain?undefined:true);
   assert.doesNotMatch(result,/Choose the open purchase/);
+  assert.deepEqual(await others(),untouched);
   fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({mode,width,question,result,tea,milk,owner,before,after,events,screens},null,2));
 });
 
@@ -43935,6 +44004,26 @@ test('stock report orders never substitute a full outlet or trust a caller selec
   const staff=await post('ask',{question:'Find products with negative inventory.'},{bearer:staffToken});
   await post('ask',{question,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
   assert.equal(await orders.countDocuments({}),initial);
+});
+
+test('delivery directions explain partial receipt without starting a transaction',async()=>{
+  const snapshot=async()=>Promise.all(['items','stocklogs','purchase_orders','receivings','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const check=async(question,expected)=>{
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help',reply.answer);
+    assert.equal(reply.mode,'purchase_guide');
+    assert.equal(reply.link,'#/purchaseorders');
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.match(reply.answer,expected);
+    assert(!reply.deliveries&&!reply.action&&!reply.presentation&&!reply.cloud_offer);
+  };
+  await check('How do I receive part of a purchase?',/Receive.*\nEnter only what arrived/);
+  cloud=false;subscriptionState='community';
+  await check('Record goods received from a supplier.',/Purchases.*Receive\.\nNo stock changed/);
+  await check('How do I receive part of a purchase?',/Leave the rest open/);
+  await check('Show outstanding purchase orders.',/Ordered and Partially received/);
+  assert.deepEqual(await snapshot(),before);
 });
 
 test('Community directs report reorders to manual review without a live purchase',async()=>{
@@ -62001,7 +62090,7 @@ test('customer product history and recommendations share scoped receipts and req
     scope,question,records,who,tea,catalog,stockAfter,result,follow,window,clarify,named,direct,explicit,exhausted,ambiguous,selected,history},null,2));
 });
 
-if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purchase reconciliation follows local issue dates and exports the reviewed discrepancies at '+width,async t=>{
+if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,390,768,1440])test('purchase reconciliation follows local issue dates and exports the reviewed discrepancies at '+width,async t=>{
   const dir=process.env.ASSIST_ORDER_MATCH;
   const branches=db.collection('branches'),saved=await branches.findOne({_id:branch});
   await branches.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
@@ -62041,12 +62130,14 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
     assert.deepEqual(rows.map(row=>row[0]),[['OVER','SPLIT'],['OVER'],['CURRENT']][i]);
     assert.equal(rows[0][3],i===2?'Closed short':'Invoice total differs · Unit cost differs · Over-delivered');
     if(!i)assert.equal(rows[1][3],'Matched');
+    if(i!==2)assert.equal(rows[0][4],'C recorded 126.00, invoiced 126.51 (0.51 higher); Rice cost 20 → 21; Rice 5 → 6');
     const card=(await page.$$('.assist-business-report')).at(-1);
     const links=await card.$$eval('tbody a',els=>els.map(e=>e.getAttribute('href')));
     assert.deepEqual(links,rows.map(r=>'#/purchaseorders/'+list.find(p=>p.po_id===r[0])._id));
     await page.evaluate(()=>{window.exported=null;[...document.querySelectorAll('.assist-feed button')].filter(b=>b.textContent==='Download review CSV').at(-1).click();});
     await page.waitForFunction(()=>window.exported);
     const csv=await page.evaluate(()=>window.exported);
+    assert.ok(csv.includes(rows[0][4]));
     assert.ok(csv.includes(rows[0][0]));
     await card.evaluate(el=>{const feed=el.closest('.assist-feed');feed.scrollTop+=el.getBoundingClientRect().top-feed.getBoundingClientRect().top-5;});
     assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -62213,7 +62304,7 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     const proof={kind,change,question,before:view(initial),after:view(fresh),answer:fresh.answer,saved:saved.intent};
     try{
       const current=view(fresh).find(row=>row[0]==='CHECK');
-      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Matched':'On time');
+      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Receipts agree · Invoice unchecked':'On time');
       if(change==='order')assert.equal(current,undefined);
       else if(kind==='supplier_performance')assert.equal(current[4],'Unverified');
       else if(change==='pending')assert.match(current[3],/unfinished/i);
@@ -62253,6 +62344,53 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     }
   });
 }
+
+test('invoice review explains per-receipt differences in saved precision and never certifies missing totals',async()=>{
+  const supplier_id=new ObjectId(),item_id=new ObjectId(),orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
+  const samples=[
+    ['INR','125.00','125.50','Matched','125.50 (0.50 higher)'],
+    ['KWD','125.000','124.499','Invoice total differs','124.499 (0.501 lower)'],
+    ['KWD','125.000','125.500','Matched','125.500 (0.500 higher)'],
+    ['INR','125.00',null,'Receipts agree · Invoice unchecked','invoice total missing'],
+    ['INR','125.00','invalid','Verify invoice amount','invoice amount unverified'],
+    ['INR','125.00','125.000000000000001','Verify invoice amount','invoice amount unverified'],
+  ];
+  for(const [i,[currencyCode,total_amount,invoice_total_declared]] of samples.entries()){
+    const source_po_id=new ObjectId();
+    await orders.insertOne({...scope,_id:source_po_id,supplier_id,supplier_name:'River',status:'closed',order_date:new Date(),po_id:'Q'+i,
+      items:[{item_id,item_name:'Tea',unit_cost:25,qty_ordered:5,qty_received:5}]});
+    await receipts.insertOne({...scope,supplier_id,source_po_id,receiving_id:'R'+i,date:new Date(),receiving_status:'Received',
+      currencyCode,currencyDigits:currencyCode==='KWD'?3:2,total_amount,invoice_total_declared,items:[{item_id,item_quantity:5,item_price:25}]});
+  }
+  const snapshot=async()=>Promise.all(['purchase_orders','receivings','items','stocklogs','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const reply=await ask('Match supplier invoices with purchase orders.');
+  for(const [i,[code,,,status,detail]] of samples.entries()){
+    const row=reply.presentation.rows.find(r=>r[0]==='Q'+i);
+    assert.equal(row[3],status);
+    assert.ok(row[4].endsWith(detail),row[4]);
+    if(i<3)assert.ok(row[4].startsWith('R'+i+' recorded '+code+' '));
+  }
+  assert.match(reply.answer,/3 need review\. 2 matched\.\nMissing invoice totals on 1 order\./);
+  const diff=await ask('Identify purchase order discrepancies.');
+  assert.deepEqual(diff.presentation.rows.map(r=>r[0]).sort(),['Q1','Q4','Q5']);
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_ORDER_MATCH)fs.writeFileSync(path.join(process.env.ASSIST_ORDER_MATCH,'Invoice-precision.json'),
+    JSON.stringify({samples,answer:reply.answer,comparison:reply.presentation.rows,exceptions:diff.presentation.rows,unchanged:true},null,2));
+  const download={...reply.purchase_export,intent:reply.intent,report_branch:String(branch)};
+  await receipts.updateOne({...scope,receiving_id:'R1'},{$set:{invoice_total_declared:'124.498'}});
+  await post('reports/purchase-review',download,{status:409});
+  const help=await ask('How do I match supplier invoices with purchase orders?');
+  assert.equal(help.mode,'purchase_guide');
+  cloud=false;subscriptionState='community';
+  for(const q of ['Match supplier invoices with purchase orders.','Identify purchase order discrepancies.']){
+    const guide=await ask(q);
+    assert.equal(guide.mode,'purchase_guide');
+    assert.equal(guide.answer.split('\n').length,2);
+    assert.match(guide.answer,/Purchases/);
+    assert(!guide.presentation&&!guide.action&&!guide.cloud_offer);
+  }
+});
 
 test('purchase order checks reconcile split arrivals, returns, invoice values and uncapped quantities',async()=>{
   const orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
@@ -62299,11 +62437,11 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   finally { await orders.updateOne({_id:list[0]._id},{$set:{po_id:list[0].po_id}}); }
   const rows=Object.fromEntries(result.presentation.rows.map(r=>[r[0],r]));
   assert.equal(Object.keys(rows).length,5);
-  assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Matched','—']);
+  assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Receipts agree · Invoice unchecked','A invoice total missing; B recorded 60.00, invoiced 60.50 (0.50 higher)']);
   assert.match(rows.OVER[3],/Invoice total differs.*Unit cost differs.*Over-delivered/);
-  assert.equal(rows.OVER[4],'Rice cost 20 → 21; Rice 5 → 6');
+  assert.equal(rows.OVER[4],'C recorded 126.00, invoiced 128.00 (2.00 higher); Rice cost 20 → 21; Rice 5 → 6');
   assert.equal(rows.SHORT[3],'Supplier differs · Closed short');
-  assert.equal(rows.OPEN[4],'Rice 5 → 2');
+  assert.equal(rows.OPEN[4],'E invoice total missing; Rice 5 → 2');
   assert.match(rows.EMPTY[3],/No linked receipt/);
   const exceptions=await ask('Identify purchase order discrepancies');
   assert.deepEqual(exceptions.presentation.rows,result.presentation.rows.filter(row=>row[0]!=='SPLIT'));
