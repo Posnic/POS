@@ -472,6 +472,37 @@ function comparisonChoice(question) {
     };
 }
 
+// Page lookup and live reporting share the same stock vocabulary. Only
+// match whole conditions so a product, outlet or exception stays in scope.
+function stockCondition(subject) {
+  const phrase = subject.replace(
+    /^(?:which |what |the )?(?:items|products|goods|skus) (?:that )?(?:are )?/,
+    ''
+  );
+  if (phrase !== subject) {
+    const comparison =
+      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum stock(?: levels?)?|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
+        phrase
+      );
+    if (comparison) {
+      if (comparison[1].endsWith('at')) return { below: false, exact: true };
+      return { below: !comparison[1].startsWith('at or ') };
+    }
+    if (
+      /^(?:running low|low on stock|need (?:reordering|restocking)|about to run out|(?:almost|nearly) (?:out of stock|sold out))$/.test(
+        phrase
+      )
+    )
+      return { below: false };
+  }
+  if (
+    /^(?:low inventory|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
+      subject
+    )
+  )
+    return { below: false };
+}
+
 function snapshot(question) {
   if (/^what(?:['’]s| is) (?:running )?low(?: on stock)?[?!.]*$/i.test(question.trim()))
     return { below: false };
@@ -511,7 +542,7 @@ function snapshot(question) {
     .trim()
     .replace(opening, '')
     .replace(closing, '');
-  const minimum = minimumLevel(subject);
+  const minimum = minimumLevel(subject) || stockCondition(subject.replace(listRequest, ''));
   if (minimum) return minimum;
   for (const parse of comparisons) {
     const resolved = parse(subject);
@@ -556,6 +587,7 @@ function unresolvedThreshold(question) {
   );
 }
 module.exports = {
+  stockCondition,
   comparisonChoice,
   refinement,
   resolveRefinement,

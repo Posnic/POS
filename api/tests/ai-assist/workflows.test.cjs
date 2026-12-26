@@ -13779,6 +13779,21 @@ test('scoped menu directions stay short across editions and distinguish matching
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
   for(const edition of [false,true]){
     cloud=edition;
+    for(const [question,pattern] of [
+      ['Where is the reorder list?',/^Open Low Stock/],
+      ['How to see what needs reordering?',/^Open Low Stock/],
+      ['How can I see items about to run out?',/^Open Low Stock/],
+      ['Where can I see low inventory?',/^Open Low Stock/],
+      ['Where can I find items below minimum stock?',/below the reorder point/],
+      ['Where can I find items at minimum stock?',/equal to the reorder point/],
+      ['Where is the out of stock report?',/^Open Items.*Out of stock/],
+      ['How to change low stock alert level?',/^Open Items.*\nSet its Reorder point/]
+    ]){
+      const reply=await ask(question);
+      assert.equal(reply.mode,'directory',question);
+      assert.match(reply.answer,pattern);
+      assert.ok(reply.answer.split('\n').length<=2&&!reply.cloud_offer&&!reply.proposal&&!reply.action);
+    }
     for(const question of ['how to find low stock ?', 'Where can I see low-stock items?', 'How do I check the low stock report?']){
       const reply=await ask(question);
       assert.equal(reply.mode,'directory',question);
@@ -13820,6 +13835,13 @@ test('mobile report directions offer live stock only in the active authorized ou
   const id=await item('MINT',{name:'Mint bars',available_quantity:2,reorder_point:4});
   await item('OTHER',{branch_id:otherBranch,name:'Hidden bars',available_quantity:1,reorder_point:4});
   const before=await db.collection('items').findOne({_id:id});
+  for(const level of ['below','at']){
+    const guide=await mobile('Where can I find items '+level+' minimum stock?');
+    assert.deepEqual(guide.suggestions,['Show items '+level+' minimum stock']);
+    const selected=await mobile(guide.suggestions[0]);
+    assert.equal(selected.link,'#/lowstockitems/filter/'+level);
+    assert.equal(selected.scope.branch_id,String(branch));
+  }
   for(const q of [question,'Where can I see low-stock items?','How do I check the low stock report?']){
     const guide=await mobile(q);
     assert.equal(guide.mode,'directory');
@@ -13853,7 +13875,7 @@ test('short page directions follow the current operator grants on every turn',as
   const grant=fields=>db.collection('users').updateOne({_id:cashier},{$set:fields});
   await grant({'access.item.read':false,'access.item.write':false,'access.receiving.write':false,
     'access.customer.read':false});
-  for(const question of ['how to find low stock ?','Where can I find my products?',
+  for(const question of ['Where can I see items below minimum stock?','Where is the out of stock report?','how to find low stock ?','Where can I find my products?',
     'Where to find a customer?', 'Can you tell me where to find low stock?',
     'Where are customers in my shop?', 'How can I get to my items in our store?']){
     const denied=await askStaff(question);
@@ -43158,7 +43180,14 @@ test('stock snapshot separates equality from shortages across languages and the 
     await item('ENOUGH',{available_quantity:7,reorder_point:5});
     await item('REMOTE',{available_quantity:1,reorder_point:1,branch_id:otherBranch});
     await item('OFF',{available_quantity:5,reorder_point:5,is_active:false});
+    for(const prompt of ['Show items below minimum stock','Which products are under their alert levels?']){
+      const report=await ask(prompt);
+      assert.equal(report.link,'#/lowstockitems/filter/below');
+      assert.deepEqual(report.presentation.rows.map(row=>row[0]).sort(),['Drink DEFAULT','Drink SHORT']);
+    }
+    assert.equal((await ask('Show items at or below their minimum stock')).presentation.rows.length,3);
     for(const prompt of [
+      'Show items at minimum stock',
       'Which products are exactly at their reorder points today?',
       'List items at the reorder level',
       'Show goods with stock equal to their minimum stock levels',
