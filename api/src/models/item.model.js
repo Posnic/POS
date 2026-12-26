@@ -325,6 +325,7 @@ class ItemModel {
     // Variant family link (V1) - the edit page's family strip reads these.
     variant_group_id: { type: 'ObjectId', select: true },
     variant_axis: { type: 'String', select: true },
+    variant_attributes: { type: 'Array', select: true },
     variant_value: { type: 'String', select: true },
     variant_parent_name: { type: 'String', select: true },
     /* IC0: the form wrote these long before the map knew them - any read
