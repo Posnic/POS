@@ -12,7 +12,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     const summary=document.createElement('summary');
     summary.textContent=t('lang_tab_more','More');
     touchMore.append(summary);
-    actions.prepend(touchMore);
+    root.querySelector('#sale-note').before(touchMore);
     const dialog=document.createElement('dialog');
     dialog.id='sale-coupon';
     dialog.setAttribute('aria-labelledby','coupon-title');
@@ -50,7 +50,8 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     function place(next){
         workspace=next;
         touchMore.hidden=!!workspace || !!current;
-        actions.hidden=!!workspace && !charges;
+        actions.hidden=!charges && (!!workspace || !current);
+        if(touchMore.hidden) touchMore.open=false;
         const target=current ? workspace?.tools || actions : workspace?.menu || touchMore;
         if(launch.parentElement!==target) {
             if(current && workspace) target.insertBefore(launch,workspace.more);
@@ -58,8 +59,18 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
             else target.prepend(launch);
         }
     }
-    on(summary,'keydown',event=>{
-        if(event.key==='Escape') touchMore.open=false;
+    on(root,'focusin',event=>{
+        if(touchMore.open && !touchMore.contains(event.target))touchMore.open=false;
+    });
+    on(root,'pointerdown',event=>{
+        if(touchMore.open && !touchMore.contains(event.target))touchMore.open=false;
+    });
+    on(touchMore,'keydown',event=>{
+        if(event.key==='Escape' && touchMore.open){
+            event.preventDefault();
+            touchMore.open=false;
+            summary.focus();
+        }
     });
     on(dialog,'close',()=>{
         if(signal.aborted || root.querySelector('dialog[open]'))return;

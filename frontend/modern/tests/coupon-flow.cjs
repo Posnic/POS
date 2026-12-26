@@ -46,6 +46,7 @@ module.exports=async function couponFlow(page,{db,origin}){
         await page.select('.layout-choice',layout);
         await wait('#coupon .coupon-saving');
         assert.match(await page.$eval('#coupon',el=>el.textContent),/BAKE10/);
+        if(layout==='grid')assert.ok(await page.$eval('#coupon',el=>el.offsetHeight<=54));
         await snap('till-applied-'+layout);
     }
     await page.click('#coupon');
@@ -56,6 +57,13 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.select('.layout-choice','grid');
     await page.click('.coupon-more summary');
     await wait('.coupon-more #coupon');
+    await snap('till-touch-more');
+    await press('Tab');
+    await wait('#coupon:focus');
+    await press('Escape');
+    await wait('.coupon-more summary:focus');
+    await closed();
+    await press('Enter');
     await page.click('#coupon');
     await wait('#coupon-code:focus');
     await page.keyboard.sendCharacter('BAKE10');
