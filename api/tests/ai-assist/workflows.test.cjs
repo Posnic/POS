@@ -36930,6 +36930,45 @@ test('localized on-hand widget refreshes a fractional stock count at '+width,asy
   fs.writeFileSync(path.join(dir,width+'-stock.json'),JSON.stringify({lang,question,follow,initial,refreshed}));
 });
 
+test('stock questions retain the product and requested count without starting a sale',async t=>{
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+ const coke=await item('COLA',{name:'Coke',available_quantity:3,reorder_point:5,selling_price:40,tax:18,tax_type:'exclusive'});
+ await item('DIET',{name:'Diet Coke',available_quantity:23,reorder_point:4});
+ await item('OTHER',{name:'Coke',available_quantity:98,branch_id:otherBranch});
+ const records=db.collection('items');
+ const sales=()=>Promise.all(['sales','transaction','stocklogs','purchase_orders'].map(k=>db.collection(k).find(scope).toArray()));
+ const before=await sales();
+ const {conversation_id}=await ask('we have coke already ?');
+ const follow=async question=>{
+  const result=await post('ask',{question,conversation_id});
+  assert.equal(result.intent,'item_availability',question+' '+result.answer);
+  assert.ok(!result.proposal&&!result.action&&!result.cash_review&&!result.purchase_review);
+  assert.ok(result.answer.split('\n').length<=2);
+  return result;
+ };
+ assert.match((await follow('How much stock is left?')).answer,/Coke · 3 on hand/);
+ assert.match((await follow('Is it low stock?')).answer,/Low stock.*\n2 below the alert level of 5/);
+ assert.deepEqual((await follow('Can I sell four of them?')).presentation.rows,[['Coke',4,3,'Short by 1']]);
+ await records.updateOne({_id:coke},{$set:{available_quantity:2}});
+ assert.deepEqual((await follow('How many more do I need?')).presentation.rows,[['Coke',4,2,'Short by 2']]);
+ assert.deepEqual((await follow('What about Diet Coke?')).presentation.rows,[['Diet Coke',4,23,'Available']]);
+ assert.match((await follow('What is its stock?')).answer,/Diet Coke · 23 on hand/);
+ assert.match((await follow('When should I reorder it?')).answer,/Above the alert level of 4/);
+ await records.updateOne({_id:coke},{$set:{available_quantity:5,reorder_point:null}});
+ await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:5}});
+ await follow('What about Coke?');
+ assert.match((await follow('Is this running low?')).answer,/At the alert level of 5/);
+ await records.updateOne({_id:coke},{$set:{track_inventory:false}});
+ assert.match((await follow('Do we have enough for 4?')).answer,/not tracked/);
+ await records.updateOne({_id:coke},{$set:{track_inventory:true,items_expiry_date:'2020-01-01'}});
+ assert.match((await follow('Can I sell 1 of them?')).answer,/Expired/);
+ await post('ask',{question:'how to find low stock ?',conversation_id});
+ const detached=await post('ask',{question:'Is it low stock?',conversation_id});
+ assert.ok(!detached.presentation&&!detached.action);
+ assert.match(detached.answer,/Which item/);
+ assert.deepEqual(await sales(),before);
+});
+
 test('stock on hand reports exact current quantities, units and expiry without quoting a sale',async()=>{
   await setMode('read');
   const entries=db.collection('items');
@@ -49593,6 +49632,115 @@ test('a recurring report requires approval, retries preparation and suspends aft
     question,scheduleId:approved._id,approvedTime:'08:15 UTC',preparation:first[0].status,retryAt:retry.next_run_at,
     finalState:end.last_status,enabled:end.enabled,senderCalls,attempts:end.run_attempts,deliveryAcknowledged:false
   },null,2));
+});
+
+test('supplier price comparison orders require a current unambiguous offer and explicit approval',async t=>{
+ const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+ const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
+ await db.collection('branches').updateOne({_id:branch},{$set:{currency:'INR'}});
+ const tea=await item('LEAF',{name:'Tea'}),coffee=await item('BEAN',{name:'Coffee'});
+ const receipts=db.collection('receivings');
+ const line=(id,name,sku,price)=>({item_id:String(id),item_name:name,item_sku:sku,item_quantity:2,item_price:price,tax_type:'exclusive'});
+ const bill=(supplier_name,c,p)=>({...scope,supplier_name,supplier_id:new ObjectId(),date:new Date(),currencyCode:'INR',receiving_status:'Received',items:[line(coffee,'Coffee','BEAN',c),line(tea,'Tea','LEAF',p)]});
+ const atlas=bill('Atlas',15,9),brook=bill('Brook',18,7);
+ await db.collection('suppliers').insertMany([atlas,brook].map(v=>({...scope,_id:v.supplier_id,company_name:v.supplier_name})));
+ await db.collection('items').updateOne({_id:coffee},{$set:{supplier_id:atlas.supplier_id,supplier_name:'Atlas'}});
+ await receipts.insertMany([brook,atlas,{...bill('Outside',1,1),branch_id:otherBranch}]);
+ const orders=db.collection('purchase_orders');
+ const count=()=>orders.countDocuments(scope);
+ const before=await count();
+ const stock=()=>db.collection('items').findOne({_id:coffee});
+ const initial=await stock();
+ const cheapest=()=>ask('Who is the cheapest supplier for Coffee?');
+ const order=async(question,report)=>post('ask',{question,conversation_id:report.conversation_id});
+ const confirm=(review,status=200)=>post('actions/confirm',{token:review.purchase_review},{status});
+ const denied=await cheapest();
+ await prefs.updateOne(key,{$pull:{allowed_actions:'purchase_order'}});
+ await post('ask',{question:'Order 4 from them',conversation_id:denied.conversation_id},{status:403});
+ assert.equal(await count(),before);
+ await prefs.updateOne(key,{$addToSet:{allowed_actions:'purchase_order'}});
+ const first=await ask('Compare supplier prices for Coffee over the last six months');
+ const report=await order('Who’s cheapest?',first);
+ const review=await order('Order 4 from them',report);
+ assert.ok(review.purchase_review,review.answer);
+ assert.deepEqual(review.presentation.rows,[['Coffee',4,15]]);
+ assert.equal(review.presentation.stats[0][1],'60.00');
+ assert.equal(await count(),before);
+ const saved=await confirm(review);
+ const po=await orders.findOne({_id:new ObjectId(saved.output.purchase_orders[0].id)});
+ assert.equal(String(po.supplier_id),String(atlas.supplier_id));
+ assert.equal(po.grand_total,60);
+ assert.equal(String(po.items[0].item_id),String(coffee));
+ assert.equal(po.items[0].qty_ordered,4);
+ assert.equal(po.status,'draft');
+ await confirm(review,400);
+ assert.equal(await count(),before+1);
+ const cancel=await order('Buy 4 at that price',await cheapest());
+ assert.ok(cancel.purchase_review,cancel.answer);
+ await post('actions/'+cancel.purchase_action_id+'/cancel',{token:cancel.purchase_review});
+ await confirm(cancel,400);
+ const stale=await order('Create a purchase order for 4 units',await cheapest());
+ assert.ok(stale.purchase_review,stale.answer);
+ const old=await cheapest();
+ await receipts.updateOne({_id:atlas._id},{$set:{'items.0.item_price':16}});
+ await confirm(stale,400);
+ const changed=await order('Order 4 from them',old);
+ assert.equal(changed.purchase_review,undefined);
+ assert.match(changed.answer,/comparison changed/i);
+ await receipts.updateOne({_id:atlas._id},{$set:{'items.0.item_price':18}});
+ const tie=await order('Order 4 from them',await cheapest());
+ assert.equal(tie.purchase_review,undefined);
+ assert.match(tie.answer,/choose one supplier/i);
+ await receipts.updateOne({_id:atlas._id},{$set:{'items.0.item_price':19}});
+ const mismatch=await order('Order 4 from them',await cheapest());
+ assert.equal(mismatch.purchase_review,undefined);
+ assert.match(mismatch.answer,/assignment/i);
+ assert.equal(await count(),before+1);
+ assert.deepEqual(await stock(),initial);
+});
+
+test('supplier report discovery binds operator filters to provider plans and outlet receipts',async t=>{
+ const catalog=await call(assistant+'capabilities?version=3&ids=report.supplierPrices,report.cheapestSupplier,report.supplierBalances');
+ assert.equal(catalog.reports.length,3);
+ for(const {name,parameters:{properties}} of catalog.reports){
+   if(name==='supplierBalances'){
+     assert.equal(properties.supplier.type,'string');
+     assert.ok(!properties.product&&!properties.period);
+   }else{
+     assert.equal(properties.product.type,'string');
+     assert.ok(properties.period.enum.includes('last six months'));
+     assert.ok(!properties.supplier);
+   }
+ }
+ const tea=await item('OLO48',{name:'Oolong'}),coffee=await item('COCO48',{name:'Cocoa Powder'});
+ const receipts=db.collection('receivings');
+ const line=(id,name,sku,price)=>({item_id:String(id),item_name:name,item_sku:sku,item_quantity:2,item_price:price,tax_type:'exclusive'});
+ const bill=(supplier_name,c,p)=>({...scope,total_amount:10,items_total:10,paid_amount:2,balance:8,payment_status:"partial",supplier_name,supplier_id:new ObjectId(),date:new Date(),currencyCode:'INR',receiving_status:'Received',items:[line(coffee,'Cocoa Powder','COCO48',c),line(tea,'Oolong','OLO48',p)]});
+ await receipts.insertMany([bill('Brook Scope',18,7),bill('Atlas Scope',15,9),{...bill('Outside',1,1),branch_id:otherBranch}]);
+const records=[];
+let plan;
+const fake=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:plan}})}}));
+for(const [question,input] of [
+ ['What have the vendors been charging us for Cocoa Powder?',{report:'supplierPrices'}],
+ ['What have the vendors been charging us for Cocoa Powder?',{report:'supplierPrices',product:'Cocoa Powder'}],
+ ['Who gave us the best buying price for Oolong?',{report:'cheapestSupplier',product:'Oolong'}],
+ ['What have the vendors been charging us for Diet Cocoa Powder?',{report:'supplierPrices',product:'Cocoa Powder'}],
+ ['How much is outstanding with Atlas Scope?',{report:'supplierBalances',supplier:'Atlas Scope'}],
+ ['Which unpaid bills are still open for Brook Scope?',{report:'supplierBalances',supplier:'Brook Scope'}],
+ ['What have the vendors been charging us for Cocoa Powder over the last six months?',{report:'supplierPrices',product:'Cocoa Powder'}],
+ ['Which unpaid bills are still open for Brook Scope?',{report:'supplierBalances'}]
+]){
+ plan=input;const calls=fake.mock.callCount();const r=await ask(question);
+ records.push({label:question,plan,intent:r.intent,answer:r.answer,calls:fake.mock.callCount()-calls,rows:r.presentation?.rows});
+ }
+ assert.deepEqual(records.map(r=>r.intent),['clarification','supplier_prices','cheapest_supplier','clarification','supplier_balances','supplier_balances','supplier_prices','clarification']);
+ for(const i of [1,6])assert.deepEqual(records[i].rows.map(r=>r.slice(0,2)),[['Cocoa Powder · COCO48','Atlas Scope'],['Cocoa Powder · COCO48','Brook Scope']]);
+ assert.match(records[2].answer,/Oolong .*Brook Scope .*INR 7/);
+ assert.equal(records[4].calls,0);
+ assert.equal(records[4].answer,'Atlas Scope · Due INR 8.00');
+ assert.equal(records[5].answer,'Brook Scope · Due INR 8.00');
+ assert.match(records[6].answer,/last six months/);
 });
 
 test('supplier price comparisons retain one item and period through follow-ups and exports',async t=>{

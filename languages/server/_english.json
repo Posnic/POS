@@ -2316,6 +2316,12 @@
   "Open Inventory → Items and search by name or SKU.\\nCheck the quantity for this branch. Untracked items have no stock count.": [
     "src/services/ai-assist-price-estimate.js"
   ],
+  "Open Low Stock for this branch and find the item.\\nSubtract the quantity on hand from the alert level to see the shortfall.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
+  "Open Low Stock for this branch and search for the item.\\nCompare the quantity on hand with its alert level.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
   "Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.": [
     "src/services/ai-assist-workflows.js"
   ],
@@ -4245,6 +4251,12 @@
   ],
   "Which product should I add?": [
     "src/services/ai-assist-cash-sales.js"
+  ],
+  "Which product should I compare? Give its full name or SKU.": [
+    "src/services/ask-posnic-routing.js"
+  ],
+  "Which supplier balance should I check? Give the full supplier name.": [
+    "src/services/ask-posnic-routing.js"
   ],
   "Wish and quotes retrieved successfully": [
     "src/models/dashboard.model.js"

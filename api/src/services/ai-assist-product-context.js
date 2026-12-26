@@ -12,7 +12,7 @@ function savedProduct(last) {
 
 // Resolve a reference only. Each caller must reload the active product and
 // check permissions and current values before preparing a new approval.
-async function productForEdit(req, db, last, kind) {
+function productForRead(req, last) {
   if (!last || req.body.checkout_draft || last.checkout_draft_active) return null;
   const branch = String(req.tenantContext.branchId);
   if (
@@ -35,11 +35,22 @@ async function productForEdit(req, db, last, kind) {
   if (last.intent === 'item_availability') return last.catalogTargetId;
   if (savedProduct(last)) return last.itemId;
 
+  return null;
+}
+
+async function productForEdit(req, db, last, kind) {
+  if (last?.intent !== 'catalog_review') return productForRead(req, last);
+  if (
+    req.body.checkout_draft ||
+    last.checkout_draft_active ||
+    last.catalog_branch !== String(req.tenantContext.branchId)
+  )
+    return null;
+
   // Editing cancels the old review. Never reuse the cancelled approval or
   // carry a pending proposal into a different operation.
   const conversation = req.body.conversation_id;
   if (
-    last.intent !== 'catalog_review' ||
     last.catalog_kind !== kind ||
     !['price', 'cost', 'item_tax'].includes(kind) ||
     typeof conversation !== 'string' ||
@@ -59,4 +70,4 @@ async function productForEdit(req, db, last, kind) {
   return row?.conversation_id === conversation && row.op?.kind === kind ? String(row.itemId) : null;
 }
 
-module.exports = { productForEdit, savedProduct };
+module.exports = { productForRead, productForEdit, savedProduct };
