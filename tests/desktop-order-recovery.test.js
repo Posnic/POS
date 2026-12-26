@@ -247,3 +247,59 @@ test('a long submission keeps its actions visible and all lines available',()=>{
  assert.equal(lines.querySelectorAll('li').length,16);
  a.dom.window.close();
 });
+test('pending checkout only dispatches a fresh paid counter sale for the same register', async t=>{
+ const a=app(true);
+ t.after(()=>a.dom.window.close());
+ const sales=fs.readFileSync('frontend/static/script/js/modules/js/sales.js','utf8');
+ a.w.eval(sales.slice(sales.indexOf('PosnicPro.sales.openPaidDrawer ='),sales.indexOf('PosnicPro.sales._num =')));
+ const attempts=[];
+ a.w.electronAPI={cashDrawer:{afterSale:async id=>{attempts.push(id);return {success:true};}}};
+ let register='shift';
+ a.w.PosnicPro.sales.saleRegisterId=()=>register;
+ const submit=(key,options={})=>{
+  const payload={idempotencyKey:key,register_id:'shift',sale_process:options.process};
+  const entry=options.hold?a.journal.saveHold(payload):a.journal.save(payload);
+  register='shift';
+  a.recovery.retry(entry);
+  if(options.switch)register='other';
+  const id=key.padStart(24,'0');
+  a.calls.at(-1)[1]({type:'success',data:{sales_id:id,drawerSale:options.noMarker?undefined:id,duplicate:options.duplicate}});
+  assert.ok(!a.journal.pending().some(item=>item.id===key));
+ };
+ submit('1',{duplicate:true});
+ submit('2',{hold:true});
+ submit('3',{switch:true});
+ submit('4',{process:'KOT'});
+ submit('5',{noMarker:true});
+ assert.deepEqual(attempts,[]);
+ submit('6');
+ submit('7',{process:'Add'});
+ assert.deepEqual(attempts,['6'.padStart(24,'0'),'7'.padStart(24,'0')]);
+});
+for (const field of ['server','branch','user']) {
+ test('late paid recovery after changing '+field+' stays with the original till', t=>{
+  const a=app(true);
+  t.after(()=>a.dom.window.close());
+  const attempts=[];
+  a.w.PosnicPro.sales.saleRegisterId=()=> 'shift';
+  a.w.PosnicPro.sales.openPaidDrawer=data=>attempts.push(data);
+  const entry=a.journal.save({idempotencyKey:'late-paid',register_id:'shift',sale_process:'Add'});
+  const original=a.scope[field];
+  const id='a'.repeat(24);
+  a.recovery.retry(entry);
+  assert.equal(a.calls.length,1);
+  a.scope[field]='other';
+  a.calls[0][1]({type:'success',data:{sales_id:id,drawerSale:id}});
+  assert.deepEqual(attempts,[]);
+  assert.equal(a.journal.pending().length,0);
+  a.scope[field]=original;
+  const pending=a.journal.pending().find(item=>item.id===entry.id);
+  assert.ok(pending);
+  a.recovery.retry(pending);
+  assert.equal(a.calls.length,2);
+  assert.equal(a.calls[1][0].data,a.calls[0][0].data);
+  a.calls[1][1]({type:'success',data:{sales_id:id,duplicate:true}});
+  assert.ok(!a.journal.pending().some(item=>item.id===entry.id));
+  assert.deepEqual(attempts,[]);
+ });
+}
