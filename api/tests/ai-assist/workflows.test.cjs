@@ -78576,3 +78576,60 @@ test('same clock sales resolves the local cutoff and never expands to the full p
     assert.equal(sameClock(q),false);
   assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
 });
+
+test('report preview clock follows the current conversation without creating a second report',async()=>{
+  const first=await ask("Every morning, send me yesterday's business summary.");
+  assert.equal(first.intent,'schedule_setup');
+  assert.equal(first.schedule_setup.report,'sales');
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  const later=await follow('Make that 6 pm instead');
+  assert.equal(later.intent,'schedule_setup',later.answer);
+  assert.deepEqual(later.schedule_setup,{...first.schedule_setup,hour:18,minute:0});
+  assert.equal(later.schedule_request_id,first.schedule_request_id);
+  assert.match(later.answer,/Every day at 18:00/);
+  const earlier=await follow('At 7:15 am please');
+  assert.deepEqual(earlier.schedule_setup,{...first.schedule_setup,hour:7,minute:15});
+  assert.equal(earlier.schedule_request_id,first.schedule_request_id);
+  const spaced=await follow('Make it 9 p m');
+  assert.deepEqual(spaced.schedule_setup,{...first.schedule_setup,hour:21,minute:0});
+  const midnight=await follow('midnight');
+  assert.deepEqual(midnight.schedule_setup,{...first.schedule_setup,hour:0,minute:0});
+  await follow('Show my sales today');
+  assert.equal((await follow('Make that 8 pm')).schedule_setup,undefined);
+  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
+test('report preview clock keeps weekday and alert rules after invalid time and protects saved reports',async()=>{
+  const service=require('../../src/services/ask-posnic-schedule.service');
+  const first=await ask('Email me a low stock report every Monday at 8 am');
+  assert.equal(first.schedule_setup?.weekday,1,first.answer);
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  const invalid=await follow('Change it to 25:10');
+  assert.match(invalid.answer,/one local delivery time/);
+  assert(!invalid.schedule_setup&&!invalid.schedule_request_id&&!invalid.pending_schedule_clock);
+  const later=await follow('6:45 pm');
+  assert.deepEqual(later.schedule_setup,{...first.schedule_setup,hour:18,minute:45});
+  assert.equal(later.schedule_request_id,first.schedule_request_id);
+  const ctx={licenseId:license,branchId:branch,userId:owner};
+  const input={...later.schedule_setup,request_id:later.schedule_request_id,destination:'operator@example.invalid'};
+  await service.save(ctx,input);
+  await assert.rejects(service.save(ctx,{...input,hour:8,minute:0}),{status:409});
+  const col=db.collection('ask_posnic_schedules');
+  const before=await col.find().toArray();
+  assert.equal(before.length,1);
+  assert.equal(before[0].hour,18);
+  const saved=await follow('change it to noon');
+  assert.equal(saved.intent,'schedule_management',saved.answer);
+  assert.match(saved.answer,/already saved/);
+  assert(!saved.schedule_setup);
+  assert.deepEqual(await col.find().toArray(),before);
+});
+
+test('report preview clock ignores unrelated commands, multiple clocks and automatic watches',async()=>{
+  const service=require('../../src/services/ask-posnic-schedule.service');
+  for(const text of ['6','6 pm or 7 pm','6 pm IST','Do not change it to 6 pm','Sell 6','at 6 pm and send now','6 pm tomorrow']){
+    assert.equal(await service.reviseClock(text,()=>assert.fail(text),{}),null);
+  }
+  const watch={intent:'schedule_setup',schedule_request_id:'test-report-preview',schedule_setup:{frequency:'watch',report:'stockout_alert'}};
+  assert.equal(await service.reviseClock('at noon',async()=>watch,{}),null);
+});

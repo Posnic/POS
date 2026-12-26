@@ -1101,7 +1101,25 @@ class AskPosnicController {
           data: await schedules.managementSummary(await scheduleDisplayContext(req), question),
         });
       }
-      const scheduleDraft = checkSchedules && schedules.setupFromQuestion(question);
+      const revised =
+        checkSchedules &&
+        isOwner(req) &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        (await schedules.reviseClock(
+          question,
+          () =>
+            platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }),
+          scheduleContext(req)
+        ));
+      if (revised?.saved) {
+        await require('../services/ai-assist-access').requireMode(req, 'settings');
+        const data = await schedules.managementSummary(await scheduleDisplayContext(req), question);
+        data.answer = 'This report is already saved. Open Scheduled Reports to change its time.';
+        return res.json({ type: 'success', data });
+      }
+      const scheduleDraft =
+        checkSchedules && (revised?.draft || schedules.setupFromQuestion(question));
       if (scheduleDraft) {
         if (['replenishment', 'stockout_alert'].includes(scheduleDraft.report) && isOwner(req)) {
           const { branch } = await require('../utils/branch-access').context(req);
@@ -1204,7 +1222,7 @@ class AskPosnicController {
         if (!denied) {
           data.link = '#/settings/ai';
           const { timezone } = await scheduleDisplayContext(req);
-          data.schedule_request_id = require('node:crypto').randomUUID();
+          data.schedule_request_id = revised?.requestId || require('node:crypto').randomUUID();
           data.schedule_setup = {
             ...scheduleDraft,
             ...platform.scope(req),
@@ -1250,7 +1268,14 @@ class AskPosnicController {
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        const message = revised?.pending
+          ? {
+              ...data,
+              pending_schedule_clock: revised.pending,
+              schedule_request_id: revised.requestId,
+            }
+          : data;
+        await platform.saveMessage(req, data.conversation_id, 'assistant', message);
         return res.json({ type: 'success', data });
       }
       if (req.assistAccess.cloud && req.body.conversation_id) {

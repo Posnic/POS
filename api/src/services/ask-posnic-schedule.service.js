@@ -1009,6 +1009,68 @@ function setupFromQuestion(question) {
   return draft;
 }
 
+function scheduleRequestId(doc, requestId) {
+  const scope = [doc.license, doc.branch_id, doc.user_id, doc.source || 'assist', requestId];
+  return new ObjectId(
+    crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
+  );
+}
+
+// Only revise the latest unsaved preview. Keep the same create request so
+// submitting two versions cannot schedule duplicate deliveries.
+async function reviseClock(question, previous, context) {
+  const text = question.trim().replace(/\s+/g, ' ');
+  const match =
+    /^(?:please )?(?:(?:make|change|move|set) (?:it|that|the time)(?: to)? |instead )?(?:at )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)(?: instead)?(?: please)?[.!?]*$/i.exec(
+      text
+    );
+  if (!match || (/^\d+$/.test(match[1]) && !/\bat\b/i.test(text))) return null;
+  const last = await previous();
+  const draft = last?.schedule_setup || last?.pending_schedule_clock;
+  const requestId = last?.schedule_request_id;
+  if (
+    last?.intent !== 'schedule_setup' ||
+    !draft ||
+    !requestId ||
+    !FREQUENCIES.has(draft.frequency) ||
+    !supportsReport(draft.report)
+  )
+    return null;
+  const scope = {
+    license: String(context.licenseId),
+    branch_id: String(context.branchId),
+    user_id: String(context.userId),
+  };
+  const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  if (
+    await col.findOne(
+      { ...scope, _id: scheduleRequestId(scope, requestId) },
+      { projection: { _id: 1 } }
+    )
+  )
+    return { saved: true };
+  const time = match[1].replace(/([ap])\.? ?m\.?$/i, '$1m');
+  const clock = deliveryClock('at ' + time, draft.frequency, []);
+  const revised = {};
+  for (const key of [
+    'report',
+    'frequency',
+    'weekday',
+    'channel',
+    'stock_alert',
+    'exceptions_only',
+    'proposal_limit',
+    'stale_hours',
+    'decline_percent',
+    'expiry_days',
+    'expiry_alert',
+  ]) {
+    if (Object.hasOwn(draft, key)) revised[key] = draft[key];
+  }
+  if (clock.clarification) return { draft: clock, pending: revised, requestId };
+  return { draft: { ...revised, ...clock }, requestId };
+}
+
 function nextRun(schedule, from = new Date()) {
   if (schedule.report === 'stockout_alert' && schedule.frequency === 'watch')
     return new Date(+from + 60000);
@@ -1283,17 +1345,8 @@ async function save(context, input, resume) {
   if (!input.id && input.request_id !== undefined) {
     if (typeof input.request_id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.request_id))
       throw new Error('Invalid schedule request ID.');
-    const scope = [
-      doc.license,
-      doc.branch_id,
-      doc.user_id,
-      doc.source || 'assist',
-      input.request_id,
-    ];
     doc.create_fingerprint = crypto.createHash('sha256').update(JSON.stringify(doc)).digest('hex');
-    doc._id = new ObjectId(
-      crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
-    );
+    doc._id = scheduleRequestId(doc, input.request_id);
   }
   doc.updated_at = new Date();
   doc.next_run_at = nextRun(doc);
@@ -1919,6 +1972,7 @@ module.exports = {
   managementRequest,
   managementSummary,
   setupFromQuestion,
+  reviseClock,
   save,
   pause,
   requestRun,
