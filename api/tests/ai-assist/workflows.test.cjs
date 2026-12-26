@@ -64826,6 +64826,19 @@ test('product quantity offers keep the exact item through approval and mixed-bil
  assert.equal(redemptions.length,1);
  assert.equal(String(redemptions[0].sale_id),String(bill._id));
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),initialOrders);
+ const revenue=()=>ask('Which products generated the most revenue today?');
+ const ranking=await revenue();
+ const report={intent:ranking.intent,from:ranking.scope.from,to:ranking.scope.to,report_branch:String(branch),check:ranking.ranking_export.check};
+ const original=[['Diet Coke',3,270],['Coke 500ml',3,80]];
+ assert.deepEqual(ranking.presentations[0].rows,original);
+ assert.deepEqual((await post('reports/product-ranking',report)).rows,original.map(row=>['INR',...row]));
+ await post('reports/product-ranking',report,{bearer:staffToken,status:403});
+ const profit=await ask('Which products generated the highest gross profit today?');
+ assert.deepEqual(profit.presentations[0].rows,[['Diet Coke',3,270,75,195],['Coke 500ml',3,80,75,5]]);
+ const sales=db.collection('sales');
+ await sales.updateOne({_id:bill._id},{$inc:{'coupon_pricing.receipt.0.paid':1}});
+ assert.match((await revenue()).answer,/unallocated/);
+ await sales.updateOne({_id:bill._id},{$set:{coupon_pricing:bill.coupon_pricing}});
  const route='receipts/'+bill._id+'/refund-';
  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
  assert.deepEqual(bill.coupon_pricing.lineDiscountMinor,[4000,0]);
@@ -64844,6 +64857,16 @@ test('product quantity offers keep the exact item through approval and mixed-bil
    const row=await db.collection('sales').findOne({_id:bill._id});
    assert.equal(row.items_return.length,i+1);
    assert.equal(row.items_total,cents/100);
+   const facts=require('../../src/services/business-item-metrics').itemSaleContribution(row,
+     {id:branch,license,currency:'INR',currencyDigits:2,timezone:'Asia/Kolkata'}).entries;
+   const remaining=facts.reduce((map,e)=>map.set(e.name,(map.get(e.name)||0)+e.billedSalesMinor-e.refundsMinor),new Map());
+   assert.equal(remaining.get('Coke 500ml'),[8000,5333,2667,0,0,0][i]);
+   assert.equal(remaining.get('Diet Coke'),[18000,18000,18000,18000,9000,0][i]);
+   if(i===1){
+     const updated=await revenue();
+     assert.deepEqual(updated.presentations[0].rows,[['Diet Coke',2,180],['Coke 500ml',2,53.33]]);
+     await post('reports/product-ranking',report,{status:409});
+   }
    assert.equal(row.items_return_total,(35000-cents)/100);
  }
  assert.deepEqual(await stock(),before);
