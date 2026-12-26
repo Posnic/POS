@@ -269,7 +269,23 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts)});
     if(browseReceipts && !readReceipt){
-        const picker=mountReceiptPicker(root,null,{on,t,locale,digits,browseReceipts});
+        const canStartReturn=()=>refund && !refund.find.disabled && !refund.pending &&
+            !pending && !uncertain && !cart.size && !life.signal.aborted;
+        const picker=mountReceiptPicker(root,null,{on,t,locale,digits,browseReceipts,
+            async returnAction(record){
+                if(!canStartReturn() || !refundClient.cashOnly || record.currencyCode!==currency ||
+                    record.currencyDigits!==digits)return;
+                // Only an explicitly opened receipt gets a read-only eligibility check.
+                // Opening the return dialog rechecks the live sale and pending requests.
+                const review=await refundClient.review({id:record._id});
+                if(review?.unavailable || !review?.lines?.length || review.id!==record._id ||
+                    review.number!==record.sales_id || !canStartReturn())return;
+                return ()=>{
+                    if(canStartReturn())refund.open({_id:record._id,sale_number:record.sales_id},
+                        ()=>picker.refresh(record._id));
+                };
+            }
+        });
         billActions.register(picker.trigger,picker.dialog);
     }
     const renderPoints=mountLoyalty(root,{

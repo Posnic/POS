@@ -9,7 +9,7 @@ export function receiptAmount(locale,policy,value,digits=2){
 
 // Read-only picker. Keep the dialog underneath the receipt so Escape restores
 // the selected row, scroll position and filters without another list request.
-export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open}){
+export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='browse-receipts';
@@ -144,6 +144,18 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
                                 return row;
                             }));
+                            // A failed optional return check never hides a readable receipt.
+                            if(returnAction){
+                                const start=await returnAction(record).catch(()=>null);
+                                if(!start || seq!==request || version!==current || !dialog.open)return;
+                                const action=document.createElement('button');
+                                action.type='button';
+                                action.className='return-items';
+                                action.setAttribute('aria-haspopup','dialog');
+                                action.textContent=t('lang_modern_return_items','Return items');
+                                action.onclick=start;
+                                detail.append(action);
+                            }
                         }catch(reason){
                             if(!dialog.open || version!==current || denied(reason) || seq!==request)return;
                             const message=document.createElement('bdi');

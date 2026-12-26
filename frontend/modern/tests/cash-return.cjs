@@ -103,6 +103,38 @@ module.exports=async function cashReturn(page,{db},session){
         }
         console.log('STATE linked buyer, access revoked, wrong branch and loyalty receipt blocked');
     }
+    if(process.argv.includes('--revoke-refund')){
+        const users=db.collection('users');
+        let reads=0;
+        page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/keyboard-return-review')reads++;});
+        const browse=async()=>{
+            await wait('.kb-extra summary');
+            await page.click('.kb-extra summary');
+            await page.click('#browse-receipts');
+            await wait('#receipt-picker li > button');
+            await page.click('#receipt-picker li > button');
+            await wait('#receipt-picker .receipt-lines div');
+            assert.match(await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText),/Croissant/);
+        };
+        assert.equal((await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',
+            'access.pos.refund':false,'access.pos.reprint_receipt':true}})).modifiedCount,1);
+        const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-return-review',{timeout:10000});
+        await browse();
+        assert.equal((await denied).status(),403);
+        assert.equal(await page.$('#receipt-picker .return-items'),null);
+        await key('Escape');
+        await page.reload();
+        await wait('#product-query');
+        assert.equal(await page.$('#find-return'),null);
+        await browse();
+        assert.equal(await page.$('#receipt-picker .return-items'),null);
+        assert.equal(reads,1,'No refund request after the restricted role reloads');
+        assert.equal(await stock(),before-3);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        await capture('history-without-return');
+        console.log('STATE receipt remains readable after refund revoked, no refund requests after reload');
+        return;
+    }
     const localized=process.argv.includes('--return-languages');
     const attempts=[];
     page.on('request',request=>{
@@ -122,12 +154,37 @@ module.exports=async function cashReturn(page,{db},session){
         }
         const digits=new Intl.NumberFormat(code,{useGrouping:false}).format;
         await page.select('.layout-choice',['keyboard','grid','modern'][i]);
+        const fromHistory=process.argv.includes('--from-receipt') && i!==1;
         await wait('#find-return');
-        await page.focus('#find-return');
-        await key('Enter');
-        await wait('#refund-number');
-        await page.keyboard.type(sale.sales_id);
-        await key('Enter');
+        if(fromHistory){
+            const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
+            await page.click('.'+menu+' summary');
+            await page.click('#browse-receipts');
+            await wait('#receipt-picker li > button');
+            await page.keyboard.type(sale.sales_id);
+            await key('Enter');
+            await wait('#receipt-picker li > button');
+            await page.focus('#receipt-picker li > button');
+            await key('Enter');
+            await wait('#receipt-picker .return-items');
+            await capture('from-history'+i);
+            await key('Tab');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('#receipt-picker .return-items')));
+            await key('Enter');
+            await wait('#refund .refund-line input');
+            assert.equal(await page.$('#refund-number'),null);
+            assert.equal(await stock(),before-3+i);
+            await key('Escape');
+            await wait('#receipt-picker .return-items:focus');
+            assert.equal(await db.collection('stocklogs').countDocuments(),1+i);
+            await key('Enter');
+        }else{
+            await page.focus('#find-return');
+            await key('Enter');
+            await wait('#refund-number');
+            await page.keyboard.type(sale.sales_id);
+            await key('Enter');
+        }
         await wait('#refund .refund-line input');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('.refund-line input')),true);
         await key('ArrowUp');
@@ -263,6 +320,13 @@ module.exports=async function cashReturn(page,{db},session){
         await key('Escape');
         await page.waitForFunction(()=>!document.querySelector('#refund').open);
         assert.equal(await page.$('.sandbox-preview'),null);
+        if(fromHistory){
+            await wait('#receipt-picker li > button:focus .return-state');
+            assert.equal(await page.$eval('#receipt-picker input[name=number]',el=>el.value),sale.sales_id);
+            await key('Escape');
+            await page.waitForFunction(()=>!document.querySelector('#receipt-picker').open);
+            await key('F2');
+        }
         await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:5000});
         await capture('outcome'+i);
         if(process.argv.includes('--return-receipts')){
@@ -290,7 +354,7 @@ module.exports=async function cashReturn(page,{db},session){
             const money=new Intl.NumberFormat(code,{style:'currency',currency:'INR',currencyDisplay:'code'});
             assert.ok(info.includes(money.format(40*(i+1))), 'Cumulative return amount');
             assert.ok(info.includes(money.format(40*(2-i))), 'Remaining receipt total');
-            assert.ok(!await page.$(row+' .receipt-lines button'),'A fully returned bill is not a network failure');
+            if(i===2)assert.ok(!await page.$(row+' .receipt-lines button'),'A fully returned bill is not a network failure');
             if(i<2)assert.ok(info.includes(digits(2-i)+' × Croissant'));
             else assert.ok(!info.includes('Croissant'));
             await key('Escape');

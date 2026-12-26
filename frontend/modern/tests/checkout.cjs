@@ -27,12 +27,15 @@ module.exports=async function checkout(page,db,session){
     };
     await scan();
     if(process.argv.includes('--history')){
+        let returnChecks=0;
+        page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/keyboard-return-review')returnChecks++;});
         const {license,branch_id}=await db.collection('users').findOne({username:'bakery'});
         const rows=Array.from({length:13},(_,i)=>({
             license,branch_id,branch:branch_id,sales_id:'B.'+(100+i),customer_name:'Sample '+i,
             date:new Date(Date.UTC(2026,2,8,10,i)),sale_process:'Add',payment_status:'Paid',
             sales_total:10,currencyCode:'USD',currencyDigits:2,items:[{name:'Croissant',quantity:2}]
         }));
+        rows[11].currencyCode=session.currency;
         rows[12].sale_process='Cancel';
         await db.collection('sales').insertMany(rows);
         const before=await page.$eval('.lines',el=>el.innerText);
@@ -144,6 +147,7 @@ module.exports=async function checkout(page,db,session){
             assert.match(await page.$eval('.lines',el=>el.innerText),/Croissant/);
             console.log('STATE narrow RTL, dropped detail, retry focus, revoked permission, clear and draft passed');
         }
+        assert.equal(returnChecks,0,'An active basket must not trigger background return reviews');
         console.log('STATE receipt page two, exact and partial search, quantity, basket and scan focus passed across layouts');
         return;
     }
