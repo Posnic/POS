@@ -8565,7 +8565,7 @@ $(function () {
         for(const order of orders){
             const card=businessReport({
                 version:1,layout:'stockPlanning',title:prefix+order.supplier_name,
-                note:source?.day?'Price recorded '+source.day+' before tax. Check the current cost before saving.':'',
+                note:source?.day?order.supplier_name+' · Price recorded '+source.day+' before tax. Verify the cost before saving.':'',
                 stats:[[currency?'Draft total · '+currency:'Draft total',purchaseReviewTotal(order)]],
                 columns:['Item','Quantity','Unit cost','Line total'],
                 rows:order.items.map((item,i)=>[
