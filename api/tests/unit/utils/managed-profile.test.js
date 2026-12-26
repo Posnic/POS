@@ -109,7 +109,19 @@ test('counter message reads recheck both the cashier and the live register direc
     users: { registers: [register] },
     branches: { register: [{ register_id: register }] },
   };
-  const model = { getCollection: (name) => ({ findOne: async () => records[name] }) };
+  const model = {
+    getCollection: (name) => ({
+      findOne: async (filter) => {
+        expect(filter).toMatchObject({
+          disabled: { $ne: true },
+          isActive: { $ne: false },
+          is_active: { $ne: false },
+          activate: name === 'users' ? true : { $ne: false },
+        });
+        return records[name];
+      },
+    }),
+  };
   const check = () => registeredUser(model, branch, register, actor, license);
   expect(await check()).toBe(true);
   records.users.registers = ['5'.repeat(24)];
