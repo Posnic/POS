@@ -61,6 +61,20 @@ module.exports = async function counterMessages(model, req) {
     );
     return { recorded: result.modifiedCount === 1 };
   }
+  const session = String(matches[0]._id);
+  if (req.query?.session !== undefined && req.query.session !== session) return null;
+  if (req.query?.pending === '1') {
+    // Count only this counter's unanswered entries. Never preload message text.
+    const pending = await rows.countDocuments(
+      {
+        recipients: {
+          $elemMatch: { key, acknowledgedAt: { $exists: false }, closedAt: { $exists: false } },
+        },
+      },
+      { limit: 100, maxTimeMS: 2000 }
+    );
+    return { session, pending };
+  }
   const query = { 'recipients.key': key };
   const before = req.query?.before;
   if (before !== undefined) {
@@ -74,16 +88,14 @@ module.exports = async function counterMessages(model, req) {
     .maxTimeMS(3000)
     .toArray();
   return {
-    session: String(matches[0]._id),
+    session,
     next: page.length > 20 ? String(page[19]._id) : null,
-    messages: page
-      .slice(0, 20)
-      .map((r) => ({
-        id: String(r._id),
-        text: r.text,
-        createdAt: r.createdAt,
-        acknowledgedAt: r.recipients[0].acknowledgedAt,
-        closedAt: r.recipients[0].closedAt,
-      })),
+    messages: page.slice(0, 20).map((r) => ({
+      id: String(r._id),
+      text: r.text,
+      createdAt: r.createdAt,
+      acknowledgedAt: r.recipients[0].acknowledgedAt,
+      closedAt: r.recipients[0].closedAt,
+    })),
   };
 };
