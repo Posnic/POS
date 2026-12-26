@@ -15,9 +15,19 @@ function savedProduct(last) {
 async function productForEdit(req, db, last, kind) {
   if (!last || req.body.checkout_draft || last.checkout_draft_active) return null;
   const branch = String(req.tenantContext.branchId);
-  if (last.intent === 'price_estimate') {
+  if (
+    last.intent === 'price_estimate' ||
+    (last.intent === 'item_availability' && !last.catalogItemName)
+  ) {
     const lines = last.basket_context;
-    if (last.scope?.branch_id !== branch || !Array.isArray(lines) || lines.length !== 1)
+    if (
+      last.scope?.branch_id !== branch ||
+      last.presentations?.length > 1 ||
+      !Array.isArray(lines) ||
+      lines.length !== 1 ||
+      lines[0]?.alternatives?.length ||
+      lines[0]?.recommended
+    )
       return null;
     return lines[0]?.id;
   }
