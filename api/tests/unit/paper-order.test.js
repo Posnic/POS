@@ -16,6 +16,7 @@ jest.mock('../../src/utils/branch-access', () => ({
     throw Object.assign(new Error(message), { status });
   },
 }));
+const reading = require('../../src/services/order-reading');
 const service = require('../../src/services/paper-order');
 jest.mock('../../src/services/mobile-pos', () => ({ allowed: jest.fn(), context: jest.fn() }));
 const mobile = require('../../src/services/mobile-pos');
@@ -27,6 +28,7 @@ const id = '12345678-1234-4234-8234-123456789abc';
 const c = { license: 'tenant', branchId: 'branch', branch: { captain_paper_orders: true } };
 let req, photos, sales, usage, sendS3, sendOCR;
 beforeEach(() => {
+  jest.spyOn(reading, 'available').mockReturnValue(true);
   jest.clearAllMocks();
   mobile.allowed.mockReturnValue(true);
   mobile.context.mockResolvedValue({ ...c, config: { photoOrders: true } });
@@ -58,6 +60,28 @@ beforeEach(() => {
     .mockResolvedValue({ Blocks: [{ BlockType: 'LINE', Text: 'CB 5', Confidence: 98 }] });
   s3.S3Client.mockImplementation(() => ({ send: sendS3 }));
   textract.TextractClient.mockImplementation(() => ({ send: sendOCR }));
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+test('suspension blocks old opt-ins before storage, quota or recognition', async () => {
+  reading.available.mockRestore();
+  expect(reading.available()).toBe(false);
+  await expect(service.options(req)).resolves.toMatchObject({
+    enabled: false,
+    orderReading: false,
+    stagedPhotoUpload: false,
+  });
+  await expect(service.mobileOptions(req)).resolves.toMatchObject({
+    enabled: false,
+    orderReading: false,
+  });
+  for (const run of [service.settings, service.upload, service.recognize, service.mobileRecognize]) {
+    await expect(run(req)).rejects.toMatchObject({ status: 403 });
+  }
+  expect(sendS3).not.toHaveBeenCalled();
+  expect(sendOCR).not.toHaveBeenCalled();
+  expect(usage.updateOne).not.toHaveBeenCalled();
 });
 
 test('staging uploads privately without invoking recognition or consuming scan quota', async () => {

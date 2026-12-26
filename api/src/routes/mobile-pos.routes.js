@@ -387,7 +387,7 @@ router.post(
     )
       mobile.fail('Choose an offline period of 1 to 72 hours and a valid tax rate.');
     const config = {
-      photoOrders: s.photoOrders === undefined ? c.config.photoOrders : s.photoOrders === true,
+      // Preserve stored preferences while order reading is suspended.
       historyDays,
       historyMaxReceipts,
       offlineHours: s.offlineHours,
