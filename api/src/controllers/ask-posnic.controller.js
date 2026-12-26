@@ -2386,6 +2386,7 @@ class AskPosnicController {
       let op =
         (await catalog.resumeAvailability(req, question)) ||
         catalog.parse(question) ||
+        (await require('../services/ai-assist-item-tax').resume(req, question)) ||
         (await catalog.resumePrice(req, question)) ||
         (await require('../services/ai-assist-budget-coupon').follow(req, question)) ||
         (await require('../services/ai-assist-clearance').follow(req, question)) ||
