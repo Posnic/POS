@@ -828,7 +828,7 @@ body.customer-display .contentbar {
 #sales_restaurant_filters .history-restaurant-results :is(.select2-container, .select2-dropdown) {
     display:block; position:static !important; width:100% !important;
 }
-#sales_restaurant_filters .select2-results__options { max-height:min(180px, 24dvh); }
+#sales_restaurant_filters .select2-results__options { max-height:min(var(--history-results-height, 176px), 24dvh); }
 #sales_restaurant_filters .select2-results__option { padding:10px; min-height:44px; overflow-wrap:anywhere; }
 #sales_restaurant_filters .select2-search__field { min-height:40px; width:100%; }
 #sales_restaurant_filters :is(.select2-selection, .select2-search__field):focus-visible {

@@ -865,6 +865,10 @@ PosnicPro.sales = {
                     var room = Math.min(180, window.innerHeight * 0.24) + 80;
                     var shift = Math.min(controls.top - box.top - 8, controls.bottom + room - box.bottom);
                     if (shift > 0) dialog[0].scrollTop += Math.ceil(shift);
+                    // Reserve room for the search input, gap and border inside a short dialog.
+                    var available = box.bottom - panel[0].getBoundingClientRect().bottom - 76;
+                    var rows = Math.max(2, Math.min(4, Math.floor(available / 44)));
+                    results[0].style.setProperty('--history-results-height', (rows * 44) + 'px');
                 });
                 field.on('select2:open.restaurantPicker', function () {
                     results.find('.select2-search__field').attr({
