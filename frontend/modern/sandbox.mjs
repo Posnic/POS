@@ -53,8 +53,8 @@ async function start(client) {
                 orders.textContent=t('lang_table_kot_activity','Table / KOT activity');
                 choices.append(orders,dashboard);
                 main.append(choices);
-                tableOrders(main,primary,client,owner,t);
                 primary.focus();
+                tableOrders(main,primary,client,owner,t);
                 return;
             }
             const needsRegister=reason?.code==='REGISTER_REQUIRED';

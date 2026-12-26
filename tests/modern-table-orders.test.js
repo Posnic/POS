@@ -5,7 +5,7 @@ const {JSDOM}=require('jsdom');
 
 async function setup(ctx){
     const {tableOrders}=await import('../frontend/modern/table-orders.mjs');
-    const dom=new JSDOM('<main><header><a href="/">Floor</a></header></main>');
+    const dom=new JSDOM('<main><header><a href="/">Floor</a></header></main>',{url:'https://till.invalid/'});
     const doc=dom.window.document;
     const original={document:global.document,window:global.window};
     global.document=doc;
@@ -69,4 +69,46 @@ test('composition clears stale links and old replies cannot refill another branc
     await new Promise(resolve=>setTimeout(resolve,10));
     assert.equal(query('nav a'),null);
     assert.equal(query('[role=status]').textContent,'Unavailable');
+});
+
+test('Back rechecks the saved page, restores by ticket ID and consumes only its own history key',async ctx=>{
+    const {doc,next,query,key}=await setup(ctx);
+    const win=doc.defaultView;
+    win.history.replaceState({other:'preserve'},'');
+    (await next()).send(['1','2','3','4','5','6'],true);
+    query('input').focus();
+    key('PageDown');
+    (await next()).send(['7','8']);
+    const selected=query('nav a:last-child');
+    selected.addEventListener('click',e=>e.preventDefault(),{once:true});
+    selected.click();
+    assert.equal(win.history.state.posnicTableReturn.ticket,'8');
+    win.dispatchEvent(new win.PageTransitionEvent('pageshow',{persisted:true}));
+    assert.equal(query('nav a'),null);
+    const fresh=await next();
+    assert.equal(fresh.offset,6);
+    fresh.send(['8','7']);
+    assert.equal(doc.activeElement.hash,'#/kot_v2/8');
+    assert.deepEqual(win.history.state,{other:'preserve'});
+});
+
+test('a closed table never transfers selection to its replacement or another branch',async ctx=>{
+    const {doc,next,query}=await setup(ctx);
+    const win=doc.defaultView;
+    (await next()).send(['old']);
+    const restore=async branch=>{
+        win.history.replaceState({posnicTableReturn:{user:'u',branch,term:'patio',start:6,ticket:'old'}},'');
+        win.dispatchEvent(new win.PageTransitionEvent('pageshow',{persisted:true}));
+        return next();
+    };
+    (await restore('a')).send([]);
+    const first=await next();
+    assert.equal(first.offset,0);
+    first.send(['replacement']);
+    assert.equal(doc.activeElement,query('.table-orders div button'));
+    const changed=await restore('elsewhere');
+    assert.equal(changed.term,'');
+    assert.equal(changed.offset,0);
+    changed.send(['different']);
+    assert.equal(query('nav a:focus'),null);
 });

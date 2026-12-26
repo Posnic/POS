@@ -68,10 +68,17 @@ export function tableOrders(main,primary,client,owner,t){
                 if(!sameScope() || data?.user!==session.user || data.branch!==session.branch ||
                     !Array.isArray(data.rows))return failed();
                 // Another till may have settled the final order while paging.
-                if(offset && !data.rows.length)return load(0,0,focus && document.activeElement===input);
+                if(offset && !data.rows.length)return load(0,0,document.activeElement===input && focus);
+                let selected;
                 for(const row of data.rows){
                     const link=add('a',list);
                     link.href='dashboard.html#/kot_v2/'+encodeURIComponent(row.id);
+                    if(focus?.ticket===row.id)selected=link;
+                    link.addEventListener('click',event=>{
+                        if(event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+                            !sameScope() || token!==serial)return;
+                        remember({user:session.user,branch:session.branch,term:input.value,start,ticket:row.id});
+                    });
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
                     if(row.order)add('bdi',add('span',link,t('lang_order','Order')+' '),row.order);
                 }
@@ -82,7 +89,9 @@ export function tableOrders(main,primary,client,owner,t){
                 next.disabled=!data.more;
                 range.textContent=data.rows.length?numbers.format(start+1)+(data.rows.length>1?'–'+numbers.format(start+data.rows.length):''):'';
                 if(focus && document.activeElement===input){
-                    (focus==='last'?list.lastChild:list.firstChild)?.focus();
+                    // A different order can occupy the same position after settlement.
+                    if(focus.ticket)(selected || refresh).focus();
+                    else (focus==='last'?list.lastChild:list.firstChild)?.focus();
                 }
             },failed);
         },delay);
@@ -129,7 +138,35 @@ export function tableOrders(main,primary,client,owner,t){
         }else return;
         e.preventDefault();
     }
-    window.addEventListener('storage',()=>{if(!sameScope())load(0);});
-    window.addEventListener('pageshow',e=>{if(e.persisted)load(0);});
-    load(0);
+    // The return point belongs to this history entry, never to a shared device preference.
+    function remember(value){
+        try{
+            const state={...window.history.state};
+            if(value)state.posnicTableReturn=value;
+            else delete state.posnicTableReturn;
+            window.history.replaceState(state,'');
+        }catch{ /* A restricted webview can still open the ticket. */ }
+    }
+    function resume(){
+        const saved=window.history.state?.posnicTableReturn;
+        if(saved)remember(null);
+        if(!saved || !sameScope() || saved.user!==session.user || saved.branch!==session.branch ||
+            typeof saved.term!=='string' || saved.term.length>input.maxLength ||
+            typeof saved.ticket!=='string' || !saved.ticket ||
+            !Number.isInteger(saved.start) || saved.start<0 || saved.start>999999 || saved.start%size){
+            input.value='';
+            load(0);
+            return;
+        }
+        input.value=saved.term;
+        load(saved.start,0,{ticket:saved.ticket});
+    }
+    window.addEventListener('storage',()=>{
+        if(sameScope())return;
+        input.value='';
+        remember(null);
+        load(0);
+    });
+    window.addEventListener('pageshow',e=>{if(e.persisted)resume();});
+    resume();
 }

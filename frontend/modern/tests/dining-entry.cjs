@@ -240,4 +240,13 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await tickets.countDocuments(),count);
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     console.log('STATE active table paging, literal search, exclusions and keyboard detail passed');
+    await page.goBack({waitUntil:'domcontentloaded'});
+    await focusOrder('K-204');
+    assert.equal(await page.$eval('#table-query',element=>element.value),'k-204');
+    assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
+    assert.equal(await page.evaluate(()=>window.history.state?.posnicTableReturn),undefined);
+    assert.equal(await tickets.countDocuments(),count);
+    assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
+    await snap('resumed');
+    console.log('STATE Back restored the same filtered order without a write');
 };
