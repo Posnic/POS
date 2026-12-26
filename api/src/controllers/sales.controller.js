@@ -529,46 +529,38 @@ class SalesController extends BaseController {
    * priced. The client only says how many points the customer wants to spend;
    * the server decides what that is worth, against this branch's loyalty rules
    * and the customer's real balance, and caps it at the configured share of the
-   * bill. An invalid or stale request is dropped (the sale proceeds at full
-   * price) rather than allowed to fail the sale.
+   * bill. An invalid redemption must never silently become a full-price sale.
    */
   async prepareLoyaltyRedemption(req, payload) {
+    const raw = payload.redeem_points ?? payload.loyalty_redeem_points;
+    payload.loyalty_redeem_points = 0;
+    delete payload.loyalty_redeem_value;
+    delete payload.loyalty_point_rate;
+    if (raw == null || raw === '' || raw === 0 || raw === '0') return true;
+    const requested = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+    if (
+      !Number.isSafeInteger(requested) ||
+      requested < 1 ||
+      !mongoose.Types.ObjectId.isValid(String(payload.customer_id))
+    )
+      return false;
     try {
-      const requested = Math.max(
-        0,
-        parseInt(
-          payload.redeem_points != null ? payload.redeem_points : payload.loyalty_redeem_points,
-          10
-        ) || 0
-      );
-      // The server owns these fields; never trust a client-sent value.
-      payload.loyalty_redeem_points = 0;
-      delete payload.loyalty_redeem_value;
-      delete payload.loyalty_point_rate;
-      if (!requested || !payload.customer_id) return;
-      if (!mongoose.Types.ObjectId.isValid(String(payload.customer_id))) return;
-
       const ctx = this.buildLoyaltyCtx(req);
       const cfg = await loyaltyService.getConfig(ctx.branchId);
-      if (!cfg || !cfg.enabled) return;
+      if (!cfg || !cfg.enabled) return false;
 
       const CustomerRepository = require('../repositories/customer.repository');
       const cust = await new CustomerRepository().findById(payload.customer_id);
       const available = cust && cust.loyalty ? Number(cust.loyalty.points) || 0 : 0;
       const billBasis = Number(payload.loyalty_bill_total || payload.sales_total || 0);
       const r = LoyaltyService.computeRedeem(requested, billBasis, available, cfg);
-      if (!r.valid) {
-        console.error('[loyalty] redemption ignored:', r.error);
-        return;
-      }
+      if (!r.valid || !(r.value > 0)) return false;
       payload.loyalty_redeem_points = r.points;
       payload.loyalty_redeem_value = r.value;
       payload.loyalty_point_rate = Number(cfg.redeem_value) / Number(cfg.redeem_points);
-    } catch (e) {
-      console.error('[loyalty] prepare redemption skipped:', e && e.message);
-      payload.loyalty_redeem_points = 0;
-      delete payload.loyalty_redeem_value;
-      delete payload.loyalty_point_rate;
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1000,16 +992,52 @@ class SalesController extends BaseController {
       // the discounts that reach processSale are ones the branch's rules, the
       // customer's balance and the coupon's limits actually allow. A held bill
       // earns and spends nothing.
+      const pointsRefused = () =>
+        res.status(422).json({
+          type: 'error',
+          unavailableAdjustment: 'points',
+          message: 'Check the customer balance and points before continuing.',
+        });
+      if (payload.loyalty_expected_value !== undefined) {
+        if (
+          processValue !== 'Add' ||
+          payload.business_decision_id ||
+          !payload.customer_id ||
+          !Number.isSafeInteger(payload.redeem_points) ||
+          payload.redeem_points < 1 ||
+          !Number.isFinite(payload.loyalty_expected_value) ||
+          payload.loyalty_expected_value <= 0 ||
+          !Number.isFinite(payload.sales_total) ||
+          payload.sales_total < 0
+        )
+          return pointsRefused();
+        if (
+          !this.checkPermission('customer', 'read', user) ||
+          user.access?.customer?.read === false ||
+          !this.checkPermission('customers', 'read', user)
+        )
+          return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+        // Reviewed tills price only after item, manual and coupon reductions.
+        context.counterPoints = { points: payload.redeem_points, total: payload.sales_total };
+        payload.loyalty_redeem_points = 0;
+        delete payload.loyalty_redeem_value;
+        delete payload.loyalty_point_rate;
+      }
       if (processValue !== 'Hold') {
-        await this.prepareLoyaltyRedemption(req, payload);
+        if (!context.counterPoints && !(await this.prepareLoyaltyRedemption(req, payload)))
+          return pointsRefused();
         // The reviewed till quotes against server-priced lines. The amount
         // submitted by the cashier is a comparison only, never a discount.
         const reviewed = payload.coupon_expected_discount !== undefined;
         if (reviewed) {
           if (context.branchSettings?.module_marketing_enable !== true)
             return this.error(res, 'Coupons are unavailable for this branch.', 403);
-          if (typeof payload.coupon_code !== 'string' || !payload.coupon_code.trim() ||
-              !Number.isFinite(payload.coupon_expected_discount) || payload.coupon_expected_discount <= 0)
+          if (
+            typeof payload.coupon_code !== 'string' ||
+            !payload.coupon_code.trim() ||
+            !Number.isFinite(payload.coupon_expected_discount) ||
+            payload.coupon_expected_discount <= 0
+          )
             return this.error(res, 'Review the coupon before completing the sale.', 422);
           context.counterCoupon = {
             code: payload.coupon_code,
@@ -1117,6 +1145,7 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (result.unavailableAdjustment === 'points') return pointsRefused();
         if (result.reservationInterrupted)
           return this.error(res, 'Check the receipt before retrying this credit checkout.', 409);
         if (result.stockUncertain) {

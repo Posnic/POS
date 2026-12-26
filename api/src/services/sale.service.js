@@ -1261,14 +1261,15 @@ const processSale = async (
       ),
     };
     let loyalty;
-    if (preview && pointsPreview) {
-      if (counter && pointsPreview.canReadCustomer === true) {
+    const reviewedPoints = !preview && context.counterPoints;
+    if ((preview && pointsPreview) || reviewedPoints) {
+      if (counter && (reviewedPoints || pointsPreview.canReadCustomer === true)) {
         loyalty = await require('./loyalty-checkout').quotePoints(
           data,
           context,
           pricingCustomer,
           sale_tot_amount,
-          pointsPreview.points
+          reviewedPoints ? reviewedPoints.points : pointsPreview.points
         );
       }
       if (!loyalty || loyalty.insufficient)
@@ -1316,6 +1317,19 @@ const processSale = async (
               'The outlet total differs from the displayed bill. Review prices and charges before saving.',
           };
       }
+    }
+    if (reviewedPoints) {
+      const header = calculateSaleHeader(data, sale_tot_amount, context);
+      if (
+        header.loyaltyRedeemPoints !== reviewedPoints.points ||
+        header.loyaltyRedeemValue !== data.loyalty_expected_value ||
+        header.salesTotalForDoc !== reviewedPoints.total
+      )
+        return {
+          status: false,
+          unavailableAdjustment: 'points',
+          message: 'Check the customer balance and points before continuing.',
+        };
     }
     if (context.counterCoupon) {
       const header = calculateSaleHeader(data, sale_tot_amount, context);
@@ -1366,7 +1380,7 @@ const processSale = async (
         require('../utils/currency').counterPolicy(counterBranch).currencyDigits
       );
     }
-    if (loyalty) decisionPricing.loyalty = loyalty;
+    if (preview && loyalty) decisionPricing.loyalty = loyalty;
     if (preview) return { status: true, data: decisionPricing };
 
     // Generate Sales ID if New.

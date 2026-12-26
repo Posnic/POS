@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 
-// Isolated, read-only review. The fixture requests review_points for the
-// selected member only. Never submit payment or emulate a loyalty response.
-module.exports=async function reviewPoints(page,{db,origin}){
+// Isolated review. Only the explicit settlement fixture continues to a
+// synthetic cash sale. Never emulate a loyalty response.
+module.exports=async function reviewPoints(page,{db,origin},settle=false){
     assert.equal(new URL(page.url()).origin,origin);
     assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
@@ -85,8 +85,39 @@ module.exports=async function reviewPoints(page,{db,origin}){
         await press('Enter');
         await due('39.00');
         console.log('STATE lower balance stopped payment, 3 available, revised 2 worth 1');
+        if(settle){
+            await press('F9');
+            await wait('#cash-given:focus');
+            await press('Enter');
+            await wait('#confirm:focus:enabled');
+            await snap('points-payment');
+            await press('Enter');
+            await wait('#product-query:focus');
+            await snap('points-paid');
+            assert.equal(await page.$$eval('.lines>div',rows=>rows.length),0);
+            assert.ok(await page.$eval('#points',button=>button.hidden));
+            const sale=await db.collection('sales').findOne({customer_id:member});
+            assert.deepEqual([sale.sales_total,sale.multi_payment.Cash,sale.loyalty_redeem_points,sale.loyalty_redeem_value],[39,39,2,1]);
+            const entries=await db.collection('loyalty_ledger').find({sale_id:sale._id,customer_id:member}).toArray();
+            assert.deepEqual(entries.filter(row=>row.type==='redeem').map(row=>row.points),[-2]);
+            assert.equal((await members.findOne({_id:member})).loyalty.points,3+entries.reduce((sum,row)=>sum+row.points,0));
+            assert.equal(await db.collection('sales').countDocuments(),1);
+            assert.equal(await db.collection('stocklogs').countDocuments(),1);
+            for(let index=0;index<30 && !await page.$('.sandbox-preview:focus');index++)await press('Tab');
+            assert.ok(await page.$('.sandbox-preview:focus'));
+            await press('Enter');
+            await wait('.sandbox-receipt[open]');
+            const slip=await page.$eval('.sandbox-receipt',el=>el.innerText);
+            assert.match(slip,/Points\s+[-−]₹1[.]00/);
+            assert.match(slip,/₹39[.]00/);
+            await snap('points-receipt');
+            await press('Escape');
+            await wait('#product-query:focus');
+            console.log('STATE keyboard settlement 39 cash, 2 redeemed, one sale, one stock movement, receipt, scanner ready');
+            return;
+        }
     }finally{
-        await balance(3,20);
+        if(!settle)await balance(3,20);
     }
     await page.focus('#points');
     await press('Enter');
