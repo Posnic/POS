@@ -413,6 +413,18 @@ function priceReference(input) {
   return { price, unit, includesTax: priceText !== input };
 }
 
+function remainingStock(text) {
+  const input = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )/i, '');
+  // Do not turn "do we have" into a literal product name. Keep named
+  // products, locations and date qualifiers for their own handlers.
+  return /^how (?:many|much)(?: of (?:it|them|those))? (?:(?:is|are) |do (?:we|i) (?:still )?have )?(?:left|in stock|on hand|remaining)$/i.test(
+    input
+  );
+}
+
 async function followUp(req, text, subject, local) {
   if (req.body.cart_review) return null;
   const input = text
@@ -442,7 +454,8 @@ async function followUp(req, text, subject, local) {
       shortagesOnly: subject === 'alternatives' && /\b(?:when|if)\b/.test(input),
     };
   }
-  if (!req.body.conversation_id && !price && !unit) return null;
+  const remaining = remainingStock(input);
+  if (!req.body.conversation_id && !price && !unit && !remaining) return null;
   if (
     /^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(
       input
@@ -460,12 +473,7 @@ async function followUp(req, text, subject, local) {
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
   const sale = /^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
-  const stock =
-    local?.position !== undefined ||
-    local?.again ||
-    /^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(
-      input
-    );
+  const stock = remaining || local?.position !== undefined || local?.again;
   const available = /^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision = /^(?:what|how) about (.+)$/.exec(input);
   const ref = subject ? 'them' : stock ? undefined : price || (sale || available || revision)?.[1];
@@ -486,8 +494,9 @@ async function followUp(req, text, subject, local) {
     !/^(?:it|that|this|these|those|them|the same|the same items?)$/.test(target)
   )
     return null;
-  const missingItem =
-    unit || (price && !subject && quantityOnly?.name !== 'them' && !ordinal)
+  const missingItem = remaining
+    ? { kind: 'stock', clarify: 'Which product should I check? Give the item name or SKU.' }
+    : unit || (price && !subject && quantityOnly?.name !== 'them' && !ordinal)
       ? { kind: 'price', clarify: 'Which item do you mean? Give the item name or SKU.' }
       : null;
   if (!req.body.conversation_id) return missingItem;
@@ -501,7 +510,7 @@ async function followUp(req, text, subject, local) {
   const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
   const fromCatalog =
     ((prior?.intent === 'item_availability' && prior.catalogItemName) ||
-      (savedProduct && (price || unit))) &&
+      (savedProduct && (price || unit || stock || available))) &&
     !sale &&
     !subject &&
     !revision &&
@@ -881,14 +890,16 @@ async function fromChat(req, question, prefs, selected) {
   if (!req.assistAccess.cloud) {
     if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
     const { price, unit, includesTax } = priceReference(text);
-    if (!unit && subject !== 'price' && !(price && includesTax)) return null;
+    const stock = remainingStock(text) || onHandItem(text);
+    if (!stock && !unit && subject !== 'price' && !(price && includesTax)) return null;
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
     const data = {
       intent: 'help',
-      answer:
-        'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
+      answer: stock
+        ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
+        : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
     await platform.saveMessage(req, conversation_id, 'assistant', data);
