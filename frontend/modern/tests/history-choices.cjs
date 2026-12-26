@@ -248,6 +248,47 @@ module.exports = async function historyChoices(page,{origin,db}) {
  await focusVisible();
  console.log('STATE page two focus',secondBill);
  await capture('history-return');
+ // Simulate one failed detail read. Retry must go to the real isolated API.
+ const failNext=mode=>page.evaluate(mode=>{
+    const original=PosnicPro.get;
+    const id=document.activeElement.closest('tr').dataset.id;
+    PosnicPro.get=function(path,done,fail){
+        if(path!=='sales/'+id) return original.apply(this,arguments);
+        PosnicPro.get=original;
+        if(mode==='late') window.pendingHistoryAnswer=()=>fail({status:503});
+        else if(mode==='wrong') done({type:'success',data:{_id:id,branch_id:'another-branch',sales_id:'Wrong outlet'}});
+        else fail({status:mode});
+    };
+ },mode);
+ const returned=()=>page.waitForFunction(bill=>location.hash==='#/sales' &&
+    PosnicPro.sales._lastHistoryQuery?.page===2 &&
+    document.activeElement.matches('#sales_list_rows .sl-bill button') &&
+    document.activeElement.textContent===bill,{timeout:10000},secondBill);
+ await failNext(503);
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>document.activeElement.matches('[data-receipt-retry]'),{timeout:5000});
+ await capture('history-recovery');
+ const retryRead=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/'+before.find(b=>b.sales_id===secondBill)._id) &&
+    r.request().method()==='GET',{timeout:15000});
+ await page.keyboard.press('Enter');
+ assert.ok([200,304].includes((await retryRead).status()));
+ await page.waitForSelector(close,{visible:true,timeout:12000});
+ assert.equal(await page.$eval('#sales_doc .p-doc-title',e=>e.textContent),secondBill);
+ await page.keyboard.press('Escape');
+ await returned();
+ for(const mode of [403,'wrong','late']){
+    await failNext(mode);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement.matches('[data-receipt-close]'),{timeout:5000});
+    assert.ok(await page.$eval('#sales_doc',el=>!el.querySelector('[data-receipt-retry],.q-grand') && !el.textContent.includes('Wrong outlet')));
+    await page.keyboard.press('Enter');
+    await returned();
+ }
+ await page.keyboard.press('Enter');
+ await page.waitForSelector(close,{visible:true,timeout:12000});
+ await page.evaluate(()=>{window.pendingHistoryAnswer();delete window.pendingHistoryAnswer;});
+ assert.equal(await page.$eval('#sales_doc .p-doc-title',e=>e.textContent),secondBill);
+ console.log('STATE history recovery retry, denied, outlet mismatch, late response',secondBill);
  await page.evaluate(()=>{location.hash='#/dashboard';});
  await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:10000});
  console.log('STATE history receipt',grand);

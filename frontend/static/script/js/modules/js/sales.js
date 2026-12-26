@@ -1260,18 +1260,41 @@ PosnicPro.sales = {
         if (window.location.hash.slice(2) !== 'sales/' + id) {
             hasher.setHash('sales/' + id);
         }
-        $('#sales_doc').html('<div class="text-center text-muted" style="padding:60px;"><lang class="lang_loading_4">Loading ...</lang></div>');
+        // Keep a way back even when the receipt service is slow or offline.
+        var pane = $('#sales_doc');
+        var moveFocus = keyboardOrigin && document.activeElement === keyboardOrigin;
+        var state = $('<div class="sale-read-state p-4">');
+        var message = $('<p role="status">').text(PosnicPro.i18n.t('lang_loading_4', 'Loading ...')).appendTo(state);
+        var actions = $('<div class="d-flex flex-wrap">').appendTo(state);
+        var close = $('<button type="button" class="btn btn-light" data-receipt-close>')
+            .text(PosnicPro.i18n.t('lang_close_title', 'Close')).on('click', function () {
+                if (self._receiptRequest === requestKey) self.closeDoc(true);
+            }).appendTo(actions);
+        pane.empty().append(state);
+        if (moveFocus) close.trigger('focus');
+        function unavailable(retryable) {
+            if (!isCurrent()) return;
+            message.addClass('text-danger').text(PosnicPro.i18n.t('lang_could_not_open_this_sale', 'Could not open this sale.'));
+            if (!retryable) return;
+            var retry = $('<button type="button" class="btn btn-primary" data-receipt-retry>')
+                .text(PosnicPro.i18n.t('lang_retry', 'Retry')).one('click', function () {
+                    // Repeat only the original read, never a print or payment.
+                    if (isCurrent()) self.openDoc(id, this);
+                }).prependTo(actions);
+            if (document.activeElement === close[0]) retry.trigger('focus');
+        }
         PosnicPro.get('sales/' + id, function (response) {
             if (!isCurrent()) { return; }
             if (!response || response.type !== 'success' || !response.data ||
                 String(response.data._id) !== String(id) ||
                 (response.data.branch_id && outlet && String(response.data.branch_id) !== String(outlet))) {
-                $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
+                unavailable(false);
                 return;
             }
+            var focusToolbar = document.activeElement === close[0];
             PosnicPro.sales.renderSaleDoc(response.data);
             PosnicPro.ACLForModule('sales');
-            if (keyboardOrigin && document.activeElement === keyboardOrigin) {
+            if (focusToolbar) {
                 $('#sales_doc [data-t-title="lang_show_or_hide_the_list"]').trigger('focus');
             }
             // In the stacked layout the list precedes the receipt. Bring the
@@ -1285,9 +1308,9 @@ PosnicPro.sales = {
                     }
                 });
             }
-        }, function () {
-            if (!isCurrent()) { return; }
-            $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
+        }, function (xhr) {
+            var status = xhr && xhr.status;
+            unavailable(!status || status === 408 || status === 429 || status >= 500);
         });
     },
     closeDoc: function (restore) {

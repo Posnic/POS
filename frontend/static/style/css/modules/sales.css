@@ -885,3 +885,10 @@ body.customer-display .contentbar {
 .saleshist-split #sales_list_rows tr.sales-row:hover:not(.is-active) {
     background:var(--theme-table-row-hover) !important;
 }
+
+#sales_doc .sale-read-state .d-flex { gap:8px; }
+#sales_doc .sale-read-state button { min-height:44px; white-space:normal; overflow-wrap:anywhere; }
+#sales_doc .sale-read-state button:focus-visible {
+    outline:2px solid var(--theme-text-primary) !important;
+    outline-offset:2px;
+}
