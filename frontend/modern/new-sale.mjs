@@ -10,6 +10,7 @@ import { mountHolds } from './holds.mjs';
 import { mountSaleNotes } from './sale-notes.mjs';
 import { mountTip, quotedDue, tipLabel } from './tips.mjs';
 import { mountLoyalty, outcome } from './loyalty.mjs';
+import { mountBillActions } from './bill-actions.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
 import { lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
@@ -270,7 +271,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         },
         apply:offer=>{points=offer;update();}
     });
+    const billActions=couponsEnabled || tipsEnabled ? mountBillActions(root,{on,signal:life.signal,t}) : null;
     const coupon = couponsEnabled ? mountCoupon(root,{
+        actions:billActions,
         t,on,signal:life.signal,money,
         customerName:customerLabel,
         chooseCustomer:findCustomers ? ()=>openCustomerPicker() : undefined,
@@ -279,6 +282,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     }) : undefined;
     let tip;
     const renderTip = tipsEnabled ? mountTip(root, {
+        actions:billActions,
         on, t, money, currency, digits, locale,
         apply(value) { tip=value; update(); }
     }) : undefined;
@@ -316,7 +320,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     on(compact,'change',() => {
         // These dialogs are mounted outside the cart. Keep their openers
         // visible so the browser can restore focus on dismissal.
-        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-charges[open],#customer-picker[open],#customer-entry[open]')));
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-tip[open],#sale-charges[open],#customer-picker[open],#customer-entry[open]')));
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
@@ -1797,7 +1801,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     }
     on(wide,'change',placeDocuments);
     placeDocuments();
-    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,coupon,
+    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,billActions,
         showProducts(){
             if(catalogueDeferred && !search.value.trim())showCatalogue();
         },

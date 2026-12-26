@@ -2,7 +2,7 @@ import { badgeLabels } from './seller.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
-export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,coupon,
+export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,billActions,
     review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
@@ -178,7 +178,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const focused=document.activeElement;
         const hadFocus=root.contains(focused);
         toggle.hidden=!wide.matches;
-        coupon?.place(active()?{menu,tools,more}:null);
+        billActions?.place(active()?{menu,tools,more}:null);
         root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
         if(root.dataset.view!=='keyboard')showProducts?.();

@@ -167,4 +167,26 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     itemsTotalForDoc,
   };
 }
-module.exports = { calculateSaleHeader, round2, roundSaleTotal, sumSaleLines };
+
+// Workforce owns the switch. An unset tip preference is never an opt-in.
+function staffTipsEnabled(branch) {
+  return (
+    branch?.staff_tips_enable === true &&
+    (branch.staff_shifts_enable == null || branch.staff_shifts_enable === true)
+  );
+}
+
+function tipTender(data, base, digits) {
+  const amount = Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2));
+  const collect = String(data.tip_in_total) === 'true' && amount > 0;
+  return { amount, collect, due: collect ? round2(base + amount, digits) : base };
+}
+
+module.exports = {
+  calculateSaleHeader,
+  round2,
+  roundSaleTotal,
+  sumSaleLines,
+  staffTipsEnabled,
+  tipTender,
+};

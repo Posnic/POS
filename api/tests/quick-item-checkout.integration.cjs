@@ -86,7 +86,7 @@ test('cash change includes only the tip collected at this till and short cash le
     tip_amount: '3.25', tip_in_total: collect, customer_name: 'Walk-In-Customer',
     items: [{ item_id: String(item._id), item_quantity: '1', item_price_total: '42',
       sale_inline_item_price: '42', tax: 0, tax_type: 'inclusive', item_status: 'instant' }],
-  }, '', 'Add', { ...context, counterCheckout: true, deviceId });
+  }, '', 'Add', { ...context, counterCheckout: true, deviceId, branchSettings: { staff_tips_enable: true } });
   const short = await sale('45.24', true);
   assert.equal(short.status, false);
   assert.match(short.message, /cash received/i);

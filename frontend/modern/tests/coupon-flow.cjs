@@ -141,7 +141,9 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.match(await page.$eval('#customer-picker div',e=>e.innerText),/Member 13/);
     if(shared){
         const visible=await page.$$eval('#customer-picker .customer-result bdi:first-child',els=>els.map(e=>e.textContent));
-        assert.deepEqual(visible,['Bakery Member 13','Bakery Member 14']);
+        // Some fresh shops seed the built-in walk-in record during this run.
+        assert.deepEqual(visible.filter(name=>name!=='Walk-in Customer'),['Bakery Member 13','Bakery Member 14']);
+        assert.equal(await page.$('#customer-picker [data-customer-page="3"]'),null);
         console.log('STATE picker includes granted customer, excludes private, deleted and other shop');
     }
     await press('Escape');

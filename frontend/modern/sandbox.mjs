@@ -315,7 +315,8 @@ async function start(client) {
         async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){
             check();
             if(wallet || credit || approval)throw Error('Use Classic for this payment.');
-            return submit(draft,total,key,allocation || {Cash:total});
+            // Coupon review compares merchandise. Only the tender includes a collected tip.
+            return submit(draft,merchandise ?? total,key,allocation || {Cash:total});
         }
     });
     if(location.hash==='#return')root.querySelector('#find-return:enabled')?.click();

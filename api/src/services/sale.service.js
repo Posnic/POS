@@ -23,7 +23,13 @@ const { reportSaleTotal } = require('../helpers/reportable-sales');
 const getModel = (SaleModel) => SaleModel || Sale;
 
 const { computeLineTax } = require('./tax-engine');
-const { calculateSaleHeader, round2, sumSaleLines } = require('./sale-header');
+const {
+  calculateSaleHeader,
+  round2,
+  sumSaleLines,
+  staffTipsEnabled,
+  tipTender,
+} = require('./sale-header');
 const { normalizeSaleCharges } = require('./sale-charges');
 
 // Shared aggregation pipeline for daily payment/tender breakdown.
@@ -346,6 +352,25 @@ const processSale = async (
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
     const counterBranch = context.branchSettings;
+    // Classic form posts may serialize a blank tip as zero. A collected
+    // tip must always have a positive amount and a current branch grant.
+    const hasTip = Number(data.tip_amount ?? 0) !== 0 || String(data.tip_in_total) === 'true';
+    if (counter && hasTip) {
+      const amount = Number(data.tip_amount);
+      const digits = require('../utils/currency').counterPolicy(counterBranch).currencyDigits;
+      const scale = 10 ** Math.min(2, digits);
+      const minor = Math.round(amount * scale);
+      if (
+        !staffTipsEnabled(counterBranch) ||
+        !['number', 'string'].includes(typeof data.tip_amount) ||
+        !Number.isSafeInteger(minor) ||
+        minor <= 0 ||
+        minor / scale !== amount ||
+        parseFloat(data.tip_amount) !== amount ||
+        ![true, false, 'true', 'false'].includes(data.tip_in_total)
+      )
+        return { status: false, message: 'Check the staff tip or remove it to continue.' };
+    }
     if (counter && counterBranch?.cash_register_enable === false) {
       data = { ...data, register_id: '' };
     }
@@ -1080,12 +1105,16 @@ const processSale = async (
     if (context.counterCoupon) {
       const { code, expected } = context.counterCoupon;
       const CouponService = require('./coupon.service');
-      const result = await new CouponService().validate(code, {
-        branchId,
-        customerId: data.customer_id,
-        billTotal: sale_tot_amount,
-        lines: couponLines,
-      }, licenseId);
+      const result = await new CouponService().validate(
+        code,
+        {
+          branchId,
+          customerId: data.customer_id,
+          billTotal: sale_tot_amount,
+          lines: couponLines,
+        },
+        licenseId
+      );
       if (!result.valid || !(result.data?.discount > 0)) {
         const { MESSAGES } = require('../constants/coupon.constants');
         return {
@@ -1101,7 +1130,10 @@ const processSale = async (
       data.coupon_discount_value = result.data.discount;
       if (result.data.singleUseCoupon) context.singleUseCoupon = result.data.singleUseCoupon;
       if (!preview && result.data.discount !== expected)
-        return { status: false, message: 'The cart or offer changed. Apply the coupon again before payment.' };
+        return {
+          status: false,
+          message: 'The cart or offer changed. Apply the coupon again before payment.',
+        };
     } else if (context.quantityCoupon) {
       const { code, id: couponId, expected } = context.quantityCoupon;
       const CouponService = require('./coupon.service');
@@ -1249,9 +1281,14 @@ const processSale = async (
     }
     if (context.counterCoupon) {
       const header = calculateSaleHeader(data, sale_tot_amount, context);
-      if (header.couponDiscountValue !== data.coupon_discount_value ||
-          (!preview && header.salesTotalForDoc !== context.counterCoupon.total))
-        return { status: false, message: 'The cart or offer changed. Apply the coupon again before payment.' };
+      if (
+        header.couponDiscountValue !== data.coupon_discount_value ||
+        (!preview && header.salesTotalForDoc !== context.counterCoupon.total)
+      )
+        return {
+          status: false,
+          message: 'The cart or offer changed. Apply the coupon again before payment.',
+        };
     }
     const decisionPricing =
       preview || beforeCommit || beforeStockCommit || prepareAllocated
@@ -1275,6 +1312,13 @@ const processSale = async (
             })),
           }
         : null;
+    if (preview && counter && hasTip) {
+      decisionPricing.tip = tipTender(
+        data,
+        decisionPricing.header.salesTotalForDoc,
+        require('../utils/currency').counterPolicy(counterBranch).currencyDigits
+      );
+    }
     if (preview) return { status: true, data: decisionPricing };
 
     // Generate Sales ID if New.
@@ -1337,10 +1381,9 @@ const processSale = async (
       : currency.policy(context.branchSettings);
     // Use the same amount for cash change, shortfall and tender validation.
     // A tip paid separately leaves the payable and merchandise total unchanged.
-    const tipInTotal = String(data.tip_in_total) === 'true' && parseFloat(data.tip_amount || 0) > 0;
-    const effectiveDue =
-      finalSaleTotAmount +
-      (tipInTotal ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2)) : 0);
+    const { collect: tipInTotal, due: effectiveDue } = hasTip
+      ? tipTender(data, finalSaleTotAmount, currencyPolicy.currencyDigits)
+      : { collect: false, due: finalSaleTotAmount };
 
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;

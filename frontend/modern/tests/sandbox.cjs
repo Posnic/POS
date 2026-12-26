@@ -18,6 +18,7 @@ async function run(){
     try{
         const branches=fixture.db.collection('branches');
         const couponTest=process.argv.includes('--coupon-flow');
+        const tipTest=process.argv.includes('--staff-tip');
         if(couponTest)await branches.updateOne({branch_name:'Test Bakery'},{$set:{module_marketing_enable:true}});
         if(!restricted && (shiftReports || process.argv.includes('--receipt-currencies'))){
             const grant=await fixture.db.collection('users').updateOne(
@@ -251,6 +252,10 @@ async function run(){
             assert.equal(result,403);
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
+            return;
+        }
+        if(tipTest){
+            await require('./staff-tip.cjs')(page,fixture);
             return;
         }
         if(couponTest){

@@ -1,0 +1,199 @@
+'use strict';
+const assert=require('node:assert/strict');
+
+module.exports=async function staffTip(page,{db,origin}){
+    assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
+    assert.equal(new URL(page.url()).origin,origin);
+    const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    const press=key=>page.keyboard.press(key);
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
+    const snap=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    async function configure(workforce,tips,marketing){
+        const result=await db.collection('branches').updateOne({_id:branch._id},{$set:{
+            staff_shifts_enable:workforce,staff_tips_enable:tips,module_marketing_enable:marketing
+        }});
+        assert.equal(result.matchedCount,1);
+        await page.reload({waitUntil:'domcontentloaded'});
+        await wait('#choose-customer');
+    }
+    await wait('#choose-customer');
+    assert.equal(await page.$('#staff-tip'),null);
+    await configure(false,true,false);
+    assert.equal(await page.$('#staff-tip'),null);
+    await configure(true,true,false);
+    assert.equal(await page.$('#coupon'),null);
+    await page.select('.layout-choice','keyboard');
+    await wait('.keyboard-sale');
+    const due=async value=>page.waitForFunction(text=>document.querySelector('.total output')?.innerText.includes(text) &&
+        !document.querySelector('#kb-save').disabled,{timeout:12000},value);
+    async function scan(){
+        await press('F2');
+        if(branch.sales_team_enable){
+            await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+            await press('Enter');
+            await wait('.seller-trigger.assigned');
+            await wait('#product-query:focus');
+        }
+        await page.keyboard.sendCharacter('Croissant');
+        await press('Enter');
+        await due('40.00');
+    }
+    await scan();
+    assert.ok(await page.$eval('#staff-tip',b=>!!b.closest('details:not([open])')));
+    await page.focus('.kb-extra summary');
+    await press('ArrowDown');
+    await wait('.kb-menu #staff-tip:focus');
+    await press('Enter');
+    await wait('#tip-amount:focus');
+    await press('Escape');
+    await wait('.kb-extra summary:focus');
+    await press('ArrowDown');
+    await press('Enter');
+    await wait('#tip-amount:focus');
+    await page.keyboard.sendCharacter('5.25');
+    await press('Tab');
+    await wait('#tip-paid:focus');
+    await press('ArrowRight');
+    await wait('#tip-collect:checked');
+    assert.match(await page.$eval('#tip-effect',e=>e.innerText),/5[.]25/);
+    await snap('staff-tip-entry');
+    await press('Enter');
+    await due('45.25');
+    console.log('STATE staff tip only, workforce gate, keyboard and collected due');
+    for(const layout of ['modern','grid','keyboard']){
+        await page.select('.layout-choice',layout);
+        await wait('#staff-tip');
+        await snap('staff-tip-'+layout);
+        assert.ok(await page.$eval('#staff-tip',el=>el.innerText.includes('5.25')));
+    }
+    await page.click('#staff-tip');
+    await wait('#tip-amount:focus');
+    await page.click('#remove-tip');
+    await due('40.00');
+    await wait('.kb-extra summary:focus');
+    await press('ArrowDown');
+    await press('Enter');
+    await wait('#tip-amount:focus');
+    await page.keyboard.sendCharacter('5.25');
+    await press('Enter');
+    await due('40.00');
+    await wait('#staff-tip');
+    await press('F9');
+    await wait('#cash-given:focus');
+    await wait('#separate-tip');
+    await snap('staff-tip-paid');
+    await press('Escape');
+    await page.click('#staff-tip');
+    await wait('#tip-amount:focus');
+    await page.click('#tip-collect');
+    await page.click('#sale-tip .primary');
+    await due('45.25');
+    await press('F9');
+    await wait('#cash-given:focus');
+    await page.keyboard.down('Control');
+    try{await press('a');}finally{await page.keyboard.up('Control');}
+    await page.keyboard.sendCharacter('50');
+    await page.waitForFunction(()=>document.querySelector('#change-result').innerText.includes('4.75'),{timeout:8000});
+    await snap('staff-tip-cash');
+    await press('Enter');
+    await wait('#confirm:focus:enabled');
+    await press('Enter');
+    await wait('#product-query:focus');
+    const sales=await db.collection('sales').find().toArray();
+    assert.equal(sales.length,1);
+    const sale=sales[0];
+    assert.deepEqual([sale.sales_total,sale.tip_amount,sale.tip_in_total,sale.cash_received,sale.change_due,sale.multi_payment.Cash],
+        [40,5.25,true,50,4.75,45.25]);
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    assert.ok(await page.$eval('#staff-tip',el=>el.disabled && !!el.closest('details:not([open])')));
+    await configure(true,true,true);
+    await scan();
+    await page.click('.kb-extra summary');
+    await wait('.kb-menu #staff-tip');
+    await wait('.kb-menu #coupon');
+    await snap('staff-tip-more');
+    await db.collection('coupons').insertOne({
+        code:'TIP10',branch_id:branch._id,license:branch.license,active:true,type:'percent',value:10,
+        usage_limit:1,per_customer_limit:0,times_used:0,min_spend:0,max_discount:0
+    });
+    await page.click('#coupon');
+    await wait('#coupon-code:focus');
+    await page.keyboard.sendCharacter('TIP10');
+    await press('Enter');
+    await wait('#sale-coupon [type=submit]:focus:enabled');
+    await press('Enter');
+    await due('36.00');
+    await page.click('.kb-extra summary');
+    await page.click('#staff-tip');
+    await wait('#tip-amount:focus');
+    await page.keyboard.sendCharacter('5');
+    await page.click('#tip-collect');
+    await page.click('#sale-tip .primary');
+    await due('41.00');
+    await snap('staff-tip-coupon');
+    await press('F9');
+    await wait('#cash-given:focus');
+    await press('Enter');
+    await wait('#confirm:focus:enabled');
+    await press('Enter');
+    await wait('#product-query:focus');
+    const combined=await db.collection('sales').findOne({coupon_code:'TIP10'});
+    assert.ok(combined);
+    assert.deepEqual([combined.sales_total,combined.coupon_discount_value,combined.tip_amount,combined.multi_payment.Cash],[36,4,5,41]);
+    assert.equal(await db.collection('sales').countDocuments(),2);
+    assert.equal(await db.collection('coupon_redemptions').countDocuments(),1);
+    console.log('STATE coupon 4 off merchandise 40, 5 collected tip, 41 net cash, one redemption');
+    await scan();
+    await page.select('.layout-choice','grid');
+    const viewport=page.viewport();
+    try{
+        await page.setViewport({...viewport,width:1024,height:768});
+        await page.click('.coupon-more summary');
+        await wait('.coupon-more #staff-tip');
+        await snap('staff-tip-touch-more');
+        await page.click('#staff-tip');
+        await wait('#tip-amount:focus');
+        await page.keyboard.sendCharacter('2');
+        await page.click('#tip-collect');
+        for(const width of [1024,360]){
+            await page.setViewport({...viewport,width,height:width===360?640:768});
+            await page.evaluate(()=>{document.documentElement.dir='rtl';});
+            await wait('#sale-tip[open]');
+            assert.ok(await page.$eval('#sale-tip',el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth+1 && el.scrollWidth<=el.clientWidth+1;
+            }));
+            await snap('staff-tip-rtl-'+width);
+        }
+        await page.click('#sale-tip .primary');
+    }finally{
+        await page.evaluate(()=>{document.documentElement.dir='ltr';});
+        await page.setViewport(viewport);
+    }
+    await page.select('.layout-choice','keyboard');
+    await due('42.00');
+    await press('F9');
+    await wait('#cash-given:focus');
+    const setWorkforce=async enabled=>db.collection('branches').updateOne({_id:branch._id},{$set:{staff_shifts_enable:enabled}});
+    await setWorkforce(false);
+    try{
+        const denied=page.waitForResponse(r=>r.url().endsWith('/sales/keyboard-preview') && r.status()===403,{timeout:12000});
+        await press('Enter');
+        await wait('#confirm:focus:enabled');
+        await press('Enter');
+        await denied;
+        await wait('#staff-tip:focus');
+        assert.equal(await db.collection('sales').countDocuments(),2);
+        assert.equal(await db.collection('stocklogs').countDocuments(),2);
+        await press('Enter');
+        await wait('#tip-amount:focus');
+        await page.click('#remove-tip');
+        await due('40.00');
+        console.log('STATE withdrawal before payment stopped sale, original merchandise restored after tip removal');
+    }finally{
+        await setWorkforce(true);
+    }
+    console.log('STATE tip removed, separate, edited, 45.25 paid, 4.75 change, one stock movement, both options under More');
+};

@@ -1766,31 +1766,69 @@ describe('SalesService', () => {
     test.each([
       [true, 230, 20],
       [false, 200, 50],
-    ])('cash change counts a staff tip only when collected with the bill (%s)', async (collect, due, change) => {
-      const result = await salesService.processSale(
-        makeSaleData({
-          register_id: 'reg001',
-          payment_mode: 'Cash',
-          cash_received: '250',
-          multi_payment: { Cash: due },
-          tip_amount: '30',
+    ])(
+      'cash change counts a staff tip only when collected with the bill (%s)',
+      async (collect, due, change) => {
+        const result = await salesService.processSale(
+          makeSaleData({
+            register_id: 'reg001',
+            payment_mode: 'Cash',
+            cash_received: '250',
+            multi_payment: { Cash: due },
+            tip_amount: '30',
+            tip_in_total: collect,
+          }),
+          '',
+          'Add',
+          makeContext({
+            counterCheckout: true,
+            branchSettings: { staff_tips_enable: true, register: [{ register_id: 'reg001' }] },
+          })
+        );
+        expect(result.status).toBe(true);
+        expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+          sales_total: 200,
+          tip_amount: 30,
           tip_in_total: collect,
-        }),
-        '',
-        'Add',
-        makeContext({
-          counterCheckout: true,
-          branchSettings: { register: [{ register_id: 'reg001' }] },
-        })
+          cash_received: 250,
+          change_due: change,
+        });
+      }
+    );
+
+    test.each([
+      [{}, 5, true],
+      [{ staff_shifts_enable: false, staff_tips_enable: true }, 5, true],
+      [{ staff_shifts_enable: 'false', staff_tips_enable: true }, 5, true],
+      [{ staff_tips_enable: false }, 5, false],
+      [{ staff_tips_enable: true }, 0.001, true],
+      [{ staff_tips_enable: true }, '5xyz', false],
+      [{ staff_tips_enable: true }, -5, true],
+      [{ staff_tips_enable: true }, 5, 'yes'],
+    ])(
+      'invalid or disabled counter tip cannot post %j %j %j',
+      async (branchSettings, amount, collect) => {
+        const result = await salesService.processSale(
+          makeSaleData({ tip_amount: amount, tip_in_total: collect }),
+          '',
+          'Add',
+          makeContext({ counterCheckout: true, branchSettings })
+        );
+        expect(result.status).toBe(false);
+        expect(result.message).toMatch(/staff tip/i);
+        expect(salesRepository.create).not.toHaveBeenCalled();
+        expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+      }
+    );
+
+    test('legacy zero-tip form still prices normally with tips disabled', async () => {
+      const result = await salesService.previewSale(
+        makeSaleData({ tip_amount: '0.00', tip_in_total: 'false' }),
+        makeContext({ counterCheckout: true, branchSettings: { staff_tips_enable: false } })
       );
       expect(result.status).toBe(true);
-      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
-        sales_total: 200,
-        tip_amount: 30,
-        tip_in_total: collect,
-        cash_received: 250,
-        change_due: change,
-      });
+      expect(result.data.tip).toBeUndefined();
+      expect(result.data.header.salesTotalForDoc).toBe(200);
     });
 
     test('cash below the tip-inclusive due cannot post a sale or reserve a register', async () => {
@@ -1807,7 +1845,7 @@ describe('SalesService', () => {
         'Add',
         makeContext({
           counterCheckout: true,
-          branchSettings: { register: [{ register_id: 'reg001' }] },
+          branchSettings: { staff_tips_enable: true, register: [{ register_id: 'reg001' }] },
         })
       );
       expect(result.status).toBe(false);

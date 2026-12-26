@@ -181,9 +181,17 @@ async function keyboardSale(req, res, next, operation) {
       available_for_sale: { $ne: false },
     };
     const couponsEnabled = branch.module_marketing_enable === true;
-    async function price({ items, customer_id, extra_discount, extra_discount_type, coupon_code }) {
+    async function price({
+      items,
+      customer_id,
+      extra_discount,
+      extra_discount_type,
+      coupon_code,
+      tip,
+    }) {
       const payload = {
         dine_type: '',
+        ...tip,
         customer_id: customer_id || '',
         register_id: register?._id?.toString() || '',
         extra_discount,
@@ -230,7 +238,9 @@ async function keyboardSale(req, res, next, operation) {
           ? methods.filter((method) => ['Card', 'Upi'].includes(method))
           : [];
       const { couponCode, couponDiscountValue } = result.data.header;
-      const offer = coupon_code ? { coupon: { code: couponCode, discount: couponDiscountValue } } : {};
+      const offer = coupon_code
+        ? { coupon: { code: couponCode, discount: couponDiscountValue } }
+        : {};
       return { status: true, data: { ...result.data, ...offer, manualMethods, discountPolicy } };
     }
     if (req.method === 'GET') {
@@ -321,6 +331,7 @@ async function keyboardSale(req, res, next, operation) {
           canPos(req.user, 'price_override') &&
           canPos(req.user, 'discount_apply'),
         couponsEnabled,
+        tipsEnabled: require('../services/sale-header').staffTipsEnabled(branch),
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
         canCreate,
@@ -379,7 +390,20 @@ async function keyboardSale(req, res, next, operation) {
     if (coupon_code && !couponsEnabled) return res.sendStatus(403);
     if (coupon_code && (typeof coupon_code !== 'string' || !coupon_code.trim()))
       return res.sendStatus(422);
-    const result = await price({ items, customer_id, extra_discount, extra_discount_type, coupon_code });
+    const { tip_amount, tip_in_total } = req.body;
+    const hasTip = tip_amount !== undefined || tip_in_total !== undefined;
+    if (hasTip && !require('../services/sale-header').staffTipsEnabled(branch))
+      return res.sendStatus(403);
+    if (hasTip && (!(tip_amount > 0) || typeof tip_in_total !== 'boolean'))
+      return res.sendStatus(422);
+    const result = await price({
+      items,
+      customer_id,
+      extra_discount,
+      extra_discount_type,
+      coupon_code,
+      tip: hasTip ? { tip_amount, tip_in_total } : undefined,
+    });
     if (!result.status)
       return res.status(422).json({
         message: result.message,
