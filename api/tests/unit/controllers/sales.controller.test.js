@@ -800,6 +800,12 @@ describe('SalesController', () => {
       const res = mockRes();
       const next = mockNext();
       await ctrl.update(mockReq({ params: { id: VALID_ID }, body }), res, next);
+      expect(salesService.processSale).toHaveBeenCalledWith(
+        expect.any(Object),
+        VALID_ID,
+        'Edit',
+        expect.objectContaining({ counterCheckout: true })
+      );
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
