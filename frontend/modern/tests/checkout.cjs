@@ -72,6 +72,58 @@ module.exports=async function checkout(page,db,session){
             await page.click(list+' > div:first-child button');
             assert.match(await page.$eval('.lines',el=>el.innerText),/Croissant/);
         }
+        if(process.argv.includes('--history-recovery')){
+            await page.setViewport({width:360,height:640});
+            await page.evaluate(()=>document.documentElement.dir='rtl');
+            const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
+            await page.click('.'+menu+' summary');
+            await page.click('#browse-receipts');
+            await wait(list+' li button');
+            const shot=async name=>{
+                if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,name+'.png')});
+            };
+            await shot('narrow');
+            assert.ok(await page.$eval(list,d=>d.scrollWidth<=d.clientWidth+1),'No sideways scroll');
+            const first=list+' li:first-child button';
+            let drop=true;
+            await page.setRequestInterception(true);
+            page.on('request',req=>{
+                if(drop && new URL(req.url()).searchParams.has('receipt_id')){
+                    drop=false;
+                    return req.respond({status:503,contentType:'application/json',body:'{}'});
+                }
+                return req.continue();
+            });
+            await page.click(first);
+            await wait(list+' .receipt-lines:not([hidden])');
+            await page.waitForFunction(()=>!document.querySelector('.receipt-lines').textContent.includes('Loading'),{timeout:4000});
+            await wait(list+' .receipt-lines button');
+            assert.ok(await page.$eval(list+' .receipt-lines button',btn=>{
+                const box=btn.getBoundingClientRect(),bounds=btn.closest('dialog').getBoundingClientRect();
+                return box.top>=bounds.top && box.bottom<=bounds.bottom && box.height>=44;
+            }),'Retry is fully visible before Tab');
+            assert.ok(await page.$eval(list+' > div:first-child button',btn=>{
+                const box=btn.getBoundingClientRect();
+                return box.top>=btn.closest('dialog').getBoundingClientRect().top && document.elementFromPoint(box.x+12,box.y+12)===btn;
+            }),'Close remains reachable');
+            await shot('offline');
+            await press('Tab');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('.receipt-lines button')));
+            await press('Enter');await wait(list+' .receipt-lines div');
+            assert.ok(await page.evaluate(()=>document.activeElement.matches('#receipt-picker li:first-child > button')));
+            const denied=await db.collection('users').updateOne({username:'bakery'},{$set:{usertype:'cashier','access.pos.reprint_receipt':false}});
+            assert.equal(denied.modifiedCount,1);
+            const reply=page.waitForResponse(r=>new URL(r.url()).searchParams.has('receipt_id'),{timeout:6000});
+            await page.click(list+' li:nth-child(2) button');
+            assert.equal((await reply).status(),403);
+            await wait(list+' [role=alert]:not(:empty)');
+            await shot('revoked');
+            assert.equal(await page.$(list+' li'),null);
+            assert.equal(await page.$eval(list+' [role=status]',el=>el.textContent),'');
+            await press('Escape');
+            assert.match(await page.$eval('.lines',el=>el.innerText),/Croissant/);
+            console.log('STATE narrow RTL, dropped detail, retry focus, revoked permission, clear and draft passed');
+        }
         console.log('STATE receipt page two, exact and partial search, quantity, basket and scan focus passed across layouts');
         return;
     }

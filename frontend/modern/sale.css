@@ -1015,9 +1015,16 @@
 .modern-sale #receipt-picker { width:min(46rem,96vw); max-height:94dvh; padding:clamp(12px,3vw,22px); }
 .modern-sale #receipt-picker > :is(div:first-child,footer:not([hidden])) { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
 .modern-sale #receipt-picker h2 { font-size:1.15em; margin:0; }
+@media (min-height:480px) {
+    .modern-sale #receipt-picker { scroll-padding-block-start:5rem; }
+    .modern-sale #receipt-picker > div:first-child {
+        position:sticky; inset-block-start:calc(-1 * clamp(12px,3vw,22px));
+        padding-block:10px; margin-block-start:-10px; background:var(--paper); z-index:1;
+    }
+}
 .modern-sale #receipt-picker form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-block:14px; align-items:end; }
 .modern-sale #receipt-picker form>button { min-height:46px; align-self:stretch; }
-.modern-sale #receipt-picker footer[hidden] { display:none; }
+.modern-sale #receipt-picker form[hidden], .modern-sale #receipt-picker footer[hidden] { display:none; }
 .modern-sale #receipt-picker details { grid-column:1/-1; min-width:0; }
 .modern-sale #receipt-picker summary { cursor:pointer; min-height:44px; padding-block:10px; font-weight:600; }
 .modern-sale #receipt-picker details>div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
@@ -1025,12 +1032,13 @@
 .modern-sale #receipt-picker small:empty { display:none; }
 .modern-sale #receipt-picker small { color:var(--ink); }
 .modern-sale #receipt-picker label { display:grid; gap:4px; min-width:0; }
+.modern-sale #receipt-picker .receipt-lines button { display:block; margin-block-start:8px; min-height:44px; width:100%; text-align:center; }
 .modern-sale #receipt-picker .receipt-lines { padding:8px 14px; line-height:1.6; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker li button[aria-expanded]::before { content:'+'; grid-row:1/3; align-self:center; }
 .modern-sale #receipt-picker li button[aria-expanded=true]::before { content:'−'; }
 .modern-sale #receipt-picker li button[aria-expanded] { grid-template-columns:auto minmax(0,1fr) minmax(0,auto); }
 .modern-sale #receipt-picker ol { display:grid; padding:0; list-style:none; gap:6px; }
-.modern-sale #receipt-picker li button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); text-align:start; gap:4px 12px; }
+.modern-sale #receipt-picker li > button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); text-align:start; gap:4px 12px; }
 .modern-sale #receipt-picker li :is(time,bdi:nth-child(3)) { font-size:.9em; font-weight:400; }
 .modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:end; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker :is(bdi,time) { overflow-wrap:anywhere; }
@@ -1041,7 +1049,8 @@
     .modern-sale #receipt-picker li button { grid-template-columns:1fr; }
     .modern-sale #receipt-picker li button[aria-expanded] { grid-template-columns:auto minmax(0,1fr); }
     .modern-sale #receipt-picker li button[aria-expanded]::before { grid-row:1/5; }
-    .modern-sale #receipt-picker li :is(time,bdi:nth-child(2)) { text-align:start; }
+    .modern-sale #receipt-picker li button > :is(time,bdi) { justify-self:start; text-align:start; }
+    .modern-sale #receipt-picker .receipt-lines button { scroll-margin-block:12px; }
 }
 .modern-sale #receipt-lookup { width:min(26rem,95vw); overflow-wrap:anywhere; }
 .modern-sale #receipt-drawer-check:not([hidden]) {

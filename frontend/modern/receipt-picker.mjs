@@ -57,6 +57,15 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         get('.primary').textContent=search;
         rows.removeAttribute('aria-busy');
     }
+    function denied(reason){
+        if(reason?.status!==403 && reason?.status!==401)return false;
+        resetResults();
+        form.reset();
+        form.hidden=true;
+        error.textContent=t('lang_you_do_not_have_permission_for_that','You do not have permission for that.');
+        get('button').focus();
+        return true;
+    }
     async function query(target,restore){
         resetResults();
         const current=version;
@@ -87,11 +96,10 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                     detail.setAttribute('role','status');
                     button.setAttribute('aria-expanded','false');
                     let request=0;
-                    button.onclick=async()=>{
+                    async function expand(){
                         const seq=++request;
-                        detail.hidden=!detail.hidden;
-                        button.setAttribute('aria-expanded',String(!detail.hidden));
-                        if(detail.hidden)return;
+                        detail.hidden=false;
+                        button.setAttribute('aria-expanded','true');
                         detail.textContent=t('lang_loading','Loading…');
                         try{
                             const fresh=await browseReceipts({id:sale._id});
@@ -108,10 +116,28 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
                                 return row;
                             }));
-                        }catch{
-                            if(seq===request && version===current)
-                                detail.textContent=t('lang_sales_history_unavailable','Sales history unavailable.');
+                        }catch(reason){
+                            if(!dialog.open || version!==current || denied(reason) || seq!==request)return;
+                            const message=document.createElement('bdi');
+                            message.textContent=t('lang_sales_history_unavailable','Sales history unavailable.');
+                            const retry=document.createElement('button');
+                            retry.type='button';
+                            retry.textContent=t('lang_retry','Retry');
+                            retry.onclick=()=>{
+                                button.focus({preventScroll:true});
+                                expand();
+                            };
+                            detail.replaceChildren(message,retry);
+                            if(document.activeElement===button || document.activeElement===document.body)
+                                retry.scrollIntoView({block:'nearest'});
                         }
+                    }
+                    button.onclick=()=>{
+                        if(detail.hidden)return expand();
+                        ++request;
+                        detail.hidden=true;
+                        detail.replaceChildren();
+                        button.setAttribute('aria-expanded','false');
                     };
                     li.append(detail);
                 }
@@ -134,8 +160,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
             get('footer bdi').textContent=count.format(page)+' / '+count.format(result.total_pages);
             if(!result.list.length && page>1)return query(1,restore);
             return current;
-        }catch{
-            if(!dialog.open||version!==current)return;
+        }catch(reason){
+            if(!dialog.open||version!==current||denied(reason))return;
             retryPage=target;
             status.textContent='';
             error.textContent=t('lang_sales_history_unavailable','Sales history unavailable.');
@@ -147,6 +173,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         }
     }
     on(trigger,'click',()=>{
+        form.hidden=false;
         form.reset();
         more.open=!!lookup && window.matchMedia('(min-width:541px)').matches;
         get('summary').textContent=labels.slice(2).join(' · ');
