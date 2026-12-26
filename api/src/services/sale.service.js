@@ -2055,7 +2055,14 @@ const processSale = async (
     const parking = process === 'Hold' && data.billing_transaction_id?.startsWith('assist-hold-');
     const registerEntry = {
       date: mongo_date,
-      register_amount: paymentStatus === 'Partialy Paid' ? paidAmount : salesTotalForDoc,
+      // Drawer reconciliation compares the actual tender with the register
+      // posting. Merchandise revenue excludes tips, even when collected here.
+      register_amount:
+        paymentStatus === 'Partialy Paid'
+          ? paidAmount
+          : paymentStatus === 'Paid' && tipInTotal
+            ? round2(effectiveDue, currencyPolicy.currencyDigits)
+            : salesTotalForDoc,
       register_discount: parseFloat(sale_discount_amount),
       register_tax: parseFloat(sale_tax_amount),
       registerItems_return_total: 0,

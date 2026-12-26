@@ -276,6 +276,45 @@ test('separate visits can return identical units while retries preserve balances
   assert.equal(f.item.available_quantity, 20);
 });
 
+test('item refunds preserve a staff tip collected on the original bill without refunding it twice', async () => {
+  const registers = db.collection('cashregister');
+  const RegisterRepository = require('../src/repositories/register.repository');
+  for (const returnedQuantity of [1, 2]) {
+    for (const sameShift of [true, false]) {
+      const original = { payment_mode: 'Cash', tip_amount: 15, tip_in_total: true,
+        cash_received: 250, change_due: 35, multi_payment: { Cash: 215 } };
+      const f = await returned({
+        registerMode: 'valid', returnedQuantity, storedExtra: original,
+        async submit(payload, options) {
+          const entry = { sales_id: new ObjectId(payload.sales_id), register_amount: 215,
+            register_paymentmode: 'Cash', multi_payment: original.multi_payment };
+          await registers.updateOne({ _id: new ObjectId(payload.return_register_id) },
+            { $set: { opening_float: 300, register_sales: sameShift ? [entry] : [] } });
+          return repository.returnSalesOrder(payload, options);
+        },
+      });
+      const journal = await registers.findOne({ _id: new ObjectId(f.registerId) });
+      const refund = returnedQuantity * 100;
+      assert.equal(f.stored.items_return_total, refund);
+      assert.equal(f.stored.tip_amount, 15);
+      assert.equal(journal.register_sales.length, 1);
+      const balance = (sameShift ? 215 : 0) - refund;
+      assert.equal(journal.register_sales[0].register_amount, balance);
+      assert.deepEqual(journal.register_sales[0].multi_payment, { Cash: balance });
+      const till = new RegisterRepository({
+        branchId: BaseModel.currentBranch, licenseId: BaseModel.license,
+        user: { _id: BaseModel.loggedUser, usertype: 'cashier' },
+        getCollection: async (name) => db.collection(name),
+        getSelectFields: () => ({}),
+      });
+      const closed = await till.registercloseUpdate({
+        cash_register_id: f.registerId, lock_device_id: 'refund-till',
+      });
+      assert.equal(closed.data.closing_expected, 300 + balance);
+    }
+  }
+});
+
 test('actual partial/full return writes reconcile with Business and preserve the original invoice day', async () => {
   for (const returnedQuantity of [1, 2]) {
     const f = await returned({ returnedQuantity });

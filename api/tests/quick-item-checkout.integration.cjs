@@ -103,6 +103,10 @@ test('cash change includes only the tip collected at this till and short cash le
   const journal = await registers.findOne({ _id: session });
   assert.equal(journal.checkout_locks.length, 0);
   assert.deepEqual(journal.register_sales.map(row => row.multi_payment.Cash), [45.25, 42]);
+  // Opening float + collected tender. The separately paid tip never enters this drawer.
+  const RegisterRepository = require('../src/repositories/register.repository');
+  assert.equal(new RegisterRepository()._expectedCashAtClose(journal), 187.25);
+  assert.deepEqual(journal.register_sales.map(row => row.register_amount), [45.25, 42]);
 });
 
 test('file import stores a shared creation batch and re-import cannot rewrite it', async () => {
