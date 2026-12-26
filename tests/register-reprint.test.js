@@ -35,6 +35,24 @@ function fixture(t) {
   return {printFrame,view,button,requests,data,details,prints,alerts,state,w,$};
 }
 
+test('history and reprint use the currency saved at close after an outlet change', t => {
+  const {view,button,requests,data,details,prints,state,$}=fixture(t);
+  state.set('currencySign','JPY');
+  data.currencyCode = 'KWD';
+  data.reconciliation.digits = 3;
+  data.reconciliation.rows[0].expected = 140.125;
+  data.reconciliation.rows[0].counted = 138.625;
+  const response = details();
+  response.data.details.currencyCode = 'KWD';
+  view();
+  requests.shift().ok(response);
+  assert.match($('#view_payment_tally_tbody').text(), /KWD 140\.125KWD 138\.625KWD -1\.500/);
+  button.trigger('click');
+  requests.shift().ok({type:'success',data});
+  assert.equal(prints[0].find('.print_register_currency').text(), 'KWD');
+  assert.equal(prints[0].find('#payment_types_print_tbody td').eq(1).text(), '140.125');
+});
+
 test('closed register history prints a verified snapshot without affecting the active cashier or till',t=>{
   const {view,button,requests,data,details,prints,state,$}=fixture(t);
   view();
