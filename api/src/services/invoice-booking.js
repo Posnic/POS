@@ -287,7 +287,12 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
 
   // Recovery above may repair a mirror. A status check must never start a booking.
   if (checkOnly || (review && invoice.issue_pending)) {
-    return { status: false, data: null, message: 'No confirmed sale found. Reload the invoice.' };
+    return {
+      status: false,
+      code: 'ISSUE_UNCONFIRMED',
+      data: null,
+      message: 'No confirmed sale found. Reload the invoice.',
+    };
   }
   if (
     review &&

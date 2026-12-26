@@ -176,6 +176,11 @@ async function start(client) {
             buyers:access.buyers,
             zone:access.zone,
             localOnly:true,
+            ...(invoice && access.write ? {
+                async checkIssue(id){
+                    return documentRequest(true,'check-issue',{id});
+                }
+            } : {}),
             ...(access.write ? {
                 storageKey:[invoice?'posnic.counter.invoice.v1':'posnic.counter.quote.v1',session.branch,session.user,session.registerId||'-'].join('.'),
                 async review(attempt){

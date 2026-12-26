@@ -45,6 +45,7 @@ function present(doc, options, today, detail, invoices) {
   if (!detail) return row;
   return {
     ...row,
+    ...(invoices && options.write && doc.issue_pending ? { checkIssue: true } : {}),
     ...(invoices && options.showSeller && doc.counter_seller
       ? { seller: doc.counter_seller.name }
       : {}),

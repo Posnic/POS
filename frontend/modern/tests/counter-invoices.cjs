@@ -56,6 +56,9 @@ exports.exercise=async(page,{db},session,docs)=>{
 
     await wait('.keyboard-sale');
     assert.equal(Boolean(await page.$('#save-invoice')),!!session.invoiceAccess?.write);
+    if(process.argv.includes('--write-only') || process.argv.includes('--paired-invoices')){
+        assert.equal(await invoiceDenied(page,session,'check-issue'),403);
+    }
     if(process.argv.includes('--write-only')){
         assert.equal(await page.$('#saved-invoices'),null);
         assert.equal((await api({})).status,403);
@@ -224,10 +227,10 @@ async function widths(page,db,doc,snap,wait,press){
     assert.deepEqual(errors,[]);
 }
 
-function invoiceDenied(page,session){
-    return page.evaluate(register_id=>new Promise(resolve=>window.PosnicPro.post({
-        url:'sales/keyboard-invoice',data:JSON.stringify({register_id,action:'review'}),quietStatuses:[403]
-    },()=>resolve(200),xhr=>resolve(xhr.status))),session.registerId);
+function invoiceDenied(page,session,action='review'){
+    return page.evaluate(([register_id,action])=>new Promise(resolve=>window.PosnicPro.post({
+        url:'sales/keyboard-invoice',data:JSON.stringify({register_id,action}),quietStatuses:[403]
+    },()=>resolve(200),xhr=>resolve(xhr.status))),[session.registerId,action]);
 }
 
 async function exerciseDraft(page,db,session,snap,wait,press,api){
@@ -305,17 +308,23 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         assert.equal((await api({id:String(doc._id)})).body.seller,'Meena');
         assert.equal(await db.collection('sales').countDocuments(),0);
     }else assert.equal(doc.counter_seller,undefined);
+    assert.equal(await page.$('#invoice-check-sale'),null);
     await snap('direct-draft');
     await press('Escape');
     await wait('#product-query:focus');
     const send=changes=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
         url:'sales/keyboard-invoice',data:JSON.stringify(data),quietStatuses:[400,403,404,409,410,422]
-    },body=>resolve(body.number),xhr=>resolve(xhr.status))),{...payload,...changes});
+    },body=>resolve(body.pending??body.number),xhr=>resolve(xhr.status))),{...payload,...changes});
     const key=require('node:crypto').randomUUID();
     assert.equal(await send({}),doc.invoice_id);
     assert.equal(await send({revision:'0'.repeat(64)}),409);
     assert.equal(await send({key,action:'recover'}),404);
     assert.equal(await send({key,expectedBranch:'000000000000000000000000'}),409);
+    const check={action:'check-issue',id:String(doc._id),checkOnly:false};
+    assert.equal(await send({...check,expectedBranch:'000000000000000000000000'}),409);
+    assert.equal(await send({...check,id:'bad-id'}),400);
+    assert.equal(await send(check),true);
+    assert.deepEqual(await counts(),before);
     if(seller){
         assert.equal(await send({key,salesperson_code:'S001'}),409);
         assert.equal(await send({key,salesperson_code:''}),409);
@@ -365,7 +374,44 @@ async function bookSellerDraft(page,db,doc){
     await db.collection('branches').updateOne(branch,{$set:{sales_team_enable:false}});
     assert.equal(await issue(),400);
     await db.collection('branches').updateOne(branch,{$set:{sales_team_enable:true}});
+    const ledger=db.collection('invoices');
+    const pending={...doc,issue_attempts:[new doc._id.constructor()]};
+    await ledger.replaceOne({_id:doc._id},pending);
+    await page.click('.kb-extra summary');
+    await page.click('#saved-invoices');
+    await page.waitForSelector('#invoice-query:focus');
+    await page.keyboard.sendCharacter(doc.invoice_id);
+    const row='#invoice-browser button[data-id="'+doc._id+'"]';
+    await page.waitForSelector(row,{visible:true});
+    await page.focus('#invoice-query');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForSelector(row+':focus');
+    await page.keyboard.press('Enter');
+    const action='#invoice-check-sale';
+    await page.waitForSelector(action,{visible:true});
+    assert.equal(await page.$('#invoice-issue'),null);
+    await page.focus(action);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#invoice-issue-effect')?.textContent.includes('second sale'));
+    await page.waitForSelector(action+':focus');
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/pending.png'});
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    assert.deepEqual(await ledger.findOne({_id:doc._id}),pending);
+    await ledger.replaceOne({_id:doc._id},doc);
     assert.equal(await issue(review),'success');
+    // Simulate loss of the invoice mirror after the authoritative sale was saved.
+    await ledger.replaceOne({_id:doc._id},pending);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#invoice-browser h2:focus');
+    await page.waitForSelector('#invoice-browser .qb-detail dl',{visible:true});
+    assert.equal(await page.$(action),null);
+    assert.equal((await ledger.findOne({_id:doc._id})).status,'unpaid');
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/recovered.png'});
+    console.log('STATE pending check preserved draft, restored unpaid mirror after sale');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(row+':focus');
+    await page.keyboard.press('Escape');
     assert.equal(await issue({checkOnly:true}),'success');
     assert.equal(await issue(),'success');
     const sales=await db.collection('sales').find(scope).toArray();

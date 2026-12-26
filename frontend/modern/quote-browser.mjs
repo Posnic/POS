@@ -42,7 +42,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const list=get('.qb-rows'), detail=get('.qb-detail'), footer=get('footer'),retry=get('#'+kind+'-retry');
     const invoiceStates={
         collecting:t('lang_invoice_check_payment','Check payment status'),
-        pending:t('lang_invoice_pending_status','Checking sale status'),
+        pending:t('lang_assist_unconfirmed_checkout','Unconfirmed checkout'),
         draft:t('lang_draft_proforma','Draft (proforma)'),cancelled:t('lang_cancelled','Cancelled'),
         paid:t('lang_paid','Paid'),partial:t('lang_partially_paid_2','Partially paid'),unpaid:t('lang_unpaid','Unpaid')
     };
@@ -325,16 +325,36 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         };
     }
     function offerIssue(q){
-        const action=node('button',q.checkIssue?t('lang_invoice_check_sale','Check sale status'):
+        const action=node('button',q.checkIssue?t('lang_check_status','Check status'):
             t('lang_issue_invoice','Issue invoice'));
-        const hint=node('p',q.checkIssue?t('lang_invoice_check_hint','Check for a saved sale before continuing. This will not create another sale.'):
+        const hint=node('p',q.checkIssue?t('lang_business_request_unknown','The request may still be on its way. Check its status before starting another request.'):
             t('lang_invoice_issue_effect','Issuing creates an unpaid sale and updates stock. No payment is recorded.'));
         hint.id='invoice-issue-effect';
+        if(q.checkIssue)hint.setAttribute('aria-live','polite');
         action.setAttribute('aria-describedby',hint.id);
         action.id=q.checkIssue?'invoice-check-sale':'invoice-issue';
         if(q.due)detail.append(node('p',t('lang_due_date','Due date')+' · '+when(q.due,validity)));
         detail.append(hint,action);
-        action.onclick=()=>{
+        action.onclick=async ()=>{
+            if(q.checkIssue && client.checkIssue){
+                const request=generation;
+                if(!live(request) || action.disabled)return;
+                action.disabled=true;
+                hint.textContent=t('lang_loading_3','Loading…');
+                try{
+                    const result=await client.checkIssue(q.id);
+                    if(!live(request))return;
+                    refresh=true;
+                    if(!result.pending)return showDocument(q.id);
+                    hint.textContent=t('lang_business_status_unconfirmed','We could not confirm the current status. Keep this bill pending and check again. Do not create a second sale.');
+                }catch{
+                    if(!live(request))return;
+                    hint.textContent=t('lang_could_not_load_invoices_try_again','Could not load invoices. Try again.');
+                }
+                action.disabled=false;
+                action.focus();
+                return;
+            }
             if(q.checkIssue)return recordInvoice(q.id,{checkOnly:true},true);
             const cancel=node('button',t('lang_cancel','Cancel'));
             const confirm=node('button',t('lang_invoice_confirm_issue','Confirm issue'));

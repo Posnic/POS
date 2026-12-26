@@ -322,6 +322,17 @@ async function keyboardSale(req, res, next, operation) {
         digits !== money.currencyDigits
       )
         return res.sendStatus(409);
+      if (invoice && action === 'check-issue') {
+        // Never forward a payment, review or caller-controlled booking flag.
+        const { id } = req.body;
+        if (!validId(id)) return res.sendStatus(400);
+        const result = await require('../services/invoice-booking').issueInvoice(id, scope, {
+          checkOnly: true,
+        });
+        if (result.code === 'ISSUE_UNCONFIRMED') return res.json({ pending: true });
+        if (!result.status) return res.sendStatus(409);
+        return res.json({ pending: result.data.mirrored !== true });
+      }
       if (!['review', 'save', 'recover'].includes(action)) return res.sendStatus(400);
       if (req.body.customer_id && !access.buyers) return res.sendStatus(403);
       if (action !== 'review') {
