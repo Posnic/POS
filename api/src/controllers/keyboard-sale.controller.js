@@ -367,19 +367,9 @@ async function keyboardSale(req, res, next, operation) {
       )
     )
       return res.status(422).json({ message: 'Check quantities and discounts.' });
-    if (
-      customer_id &&
-      !(await db.collection('customers').findOne(
-        {
-          _id: new ObjectId(customer_id),
-          license,
-          branch_id: branchId,
-          is_deleted: { $ne: true },
-        },
-        { projection: { _id: 1 } }
-      ))
-    )
-      return res.status(422).json({ message: 'Check customer availability.' });
+    // previewSale resolves the customer with the same shop, sharing and
+    // deletion rules as saving. A second home-branch check here would reject
+    // customers explicitly shared with this till after the picker found them.
     const ids = items.map((line) => new ObjectId(line.item_id));
     if (
       (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length

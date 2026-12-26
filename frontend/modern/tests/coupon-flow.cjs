@@ -19,6 +19,19 @@ module.exports=async function couponFlow(page,{db,origin}){
             license:branch.license,is_deleted:false,phone:'555010'+String(i+1).padStart(2,'0')
         })));
     const member=customers.insertedIds[13];
+    const shared=process.argv.includes('--shared-member');
+    if(shared){
+        const second=(await db.collection('branches').insertOne({
+            branch_name:'Bakery Annex',license:branch.license
+        })).insertedId;
+        const grant={branch_id:second,branch_access:[{branch_id:branch._id}]};
+        await db.collection('customers').updateOne({_id:member},{$set:grant});
+        await db.collection('customers').insertMany([
+            {name:'Bakery Member 15',license:branch.license,branch_id:second},
+            {name:'Bakery Member 16',license:branch.license,...grant,is_deleted:true},
+            {name:'Bakery Member 17',license:second,...grant},
+        ]);
+    }
     const offer=await db.collection('coupons').insertOne({
         customer_id:member,
         code:'BAKE10',branch_id:branch._id,license:branch.license,active:true,type:'percent',value:10,
@@ -126,6 +139,11 @@ module.exports=async function couponFlow(page,{db,origin}){
     await press('Enter');
     await wait('#customer-picker [data-customer-page="1"]');
     assert.match(await page.$eval('#customer-picker div',e=>e.innerText),/Member 13/);
+    if(shared){
+        const visible=await page.$$eval('#customer-picker .customer-result bdi:first-child',els=>els.map(e=>e.textContent));
+        assert.deepEqual(visible,['Bakery Member 13','Bakery Member 14']);
+        console.log('STATE picker includes granted customer, excludes private, deleted and other shop');
+    }
     await press('Escape');
     await wait('#coupon-customer:focus');
     assert.equal(await page.$eval('#coupon-code',el=>el.value),'BAKE10');
@@ -144,6 +162,24 @@ module.exports=async function couponFlow(page,{db,origin}){
             await wait('#customer-picker input:focus');
         }
         await page.keyboard.sendCharacter(text);
+        if(shared && previous){
+            await page.waitForFunction(()=>document.querySelectorAll('#customer-picker .customer-result').length===1 &&
+                document.querySelector('#customer-picker .customer-result')?.innerText.includes('Member 14'));
+            const people=db.collection('customers');
+            await people.updateOne({_id:member},{$set:{branch_access:[]}});
+            try{
+                const denied=page.waitForResponse(r=>r.url().endsWith('/sales/keyboard-preview') &&
+                    r.request().postData()?.includes(String(member)));
+                await press('Enter');
+                assert.equal((await denied).status(),422);
+                await wait('#coupon-code[aria-invalid=true]:focus');
+                assert.equal(await people.countDocuments({_id:member,branch_access:[]}),1);
+                assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+                console.log('STATE withdrawn grant blocks preview without redemption');
+            }finally{
+                await people.updateOne({_id:member},{$set:{branch_access:[{branch_id:branch._id}]}});
+            }
+        }
         await press('Enter');
     };
     await chooseMember('bEr 13');
@@ -287,6 +323,12 @@ module.exports=async function couponFlow(page,{db,origin}){
     if(branch.sales_team_enable)assert.equal(sales[0].salesperson_credit.code,'S014');
     assert.equal(Number(sales[0].sales_total),36);
     assert.equal(String(sales[0].customer_id),String(member));
+    if(shared){
+        assert.equal(String(sales[0].branch_id),String(branch._id));
+        const person=await db.collection('customers').findOne({_id:member});
+        assert.notEqual(String(person.branch_id),String(branch._id));
+        assert.equal(String(person.branch_access[0].branch_id),String(branch._id));
+    }
     assert.equal(sales[0].coupon_code,'BAKE10');
     assert.equal(Number(sales[0].coupon_discount_value),4);
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
