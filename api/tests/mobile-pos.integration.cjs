@@ -3,6 +3,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const output = process.env.MOBILE_TEST_OUTPUT || path.resolve(__dirname, '../../tmp');
 const fs = require('node:fs');
 const rateLimit = require('express-rate-limit');
 const crypto = require('node:crypto');
@@ -630,7 +631,7 @@ test(
         .getByRole('img', { name: 'Scan to authorize the selected staff account' })
         .waitFor();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-pos-desktop-setup.png'),
+        path: path.join(output, 'mobile-pos-desktop-setup.png'),
         fullPage: true,
       });
       await page.reload();
@@ -648,7 +649,7 @@ test(
         'Shared branch bank'
       );
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/branch-payments.png'),
+        path: path.join(output, 'branch-payments.png'),
         fullPage: true,
       });
       const branches = db.collection('branches');
@@ -680,7 +681,7 @@ test(
           );
           if (country === 'Singapore')
             await page.screenshot({
-              path: path.resolve(__dirname, '../../tmp/singapore-payments.png'),
+              path: path.join(output, 'singapore-payments.png'),
             });
         }
       } finally {
@@ -782,7 +783,7 @@ test(
       if (process.env.MOBILE_CUSTOMER_LOOKUP === '1')
         assert.equal(saved.customer_name, 'Tea shopper');
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-pos-live-sale.png'),
+        path: path.join(output, 'mobile-pos-live-sale.png'),
       });
       await db.collection('mobile_cloud_capabilities').insertOne({
         _id: 'delivery:' + String(branch.license),
@@ -804,7 +805,7 @@ test(
       assert.equal((await (await delivery).json()).receipts.length, 1);
       await expect(page.getByText('Received in cloud', { exact: true })).toBeVisible();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-cloud-delivery.png'),
+        path: path.join(output, 'mobile-cloud-delivery.png'),
       });
       await page.getByRole('tab', { name: 'Receipts', exact: true }).click();
       await page.getByText('Find an older receipt', { exact: true }).click();
@@ -828,10 +829,10 @@ test(
         assert.equal((await previewResponse).status(), 200);
         process.stdout.write('Exchange review ms ' + (Date.now() - started) + '\n');
         await expect(page.getByText('Even exchange', { exact: true })).toBeVisible();
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/exchange-preview.png') });
+        await page.screenshot({ path: path.join(output, 'exchange-preview.png') });
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Exchange recorded/)).toBeVisible();
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/exchange-saved.png') });
+        await page.screenshot({ path: path.join(output, 'exchange-saved.png') });
       } else if (process.env.MOBILE_CASH_RETURNS === '1') {
         await page.getByTestId('return-open').click({ timeout: 5000 });
         await page.getByTestId('return-qty-0').fill('1');
@@ -843,7 +844,7 @@ test(
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
         await page.screenshot({
-          path: require('node:path').resolve(__dirname, '../../tmp/mobile-return-saved.png'),
+          path: path.join(output, 'mobile-return-saved.png'),
         });
       }
       if (process.env.MOBILE_EXCHANGE === '1' || process.env.MOBILE_CASH_RETURNS === '1') {
@@ -860,7 +861,7 @@ test(
         assert.equal(sale.actor, req.user.name || req.user.username);
       }
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-server-receipt.png'),
+        path: path.join(output, 'mobile-server-receipt.png'),
       });
       // Web preview intentionally never persists bearer/PIN secrets. Reload with
       // API/image access unavailable verifies the durable non-secret image cache.
@@ -2195,7 +2196,7 @@ test('branch-enabled cash and staff-confirmed UPI split balances, replays once a
     ]);
     if (process.env.MOBILE_PRINT_EVIDENCE === '1')
       require('node:fs').writeFileSync(
-        require('node:path').resolve(__dirname, '../../tmp/mobile-test-print.json'),
+        path.join(output, 'mobile-test-print.json'),
         JSON.stringify(job.payload)
       );
     assert.deepEqual(stored.multi_payment, { Cash: 10, Upi: 11 });
@@ -2353,6 +2354,9 @@ test(
     const scope = { _id: branch._id };
     const branches = db.collection('branches');
     const old = await branches.findOne(scope);
+    // The offline journey changes this fixture from 10 to 12. Check the actual
+    // pre-adjustment shelf price in both standalone and combined runs.
+    const shelf = await db.collection('items').findOne({ _id: item._id });
     try {
       await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -2375,7 +2379,7 @@ test(
         await page.getByTestId('save-price').click();
         await expect(page.getByTestId('take-payment')).toContainText('9.45');
         await page.screenshot({
-          path: require('node:path').resolve(__dirname, '../../tmp/price-review.png'),
+          path: path.join(output, 'price-review.png'),
         });
       }
       await page.getByTestId('take-payment').click();
@@ -2397,12 +2401,12 @@ test(
         .fill('qa-only-reference');
       await confirm.click();
       await page.screenshot({
-        path: require('node:path').resolve(__dirname, '../../tmp/split-review.png'),
+        path: path.join(output, 'split-review.png'),
       });
       await record.click();
       await expect(page.getByTestId('receipt-number')).toBeVisible();
       await page.screenshot({
-        path: require('node:path').resolve(__dirname, '../../tmp/split-saved.png'),
+        path: path.join(output, 'split-saved.png'),
       });
       const receipt = await page.getByTestId('receipt-number').innerText();
       const find = () =>
@@ -2410,7 +2414,9 @@ test(
       await expect.poll(find).toBeTruthy();
       const saved = await find();
       if (process.env.MOBILE_PRICE === '1') {
-        assert.equal(saved.discount, 1);
+        assert.ok([10, 12].includes(shelf.selling_price));
+        assert.equal(saved.discount, shelf.selling_price - 9);
+        assert.equal(saved.sales_total, 9.45);
         assert.equal(saved.items[0].mobile_price_review.reason, 'Shelf label');
       }
       assert.equal(saved.multi_payment.Cash, 5);
@@ -2835,7 +2841,7 @@ test(
       await page.getByTestId('adjust-price').fill('9');
       await page.getByTestId('price-reason').fill('Shelf label');
       await expect(page.getByTestId('save-price')).toBeDisabled();
-      await page.screenshot({ path: path.resolve(__dirname, '../../tmp/manager-price.png') });
+      await page.screenshot({ path: path.join(output, 'manager-price.png') });
       await page.getByTestId('price-pin').fill(pin);
       await page.getByTestId('save-price').click();
       await expect(page.getByTestId('take-payment')).toContainText('9.45');
@@ -2862,12 +2868,12 @@ test(
       await page.getByTestId('return-reason').fill('Wrong size');
       await page.getByTestId('return-preview').click();
       await expect(page.getByTestId('return-confirm')).toBeDisabled();
-      await page.screenshot({ path: path.resolve(__dirname, '../../tmp/manager-refund.png') });
+      await page.screenshot({ path: path.join(output, 'manager-refund.png') });
       await page.getByTestId('refund-pin').fill(pin);
       await page.getByTestId('return-confirm').click();
       await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/manager-refund-saved.png'),
+        path: path.join(output, 'manager-refund-saved.png'),
       });
     } finally {
       await browser.close();
@@ -2993,11 +2999,11 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
         await expect(page.getByTestId('options-add')).toBeDisabled();
         await page.getByTestId('option-0-1').click();
         await expect(page.getByTestId('options-add')).toContainText('17');
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/variant-selection.png') });
+        await page.screenshot({ path: path.join(output, 'variant-selection.png') });
         await page.getByTestId('options-add').click();
         await page.getByTestId('view-cart').click();
         await expect(page.getByText('Tea Large · Oat', { exact: true })).toBeVisible();
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/variant-cart.png') });
+        await page.screenshot({ path: path.join(output, 'variant-cart.png') });
       } finally {
         await browser.close();
       }
