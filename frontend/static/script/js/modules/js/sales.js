@@ -697,8 +697,11 @@ PosnicPro.sales = {
             mounted.state = { search:'', field:'all', exact:false, preset:scope.from?'custom':'all', from:scope.from?new Date(scope.from):null, to:new Date(scope.to), extra:{} };
             PosnicPro.listFilter.render('sales');
         }
+        var resume = PosnicPro.sales._returnToBill;
+        delete PosnicPro.sales._returnToBill;
+        if (scope || (resume && resume.outlet !== PosnicPro.local.get('branch_id_set'))) resume = null;
         PosnicPro.sales.closeDoc();
-        PosnicPro.sales.loadHistory(1);
+        PosnicPro.sales.loadHistory(resume ? resume.page : 1, resume);
         $('#image_sidebar_dashboard,#image_sidebar_newsale').hide();
         $('.dashboard_img_menu').hide();
         $('#image_sidebar_salehistry').show();
@@ -1052,7 +1055,7 @@ PosnicPro.sales = {
         if (!summary.currencies.length) chip(t('lang_total', 'Total'), (PosnicPro.local.get('currencySign') || '') + ' 0.00');
         if (summary.cancelled) chip(t('lang_cancelled', 'Cancelled'), summary.cancelled);
     },
-    loadHistory: function (page) {
+    loadHistory: function (page, resume) {
         clearTimeout(PosnicPro.sales._orderFilterTimer);
         PosnicPro.sales.mountHistoryFilters();
         PosnicPro.sales.mountProvenanceHistory();
@@ -1146,6 +1149,20 @@ PosnicPro.sales = {
             html += '</tbody></table></div>';
             $('#sales_list_rows').html(html);
             self.renderHistoryPager(Number(data.total) || list.length);
+            // The route refresh replaces every row. Never steal focus from a
+            // newer search, a reopened receipt or a different outlet.
+            if (resume && resume.outlet === PosnicPro.local.get('branch_id_set') &&
+                window.location.hash === '#/sales' && !self._openDocId &&
+                document.activeElement === document.body) {
+                var row = $('#sales_list_rows tr.sales-row').filter(function () {
+                    return this.dataset.id === resume.id;
+                });
+                var target = row.find('.sl-bill button')[0] || document.getElementById('sales_filter_btn');
+                if (target) {
+                    target.focus({preventScroll:true});
+                    target.scrollIntoView({block:'nearest',inline:'nearest'});
+                }
+            }
         }, function () {
             if (requestId !== self._historyRequestId) return;
             self.paintHistorySummary(null);
@@ -1223,7 +1240,7 @@ PosnicPro.sales = {
             $('#sale_peek_body').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_bill">Could not open this bill.</lang></div>');
         });
     },
-    openDoc: function (id) {
+    openDoc: function (id, keyboardOrigin) {
         var self = PosnicPro.sales;
         if (!PosnicPro.masterDetail.inSplit('#sales_split', 'saleshist-split')) {
             PosnicPro.masterDetail.enter('#sales_split', 'saleshist-split');
@@ -1254,6 +1271,9 @@ PosnicPro.sales = {
             }
             PosnicPro.sales.renderSaleDoc(response.data);
             PosnicPro.ACLForModule('sales');
+            if (keyboardOrigin && document.activeElement === keyboardOrigin) {
+                $('#sales_doc [data-t-title="lang_show_or_hide_the_list"]').trigger('focus');
+            }
             // In the stacked layout the list precedes the receipt. Bring the
             // selected document into view without scrolling a newer selection.
             if (window.matchMedia && window.matchMedia('(max-width: 1100px)').matches) {
@@ -1270,8 +1290,13 @@ PosnicPro.sales = {
             $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
         });
     },
-    closeDoc: function () {
-        PosnicPro.sales._openDocId = null;
+    closeDoc: function (restore) {
+        var sales = PosnicPro.sales;
+        if (restore && sales._openDocId && window.location.hash === '#/sales/' + sales._openDocId) {
+            sales._returnToBill = {id:sales._openDocId, page:sales._histPage || 1,
+                outlet:PosnicPro.local.get('branch_id_set')};
+        }
+        sales._openDocId = null;
         $('#sales_detail_card').hide();
         $('#sales_list_rows tr.sales-row').removeClass('is-active');
         PosnicPro.masterDetail.leave('#sales_split', 'saleshist-split');
@@ -1446,7 +1471,7 @@ PosnicPro.sales = {
                     + (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) && PosnicPro.local.get('allow_sale_hard_delete') === 'true' ? '<a class="dropdown-item text-danger" data-module="sales" data-access="delete" href="javascript:void(0)" onclick="PosnicPro.sales.showDelete(\'' + esc(id) + '\');"><i class="feather icon-trash-2 mr-2"></i><lang class="lang_delete_sale">Delete sale</lang></a>' : '')
                     + '</div></div>'
                 : '')
-            + '<button type="button" class="btn btn-sm btn-light" title="Close and show the full list" data-t-title="lang_close_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.sales.closeDoc();"><i class="feather icon-x"></i></button>'
+            + '<button type="button" class="btn btn-sm btn-light" title="Close and show the full list" data-t-title="lang_close_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.sales.closeDoc(true);"><i class="feather icon-x"></i></button>'
             + '</div>';
         PosnicPro.sales._correctionSaleId = id;
         $('#sales_doc').html(toolbar + '<div class="doc-scroll">' + PosnicPro.restaurantSaleDetails.render(d) + PosnicPro.sales.buildSaleSheet(d) + '</div>');
@@ -14561,8 +14586,18 @@ $(document).on('click', '#newsalespage .sale-done-primary', function () {
     }, 0);
 });
 
-$(document).on('click', '#sales_list_rows tr.sales-row', function () {
-    PosnicPro.sales.openDoc($(this).data('id'));
+$(document).on('click', '#sales_list_rows tr.sales-row', function (event) {
+    var origin = event.originalEvent?.detail === 0 && this.contains(document.activeElement) ? document.activeElement : null;
+    PosnicPro.sales.openDoc($(this).data('id'), origin);
+});
+$(document).on('keydown', '#sales_split', function (event) {
+    if (event.key !== 'Escape' || event.isDefaultPrevented() || event.originalEvent?.isComposing ||
+        !PosnicPro.sales._openDocId || !$(this).hasClass('saleshist-split') ||
+        $(event.target).closest('input,textarea,select,[contenteditable],.dropdown-menu,dialog,.modal').length ||
+        $(this).find('.dropdown-menu.show').length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    PosnicPro.sales.closeDoc(true);
 });
 
 // Select checkout numbers for immediate replacement by touch or keyboard.

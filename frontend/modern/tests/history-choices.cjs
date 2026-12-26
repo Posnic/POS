@@ -205,6 +205,22 @@ module.exports = async function historyChoices(page,{origin,db}) {
     await page.keyboard.press('Escape');
     await page.waitForSelector('#posnic-desktop-fab.open',{hidden:true,timeout:3000});
  }
+ const close='#sales_doc [data-t-title="lang_close_and_show_the_full_list"]';
+ const backAtBill=async action=>{
+    await page.waitForFunction(()=>location.hash==='#/sales' &&
+        !document.querySelector('#sales_detail_card').getClientRects().length &&
+        document.activeElement.matches('#sales_list_rows .sl-bill button') &&
+        document.activeElement.textContent==='QA-17-12' && PosnicPro.sales._lastHistoryQuery,
+        {timeout:8000});
+    console.log('STATE history focus returned',action);
+ };
+ await page.click(close);
+ await backAtBill('close');
+ await page.keyboard.press('Enter');
+ await page.waitForSelector(close,{visible:true,timeout:12000});
+ await page.waitForFunction(()=>document.activeElement.matches('#sales_doc [data-t-title="lang_show_or_hide_the_list"]'),{timeout:4000});
+ await page.keyboard.press('Escape');
+ await backAtBill('Escape');
  await page.evaluate(()=>{location.hash='#/dashboard';});
  await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:10000});
  console.log('STATE history receipt',grand);
