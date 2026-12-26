@@ -26,7 +26,7 @@ async function run(){
             const result=await branches.updateOne({branch_name:'Test Bakery'},{$set:{sales_ask_quantity:true}});
             assert.equal(result.matchedCount,1);
         }
-        if(process.argv.includes('--dining-entry')){
+        if(process.argv.includes('--dining-entry') || process.argv.includes('--history-choices')){
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{table_options:true}});
         }
         if(process.argv.includes('--shift-roundtrip')){
@@ -121,7 +121,7 @@ async function run(){
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
-        if(process.argv.includes('--dining-entry')){
+        if(process.argv.includes('--dining-entry') || process.argv.includes('--history-choices')){
             await require('./dining-entry.cjs')(page,fixture);
             return;
         }

@@ -11,7 +11,7 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const scope={license:branch.license,branch_id:branch._id};
  const sales=db.collection('sales');
  assert.equal(await sales.countDocuments(),0);
- await db.collection('branches').updateOne({_id:branch._id},{$set:{table_options:'enable',time_zone:'UTC'}});
+ await db.collection('branches').updateOne({_id:branch._id},{$set:{time_zone:'UTC'}});
  const list=Array.from({length:18},(_,i)=>String(i+1).padStart(2,'0'));
  const hours=Object.fromEntries(['sun','mon','tue','wed','thu','fri','sat'].map(day=>[day,[{open:'11:00',close:'14:00'}]]));
  await db.collection('tableorder').insertMany(list.map(n=>({...scope,tableorder_value:'Patio '+n})));
@@ -39,7 +39,9 @@ module.exports = async function historyChoices(page,{origin,db}) {
     },{timeout:10000},ids);
  };
  const nextList=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales')&&r.request().method()==='GET',{timeout:60000});
- await page.evaluate(()=>{PosnicPro.local.set('table_options','enable');document.querySelector('#view_sales_page').click();});
+ assert.equal(branch.table_options,true);
+ await page.waitForFunction(()=>PosnicPro.local.get('table_options')==='enable',{timeout:60000});
+ await page.evaluate(()=>document.querySelector('#view_sales_page').click());
  await page.waitForSelector('#sales_filter_btn',{visible:true,timeout:60000});
 
  await page.waitForFunction(()=>document.querySelector('#sales_history_period').options.length>=19,{timeout:10000});
