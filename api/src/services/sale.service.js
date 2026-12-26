@@ -454,11 +454,12 @@ const processSale = async (
           existingSale.sale_process === 'Hold' &&
           existingSale.billing_transaction_id?.startsWith('assist-hold-');
         // The general checkout endpoint records an unpaid counter order as
-        // Add, then Edit. Only the dedicated hold route records Hold.
+        // Add, then Edit. It may have no shift if registers were off at
+        // creation. The counter must check outlet policy again at payment.
         pendingCounterOrder =
           existingSale.payment_status === 'Unpaid' &&
           (['Hold', 'KOT'].includes(existingSale.sale_process) ||
-            (Boolean(existingSale.cashregister_id) &&
+            ((context.counterCheckout || existingSale.cashregister_id) &&
               ['Add', 'Edit'].includes(existingSale.sale_process)));
         if (resumingParked || pendingCounterOrder) {
           const message = await registerRepository.checkParkedAttempt({
