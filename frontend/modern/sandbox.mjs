@@ -284,7 +284,7 @@ async function start(client) {
                         ? await quoteRequest('recover',undefined,identity)
                         : await quoteRequest('save',draft,identity);
                     if(!result?.number)throw Error();
-                    return result.number;
+                    return {number:result.number,id:result.id};
                 }
             } : {}),
             async read(query){

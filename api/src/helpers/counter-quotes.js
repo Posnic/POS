@@ -239,13 +239,13 @@ async function save(db, scope, id, proposal, res) {
     ...scope,
     counterQuote: { id, revision: proposal.revision },
   });
-  if (result.status) return res.json({ number: result.data.quote_id });
+  if (result.status) return res.json({ id: result.data.id, number: result.data.quote_id });
   // A concurrent retry can lose the insert race but observe its own document.
   const prior = await existing(db, scope, id);
   if (!prior) return res.sendStatus(503);
   if (prior.counter_removed) return res.sendStatus(410);
   if (prior.counter_revision !== proposal.revision) return res.sendStatus(409);
-  return res.json({ number: prior.quote_id });
+  return res.json({ id: String(prior._id), number: prior.quote_id });
 }
 
 module.exports = { access, read, prepare, identity, existing, save };

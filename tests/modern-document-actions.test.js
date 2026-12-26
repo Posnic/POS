@@ -19,17 +19,17 @@ for(const kind of ['quotation','invoice'])test(kind+' review leaves checkout int
     const common={on,t:(_,fallback)=>fallback,signal:new w.AbortController().signal};
     const actions=mountBillActions(root,common);
     let current={draft:{},total:25,pricing:{items:[{quantity:1,name:'Tea',total:25}],header:{},[kind]:{revision:'r1',total:25}}};
-    const writes=[];
+    const writes=[],views=[];
     let saved=0,resolve;
     const client={storageKey:'test.'+kind,submit(identity,draft){
         writes.push({identity,draft});
         return new Promise(done=>{resolve=done;});
     }};
     const update=mountQuotation(root,{...common,actions,client,invoice:kind==='invoice',current:()=>current,
-        money:String,locale:'en',customerLabel:()=>'Walk-in',ready(){},saved(){saved++;}});
+        money:String,locale:'en',customerLabel:()=>'Walk-in',ready(){},view:id=>views.push(id),saved(){saved++;}});
     const panel=root.querySelector('dialog');
     panel.showModal=()=>panel.setAttribute('open','');
-    panel.close=()=>{panel.removeAttribute('open');panel.dispatchEvent(new w.Event('close'));};
+    panel.close=value=>{panel.returnValue=value||'';panel.removeAttribute('open');panel.dispatchEvent(new w.Event('close'));};
     const button=root.querySelector('.coupon-more #save-'+kind);
     const cancel=panel.querySelector('footer button');
     const confirm=panel.querySelector('.primary');
@@ -62,4 +62,25 @@ for(const kind of ['quotation','invoice'])test(kind+' review leaves checkout int
     await new Promise(done=>setImmediate(done));
     assert.equal(saved,1);
     assert.equal(sessionStorage.getItem(client.storageKey),null);
+    const show=panel.querySelector('#view-cart-'+kind);
+    assert.equal(document.activeElement,cancel);
+    assert.equal(show.hidden,kind==='quotation'); // Legacy client returned a display number only.
+    assert.deepEqual(views,[]);
+    if(kind==='quotation'){
+        cancel.click();
+        button.click();
+        assert.ok(show.hidden);
+        confirm.click();
+        resolve({id:'exact-reference',number:'Q-002'});
+        await new Promise(done=>setImmediate(done));
+        assert.equal(show.hidden,false);
+    }
+    const submissions=writes.length;
+    show.click();
+    assert.deepEqual(views,[kind==='quotation'?'exact-reference':'id']);
+    assert.equal(writes.length,submissions);
+    button.click();
+    assert.ok(show.hidden);
+    cancel.click();
+    assert.equal(views.length,1);
 });

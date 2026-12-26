@@ -234,9 +234,13 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const anchor=more.matches(':dir(rtl)')?rect.left:rect.right-width;
         const left=Math.max(8,Math.min(anchor,document.documentElement.clientWidth-width-8));
         menu.style.left=(left-rect.left)+'px';
+        // Allow the last action to fit on smaller tills. Only scroll once
+        // the menu reaches the top edge, including at increased text sizes.
+        menu.style.maxHeight=Math.max(0,Math.floor(rect.top)-8)+'px';
     }
     on(more,'toggle',fitMenu);
     on(window,'resize',fitMenu);
+    on(document.fonts,'loadingdone',fitMenu);
     function dismissOutside(event){
         if(more.open && !more.contains(event.target))more.open=false;
     }

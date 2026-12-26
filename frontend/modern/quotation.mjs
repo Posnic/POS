@@ -20,9 +20,9 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     const [back,retry]=panel.querySelectorAll('button');
     let viewId;
     const show=document.createElement('button');
-    if(invoice){
-        show.id='view-cart-invoice';
-        show.textContent=t('lang_view_cart_invoice','View invoice');
+    if(view){
+        show.id='view-cart-'+kind;
+        show.textContent=invoice?t('lang_view_cart_invoice','View invoice'):t('lang_view_cart_quotation','View quote');
         show.hidden=true;
         retry.after(show);
         on(show,'click',()=>panel.close('view'));
@@ -39,7 +39,9 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     }
     const row=(label,amount)=>{
         const left=document.createElement('dt'),right=document.createElement('dd');
-        left.textContent=label;
+        const description=document.createElement('bdi');
+        description.textContent=label;
+        left.append(description);
         right.dir='ltr';
         right.textContent=money(amount);
         list.append(left,right);
@@ -92,12 +94,16 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
             title.textContent=invoice?t('lang_invoice_draft_saved','Draft invoice saved'):t('lang_modern_quote_saved','Quotation saved');
             const reference=document.createElement('bdi');
             reference.dir='ltr';
-            reference.textContent=invoice?result.number:result;
-            if(invoice){
+            // Earlier quotation clients return only the display number.
+            // Only offer direct navigation for an authoritative document id.
+            reference.textContent=typeof result==='string'?result:result.number;
+            if(view && typeof result.id==='string' && result.id){
                 viewId=result.id;
                 show.hidden=false;
             }
-            info.replaceChildren(reference,' · ',t('lang_modern_quote_notice','No stock or payment recorded.'));
+            const notice=document.createElement('bdi');
+            notice.textContent=t('lang_modern_quote_notice','No stock or payment recorded.');
+            info.replaceChildren(reference,document.createElement('br'),notice);
             retry.hidden=true;
         }catch(error){
             info.textContent='';

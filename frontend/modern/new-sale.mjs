@@ -1023,8 +1023,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     const cartDocument=(client,invoice=false)=>mountQuotation(root,{
         actions:billActions,client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
         view:id=>{
-            showCart(true);
-            browseInvoices.show(id);
+            if(invoice){
+                showCart(true);
+                browseInvoices.show(id);
+            }else browseQuotes.show(id,ready);
         },
         refresh:update,
         saved:()=>{

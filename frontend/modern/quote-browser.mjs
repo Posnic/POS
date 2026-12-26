@@ -165,7 +165,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         footer.hidden=!list.childElementCount;
         alert.textContent=status.textContent='';
     }
-    let refresh=false;
+    let refresh=false,afterDirectView;
     let parentQuote;
     async function returnToList(){
         if(parentQuote){
@@ -442,9 +442,9 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         detail.replaceChildren();
         form.hidden=list.hidden=footer.hidden=true;
         source.hidden=true;
-        back.hidden=false;
+        back.hidden=!!afterDirectView;
         heading.textContent=invoices?open.textContent:linked?t('lang_modern_linked_invoice','Linked invoice'):t('lang_quotation_2','Quotation');
-        back.focus();
+        (back.hidden?close:back).focus();
         const request=begin();
         try{
             const q=await client.read(remote?{id,copies:true}:linked?{id,linked:true}:{id});
@@ -793,6 +793,9 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         list.replaceChildren();
         detail.replaceChildren();
         selected=again=undefined;
+        const restore=afterDirectView;
+        afterDirectView=undefined;
+        if(restore && !signal.aborted && !root.querySelector('dialog[open]'))restore();
     });
     on(retry,'click',()=>again?.());
     on(form,'submit',e=>{
@@ -854,11 +857,14 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     });
     return {
         button:open,
-        show(id){
+        show(id,restore){
             if(panel.open || signal.aborted || open.disabled)return;
             showList();
             panel.showModal();
-            refresh=true;
+            // Opening a fresh confirmation bypasses the list. Escape returns
+            // directly to scanning, preserving any previous list filters.
+            afterDirectView=restore;
+            refresh=!restore;
             showDocument(id);
         }
     };

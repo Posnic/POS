@@ -134,6 +134,48 @@ exports.exercise=async(page,{db},session,docs)=>{
     await snap('review-before-saving');
     await press('Escape');
     assert.equal(await db.collection('quotes').countDocuments(),buyers?22:14);
+    const layout=process.argv.includes('--direct-touch')?'grid':process.argv.includes('--direct-modern')?'modern':null;
+    if(layout){
+        const touch=layout==='grid';
+        await page.select('.layout-choice',layout);
+        await page.setViewport(touch?{width:360,height:768}:{width:1024,height:768});
+        if(touch)await page.evaluate(()=>document.documentElement.dir='rtl');
+        if(await page.$eval('#open-cart',el=>el.offsetWidth>0))await page.tap('#open-cart');
+        await snap('before-more-'+layout);
+        await page.tap(touch?'.coupon-more summary':'.kb-extra summary');
+        if(!touch){
+            await page.waitForFunction(()=>document.querySelector('.kb-menu').style.maxHeight!=='');
+            const bounds=await page.$eval('.kb-menu',el=>({
+                top:el.getBoundingClientRect().top,overflow:el.scrollHeight-el.clientHeight
+            }));
+            assert.ok(bounds.top>=7 && bounds.overflow<=1,JSON.stringify(bounds));
+        }
+        await snap('menu-'+layout);
+        await page.tap('#save-quotation');
+        await wait('#cart-quotation .primary:enabled');
+        const saved=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-quotation');
+        await page.tap('#cart-quotation .primary');
+        const {id,number}=await (await saved).json();
+        const created=await db.collection('quotes').findOne({quote_id:number});
+        assert.equal(String(created._id),id);
+        await wait('#view-cart-quotation');
+        await snap('saved-'+layout);
+        const fits=selector=>page.$eval(selector,el=>el.scrollWidth<=el.clientWidth+1);
+        assert.ok(await fits('#cart-quotation'));
+        await page.tap('#view-cart-quotation');
+        await wait('#quote-browser .qb-detail dl');
+        assert.equal(await page.$eval('#quotes-heading',el=>el.textContent),number);
+        assert.ok(await fits('#quote-browser'));
+        await snap('direct-'+layout);
+        await page.tap('#quote-browser .qb-head button:last-child');
+        await page.waitForSelector('#quote-browser',{hidden:true});
+        assert.equal(await page.$eval('.lines',el=>el.childElementCount),0);
+        assert.equal(await db.collection('quotes').countDocuments(),buyers?23:15);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        console.log('STATE direct view after immediate save',layout,number);
+        return;
+    }
     await review();
     const request=()=>page.waitForRequest(r=>new URL(r.url()).pathname==='/sales/keyboard-quotation');
     if(process.argv.includes('--missing-quote')){
@@ -232,6 +274,22 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.equal(doc.items[0].qty,1);
     assert.equal(await page.$eval('.lines',el=>el.childElementCount),0);
     await snap('saved-real-quote');
+    await wait('#cart-quotation footer button:first-child:focus');
+    assert.ok(await page.$('#view-cart-quotation:not([hidden])'));
+    await press('Tab');
+    await wait('#view-cart-quotation:focus');
+    const opening=page.waitForRequest(r=>new URL(r.url()).searchParams.get('kind')==='quotes');
+    await press('Enter');
+    const target=new URL((await opening).url());
+    assert.equal(target.searchParams.get('id'),String(doc._id));
+    await wait('#quote-browser .qb-detail dl');
+    assert.ok(await page.$eval('#quote-browser .qb-detail', (el,name)=>el.innerText.includes(name),doc.items[0].item_name));
+    assert.equal(await page.$eval('#quote-browser h2',el=>el.textContent),doc.quote_id);
+    await snap('direct-quote');
+    await press('Escape');
+    await wait('#product-query:focus');
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),0);
+    console.log('STATE direct reference, one Escape to scanner',doc.quote_id);
     const send=changes=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
         url:'sales/keyboard-quotation',data:JSON.stringify(data),quietStatuses:[400,403,404,409,422]
     },body=>resolve(body.number),xhr=>resolve(xhr.status))),{...payload,...changes});
