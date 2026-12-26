@@ -246,6 +246,13 @@
     text-underline-offset:4px;text-decoration:underline;text-decoration-thickness:1px;
     border:1px solid transparent;min-height:32px;padding:3px 9px;
 }
+/* Keep each column aligned and the action tabbable. Hybrid tills need
+   visible targets even when a mouse is attached. */
+@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)){
+    .keyboard-sale #sale-cart .lines > div:not([data-current],:hover,:focus-within) .edit-discount:not([data-applied]){
+        opacity:0;
+    }
+}
 .keyboard-sale #sale-cart .lines .edit-discount:is(:hover,:focus-visible,[data-applied]){
     background:var(--paper);border-color:var(--kb-mark);text-decoration:none;
 }

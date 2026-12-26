@@ -49,7 +49,16 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     }
     await scan('Cinnamon Roll');
     await wait('.lines > div:nth-child(2)');
+    const fine=await page.evaluate(()=>matchMedia('(hover:hover) and (pointer:fine) and (not (any-pointer:coarse))').matches);
+    const links=()=>page.$$eval('.lines .edit-discount',items=>items.map(item=>Number(getComputedStyle(item).opacity)));
+    await page.mouse.move(1,1);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount-lines.png'});
+    assert.deepEqual(await links(),fine?[0,1]:[1,1]);
+    await page.hover('.lines > div:first-child');
+    assert.deepEqual(await links(),[1,1]);
+    await page.mouse.move(1,1);
     await press('ArrowUp');
+    assert.deepEqual(await links(),fine?[1,0]:[1,1]);
     await edit('10%');
     assert.match(await page.$eval('#line-result',el=>el.textContent),/96[.]00/);
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount.png'});
@@ -57,6 +66,10 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     await priced('36.00');
     assert.equal(await page.$$eval('.edit-discount[data-applied]',els=>els.length),1);
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/applied.png'});
+    await press('F2');
+    await press('ArrowDown');
+    await wait('.lines > div:nth-child(2)[data-current]');
+    assert.deepEqual(await links(),[1,1]);
     await page.click('.edit-discount');
     await wait('#line-discount[open] input');
     await page.click('#restore-line');
