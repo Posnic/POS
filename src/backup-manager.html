@@ -399,6 +399,19 @@
         .modal h2 { margin-bottom: 14px; color: #333; }
         .modal p { color: #555; margin-bottom: 16px; line-height: 1.5; }
 
+        .restore-options { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+        .restore-options legend { font-weight: 600; margin-bottom: 8px; }
+        .restore-options label {
+            display: flex; align-items: flex-start; gap: 12px; padding: 12px;
+            border: 1px solid #cad9e9; border-radius: 8px; cursor: pointer;
+            margin: 0 0 8px; font-weight: 400; line-height: 1.45;
+        }
+        .restore-options input { flex: 0 0 18px; height: 18px; margin-top: 2px; }
+        .restore-options strong { display: block; }
+        .restore-options label:has(:checked) { border-color: #176db0; background: #eff7ff; }
+        .restore-options label:has(#restoreDropExisting:checked) { border-color: #bb6021; background: #fff6ed; }
+        #restoreModal .modal-actions { flex-wrap: wrap; }
+
         .modal-actions {
             display: flex;
             gap: 10px;
@@ -629,23 +642,23 @@
 
     <!-- Modal: Restore Confirmation -->
     <div class="modal-backdrop" id="restoreModal">
-        <div class="modal">
-            <h2>⚠️ Confirm Restore</h2>
-            <p id="restoreModalText">Are you sure you want to restore this backup? This will replace existing data.</p>
-            <div class="checkbox-row">
-                <input type="checkbox" id="restoreDropExisting" checked>
-                <label for="restoreDropExisting">Replace the data in each collection included in this backup</label>
-            </div>
-            <div class="alert alert-warning">
-                <strong>Back up current data first.</strong> Replacing a collection removes newer records. If you keep existing records, duplicates can cause an incomplete restore.
-            </div>
-            <div class="alert alert-info">
-                Posnic will restart after a successful restore. Sign in again to continue.
-            </div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="restoreTitle" aria-describedby="restoreModalText">
+            <h2 id="restoreTitle">Restore a backup</h2>
+            <p id="restoreModalText"></p>
+            <fieldset class="restore-options">
+                <legend>How should Posnic handle existing records?</legend>
+                <label><input type="radio" name="restoreMode" id="restoreKeepExisting">
+                    <span><strong>Keep existing records</strong> Add records from the backup. Duplicate records can interrupt the restore.</span>
+                </label>
+                <label><input type="radio" name="restoreMode" id="restoreDropExisting">
+                    <span><strong>Replace existing records</strong> Erase current records in each collection included in the backup, including newer sales.</span>
+                </label>
+            </fieldset>
+            <p>Back up current data first. After a successful restore, Posnic will restart and ask you to sign in.</p>
             <div class="alert alert-danger" id="restoreError" role="alert" hidden></div>
             <div class="modal-actions">
                 <button class="btn btn-secondary" id="restoreCancelBtn">Cancel</button>
-                <button class="btn btn-danger" id="restoreConfirmBtn">🔄 Restore Now</button>
+                <button class="btn btn-danger" id="restoreConfirmBtn" disabled>Restore</button>
             </div>
         </div>
     </div>
@@ -1077,12 +1090,27 @@
         // ============== RESTORE MODAL ==============
         let currentRestorePath = null;
 
+        const replaceRecords = document.getElementById('restoreDropExisting');
+        const keepRecords = document.getElementById('restoreKeepExisting');
+        function updateRestoreChoice() {
+            const button = document.getElementById('restoreConfirmBtn');
+            button.disabled = !currentRestorePath || replaceRecords.disabled || !(replaceRecords.checked || keepRecords.checked);
+            button.textContent = replaceRecords.checked ? 'Replace and restore' : 'Restore';
+            button.classList.toggle('btn-danger', replaceRecords.checked);
+            button.classList.toggle('btn-primary', !replaceRecords.checked);
+        }
+        for (const option of [replaceRecords, keepRecords]) option.addEventListener('change', updateRestoreChoice);
+
         function openRestoreModal(path, timestamp) {
+            if (replaceRecords.disabled) return;
             currentRestorePath = path;
+            keepRecords.checked = replaceRecords.checked = false;
+            updateRestoreChoice();
             document.getElementById('restoreError').hidden = true;
             document.getElementById('restoreModalText').innerHTML = 
                 `Restore backup from <strong>${formatDate(timestamp)}</strong>?`;
             document.getElementById('restoreModal').classList.add('show');
+            keepRecords.focus();
         }
 
         document.getElementById('restoreCancelBtn').addEventListener('click', () => {
@@ -1102,7 +1130,7 @@
             error.hidden = true;
             confirmBtn.disabled = cancelBtn.disabled = true;
             confirmBtn.innerHTML = '<span class="spinner"></span> Restoring… Keep Posnic open';
-            document.getElementById('restoreDropExisting').disabled = true;
+            keepRecords.disabled = replaceRecords.disabled = true;
             
             try {
                 const result = await api.restoreBackup(currentRestorePath, { dropExisting });
@@ -1118,14 +1146,13 @@
                     throw new Error(result.error || 'Could not read this backup.');
                 }
             } catch (err) {
-                error.textContent = err.message === 'Backup collection set checksum mismatch'
+                error.textContent = /^(Backup (collection set checksum mismatch|checksum mismatch:|document total mismatch)|Invalid backup|Duplicate backup collection:|Incomplete backup:)/.test(err.message)
                     ? 'This backup is incomplete or has changed. No data was replaced. Choose another backup or recover the original files.'
                     : 'Restore failed. ' + err.message;
                 error.hidden = false;
             } finally {
-                document.getElementById('restoreDropExisting').disabled = false;
-                confirmBtn.disabled = cancelBtn.disabled = false;
-                confirmBtn.innerHTML = '🔄 Restore Now';
+                keepRecords.disabled = replaceRecords.disabled = cancelBtn.disabled = false;
+                updateRestoreChoice();
             }
         });
 
