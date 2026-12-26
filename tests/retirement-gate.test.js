@@ -39,6 +39,9 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   finish();
   assert.equal(await sale,200);
   assert.equal(await command('hold',{expiresAt:1}),'blocked');
+  assert.equal(await command('inspect'),'blocked');
+  assert.equal(await command('inspect',{expiresAt:1}),'expired');
+  assert.equal(await post('/desktop'),200);
   assert.equal(await command('hold',{revision:3}),'blocked');
   for(dirty of ['sync_outbox','cashregister','_posnic_sync']){
     assert.equal(await command('hold'),'held');
@@ -62,6 +65,9 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   assert.equal(await command('commit'),'locked');
   assert.equal(await post('/lan'),423);
   gate=gateFor(dir);
+  assert.equal(await command('inspect',{expiresAt:1}),'locked');
+  assert.equal(await command('inspect',{expiresAt:1,id:randomUUID()}),'blocked');
+  assert.equal(await command('inspect',{expiresAt:1,revision:3}),'blocked');
   assert.equal(await command('hold'),'locked');
   assert.equal(await command('hold',{id:randomUUID()}),'blocked');
   delete process.env.POSNIC_RETIRE_LOCK_DB;

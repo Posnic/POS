@@ -34,7 +34,8 @@ module.exports = function retirementGate(profile) {
     const tenant = process.env.POSNIC_RETIRE_LOCK_DB;
     function valid() {
       if (!tenant || tenant !== process.env.POSNIC_RETIREMENT_DB || !current() ||
-          !Number.isSafeInteger(msg.expiresAt) || msg.expiresAt <= Date.now() ||
+          !Number.isSafeInteger(msg.expiresAt) ||
+          (msg.phase === 'inspect' ? msg.expiresAt > Date.now() : msg.expiresAt <= Date.now()) ||
           !Number.isSafeInteger(msg.revision) || msg.revision < 1 || !msg.deviceId ||
           typeof msg.id !== 'string' || !/^[a-f0-9-]{36}$/.test(msg.id)) return false;
       const binding = JSON.parse(fs.readFileSync(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
@@ -52,6 +53,16 @@ module.exports = function retirementGate(profile) {
     let ticket;
     try {
       if (!valid()) return 'blocked';
+      // Expired commands can observe a completed lock, never arm or finish one.
+      if (msg.phase === 'inspect') {
+        if (held()) return 'busy';
+        try {
+          const digest = fs.readFileSync(marker, 'utf8');
+          return digest === key && locked === key ? 'locked' : 'blocked';
+        } catch (e) {
+          return !locked && e.code === 'ENOENT' ? 'expired' : 'blocked';
+        }
+      }
       if (locked) return locked === key ? 'locked' : 'blocked';
       if (msg.phase === 'hold') {
         if (active || uncertain || held()) return 'busy';
