@@ -136,11 +136,7 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
       req.webPosRegistration = registration;
     }
     const tenant = req.tenantContext || {};
-    if (
-      process.env.POSNIC_COUNTER_MESSAGES_DB &&
-      !process.env.POSNIC_MANAGED_PROFILE &&
-      tenant.validated
-    )
+    if (process.env.POSNIC_COUNTER_MESSAGES_DB && tenant.validated)
       res.set('X-Posnic-Counters', '1');
     observeDenials(req, res, currentUser);
     return runWithRequestContext(

@@ -13,12 +13,11 @@ module.exports = async function counterMessages(model, req) {
   if (
     !validated ||
     ![branchId, licenseId, actor].every(valid) ||
-    !/^posnic_t_[a-z0-9_-]+$/.test(db || '') ||
-    process.env.POSNIC_MANAGED_PROFILE
+    !/^posnic_t_[a-z0-9_-]+$/.test(db || '')
   )
     return null;
   const sessions = await model.getCollection('cashregister');
-  if (sessions.dbName !== db) return null;
+  if (!process.env.POSNIC_MANAGED_PROFILE && sessions.dbName !== db) return null;
   const matches = await sessions
     .find(
       {
@@ -45,6 +44,22 @@ module.exports = async function counterMessages(model, req) {
   )
     return null;
   const key = String(branchId) + '-' + String(matches[0].register_id);
+  if (process.env.POSNIC_MANAGED_PROFILE) {
+    const sync = await model.getCollection('_posnic_sync');
+    const bound = await require('../utils/managed-profile').assignmentFor({
+      collection: () => sync,
+    });
+    if (
+      !bound ||
+      bound.tenantDb !== db ||
+      !bound.branches.includes(String(branchId)) ||
+      !bound.registers?.some(
+        (r) => r.branchId === String(branchId) && r.ids.includes(String(matches[0].register_id))
+      )
+    )
+      return null;
+    return require('./counter-cache')(sync, req, bound, key, String(matches[0]._id), String(actor));
+  }
   const rows = await model.getCollection('counter_messages');
   if (rows.dbName !== db) return null;
   if (req.method === 'POST') {

@@ -1985,6 +1985,7 @@ PosnicPro = {
                     if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
                     currentSession = data.session;
                     if (!before) counterBox.empty().append($('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
+                    if (!before && data.asOf) $('<small class="d-block">').text(PosnicPro.i18n.t('lang_last_updated', 'Last updated')+' '+new Date(data.asOf).toLocaleString()).appendTo(counterBox);
                     counterBox.prop('hidden', !before && !data.messages.length);
                     data.messages.forEach(function (message) {
                         var row = $('<div class="py-2 border-bottom">').appendTo(counterBox);
@@ -2002,15 +2003,16 @@ PosnicPro = {
                                 }
                                 PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
                                     data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
-                                    if (!answer.data || !answer.data.recorded) return failed();
+                                    if (!answer.data || (!answer.data.recorded && !answer.data.queued)) return failed();
                                     row.find('button').remove();
                                     lastCheck = 0;
                                     feed.checkCounters(false);
-                                    state.text(verb === 'close' ? PosnicPro.i18n.t('lang_closed', 'Closed') : PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                                    state.text(answer.data.queued ? PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.') : verb === 'close' ? PosnicPro.i18n.t('lang_closed', 'Closed') : PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
                                 },failed);
                             });
                         }
-                        if (!message.acknowledgedAt) {
+                        if (message.queued) state.text(PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.'));
+                        if (!message.acknowledgedAt && !message.queued) {
                             action(PosnicPro.i18n.t('lang_counter_acknowledge', 'Acknowledge'),'acknowledge');
                             if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
