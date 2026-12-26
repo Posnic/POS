@@ -2316,6 +2316,23 @@ test(
         sale.mobile_tenders.map((r) => r.applied),
         [300, 400, 200, 150]
       );
+      const { reportPaymentEntries } = require('../src/helpers/reportable-sales');
+      const reported = await db
+        .collection('sales')
+        .aggregate([
+          { $match: { branch_id: branch._id, billing_transaction_id: sale.billing_transaction_id } },
+          { $project: { _id: 0, methods: reportPaymentEntries() } },
+        ])
+        .toArray();
+      assert.deepEqual(reported, [
+        {
+          methods: [
+            { k: 'Cash', v: 3 },
+            { k: 'Card', v: 5.5 },
+            { k: 'Bank Transfer', v: 2 },
+          ],
+        },
+      ]);
       await capture('reconciled');
     } finally {
       await browser.close();
