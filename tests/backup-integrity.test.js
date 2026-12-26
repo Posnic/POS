@@ -131,6 +131,12 @@ test('restore retains the chosen copy on failure and disables duplicate requests
   window.eval(window.document.querySelector('script:not([src])').textContent);
   const el = id => window.document.getElementById(id);
   window.openRestoreModal('copy-a', new Date().toISOString());
+  assert.equal(window.document.activeElement, el('restoreKeepExisting'));
+  assert.equal(el('restoreConfirmBtn').disabled, true);
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls, []);
+  el('restoreDropExisting').click();
+  assert.equal(el('restoreConfirmBtn').textContent, 'Replace and restore');
   el('restoreConfirmBtn').click();
   el('restoreConfirmBtn').click();
   assert.equal(el('restoreCancelBtn').disabled, true);
@@ -141,14 +147,51 @@ test('restore retains the chosen copy on failure and disables duplicate requests
   assert.match(el('restoreError').textContent, /No data was replaced/);
   assert.equal(el('restoreError').hidden, false);
   assert.equal(el('restoreCancelBtn').disabled, false);
-  el('restoreDropExisting').checked = false;
+  el('restoreKeepExisting').click();
   el('restoreConfirmBtn').click();
   assert.deepEqual(calls[1], ['copy-a', false]);
   finish({ success: true, restored: [], size: 0, totalDocuments: 0, durationMs: 1 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(el('restoreModal').classList.contains('show'), false);
   window.openRestoreModal('copy-b', new Date().toISOString());
+  assert.equal(el('restoreConfirmBtn').disabled, true);
+  assert.equal(el('restoreKeepExisting').checked, false);
+  assert.equal(el('restoreDropExisting').checked, false);
   el('restoreCancelBtn').click();
   el('restoreConfirmBtn').click();
   assert.equal(calls.length, 2);
 });
+
+for (const change of ['missing', 'replaced']) {
+  test('restore stops before dropping a collection when validated data is ' + change, async t => {
+    const { manager, root } = setup(t);
+    const folder = path.join(root, 'posnic-backup-recheck');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => ({ name, documents: 1 }));
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ collections }));
+    for (const { name } of collections) {
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync('[{"total":42}]'));
+    }
+    const writes = [];
+    const collection = {
+      findOne: async () => null,
+      drop: async () => writes.push('drop'),
+      insertMany: async () => writes.push('insert')
+    };
+    const mongo = require('mongodb').MongoClient.prototype;
+    t.mock.method(mongo, 'connect', async () => {
+      const file = path.join(folder, 'sales.json.gz');
+      if (change === 'missing') fs.unlinkSync(file);
+      else fs.writeFileSync(file, zlib.gzipSync('[{"total":12}]'));
+    });
+    t.mock.method(mongo, 'db', () => ({ collection: () => collection }));
+    t.mock.method(mongo, 'close', async () => {});
+    manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    assert.match(result.error, /Restore incomplete/);
+    assert.equal(result.restored.length, 1);
+    assert.equal(result.restored[0].name, 'sales');
+    assert.deepEqual(writes, []);
+  });
+}
