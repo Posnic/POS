@@ -6046,10 +6046,68 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('product tax questions use saved prices and quantities without creating sales',async()=>{
+  await setMode('auto');
+  const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId,roundOff:false}});
+  const {conversation_id}=await ask('What are sales today?');
+  const chat=question=>post('ask',{question,conversation_id});
+  const saved=await chat('add coke to the items price 40rs plus tax');
+  assert.equal(saved.intent,'catalog_created');
+  const items=db.collection('items');
+  const original=await items.findOne({...scope,_id:new ObjectId(saved.itemId)});
+  const quote=async(question,qty,tax,total)=>{
+    const reply=await chat(question);
+    assert.equal(reply.intent,'price_estimate',question+' '+reply.answer);
+    assert.deepEqual(reply.presentation.rows,[[original.name,qty,'INR '+tax,'INR '+total]]);
+    assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
+    assert.match(reply.answer,/INR 40.00 plus 18% tax/);
+    assert.ok(reply.answer.includes('Tax INR '+tax)&&reply.answer.endsWith('INR '+total+'.'));
+  };
+  await quote('What tax did you apply?',1,'7.20','47.20');
+  assert.equal((await chat('we have coke already ?')).intent,'item_availability');
+  await quote('Is tax included in that price?',1,'7.20','47.20');
+  await quote('How much do I collect for 3?',3,'21.60','141.60');
+  await quote('How much GST is in that?',3,'21.60','141.60');
+  await quote('How much tax on 3 Coke?',3,'21.60','141.60');
+  await quote('Does the price of Coke include GST?',1,'7.20','47.20');
+  await quote('How much will the customer pay for one?',1,'7.20','47.20');
+  assert.equal((await chat('How much tax did we collect today?')).intent,'tax');
+  assert.match((await chat('How much is the tax on it?')).answer,/Which item/);
+  assert.deepEqual(await items.findOne({_id:original._id}),original);
+  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('product tax questions respect item and sales access, local prices and selected variants',async()=>{
+  await db.collection('branches').updateOne({_id:branch},{$set:{roundOff:false}});
+  const id=await item('CA',{name:'Cold Tea',selling_price:105,tax:5,tax_type:'inclusive'});
+  await item('CB',{name:'Hot Tea',selling_price:10,tax:0});
+  await item('CC',{name:'Cold Tea',selling_price:800,tax:20,branch_id:otherBranch});
+  const cold=await ask("What's the tax rate for Cold Tea?");
+  assert.match(cold.answer,/105.00 including 5% tax/);
+  assert.deepEqual(cold.presentation.rows,[['Cold Tea',1,'INR 5.00','INR 105.00']]);
+  const hot=await ask('How much tax on Hot Tea?');
+  assert.match(hot.answer,/with no tax/);
+  assert.deepEqual(hot.presentation.rows,[['Hot Tea',1,'INR 0.00','INR 10.00']]);
+  const question='How much tax on Tea?';
+  const choice=await ask(question);
+  assert.equal(choice.basket_picker.enquiry,'price');
+  assert.equal(choice.basket_picker.choices.length,2);
+  const selected=await post('ask',{question:'Cold Tea',conversation_id:choice.conversation_id,
+    basket_selection:{enquiry:'price',lines:'1 x @item:'+id}});
+  assert.equal(selected.answer,cold.answer);
+  for(const [read,sales] of [[false,true],[true,false]]){
+    await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':read,'access.sales.read':sales}});
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('Community tax-inclusive price questions give a short manual check without quoting shop data',async()=>{
   cloud=false;
   const {conversation_id}=await ask('we have coke already ?');
-  for(const question of ['How much is it with tax?','What is the price of Coke including GST?','What is its price?']){
+  for(const question of ['How much is it with tax?','What is the price of Coke including GST?','What is its price?','What tax did you apply?','How much tax on 3 Coke?']){
     const reply=await post('ask',{question,conversation_id});
     assert.match(reply.answer,/New Sale.*total with tax[.]\nRemove it/);
     assert.equal(reply.intent,'help');

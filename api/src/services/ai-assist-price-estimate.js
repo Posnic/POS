@@ -17,6 +17,7 @@ const {
 const drafts = require('./ask-posnic-sale-draft.service');
 const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
+const productPrice = require('./ai-assist-product-price-question');
 const inventoryLanguage = require('./ai-assist-on-hand');
 
 // Parse the same tax qualifiers for named items and conversational references.
@@ -843,9 +844,9 @@ async function selection(req, res, prefs, question) {
     return invalid();
   }
   // A picker click sends a product label, not the original question.
-  // Only carry language from the immediately preceding stock prompt.
-  let stockLanguage, threshold;
-  if (enquiry === 'stock' && req.body.conversation_id) {
+  // Only keep the immediately preceding outlet’s read-only display preferences.
+  let stockLanguage, threshold, taxDetail;
+  if (['stock', 'price'].includes(enquiry) && req.body.conversation_id) {
     const prior = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });
@@ -853,14 +854,18 @@ async function selection(req, res, prefs, question) {
       prior?.intent === 'price_estimate_help' &&
       prior.basket_context?.branch === String(req.tenantContext.branchId)
     ) {
-      stockLanguage = prior.basket_context.stockLanguage;
-      threshold = prior.basket_context.threshold === true;
+      if (enquiry === 'price') taxDetail = prior.basket_context.taxDetail === true;
+      else {
+        stockLanguage = prior.basket_context.stockLanguage;
+        threshold = prior.basket_context.threshold === true;
+      }
     }
   }
   const data = await fromChat(req, question, prefs, {
     enquiry,
     items: lines,
     resolved: true,
+    taxDetail,
     threshold,
     stockLanguage,
   });
@@ -1069,6 +1074,12 @@ async function fromChat(req, question, prefs, selected) {
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
+  const detail =
+    !selected &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    productPrice.productPriceQuestion(text);
+  if (detail) text = detail;
   const check = !selected && !req.body.cart_review && (thresholdRead(text) || stockQuestion(text));
   const subject = !selected && !req.body.cart_review && basketSubject(text);
   if (!check && !subject && !selected && !req.body.cart_review) {
@@ -1194,7 +1205,7 @@ async function fromChat(req, question, prefs, selected) {
       ? selected.items
       : onHand ||
         (availability || alternatives)?.[1].replace(/\s+in stock$/i, '') ||
-        basket(question);
+        basket(detail || question);
   if (!query && !follow) return null;
   const explicitBasket =
     /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
@@ -1442,7 +1453,10 @@ async function fromChat(req, question, prefs, selected) {
           .filter(Boolean)
           .join(' ');
       const total = format(header.salesTotalForDoc);
-      const answer = 'The total including tax is ' + total + '.';
+      const answer =
+        (detail || selected?.taxDetail) && draft.lines.length === 1
+          ? productPrice.explain(draft.lines[0], format, tax, total)
+          : 'The total including tax is ' + total + '.';
       response = {
         intent: 'price_estimate',
         answer,
@@ -1509,6 +1523,8 @@ async function fromChat(req, question, prefs, selected) {
         choices: picker.choices.map(publicChoice),
       };
     }
+    if ((detail || selected?.taxDetail) && picker)
+      context = { taxDetail: true, branch: String(branch._id) };
     if (threshold && picker) context = { threshold: true, branch: String(branch._id) };
     if (labels && picker && picker.lines.length === 1) {
       basket_picker.actionLabel = labels.title;
