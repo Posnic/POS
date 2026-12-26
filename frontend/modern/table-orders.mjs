@@ -28,8 +28,15 @@ export function tableOrders(main,primary,client,owner,t){
     const list=add('nav',box);
     list.setAttribute('aria-label',heading.textContent);
     const pager=add('footer',box);
+    const numbers=new Intl.NumberFormat(document.documentElement.lang || undefined);
+    const size=6;
     const prev=add('button',pager,t('lang_previous','Previous'));
+    const range=add('bdi',pager);
+    range.dir='ltr';
+    range.setAttribute('role','status');
     const next=add('button',pager,t('lang_next','Next'));
+    prev.setAttribute('aria-keyshortcuts','PageUp');
+    next.setAttribute('aria-keyshortcuts','PageDown');
     main.append(box);
     let timer,serial=0,start=0;
     function reset(){
@@ -39,6 +46,8 @@ export function tableOrders(main,primary,client,owner,t){
         pager.hidden=true;
     }
     function load(offset,delay=0,focus=false){
+        // Keep a keyboard anchor while replacing the page, without stealing focus on a late reply.
+        if(focus)input.focus({preventScroll:true});
         reset();
         const token=serial;
         start=offset;
@@ -48,6 +57,7 @@ export function tableOrders(main,primary,client,owner,t){
             if(token!==serial)return;
             status.textContent=t('lang_unavailable','Unavailable');
             refresh.textContent=t('lang_retry','Retry');
+            if(focus && document.activeElement===input)refresh.focus();
         }
         timer=setTimeout(()=>{
             if(!sameScope())return failed();
@@ -57,6 +67,8 @@ export function tableOrders(main,primary,client,owner,t){
                 if(token!==serial || !box.isConnected)return;
                 if(!sameScope() || data?.user!==session.user || data.branch!==session.branch ||
                     !Array.isArray(data.rows))return failed();
+                // Another till may have settled the final order while paging.
+                if(offset && !data.rows.length)return load(0,0,focus && document.activeElement===input);
                 for(const row of data.rows){
                     const link=add('a',list);
                     link.href='dashboard.html#/kot_v2/'+encodeURIComponent(row.id);
@@ -68,14 +80,21 @@ export function tableOrders(main,primary,client,owner,t){
                 pager.hidden=!start && !data.more;
                 prev.disabled=!start;
                 next.disabled=!data.more;
-                if(focus)(list.firstChild||input).focus();
+                range.textContent=data.rows.length?numbers.format(start+1)+(data.rows.length>1?'–'+numbers.format(start+data.rows.length):''):'';
+                if(focus && document.activeElement===input){
+                    (focus==='last'?list.lastChild:list.firstChild)?.focus();
+                }
             },failed);
         },delay);
     }
-    input.oninput=()=>load(0,160);
-    refresh.onclick=()=>load(0);
-    prev.onclick=()=>load(start-6,0,true);
-    next.onclick=()=>load(start+6,0,true);
+    input.oninput=e=>{
+        if(e.isComposing){reset();status.textContent='';return;}
+        load(0,160);
+    };
+    input.addEventListener('compositionend',()=>load(0,160));
+    refresh.onclick=()=>load(start,0,true);
+    prev.onclick=()=>load(start-size,0,true);
+    next.onclick=()=>load(start+size,0,true);
     box.onclick=e=>{
         if(!sameScope()){e.preventDefault();load(0);}
     };
@@ -89,8 +108,22 @@ export function tableOrders(main,primary,client,owner,t){
             if(input.value){input.value='';load(0);input.focus();}
             else primary.focus();
         }else if(target===input || target.parentNode===list){
-            if(e.key==='ArrowDown')(target===input?list.firstChild:target.nextSibling)?.focus();
-            else if(e.key==='ArrowUp')(target===input?list.lastChild:target.previousSibling||input)?.focus();
+            const forward=!pager.hidden && !next.disabled;
+            const backward=!pager.hidden && !prev.disabled;
+            if(e.key==='PageDown' && forward)next.click();
+            else if(e.key==='PageUp' && backward)prev.click();
+            else if(e.key==='Home' && target!==input)list.firstChild.focus();
+            else if(e.key==='End' && target!==input)list.lastChild.focus();
+            else if(e.key==='ArrowDown'){
+                if(target===input)list.firstChild?.focus();
+                else if(target.nextSibling)target.nextSibling.focus();
+                else if(forward)next.click();
+            }else if(e.key==='ArrowUp'){
+                if(target===input)list.lastChild?.focus();
+                else if(target.previousSibling)target.previousSibling.focus();
+                else if(backward)load(start-size,0,'last');
+                else input.focus();
+            }
             else if(e.key==='Enter' && target===input)list.firstChild?.click();
             else return;
         }else return;

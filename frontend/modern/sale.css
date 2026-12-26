@@ -2071,7 +2071,48 @@
     min-inline-size:0; min-block-size:44px; padding:.5rem .75rem; font:inherit;
     color:inherit; background:inherit; border:1px solid currentColor; border-radius:6px;
 }
-.table-orders input { flex:1; }
+.table-orders input { flex:1; width:0; }
+.table-orders :is(nav,div,footer) { min-inline-size:0; }
+.table-orders footer { align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.table-orders footer bdi { font-variant-numeric:tabular-nums; }
+.table-orders button { overflow-wrap:anywhere; max-inline-size:100%; }
+.table-orders nav a > * { min-inline-size:0; }
+.table-orders nav a > span { text-align:end; }
+@media (min-width:54rem) {
+    .sale-recovery:has(.table-orders) {
+        display:grid;
+        max-inline-size:66rem;
+        grid-template-columns:minmax(17rem,2fr) minmax(0,3fr);
+        column-gap:clamp(20px,3vw,40px);
+        grid-template-rows:auto auto 1fr;
+        border-inline-start:0;
+        border-block-start:4px solid var(--theme-primary-color);
+    }
+    .sale-recovery:has(.table-orders) > :is(h1,#notice,.restaurant-entry) { grid-column:1; }
+    .sale-recovery:has(.table-orders) .restaurant-entry {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        align-self:start;
+        margin-block:0;
+        gap:.65rem;
+    }
+    .sale-recovery .table-orders {
+        grid-area:1 / 2 / 4;
+        border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);
+        padding-inline-start:clamp(20px,3vw,40px);
+        margin-block-start:0;
+        align-content:start;
+    }
+}
+@media (max-width:53.99rem) {
+    .sale-recovery:has(.table-orders) { margin-block:0; padding:16px; }
+    .sale-recovery:has(.table-orders) .restaurant-entry {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:.5rem;
+        margin-block:.75rem;
+    }
+    .sale-recovery .table-orders { margin-block-start:.75rem; }
+    .sale-recovery:has(.table-orders) #notice { margin-block:.5rem; }
+}
 .table-orders button { cursor:pointer; }
 .table-orders button:disabled { opacity:.55; cursor:default; }
 .table-orders :is(input,button):focus-visible { outline:3px solid currentColor; outline-offset:2px; }

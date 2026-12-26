@@ -125,6 +125,58 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.waitForSelector(rows);
     assert.equal(await page.$$eval(rows,els=>els.length),6);
     await snap('occupied');
+    const checkPage=async(first,last,label)=>{
+        await page.waitForFunction((selector,from,to,range)=>{
+            const entries=[...document.querySelectorAll(selector)];
+            return entries[0]?.textContent.includes(from) && entries.at(-1)?.textContent.includes(to) &&
+                document.querySelector('.table-orders footer bdi')?.textContent===range;
+        },{},rows,first,last,label);
+    };
+    await checkPage('K-216','K-211','1–6');
+    const fit=()=>page.evaluate(()=>{
+        const bounds=sel=>document.querySelector(sel).getBoundingClientRect();
+        const menu=bounds('.restaurant-entry'), search=bounds('#table-query');
+        const bottom=bounds('.table-orders footer').bottom;
+        return {bottom,sideBySide:search.left>=menu.right || search.right<=menu.left,
+            fits:bottom<=innerHeight && document.body.scrollWidth<=innerWidth};
+    });
+    const layout=await fit();
+    console.log('STATE restaurant entry',JSON.stringify(layout));
+    assert.ok(layout.sideBySide && layout.fits);
+    if(!desktop){
+        await page.setViewport({width:1024,height:600});
+        const compact=await fit();
+        console.log('STATE small till',JSON.stringify(compact));
+        await snap('occupied-small');
+        assert.ok(compact.sideBySide && compact.fits);
+        await page.setViewport({width:390,height:844});
+        await snap('occupied-phone');
+        assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
+        await page.setViewport({width:1366,height:768});
+    }
+    const focusOrder=async code=>page.waitForFunction(expected=>
+        document.activeElement?.matches('.table-orders nav a') &&
+        document.activeElement.textContent.includes(expected),{},code);
+    await page.keyboard.press('/');
+    await page.keyboard.press('ArrowDown');
+    await focusOrder('K-216');
+    await page.keyboard.press('End');
+    await focusOrder('K-211');
+    await page.keyboard.press('ArrowDown');
+    await focusOrder('K-210');
+    await checkPage('K-210','K-205','7–12');
+    await page.keyboard.press('ArrowUp');
+    await focusOrder('K-211');
+    await page.keyboard.press('PageDown');
+    await focusOrder('K-210');
+    await page.keyboard.press('PageDown');
+    await focusOrder('K-204');
+    await checkPage('K-204','K-204','13');
+    await page.keyboard.press('PageUp');
+    await focusOrder('K-210');
+    await page.keyboard.press('PageUp');
+    await focusOrder('K-216');
+    console.log('STATE table arrows and page keys crossed 13 orders without opening a ticket');
     await page.keyboard.press('/');
     await page.waitForSelector('#table-query:focus');
     await page.keyboard.type('No such table');

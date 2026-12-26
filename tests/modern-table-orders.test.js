@@ -1,0 +1,72 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+
+async function setup(ctx){
+    const {tableOrders}=await import('../frontend/modern/table-orders.mjs');
+    const dom=new JSDOM('<main><header><a href="/">Floor</a></header></main>');
+    const doc=dom.window.document;
+    const original={document:global.document,window:global.window};
+    global.document=doc;
+    global.window=dom.window;
+    ctx.after(()=>{
+        for(const [key,value] of Object.entries(original)){
+            if(value===undefined)delete global[key];
+            else global[key]=value;
+        }
+        dom.window.close();
+    });
+    let branch='a';
+    const query=selector=>doc.querySelector(selector);
+    const primary=query('a');
+    const key=key=>doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    const pending=[];
+    const client={get(options,done,fail){
+        pending.push({offset:options.data.start,term:options.data.term,fail,
+            send(rows,more=false){done({branch:'a',user:'u',more,
+                rows:rows.map(id=>({id,table:id,order:'S-'+id}))});}});
+    }};
+    tableOrders(query('main'),primary,client,()=>({branch,user:'u'}),(_,label)=>label);
+    const next=async()=>{
+        for(let i=0;i<100 && !pending.length;i++)await new Promise(resolve=>setTimeout(resolve,5));
+        assert.ok(pending.length,'lookup expected');
+        return pending.shift();
+    };
+    return {doc,primary,key,query,next,change(){branch='b';dom.window.dispatchEvent(new dom.window.Event('storage'));}};
+}
+
+test('a settled final page returns to active tables and late lookups respect focus',async ctx=>{
+    const {next,query,doc,key,primary}=await setup(ctx);
+    (await next()).send(['1','2','3','4','5','6'],true);
+    query('input').focus();
+    key('PageDown');
+    const second=await next();
+    assert.equal(second.offset,6);
+    second.send([]);
+    const first=await next();
+    assert.equal(first.offset,0);
+    primary.focus();
+    first.send(['1']);
+    assert.equal(doc.activeElement,primary);
+    assert.equal(query('nav a').textContent,'Table 1Order S-1');
+    assert.equal(query('footer').hidden,true);
+});
+
+test('composition clears stale links and old replies cannot refill another branch',async ctx=>{
+    const {next,query,doc,change}=await setup(ctx);
+    const stale=await next();
+    const input=query('input');
+    input.value='庭';
+    input.dispatchEvent(new doc.defaultView.InputEvent('input',{isComposing:true}));
+    stale.send(['stale']);
+    assert.equal(query('nav a'),null);
+    input.dispatchEvent(new doc.defaultView.Event('compositionend'));
+    const current=await next();
+    assert.equal(current.term,'庭');
+    change();
+    current.send(['private']);
+    await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(query('nav a'),null);
+    assert.equal(query('[role=status]').textContent,'Unavailable');
+});
