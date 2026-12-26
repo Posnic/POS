@@ -2571,6 +2571,21 @@ class AskPosnicController {
       const manualCustomerPrice =
         req.assistAccess.state === 'community' &&
         cashSales.customerPriceRequest(question).customerPrice;
+      const manualCount =
+        req.assistAccess.state === 'community' &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        require('../services/ai-assist-order-lines').standaloneQuantity(question.trim());
+      const manualQuantity =
+        Number.isSafeInteger(manualCount) &&
+        manualCount > 0 &&
+        manualCount <= 100000 &&
+        (
+          await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          })
+        )?.manual_cash_branch === String(req.tenantContext.branchId);
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -2579,6 +2594,7 @@ class AskPosnicController {
       if (
         req.assistAccess?.cloud === false &&
         (saleRequest ||
+          manualQuantity ||
           manualDiscount ||
           manualSplit ||
           manualCustomerPrice ||
@@ -2721,7 +2737,16 @@ class AskPosnicController {
         if (peakDay)
           answer = 'Open Sales Reports and compare the daily totals for the period. ' + answer;
         if (state === 'community') {
-          if (manualDiscount && Number(manualDiscount[1]) > 0 && Number(manualDiscount[1]) <= 100)
+          if (manualQuantity)
+            answer =
+              'In New Sale, set the item quantity to ' +
+              manualCount +
+              '.\nCheck the total before paying. No sale was saved.';
+          else if (
+            manualDiscount &&
+            Number(manualDiscount[1]) > 0 &&
+            Number(manualDiscount[1]) <= 100
+          )
             answer =
               'In New Sale, apply ' +
               manualDiscount[1] +
@@ -2754,7 +2779,16 @@ class AskPosnicController {
               ? { cloud_offer: 'signup' }
               : {}),
         };
-        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        const manualCash =
+          state === 'community' &&
+          questionIntent === 'sale_checkout_action' &&
+          /^(?:sell|ring up) (?:it|this|that) (?:for |in )?cash[.!?]?$/i.test(question.trim());
+        await platform.saveMessage(
+          req,
+          conversation_id,
+          'assistant',
+          manualCash ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) } : data
+        );
         return res.json({ type: 'success', data });
       }
       if (cashLines)
@@ -6250,8 +6284,14 @@ class AskPosnicController {
             },
           };
         }
-        if (message.payload.basket_context || message.payload.invoice_payment_source) {
+        if (
+          message.payload.manual_cash_branch ||
+          message.payload.basket_context ||
+          message.payload.invoice_payment_source
+        ) {
           const payload = { ...message.payload };
+          delete payload.manual_cash_branch;
+          delete payload.awaiting_cash_quantity;
           delete payload.basket_context;
           delete payload.invoice_payment_source;
           return { ...message, payload };

@@ -61,7 +61,16 @@ const spokenQuantity =
   units.join('|') +
   '))?';
 const quantity = '(?:' + numeric + '|an?|' + spokenQuantity + ')';
-const standaloneCount = new RegExp('^(' + numeric + '|' + spokenQuantity + ')(?: please)?$', 'i');
+// Only a complete count reply can resume the pending cash question. Keep
+// units, alternatives and relative adjustments out of an absolute quantity.
+const standaloneCount = new RegExp(
+  '^(?:just |make it )?(' +
+    numeric +
+    '|' +
+    spokenQuantity +
+    ')(?: of (?:them|those|these))?(?: please)?$',
+  'i'
+);
 const adjacentCount = new RegExp('(?:^|\\s)(' + quantity + ')(?:\\s*[x×])?\\s+$', 'i');
 const counted = new RegExp('^(' + quantity + ')(?:\\s*([x×]))?\\s+(.+)$', 'i');
 // Only explicit multiplication makes a trailing digit a quantity. Coke 300 stays intact.
