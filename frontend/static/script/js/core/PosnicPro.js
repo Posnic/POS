@@ -115,6 +115,26 @@ if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
     });
 }
 
+// Select2 writes a temporary width and reads computed styles for each branch
+// refresh, even on hidden reports. For an empty search without a placeholder,
+// its final width is always 0.75em. Leave visible controls and typing to Select2.
+const branchSearchAdapters = new WeakSet();
+function prepareBranchSearch() {
+    const page = this.closest('.page_loader');
+    const selection = $(this).data('select2')?.selection;
+    if (!page || typeof selection?.resizeSearch !== 'function' || branchSearchAdapters.has(selection)) return;
+    const resize = selection.resizeSearch;
+    selection.resizeSearch = function (...args) {
+        const input = this.$search?.[0];
+        if (input && !input.value && input.placeholder === '' && page.style.display === 'none') {
+            input.style.width = '0.75em';
+            return;
+        }
+        return resize.apply(this, args);
+    };
+    branchSearchAdapters.add(selection);
+}
+
 PosnicPro = {
     // Visibility only. The server checks permissions and branch scope on every operation.
     authority: Object.freeze({
@@ -736,6 +756,7 @@ PosnicPro = {
             widget.empty().addClass('lf-quick report-options-trigger');
             PosnicPro.listFilter.reportPopup(widget, panel, $(), trigger);
         });
+        $('select.display-current-branch[multiple]').each(prepareBranchSearch);
         $('.load-branch').html(listBranch);
         $('.load-select-branch').html(branchOption);
         var branch_id = PosnicPro.local.get('branch_id_set');
