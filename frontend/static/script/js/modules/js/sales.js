@@ -12042,6 +12042,7 @@ PosnicPro.sales.quickSale = (function () {
     function occupied() {
         return window.location.hash !== '#/sales/new' || sales.SaleAction !== 'add' ||
             sales.paymentOnlyMode || sales.saleProcess === 'KOT' || sales._sourceQuoteId ||
+            (typeof billingWindowId !== 'undefined' && billingWindowId) || sales.EditRecentSaleParams?.outlet_id ||
             sales.addSalesLineTable.length || $('#sales_new_items_tbody tr:not(.sales_new_tablerow_content_area)').length ||
             $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
             PosnicPro.businessApproval?.hasPending() || PosnicPro.askposnic?.checkout;
@@ -12090,7 +12091,7 @@ PosnicPro.sales.quickSale = (function () {
             '<div class="modal" id="quick_sale_modal" tabindex="-1" role="dialog" aria-labelledby="quick_sale_title">' +
             '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
             '<div class="modal-header align-items-center"><div><h5 id="quick_sale_title" class="modal-title"></h5>' +
-            '<small id="quick_sale_branch" class="text-muted"></small></div>' +
+            '<small id="quick_sale_branch" class="text-white"></small></div>' +
             '<button type="button" class="close" data-dismiss="modal"><span aria-hidden="true">&times;</span></button></div>' +
             '<div class="modal-body"><label for="quick_sale_amount"></label>' +
             '<div class="input-group mb-3"><div class="input-group-prepend"><span class="input-group-text" id="quick_sale_currency"></span></div>' +
@@ -12136,7 +12137,7 @@ PosnicPro.sales.quickSale = (function () {
             lock(false);
             error.empty();
             amount.add(note).val('');
-            method.val(config.method).trigger('change.select2');
+            method.val(config.methods.includes(config.method) ? config.method : '').trigger('change.select2');
             focus();
         }
         function pending() {
@@ -12185,7 +12186,8 @@ PosnicPro.sales.quickSale = (function () {
                         tax: config.tax.id, name: config.name, method: config.method },
                     items: [{ item_id: config.id, item_status: 'instant', item_name: name, item_unit: 'qty', item_quantity: 1,
                         item_price_total: total, sale_inline_item_price: total, tax: config.tax.value, tax_type: 'inclusive' }],
-                    sale_process: 'Add', salesperson_code: sales.seller?.value(), register_id: sales.saleRegisterId(),
+                    sale_process: 'Add', date: new Date().toISOString(),
+                    salesperson_code: sales.seller?.value(), register_id: sales.saleRegisterId(),
                     customer_name: t('lang_walk_in_customer', 'Walk-in customer'),
                     sales_total: total, payment_mode: payment, multi_payment: { [payment]: total },
                     cash_received: payment === 'Cash' ? total : undefined
@@ -12231,6 +12233,18 @@ PosnicPro.sales.quickSale = (function () {
             const key = event.key;
             const target = event.target;
             if (modal.find('.select2-container--open').length || otherDialog()) return;
+            // Some keyboards report navigation keys for the keypad when Num Lock is off.
+            // Leave native text entry (including locale decimal separators) alone.
+            if (target === amount[0] && !busy && !event.isComposing && !event.altKey && !event.ctrlKey &&
+                !event.metaKey && !event.shiftKey && /^Numpad(?:[0-9]|Decimal)$/.test(event.code) &&
+                !/^[0-9.,]$/.test(key)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                target.setRangeText(event.code === 'NumpadDecimal' ? '.' : event.code.slice(-1),
+                    target.selectionStart, target.selectionEnd, 'end');
+                amount.trigger('input');
+                return;
+            }
             const choice = target.closest('.select2-selection') || target === method[0];
             if (choice && config && ['ArrowDown', 'ArrowUp'].includes(key) && !event.altKey) {
                 event.preventDefault();

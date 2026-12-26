@@ -928,7 +928,7 @@ PosnicPro.settings = {
             const config = response.data;
             name.val(config.name).prop('disabled', !editable);
             PosnicPro.quickSaleMethods(method, config, method.parent());
-            method.data('initial', method.val()).prop('disabled', !editable || !config.methods.length);
+            method.prop('disabled', !editable || !config.methods.length);
         }, function () {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
         });

@@ -574,7 +574,9 @@ class SettingController extends BaseController {
   async updateCommonSettings(req, res) {
     try {
       if (
-        ['sales_customer_fields', 'quick_sale_name', 'quick_sale_method'].some(key => req.body?.[key] !== undefined) &&
+        ['sales_customer_fields', 'quick_sale_name', 'quick_sale_method'].some(
+          (key) => req.body?.[key] !== undefined
+        ) &&
         !require('../utils/access-resolver').canConfigureCheckoutFields(req.user)
       ) {
         return this.error(res, 'Settings permission required.', 403);
@@ -1716,14 +1718,23 @@ class SettingController extends BaseController {
     try {
       const settingModel = this.createModelWithContext(req);
       if (req.query?.quick_sale === '1') {
-        const branch = await (await settingModel.getCollection()).findOne({
+        const branch = await (
+          await settingModel.getCollection()
+        ).findOne({
           _id: settingModel.normalizeId(settingModel.branchId),
           license: settingModel.normalizeId(settingModel.licenseId),
         });
         const quick = require('../services/quick-sale');
-        if (!branch || (!quick.allowed(req.user) && !require('../utils/access-resolver').canConfigureCheckoutFields(req.user)))
+        if (
+          !branch ||
+          (!quick.allowed(req.user) &&
+            !require('../utils/access-resolver').canConfigureCheckoutFields(req.user))
+        )
           return this.error(res, 'Quick sale is not permitted.', 403);
-        return res.json({ type: 'success', data: await quick.configuration(await require('../models/base.model').getDb(), branch) });
+        return res.json({
+          type: 'success',
+          data: await quick.configuration(await require('../models/base.model').getDb(), branch),
+        });
       }
       const result = await settingModel.getPaymentAllModel();
       if (result.status) {

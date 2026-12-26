@@ -348,16 +348,25 @@ const processSale = async (
     const counterBranch = context.branchSettings;
     let quickDocument;
     if (data.quick_sale) {
-      const refuse = message => ({ status: false, data: missingItemOutcome, message });
-      if (!counter || !context.quickSaleAllowed || !counterBranch?._id ||
-          String(counterBranch._id) !== String(branchId) || String(counterBranch.license) !== String(licenseId))
+      const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
+      if (
+        !counter ||
+        !context.quickSaleAllowed ||
+        !counterBranch?._id ||
+        String(counterBranch._id) !== String(branchId) ||
+        String(counterBranch.license) !== String(licenseId)
+      )
         return refuse('Quick sale is not permitted.');
       const quick = require('./quick-sale');
       const config = await quick.configuration(await BaseModel.getDb(), counterBranch);
       const error = quick.validate(config, data);
       if (error) return refuse(error);
       quickDocument = quick.documentFor(counterBranch, data.items[0], config.tax);
-      if (counterBranch.cash_register_enable !== false && counterBranch.register?.length && !data.register_id)
+      if (
+        counterBranch.cash_register_enable !== false &&
+        counterBranch.register?.length &&
+        !data.register_id
+      )
         return refuse('Open or resume a register at this outlet before taking payment.');
     }
     if (counter && counterBranch?.cash_register_enable === false) {
@@ -611,14 +620,21 @@ const processSale = async (
       // Fetch Item from DB via repository
       // The saved receipt (never a submitted status flag) authorizes edits
       // to a non-catalogue amount. Keep its original label, tax and price.
-      const savedQuick = existingSale?.items?.find(line =>
-        String(line.item_id) === itemId && line.item_status === 'instant' &&
-        itemId === require('./quick-sale').identity(licenseId));
-      const document = quickDocument || (savedQuick
-        ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
-            name: savedQuick.tax_name, value: savedQuick.tax, fields: savedQuick.tax_fields,
-          })
-        : await itemRepository.findItemById(itemId));
+      const savedQuick = existingSale?.items?.find(
+        (line) =>
+          String(line.item_id) === itemId &&
+          line.item_status === 'instant' &&
+          itemId === require('./quick-sale').identity(licenseId)
+      );
+      const document =
+        quickDocument ||
+        (savedQuick
+          ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
+              name: savedQuick.tax_name,
+              value: savedQuick.tax,
+              fields: savedQuick.tax_fields,
+            })
+          : await itemRepository.findItemById(itemId));
 
       if (!document) {
         return {
@@ -1324,7 +1340,11 @@ const processSale = async (
     }
 
     if (quickDocument && salesTotalForDoc !== submittedPayload.sales_total)
-      return { status: false, data: missingItemOutcome, message: 'Review the rounded bill total in checkout.' };
+      return {
+        status: false,
+        data: missingItemOutcome,
+        message: 'Review the rounded bill total in checkout.',
+      };
 
     const currency = require('../utils/currency');
     const currencyPolicy = counter
