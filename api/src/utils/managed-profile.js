@@ -199,6 +199,8 @@ async function registeredUser(model, branchId, registerId, userId, licenseId) {
       license,
       activate: true,
       disabled: { $ne: true },
+      isActive: { $ne: false },
+      is_active: { $ne: false },
       'branch_access.branch_id': { $in: [branch, String(branch)] },
     },
     { projection: { registers: 1 } }
@@ -212,7 +214,17 @@ async function registeredUser(model, branchId, registerId, userId, licenseId) {
     return false;
   const outlet = await (
     await model.getCollection('branches')
-  ).findOne({ _id: branch, license }, { projection: { register: 1, cash_register_enable: 1 } });
+  ).findOne(
+    {
+      _id: branch,
+      license,
+      activate: { $ne: false },
+      disabled: { $ne: true },
+      isActive: { $ne: false },
+      is_active: { $ne: false },
+    },
+    { projection: { register: 1, cash_register_enable: 1 } }
+  );
   return (
     outlet?.cash_register_enable !== false &&
     Array.isArray(outlet?.register) &&
