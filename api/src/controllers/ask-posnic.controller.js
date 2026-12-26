@@ -1431,13 +1431,17 @@ class AskPosnicController {
         });
       const deliveryService = require('../services/ai-assist-delivery');
       const communityPurchases = !req.assistAccess.cloud && req.assistAccess.state === 'community';
+      const priceGuide =
+        !req.body.checkout_draft &&
+        (supplierPrices.guidance(question, communityPurchases) ||
+          (communityPurchases && (await supplierPrices.guideFollowup(req, question))));
       const purchaseHelp =
         !req.body.checkout_draft &&
         (deliveryService.guidance(question, communityPurchases) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
           supplierBalances.guidance(question, communityPurchases) ||
-          supplierPrices.guidance(question, communityPurchases));
+          priceGuide);
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
@@ -1453,7 +1457,11 @@ class AskPosnicController {
           link: '#/purchaseorders',
           conversation_id,
         };
-        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        const savedGuide =
+          priceGuide && communityPurchases && priceGuide === purchaseHelp
+            ? { ...data, price_guide_branch: String(req.tenantContext.branchId) }
+            : data;
+        await platform.saveMessage(req, conversation_id, 'assistant', savedGuide);
         return res.json({ type: 'success', data });
       }
       if (req.assistAccess.cloud) {
@@ -1683,6 +1691,8 @@ class AskPosnicController {
         } else {
           await requirePurchaseAccess(req, preferences);
           if (reorderRequest) requireReorderAccess(req, preferences);
+          // Interpret references only inside the authorised purchase path.
+          const comparisonOrder = await supplierPrices.orderRequest(req, question);
 
           const model = await dashboardController.ensureContext(req);
           const catalog = require('../services/ask-posnic-sale-draft.service');
@@ -1750,6 +1760,16 @@ class AskPosnicController {
             ) {
               data.answer =
                 'The outlet currency changed. Start the order again to check all costs.';
+            } else if (comparisonOrder) {
+              if (selection != null || pickerSupplier != null)
+                throw Error('Start again from the supplier comparison.');
+              payload = await supplierPrices.prepareOrder(
+                req,
+                preferences,
+                model,
+                comparisonOrder,
+                currency
+              );
             } else if (reorderRequest) {
               const review =
                 !reorderRequest.qualified && previous?.intent === 'reorder_suggestions'
@@ -1941,7 +1961,9 @@ class AskPosnicController {
               const order = payload.orders[0];
               const amount =
                 require('../utils/purchase-order-amount').orderCents(order.items) / 100;
-              data.summary = 'Save as a draft only. Nothing will be sent to the supplier.';
+              data.summary = payload.price_source
+                ? 'Using the recorded price before tax. Check it before saving.\nDraft only. Nothing will be sent to the supplier.'
+                : 'Save as a draft only. Nothing will be sent to the supplier.';
               data.presentation = {
                 version: 1,
                 title: 'Purchase order for ' + order.supplier_name,
@@ -6420,6 +6442,7 @@ class AskPosnicController {
             purchase_sources,
             supplier_balance_source,
             price_retry,
+            price_guide_branch,
             ...payload
           } = message.payload;
           return { ...message, payload };
@@ -6829,6 +6852,8 @@ class AskPosnicController {
               await dashboardController.ensureContext(req),
               payload
             );
+          if (type === 'purchase_order' && payload.price_source)
+            await supplierPrices.recheckOrder(req, preferences, payload);
           if (['purchase_order', 'stock_count'].includes(type))
             await require('../services/ask-posnic-action-validation.service').validateInventory(
               type,
@@ -7007,6 +7032,8 @@ class AskPosnicController {
             (payload.source === 'demand' || payload.from_stock_report)
           )
             requireReorderAccess(req, preferences);
+          if (type === 'purchase_order' && payload.price_source)
+            await supplierPrices.recheckOrder(req, preferences, payload);
           if (['purchase_order', 'stock_count'].includes(type))
             await require('../services/ask-posnic-action-validation.service').validateInventory(
               type,

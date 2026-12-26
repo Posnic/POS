@@ -446,6 +446,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
     date
   );
   const selected = product && resolveProduct(cursor, product, expectedId);
+  const offers = [];
   if (selected?.unresolved) return selected;
   const groups = new Map();
   // A new receipt can invalidate a comparison even if the conflicting group
@@ -617,6 +618,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         ]);
       }
       if (intent === 'cheapest_supplier' && latest.price !== candidates[0][0].price) break;
+      if (selected && intent === 'cheapest_supplier') offers.push(latest);
       if (intent === 'purchase_increases' && !(valid(previous) && latest.price > previous.price))
         continue;
       const change = valid(previous)
@@ -656,7 +658,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         monthly,
         excluded,
         sources?.digest('hex'),
-        ...(selected ? [product, selected.id] : []),
+        ...(selected ? [product, selected.id, offers.map((x) => x.supplierId)] : []),
       ])
     )
     .digest('hex');
@@ -669,7 +671,138 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
     monthly,
     tradeoffs,
     productId: selected?.id,
+    offer: offers.length === 1 ? offers[0] : undefined,
   };
+}
+
+// Only a complete order request immediately after the report may reuse a price.
+function orderQuantity(question) {
+  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const match =
+    /^(?:(?:can|could|would) you (?:please )?)?(?:buy|order|reorder|(?:prepare|create|make|draft|raise|place) (?:a |an |the )?(?:purchase order|po|order) for) ([1-9]\d{0,4})(?: units?| pieces?| of (?:it|them))?(?: from (?:them|that supplier|this supplier|the cheapest supplier))?(?: at (?:that|this|the same) price)?$/.exec(
+      text
+    );
+  return match && Number(match[1]);
+}
+
+async function guideFollowup(req, question) {
+  if (!req.body.conversation_id) return;
+  const qty = orderQuantity(question);
+  if (!qty && !parseComparison(question).contextualCheapest) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    previous?.mode !== 'purchase_guide' ||
+    previous.price_guide_branch !== String(req.tenantContext.branchId)
+  )
+    return;
+  return qty
+    ? 'In Purchases, choose Create purchase order and select the supplier and item.\nEnter ' +
+        qty +
+        ' units, verify the unit cost and choose Save as draft.'
+    : 'In Purchases, compare Unit cost on each supplier’s latest order for this item.\nCheck that units, currency and tax match before choosing the lowest price.';
+}
+
+async function orderRequest(req, question) {
+  if (!req.assistAccess.cloud || !req.body.conversation_id) return;
+  const qty = orderQuantity(question);
+  if (!qty) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (previous?.intent !== 'cheapest_supplier') return;
+  const { branch_id, signature, product, product_id } = previous.scope || {};
+  return {
+    qty,
+    source: { branch_id, signature, product, product_id, period: previous.period },
+  };
+}
+
+async function checkedOffer(req, prefs, source, currency) {
+  if (
+    !require('./ai-assist-operator').allowed(req.user, 'supplier', 'read') ||
+    !canRead(req, prefs, 'cheapest_supplier')
+  )
+    throw Object.assign(Error('Supplier, receiving and financial access are required.'), {
+      statusCode: 403,
+    });
+  const { branch_id, signature, product, product_id, period } = source;
+  if (branch_id !== String(req.tenantContext.branchId) || !product || !product_id || !signature)
+    throw Error('Compare prices for one product at this outlet before ordering.');
+  const current = await read(
+    req,
+    prefs,
+    'cheapest_supplier',
+    period,
+    undefined,
+    product,
+    product_id
+  );
+  if (current.signature !== signature)
+    throw Error('The supplier comparison changed. Check the latest prices before ordering.');
+  const offer = current.offer;
+  if (!offer) throw Error('Choose one supplier and unit cost before ordering.');
+  if (
+    !currency ||
+    offer.currency !== currency ||
+    offer.unit !== 'qty · exclusive' ||
+    !/^\d{1,8}(?:\.\d{1,2})?$/.test(String(offer.price))
+  )
+    throw Error('Check the purchase unit, tax and outlet currency before using this price.');
+  if (!/^[a-f\d]{24}$/i.test(offer.supplierId) || !/^[a-f\d]{24}$/i.test(product_id))
+    throw Error('Check the product and supplier in the catalog before ordering.');
+  return offer;
+}
+
+async function prepareOrder(req, prefs, model, request, currency) {
+  const { qty, source } = request;
+  const offer = await checkedOffer(req, prefs, source, currency);
+  const supplier = await require('./ai-assist-inventory-chat').orderSupplier(model, {
+    id: offer.supplierId,
+    name: offer.vendor,
+  });
+  const service = require('./ai-assist-pdf-purchase');
+  const draft = await service.prepare(model, {
+    source: 'document',
+    lines_text: qty + ' x ' + source.product_id + ' @ ' + offer.price,
+  });
+  const order = draft.orders[0],
+    line = order?.items[0];
+  if (
+    draft.orders.length !== 1 ||
+    order.items.length !== 1 ||
+    line.item_id !== source.product_id ||
+    line.qty_ordered !== qty ||
+    line.unit_cost !== offer.price ||
+    order.supplier_id !== supplier.id ||
+    order.supplier_name !== supplier.name
+  )
+    throw Error(
+      'The catalog assignment does not match the comparison. Check the supplier before ordering.'
+    );
+  return {
+    ...draft,
+    requested_supplier: supplier,
+    price_source: { ...source, day: offer.day },
+    review_currency: currency,
+  };
+}
+
+async function recheckOrder(req, prefs, payload) {
+  const offer = await checkedOffer(req, prefs, payload.price_source, payload.review_currency);
+  const order = payload.orders[0],
+    line = order?.items[0];
+  if (
+    payload.orders.length !== 1 ||
+    order.items.length !== 1 ||
+    line.item_id !== payload.price_source.product_id ||
+    offer.day !== payload.price_source.day ||
+    offer.price !== line.unit_cost ||
+    offer.supplierId !== order.supplier_id ||
+    offer.vendor !== order.supplier_name
+  )
+    throw Error('The order no longer matches the comparison. Review supplier prices again.');
 }
 
 async function fromChat(req, question, prefs, { intent, period, product, expectedId }) {
@@ -847,6 +980,10 @@ module.exports = {
   canRead,
   query,
   chatQuery,
+  orderRequest,
+  guideFollowup,
+  prepareOrder,
+  recheckOrder,
   guidance,
   fromChat,
   exportRows,
