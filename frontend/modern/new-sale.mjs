@@ -266,7 +266,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         },
         apply:offer=>{points=offer;update();}
     });
-    const billActions=couponsEnabled || tipsEnabled || chargesEnabled ? mountBillActions(root,{on,signal:life.signal,t}) : null;
+    const billActions=couponsEnabled || tipsEnabled || chargesEnabled ? mountBillActions(root,{on,signal:life.signal,t,bindings}) : null;
     const coupon = couponsEnabled ? mountCoupon(root,{
         actions:billActions,
         t,on,signal:life.signal,money,

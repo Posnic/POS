@@ -3,6 +3,36 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 
+test('More skips disabled or hidden actions and leaves custom keys and composition alone',async t=>{
+    const {navigateMore}=await import('../frontend/modern/bill-actions.mjs');
+    const dom=new JSDOM('<details><summary>More</summary><div><button disabled>Disabled</button><button>Coupon</button><button hidden>Hidden</button><button>Tip</button></div></details>');
+    t.after(()=>dom.window.close());
+    const more=dom.window.document.querySelector('details');
+    const menu=more.querySelector('div');
+    const buttons=[...menu.children];
+    for(const button of buttons)button.getClientRects=()=>button.hidden?[]:[{}];
+    const keys=new Map([['custom','ArrowUp']]);
+    const bindings={mapping:()=>keys,chord:e=>e.key};
+    more.addEventListener('keydown',e=>navigateMore(e,more,menu,bindings));
+    const doc=dom.window.document;
+    const send=(key,options={})=>doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));
+    more.querySelector('summary').focus();
+    assert.ok(send('ArrowUp'));
+    assert.ok(send('ArrowDown',{isComposing:true}));
+    assert.ok(send('ArrowDown',{ctrlKey:true}));
+    assert.ok(send('Home'));
+    assert.equal(more.open,false);
+    assert.equal(send('ArrowDown'),false);
+    assert.equal(doc.activeElement,buttons[1]);
+    send('ArrowDown');
+    assert.equal(doc.activeElement,buttons[3]);
+    assert.ok(send('ArrowUp'));
+    assert.equal(doc.activeElement,buttons[3]);
+    keys.clear();
+    send('ArrowUp');
+    assert.equal(doc.activeElement,buttons[1]);
+});
+
 test('a custom charge uses More until applied and follows the basket across layouts',async t=>{
     const {mountBillActions}=await import('../frontend/modern/bill-actions.mjs');
     const {mountCharges}=await import('../frontend/modern/charges.mjs');

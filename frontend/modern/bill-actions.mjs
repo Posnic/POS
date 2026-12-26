@@ -1,5 +1,25 @@
+// A till can alternate between a scanner, touch and physical keys mid-sale.
+export function navigateMore(event,more,menu,bindings,fitMenu) {
+    if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey)return;
+    const key=event.key;
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(key) ||
+        (bindings && [...bindings.mapping().values()].includes(bindings.chord(event))))return;
+    if(!more.open && (key==='Home' || key==='End'))return;
+    event.preventDefault();
+    more.open=true;
+    fitMenu?.();
+    const items=[...menu.querySelectorAll('button:enabled')].filter(b=>b.getClientRects().length);
+    if(!items.length)return;
+    const start=items.indexOf(event.target);
+    const last=items.length-1;
+    const index=key==='Home'?0:key==='End'?last:key==='ArrowDown'?
+        (start===last?0:start+1):(start<=0?last:start-1);
+    items[index].focus();
+}
+
 // Optional commands live in More until they affect this sale.
-export function mountBillActions(root,{on,signal,t}) {
+export function mountBillActions(root,{on,signal,t,bindings}) {
     const actions=document.createElement('div');
     actions.className='bill-actions';
     root.querySelector('.total').before(actions);
@@ -22,7 +42,9 @@ export function mountBillActions(root,{on,signal,t}) {
             event.preventDefault();
             touchMore.open=false;
             summary.focus();
+            return;
         }
+        navigateMore(event,touchMore,touchMenu,bindings);
     });
     let workspace;
     const entries=[];

@@ -1,3 +1,4 @@
+import { navigateMore } from './bill-actions.mjs';
 import { badgeLabels } from './seller.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
@@ -242,22 +243,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     on(root,'focusin',dismissOutside);
     on(root,'pointerdown',dismissOutside);
     on(more,'keydown',event=>{
-        if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey ||
-            event.metaKey || event.shiftKey || !active())return;
-        const key=event.key;
-        if(!['ArrowUp','ArrowDown','Home','End'].includes(key) ||
-            [...bindings.mapping().values()].includes(bindings.chord(event)))return;
-        if(!more.open && (key==='Home' || key==='End'))return;
-        event.preventDefault();
-        more.open=true;
-        fitMenu();
-        const items=[...menu.querySelectorAll('button:enabled')].filter(b=>b.getClientRects().length);
-        if(!items.length)return;
-        const start=items.indexOf(event.target);
-        const last=items.length-1;
-        const index=key==='Home'?0:key==='End'?last:key==='ArrowDown'?
-            (start===last?0:start+1):(start<=0?last:start-1);
-        items[index].focus();
+        if(active())navigateMore(event,more,menu,bindings,fitMenu);
     });
     let pendingResult=0;
     on(search,'input',()=>{pendingResult=0;});

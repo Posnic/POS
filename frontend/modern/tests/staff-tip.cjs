@@ -208,6 +208,27 @@ module.exports=async function staffTip(page,{db,origin}){
     const viewport=page.viewport();
     try{
         await page.setViewport({...viewport,width:1024,height:768});
+        await page.focus('.coupon-more summary');
+        await press('ArrowDown');
+        await wait('.coupon-more #coupon:focus');
+        await press('ArrowDown');
+        await wait('.coupon-more #staff-tip:focus');
+        await press('End');
+        await wait('.coupon-more #open-customer-display:focus');
+        await press('ArrowDown');
+        await wait('.coupon-more #coupon:focus');
+        await press('ArrowUp');
+        await wait('.coupon-more #open-customer-display:focus');
+        await press('Home');
+        await wait('.coupon-more #coupon:focus');
+        await press('Enter');
+        await wait('#coupon-code:focus');
+        await press('Escape');
+        await wait('.coupon-more summary:focus');
+        await press('ArrowUp');
+        await wait('.coupon-more #open-customer-display:focus');
+        await press('Escape');
+        await wait('.coupon-more:not([open]) summary:focus');
         await page.click('.coupon-more summary');
         await wait('.coupon-more #staff-tip');
         await snap('staff-tip-touch-more');
