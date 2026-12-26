@@ -103,7 +103,7 @@ body{min-height:100vh;margin:0;display:grid;place-items:center}main{box-sizing:b
           const response = await this.request(`${authorizationWebsite}/api/desktop/requests`, {
             method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ intent, machineId, deviceName, redirectUri, state, codeChallenge,
-              ...(emptyReplica === true ? { replicaProtocol: 1, replicaState: 'empty' } : {}) }),
+              ...(emptyReplica === true ? { replicaProtocol: 1, replicaState: 'empty', serverProtocol: 1 } : {}) }),
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
           });
           if (!response.ok) throw new Error('Browser sign-in is unavailable. Check your internet connection or use a pairing code.');

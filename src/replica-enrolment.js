@@ -37,7 +37,11 @@ function localPolicy(p) {
     if (total>500) conflict();
     return {branchId:row.branchId,ids};
   });
-  const result={version:1,revision:p.revision,deviceType:'connected_desktop',mode:'selected',operating,offline,registers};
+  const deviceType=p.deviceType;
+  if (!['connected_desktop','branch_server','business_server'].includes(deviceType) ||
+      (deviceType==='branch_server' && offline.length!==1) ||
+      (deviceType!=='connected_desktop' && !isDeepStrictEqual(operating,offline))) conflict();
+  const result={version:1,revision:p.revision,deviceType,mode:'selected',operating,offline,registers};
   if (!isDeepStrictEqual(result,p)) conflict();
   return result;
 }
