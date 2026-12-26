@@ -146,6 +146,17 @@ class SyncAgentManager {
     const active = () => child === this.child && child.connected && !this.stopped && generation === this._generation;
     let busy = false;
     child.on('message', async message => {
+      if (message?.type === 'retire-local-v1' && active() && !busy && message.deviceId === cfg.deviceId &&
+          message.revision === cfg.devicePolicy.revision && global.apiServer?.retirementGate) {
+        busy = true;
+        try {
+          const status = await global.apiServer.retirementGate.command(message, active, () => this.backup(),
+            global.mongooseConnection?.db);
+          if (active()) child.send({type:'retire-result-v1', id:message.id, phase:message.phase, status}, () => {});
+        } catch { /* The agent must receive confirmation before reporting success. */ }
+        finally { busy = false; }
+        return;
+      }
       if (!active() || busy || message?.type !== 'local-backup-v1' ||
           message.deviceId !== cfg.deviceId || !Number.isSafeInteger(message.revision) ||
           message.revision < cfg.devicePolicy.revision ||
@@ -292,6 +303,7 @@ class SyncAgentManager {
     const backups = typeof this.backup === 'function' && !!process.env.POSNIC_MANAGED_PROFILE &&
       ['connected_desktop', 'branch_server', 'business_server'].includes(cfg.devicePolicy?.deviceType) &&
       cfg.devicePolicy.mode === 'selected';
+    env.POSNIC_RETIRE_LOCK_DB = backups && global.apiServer?.retirementGate ? process.env.POSNIC_RETIRE_LOCK_DB || '' : '';
     env.POSNIC_LOCAL_BACKUP = backups ? '1' : '';
     env.POSNIC_PORTABLE_BACKUP_DB = backups ? process.env.POSNIC_PORTABLE_BACKUP_DB || '' : '';
     this.child = spawn(process.execPath, [path.join(agentDir, 'src', 'index.js')], {

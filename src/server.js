@@ -377,9 +377,11 @@ module.exports = async function startServer(options = {}) {
     const server = require('http').createServer(app);
     const terminalAccess = require(path.join(apiPath, 'src/utils/lan-terminal'));
     // Track mobile device requests via http.Server event interception
+    server.retirementGate = options.retirementGate;
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
       if (event === 'request' && req && res) {
+        if (server.retirementGate && !server.retirementGate.admit(req, res)) return true;
         if (!terminalAccess.approved() && !terminalAccess.allowPlain(req.socket)) {
           res.writeHead(403, { 'Cache-Control': 'no-store' });
           res.end();
