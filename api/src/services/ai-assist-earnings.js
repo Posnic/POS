@@ -153,11 +153,13 @@ async function read(req, model, intent, period, current, previous, explain = fal
       });
       if (!gross && (row.damage_unverified || prior.damage_unverified))
         return unavailable(
-          'Net profit unavailable. Verify the original cost and posting status of damaged returns.'
+          daily?.damage ||
+            'Net profit unavailable. Verify the original cost and posting status of damaged returns.'
         );
       if (row.invalid || prior.invalid || prior.currency.currencyDigits !== digits)
         return unavailable(
-          'Check recorded amounts, taxes and currency precision before using earnings.'
+          daily?.invalid ||
+            'Check recorded amounts, taxes and currency precision before using earnings.'
         );
       const missing = row.cost_missing_sales + prior.cost_missing_sales;
       if (missing)
@@ -297,6 +299,15 @@ async function read(req, model, intent, period, current, previous, explain = fal
           fmt(row.damage_loss) +
           ' at original cost. They create no additional cash payment.';
       }
+      if (daily && intent === 'profit' && !previous && report.presentation)
+        daily.netProfit(
+          report,
+          code,
+          fmt(row.net_profit),
+          include,
+          row.tax && fmt(row.tax),
+          row.damage_loss && fmt(row.damage_loss)
+        );
       for (const view of report.presentations || [report.presentation])
         if (view) {
           view.currencyDigits = digits;

@@ -11,7 +11,60 @@ function moneyMention(text) {
   );
 }
 const follow =
-  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakhs?|lacs?)?\s*(?:rupees?|inr)?[?!.]*$/i;
+  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|inr))?$/i;
+function sentence(text) {
+  const value = text.trim();
+  let end = value.length;
+  while (end && '.!?'.includes(value[end - 1])) end--;
+  return value.slice(0, end).trimEnd();
+}
+function followAmount(text) {
+  return follow.test(sentence(text));
+}
+// A budget reply must name money or spending. A bare number after
+// inventory could just as easily be an item count or reorder point.
+const spending =
+  /^(?:(?:i|we) (?:have|can spend|have got)|(?:my|our) budget is|budget(?: of)?)\s+/i;
+function shortfallRequest(text) {
+  const value = sentence(text);
+  return (
+    /^(?:(?:which|what) (?:items|products|skus) (?:are|remain)|what(?:'s|’s| is)) (?:still )?(?:short|unfunded|not covered|left to (?:order|buy))$/i.test(
+      value
+    ) ||
+    /^show (?:me )?(?:the )?(?:remaining )?(?:shortages|shortfalls|unfunded items)$/i.test(value)
+  );
+}
+const stockList =
+  /^(?:show|list)(?: me)? (?:them|those|these|the list|(?:those|these|the) (?:items|products|skus))(?: please)?[?!.]*$/i;
+function spendingReply(text) {
+  const value = sentence(text);
+  const prefix = spending.exec(value);
+  const amount =
+    prefix &&
+    value
+      .slice(prefix[0].length)
+      .replace(/ to spend$/i, '')
+      .trimEnd();
+  if (amount)
+    return followAmount(amount) && (moneyMention(amount) || /\b(?:spend|budget)\b/i.test(value));
+  return followAmount(value) && moneyMention(value);
+}
+function budgetQuestion(text) {
+  if (!moneyMention(text)) return false;
+  const request = sentence(text);
+  const parts = request.split(/[.!?]\s+|,\s+(?=what\b)/i);
+  if (
+    parts.length === 2 &&
+    spendingReply(parts[0]) &&
+    /^what (?:can|should) (?:i|we) (?:order|reorder|restock|buy|purchase)$/i.test(parts[1])
+  )
+    return true;
+  const match =
+    /^(?:what|which (?:items|products|skus)) (?:can|should) (?:i|we) (?:reorder|restock|replenish|buy|purchase) for (.+)$/i.exec(
+      request
+    );
+  return !!match && followAmount(match[1]);
+}
 // Money and a replenishment goal disambiguate an allocation from a stock count.
 function allocationTopic(text) {
   return (
@@ -25,6 +78,7 @@ function allocationTopic(text) {
   );
 }
 function matches(text) {
+  if (budgetQuestion(text)) return true;
   if (
     !/\b(?:budget|spending limit|cap|spend|afford)\b/i.test(text) &&
     (!moneyMention(text) ||
@@ -44,7 +98,7 @@ function matches(text) {
 function parse(text, currency, previous) {
   const code = currency.currencyCode;
   if (!code) return { error: 'Set the outlet currency before planning purchases.' };
-  const clean = text
+  const clean = (budgetQuestion(text) ? text.replace(/ for (?=\S)/i, ' with ') : text)
     .replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i, 'prepare ')
     .replace(velocity, 'all products')
     .replace(/\b(?:for\s+)?(?:the\s+)?(?:next|last|past|previous)\s+\d+\s+(?:days?|weeks?)\b/gi, '')
@@ -69,7 +123,7 @@ function parse(text, currency, previous) {
     /\b(?:only|from|for)\s+(?!a budget|the next|next|this outlet|replenishment|restocking|inventory|stock|purchasing|purchase|all items|all products|₹|\d|inr\b|rs\b)/i.test(
       clean
     ) ||
-    (/\b(?:except|excluding|only|just)\b/i.test(clean) && !follow.test(text.trim()))
+    (/\b(?:except|excluding|only|just)\b/i.test(clean) && !followAmount(text.trim()))
   )
     return {
       error:
@@ -462,9 +516,25 @@ async function plan(req, model, settings, question, prior) {
   const missing = lines.filter((l) => !l.unit).length;
   const unassigned = lines.filter((l) => l.buy && !l.r.supplier_name).length;
   const partial = lines.filter((l) => l.buy && l.buy < l.qty).length;
+  const gaps = !!prior?.budget && shortfallRequest(question);
+  const outstanding = lines.filter((l) => l.buy < l.need);
+  if (gaps) {
+    // Keep the complete allocation for reconciliation, but put gaps first.
+    // This is a read-only recomputation, never a reordered approval snapshot.
+    lines.sort((a, b) => Number(b.buy < b.need) - Number(a.buy < a.need));
+  }
+  const compact =
+    lines.length && !lot && !strict && !supplier && !fast && !unassigned && !result.excluded;
+  const gapSummary = outstanding
+    .slice(0, 3)
+    .map(
+      ({ r, need, buy, unit }) => r.item_name + ' × ' + (need - buy) + (unit ? '' : ' (check cost)')
+    )
+    .join(', ');
   return {
     scope: {
       ...result.plan,
+      ...(gaps ? { shortfalls: true } : {}),
       branch_id: String(branchId),
       outlet: branch.branch_name,
       budget: {
@@ -475,7 +545,7 @@ async function plan(req, model, settings, question, prior) {
         ...(supplier ? { supplier } : {}),
       },
     },
-    ...(currency.currencyDigits === 2 && lines.some((l) => l.unit && l.r.supplier_name)
+    ...(!gaps && currency.currencyDigits === 2 && lines.some((l) => l.unit && l.r.supplier_name)
       ? {
           budget_review: {
             version: 1,
@@ -486,36 +556,66 @@ async function plan(req, model, settings, question, prior) {
       : {}),
     source: 'Outlet purchase costs, tracked stock, synced sales and incoming orders',
     link: '#/purchaseorders',
-    answer:
-      lotNote +
-      capNote +
-      (supplier ? 'Supplier · ' + supplier + '. ' : '') +
-      filter +
-      (lines.length
-        ? 'Estimated spend ' +
+    answer: gaps
+      ? outstanding.length
+        ? (gapSummary.length > 95
+            ? outstanding.length + ' products still short. See the first rows below.'
+            : 'Still short · ' +
+              gapSummary +
+              (outstanding.length > 3 ? ' and ' + (outstanding.length - 3) + ' more' : '')) +
+          '\n' +
           code +
+          ' ' +
+          money(left) +
+          ' remains. No order was created.'
+        : 'All current needs fit the plan. No order was created.'
+      : compact
+        ? code +
           ' ' +
           money(limit - left) +
           ' of ' +
           money(limit) +
-          '. ' +
-          full +
-          ' fully covered, ' +
-          partial +
-          ' partly funded and ' +
-          (lines.length - full - partial) +
-          ' deferred.'
-        : 'No eligible items need replenishment.') +
-      ' ' +
-      money(left) +
-      ' ' +
-      code +
-      ' remains. No order was created.' +
-      (unassigned
-        ? ' Assign suppliers to ' + unassigned + ' funded products before ordering them.'
-        : '') +
-      (missing ? ' ' + missing + ' items need a valid purchase cost.' : '') +
-      (result.excluded ? ' ' + result.excluded + ' invalid stock records excluded.' : ''),
+          ' planned · ' +
+          money(left) +
+          ' left.\n' +
+          (missing
+            ? 'Check ' + missing + (missing === 1 ? ' missing cost. ' : ' missing costs. ')
+            : '') +
+          'No order was created.'
+        : lotNote +
+          capNote +
+          (supplier ? 'Supplier · ' + supplier + '. ' : '') +
+          filter +
+          (lines.length
+            ? 'Estimated spend ' +
+              code +
+              ' ' +
+              money(limit - left) +
+              ' of ' +
+              money(limit) +
+              '. ' +
+              full +
+              ' fully covered, ' +
+              partial +
+              ' partly funded and ' +
+              (lines.length - full - partial) +
+              ' deferred.'
+            : 'No eligible items need replenishment.') +
+          ' ' +
+          money(left) +
+          ' ' +
+          code +
+          ' remains. No order was created.' +
+          (unassigned
+            ? ' Assign suppliers to ' + unassigned + ' funded products before ordering them.'
+            : '') +
+          (missing
+            ? ' ' +
+              missing +
+              (missing === 1 ? ' item needs' : ' items need') +
+              ' a valid purchase cost.'
+            : '') +
+          (result.excluded ? ' ' + result.excluded + ' invalid stock records excluded.' : ''),
     ...(lines.length
       ? {
           presentation: {
@@ -564,9 +664,12 @@ async function plan(req, model, settings, question, prior) {
 }
 module.exports = {
   select,
+  stockList,
+  spendingReply,
+  shortfallRequest,
   allocationTopic,
   matches,
-  follow,
+  followAmount,
   supplierFollow,
   lotFollow,
   plan,

@@ -1094,13 +1094,8 @@ async function priceInput(req, db, question, op) {
     const last = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });
-    const id =
-      last?.intent === 'item_availability'
-        ? last.catalogTargetId
-        : ['catalog_saved', 'catalog_existing'].includes(last?.intent)
-          ? last.itemId
-          : null;
-    if (last?.catalog_branch === String(scope.branch_id) && /^[a-f0-9]{24}$/i.test(id)) {
+    const id = await require('./ai-assist-product-context').productForEdit(req, db, last, op.kind);
+    if (typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)) {
       const selected = await db.collection('items').findOne(
         {
           ...scope,

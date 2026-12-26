@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Méid saincheaptha",
+  "lang_record_sale": "Taifead díolachán",
+  "lang_quick_default_name": "Ainm réamhshocraithe na míre",
+  "lang_quick_default_method": "Modh íocaíochta réamhshocraithe",
   "lang_lv_subitems": "Cuir action agus group_sku leis. Úsáid SubItem_SKU ar leith i ngach ró. Déantar neamhaird de chóid agus de bharrachóid an phríomhtháirge. Le haghaidh meáchain, cuir kg nó g in unit. Bain na rónna folmha.",
   "lang_lv_1_change_n_unchanged": "Athruithe 1 · Gan aon athrú {n}",
   "lang_lv_1_change_saved": "Sábháilte · Athruithe 1",

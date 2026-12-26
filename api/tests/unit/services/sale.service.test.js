@@ -169,6 +169,13 @@ describe('SalesService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // Use a known outlet without Captain or tills unless the case configures them.
+    branchesRepository.findById.mockResolvedValue({
+      _id: BRANCH_ID,
+      license: LICENSE_ID,
+      module_captain_enable: false,
+      register: [],
+    });
     kotNotifications = [];
     onKotReady = (event) => kotNotifications.push(event);
     process.on(KOT_EVENT, onKotReady);

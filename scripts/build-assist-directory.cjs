@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
 const pages = new Map();
+const pageAccess = new Map();
 for (const file of ['layouts/sidebar.html', 'layouts/header.html']) {
   const doc = JSDOM.fragment(read('frontend/' + file));
   for (const a of doc.querySelectorAll('a[href^="#/"]')) {
@@ -13,10 +14,16 @@ for (const file of ['layouts/sidebar.html', 'layouts/header.html']) {
     const label = clean((a.querySelector('lang') || a).textContent);
     if (!label || !/^[\w/-]+$/.test(route)) continue;
     pages.set(route, label);
+    const {module: area, access} = a.dataset;
+    if (area && access) {
+      if (!/^[a-z_]+$/i.test(area) || !/^(read|write|delete)(\|\|(read|write|delete))*$/.test(access))
+        throw Error('Unsupported Assist menu permission for ' + route);
+      pageAccess.set(route, [area, access]);
+    }
   }
 }
 const palette = read('frontend/static/script/js/core/command-palette.js');
-const pageAccess = new Map();
+// The palette may require a more specific permission than menu visibility.
 for (const m of palette.matchAll(/^\s*\['([^']+)', '([\w/-]+)', \['([^']+)', '([^']+)'\]/gm)) {
   pages.set(m[2], m[1]);
   pageAccess.set(m[2], [m[3], m[4]]);

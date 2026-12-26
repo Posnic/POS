@@ -52,6 +52,15 @@ function settings(branch) {
   };
 }
 const { configuredCurrency } = require('./branch-payments');
+function receiptZone(zone) {
+  if (typeof zone !== 'string' || !zone || zone.length > 100) return {};
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return { timeZone: zone };
+  } catch {
+    return {};
+  }
+}
 function currency(branch) {
   const code = configuredCurrency(branch) || 'INR';
   if (
@@ -269,8 +278,11 @@ async function bootstrap(req) {
         .toArray();
   const items = rows.map(itemMapper);
   const aiAssist = await require('./ai-assist-beta').enabled(c.branchId, c.license);
+  // A refreshed grant must not change the zone on an older offline sale.
+  const zone = receiptZone(c.branch.time_zone);
   const version = hash(
     canonical({
+      ...zone,
       aiAssist,
       items: manifest ? manifest.digest : items,
       saveNamedQuick: c.branch.sales_save_quick_items === true,
@@ -293,6 +305,7 @@ async function bootstrap(req) {
     branchId: id(c.branchId),
     name: c.branch.company_name || c.branch.branch_name || 'Posnic',
     branchName: c.branch.branch_name || '',
+    ...zone,
     countryCode: c.config.countryCode,
     currency: currency(c.branch),
     staffId: id(c.userId),
@@ -772,6 +785,7 @@ async function ingest(req, dependencies = {}) {
       _id: key,
       digest,
       sale: immutable,
+      ...receiptZone(grant.shop.timeZone),
       ...(selectedCustomer ? { selectedCustomer } : {}),
       lines,
       serverId,
@@ -1250,6 +1264,8 @@ async function receipts(req) {
             { 'sale.receipt': match },
             { 'sale.cart.customer.name': match },
             { billNumber: match },
+            // The original receipt shows this reference even after a lost exchange reply.
+            { exchangeReturn: { $regex: '^' + literal + '$', $options: 'i' } },
           ],
         },
       },
@@ -1259,6 +1275,7 @@ async function receipts(req) {
   pipeline.push({
     $project: {
       sale: 1,
+      timeZone: 1,
       mobileReviews: 1,
       exchangeFor: 1,
       exchangeReturn: 1,
@@ -1327,6 +1344,7 @@ async function receipts(req) {
       receipt: row.sale.receipt,
       ...(row.billNumber ? { billNumber: row.billNumber } : {}),
       createdAt: row.sale.createdAt,
+      ...(row.timeZone ? { timeZone: row.timeZone } : {}),
       total: row.sale.total,
       tax: row.sale.tax,
       currency: row.sale.currency,

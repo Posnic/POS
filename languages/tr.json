@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Özel tutar",
+  "lang_record_sale": "Satışı kaydet",
+  "lang_quick_default_name": "Varsayılan ürün adı",
+  "lang_quick_default_method": "Varsayılan ödeme yöntemi",
   "lang_lv_subitems": "action ve group_sku sütunlarını ekleyin. Her satır için benzersiz bir SubItem_SKU kullanın. Ana ürün kodu ve barkodu yok sayılır. Tartılı satış için unit alanına kg veya g girin. Boş satırları kaldırın.",
   "lang_lv_1_change_n_unchanged": "Değişiklikler 1 · Değişiklik yok {n}",
   "lang_lv_1_change_saved": "Kaydedildi · Değişiklikler 1",

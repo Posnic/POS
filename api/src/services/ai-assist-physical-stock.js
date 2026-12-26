@@ -340,9 +340,21 @@ function partialOrder(text) {
   return null;
 }
 
+function quantityCorrection(reply) {
+  return /^(?:(?:actually,?|make that|no,|i meant)\s+)?(\d+(?:\.\d{1,3})?)(?:\s+([\p{L}\p{M}]+))?[.!]?$/iu.exec(
+    reply.trim()
+  );
+}
+
 function completeOrder(pending, text) {
   const reply = text.trim();
   if (/^(?:cancel|stop|no|never ?mind)[.!]?$/i.test(reply)) return { cancel: true };
+  // A rejected quantity can only be corrected against the same product.
+  if (pending.product) {
+    const correction = quantityCorrection(reply);
+    if (!correction) return null;
+    return { ...pending, value: correction[1], unit: correction[2] };
+  }
   if (
     /^(?:count|counted|record|adjust|report|log|remove|write|sell|show|add|create|transfer|move|buy|order|return|price|stock|help|today|yesterday|thanks|confirm|approve|yes|ok|what|find|list|how|can|could|is|do|we|i|sales|invoice|purchase|refund|print|inventory|open|check|compare|pay|prepare|edit|delete|view|review|where|why|when|who|give|tell)\b/i.test(
       reply
@@ -426,8 +438,16 @@ async function conversation(req, text, prefs, previous) {
     }
     if (remember) stock_input = { ...order, expires: order.expires || Date.now() + 600000 };
   } else {
-    data = await fromChat(req, text, prefs, order);
-    if (order.expires && data.stock_form)
+    data = await fromChat(req, text, prefs, order, (goods, product) => {
+      if (remember && !req.body.stock_selection)
+        stock_input = {
+          mode: order.mode,
+          goods,
+          product,
+          expires: order.expires || Date.now() + 600000,
+        };
+    });
+    if (!stock_input && order.expires && data.stock_form)
       stock_input = { mode: order.mode, expires: order.expires };
   }
   if (!remember || (!stock_input && !req.body.conversation_id)) return data;
@@ -442,20 +462,18 @@ async function conversation(req, text, prefs, previous) {
       ? 'Inventory review requested. Check Stock Counts for the recorded status.'
       : data.answer,
   });
+  // Keep keyboard focus in chat when only the quantity is missing.
+  if (stock_input?.product) return { intent, answer: data.answer, conversation_id };
   return { ...data, conversation_id };
 }
 
-async function fromChat(req, text, prefs, order = parse(text)) {
+async function fromChat(req, text, prefs, order = parse(text), retryQuantity) {
   if (!order) return null;
   const c = await authorize(req, prefs, true);
   const { mode, value, goods } = order;
   const intent = 'physical_stock';
   const prompt = (answer) => ({ intent, answer, stock_form: mode });
   const verifyAccess = require('./ai-assist-verified-read').beforeWrite(req, prefs);
-  const detail = async (answer) => {
-    await verifyAccess();
-    return prompt(answer);
-  };
   if (!goods)
     return prompt(
       'Which product and quantity should I record? ' +
@@ -494,6 +512,16 @@ async function fromChat(req, text, prefs, order = parse(text)) {
     .maxTimeMS(2000)
     .toArray();
   const p = rows[0];
+  const original = order.product;
+  if (
+    original &&
+    (rows.length !== 1 ||
+      String(p._id) !== original.id ||
+      String(p.itemid) !== original.code ||
+      p.name !== original.name ||
+      (p.unit || 'units') !== original.unit)
+  )
+    return changed();
   if (
     selected &&
     (!p ||
@@ -508,6 +536,16 @@ async function fromChat(req, text, prefs, order = parse(text)) {
     p.branch_access?.some((b) => String(b.branch_id) !== String(c.branchId))
   )
     return prompt('Choose a single tracked product at this outlet by exact name or SKU.');
+  const detail = async (answer) => {
+    await verifyAccess();
+    retryQuantity?.(selector, {
+      id: String(p._id),
+      code: String(p.itemid),
+      name: p.name,
+      unit: p.unit || 'units',
+    });
+    return prompt(answer);
+  };
   if (
     unit &&
     unit.toLowerCase() !==
@@ -729,6 +767,7 @@ async function search(req, res) {
   }
 }
 module.exports = {
+  quantityCorrection,
   conversation,
   fromChat,
   decide,

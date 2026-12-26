@@ -193,7 +193,10 @@ function needsContext(question) {
   if (require('./ai-assist-staff-sales').follow.test(question.trim())) return true;
   const purchasing = require('./ai-assist-purchase-budget');
   if (
-    purchasing.follow.test(question.trim()) ||
+    purchasing.stockList.test(question.trim()) ||
+    purchasing.spendingReply(question) ||
+    purchasing.shortfallRequest(question) ||
+    purchasing.followAmount(question) ||
     purchasing.supplierFollow.test(question.trim()) ||
     purchasing.lotFollow.test(question.trim())
   )
@@ -220,7 +223,47 @@ function needsContext(question) {
   );
 }
 
-function resolve(question, previous) {
+function explicitReportPeriod(question) {
+  const calendar = require('./ai-assist-largest-bill');
+  return (
+    calendar.calendarOnly.test(question.trim()) ||
+    (rollingPeriodOnly.test(question.trim()) && calendar.hasExplicitWindow(question))
+  );
+}
+
+function taxGuide(question) {
+  const calendar = require('./ai-assist-largest-bill');
+  let range = 'the date range';
+  if (calendar.hasExplicitWindow(question)) {
+    const windows = calendar.rollingWindows(question);
+    if (windows.length === 1) {
+      const days = calendar.reportQuantity(windows[0][1]) * (/^week/i.test(windows[0][2]) ? 7 : 1);
+      if (Number.isSafeInteger(days) && days >= 1 && days <= 366)
+        range = days === 1 ? 'today' : 'the last ' + days + ' days including today';
+    }
+  } else if (/\b(?:today|yesterday|(?:this|previous|last) (?:week|month|year))\b/i.test(question)) {
+    const period = assistant.periodFrom(question);
+    range = ['week', 'month', 'year'].includes(period)
+      ? 'this ' + period
+      : period.replace('_', ' ');
+  }
+  return 'Open Reports → Tax and select ' + range + '.\nCheck Sales Tax Collected for this outlet.';
+}
+
+function resolve(question, previous, { community = false } = {}) {
+  if (
+    (previous?.intent === 'tax' ||
+      (community && previous?.intent === 'help' && previous.report_guide === 'tax')) &&
+    (periodOnly.test(question.trim()) || explicitReportPeriod(question))
+  ) {
+    return {
+      intent: 'tax',
+      ...(periodOnly.test(question.trim()) ? { period: assistant.periodFrom(question) } : {}),
+      ...(['GST', 'VAT'].includes(previous.tax_type_requested)
+        ? { taxTypeRequested: previous.tax_type_requested }
+        : {}),
+    };
+  }
   if (
     previous?.intent === 'payment_mix' &&
     previous.payment_selection &&
@@ -590,18 +633,37 @@ function resolve(question, previous) {
     ['lapsed_customers', 'returning_customers'].includes(previous?.intent)
   )
     return { intent: previous.intent };
+  const purchasing = require('./ai-assist-purchase-budget');
+  const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
+  if (
+    community &&
+    previous?.intent === 'help' &&
+    previous.report_guide === 'purchase_budget' &&
+    (purchasing.spendingReply(question) ||
+      purchasing.followAmount(question) ||
+      purchasing.shortfallRequest(question))
+  )
+    return { intent: 'purchase_budget' };
+  if (lowGuide && purchasing.stockList.test(question.trim())) return { intent: 'low_stock' };
+  if (
+    (lowGuide || (previous?.intent === 'low_stock' && previous.scope?.restock_all)) &&
+    purchasing.spendingReply(question)
+  )
+    return { intent: 'purchase_budget' };
   if (
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&
-    require('./ai-assist-purchase-budget').follow.test(question.trim())
+    (purchasing.followAmount(question) || purchasing.spendingReply(question))
   )
     return { intent: 'purchase_budget', planning: previous.scope };
   if (
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
-    (require('./ai-assist-purchase-budget').follow.test(question.trim()) ||
-      require('./ai-assist-purchase-budget').supplierFollow.test(question.trim()) ||
-      require('./ai-assist-purchase-budget').lotFollow.test(question.trim()))
+    (purchasing.followAmount(question) ||
+      purchasing.spendingReply(question) ||
+      purchasing.shortfallRequest(question) ||
+      purchasing.supplierFollow.test(question.trim()) ||
+      purchasing.lotFollow.test(question.trim()))
   )
     return { intent: previous.intent, planning: previous.scope };
   if (
@@ -1220,6 +1282,8 @@ module.exports = {
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
   earningsQuestion,
+  explicitReportPeriod,
+  taxGuide,
   needsContext,
   resolve,
   fallback,

@@ -36,6 +36,7 @@ before(
       _id: branchId,
       license,
       branch_name: 'Mobile test shop',
+      time_zone: 'Asia/Kolkata',
       country: 'India',
       sales_prefix: 'M',
       currency_value: [{ currency_text: 'INR' }],
@@ -207,6 +208,21 @@ test('real password login registers phone and downloads live branch catalogue', 
   assert.deepEqual(snapshot.shop.historyPolicy, { days: 90, maxReceipts: 10000 });
 });
 
+test('receipt timezone changes issue a new grant and invalid branch settings stay optional', async () => {
+  assert.equal(snapshot.shop.timeZone, 'Asia/Kolkata');
+  const setZone = (time_zone) =>
+    db.collection('branches').updateOne({ _id: branch._id }, { $set: { time_zone } });
+  try {
+    await setZone('America/New_York');
+    const next = await mobile.bootstrap(req);
+    assert.equal(next.shop.timeZone, 'America/New_York');
+    assert.notEqual(next.shop.snapshotVersion, snapshot.shop.snapshotVersion);
+    await setZone('Unknown/Zone');
+    assert.equal((await mobile.bootstrap(req)).shop.timeZone, undefined);
+  } finally {
+    await setZone(branch.time_zone);
+  }
+});
 test('legacy instant products are absent from both mobile catalogues even with branch_id', async () => {
   const row = {...item, _id:new ObjectId(), item_status:'instant', name:'Hidden tea'};
   const products = db.collection('items');
@@ -441,8 +457,17 @@ test('quick sale, customer and staff-confirmed UPI use configured branch account
   const saved = await db.collection('sales').findOne({ _id: new ObjectId(r.data.serverId) });
   assert.equal(saved.payment_mode, 'Upi');
   assert.equal(saved.sales_total, 35);
-  const byBill = await mobile.receipts({ ...req, query: { q: saved.sales_id.toLowerCase() } });
+  const branches = db.collection('branches');
+  await branches.updateOne({ _id: branch._id }, { $set: { time_zone: 'America/New_York' } });
+  let byBill;
+  try {
+    byBill = await mobile.receipts({ ...req, query: { q: saved.sales_id.toLowerCase() } });
+  } finally {
+    await branches.updateOne({ _id: branch._id }, { $set: { time_zone: branch.time_zone } });
+  }
   assert.equal(byBill.receipts.length, 1);
+  assert.equal(byBill.receipts[0].timeZone, 'Asia/Kolkata');
+  assert.equal(byBill.receipts[0].createdAt, s.createdAt);
   assert.equal(byBill.receipts[0].receipt, s.receipt);
   assert.equal(byBill.receipts[0].billNumber, saved.sales_id);
   assert.equal(byBill.receipts[0].lines[0].amount, 3500);
@@ -2851,6 +2876,12 @@ test('linked exchange validates the replacement, recovers lost stock response an
   assert.equal(replaced.length, 1);
   assert.equal(replaced[0].exchangeReturn, outcome.returnId);
   assert.equal(replaced[0].exchangeFor, paid.receipt);
+  const byReturn = async (q) => (await mobile.receipts({ ...actor, query: { q } })).receipts;
+  const [returnId] = exchanged.returnIds;
+  assert.equal(returnId, outcome.returnId);
+  assert.deepEqual(await byReturn(' ' + returnId.toLowerCase() + ' '), replaced);
+  assert.deepEqual(await byReturn(returnId.slice(0, -1)), []);
+  assert.deepEqual(await byReturn(returnId.slice(0, -1) + '.'), []);
 });
 
 test('offline quick sales respect the original permission and current branch preference', async () => {
