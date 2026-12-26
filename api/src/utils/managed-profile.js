@@ -51,20 +51,22 @@ async function assignmentFor(db) {
       !Array.isArray(policy.operating)
     )
       return false;
-    return status?.initialSyncComplete === true &&
+    const assignment =
+      status?.initialSyncComplete === true &&
       ready?.deviceId === binding.deviceId &&
       ready.revision === policy.revision &&
       Array.isArray(ready.branches)
-      ? {
-          deviceId: binding.deviceId,
-          deviceType: policy.deviceType,
-          revision: policy.revision,
-          registers: policy.registers,
-          branches: ready.branches.filter(
-            (id) => policy.operating.includes(id) && policy.offline.includes(id)
-          ),
-        }
-      : false;
+        ? {
+            deviceId: binding.deviceId,
+            deviceType: policy.deviceType,
+            revision: policy.revision,
+            registers: policy.registers,
+            branches: ready.branches.filter(
+              (id) => policy.operating.includes(id) && policy.offline.includes(id)
+            ),
+          }
+        : false;
+    return require('./lan-terminal').restrict(assignment);
   } catch {
     return false;
   }
