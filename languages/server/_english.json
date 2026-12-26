@@ -3065,6 +3065,9 @@
   "Select a branch first.": [
     "src/routes/billing-outlets.routes.js"
   ],
+  "Select an assigned register for this computer before checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Select an outlet and purchase.": [
     "src/models/receiving.model.js"
   ],
@@ -3137,6 +3140,9 @@
   ],
   "State update failed": [
     "app.js"
+  ],
+  "Stock adjustment cancelled. No stock changed.": [
+    "src/services/ai-assist-physical-stock.js"
   ],
   "Stock changed at another billing counter. Please refresh the item and try again.": [
     "src/services/sale.service.js"
@@ -3554,6 +3560,9 @@
   "The sources I found do not answer this specific question. Tell me the Posnic screen, the step you are trying, and any error message so I can narrow the search.": [
     "src/services/ask-posnic-conversation.js"
   ],
+  "The stock request expired. Enter the adjustment again.": [
+    "src/services/ai-assist-physical-stock.js"
+  ],
   "The user belonging to this token no longer exists.": [
     "src/controllers/auth.controller.js"
   ],
@@ -3612,6 +3621,9 @@
   "This bill is unavailable for refund. Review Sales History.": [
     "src/repositories/sale.repository.js",
     "src/services/ai-assist-receipts.js"
+  ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",
