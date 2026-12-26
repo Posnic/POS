@@ -1361,7 +1361,7 @@ async function connectVerifiedCloudDevice(activation, base) {
   fs.chmodSync(CLOUD_CONFIG_FILE, 0o600);
   if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
 
-  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app });
+  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
   syncAgentManager.stop();
   syncAgentManager.stopped = false;
   try {
@@ -3979,6 +3979,11 @@ const BackupManager = require('./backup-manager');
 
 let backupManager = null;
 
+function runOwnerBackup() {
+  if (!process.env.POSNIC_MANAGED_PROFILE) return { success: false };
+  return getBackupManager().runBackup({ force: true, _manual: true, _ownerCopy: true });
+}
+
 function getBackupManager() {
   if (!backupManager) {
     backupManager = new BackupManager({
@@ -5700,7 +5705,7 @@ function startServer() {
       // start() is async since the self-update apply step (U3.5); a rejection
       // must not become an unhandled one.
       try {
-        syncAgentManager = new SyncAgentManager({ app });
+        syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
         if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(syncAgentManager.start()).catch((e) =>
           console.warn('[SyncAgent] failed to start:', e.message)
         );
