@@ -3274,6 +3274,32 @@ test('phone verifies a counter without paper before targeting a test job', async
   assert.equal((await call(root + '/' + 'd'.repeat(64) + '/print-jobs', doc)).status, 409);
   assert.equal((await jobs.findOne({ _id: new ObjectId(saved.data.id) })).counter_id, counter);
   assert.equal(await jobs.countDocuments(), before + 1);
+  const paid = sale({ id: crypto.randomUUID(), receipt: 'copy-' + Date.now() });
+  const posted = await call('/mobile/v1/sales', { idempotencyKey: paid.id, sale: paid });
+  assert.equal(posted.status, 200, JSON.stringify(posted.data));
+  const id = 'receipt:' + paid.id;
+  assert.equal((await call(path, { id, document: 'test' })).status, 400);
+  const original = await call(path, { id, document: 'receipt', saleId: paid.id });
+  const copy = root + '/' + counter + '/reprint/' + paid.id;
+  const data = { confirm: true, completedJob: original.data.id };
+  const status = async () => (await call('/mobile/v1/print-jobs/' + paid.id)).data;
+  assert.equal((await call(copy, data)).status, 409);
+  const mark = async (id, status) =>
+    jobs.updateOne({ _id: new ObjectId(id) }, { $set: { status } });
+  await mark(data.completedJob, 'needs_attention');
+  assert.equal((await call(copy, data)).status, 409);
+  await mark(data.completedJob, 'done');
+  assert.equal((await status()).completedJob, data.completedJob);
+  assert.equal((await call(copy, { ...data, confirm: false })).status, 400);
+  assert.equal((await call(copy.replace(counter, 'd'.repeat(64)), data)).status, 409);
+  const [first, retry] = await Promise.all([call(copy, data), call(copy, data)]);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.id, retry.data.id);
+  assert.equal((await status()).state, 'queued');
+  await mark(first.data.id, 'done');
+  assert.equal((await status()).completedJob, first.data.id);
+  assert.equal((await call(copy, data)).data.id, first.data.id);
+  assert.equal(await jobs.countDocuments({ receipt_root: new ObjectId(data.completedJob) }), 1);
 });
 
 test('desktop counter readiness uses the actual bill poll without sending paper', async () => {
