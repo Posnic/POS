@@ -601,7 +601,7 @@ $(function () {
                 const fields=amount.add(reference).add(review).prop('disabled',true);
                 status.text('Checking the purchase…');
                 try{
-                    const data=await request('supplier-payments/review',{id,signature:scope.signature,
+                    const data=await request('supplier-payments/review',{id,signature:scope.signature,...(scope.supplier?{supplier:scope.supplier}:{}),
                         amount:amount.val().trim(),reference:reference.val().trim()});
                     if(!current() || !form[0].isConnected)return;
                     if(!validSupplierReview(selected,amount.val().trim(),reference.val().trim(),data))
@@ -4327,7 +4327,15 @@ $(function () {
             $('<strong>').text(title).appendTo(summary);
             for(const fact of facts)$('<p>').text(fact).appendTo(summary);
         }
-        else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+        else {
+            const message=line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+            // Invoice panel labels can also be aliases for unrelated menu commands.
+            if(reply.mode==='purchase_guide' && reply.link){
+                for(const link of message[0].querySelectorAll('a.assist-page-link')){
+                    if(link.hash!==reply.link)link.replaceWith(link.textContent);
+                }
+            }
+        }
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
         // Employee reports split one ordered directory into transport pages.
         // Keep a single search and pager across those pages, without merging
@@ -5243,7 +5251,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(!report.scope?.selected && report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id)
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature});
+                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature,...(report.scope.supplier?{supplier:report.scope.supplier}:{})});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
                     return data.rows.length;

@@ -1435,7 +1435,8 @@ class AskPosnicController {
         !req.body.checkout_draft &&
         (deliveryService.guidance(question, communityPurchases) ||
           orderCheck.guidance(question, communityPurchases) ||
-          purchaseReturn.guidance(question, communityPurchases));
+          purchaseReturn.guidance(question, communityPurchases) ||
+          supplierBalances.guidance(question, communityPurchases));
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
@@ -1464,10 +1465,23 @@ class AskPosnicController {
       }
       const supplierPayment =
         req.assistAccess.cloud && (await supplierBalances.chatPayment(req, question));
-      if (req.assistAccess.cloud && (supplierPayment || supplierBalances.matches(question)))
+      const balanceTarget =
+        req.assistAccess.cloud &&
+        !supplierPayment &&
+        (await supplierBalances.chatTarget(req, question));
+      if (
+        req.assistAccess.cloud &&
+        (supplierPayment || balanceTarget || supplierBalances.matches(question))
+      )
         return res.json({
           type: 'success',
-          data: await supplierBalances.fromChat(req, question, preferences, supplierPayment),
+          data: await supplierBalances.fromChat(
+            req,
+            question,
+            preferences,
+            supplierPayment,
+            balanceTarget || undefined
+          ),
         });
       const purchaseCheck = req.assistAccess.cloud && orderCheck.intent(question);
       if (purchaseCheck)
@@ -6399,7 +6413,13 @@ class AskPosnicController {
           intent === 'stock_received' ||
           orderCheck.intents.includes(intent)
         ) {
-          const { balance_refs, arrival_sources, purchase_sources, ...payload } = message.payload;
+          const {
+            balance_refs,
+            arrival_sources,
+            purchase_sources,
+            supplier_balance_source,
+            ...payload
+          } = message.payload;
           return { ...message, payload };
         }
         if (nameReport)
