@@ -439,7 +439,18 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                     if(page>1)results.append(pageButton(t('lang_previous_page','Previous page'),page-1));
                     for(const c of matches){
                         const label=[c.name,c.phone].filter(Boolean).join(' · ');
-                        results.append(button(label,label,()=>select(c)));
+                        const row=button(label,'',()=>select(c));
+                        row.className='customer-result';
+                        const name=document.createElement('bdi');
+                        name.textContent=c.name;
+                        row.append(name);
+                        if(c.phone){
+                            const phone=document.createElement('bdi');
+                            phone.dir='ltr';
+                            phone.textContent=c.phone;
+                            row.append(phone);
+                        }
+                        results.append(row);
                     }
                     if(more)results.append(pageButton(t('lang_next_page','Next page'),page+1));
                     if(!matches.length && (query || page>1))results.append(t('lang_no_matching_customers','No matching customers'));

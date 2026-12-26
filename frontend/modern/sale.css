@@ -360,7 +360,41 @@
 }
 .modern-sale dialog footer { display: flex; flex-wrap: wrap; gap: 14px; }
 .modern-sale dialog footer .primary { flex: 1; }
-.modern-sale #customer-picker div { display: grid; gap: 8px; max-height: 42dvh; overflow: auto; padding: 6px; }
+.modern-sale #customer-picker div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 42dvh;
+    /* Fit whole standard rows. Larger type and long names can still wrap. */
+    max-height: calc(12px + round(down, 42dvh - 12px, 44px));
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 6px;
+    padding: 6px;
+    margin-block-end: 12px;
+}
+.modern-sale #customer-picker div button { min-height: 44px; }
+.modern-sale #customer-picker .customer-result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 8px;
+    text-align: start;
+    border: 0;
+    border-radius: 0;
+    border-block-end: var(--edge);
+}
+.modern-sale #customer-picker .customer-result bdi { overflow-wrap: anywhere; min-width: 0; }
+.modern-sale #customer-picker .customer-result bdi + bdi {
+    margin-inline-start: auto;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+.modern-sale #customer-picker .customer-result:is(:hover, :focus-visible) {
+    background: var(--soft);
+    outline-offset: -3px;
+}
 .modern-sale #customer-picker label { margin-block: 16px; }
 .modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; overflow-wrap: anywhere; }
 .modern-sale #cash[data-retrying] .tender-methods { display: none; }
