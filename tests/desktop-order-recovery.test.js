@@ -247,3 +247,32 @@ test('a long submission keeps its actions visible and all lines available',()=>{
  assert.equal(lines.querySelectorAll('li').length,16);
  a.dom.window.close();
 });
+test('pending checkout only dispatches a fresh paid counter sale for the same register', async t=>{
+ const a=app(true);
+ t.after(()=>a.dom.window.close());
+ const sales=fs.readFileSync('frontend/static/script/js/modules/js/sales.js','utf8');
+ a.w.eval(sales.slice(sales.indexOf('PosnicPro.sales.openPaidDrawer ='),sales.indexOf('PosnicPro.sales._num =')));
+ const attempts=[];
+ a.w.electronAPI={cashDrawer:{afterSale:async id=>{attempts.push(id);return {success:true};}}};
+ let register='shift';
+ a.w.PosnicPro.sales.saleRegisterId=()=>register;
+ const submit=(key,options={})=>{
+  const payload={idempotencyKey:key,register_id:'shift',sale_process:options.process};
+  const entry=options.hold?a.journal.saveHold(payload):a.journal.save(payload);
+  register='shift';
+  a.recovery.retry(entry);
+  if(options.switch)register='other';
+  const id=key.padStart(24,'0');
+  a.calls.at(-1)[1]({type:'success',data:{sales_id:id,drawerSale:options.noMarker?undefined:id,duplicate:options.duplicate}});
+  assert.ok(!a.journal.pending().some(item=>item.id===key));
+ };
+ submit('1',{duplicate:true});
+ submit('2',{hold:true});
+ submit('3',{switch:true});
+ submit('4',{process:'KOT'});
+ submit('5',{noMarker:true});
+ assert.deepEqual(attempts,[]);
+ submit('6');
+ submit('7',{process:'Add'});
+ assert.deepEqual(attempts,['6'.padStart(24,'0'),'7'.padStart(24,'0')]);
+});
