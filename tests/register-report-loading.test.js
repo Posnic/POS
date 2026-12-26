@@ -797,6 +797,31 @@ test('cash permissions leave history readable and discard an inaccessible draft'
   assert.equal(s.$('.delete-cashinout-btn').length,1);
 });
 
+test('movement rows distinguish equal amounts and show a safe linked correction', t => {
+  const s = screen();
+  t.after(() => s.dom.window.close());
+  s.registers.cashReportRegister('till');
+  const label = 'Change <b>desk</b> · 交接';
+  const reason = 'Counted twice <i>float</i>';
+  respond(s, data({currencyCode:'INR',cashInOutDetail:[
+    {cashin_amount:5,cashin_description:'Change'},
+    {cashin_amount:5,cashin_description:label},
+    {cashout_amount:5,reversal_of:1,reason},
+    {cashin_amount:5,cashin_description:'Counter B'}
+  ]}));
+  loaded(s);
+  const incoming = s.$('.cash_Intable tr');
+  assert.equal(incoming.length,3);
+  assert.equal(incoming.eq(1).find('.movement-note').text(),label);
+  assert.equal(incoming.eq(1).find('button').length,0);
+  assert.equal(incoming.eq(1).find('.register-reversed').text(),'Reversed');
+  assert.equal(s.$('.cash_Outtable .movement-note').text(),reason);
+  assert.match(s.$('.cash_Outtable .register-reversed').text(),/#2/);
+  assert.equal(s.$('.movement-note b,.movement-note i').length,0);
+  assert.match(incoming.eq(0).find('button').attr('aria-label'),/#1.*INR 5.00.*Change/);
+  assert.match(incoming.eq(2).find('button').attr('aria-label'),/#4.*INR 5.00.*Counter B/);
+});
+
 test('carried totals are visible without attributing them to the cashier or offering reversal', () => {
   const s = screen();
   s.registers.cashReportRegister('till');

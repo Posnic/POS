@@ -824,6 +824,80 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 assert.ok(await page.$eval('.cash_Intable',el=>
                     el.closest('table').querySelector('th:last-child').getBoundingClientRect().width>0));
                 console.log('STATE simulated cash permission removal and restoration retained both movements');
+                if(process.argv.includes('--reverse-cash')){
+                    const reason='#cash_reversal_reason';
+                    const confirm='#confirm_delete_cashinout';
+                    const original='.cash_Intable tr[data-index="0"] .delete-cashinout-btn';
+                    const extra='.cash_Intable tr[data-index="2"] .delete-cashinout-btn';
+                    await page.click('#cash_button_in');
+                    await wait('#cash_button_amount:focus');
+                    await page.keyboard.type('5');
+                    await press('Tab');
+                    await page.keyboard.sendCharacter('Extra change · 交接');
+                    await page.click('#cash_button_Incheck');
+                    await wait(extra);
+                    const size=await page.$eval(extra,button=>{
+                        const row=button.closest('tr');
+                        const actor=row.querySelector('.register_user_fields');
+                        const box=button.getBoundingClientRect();
+                        const range=document.createRange();
+                        range.selectNodeContents(actor);
+                        return [box.width>=44,box.height>=44,range.getClientRects().length,row.scrollWidth<=row.clientWidth];
+                    });
+                    assert.deepEqual(size,[true,true,1,true]);
+                    await page.focus(original);
+                    await press('Enter');
+                    await wait(reason+':focus');
+                    assert.match(await page.$eval('#cashinout_type_text',e=>e.textContent),/#1.*Add change/);
+                    await press('Escape');
+                    await wait(original+':focus');
+                    await page.focus(extra);
+                    await press('Enter');
+                    await wait(reason+':focus');
+                    assert.match(await page.$eval('#cashinout_type_text',e=>e.textContent),/#3.*Extra change · 交接/);
+                    await page.click(confirm);
+                    await wait(reason+':focus');
+                    await page.keyboard.type('Duplicate float');
+                    await snap('reverse-cash');
+                    await page.evaluate(()=>{
+                        const request=PosnicPro.request;
+                        window.reverseWrites=0;
+                        PosnicPro.request=function(options,done,fail){
+                            if(options.url!=='registers/deleteCashInOut')return request.call(this,options,done,fail);
+                            window.reverseWrites++;
+                            window.reverseIndex=JSON.parse(options.data).index;
+                            window.sendReverse=()=>request.call(this,options,response=>{
+                                PosnicPro.request=request;
+                                window.reverseSaved=response.type==='success';
+                                fail({status:0});
+                            },fail);
+                        };
+                    });
+                    await page.focus(confirm);
+                    await press('Enter');
+                    await wait(confirm+':disabled');
+                    await press('Escape');
+                    await page.evaluate(()=>document.querySelector('#confirm_delete_cashinout').click());
+                    assert.deepEqual(await page.evaluate(()=>[window.reverseWrites,window.reverseIndex]),[1,2]);
+                    await page.evaluate(()=>{window.sendReverse();});
+                    await page.waitForFunction(value=>PosnicPro.registers.reportReady &&
+                        document.querySelectorAll('.cashinout-row').length===4 &&
+                        Number(document.querySelector('#expected_cash_amount').textContent)===value,
+                        {timeout:45000},expected);
+                    assert.ok(await page.evaluate(()=>window.reverseSaved));
+                    assert.equal(await page.$$eval('.register-reversed',rows=>rows.length),2);
+                    assert.ok(await page.$(original));
+                    assert.equal(await page.$(extra),null);
+                    assert.match(await page.$eval('.cash_Outtable',e=>e.textContent),/Duplicate float/);
+                    await page.waitForFunction(()=>!document.querySelector('.modal-backdrop'));
+                    assert.ok(await page.$eval('.cash_Outtable .register-reversed .movement-note',el=>{
+                        const rect=el.getBoundingClientRect();
+                        const history=el.closest('.movement-history').getBoundingClientRect();
+                        return rect.top>=history.top && rect.bottom<=history.bottom;
+                    }));
+                    await snap('cash-corrected');
+                    console.log('STATE reversed only entry 3 after cancellation, empty reason, repeat and lost reply',expected);
+                }
             }
             await page.click('#register-count-notes');
             await wait('#register_render_amount input:focus');
@@ -893,6 +967,18 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             const closed=await db.collection('cashregister').findOne({register_status:'Closed'});
             assert.equal(String(closed._id),session.registerId);
             assert.equal(closed.payment_note,handover);
+            if(process.argv.includes('--reverse-cash') && process.argv.includes('--test-movements')){
+                const journal=closed.cashInOutDetail;
+                assert.equal(journal.length,4);
+                assert.deepEqual(journal.map(entry=>[entry.cashin_amount,entry.cashout_amount]),
+                    [[5,0],[0,5],[5,0],[0,5]]);
+                assert.equal(journal[0].cashin_description,'Add change');
+                assert.equal(journal[2].cashin_description,'Extra change · 交接');
+                assert.equal(journal[3].reversal_of,2);
+                assert.equal(journal[3].reason,'Duplicate float');
+                assert.equal(new Set(journal.map(entry=>entry.movement_id)).size,4);
+                console.log('STATE verified four distinct postings and one correction on closed shift');
+            }
             assert.equal(closed.closing_expected,expected);
             assert.equal(closed.closing_counted,expected);
             assert.equal(closed.invoice_collections.length,2);

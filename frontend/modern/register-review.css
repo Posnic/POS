@@ -24,6 +24,59 @@
 #register-note-dialog footer button { white-space:normal; overflow-wrap:anywhere; }
 #register-note-dialog :focus-visible, #register-note-open:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 
+/* Keep each movement identifiable in the drawer's narrow history pane. */
+.register-movements {
+    width:100%;
+    table-layout:fixed;
+    margin:0;
+}
+.movement-history {
+    container-type:inline-size;
+    max-height:min(22rem,55vh) !important;
+    scroll-margin-block:100px 54px;
+}
+.movement-history h6:is(.text-success,.text-danger) { color:var(--theme-text-primary) !important; }
+.movement-history .register-reversed { font-weight:600; }
+.movement-history .register-reversed:focus { outline:2px solid currentColor; outline-offset:-2px; }
+.movement-history .movement-note { font-weight:400; }
+.register-movements :is(th,td), #cashinout_type_text { overflow-wrap:anywhere; white-space:normal; }
+.register-movements .movement-ref { margin-inline-end:.5em; font-variant-numeric:tabular-nums; }
+.register-movements .movement-value { font-weight:600; font-variant-numeric:tabular-nums; }
+.register-movements .movement-note, #cashinout_type_text .movement-note {
+    display:block;
+    font-weight:400;
+    white-space:pre-wrap;
+}
+.register-movements .delete-cashinout-btn {
+    min-width:44px;
+    min-height:44px;
+    padding:6px;
+    color:var(--theme-text-primary) !important;
+    background:var(--theme-card-bg) !important;
+    border:1px solid currentColor !important;
+    transition:none;
+}
+.register-movements .delete-cashinout-btn:hover { box-shadow:inset 0 0 0 1px currentColor; }
+.register-movements .delete-cashinout-btn:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+#delete_cashinout_modal .modal-footer button { min-height:44px; white-space:normal; }
+#delete_cashinout_modal .modal-body h6 { width:100%; padding-inline:16px; }
+@container (max-width: 22rem) {
+    .register-movements thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+    .register-movements tbody { display:block; }
+    .register-movements .cashinout-row {
+        display:grid;
+        grid-template-columns:minmax(0,1fr) auto;
+        align-items:center;
+        border-block-start:1px solid var(--theme-border-color,currentColor);
+        padding-block:6px;
+    }
+    .register-movements .cashinout-row > td { padding:2px 4px !important; min-width:0; }
+    .register-movements td:first-child { grid-area:2 / 1; }
+    .register-movements td:nth-child(2) { grid-area:1 / 1; }
+    .register-movements td:last-child { grid-area:1 / 2 / 3; }
+    .register-movements td.register-reversed { grid-area:3 / 1 / auto / -1; }
+}
+
 /* Only the current shift opened from Sales. Settings keeps its normal order. */
 #v-pills-cashregister:has(.register-sale-actions) {
     .register-sale-actions { gap:8px; }
@@ -65,7 +118,8 @@
         min-block-size:44px;
         margin:0;
         padding-inline:10px;
-        /* Override the legacy translucent success and danger button rules. */
+        /* Keep text legible on the first frame as the shift panel replaces legacy colors. */
+        transition:none;
         color:var(--theme-text-primary) !important;
         border:1px solid currentColor !important;
         background:var(--theme-card-bg) !important;
