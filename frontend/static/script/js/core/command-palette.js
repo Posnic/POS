@@ -1028,7 +1028,32 @@
       const key = label.trim().toLowerCase();
       destinations.set(key, destinations.has(key) && destinations.get(key) !== hash ? null : hash);
     }
-    for (const page of commands(true)) {
+    const pages = commands(true);
+    // Directory replies identify a menu section. Match the entire label in
+    // that section only, including when a different page shares its name.
+    const lines = text.split('\n');
+    const directions = lines.map(line => /^Open (?:Settings → (.+)|(.+) from the POS menu)\.$/.exec(line));
+    if (directions.every(Boolean)) {
+      const result = document.createDocumentFragment();
+      directions.forEach(([line, setting, menu], index) => {
+        if (index) result.append('\n');
+        const label = setting || menu;
+        const matches = pages.filter(page =>
+          /^[a-z][\w/-]*$/i.test(page.hash) && !page.control && !page.run &&
+          page.hash.startsWith('settings/') === Boolean(setting) &&
+          [page.name, ...(page.phrases || [])].includes(label)
+        );
+        if (matches.length !== 1) return result.append(line);
+        const link = document.createElement('a');
+        link.className = 'assist-page-link';
+        link.href = '#/' + matches[0].hash;
+        link.textContent = setting ? 'Settings → ' + label : label;
+        result.append('Open ', link, setting ? '.' : ' from the POS menu.');
+      });
+      element.replaceChildren(result);
+      return;
+    }
+    for (const page of pages) {
       if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
       for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
       if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);

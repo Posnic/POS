@@ -72,51 +72,11 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     !op.target && req.body.conversation_id
       ? await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true })
       : null;
-  const branchId = String(scope.branch_id);
   let id;
   const pending = pendingRate(req, last);
   if (op.retryItem) id = pending?.itemId === op.retryItem ? pending.itemId : null;
   else if (pending) id = pending.itemId;
-  else if (last?.intent === 'price_estimate') {
-    // Bind only the last single-product quote, never a checkout draft or a
-    // row selected by position from a multi-product basket.
-    const lines = last.basket_context;
-    if (
-      last.scope?.branch_id === branchId &&
-      !last.checkout_draft_active &&
-      !req.body.checkout_draft &&
-      Array.isArray(lines) &&
-      lines.length === 1
-    )
-      id = lines[0]?.id;
-  } else if (last?.catalog_branch === branchId) {
-    // Edit cancels the old approval before sending the revised request.
-    // Only recover the product. Re-read its live fields and issue a new review.
-    if (
-      last.intent === 'catalog_review' &&
-      last.catalog_kind === 'item_tax' &&
-      typeof req.body.conversation_id === 'string' &&
-      /^[a-f0-9]{24}$/i.test(req.body.conversation_id) &&
-      /^[a-f0-9]{24}$/i.test(last.proposal)
-    ) {
-      const cancelled = await db.collection('assist_proposals').findOne(
-        {
-          _id: new ObjectId(last.proposal),
-          session: access.session(req),
-          'op.kind': 'item_tax',
-          state: 'cancelled',
-          expires: { $gt: new Date() },
-        },
-        { projection: { itemId: 1, conversation_id: 1 } }
-      );
-      if (cancelled?.conversation_id === req.body.conversation_id) id = String(cancelled.itemId);
-    } else if (last.intent === 'item_availability') id = last.catalogTargetId;
-    else if (
-      ['catalog_saved', 'catalog_existing'].includes(last.intent) &&
-      ['create', 'price', 'item_tax'].includes(last.catalog_kind)
-    )
-      id = last.itemId;
-  }
+  else id = await require('./ai-assist-product-context').productForEdit(req, db, last, op.kind);
   const selector = op.target
     ? { name: op.target }
     : typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)

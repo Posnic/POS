@@ -1274,3 +1274,29 @@ test('stalled kitchen payment cannot save after the claim expires and a partial 
   assert.equal(final.closing_expected, 103);
   assert.deepEqual(final.register_sales, [args.entry]);
 });
+
+test('active register and reprint share the outlet calendar, including nested sale times', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const opened = new Date('2026-12-26T03:20:00.298Z');
+  const sold = new Date('2026-12-26T03:22:02.340Z');
+  const closed = new Date('2026-12-26T03:23:15.282Z');
+  const sale = { date: sold, register_paymentmode: 'Cash', register_amount: 42 };
+  await rows.updateOne(key, { $set: { register_opendate: opened, register_sales: [sale] } });
+  const shift = await rows.findOne(key);
+  f.repository.model.timeZone = 'America/New_York';
+  const active = await f.repository.cashRegisterOpenManualModel(String(shift.register_id));
+  assert.equal(active.data.register_opendate, '12/25/2026 10:20 pm');
+  assert.equal(active.data.register_sales[0].date, '12/25/2026 10:22 pm');
+  await rows.updateOne(key, { $set: { register_closedate: closed, register_status: 'Closed' } });
+  const before = await rows.findOne(key);
+  const reprint = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.equal(reprint.data.register_opendate, active.data.register_opendate);
+  assert.equal(reprint.data.register_closedate, '12/25/2026 10:23 pm');
+  assert.equal(reprint.data.register_sales[0].date, active.data.register_sales[0].date);
+  f.repository.model.timeZone = 'Asia/Kolkata';
+  const india = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.equal(india.data.register_closedate, '12/26/2026 08:53 am');
+  assert.deepEqual(await rows.findOne(key), before);
+});
