@@ -4,10 +4,11 @@
  * Quotes: the invariant worth pinning is the same one purchase orders pin -
  * a quote NEVER touches stock or payments. The mock records every collection
  * name the repository opens; creating, converting and deleting must only
- * ever open 'quotes'.
+ * ever write quotes and their local numbering counter.
  */
 
 const mockRequestedCollections = [];
+const mockCounters = { findOneAndUpdate: jest.fn() };
 const mockCollection = {
   find: jest.fn(),
   findOne: jest.fn(),
@@ -24,7 +25,7 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
-      return mockCollection;
+      return name === 'counters' ? mockCounters : mockCollection;
     }
   };
 });
@@ -63,6 +64,7 @@ describe('QuoteRepository', () => {
     jest.clearAllMocks();
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
+    mockCounters.findOneAndUpdate.mockResolvedValue({ seq: 1 });
     mockCollection.find.mockReturnValue(mkFindChain([]));
     mockCollection.countDocuments = jest.fn().mockResolvedValue(0);
     mockCollection.createIndex = jest.fn().mockResolvedValue('quote_list_by_branch');
@@ -161,7 +163,7 @@ describe('QuoteRepository', () => {
     expect(mockCollection.insertOne).not.toHaveBeenCalled();
   });
 
-  test('create writes only the quotes collection and numbers QUO-000001', async () => {
+  test('create reserves its number and writes a quote numbered QUO-000001', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
     const r = await repo.upsertQuote(
       { items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] },
@@ -170,9 +172,12 @@ describe('QuoteRepository', () => {
     );
     expect(r.status).toBe(true);
     expect(r.data.quote_id).toBe('QUO-000001');
-    /* branches is READ for the quotation-defaults prefill; every WRITE
-       still lands only in quotes - the invariant this file exists for. */
-    expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches', 'counters']);
+    expect(mockCounters.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: 'quote-number:' + BRANCH },
+      expect.any(Array),
+      { upsert: true, returnDocument: 'after', includeResultMetadata: false }
+    );
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
     expect(mockCollection.deleteOne).not.toHaveBeenCalled();
@@ -182,6 +187,15 @@ describe('QuoteRepository', () => {
     expect(doc.total).toBe(100);
     expect(String(doc.branch_id)).toBe(BRANCH);
     expect(String(doc.license)).toBe(LICENSE);
+  });
+
+  test('reserve above historical numbers without reusing a gap or accepting stale results', async () => {
+    mockCollection.find.mockReturnValue(mkFindChain([{ quote_id: 'QUO-000042' }]));
+    mockCounters.findOneAndUpdate.mockResolvedValueOnce({ seq: 50 }).mockResolvedValueOnce({ seq: 42 });
+    const wall = repo._wall(ctx);
+    expect(await repo._nextQuoteId(mockCollection, wall)).toBe('QUO-000050');
+    expect(mockCounters.findOneAndUpdate.mock.calls[0][1][0].$set.seq.$add[0].$max[1]).toBe(42);
+    await expect(repo._nextQuoteId(mockCollection, wall)).rejects.toThrow(/sequence/);
   });
 
   test('a new quote starts from the shop quotation defaults, without overwriting what the till sent', async () => {

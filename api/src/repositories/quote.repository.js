@@ -6,7 +6,7 @@
  * never becomes revenue by itself - the sale it converts into does all of
  * that through the ordinary sale path, which sends source_quote_id so the
  * quote can be stamped converted. A test pins that the only collection this
- * repository touches is its own.
+ * repository writes besides quotes is its local numbering counter.
  */
 
 const BaseModel = require('../models/base.model');
@@ -59,7 +59,18 @@ class QuoteRepository extends BaseModel {
       const n = Number(String((r && r.quote_id) || '').replace(/^QUO-?/i, ''));
       if (Number.isFinite(n)) max = Math.max(max, n);
     }
-    return 'QUO-' + String(max + 1).padStart(6, '0');
+    // The ledger can contain older numbers imported after the counter started.
+    // Reserve above both high-water marks in one operation, as invoices do.
+    // Failed inserts may leave a gap. Reusing a number is never safe.
+    const counters = await this.getCollection('counters');
+    const reservation = await counters.findOneAndUpdate(
+      { _id: 'quote-number:' + String(wall.branch_id) },
+      [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, max] }, 1] } } }],
+      { upsert: true, returnDocument: 'after', includeResultMetadata: false }
+    );
+    if (!Number.isSafeInteger(reservation?.seq) || reservation.seq <= max)
+      throw new Error('Check the quotation number sequence.');
+    return 'QUO-' + String(reservation.seq).padStart(6, '0');
   }
 
   /*

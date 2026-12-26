@@ -102,10 +102,22 @@ exports.exercise=async(page,{db},session,docs)=>{
     await press('Escape');
     await press('Escape');
     assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
+    if(buyers){
+        // Concurrent Classic requests exercise the same allocator as till drafts.
+        const refs=await page.evaluate(()=>Promise.all(Array.from({length:8},(_,i)=>
+            new Promise((resolve,reject)=>window.PosnicPro.post({
+                url:'quotes',data:JSON.stringify({customer_name:'Batch '+i,
+                    items:[{item_name:'Tea',qty:2,unit_price:20}],total:40})
+            },body=>resolve(body?.data?.quote_id),xhr=>reject(Error(String(xhr.status))))))));
+        assert.equal(new Set(refs).size,8);
+        assert.ok(refs.every(ref=>/^QUO-\d{6}$/.test(ref) && Number(ref.slice(4))>1011));
+        assert.equal(await db.collection('quotes').countDocuments({quote_id:{$in:refs}}),8);
+        console.log('STATE independent simultaneous quotes',refs);
+    }
     await db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{quotes_enable:false}});
     assert.equal((await api({id:String(docs[0]._id)})).status,403);
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
-    assert.equal(await db.collection('quotes').countDocuments(),14);
+    assert.equal(await db.collection('quotes').countDocuments(),buyers?22:14);
     console.log('STATE quotes read, paging, search, DST, isolation, focus, removal, buyers',buyers);
 };
