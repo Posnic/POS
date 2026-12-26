@@ -92,6 +92,8 @@ const mockUsersService = {
 };
 
 const mockSessionFilterUtil = {
+  open: jest.fn(),
+  close: jest.fn(),
   applySessionFilter: jest.fn(),
 };
 
@@ -498,6 +500,12 @@ describe('legacyVerifyLogin', () => {
     });
     const res = mockRes();
     await ctrl.legacyVerifyLogin(req, res);
+    expect(mockSessionFilterUtil.open).toHaveBeenCalledWith(
+      req,
+      expect.objectContaining({ _id: fakeUser._id }),
+      fakeBranch._id,
+      expect.anything()
+    );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -543,6 +551,7 @@ describe('logOut', () => {
     const req = mockReq({ session: { destroy: jest.fn((cb) => cb()) } });
     const res = mockRes();
     await ctrl.logOut(req, res);
+    expect(mockSessionFilterUtil.close).toHaveBeenCalledWith(req);
     expect(res.clearCookie).toHaveBeenCalledWith('jwt', expect.any(Object));
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(

@@ -13654,7 +13654,31 @@ if(process.env.ASSIST_REVISION_DIR)test('short page directions leave the destina
     await page.evaluate(()=>{window.PosnicPro.userACL={item:{read:true}};});
     await page.addScriptTag({path:path.resolve(__dirname,'../../../frontend/static/script/js/core/command-palette.js')});
     const chat='#ai-assist-chat',link=chat+' a.assist-page-link[href="#/lowstockitems"]';
-    await page.type(chat+' textarea','how to find low stock ?');
+    await page.evaluate(()=>{
+      Object.assign(window.PosnicPro.userACL,{sales:{read:true},branch:{write:true}});
+      window.PosnicPro.authority??={installationOwner:()=>false};
+      const menu=document.createElement('nav');
+      menu.className='vertical-menu';
+      menu.innerHTML='<a href="#/invoices" data-module="sales" data-access="read||write">Invoices</a><a href="#/settings/invoices" data-module="branch" data-access="write">Invoices</a>';
+      document.body.append(menu);
+    });
+    await page.type(chat+' textarea','Where are invoices in my shop?');
+    await page.keyboard.press('Enter');
+    const invoices=chat+' a.assist-page-link[href="#/invoices"]';
+    const settings=chat+' a.assist-page-link[href="#/settings/invoices"]';
+    await page.waitForSelector(invoices,{visible:true,timeout:8000});
+    await page.waitForSelector(settings,{visible:true,timeout:8000});
+    assert.ok(await page.$eval(chat,el=>el.scrollWidth<=el.clientWidth+1));
+    await page.screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'invoices-'+width+'.png')});
+    await page.click(settings);
+    await page.waitForFunction(()=>location.hash==='#/settings/invoices'&&document.querySelector('#ai-assist-chat').hidden);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector(invoices,{visible:true});
+    await page.click(invoices);
+    await page.waitForFunction(()=>location.hash==='#/invoices'&&document.querySelector('#ai-assist-chat').hidden);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector(invoices,{visible:true});
+    await page.type(chat+' textarea','how to find low stock in my shop ?');
     await page.keyboard.press('Enter');
     await page.waitForSelector(link,{visible:true});
     await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
@@ -13678,6 +13702,74 @@ test('short page directions never paste unrelated raw document chunks',async()=>
   const directory=require('../../src/services/assist-directory');
   assert.equal(directory.needsDirections('Where do I see outstanding balances?'),true);
   assert.equal(directory.needsDirections('How can I view balances? Include sources.'),false);
+});
+
+test('scoped menu directions follow feature switches without changing them',async t=>{
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:false,quotes_enable:false,cash_register_enable:false}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':true,'access.branch.write':false,'access.setting.write':false}});
+  for(const name of ['invoices','quotes','cash register']){
+    const question='Where can I find '+name+' in my shop?';
+    const owner=await ask(question);
+    assert.match(owner.answer,/turned off\.\nOpen Settings → Features/,question+' '+owner.answer);
+    assert.equal(owner.answer.split('\n').length,2);
+    assert.ok(!owner.proposal&&!owner.action);
+    const staff=await post('ask',{question},{bearer:staffToken});
+    assert.match(staff.answer,/Ask your shop admin to turn it on/);
+    assert.doesNotMatch(staff.answer,/Open /);
+  }
+  assert.equal((await flags.findOne(scope)).invoices_enable,false);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  assert.match((await ask('Where are invoices in my shop?')).answer,/Open Invoices.*\nOpen Settings → Invoices/);
+});
+
+test('scoped menu directions recheck each visible section as permissions change',async()=>{
+  const grant=access=>db.collection('users').updateOne({_id:cashier},{$set:access});
+  const check=async question=>(await post('ask',{question},{bearer:staffToken})).answer;
+  const question='Where are invoices in our outlet?';
+  await grant({'access.sales.read':false,'access.sales.write':false,'access.branch.write':false,'access.item.read':false});
+  for(const q of [question,'Where is the cash register in my shop?','How do I get to stock counts in my store?','Where are invoice settings?']){
+    const denied=await check(q);
+    assert.match(denied,/access/i,q);
+    assert.doesNotMatch(denied,/Open /);
+  }
+  for(const verb of ['read','write']){
+    await grant({['access.sales.'+verb]:true});
+    assert.equal(await check(question),'Open Invoices from the POS menu.');
+    assert.doesNotMatch(await check('Where are invoice settings?'),/Open /);
+    await grant({['access.sales.'+verb]:false});
+  }
+  await grant({'access.branch.write':true});
+  assert.equal(await check(question),'Open Settings → Invoices.');
+  assert.doesNotMatch(await check('Where is the invoice list?'),/Open /);
+});
+
+test('scoped menu directions stay short across editions and distinguish matching settings',async t=>{
+  // Checkout fixtures may leave the register disabled. Set this outlet's
+  // feature state explicitly and restore it even on a failed assertion.
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true,cash_register_enable:true}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const [question,expected] of [
+      ['Where is the stock counts screen in my shop?',/Open Stock Counts/],
+      ['How do I get to the supplier report in my branch?',/Open Supplier Report/],
+      ['Where can I find customers in my store?',/Open Customers/],
+      ['How can we see the sales history in our outlet?',/Open Sales History/],
+      ['Where are invoices in my shop?',/Invoices.*\n.*Settings/],
+      ['Where is the invoice list in my shop?',/Open Invoices/],
+      ['Where are invoice settings in my shop?',/Settings.*Invoices/],
+      ['Where is the cash register in Settings?',/Settings.*Cash Register/],
+    ]){
+      const result=await ask(question);
+      assert.equal(result.mode,'directory',question+' '+result.answer);
+      assert.match(result.answer,expected,question);
+      assert.ok(result.answer.length<140 && result.answer.split('\n').length<=2);
+      assert.ok(!result.action&&!result.proposal&&!result.presentation&&!result.citations);
+    }
+  }
 });
 
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
@@ -13758,7 +13850,8 @@ test('short page directions follow the current operator grants on every turn',as
   await grant({'access.item.read':false,'access.item.write':false,'access.receiving.write':false,
     'access.customer.read':false});
   for(const question of ['how to find low stock ?','Where can I find my products?',
-    'Where to find a customer?', 'Can you tell me where to find low stock?']){
+    'Where to find a customer?', 'Can you tell me where to find low stock?',
+    'Where are customers in my shop?', 'How can I get to my items in our store?']){
     const denied=await askStaff(question);
     assert.equal(denied.mode,'directory',question);
     assert.match(denied.answer,/access/i);
@@ -30160,6 +30253,10 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   if(zoom)await zoom.apply(browser,page);
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
+  if(prompt==='Record goods received from a supplier.'){
+    await page.addStyleTag({path:assets('style/plugins/select2/select2.css')});
+    await page.addScriptTag({path:assets('script/js/plugins/select2/select2.min.js')});
+  }
   if(dashboardStyles){
     for(const name of ['bootstrap.min.css','theme-variables.css','custom.css'])
       await page.addStyleTag({path:assets('style/css/'+name)});
@@ -31261,8 +31358,15 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
     return {stock,received:doc.items.map(x=>x.qty_received||0),total:doc.total_amount,status:doc.receiving_status,
       movements:logs.map(row=>({product:String(row.view_item_id),qty:row.count,user:String(row.changed_by_userid)}))};
   };
-  const before=await read();
-  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,'Enter received quantities');
+  const search=mode==='normal';
+  const others=()=>db.collection('receivings').find({...scope,_id:{$ne:new ObjectId(purchase.receiving_id)}}).sort({_id:1}).toArray();
+  if(search)for(let i=1;i<=11;i++){
+    await call('/api/receivings',{method:'POST',body:{
+      supplier_id:String(new ObjectId()),supplier_name:'Outlet Goods '+i,status:'Open',invoice_total_declared:10,
+      items:[{item_id:String(tea),item_name:'Tea',item_quantity:1,item_tax:0}]}});
+  }
+  const untouched=await others(),before=await read();
+  const {page,panel,audit,clickText}=await openReviewWidget(t,width,dir,question,search?null:'Enter received quantities');
   page.setDefaultTimeout(6000);
   const card='.assist-delivery',screens=[];
   const capture=async stage=>{
@@ -31273,26 +31377,81 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
     assert.ok(await page.$eval(card,el=>el.scrollWidth<=el.clientWidth+1));
     await audit('goods-'+stage);
   };
+  if(search){
+    const trigger=card+' [role=combobox]',box=card+' .select2-search__field',options=card+' .select2-results__option';
+    const chosen=()=>page.$eval(card+' select',el=>el.selectedOptions[0].textContent);
+    const initial=await chosen();
+    await page.click(trigger);
+    await page.waitForSelector(box,{visible:true});
+    assert.equal((await page.$$(options)).length,12);
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(),initial);
+    assert.equal(await page.$(box),null);
+    await page.waitForSelector(trigger,{visible:true});
+    assert.ok(await page.$eval(trigger,e=>document.activeElement===e));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(box,{visible:true});
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.keyboard.type('LeT gOo');
+    assert.equal(await page.$eval(box,e=>e.value),'LeT gOo');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===11,{},options);
+    await capture('browse');
+    await page.keyboard.press('ArrowDown');
+    const next=await page.$eval(options+'--highlighted',el=>el.textContent);
+    await page.keyboard.press('Enter');
+    assert.equal(await chosen(),next);
+    await page.click(trigger);
+    await page.type(box,initial.split(' · ')[0].toLowerCase());
+    assert.deepEqual(await page.$$eval(options,els=>els.map(e=>e.textContent)),[initial]);
+    await page.keyboard.press('Escape');
+    assert.equal(await chosen(),next);
+    await page.click(trigger);
+    await page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{},box);
+    await page.type(box,'oWn Su');
+    await page.waitForFunction(sel=>document.querySelectorAll(sel).length===1,{},options);
+    await capture('filter');
+    if(width===390)await page.tap(options);
+    else await page.click(options);
+    assert.match(await chosen(),/Town Supply/);
+    await clickText('Enter received quantities');
+    await page.waitForSelector(card+' form input');
+    await clickText('Cancel');
+    assert.match(await chosen(),/Town Supply/);
+    assert.deepEqual(await read(),before);
+    await clickText('Enter received quantities');
+  }
   const field=card+' input';
+  const submit=async()=>{
+    const sel=card+' [type=submit]';
+    // A review error can move the button below the visible part of the feed.
+    await page.$eval(sel,b=>b.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.waitForFunction(selector=>{
+      const button=document.querySelector(selector),r=button.getBoundingClientRect();
+      return !button.disabled&&button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    },{},sel);
+    await page.locator(sel).click();
+  };
   await page.waitForSelector(field);
   assert.equal((await page.$$(field)).length,2);
   await page.evaluate(value=>{window.deliveryMode=value},mode);
   for(const value of ['','0','-1','1e0','2.1251','99']){
     await page.$eval(field,(el,v)=>{el.value=v},value);
-    await page.click(card+' [type=submit]');
+    await submit();
     assert.ok(await page.$eval(card+' [role=status]',el=>el.textContent.includes('Enter')));
-    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),1);
+    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),search?2:1);
   }
   await page.$eval(field,el=>{el.value=''});
   await page.type(field,'2,125');
   await capture('entry');
   await page.evaluate(()=>window.changePreview=true);
-  await page.click(card+' [type=submit]');
+  await submit();
   await page.waitForFunction(()=>document.querySelector('.assist-delivery').innerText.includes('does not match'));
   const button=card+' [data-pending-change]';
   assert.equal(await page.$(button),null);
   assert.deepEqual(await read(),before);
-  await page.click(card+' [type=submit]');
+  await submit();
   await page.waitForSelector(button);
   assert.deepEqual(await read(),before);
   await capture('review');
@@ -31311,11 +31470,14 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
   assert.deepEqual(before,{stock:[10,10],received:[0,0],total:120,status:'Open',movements:[]});
   assert.deepEqual(after,{stock:[12.125,10],received:[2.125,0],total:120,status:'Partial',movements:[{product:String(tea),qty:2.125,user:String(owner)}]});
   const events=await page.evaluate(()=>window.events.filter(x=>x.route.includes('/deliveries/')));
-  assert.deepEqual(events.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
-  assert.ok(events[1].altered);
-  assert.equal(events[3].lost,mode==='lost');
-  assert.equal(events[4].verified,uncertain?undefined:true);
+  const flow=events.slice(search?1:0);
+  if(search)assert.equal(events[0].route.split('/').at(-1),'review');
+  assert.deepEqual(flow.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
+  assert.ok(flow[1].altered);
+  assert.equal(flow[3].lost,mode==='lost');
+  assert.equal(flow[4].verified,uncertain?undefined:true);
   assert.doesNotMatch(result,/Choose the open purchase/);
+  assert.deepEqual(await others(),untouched);
   fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({mode,width,question,result,tea,milk,owner,before,after,events,screens},null,2));
 });
 
@@ -43852,6 +44014,26 @@ test('stock report orders never substitute a full outlet or trust a caller selec
   assert.equal(await orders.countDocuments({}),initial);
 });
 
+test('delivery directions explain partial receipt without starting a transaction',async()=>{
+  const snapshot=async()=>Promise.all(['items','stocklogs','purchase_orders','receivings','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const check=async(question,expected)=>{
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help',reply.answer);
+    assert.equal(reply.mode,'purchase_guide');
+    assert.equal(reply.link,'#/purchaseorders');
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.match(reply.answer,expected);
+    assert(!reply.deliveries&&!reply.action&&!reply.presentation&&!reply.cloud_offer);
+  };
+  await check('How do I receive part of a purchase?',/Receive.*\nEnter only what arrived/);
+  cloud=false;subscriptionState='community';
+  await check('Record goods received from a supplier.',/Purchases.*Receive\.\nNo stock changed/);
+  await check('How do I receive part of a purchase?',/Leave the rest open/);
+  await check('Show outstanding purchase orders.',/Ordered and Partially received/);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('Community directs report reorders to manual review without a live purchase',async()=>{
   cloud=false;subscriptionState='community';
   const reply=await ask('Reorder those items');
@@ -45329,6 +45511,63 @@ test('purchase refund clarification remembers the party only on the next turn an
   if(process.env.ASSIST_RETURN_PARTY)fs.writeFileSync(process.env.ASSIST_RETURN_PARTY,JSON.stringify(proof,null,2));
 });
 
+test('supplier return keeps spoken quantities and the selected receipt in either order',async()=>{
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+  const sku=await item('FILTER-98',{available_quantity:12,company_price:90});
+  const purchase={...scope,date:new Date(),receiving_id:'RCV-98',receiving_number:'GRN-0098',supplier_name:'Lake Foods',
+    currencyCode:'INR',receiving_status:'Received',balance:3.15,due_amount:3.15,
+    items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
+  const receipts=db.collection('receivings');
+  const {insertedId}=await receipts.insertOne({...purchase});
+  await receipts.insertOne({...purchase,branch_id:otherBranch});
+  const snapshot=async()=>Promise.all(['receivings','items','stocklogs','transaction','sales'].map(n=>db.collection(n).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const step=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  for(const prompts of [
+    ['Process supplier returns.','RCV-98','two filter coffee'],
+    ['Process supplier returns.','purchase GRN-0098','Return two filter coffee'],
+    ['Return purchase RCV-98','just two filter coffee'],
+    ['Return two filter coffee to supplier','GRN-0098'],
+    ['Send back 2 filter coffee to the vendor','Return purchase RCV-98'],
+  ]){
+    let reply=await ask(prompts[0]);
+    for(const prompt of prompts.slice(1)){
+      assert.equal(reply.intent,'purchase_return_review');
+      assert(!reply.purchase_return_token);
+      assert.equal(reply.answer.split('\n').length,2);
+      reply=await step(reply,prompt);
+    }
+    assert.equal(reply.link,'#/receivings/'+insertedId+'/return');
+    assert.deepEqual(reply.presentation.rows,[['Filter coffee',2,'6.67']]);
+    assert.ok(reply.purchase_return_token);
+  }
+  const selected=await ask('Return purchase RCV-98');
+  const sale=await step(selected,'How do I return a customer sale?');
+  assert.notEqual(sale.intent,'purchase_return_review');
+  const unrelated=await step(sale,'two filter coffee');
+  assert(!unrelated.purchase_return_token);
+  const unselected=await ask('Process supplier returns.');
+  const missing=await step(unselected,'PUR-404');
+  assert(!missing.purchase_return_token);
+  assert.match(missing.answer,/could not identify/);
+  const help=await ask('How do I return items to a supplier?');
+  assert.equal(help.mode,'purchase_guide');
+  assert.match(help.answer,/Purchases.*More.*Return items/);
+  assert.deepEqual(await snapshot(),before);
+  const stale=await ask('Return purchase RCV-98');
+  await receipts.updateOne({_id:insertedId},{$set:{'items.0.total_amount':11}});
+  const changed=await step(stale,'two filter coffee');
+  assert.match(changed.answer,/changed/);
+  assert(!changed.purchase_return_token);
+  cloud=false;subscriptionState='community';
+  for(const question of ['Process supplier returns.','How do I return items to a supplier?','Return two filter coffee to the supplier']){
+    const guide=await ask(question);
+    assert.equal(guide.mode,'purchase_guide',guide.answer);
+    assert.equal(guide.answer.split('\n').length,2);
+    assert(!guide.purchase_return_token&&!guide.presentation&&!guide.action&&!guide.cloud_offer);
+  }
+});
+
 test('supplier return intake chooses a purchase before applying a partial credit once',async t=>{
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
   const sku=await item('COFFEE-RETURN',{available_quantity:8});
@@ -46269,14 +46508,14 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
   t.after(()=>browser.close());
   const receipts=db.collection('receivings'),rows=[];
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
-  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
-    const sku=await item('FILTER-'+width,{available_quantity:12});
-    const number='GRN-00'+width;
-    const doc={...scope,receiving_id:'RCV-'+width,receiving_number:number,supplier_name:'Lake Foods',currencyCode:'INR',
+  for(const pathMode of ['numbered','conversation'])for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    const sku=await item('FILTER-'+pathMode+width,{available_quantity:12,company_price:90});
+    const number=(pathMode==='conversation'?'GRN-11':'GRN-00')+width;
+    const doc={...scope,receiving_id:'RCV-'+pathMode+width,receiving_number:number,supplier_name:'Lake Foods',currencyCode:'INR',
       date:new Date('2025-02-11'),receiving_status:'Received',balance:3.15,due_amount:3.15,
       items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
     const ids=(await receipts.insertMany([{...doc},{...doc,branch_id:otherBranch},
-      {...doc,receiving_id:'NEW-'+width,receiving_number:'NEW-'+width,date:new Date()}])).insertedIds;
+      {...doc,receiving_id:'NEW-'+pathMode+width,receiving_number:'NEW-'+pathMode+width,date:new Date()}])).insertedIds;
     const others=()=>receipts.find({_id:{$in:[ids[1],ids[2]]}}).sort({_id:1}).toArray();
     const untouched=await others();
     async function read(){
@@ -46289,23 +46528,37 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
     const before=await read();
     const page=await browser.newPage();
     page.setDefaultTimeout(7500);
-    const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+    const errors=await openTill(page,url,{width,height},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
     const question='Return two filter coffee from purchase receipt #'+number.toLowerCase();
-    await page.type('textarea[aria-label="Message AI Assist"]',question);
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>window.evidenceResult);
-    const result=await page.evaluate(()=>evidenceResult.json.data);
+    const prompts=pathMode==='numbered'?[question]:width===390?
+      ['Return two filter coffee to the supplier',number]:
+      ['Process supplier returns.',number,width===320?'just two filter coffee':'Return two filter coffee'];
+    const turns=[];
+    let result;
+    for(const prompt of prompts){
+      await page.evaluate(()=>{window.evidenceResult=null});
+      await page.type('textarea[aria-label="Message AI Assist"]',prompt);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>window.evidenceResult&&!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      result=await page.evaluate(()=>evidenceResult.json.data);
+      assert.equal(result.intent,'purchase_return_review',result.answer);
+      turns.push({prompt,answer:result.answer,intent:result.intent,approval:!!result.purchase_return_token});
+      assert.deepEqual(await read(),before);
+      if(prompt!==prompts.at(-1))assert(!result.purchase_return_token);
+    }
     assert.equal(result.link,'#/receivings/'+ids[0]+'/return',result.answer);
     assert.ok(result.purchase_return_token,result.answer);
-    assert.equal(result.presentation.title,'Return purchase RCV-'+width+' · INR');
+    assert.equal(result.presentation.title,'Return purchase RCV-'+pathMode+width+' · INR');
     assert.deepEqual(result.presentation.rows,[['Filter coffee',2,'6.67']]);
     assert.deepEqual(result.presentation.stats,[['Total return credit','6.67'],['Applied to balance','3.15'],
       ['Excess credit','3.52'],['Remaining due','0.00']]);
     assert.deepEqual(await read(),before);
     const panel=await page.$('#ai-assist-chat');
-    const capture=name=>panel.screenshot({path:require('path').join(dir,'supplier-'+width+'-'+name+'.png')});
+    const capture=name=>panel.screenshot({path:require('path').join(dir,'supplier-'+pathMode+'-'+width+'-'+name+'.png')});
     await page.waitForSelector('[data-pending-change]:enabled');
+    assert.equal((await page.$$('a[href="'+result.link+'"]')).length,1);
+    assert.equal(await page.$('[data-return-selection]'),null);
     await capture('review');
     await page.$eval('[data-pending-change]',el=>el.scrollIntoView({block:'center'}));
     await capture('approve');
@@ -46377,7 +46630,7 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
       const saved=object[key];object[key]=saved+1;assert.equal(check(),false);object[key]=saved;
     }
     assert.deepEqual(errors,[]);
-    rows.push({width,height,question,answer:result.answer,preview:result.presentation,before,after,
+    rows.push({pathMode,width,height,turns,question:prompts[0],answer:result.answer,preview:result.presentation,before,after,
       mixedFixture:mixed,rendered,reported:report.list[0].total_amount,applied:event.applied_to_balance,excess:event.excess_credit,audit:audit.event,action:draft.type,replay:400,othersUnchanged:true});
     await page.close();
   }
@@ -49350,6 +49603,51 @@ test('a recurring report requires approval, retries preparation and suspends aft
   },null,2));
 });
 
+test('supplier price comparisons retain one item and period through follow-ups and exports',async t=>{
+ const tea=await item('LEAF',{name:'Tea'}),coffee=await item('BEAN',{name:'Coffee'});
+ const receipts=db.collection('receivings');
+ const line=(id,name,sku,price)=>({item_id:String(id),item_name:name,item_sku:sku,item_quantity:2,item_price:price,tax_type:'exclusive'});
+ const bill=(supplier_name,c,p)=>({...scope,supplier_name,supplier_id:new ObjectId(),date:new Date(),currencyCode:'INR',receiving_status:'Received',items:[line(coffee,'Coffee','BEAN',c),line(tea,'Tea','LEAF',p)]});
+ await receipts.insertMany([bill('Brook',18,7),bill('Atlas',15,9),{...bill('Outside',1,1),branch_id:otherBranch}]);
+ const ask=(question,prev)=>post('ask',{question,conversation_id:prev?.conversation_id});
+ const query='Compare supplier prices for Coffee over the last six months';
+ const report=await ask(query);
+ assert.equal(report.intent,'supplier_prices',report.answer);
+ assert.deepEqual(report.presentation.rows.map(row=>row.slice(0,2)),[['Coffee · BEAN','Atlas'],['Coffee · BEAN','Brook']]);
+ const body={intent:report.intent,period:report.period,signature:report.scope.signature,report_branch:String(branch),product:report.scope.product};
+ const download=(params,status=200)=>post('reports/supplier-prices',params,{status});
+ assert.deepEqual((await download(body)).rows,report.presentation.rows);
+ assert.deepEqual((await download({...body,monthly:true})).rows,report.presentations[1].rows);
+ await download({...body,product:'tea'},409);
+ await download({...body,product:undefined},409);
+ const cheapest=await ask('Who’s cheapest?',report);
+ assert.equal(cheapest.period,'last six months');
+ assert.match(cheapest.answer,/Atlas · INR 15 per unit before tax/);
+ const swap=await ask('What about Tea?',cheapest);
+ assert.equal(swap.period,'last six months');
+ assert.match(swap.answer,/Brook · INR 7 per unit before tax/);
+ const month=await ask('What about this month?',swap);
+ assert.equal(month.period,'this month');
+ assert.equal(month.scope.product_id,String(tea));
+ const second=await ask('Compare supplier prices for BEAN');
+ const again=await ask('Who is the cheapest supplier?',second);
+ assert.equal(again.scope.product_id,String(coffee));
+ const same=bill('Equal',15,10);
+ await receipts.insertOne(same);
+ await download(body,409);
+ const tie=await ask('Who is the cheapest supplier for Coffee?');
+ assert.deepEqual(tie.presentation.rows.map(r=>r[1]),['Atlas','Equal']);
+ const variant=await item('DECAF',{name:'Decaf'});
+ await receipts.insertOne({...bill('Decaf vendor',4,2),items:[line(variant,'Coffee','DECAF',2)]});
+ const choose=await ask(query);
+ assert.equal(choose.intent,'clarification');
+ assert.match(choose.answer,/SKU/);
+ const retry=await ask('SKU BEAN',choose);
+ assert.equal(retry.period,'last six months');
+ assert.equal(retry.scope.product_id,String(coffee));
+ assert.deepEqual(retry.presentation.rows.map(row=>row[1]),['Atlas','Equal','Brook']);
+});
+
 test('supplier price comparisons reconcile received costs, ties, historical changes and scoped exports',async()=>{
   const receipts=db.collection('receivings'),items=db.collection('items');
   await receipts.deleteMany(scope);
@@ -50323,6 +50621,46 @@ test('large supplier balance snapshots revalidate the complete report when refer
   assert.equal((await read()).intent,'restricted');
   await purchases.replaceOne({_id:last._id},last);
   assert.deepEqual((await read()).presentation.rows,original.presentation.rows);
+});
+
+test('supplier balances isolate a named supplier through payment review and confirmed returns',async t=>{
+ await db.collection('receivings').deleteMany(scope);
+ await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','supplier_payment']}});
+ const sku=await item('FILTER-98',{available_quantity:12});
+ const doc={...scope,supplier_id:new ObjectId(),receiving_id:'RCV-98',receiving_number:'GRN-0098',supplier_name:'Lake Foods',currencyCode:'INR',date:new Date(),receiving_status:'Received',balance:8,paid_amount:2,total_amount:10,items_total:10,payment_status:'partial',items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
+ await db.collection('receivings').insertMany([doc,{...doc,receiving_id:'RCV-99',receiving_number:'GRN-0099',supplier_id:new ObjectId(),supplier_name:'River Foods'}]);
+ const ask=(question,prior)=>post('ask',{question,conversation_id:prior?.conversation_id});
+ const all=await ask('Show pending supplier payments');
+ const before=await ask('Just Lake Foods',all);
+ assert.equal(before.answer,'Lake Foods · Due INR 8.00');
+ const body={supplier:before.scope.supplier,signature:before.scope.signature,report_branch:String(branch)};
+ const download=(params=body,status=200)=>post('reports/supplier-balances',params,{status});
+ assert.deepEqual((await download()).rows.map(row=>row[0]),['RCV-98']);
+ await download({...body,supplier:'River Foods'},409);
+ await download({...body,supplier:undefined},409);
+ const payment={id:before.presentation.orderIds[0],signature:body.signature,amount:'2',reference:'BANK-98'};
+ await post('supplier-payments/review',payment,{status:409});
+ await post('supplier-payments/review',{...payment,supplier:body.supplier});
+ const review=await ask('Return two filter coffee from purchase RCV-98');
+ assert.ok(review.purchase_return_token,review.answer);
+ assert.equal((await ask('How much do I still owe them?',review)).answer,before.answer);
+ await post('actions/confirm',{token:review.purchase_return_token});
+ const after=await ask('How much do I still owe them now?',review);
+ assert.equal(after.answer,'Lake Foods · Due INR 1.33');
+ assert.equal((await ask('How much do I owe lake foods?')).answer,after.answer);
+ await download(body,409);
+ assert.equal((await ask('How much do I owe River Foods?')).answer,'River Foods · Due INR 8.00');
+ assert.equal((await ask('How much do I still owe them?')).intent,'clarification');
+ const bill={...doc,_id:new ObjectId(),currencyCode:'USD',receiving_id:'RCV-101',receiving_number:'GRN-0101'};
+ await db.collection('receivings').insertOne(bill);
+ const split=await ask('Show supplier balance for Lake Foods');
+ assert.match(split.answer,/INR 1\.33/);
+ assert.match(split.answer,/USD 8\.00/);
+ await db.collection('receivings').insertOne({...bill,_id:new ObjectId(),supplier_id:new ObjectId(),receiving_id:'RCV-102',receiving_number:'GRN-0102'});
+ const ambiguous=await ask('How much do I owe Lake Foods?');
+ assert.equal(ambiguous.intent,'clarification');
+ assert.match(ambiguous.answer,/More than one/);
+ assert.ok(!ambiguous.presentation);
 });
 
 test('supplier payment follow-ups bind the displayed position and require a fresh choice after changes',async()=>{
@@ -52130,6 +52468,11 @@ test('every composable report rechecks outlet and saved period on history replay
 });
 
 test('saved customer segments respect later session restrictions across detail and both history lists',async t=>{
+  // The displayed timestamp below is in outlet time, independent of the host.
+  const outlets=db.collection('branches');
+  const prior=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}},{returnDocument:'before',includeResultMetadata:false});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(prior,'time_zone')?
+    {$set:{time_zone:prior.time_zone}}:{$unset:{time_zone:''}}));
   const users=db.collection('users'),sales=db.collection('sales'),sessions=db.collection('user_sessions');
   const customer={...scope,name:'Returning shopper',_id:new ObjectId()};
   await db.collection('customers').insertOne(customer);
@@ -61298,6 +61641,84 @@ test('purchase budget withholds approval on swapped amounts and recovers on fres
   fs.writeFileSync(path.join(dir,'Recovery.json'),JSON.stringify({question,swapped,before,after,calls},null,2));
 });
 
+test('restocking from low stock keeps the budget, shows gaps and requires a fresh quantity review',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+  const supplier_id=new ObjectId();
+  await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'Sun Traders',company_name:'Sun Traders'});
+  for(const [name,available_quantity,reorder_point,company_price,extra] of [
+    ['Soap',0,5,60],['Tea',0,4,40],['Milk',1,5,20],['Rice',2,8,30],['Unknown',0,3,null],
+    ['Other',0,5,1,{branch_id:otherBranch}],['Enough',9,4,10]])
+    await item(name.toUpperCase(),{name,supplier_id,supplier_name:'Sun Traders',available_quantity,reorder_point,company_price,...extra});
+  const snapshot=async()=>Promise.all(['items','stocklogs','receivings','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot(),orders=db.collection('purchase_orders');
+  const low=await ask('What’s low?');
+  assert.equal(low.intent,'low_stock');
+  assert.equal(low.presentation.rows.length,5);
+  const start=await ask('How to find low stock?');
+  const follow=question=>post('ask',{conversation_id:start.conversation_id,question});
+  assert.equal((await follow('Show me those items')).intent,'low_stock');
+  const report=await follow('I have 350 rupees');
+  assert.equal(report.scope.budget.limit,35000);
+  assert.equal(report.presentation.stats[1][1],'330.00');
+  const gaps=await follow('Which items are still short?');
+  assert.match(gaps.answer,/Soap × 4.*Unknown × 3.*check cost.*Rice × 5/);
+  assert.equal(gaps.budget_review,undefined);
+  assert.equal(gaps.action,undefined);
+  const smaller=await follow('What about ₹250?');
+  assert.equal(smaller.presentation.stats[1][1],'240.00');
+  const review=await follow('Can you make a purchase order for these?');
+  assert.match(review.answer,/Review orders/);
+  assert.equal(review.scope.budget.limit,25000);
+  assert.deepEqual(review.presentation.rows,smaller.presentation.rows);
+  const budget={...review.scope.budget,version:1,snapshot:review.budget_review.snapshot,quantities:review.presentation.rows.map(row=>row[2])};
+  const draft=await post('actions/draft',{type:'purchase_order',payload:{source:'demand',budget}},{status:201});
+  assert.deepEqual(await snapshot(),before);
+  assert.equal(await orders.countDocuments(scope),0);
+  await post('actions/confirm',{token:draft.token});
+  await post('actions/confirm',{token:draft.token},{status:400});
+  const saved=await orders.find(scope).toArray();
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].status,'draft');
+  assert.equal(saved[0].grand_total,240);
+  assert.deepEqual(saved[0].items.map(x=>[x.item_name,x.qty_ordered]),[['Tea',4],['Milk',4]]);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('spoken replenishment limits reject stale costs, qualified lists and unrelated amounts',async t=>{
+  await setMode('ask');
+  const {products}=await budgetFixture(t);
+  for(const question of ['What can I restock for ₹350?', 'I can spend ₹350. What should I order?']){
+    const plan=await ask(question);
+    assert.equal(plan.intent,'purchase_budget',plan.answer);
+    assert.equal(plan.scope.budget.limit,35000);
+    assert.ok(plan.budget_review);
+  }
+  const plan=await ask('What can I restock for ₹350?');
+  await db.collection('items').updateOne({_id:products[0]},{$set:{company_price:50}});
+  const changed=await post('ask',{conversation_id:plan.conversation_id,question:'Order these'});
+  assert.match(changed.answer,/changed or expired/);
+  assert.equal(changed.budget_review,undefined);
+  assert.equal(changed.action,undefined);
+  const service=require('../../src/services/ai-assist-purchase-budget');
+  for(const reply of ['I have ₹350!', 'I have 350 rupees to spend.', 'Budget of 1.5 lakh INR?', 'make it ₹250...'])
+    assert.equal(service.spendingReply(reply),true,reply);
+  for(const reply of ['3','I have 3','350 packets','₹350 each','I have 350 rupees for Tea','I have ₹350 and ₹200'])
+    assert.equal(service.spendingReply(reply),false,reply);
+  for(const topic of ['Show items below their reorder point','Show total sales today']){
+    const prior=await ask(topic);
+    const result=await post('ask',{conversation_id:prior.conversation_id,question:'I have 350 rupees'});
+    assert.notEqual(result.intent,'purchase_budget',topic);
+    assert.ok(!result.budget_review&&!result.action);
+  }
+  const first=await ask('What can I restock for ₹350?');
+  const gaps=await post('ask',{conversation_id:first.conversation_id,question:'What is still short?'});
+  const stop=await post('ask',{conversation_id:gaps.conversation_id,question:'Order these'});
+  assert.ok(!stop.budget_review&&!stop.action&&!stop.proposal);
+  assert.match(stop.answer,/Shortages are not order quantities/);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('budgeted purchasing allocates full shortages before partial lines and rechecks live costs',async()=>{
   const inputs=[
     ['SOAP',0,5,60],['TEA',0,4,40],['MILK',1,5,20],['RICE',2,8,30],['UNKNOWN',0,3,null],
@@ -61838,7 +62259,7 @@ test('customer product history and recommendations share scoped receipts and req
     scope,question,records,who,tea,catalog,stockAfter,result,follow,window,clarify,named,direct,explicit,exhausted,ambiguous,selected,history},null,2));
 });
 
-if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purchase reconciliation follows local issue dates and exports the reviewed discrepancies at '+width,async t=>{
+if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,390,768,1440])test('purchase reconciliation follows local issue dates and exports the reviewed discrepancies at '+width,async t=>{
   const dir=process.env.ASSIST_ORDER_MATCH;
   const branches=db.collection('branches'),saved=await branches.findOne({_id:branch});
   await branches.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
@@ -61878,12 +62299,14 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
     assert.deepEqual(rows.map(row=>row[0]),[['OVER','SPLIT'],['OVER'],['CURRENT']][i]);
     assert.equal(rows[0][3],i===2?'Closed short':'Invoice total differs · Unit cost differs · Over-delivered');
     if(!i)assert.equal(rows[1][3],'Matched');
+    if(i!==2)assert.equal(rows[0][4],'C recorded 126.00, invoiced 126.51 (0.51 higher); Rice cost 20 → 21; Rice 5 → 6');
     const card=(await page.$$('.assist-business-report')).at(-1);
     const links=await card.$$eval('tbody a',els=>els.map(e=>e.getAttribute('href')));
     assert.deepEqual(links,rows.map(r=>'#/purchaseorders/'+list.find(p=>p.po_id===r[0])._id));
     await page.evaluate(()=>{window.exported=null;[...document.querySelectorAll('.assist-feed button')].filter(b=>b.textContent==='Download review CSV').at(-1).click();});
     await page.waitForFunction(()=>window.exported);
     const csv=await page.evaluate(()=>window.exported);
+    assert.ok(csv.includes(rows[0][4]));
     assert.ok(csv.includes(rows[0][0]));
     await card.evaluate(el=>{const feed=el.closest('.assist-feed');feed.scrollTop+=el.getBoundingClientRect().top-feed.getBoundingClientRect().top-5;});
     assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -62050,7 +62473,7 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     const proof={kind,change,question,before:view(initial),after:view(fresh),answer:fresh.answer,saved:saved.intent};
     try{
       const current=view(fresh).find(row=>row[0]==='CHECK');
-      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Matched':'On time');
+      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Receipts agree · Invoice unchecked':'On time');
       if(change==='order')assert.equal(current,undefined);
       else if(kind==='supplier_performance')assert.equal(current[4],'Unverified');
       else if(change==='pending')assert.match(current[3],/unfinished/i);
@@ -62090,6 +62513,53 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     }
   });
 }
+
+test('invoice review explains per-receipt differences in saved precision and never certifies missing totals',async()=>{
+  const supplier_id=new ObjectId(),item_id=new ObjectId(),orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
+  const samples=[
+    ['INR','125.00','125.50','Matched','125.50 (0.50 higher)'],
+    ['KWD','125.000','124.499','Invoice total differs','124.499 (0.501 lower)'],
+    ['KWD','125.000','125.500','Matched','125.500 (0.500 higher)'],
+    ['INR','125.00',null,'Receipts agree · Invoice unchecked','invoice total missing'],
+    ['INR','125.00','invalid','Verify invoice amount','invoice amount unverified'],
+    ['INR','125.00','125.000000000000001','Verify invoice amount','invoice amount unverified'],
+  ];
+  for(const [i,[currencyCode,total_amount,invoice_total_declared]] of samples.entries()){
+    const source_po_id=new ObjectId();
+    await orders.insertOne({...scope,_id:source_po_id,supplier_id,supplier_name:'River',status:'closed',order_date:new Date(),po_id:'Q'+i,
+      items:[{item_id,item_name:'Tea',unit_cost:25,qty_ordered:5,qty_received:5}]});
+    await receipts.insertOne({...scope,supplier_id,source_po_id,receiving_id:'R'+i,date:new Date(),receiving_status:'Received',
+      currencyCode,currencyDigits:currencyCode==='KWD'?3:2,total_amount,invoice_total_declared,items:[{item_id,item_quantity:5,item_price:25}]});
+  }
+  const snapshot=async()=>Promise.all(['purchase_orders','receivings','items','stocklogs','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const reply=await ask('Match supplier invoices with purchase orders.');
+  for(const [i,[code,,,status,detail]] of samples.entries()){
+    const row=reply.presentation.rows.find(r=>r[0]==='Q'+i);
+    assert.equal(row[3],status);
+    assert.ok(row[4].endsWith(detail),row[4]);
+    if(i<3)assert.ok(row[4].startsWith('R'+i+' recorded '+code+' '));
+  }
+  assert.match(reply.answer,/3 need review\. 2 matched\.\nMissing invoice totals on 1 order\./);
+  const diff=await ask('Identify purchase order discrepancies.');
+  assert.deepEqual(diff.presentation.rows.map(r=>r[0]).sort(),['Q1','Q4','Q5']);
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_ORDER_MATCH)fs.writeFileSync(path.join(process.env.ASSIST_ORDER_MATCH,'Invoice-precision.json'),
+    JSON.stringify({samples,answer:reply.answer,comparison:reply.presentation.rows,exceptions:diff.presentation.rows,unchanged:true},null,2));
+  const download={...reply.purchase_export,intent:reply.intent,report_branch:String(branch)};
+  await receipts.updateOne({...scope,receiving_id:'R1'},{$set:{invoice_total_declared:'124.498'}});
+  await post('reports/purchase-review',download,{status:409});
+  const help=await ask('How do I match supplier invoices with purchase orders?');
+  assert.equal(help.mode,'purchase_guide');
+  cloud=false;subscriptionState='community';
+  for(const q of ['Match supplier invoices with purchase orders.','Identify purchase order discrepancies.']){
+    const guide=await ask(q);
+    assert.equal(guide.mode,'purchase_guide');
+    assert.equal(guide.answer.split('\n').length,2);
+    assert.match(guide.answer,/Purchases/);
+    assert(!guide.presentation&&!guide.action&&!guide.cloud_offer);
+  }
+});
 
 test('purchase order checks reconcile split arrivals, returns, invoice values and uncapped quantities',async()=>{
   const orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
@@ -62136,11 +62606,11 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   finally { await orders.updateOne({_id:list[0]._id},{$set:{po_id:list[0].po_id}}); }
   const rows=Object.fromEntries(result.presentation.rows.map(r=>[r[0],r]));
   assert.equal(Object.keys(rows).length,5);
-  assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Matched','—']);
+  assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Receipts agree · Invoice unchecked','A invoice total missing; B recorded 60.00, invoiced 60.50 (0.50 higher)']);
   assert.match(rows.OVER[3],/Invoice total differs.*Unit cost differs.*Over-delivered/);
-  assert.equal(rows.OVER[4],'Rice cost 20 → 21; Rice 5 → 6');
+  assert.equal(rows.OVER[4],'C recorded 126.00, invoiced 128.00 (2.00 higher); Rice cost 20 → 21; Rice 5 → 6');
   assert.equal(rows.SHORT[3],'Supplier differs · Closed short');
-  assert.equal(rows.OPEN[4],'Rice 5 → 2');
+  assert.equal(rows.OPEN[4],'E invoice total missing; Rice 5 → 2');
   assert.match(rows.EMPTY[3],/No linked receipt/);
   const exceptions=await ask('Identify purchase order discrepancies');
   assert.deepEqual(exceptions.presentation.rows,result.presentation.rows.filter(row=>row[0]!=='SPLIT'));
@@ -76885,7 +77355,61 @@ test('Spanish receipt averages preserve the time window and reject unhandled fil
     assert.notEqual(averageIntent(q),'receipt_average',q);
 });
 
-test('Tamil profit questions distinguish overhead deductions using actual expenses',async()=>{
+if(process.env.ASSIST_REVISION_DIR)test('Tamil daily profit cards preserve the expense basis on compact and wide screens',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const date=new Date();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
+  await db.collection('expenses').insertOne({...scope,date,amount:35});
+  for(const width of [320,390,768,1366]){
+    const page=await browser.newPage();
+    const errors=await openTill(page,url,{width,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const chat='#ai-assist-chat',records=[];
+    for(const [question,label,value] of [
+      ['இன்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?','மொத்த லாபம்','170.00'],
+      ['இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?','நிகர லாபம்','135.00']
+    ]){
+      const request=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/ask-posnic/ask'));
+      await page.focus(chat+' textarea');
+      await page.keyboard.sendCharacter(question);
+      await page.keyboard.press('Enter');
+      const res=await request;
+      assert.equal(res.status(),200);
+      const {data}=await res.json();
+      assert.ok(data.answer.includes(label)&&data.answer.includes(value),data.answer);
+      await page.waitForFunction((sel,text)=>document.querySelector(sel).innerText.includes(text),{},chat,data.answer);
+      await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      const view=await page.$eval(chat,el=>({fit:el.scrollWidth<=el.clientWidth+1,focus:document.activeElement===el.querySelector('textarea')}));
+      assert.ok(view.fit&&view.focus);
+      records.push({question,answer:data.answer,intent:data.intent,card:data.presentation,...view});
+      await (await page.$(chat)).screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'ta-'+width+'-'+records.length+'.png')});
+    }
+    fs.writeFileSync(path.join(process.env.ASSIST_REVISION_DIR,'ta-'+width+'.json'),JSON.stringify(records));
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+});
+
+test('Tamil profit questions in Community explain the cost basis in two lines without reporting sales',async()=>{
+  cloud=false;
+  for(const [q,expected] of [
+    ['இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?',/இயக்கச் செலவு/],
+    ['நேற்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?',/அடக்க|கொள்முதல்/]
+  ]){
+    const reply=await ask(q);
+    assert.equal(reply.intent,'help');
+    assert.match(reply.answer,expected,reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.metrics&&!reply.presentation&&!reply.action);
+  }
+});
+
+test('Tamil profit questions distinguish overhead deductions using actual expenses',async t=>{
+  const preferences=db.collection('ask_posnic_preferences');
+  const key={license:String(license)};
+  const previous=await preferences.findOneAndUpdate(key,{$set:{response_language:'auto'}},{upsert:true});
+  t.after(async()=>{if(previous)await preferences.replaceOne(key,previous);else await preferences.deleteOne(key);});
   const date=new Date();
   await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
   await db.collection('expenses').insertOne({...scope,date,amount:35});
@@ -76899,12 +77423,37 @@ test('Tamil profit questions distinguish overhead deductions using actual expens
     assert.equal(result.intent,intent,q+' '+result.answer);
     assert.equal(result.period,'today');
     assert.ok(result.answer.includes(amount+'.00'),result.answer);
+    const title=intent==='profit'?'நிகர லாபம்':'மொத்த லாபம்';
+    assert.ok(result.answer.includes('இன்று')&&result.answer.includes(title),result.answer);
+    assert.ok(result.presentation.title.includes(title));
+    assert.equal(result.metrics[0].label,title);
+    for(const [label] of [...result.presentation.rows,...result.presentation.stats])assert.match(label,/\p{Script=Tamil}/u);
+    if(intent==='profit')assert.ok(result.presentation.rows.some(([name,value])=>name.includes('செலவு')&&value==='35.00'));
   }
   const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   await db.collection('sales').insertOne({...scope,date:yesterday,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:100,items_total:100,total_companyprice:30});
   const prior=await ask('நேற்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?');
   assert.equal(prior.period,'yesterday');
   assert.ok(prior.answer.includes('70.00'),prior.answer);
+  assert.match(prior.answer,/நேற்று.*மொத்த லாபம்/);
+  const net='இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?';
+  await preferences.updateOne(key,{$set:{response_language:'en'}});
+  assert.match((await ask(net)).answer,/Net profit.*135\.00/);
+  await preferences.updateOne(key,{$set:{response_language:'ta'}});
+  const branches=db.collection('branches');
+  const old=await branches.findOneAndUpdate({_id:branch},{$set:{pl_include_cashbook:false}});
+  try{
+    const excluded=await ask(net);
+    assert.match(excluded.answer,/நிகர லாபம்.*170\.00/);
+    assert.match(excluded.presentation.note,/கழிக்கப்படவில்லை/);
+    assert.ok(!excluded.presentation.rows.some(([name])=>name.includes('செலவு')));
+  }finally{
+    await branches.updateOne({_id:branch},old.pl_include_cashbook===undefined?{$unset:{pl_include_cashbook:''}}:{$set:{pl_include_cashbook:old.pl_include_cashbook}});
+  }
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:19,items_total:19});
+  const missing=await ask(net);
+  assert.match(missing.answer,/நிகர லாப.*கொள்முதல்/);
+  assert.ok(!missing.metrics?.length);
   const {expenseBasis}=require('../../src/services/ai-assist-income-language');
   for(const q of ['இன்று ஓவர்ஹெட் கழித்த பிறகு நேற்று லாபம் எவ்வளவு?', 'சென்னை கிளையில் இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?'])
     assert.equal(expenseBasis(q),undefined,q);
@@ -77185,6 +77734,147 @@ test('sales comparisons require financial visibility for direct requests and sav
   assert.ok(!(await history()).some(m=>m.payload?.intent==='comparison'));
   await post('ask',{question},{...auth,status:403});
   await post('ask',{question,conversation_id:response.conversation_id},{...auth,status:403});
+});
+
+test('collected tax retains its combined basis on date changes, resets on a new subject and rechecks access',async t=>{
+  await useDailyReportClock(t);
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sale=(days,tax_amount,extra={})=>({...scope,date:day.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',tax_amount,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([sale(0,39),sale(1,17),sale(7,10),sale(1,800,{branch_id:otherBranch}),sale(1,900,{training:true})]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  for(const type of ['GST','VAT']){
+    const start=await ask('How much '+type+' did we collect in the last seven days?');
+    assert.equal(start.intent,'tax',start.answer);
+    assert.equal(start.metrics[0].value,'INR 56.00');
+    const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+    for(const [q,n] of [['What about yesterday?',17],['The last 7 days?',56],['Last 2 weeks?',66],
+      ['What about '+day.clone().subtract(1,'day').format('YYYY-MM-DD')+'?',17],['And today?',39]]){
+      const reply=await follow(q);
+      assert.equal(reply.intent,'tax',reply.answer);
+      assert.ok(reply.answer.includes('isolate '+type),reply.answer);
+      assert.equal(reply.metrics[0].value,'INR '+n+'.00');
+      if (n===66)assert.match(reply.answer,/14 days through today .*INR 66[.]00/);
+      assert.ok(!reply.action&&!reply.proposal);
+    }
+    const all=await follow('How much sales tax did we collect yesterday?');
+    assert.equal(all.intent,'tax');
+    assert.doesNotMatch(all.answer,/GST|VAT/);
+    assert.doesNotMatch((await follow('Today?')).answer,/GST|VAT/);
+    await follow('How to find low stock?');
+    assert.notEqual((await follow('Yesterday?')).intent,'tax');
+  }
+  const users=db.collection('users');
+  const first=await users.findOne({_id:cashier});
+  t.after(()=>users.updateOne({_id:cashier},{$set:{access:first.access}}));
+  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,'access.dashboard.read':true,
+    'access.sales.session_filter':false,'access.report.read':true}});
+  const staff=await post('ask',{question:'How much VAT did we collect today?'},{bearer:staffToken});
+  assert.equal(staff.intent,'tax');
+  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
+  const denied=await post('ask',{question:'Last 7 days?',conversation_id:staff.conversation_id},
+    {bearer:staffToken,status:403,envelope:true});
+  assert.equal(denied.data,null);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
+test('Community collected tax guidance keeps the period without revealing amounts',async()=>{
+  cloud=false;
+  const start=await ask('How much tax did we collect today?');
+  assert.equal(start.intent,'help');
+  for(const [question,range] of [['And yesterday?','yesterday'],['The last seven days?','last 7 days'],
+    ['Last month?','last month'],['Last 2 weeks?','last 14 days']]){
+    const reply=await post('ask',{question,conversation_id:start.conversation_id});
+    assert.equal(reply.intent,'help');
+    assert.ok(reply.answer.includes(range),reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.metrics&&!reply.action&&!reply.presentation);
+  }
+});
+
+test('collected tax questions follow the requested period and distinguish all taxes from named rates',async()=>{
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',tax_amount:39};
+  await db.collection('sales').insertMany([sale,{...sale,date:new Date(Date.now()-86400000),tax_amount:17},
+    {...sale,branch_id:otherBranch,tax_amount:800},{...sale,training:true,tax_amount:400}]);
+  for(const question of ['How much tax did we collect today?', 'What did we collect in taxes today?',
+    'How much tax have we collected today?', 'Today, how much tax did I collect?', 'How much sales tax did we collect today?',
+    'How much GST did we collect today?', 'How much VAT did we collect today?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'tax',question);
+    assert.equal(result.metrics[0].value,'INR 39.00');
+    if(/GST|VAT/.test(question))assert.match(result.answer,/all sales taxes.*isolate (GST|VAT)/);
+    assert.equal(result.link,'#/taxreport');
+  }
+  const prior=await ask('How much tax was collected yesterday?');
+  assert.equal(prior.period,'yesterday');
+  assert.equal(prior.metrics[0].value,'INR 17.00');
+  const service=require('../../src/services/ask-posnic.service');
+  for(const question of ['How much tax did we collect today on chips?','How much tax did we collect in cash?',
+    'How much tax did we collect today and yesterday?', 'How much GST was collected on Pepsi?',
+    'How much tax did we collect at the other outlet?', 'How much sales tax did we collect on coffee?'])
+    assert.notEqual(service.intentFrom(question),'tax',question);
+  cloud=false;
+  const guide=await ask('How much tax did we collect today?');
+  assert.equal(guide.intent,'help');
+  assert.match(guide.answer,/Reports.*Tax/);
+  assert.ok(!guide.metrics&&!guide.presentation&&!guide.action);
+});
+
+test('mixed tax split checkout reconciles the bill discount, payment retry and partial refund',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false,
+    currency:'INR',country:'India',register:[],roundOff:false,stock_management:true}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+  const pepsi=await item('P5',{name:'Pepsi',tax:18,tax_type:'exclusive',selling_price:40,company_price:25,unit:'bottle'});
+  const chips=await item('C3',{name:'Chips',tax:5,tax_type:'exclusive',selling_price:20,company_price:10,unit:'packet'});
+  const sales=db.collection('sales');
+  const stock=async()=>Promise.all([pepsi,chips].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  const start=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
+  const cart=await post('checkout/preview',{lines_text:start.action.lines_text});
+  assert.equal(cart.payload.total,299);
+  const review=await post('ask',{question:'Apply a 10% discount and complete the sale.',conversation_id:start.conversation_id,
+    checkout_draft:{branch_id:String(branch),lines_text:cart.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')}});
+  assert.match(review.answer,/10% after tax/);
+  assert.equal(review.receipt_summary.tax,39);
+  assert.equal(review.receipt_summary.total,269.1);
+  const divide=question=>post('ask',{question,conversation_id:review.conversation_id,cart_review:review.cash_review+':'+review.revision});
+  const form=await divide('Split payment between cash, card and UPI.');
+  assert.deepEqual(form.split_amounts.methods,['Cash','Card','Upi']);
+  const next=await divide('Split cash 100, card 100 and UPI 69.10');
+  const allocation={Cash:100,Card:100,Upi:69.1};
+  assert.deepEqual(next.receipt_summary.allocation,allocation);
+  assert.equal(await sales.countDocuments(scope),0);
+  assert.deepEqual(await stock(),[10,10]);
+  const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:next.revision});
+  await pay();
+  assert.equal((await pay()).duplicate,true);
+  const bill=await sales.findOne(scope);
+  assert.equal(await sales.countDocuments(scope),1);
+  assert.deepEqual(bill.multi_payment,allocation);
+  assert.deepEqual([bill.tax,bill.sales_total,bill.sale_extra_discount,bill.total_companyprice],[39,269.1,29.9,155]);
+  assert.deepEqual(await stock(),[5,7]);
+  const tax=async()=>(await ask('How much tax did we collect today?')).metrics[0].value;
+  assert.equal(await tax(),'INR 39.00');
+  const reply=await ask('Return 1 Pepsi from the last receipt');
+  const route='receipts/'+bill._id+'/refund-';
+  const preview=await post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+  assert.equal(preview.return_amount,42.48);
+  assert.deepEqual(await stock(),[5,7]);
+  const confirm=()=>post(route+'confirm',{review_id:preview.review_id});
+  await confirm();
+  await confirm();
+  const saved=await sales.findOne(scope);
+  assert.deepEqual(saved.return_refund_transactions.map(x=>x.amount),[42.48]);
+  assert.deepEqual(saved.multi_payment,allocation);
+  assert.deepEqual(await stock(),[6,7]);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),3);
+  assert.deepEqual([saved.items_total,saved.tax,saved.total_companyprice],[226.62,31.8,130]);
+  assert.equal(await tax(),'INR 31.80');
+  assert.match((await ask('Gross profit today')).answer,/64\.82/);
 });
 
 test('collected tax shows an empty period as zero and rejects an unreadable receipt',async()=>{
@@ -78485,7 +79175,94 @@ test('localized daily reports preserve figures, dates, preferences and missing c
   assert.doesNotMatch(splitProfit.answer,/23\.01/);
 });
 
-test('daily totals require a recent unfiltered sales topic and recompute the requested day',async()=>{
+async function useDailyReportClock(t){
+  const outlets=db.collection('branches');
+  const previous=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(previous,'time_zone')?
+    {$set:{time_zone:previous.time_zone}}:{$unset:{time_zone:''}}));
+}
+
+test('short daily total choices keep only the immediately requested day and original chat text',async t=>{
+  await useDailyReportClock(t);
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sales=db.collection('sales');
+  const bill=(total,offset,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
+    date:day.clone().add(offset,'days').toDate(),items_total:total,sales_total:total,total_companyprice:10,
+    items_return_total:0,items:[{igst_tax:0}],...extra});
+  await sales.insertMany([bill(41,0),bill(64,-1),bill(300,-1,{branch_id:otherBranch}),bill(900,-1,{license:new ObjectId()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray(),before=await snapshot();
+  const es='¿Cuánto fue ayer en total?',pt='Quanto deu no total ontem?';
+  for(const [prompt,text,intent,amount] of [
+    [es,'ventas','recorded_total','64.00'],[es,'Ganancia bruta','gross_profit','54.00'],
+    [pt,'vendas','recorded_total','64.00'],[pt,'lucro bruto','gross_profit','54.00'],
+    [es,'Sales','recorded_total','64.00'],[pt,'2','gross_profit','54.00'],
+    ['Quanto deu no total hoje?','a primeira','recorded_total','41.00']
+  ]){
+    const initial=await ask(prompt);
+    assert.equal(initial.intent,'clarification');
+    const conversation_id=initial.conversation_id;
+    const resolved=await post('ask',{question:text,conversation_id});
+    assert.equal(resolved.intent,intent,resolved.answer);
+    assert.equal(resolved.period,amount==='41.00'?'today':'yesterday');
+    assert.ok(resolved.answer.includes(amount),resolved.answer);
+    const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(conversation_id)});
+    assert.equal(chat.messages.at(-2).payload.question,text);
+    assert.ok(!resolved.proposal&&!resolved.action);
+  }
+  const {resolveTotalChoice,totalChoice}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['ventas hoy','ventas en efectivo','sales for Ana','2 boxes','not sales','profit','sales or profit'])
+    assert.equal(totalChoice(q),null,q);
+  const initial=await ask(es);
+  assert.equal(resolveTotalChoice(1,initial,String(otherBranch)),null);
+  assert.equal(resolveTotalChoice(1,{...initial,suggestions:['Other']},String(branch)),null);
+  const follow=question=>post('ask',{question,conversation_id:initial.conversation_id});
+  await follow('how to find low stock ?');
+  assert.equal((await follow('sales')).period,'today');
+  const changed=await ask(es);
+  const today=await post('ask',{question:'Total de ventas hoy',conversation_id:changed.conversation_id});
+  assert.equal(today.period,'today');
+  assert.match(today.answer,/41[.]00/);
+  assert.deepEqual(await snapshot(),before);
+});
+
+if(process.env.ASSIST_REVISION_DIR)test('short daily total choices retain yesterday on compact and wide screens',async t=>{
+  await useDailyReportClock(t);
+  const {openTill}=require('./responsive-checkout.cjs');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(1,'day').toDate();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
+  for(const width of [320,390,768,1366]){
+    const page=await browser.newPage();
+    const errors=await openTill(page,url,{width,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const chat='#ai-assist-chat',records=[];
+    for(const [question,label,value] of [
+      ['¿Cuánto fue ayer en total?','ayer','consultar'],
+      ['ventas','Ayer','260.00']
+    ]){
+      const request=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/ask-posnic/ask'));
+      await page.focus(chat+' textarea');
+      await page.keyboard.sendCharacter(question);
+      await page.keyboard.press('Enter');
+      const res=await request;
+      assert.equal(res.status(),200);
+      const {data}=await res.json();
+      assert.ok(data.answer.includes(label)&&data.answer.includes(value),data.answer);
+      await page.waitForFunction((sel,text)=>document.querySelector(sel).innerText.includes(text),{},chat,data.answer);
+      await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      const view=await page.$eval(chat,el=>({fit:el.scrollWidth<=el.clientWidth+1,focus:document.activeElement===el.querySelector('textarea')}));
+      assert.ok(view.fit&&view.focus);
+      records.push({question,answer:data.answer,intent:data.intent,card:data.presentation,...view});
+      await (await page.$(chat)).screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'choice-'+width+'-'+records.length+'.png')});
+    }
+    fs.writeFileSync(path.join(process.env.ASSIST_REVISION_DIR,'choice-'+width+'.json'),JSON.stringify(records));
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+});
+
+test('daily totals require a recent unfiltered sales topic and recompute the requested day',async t=>{
+  await useDailyReportClock(t);
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const sales=db.collection('sales');
   const bill=(total,offset,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
@@ -78538,7 +79315,8 @@ test('daily totals require a recent unfiltered sales topic and recompute the req
   assert.deepEqual(await snapshot(),before);
 });
 
-test('daily payment selections show only requested portions beside the full recorded value',async()=>{
+test('daily payment selections show only requested portions beside the full recorded value',async t=>{
+  await useDailyReportClock(t);
   const sales=db.collection('sales');
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const bill=(total,methods,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:day.toDate(),

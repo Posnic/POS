@@ -473,6 +473,8 @@ function comparisonChoice(question) {
 }
 
 function snapshot(question) {
+  if (/^what(?:['’]s| is) (?:running )?low(?: on stock)?[?!.]*$/i.test(question.trim()))
+    return { below: false };
   const count = countRequest(question);
   if (count) return count.report ? undefined : count;
   const text = question

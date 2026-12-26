@@ -519,56 +519,81 @@ test('a stale counter can hold a sale after registers are disabled without chang
   assert.deepEqual(await registers.findOne(key), frozen);
 });
 
-test('an unavailable outlet cannot turn an unpaid hold into an unregistered payment', async (t) => {
-  const { runWithRequestContext } = require('../src/utils/request-context');
-  const branches = require('../src/repositories/branch.repository');
-  const lookup = branches.findById;
-  t.after(() => { branches.findById = lookup; });
-  const license = BaseModel.license, branch_id = BaseModel.currentBranch;
-  const scope = { license, currentBranch: branch_id, loggedUser: BaseModel.loggedUser };
-  const counter = { ...context, counterCheckout: true };
-  const created = await items.createInstantItem({ items_name: 'Outlet policy hold',
-    items_quantity: 1, items_selling_price: '7', items_tax: '0', items_tax_type: 'inclusive' }, context);
-  assert.equal(created.status, true, created.message);
-  const item = await db.collection('items').findOne({ name: 'Outlet policy hold' });
-  const order = { billing_transaction_id: 'outlet-policy-hold' };
-  const cart = () => ({ sales_total: '7', customer_name: 'Synthetic customer',
-    items: [{ item_id: String(item._id), item_quantity: 1, item_price: 7, item_price_total: 7,
-      total_amount: 7, tax: 0, tax_type: 'inclusive', sales_type: 'instant', instant_status: 'ok' }] });
-  const invoices = db.collection('sales');
-  const hold = await sales.processSale({ ...order, ...cart(), payment_mode: '', unpaid: 'true',
-    sale_process: 'Hold' }, '', 'Hold', { ...counter, branchSettings: { cash_register_enable: false } });
-  assert.equal(hold.status, true, hold.message);
-  const previous = await invoices.findOne(order);
-  assert.equal(previous.payment_status, 'Unpaid');
-  const payment = () => ({ ...cart(), payment_mode: 'Cash', cash_received: '10',
-    multi_payment: { Cash: 7 }, unpaid: 'false' });
-  const settle = () => runWithRequestContext(scope, () => sales.processSale(
-    { ...payment(), sale_process: 'Edit' }, String(previous._id), 'Edit', context));
-  for (const unavailable of [async () => { throw Error('Simulated outlet outage'); }, async () => null]) {
-    branches.findById = unavailable;
-    const refused = await settle();
-    assert.equal(refused.status, false);
-    assert.match(refused.message, /outlet settings/i);
+for (const process of ['Hold', 'Add', 'Edit']) {
+  test('an unavailable outlet cannot turn an unpaid ' + process + ' into an unregistered payment', async (t) => {
+    const { runWithRequestContext } = require('../src/utils/request-context');
+    const branches = require('../src/repositories/branch.repository');
+    const lookup = branches.findById;
+    t.after(() => { branches.findById = lookup; });
+    const license = BaseModel.license, branch_id = BaseModel.currentBranch;
+    const scope = { license, currentBranch: branch_id, loggedUser: BaseModel.loggedUser };
+    const counter = { ...context, counterCheckout: true };
+    const created = await items.createInstantItem({ items_name: 'Outlet policy ' + process,
+      items_quantity: 1, items_selling_price: '7', items_tax: '0', items_tax_type: 'inclusive' }, context);
+    assert.equal(created.status, true, created.message);
+    const item = await db.collection('items').findOne({ name: 'Outlet policy ' + process });
+    const order = { billing_transaction_id: 'outlet-policy-' + process };
+    const cart = () => ({ sales_total: '7', customer_name: 'Synthetic customer',
+      items: [{ item_id: String(item._id), item_quantity: 1, item_price: 7, item_price_total: 7,
+        total_amount: 7, tax: 0, tax_type: 'inclusive', sales_type: 'instant', instant_status: 'ok' }] });
+    const invoices = db.collection('sales');
+    const initial = process === 'Edit' ? 'Add' : process;
+    const unpaid = () => ({ ...cart(), payment_mode: '', unpaid: 'true' });
+    const createdOrder = await sales.processSale({ ...order, ...unpaid(), sale_process: initial },
+      '', initial, { ...counter, branchSettings: { cash_register_enable: false } });
+    assert.equal(createdOrder.status, true, createdOrder.message);
+    if (process === 'Edit') {
+      const added = await invoices.findOne(order);
+      const edit = await runWithRequestContext(scope, () => sales.processSale(
+        { ...unpaid(), sale_process: 'Edit' }, String(added._id), 'Edit', counter));
+      assert.equal(edit.status, true, edit.message);
+    }
+    const previous = await invoices.findOne(order);
+    assert.equal(previous.sale_process, process);
+    assert.ok(!previous.cashregister_id);
+    assert.equal(previous.payment_status, 'Unpaid');
+    const payment = () => ({ ...cart(), payment_mode: 'Cash', cash_received: '10',
+      multi_payment: { Cash: 7 }, unpaid: 'false' });
+    const settle = (register_id) => runWithRequestContext(scope, () => sales.processSale(
+      { ...payment(), register_id, sale_process: 'Edit' }, String(previous._id), 'Edit', counter));
+    for (const unavailable of [async () => { throw Error('Simulated outlet outage'); }, async () => null]) {
+      branches.findById = unavailable;
+      const refused = await settle();
+      assert.equal(refused.status, false);
+      assert.match(refused.message, /outlet settings/i);
+      assert.deepEqual(await invoices.findOne(order), previous);
+    }
+    branches.findById = lookup;
+    const outlets = db.collection('branches');
+    const original = await outlets.findOne({ _id: branch_id, license });
+    t.after(() => outlets.replaceOne({ _id: branch_id, license }, original));
+    await outlets.updateOne({ _id: branch_id, license }, {
+      $set: { cash_register_enable: true, register: [{ register_id: new ObjectId() }] },
+    });
+    const stillRequired = await settle();
+    assert.equal(stillRequired.status, false);
+    assert.match(stillRequired.message, /open or resume a register/i);
     assert.deepEqual(await invoices.findOne(order), previous);
-  }
-  branches.findById = lookup;
-  const outlets = db.collection('branches');
-  const original = await outlets.findOne({ _id: branch_id, license });
-  t.after(() => outlets.replaceOne({ _id: branch_id, license }, original));
-  await outlets.updateOne({ _id: branch_id, license }, {
-    $set: { cash_register_enable: true, register: [{ register_id: new ObjectId() }] },
+    await outlets.updateOne({ _id: branch_id, license }, { $set: { cash_register_enable: false } });
+    // The old session can be missing, still open, or absent from the tab.
+    const key = { _id: new ObjectId() };
+    const registers = db.collection('cashregister');
+    if (process === 'Add') {
+      await registers.insertOne({ ...key, branch_id, license, register_id: new ObjectId(),
+        register_status: 'Opened', current_user_id: BaseModel.loggedUser,
+        lock_device_id: 'unknown', opening_float: 20, register_sales: [] });
+      t.after(() => registers.deleteOne(key));
+    }
+    const before = await registers.findOne(key);
+    const settled = await settle(process === 'Edit' ? undefined : String(key._id));
+    assert.deepEqual(await registers.findOne(key), before);
+    assert.equal(settled.status, true, settled.message);
+    const paid = await invoices.findOne(order);
+    assert.equal(paid.payment_status, 'Paid');
+    assert.ok(!paid.cashregister_id);
+    assert.equal(await invoices.countDocuments(order), 1);
   });
-  const stillRequired = await settle();
-  assert.equal(stillRequired.status, false);
-  assert.match(stillRequired.message, /open or resume a register/i);
-  assert.deepEqual(await invoices.findOne(order), previous);
-  await outlets.updateOne({ _id: branch_id, license }, { $set: { cash_register_enable: false } });
-  const settled = await settle();
-  assert.equal(settled.status, true, settled.message);
-  assert.equal((await invoices.findOne(order)).payment_status, 'Paid');
-  assert.equal(await invoices.countDocuments(order), 1);
-});
+}
 
 test('a new counter payment needs a successful outlet lookup even with a cached disabled setting', async (t) => {
   const branches = require('../src/repositories/branch.repository');

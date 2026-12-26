@@ -380,10 +380,28 @@ const processSale = async (
       )
         return refuse('Open or resume a register at this outlet before taking payment.');
     }
-    // A tab may still send its last shift after the outlet disabled registers.
-    // Ignore it on new counter holds as well as sales, never on bill edits.
+    // A stale tab can still send a shift after registers were disabled.
+    // Resolve the stored order and its outlet before acquiring a session.
+    // Never drop the session from an edit of a paid or partially paid bill.
+    const existingSale = id !== '' ? await salesRepository.getById(id) : null;
+    const paymentBranch = existingSale
+      ? await getBranchById(existingSale.branch_id || context.branchId)
+      : null;
     const counterHold = context.counterCheckout && id === '' && process === 'Hold';
-    if ((counter || counterHold) && counterBranch?.cash_register_enable === false) {
+    // The general checkout endpoint records an unpaid counter order as
+    // Add, then Edit. It may have no shift if registers were off at
+    // creation. The counter must check outlet policy again at payment.
+    const pendingCounterOrder =
+      existingSale?.payment_status === 'Unpaid' &&
+      (['Hold', 'KOT'].includes(existingSale.sale_process) ||
+        ((context.counterCheckout || existingSale.cashregister_id) &&
+          ['Add', 'Edit'].includes(existingSale.sale_process)));
+    if (
+      ((counter || counterHold) && counterBranch?.cash_register_enable === false) ||
+      (context.counterCheckout &&
+        pendingCounterOrder &&
+        paymentBranch?.cash_register_enable === false)
+    ) {
       data = { ...data, register_id: '' };
     }
     if (data.register_id) {
@@ -441,25 +459,14 @@ const processSale = async (
     const existing_changes = [];
     const oldItemsData = {};
 
-    // Fetch Existing Sale if Edit
-    let existingSale = null;
+    // Check for an interrupted settlement before editing.
     let resumingParked = false;
-    let paymentBranch;
-    let pendingCounterOrder = false;
     let settlement;
     if (id !== '') {
-      existingSale = await salesRepository.getById(id);
       if (existingSale) {
         resumingParked =
           existingSale.sale_process === 'Hold' &&
           existingSale.billing_transaction_id?.startsWith('assist-hold-');
-        // The general checkout endpoint records an unpaid counter order as
-        // Add, then Edit. Only the dedicated hold route records Hold.
-        pendingCounterOrder =
-          existingSale.payment_status === 'Unpaid' &&
-          (['Hold', 'KOT'].includes(existingSale.sale_process) ||
-            (Boolean(existingSale.cashregister_id) &&
-              ['Add', 'Edit'].includes(existingSale.sale_process)));
         if (resumingParked || pendingCounterOrder) {
           const message = await registerRepository.checkParkedAttempt({
             saleId: id,
@@ -516,7 +523,6 @@ const processSale = async (
           return { status: false, message: 'Review the paid bill correction before saving.' };
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
-        paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
         if (
           resumingParked &&
           !data.register_id &&

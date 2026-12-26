@@ -769,7 +769,12 @@ async function read(
   if (req.user.access?.sales?.session_filter === true) {
     const sessions = await model.getCollection('user_sessions');
     const active = await sessions.findOne(
-      model.getContextMatch({ user_id: req.user._id, is_active: true, logout_time: null }),
+      model.getContextMatch({
+        user_id: req.user._id,
+        session_id: req.sessionID || { $exists: false },
+        is_active: true,
+        logout_time: null,
+      }),
       { projection: { login_time: 1 }, sort: { login_time: -1 } }
     );
     const login = active?.login_time && new Date(active.login_time);
