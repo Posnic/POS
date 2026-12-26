@@ -62,6 +62,13 @@
                         try {
                             if (response.type !== 'success') throw new Error(response.message || t('lang_submission_save_failed','Could not save the order.'));
                             PosnicPro.sales.submissionJournal().confirm(entry, response);
+                            // Retry may be the first request to reach checkout. Only the
+                            // fresh paid-sale marker can authorize an automatic command.
+                            if (!holding && response.data.drawerSale &&
+                                String(entry.payload.sale_process || 'Add').toLowerCase() === 'add' &&
+                                entry.payload.register_id === PosnicPro.sales.saleRegisterId()) {
+                                PosnicPro.sales.openPaidDrawer(response.data);
+                            }
                             PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
                         } catch (error) { PosnicPro.alert('error', error.message); }
                         finally { busy.delete(key); render(); refresh(); }

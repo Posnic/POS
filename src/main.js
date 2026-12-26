@@ -1340,14 +1340,15 @@ async function connectVerifiedCloudDevice(activation, base) {
     await require(path.join(migrationRoot, 'api/src/database/migrations/supplier-email-index'))
       .migrateSupplierEmailIndex(db);
   } finally { await localClient.close(); }
+  const profileBinding = require('./replica-enrolment').profileBinding(verifiedIdentity.tenantDb, deviceId, devicePolicy);
   // Create once, exclusively: do not follow or overwrite a file installed
   // between verification and enrollment by another process.
   try {
-    fs.writeFileSync(identityFile, JSON.stringify({ tenantDb: verifiedIdentity.tenantDb, ...(devicePolicy ? {managed:true,deviceId,devicePolicy} : {}) }), { mode: 0o600, flag: 'wx' });
+    fs.writeFileSync(identityFile, JSON.stringify(profileBinding), { mode: 0o600, flag: 'wx' });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const binding = JSON.parse(fs.readFileSync(identityFile, 'utf8'));
-    if (binding.tenantDb !== verifiedIdentity.tenantDb) throw new Error('The local shop connection changed. Restart Posnic and try again.');
+    if (binding.tenantDb !== profileBinding.tenantDb || ((binding.managed || devicePolicy) && !require('node:util').isDeepStrictEqual(binding, profileBinding))) throw new Error('The local shop connection changed. Restart Posnic and try again.');
   }
 
   fs.writeFileSync(CLOUD_CONFIG_FILE, JSON.stringify({
