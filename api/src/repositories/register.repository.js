@@ -1312,7 +1312,7 @@ class RegisterRepository {
         ])
       );
 
-      const simplifiedDoc = BaseModel.simplifyFields(document);
+      const simplifiedDoc = BaseModel.simplifyFields(document, { timeZone: this.model.timeZone });
       simplifiedDoc.paymentTally = paymentTally;
       if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
 
@@ -1357,7 +1357,10 @@ class RegisterRepository {
 
       return {
         status: true,
-        data: { ...BaseModel.simplifyFields(document), reconciliation: reconciliation(document) },
+        data: {
+          ...BaseModel.simplifyFields(document, { timeZone: this.model.timeZone }),
+          reconciliation: reconciliation(document),
+        },
         message: SUCCESS_MESSAGES.REGISTER_FETCHED,
       };
     } catch (error) {
