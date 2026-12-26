@@ -1059,6 +1059,9 @@ PosnicPro.sales = {
         PosnicPro.sales.paintHistoryFilters();
         var self = PosnicPro.sales;
         var requestId = self._historyRequestId = (self._historyRequestId || 0) + 1;
+        var requested;
+        self._lastHistoryQuery = null;
+        $('#sales_export_filtered').prop('disabled', true);
         $('#sales_history_summary').text(PosnicPro.i18n.t('lang_loading_2', 'Loading...'));
         if (page) { self._histPage = page; }
         var filters = PosnicPro.listFilter.legacyFilters('sales', { dateKey: 'date' });
@@ -1083,13 +1086,17 @@ PosnicPro.sales = {
                     else if (table) d.table_number = table;
                     if ($('#sales_history_period').val()) d.serving_period = $('#sales_history_period').val();
                 }
-                self._lastHistoryQuery = Object.assign({}, d);
+                requested = Object.assign({}, d);
                 return d;
             }())
         }, function (response) {
             var data = (response && response.data) || {};
             var list = data.list || [];
             if (requestId !== self._historyRequestId) return;
+            if (list.length && (!response.type || response.type === 'success')) {
+                self._lastHistoryQuery = requested;
+                $('#sales_export_filtered').prop('disabled', false);
+            }
             self._histRows = list;
             self.paintHistorySummary(data.summary);
             if (!list.length) {
@@ -1110,7 +1117,7 @@ PosnicPro.sales = {
                 + '<th class="text-center"><lang class="lang_userstatus">Status</lang></th></tr></thead><tbody>';
             list.forEach(function (r) {
                 var historyTime = historySort === 'recent' ? r.created_date : historySort === 'updated_desc' ? r.updated_date : r.string_date || r.date;
-                var digits = Number.isInteger(r.currencyDigits) && r.currencyDigits >= 0 && r.currencyDigits <= 4 ? r.currencyDigits : 2;
+                var money = window.PosnicReceiptDesign.receiptMoney(r, cur);
                 var partial = /partial/i.test(String(r.payment_status || ''));
                 var unpaid = partial || String(r.payment_status || '').toLowerCase() === 'unpaid';
                 var proc = String(r.sale_process || '');
@@ -1132,7 +1139,7 @@ PosnicPro.sales = {
                     + '<td class="sl-col-date">' + esc(historyTime ? PosnicPro.convertDate(historyTime) : '-') + '</td>'
                     + (restaurant ? '<td>' + esc(r.table_number || '-') + '</td>' : '')
                     + '<td class="text-right sl-col-items">' + esc(r.number_of_items != null ? r.number_of_items : (r.items || []).length) + '</td>'
-                    + '<td class="text-right">' + cur + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(digits) + '</td>'
+                    + '<td class="text-right"><bdi dir="ltr">' + esc(money.label) + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(money.digits) + '</bdi></td>'
                     + '<td class="text-center">' + pill + '</td>'
                     + '</tr>';
             });
@@ -12953,14 +12960,19 @@ PosnicPro.quotes.mountFilters = function () {
     PosnicPro.quotes._filterMounted = true;
 };
 $(document).on('click', '#sales_export_filtered', function () {
+    if (this.disabled || !PosnicPro.sales._lastHistoryQuery) return;
     var selection = Object.assign({}, PosnicPro.sales._lastHistoryQuery);
     delete selection.include_summary;
     PosnicPro.listExport.all({
         url:'sales', filename:'sales-history.csv',
         params:function (page,limit) { return Object.assign({},selection,{page:page,limit:limit}); },
-        head:['Sale ID','Customer','Sold by','Sale date','Items','Total','Payment status'],
-        map:function (sale) { return [sale.sales_id,sale.customer_name,sale.sold_by || '',sale.date,
-            sale.number_of_items,sale.sales_total,sale.payment_status]; }
+        head:['Sale ID','Customer','Sold by','Sale date','Items','Total','Payment status','Currency'],
+        map:function (sale) {
+            // An old sale without recorded currency cannot be labelled from today's settings.
+            var money = window.PosnicReceiptDesign.receiptMoney(sale, '');
+            return [sale.sales_id,sale.customer_name,sale.sold_by || '',sale.date,
+                sale.number_of_items,Number(sale.sales_total).toFixed(money.digits),sale.payment_status,money.label];
+        }
     });
 });
 $(document).on('click', '#sales_filter_btn', function () {

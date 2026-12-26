@@ -174,3 +174,27 @@ test('a slow previous filter response cannot replace the newest history totals',
  callbacks[0]({data:{list:[],summary:{count:99,cancelled:0,currencies:[]}}});
  assert.match(x.$('#sales_history_summary').text(),/Sales2/);assert.doesNotMatch(x.$('#sales_history_summary').text(),/99/);x.close();
 });
+
+test('only a successful current history query enables export',()=>{
+ const x=setup(), callbacks=[];
+ try {
+  const history=x.w.PosnicPro.sales, exportButton=x.$('#sales_export_filtered');
+  x.w.PosnicPro.listFilter.request=(key,p,cb,fail)=>callbacks.push({cb,fail});
+  const success={data:{list:[{sales_id:'A',sales_total:2.125,currencyDigits:3,currencyCode:'KWD'}]}};
+  history.loadHistory(1);
+  assert.ok(exportButton.prop('disabled'));
+  callbacks[0].cb(success);
+  assert.equal(exportButton.prop('disabled'),false);
+  assert.equal(x.$('#sales_list_rows bdi').text().replace(/\s+/g,' '),'KWD 2.125');
+  history.loadHistory(2);
+  history.loadHistory(3);
+  callbacks[1].cb(success);
+  assert.ok(exportButton.prop('disabled'));
+  callbacks[2].fail();
+  assert.equal(history._lastHistoryQuery,null);
+  assert.ok(exportButton.prop('disabled'));
+  history.loadHistory(1);
+  callbacks[3].cb({data:{list:[]}});
+  assert.ok(exportButton.prop('disabled'));
+ } finally {x.close();}
+});

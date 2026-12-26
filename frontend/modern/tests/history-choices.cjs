@@ -16,13 +16,15 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const hours=Object.fromEntries(['sun','mon','tue','wed','thu','fri','sat'].map(day=>[day,[{open:'11:00',close:'14:00'}]]));
  await db.collection('tableorder').insertMany(list.map(n=>({...scope,tableorder_value:'Patio '+n})));
  await db.collection('settings').insertOne({...scope,menu_dayparts:list.map(n=>({id:'shift'+n,name:'Lunch '+n,hours}))});
- await sales.insertMany([['17',12],['17',17],['16',12]].map(([n,h])=>{
+ const amounts = [['KWD',3,2.125],['JPY',0,500],['EUR',2,21]];
+ await sales.insertMany([['17',12],['17',17],['16',12]].map(([n,h],i)=>{
+    const [currencyCode,currencyDigits,total] = amounts[i];
     const date=new Date();
     date.setUTCHours(h,0,0,0);
     return {...scope,user_id:user._id,user_name:'Till',date,updated_date:date,created_date:date,
         sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',table_number:'Patio '+n,
-        sales_id:'QA-'+n+'-'+h,customer_name:'Walk-in',sales_total:10,items_total:10,items_subtotal:10,
-        number_of_items:1,items:[{item_name:'Tea',item_status:'instant',item_quantity:1,item_price:10,total_amount:10}]};
+        sales_id:'QA-'+n+'-'+h,customer_name:'Walk-in',currencyCode,currencyDigits,sales_total:total,items_total:total,items_subtotal:total,
+        number_of_items:1,items:[{item_name:'Tea',item_status:'instant',item_quantity:1,item_price:total,total_amount:total}]};
  }));
  const checkRows=async (request,count)=>{
     const response=await request;
@@ -57,6 +59,46 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const cleared=nextList();
  await page.click('#sales_provenance_reset');
  await checkRows(cleared,3);
+ const before=await sales.find({}).sort({_id:1}).toArray();
+ const inspectExport=async name=>{
+    await page.click('[data-close-sales-filter]');
+    await page.waitForSelector('#sales_filter_dialog[open]',{hidden:true});
+    await capture('export-'+name);
+    const shown=await page.$$eval('#sales_list_rows tbody tr',rows=>rows.map(row=>[
+        row.cells[0].textContent,row.cells[row.cells.length-2].textContent.trim().replace(/\s+/g,' ')
+    ]).sort());
+    // Read the actual generated CSV Blob without saving into a user's Downloads folder.
+    await page.evaluate(()=>{
+        const original=HTMLAnchorElement.prototype.click;
+        const create=URL.createObjectURL;
+        const blobs=new Map();
+        URL.createObjectURL=function(blob){
+            const url=create.call(URL,blob);
+            blobs.set(url,blob);
+            return url;
+        };
+        window.historyCsv=null;
+        HTMLAnchorElement.prototype.click=function(){
+            if(this.download!=='sales-history.csv') return original.call(this);
+            HTMLAnchorElement.prototype.click=original;
+            URL.createObjectURL=create; window.historyCsv=blobs.get(this.href).text();
+        };
+    });
+    await page.click('#sales_export_filtered');
+    await page.waitForFunction(()=>Boolean(window.historyCsv),{timeout:15000});
+    const csv=await page.evaluate(()=>window.historyCsv);
+    const expected=[['QA-17-12','KWD 2.125'],['QA-17-17','JPY 500'],['QA-16-12','EUR 21.00']]
+        .slice(0,name==='all'?3:1).sort();
+    assert.deepEqual(shown,expected);
+    // These synthetic fields have neither embedded quotes nor newlines.
+    const [header,...lines]=csv.split('\n').map(line=>line.slice(1,-1).split('","'));
+    assert.deepEqual(header,['Sale ID','Customer','Sold by','Sale date','Items','Total','Payment status','Currency']);
+    assert.deepEqual(lines.map(row=>[row[0],row[7]+' '+row[5]]).sort(),expected);
+    console.log('STATE receipt amounts matched CSV',name,expected.length);
+    await page.click('#sales_filter_btn');
+    await page.waitForSelector('#sales_filter_dialog[open]');
+ };
+ await inspectExport('all');
  for(const width of [1366,390,320]){
     await page.setViewport({width,height:768});
     await page.$eval('#sales_restaurant_filters',el=>el.scrollIntoView({block:'center'}));
@@ -104,6 +146,7 @@ module.exports = async function historyChoices(page,{origin,db}) {
     }
     await page.waitForFunction(()=>PosnicPro.sales._lastHistoryQuery?.table_number==='Patio 17' &&
         PosnicPro.sales._lastHistoryQuery?.serving_period==='shift14',{timeout:4000});
+    if(width===1366) await inspectExport('filtered');
     const reset=nextList();
     await page.click('#sales_provenance_reset');
     await checkRows(reset,3);
@@ -112,4 +155,15 @@ module.exports = async function historyChoices(page,{origin,db}) {
     assert.deepEqual(await page.$$eval('#sales_restaurant_filters .select2-selection__rendered',els=>els.map(e=>e.textContent)),['All sales','All day']);
     console.log('STATE history choices',width);
  }
+ await page.click('[data-close-sales-filter]');
+ await page.setViewport({width:1366,height:768});
+ await page.waitForSelector('#sales_list_rows tr.sales-row',{visible:true});
+ await page.evaluate(()=>[...document.querySelectorAll('#sales_list_rows tr.sales-row')]
+    .find(row=>row.cells[0].textContent==='QA-17-12').click());
+ await page.waitForSelector('#sales_doc .q-grand th:last-child',{visible:true,timeout:30000});
+ const grand=await page.$eval('#sales_doc .q-grand th:last-child',el=>el.textContent.replace(/\s+/g,' ').trim());
+ assert.equal(grand,'KWD 2.125');
+ await capture('history-receipt');
+ console.log('STATE history receipt',grand);
+ assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
 };
