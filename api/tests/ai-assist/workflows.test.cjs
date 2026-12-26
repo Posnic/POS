@@ -78649,7 +78649,94 @@ test('localized daily reports preserve figures, dates, preferences and missing c
   assert.doesNotMatch(splitProfit.answer,/23\.01/);
 });
 
-test('daily totals require a recent unfiltered sales topic and recompute the requested day',async()=>{
+async function useDailyReportClock(t){
+  const outlets=db.collection('branches');
+  const previous=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(previous,'time_zone')?
+    {$set:{time_zone:previous.time_zone}}:{$unset:{time_zone:''}}));
+}
+
+test('short daily total choices keep only the immediately requested day and original chat text',async t=>{
+  await useDailyReportClock(t);
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sales=db.collection('sales');
+  const bill=(total,offset,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
+    date:day.clone().add(offset,'days').toDate(),items_total:total,sales_total:total,total_companyprice:10,
+    items_return_total:0,items:[{igst_tax:0}],...extra});
+  await sales.insertMany([bill(41,0),bill(64,-1),bill(300,-1,{branch_id:otherBranch}),bill(900,-1,{license:new ObjectId()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray(),before=await snapshot();
+  const es='¿Cuánto fue ayer en total?',pt='Quanto deu no total ontem?';
+  for(const [prompt,text,intent,amount] of [
+    [es,'ventas','recorded_total','64.00'],[es,'Ganancia bruta','gross_profit','54.00'],
+    [pt,'vendas','recorded_total','64.00'],[pt,'lucro bruto','gross_profit','54.00'],
+    [es,'Sales','recorded_total','64.00'],[pt,'2','gross_profit','54.00'],
+    ['Quanto deu no total hoje?','a primeira','recorded_total','41.00']
+  ]){
+    const initial=await ask(prompt);
+    assert.equal(initial.intent,'clarification');
+    const conversation_id=initial.conversation_id;
+    const resolved=await post('ask',{question:text,conversation_id});
+    assert.equal(resolved.intent,intent,resolved.answer);
+    assert.equal(resolved.period,amount==='41.00'?'today':'yesterday');
+    assert.ok(resolved.answer.includes(amount),resolved.answer);
+    const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(conversation_id)});
+    assert.equal(chat.messages.at(-2).payload.question,text);
+    assert.ok(!resolved.proposal&&!resolved.action);
+  }
+  const {resolveTotalChoice,totalChoice}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['ventas hoy','ventas en efectivo','sales for Ana','2 boxes','not sales','profit','sales or profit'])
+    assert.equal(totalChoice(q),null,q);
+  const initial=await ask(es);
+  assert.equal(resolveTotalChoice(1,initial,String(otherBranch)),null);
+  assert.equal(resolveTotalChoice(1,{...initial,suggestions:['Other']},String(branch)),null);
+  const follow=question=>post('ask',{question,conversation_id:initial.conversation_id});
+  await follow('how to find low stock ?');
+  assert.equal((await follow('sales')).period,'today');
+  const changed=await ask(es);
+  const today=await post('ask',{question:'Total de ventas hoy',conversation_id:changed.conversation_id});
+  assert.equal(today.period,'today');
+  assert.match(today.answer,/41[.]00/);
+  assert.deepEqual(await snapshot(),before);
+});
+
+if(process.env.ASSIST_REVISION_DIR)test('short daily total choices retain yesterday on compact and wide screens',async t=>{
+  await useDailyReportClock(t);
+  const {openTill}=require('./responsive-checkout.cjs');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(1,'day').toDate();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
+  for(const width of [320,390,768,1366]){
+    const page=await browser.newPage();
+    const errors=await openTill(page,url,{width,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const chat='#ai-assist-chat',records=[];
+    for(const [question,label,value] of [
+      ['¿Cuánto fue ayer en total?','ayer','consultar'],
+      ['ventas','Ayer','260.00']
+    ]){
+      const request=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/ask-posnic/ask'));
+      await page.focus(chat+' textarea');
+      await page.keyboard.sendCharacter(question);
+      await page.keyboard.press('Enter');
+      const res=await request;
+      assert.equal(res.status(),200);
+      const {data}=await res.json();
+      assert.ok(data.answer.includes(label)&&data.answer.includes(value),data.answer);
+      await page.waitForFunction((sel,text)=>document.querySelector(sel).innerText.includes(text),{},chat,data.answer);
+      await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      const view=await page.$eval(chat,el=>({fit:el.scrollWidth<=el.clientWidth+1,focus:document.activeElement===el.querySelector('textarea')}));
+      assert.ok(view.fit&&view.focus);
+      records.push({question,answer:data.answer,intent:data.intent,card:data.presentation,...view});
+      await (await page.$(chat)).screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'choice-'+width+'-'+records.length+'.png')});
+    }
+    fs.writeFileSync(path.join(process.env.ASSIST_REVISION_DIR,'choice-'+width+'.json'),JSON.stringify(records));
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+});
+
+test('daily totals require a recent unfiltered sales topic and recompute the requested day',async t=>{
+  await useDailyReportClock(t);
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const sales=db.collection('sales');
   const bill=(total,offset,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
@@ -78702,7 +78789,8 @@ test('daily totals require a recent unfiltered sales topic and recompute the req
   assert.deepEqual(await snapshot(),before);
 });
 
-test('daily payment selections show only requested portions beside the full recorded value',async()=>{
+test('daily payment selections show only requested portions beside the full recorded value',async t=>{
+  await useDailyReportClock(t);
   const sales=db.collection('sales');
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const bill=(total,methods,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:day.toDate(),
