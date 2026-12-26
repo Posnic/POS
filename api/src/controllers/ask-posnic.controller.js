@@ -3390,6 +3390,9 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (data.cloud_offer === 'signup' && intent === 'tax')
+          data.answer =
+            'Open Reports → Tax and select the date range.\nCheck Sales Tax Collected for this outlet.';
         if (data.cloud_offer === 'signup' && intent === 'customer_average')
           data.answer =
             'In Sales History, exclude bills without a customer.\nDivide the remaining sales total by the number of distinct customers.';
@@ -5571,6 +5574,13 @@ class AskPosnicController {
           dates,
           sessionWindow ? 'the current session' : period
         );
+        const taxType = question.match(/\b(gst|vat)\b/i);
+        if (taxType)
+          answer.answer =
+            'This total includes all sales taxes. I can’t isolate ' +
+            taxType[1].toUpperCase() +
+            ' here.\n' +
+            answer.answer;
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
       } else {
