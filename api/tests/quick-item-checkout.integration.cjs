@@ -565,6 +565,18 @@ for (const process of ['Hold', 'Add', 'Edit']) {
       t.after(() => registers.deleteOne(key));
     }
     const before = await registers.findOne(key);
+    const beforeProfile = global.process.env.POSNIC_MANAGED_PROFILE;
+    global.process.env.POSNIC_MANAGED_PROFILE = 'training';
+    try {
+      const managed = await settle(process === 'Edit' ? undefined : String(key._id));
+      assert.equal(managed.status, false);
+      assert.match(managed.message, /assigned register/i);
+      assert.deepEqual(await invoices.findOne(order), previous);
+      assert.deepEqual(await registers.findOne(key), before);
+    } finally {
+      if (beforeProfile === undefined) delete global.process.env.POSNIC_MANAGED_PROFILE;
+      else global.process.env.POSNIC_MANAGED_PROFILE = beforeProfile;
+    }
     const settled = await settle(process === 'Edit' ? undefined : String(key._id));
     assert.deepEqual(await registers.findOne(key), before);
     assert.equal(settled.status, true, settled.message);

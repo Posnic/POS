@@ -349,6 +349,7 @@ const processSale = async (
     // Apply the outlet policy only to counter sales, after idempotent replay.
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
     const counterBranch = context.branchSettings;
     const outletUnavailable = {
       status: false,
@@ -357,6 +358,17 @@ const processSale = async (
       data: missingItemOutcome,
     };
     if (counter && context.outletUnavailable) return outletUnavailable;
+    if (
+      (counter || counterHold) &&
+      require('node:process').env.POSNIC_MANAGED_PROFILE &&
+      (!data.register_id || counterBranch?.cash_register_enable === false)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Select an assigned register for this computer before checkout.',
+      };
+    }
     let quickDocument;
     if (data.quick_sale) {
       const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
@@ -387,7 +399,6 @@ const processSale = async (
     const paymentBranch = existingSale
       ? await getBranchById(existingSale.branch_id || context.branchId)
       : null;
-    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
     // The general checkout endpoint records an unpaid counter order as
     // Add, then Edit. It may have no shift if registers were off at
     // creation. The counter must check outlet policy again at payment.
@@ -1527,6 +1538,21 @@ const processSale = async (
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
     if (settlingTheBill && (pendingCounterOrder || resumingParked) && !paymentBranch)
       return outletUnavailable;
+    // Outlet settings can change after an order was created. A managed
+    // counter still needs an assigned register to collect payment.
+    if (
+      settlingTheBill &&
+      pendingCounterOrder &&
+      context.counterCheckout &&
+      require('node:process').env.POSNIC_MANAGED_PROFILE &&
+      (!data.register_id || paymentBranch?.cash_register_enable === false)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Select an assigned register for this computer before checkout.',
+      };
+    }
     const deferredPayment = settlingTheBill && pendingCounterOrder && !resumingParked;
     if (
       deferredPayment &&

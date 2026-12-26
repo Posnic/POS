@@ -413,23 +413,26 @@ class UsersService {
         };
       }
 
-      // Persist the active branch so stateless JWT/API requests resolve the
-      // same branch even when no express-session cookie is available. The
-      // filter re-validates both license ownership and branch access.
-      const userUpdate = await this.repository.updateOne(
-        {
-          _id: userId,
-          license: licenseId,
-          'branch_access.branch_id': branch._id,
-        },
-        {
-          $set: {
-            branch: branch._id,
-            branch_id: branch._id,
-          },
-        }
-      );
-      if (userUpdate && userUpdate.matchedCount === 0) {
+      if (
+        process.env.POSNIC_MANAGED_PROFILE &&
+        !(await require('../utils/managed-profile').permitted(Branch.db, branch._id))
+      ) {
+        return { status: false, data: null, message: 'This branch is unavailable on this device.' };
+      }
+      const membership = {
+        _id: userId,
+        license: licenseId,
+        'branch_access.branch_id': branch._id,
+      };
+      // A session switch never edits the shared profile on an opted-in licence.
+      // Unmigrated clients still use the stored default for stateless requests.
+      const sessionOnly = require('../utils/tenant-context').sessionBranches(licenseId);
+      const allowed = sessionOnly
+        ? await this.repository.findOne(membership, { select: '_id', lean: true })
+        : await this.repository.updateOne(membership, {
+            $set: { branch: branch._id, branch_id: branch._id },
+          });
+      if (sessionOnly ? !allowed : allowed?.matchedCount === 0) {
         return {
           status: false,
           data: null,

@@ -1306,6 +1306,7 @@ async function connectVerifiedCloudDevice(activation, base) {
   });
   if (!identityResponse.ok) throw new Error('Could not verify which cloud shop this device belongs to. Check your connection and retry.');
   const identity = await identityResponse.json();
+  const devicePolicy = require('./replica-enrolment').verifyPolicy(activation, identity);
   const existingProfile = profiles.findConnection(gatewayUrl, identity.tenantDb);
   if (existingProfile) throw Object.assign(new Error('This shop is already on this computer. Open ' + existingProfile.name + ' from Shops on this computer.'), { code: 'LOCAL_SHOP_CONFLICT' });
   let savedTenant = null;
@@ -1325,30 +1326,34 @@ async function connectVerifiedCloudDevice(activation, base) {
       identity, savedTenant, localBranchIds: branches.map(branch => String(branch._id)), userCount,
       businessDataCount: businessCounts.reduce((sum, count) => sum + count, 0),
     });
+    if (devicePolicy) {
+      if (savedTenant) {
+        const old = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+        require('./replica-enrolment').verifyResume(old, deviceId, devicePolicy);
+      } else if (!await emptyReplica(db)) {
+        throw Object.assign(new Error('Use an empty profile to download selected branches.'), {code:'LOCAL_SHOP_CONFLICT'});
+      }
+    }
     // First-download enrollment can run before the API starts. Repair the old
     // business-wide supplier constraint before the agent pulls branch copies.
     const migrationRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
     await require(path.join(migrationRoot, 'api/src/database/migrations/supplier-email-index'))
       .migrateSupplierEmailIndex(db);
   } finally { await localClient.close(); }
-  // Create once, exclusively: do not follow or overwrite a file installed
-  // between verification and enrollment by another process.
-  try {
-    fs.writeFileSync(identityFile, JSON.stringify({ tenantDb: verifiedIdentity.tenantDb }), { mode: 0o600, flag: 'wx' });
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    const binding = JSON.parse(fs.readFileSync(identityFile, 'utf8'));
-    if (binding.tenantDb !== verifiedIdentity.tenantDb) throw new Error('The local shop connection changed. Restart Posnic and try again.');
-  }
+  require('./replica-enrolment').persistBinding(
+    fs, identityFile, verifiedIdentity.tenantDb, deviceId, devicePolicy
+  );
 
   fs.writeFileSync(CLOUD_CONFIG_FILE, JSON.stringify({
     gatewayUrl,
     deviceToken,
     deviceId,
+    ...(devicePolicy ? {devicePolicy} : {}),
     localDb: 'PosnicPro',
     statusPort: Number(process.env.SYNC_AGENT_PORT)
   }, null, 2), { mode: 0o600 });
   fs.chmodSync(CLOUD_CONFIG_FILE, 0o600);
+  if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
 
   if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app });
   syncAgentManager.stop();
@@ -1729,6 +1734,24 @@ ipcMain.handle('cloud:pair', async (_event, { serverUrl, code, waitForShopMs } =
  * saying "I am the desktop app" is trivially forged.
  */
 const WEBSITE_API = process.env.POSNIC_WEBSITE_API || 'https://www.posnic.com';
+async function emptyReplica(db) {
+  const root = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+  const {synced} = require(path.join(root, 'api/src/sync/collections.json'));
+  return require('./replica-enrolment').isEmpty(db, Object.keys(synced));
+}
+
+async function freshReplicaCandidate() {
+  if (fs.existsSync(CLOUD_CONFIG_FILE) ||
+      fs.existsSync(path.join(app.getPath('userData'),'cloud-shop-identity.json'))) return false;
+  let client;
+  try {
+    client = new (require('mongodb').MongoClient)(cloudLocalMongoUri(app), {serverSelectionTimeoutMS:2000});
+    await client.connect();
+    return await emptyReplica(client.db('PosnicPro'));
+  } catch { return false; }
+  finally { if (client) await client.close().catch(()=>{}); }
+}
+
 const browserCloudAuth = new (require('./browser-cloud-auth').BrowserCloudAuth)({
   website: WEBSITE_API,
   openExternal: (url) => shell.openExternal(url),
@@ -1738,6 +1761,7 @@ ipcMain.handle('cloud:authorize-browser', async (_event, { intent = 'login', ser
     const website = serverUrl ? cloudServerUrl(serverUrl) : WEBSITE_API;
     const activation = await browserCloudAuth.authorize({
       website, intent, machineId: getMachineId(), deviceName: require('os').hostname(),
+      emptyReplica: (intent === 'login' || intent === 'signup') && await freshReplicaCandidate(),
     });
     // Return to the exact window that started approval, including first-run setup.
     // Focusing is best-effort and must never turn a valid authorization into a failure.
@@ -1902,6 +1926,9 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
 });
 
 ipcMain.handle('cloud:disconnect', async () => {
+  if (process.env.POSNIC_MANAGED_PROFILE) {
+    return { ok:false,error:'Finish syncing and retire this computer from device management before disconnecting.' };
+  }
   try {
     if (syncAgentManager) syncAgentManager.stop();
     if (fs.existsSync(CLOUD_CONFIG_FILE)) fs.unlinkSync(CLOUD_CONFIG_FILE);
@@ -5457,6 +5484,10 @@ function startServer() {
    * the root app version - the api's own package version is meaningless here.
    */
   process.env.POSNIC_DESKTOP = '1';
+  const identityFile = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  if (require('./replica-enrolment').managedAtStartup(identityFile, CLOUD_CONFIG_FILE)) {
+    process.env.POSNIC_MANAGED_PROFILE = identityFile;
+  }
   process.env.POSNIC_APP_VERSION = app.getVersion();
 
   /*

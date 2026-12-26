@@ -140,6 +140,7 @@
       "src/cloud-login-recovery.js",
       "src/browser-cloud-auth.js",
       "src/cloud-shop-identity.js",
+      "src/replica-enrolment.js",
       "src/shop-profiles.js",
       "src/verify-shop-recovery.js",
       "src/shop-profiles.html",

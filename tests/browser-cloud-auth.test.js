@@ -26,8 +26,11 @@ test('custom authorization uses only its selected server and does not replace th
     },
   });
   t.after(() => client.cancel());
-  await client.authorize({ ...details, website: 'https://customer.example' });
+  await client.authorize({ ...details, website: 'https://customer.example', emptyReplica:true });
+  assert.equal(initial.replicaProtocol,1);
+  assert.equal(initial.replicaState,'empty');
   await client.authorize(details);
+  assert.equal(Object.hasOwn(initial,'replicaProtocol'),false);
   assert.deepEqual(urls, [
     'https://customer.example/api/desktop/requests', 'https://customer.example/api/desktop/token',
     'https://www.posnic.com/api/desktop/requests', 'https://www.posnic.com/api/desktop/token',
@@ -140,7 +143,11 @@ test('successful browser approval restores its initiating window without blockin
     let handler;
     vm.runInNewContext(main.slice(start, end), {
       ipcMain: {handle(_name, callback) {handler = callback;}},
-      browserCloudAuth: {authorize: async () => activation},
+      freshReplicaCandidate: async () => !focusFails,
+      browserCloudAuth: {authorize: async options => {
+        assert.equal(options.emptyReplica,!focusFails);
+        return activation;
+      }},
       WEBSITE_API: 'https://www.posnic.com',
       cloudServerUrl: require('../src/cloud-activation').cloudServerUrl,
       getMachineId: () => 'machine', require,

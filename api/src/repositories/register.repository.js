@@ -53,6 +53,18 @@ class RegisterRepository {
     });
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
+    if (
+      process.env.POSNIC_MANAGED_PROFILE &&
+      !(await require('../utils/managed-profile').register(
+        this.model,
+        branch,
+        document.register_id,
+        userId,
+        license
+      ))
+    ) {
+      return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
+    }
     const ownerId = document.current_user_id ? String(document.current_user_id) : '';
     const requesterId = userId ? String(userId) : '';
     // Name the holder: "locked" without saying by whom is a dead end, and a
@@ -504,6 +516,18 @@ class RegisterRepository {
       const registerId = identifier(data.register_Id);
       if (!branchIdToSave || !licenseToSave || !currentUserIdToSave || !registerId)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      if (
+        process.env.POSNIC_MANAGED_PROFILE &&
+        !(await require('../utils/managed-profile').register(
+          this.model,
+          branchIdToSave,
+          registerId,
+          currentUserIdToSave,
+          licenseToSave
+        ))
+      ) {
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      }
       const deviceId = String(data.lock_device_id || 'unknown');
 
       const role = String(this.model.user?.usertype || this.model.user?.role || '').toLowerCase();

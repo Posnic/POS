@@ -3086,6 +3086,9 @@
   "Select a branch first.": [
     "src/routes/billing-outlets.routes.js"
   ],
+  "Select an assigned register for this computer before checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Select an outlet and purchase.": [
     "src/models/receiving.model.js"
   ],
@@ -3639,6 +3642,9 @@
   "This bill is unavailable for refund. Review Sales History.": [
     "src/repositories/sale.repository.js",
     "src/services/ai-assist-receipts.js"
+  ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",

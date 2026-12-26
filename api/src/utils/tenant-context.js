@@ -23,6 +23,15 @@ const toObjectId = (value) => {
   return ObjectId.isValid(normalized) ? new ObjectId(normalized) : null;
 };
 
+// Opt in one licence only while stateless clients migrate to explicit branch headers.
+function sessionBranches(licenseId) {
+  const target = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+  return (
+    Boolean(process.env.POSNIC_MANAGED_PROFILE) ||
+    Boolean(target && /^[a-f0-9]{24}$/.test(target) && idString(licenseId) === target)
+  );
+}
+
 const firstBranchFromUser = (user) => {
   const access = Array.isArray(user?.branch_access) ? user.branch_access : [];
   return (
@@ -80,6 +89,13 @@ const setActiveTenantContext = (req, { branchId, branchName, licenseId }) => {
     req.user.license = normalizedLicenseId;
   }
   if (req.session) {
+    if (
+      sessionBranches(normalizedLicenseId) &&
+      idString(req.session.selectedBranchId) !== normalizedBranchId.toString()
+    ) {
+      delete req.session.selectedRegisterId;
+      delete req.session.register_id;
+    }
     req.session.selectedBranchId = normalizedBranchId.toString();
     req.session.branch_id = normalizedBranchId.toString();
     req.session.branch_name = context.branchName;
@@ -155,6 +171,14 @@ async function attachTenantContext(req, user) {
     return req.tenantContext;
   }
 
+  if (
+    process.env.POSNIC_MANAGED_PROFILE &&
+    !(await require('./managed-profile').permitted(db, branchId))
+  ) {
+    throw new TenantContextError(
+      'This branch is unavailable on this device. Check its assignment and download status.'
+    );
+  }
   const userId = toObjectId(user._id || user.id);
   const [branch, persistedUser] = await Promise.all([
     db
@@ -202,7 +226,9 @@ async function attachTenantContext(req, user) {
   user.branch_id = branchId;
   user.branch_name = branchName;
   user.license = licenseId;
-  if (req.session) {
+  // A report or lookup for a different branch is scoped to that request.
+  // Only the explicit switch and login handlers may change the working till.
+  if (req.session && !sessionBranches(licenseId)) {
     req.session.selectedBranchId = branchId.toString();
     req.session.branch_id = branchId.toString();
     req.session.branch_name = branchName;
@@ -212,6 +238,7 @@ async function attachTenantContext(req, user) {
 }
 
 module.exports = {
+  sessionBranches,
   TenantContextError,
   attachTenantContext,
   idString,
