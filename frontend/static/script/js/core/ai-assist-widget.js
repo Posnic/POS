@@ -4327,7 +4327,15 @@ $(function () {
             $('<strong>').text(title).appendTo(summary);
             for(const fact of facts)$('<p>').text(fact).appendTo(summary);
         }
-        else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+        else {
+            const message=line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+            // Invoice panel labels can also be aliases for unrelated menu commands.
+            if(reply.mode==='purchase_guide' && reply.link){
+                for(const link of message[0].querySelectorAll('a.assist-page-link')){
+                    if(link.hash!==reply.link)link.replaceWith(link.textContent);
+                }
+            }
+        }
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
         // Employee reports split one ordered directory into transport pages.
         // Keep a single search and pager across those pages, without merging
