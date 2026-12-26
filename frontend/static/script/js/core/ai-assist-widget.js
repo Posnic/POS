@@ -601,7 +601,7 @@ $(function () {
                 const fields=amount.add(reference).add(review).prop('disabled',true);
                 status.text('Checking the purchase…');
                 try{
-                    const data=await request('supplier-payments/review',{id,signature:scope.signature,
+                    const data=await request('supplier-payments/review',{id,signature:scope.signature,...(scope.supplier?{supplier:scope.supplier}:{}),
                         amount:amount.val().trim(),reference:reference.val().trim()});
                     if(!current() || !form[0].isConnected)return;
                     if(!validSupplierReview(selected,amount.val().trim(),reference.val().trim(),data))
@@ -3179,15 +3179,38 @@ $(function () {
             typeof d.signature==='string' && /^[a-f0-9]{64}$/.test(d.signature) &&
             typeof d.reference==='string' && d.reference.trim() && typeof d.supplier==='string' && d.supplier.trim()) &&
             new Set(reply.deliveries.map(d=>d.id)).size===reply.deliveries.length;
+        let selected=0;
         function choose(){
             card.empty();
             $('<div>').text(validChoices?instruction:'Check the open purchases in Purchases before receiving.').appendTo(card);
             if(validChoices && reply.deliveries.length && current()){
                 const select=$('<select aria-label="Open purchase" data-t-aria-label="lang_open_purchase">').appendTo(card);
                 reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
+                select.val(String(selected)).on('change',()=>{selected=Number(select.val());});
+                if($.fn.select2){
+                    const picker=select.wrap('<div class="assist-open-purchase">').parent();
+                    select.select2({width:'100%',minimumResultsForSearch:0,dropdownParent:picker});
+                    const trigger=picker.find('[role=combobox]').attr('aria-label',select.attr('aria-label'));
+                    // Select2 can refocus the closed trigger after a quick Escape and reopen.
+                    trigger.on('focus',()=>{
+                        if(trigger.attr('aria-expanded')==='true')picker.find('.select2-search__field').trigger('focus');
+                    });
+                    // The dropdown is inline. Select2's overlay scroll lock can survive
+                    // closing when a filter shrinks the feed below its scroll height.
+                    const unlock=()=>feed.off('scroll.select2.'+select.data('select2').id);
+                    select.on('select2:close',unlock).on('select2:open',()=>{
+                        unlock();
+                        const field=picker.find('.select2-search__field');
+                        field.attr('aria-label',i18n.t('lang_search','Search')+' · '+select.attr('aria-label'));
+                        field.off('keydown.delivery').on('keydown.delivery',event=>{
+                            if(event.key==='Escape')event.stopPropagation();
+                        }).trigger('focus');
+                    });
+                }
                 button(actions(card),'Enter received quantities',async function(){
                     if(!current())return;
-                    const choice=reply.deliveries[Number(select.val())];
+                    const choice=reply.deliveries[selected];
+                    if(select.data('select2'))select.select2('destroy');
                     select.prop('disabled',true);
                     this.disabled=true;
                     try{
@@ -3222,6 +3245,7 @@ $(function () {
             const review=$('<button type="submit">').text(i18n.t('lang_review_delivery', 'Review delivery')).appendTo(row);
             button(row,'Cancel',choose);
             fields[0].trigger('focus');
+            fields.forEach(field=>field.on('input',()=>status.empty()));
             form.on('submit',async e=>{
                 e.preventDefault();
                 if(!current()||review.prop('disabled'))return;
@@ -3277,7 +3301,13 @@ $(function () {
                     });
                     button(controls,'Edit',()=>edit(choice,data,entered));
                     button(controls,'Cancel',choose);
-                }catch(err){review.prop('disabled',false);status.text(err.message);}
+                }catch(err){
+                    if(!current()||!form[0].isConnected)return;
+                    review.prop('disabled',false);
+                    status.text(err.message);
+                    review.trigger('focus');
+                    row[0].scrollIntoView({block:'nearest'});
+                }
             });
         }
         choose();
@@ -4297,7 +4327,15 @@ $(function () {
             $('<strong>').text(title).appendTo(summary);
             for(const fact of facts)$('<p>').text(fact).appendTo(summary);
         }
-        else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+        else {
+            const message=line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+            // Invoice panel labels can also be aliases for unrelated menu commands.
+            if(reply.mode==='purchase_guide' && reply.link){
+                for(const link of message[0].querySelectorAll('a.assist-page-link')){
+                    if(link.hash!==reply.link)link.replaceWith(link.textContent);
+                }
+            }
+        }
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
         // Employee reports split one ordered directory into transport pages.
         // Keep a single search and pager across those pages, without merging
@@ -5213,7 +5251,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(!report.scope?.selected && report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id)
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature});
+                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature,...(report.scope.supplier?{supplier:report.scope.supplier}:{})});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
                     return data.rows.length;
@@ -5300,6 +5338,10 @@ $(function () {
         }
         if(report.intent==='purchase_return_review'){
             const form = /^#\/receivings\/[0-9a-f]{24}\/return$/i.test(report.link);
+            if(form && !saved){
+                // A typed follow-up can replace the earlier form link for this receipt.
+                feed.find('a.assist-inline-action').filter(function(){return this.getAttribute('href')===report.link;}).remove();
+            }
             if(form || report.link==='#/receivings')
                 recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,form ? (report.purchase_return_token ? i18n.t('lang_change_return_quantities','Change return quantities') : i18n.t('lang_review_purchase_return','Review purchase return')) : i18n.t('lang_purchases','Purchases'));
             return;
@@ -11006,6 +11048,7 @@ $(function () {
                     actions.remove();
                 });
             }
+            feed.find('[data-return-selection]').remove();
             reportActions(r);
             if(r.intent==='loyalty_points' && /^[a-f0-9]{24}$/i.test(r.customer_id)){
                 const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance" data-t-aria-label="lang_loyalty_balance">').appendTo(feed);
@@ -11270,6 +11313,7 @@ $(function () {
                 if(cashierPicker)choices.attr({role:'group','aria-label':'Choose a cashier'});
                 const receiptDay=r.intent==='receipt_help' && r.mode==='clarification' && r.pending_receipt_window;
                 if(receiptDay)choices.addClass('assist-receipt-day');
+                if(r.intent==='purchase_return_review')choices.attr('data-return-selection','');
                 const profileSwitch=['recommend','history'].includes(r.customer_profile);
                 if(profileSwitch)choices.addClass('assist-profile-switch assist-sales-downloads');
                 const contactFilters=r.intent==='customer_matches' && r.matchField ? new Map([
