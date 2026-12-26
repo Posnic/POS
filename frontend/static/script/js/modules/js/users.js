@@ -1272,9 +1272,11 @@ PosnicPro.users = {
                 // A still pointer can emit mouseover after a list reflow or window repaint.
                 // Keep the keyboard highlight until the operator actually moves or clicks.
                 var navigating = false;
-                dropdown.addEventListener('keydown', function (event) {
-                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') navigating = true;
-                }, true);
+                // Filtering redraws results before the first arrow key. The
+                // old pointer position must not replace the current match.
+                function keepHighlight() { navigating = true; }
+                dropdown.addEventListener('keydown', keepHighlight, true);
+                dropdown.addEventListener('input', keepHighlight, true);
                 dropdown.addEventListener('mouseover', function (event) {
                     if (navigating) event.stopPropagation();
                 }, true);
@@ -1299,6 +1301,7 @@ PosnicPro.users = {
                     }, 0);
                 });
                 $sel.on('select2:open.registerPicker', function () {
+                    keepHighlight();
                     var $dropdown = $sel.data('select2').$dropdown;
                     $dropdown.addClass('register-picker-list');
                     $dropdown.find('.select2-search__field').attr('aria-label', label);
@@ -1487,6 +1490,14 @@ PosnicPro.users = {
         return false;
     },
     registerMenuDetails: function () {
+        // IndexedDB and the session flag can disagree after local storage loss.
+        // Resolve the drawer first so two overview requests cannot race.
+        var branch = PosnicPro.local.get('branch_id_set');
+        var request = {};
+        PosnicPro.users.registerMenuRequest = request;
+        function current() {
+            return PosnicPro.users.registerMenuRequest === request && branch === PosnicPro.local.get('branch_id_set');
+        }
         // A browser that has never opened a register here simply has no
         // currentregister record - which is exactly the case for admins, who
         // skip register selection at login. That used to fall through to a
@@ -1494,6 +1505,7 @@ PosnicPro.users = {
         // administer the tills were the ones the menu vanished for, until
         // the next full reload. No record is the 'closed' state, not an error.
         var renderClosed = function () {
+            if (!current()) return;
             $('.register_details_data').hide();
             $('#close_register_card').show();
             $(".register_details_visibledata").hide();
@@ -1505,20 +1517,23 @@ PosnicPro.users = {
                 data: {id: id}
             };
             PosnicPro.get(params, function (response) {
+                if (!current()) return;
                 if (response.type === 'success' && response.data.register_data.length > 0) {
                     PosnicPro.users.fillRegisterSelect(
                         $('#choose_register_model'), response.data.register_data);
                 }
                 if (PosnicPro.registers && PosnicPro.registers.renderOverview) {
-                    PosnicPro.registers.renderOverview(response && response.data);
+                    PosnicPro.registers.renderOverview(response && response.data, true);
                 }
             });
         };
         db.currentregister.get('1').then(function (data) {
+            if (!current()) return;
             if (data && data.register_status === 'open') {
                 $('.register_details_data').show();
                 $('#close_register_card').hide();
                 $(".register_details_visibledata").show();
+                PosnicPro.registers.renderOverview();
                 PosnicPro.registers.cashReportRegister(data.register_id);
             } else {
                 renderClosed();

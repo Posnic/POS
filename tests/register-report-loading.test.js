@@ -22,7 +22,8 @@ function screen(realHelpers = false) {
     get: (params, success, failure) => requests.push({ params, success, failure }),
     request: (...args) => writes.push(args), i18n: { t: (k, fallback) => fallback } };
   const method = source.slice(source.indexOf('    cashReportRegister: function'), source.indexOf('    viewDenomination: function'));
-  w.eval('PosnicPro.registers = {' + method + '};');
+  const share = source.slice(source.indexOf('    showInvoiceShare: function'),source.indexOf('    printSummaryFrame: function'));
+  w.eval('PosnicPro.registers = {' + method + share + '};');
   const close = source.slice(source.indexOf('    registercloseFormSubmit: function'), source.indexOf('    printRegisterscreen: function'));
   w.eval('Object.assign(PosnicPro.registers, {' + close + '});');
   Object.assign(w.PosnicPro.registers, { initRegisterDenominationButtons() {}, viewDenomination() {}, checkDenominationAccess() {} });
@@ -66,6 +67,11 @@ test('invoice collections reconcile as receipts without counting another sale', 
   assert.equal(s.$('#register_total_sales').text(),'0.00');
   assert.equal(s.$('#payment_receive').text(),'50.00');
   assert.equal(s.$('#net_receipt').text(),'50.00');
+  assert.equal(s.$('.register-invoice-share').text(),'Invoices · 50.00');
+  s.registers.cashReportRegister('till');
+  respond(s,data());
+  loaded(s);
+  assert.equal(s.$('.register-invoice-share').length,0);
   s.dom.window.close();
 });
 
@@ -183,6 +189,25 @@ test('refresh disables closing until the new report succeeds, then uses its sess
   assert.equal(s.writes.length, 1);
   assert.equal(JSON.parse(s.writes[0][0].data).cash_register_id, 'new-session');
   s.dom.window.close();
+});
+
+test('count an opening float or a collected invoice even with no new sales', t => {
+  const s = screen(true);
+  t.after(() => s.dom.window.close());
+  s.dom.window.PosnicPro.sales.SaleDenomination = [{amount:'10'}];
+  for (const [opening, cash, invoices] of [[100,100,0],[0,30,30],[100,130,30]]) {
+    s.registers.cashReportRegister('till');
+    respond(s, data({opening_float:opening,invoice_collections:invoices?[{amount:invoices}]:[],paymentTally:{Cash:cash}}));
+    loaded(s);
+    assert.equal(s.$('#register_total_sales').text(),'0.00');
+    const note = s.$('#register_render_amount input[data-face="10"]');
+    assert.equal(note.prop('disabled'),false);
+    note.val(String(cash/10)).trigger('input');
+    assert.equal(s.$('#denomTotal').text(),cash.toFixed(2));
+    assert.equal(s.$('#apply_register_count').prop('disabled'),false);
+    assert.equal(s.$('#close_cash_counted').text(),'—');
+    assert.equal(s.$('.register-invoice-share').length,Number(invoices>0));
+  }
 });
 
 test('real denomination and editable plugins load a normal report', () => {

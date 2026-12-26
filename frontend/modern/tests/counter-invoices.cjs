@@ -547,6 +547,32 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             const origin=new URL(page.url()).origin;
             assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
             await page.goto(origin+'/public/dashboard.html#/registers');
+            if(process.argv.includes('--lost-invoice-register')){
+                await page.waitForSelector('#counted_cash_amount',{visible:true,timeout:60000});
+                // Clear only the synthetic browser's local drawer record. Keep
+                // its Open flag and the actual shift with both payments.
+                await page.evaluate(async()=>{
+                    if(PosnicPro.local.get('userRegisterStatus')!=='Open')throw Error('Expected an active shift');
+                    await db.currentregister.delete('1');
+                });
+                await page.reload({waitUntil:'domcontentloaded'});
+                const resume='#register_overview_body .register-open-btn:has(.lang_resume)';
+                await page.waitForSelector(resume,{visible:true,timeout:60000});
+                assert.deepEqual(await page.$$eval(resume,buttons=>buttons.map(b=>b.closest('tr').cells[1].textContent.trim())),['Counter 703']);
+                await page.focus(resume);
+                await snap('invoice-resume');
+                await press('Enter');
+                const ok='#register_open_modal .btn-primary';
+                await wait(ok);
+                assert.equal(await page.$eval('#register_open_float',el=>el.getClientRects().length),0);
+                const sent=page.waitForRequest(r=>new URL(r.url()).pathname==='/registers/registerAdd'&&r.method()==='POST');
+                await page.focus(ok);
+                await press('Enter');
+                const body=JSON.parse((await sent).postData());
+                assert.equal(body.resume_session_id,session.registerId);
+                assert.equal(body.opening_float,0);
+                console.log('STATE missing drawer recovered with original session and no new float');
+            }
             try{
                 await page.waitForSelector('#counted_cash_amount',{visible:true,timeout:60000});
             }catch(error){
@@ -555,13 +581,19 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             }
             await snap('invoice-tally');
             assert.equal(Number(await page.$eval('#expected_cash_amount',el=>el.textContent)),expected);
-            await page.focus('#close_cash_edit');
+            assert.equal(await page.$eval('.register-invoice-share bdi',el=>el.textContent),due.toFixed(2));
+            for(const [face,count] of [[100,1],[10,Math.floor((expected-100)/10)],[1,expected%10]]){
+                if(!count)continue;
+                const field='#register_render_amount input[data-face="'+face+'"]:enabled';
+                await wait(field);
+                await page.focus(field);
+                await page.keyboard.type(String(count));
+            }
+            assert.equal(await page.$eval('#denomTotal',el=>el.textContent),expected.toFixed(2));
+            await page.focus('#apply_register_count');
             await press('Enter');
             await wait('.editable-input input:focus');
-            await page.keyboard.down('Control');
-            await press('a');
-            await page.keyboard.up('Control');
-            await page.keyboard.type(String(expected));
+            assert.equal(await page.$eval('.editable-input input:focus',el=>Number(el.value)),expected);
             await press('Enter');
             await page.waitForFunction(()=>document.querySelector('#diffrent_cash_amount')?.textContent==='0.00');
             await wait('#register_cloeButton:enabled');
@@ -576,6 +608,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await press('Enter');
             assert.equal((await closing).status(),200);
             await page.waitForFunction(id=>window.invoiceReport?.includes(id),{},session.registerId);
+            assert.ok(await page.evaluate(value=>window.invoiceReport.includes('Invoices · '+value),due.toFixed(2)));
             const closed=await db.collection('cashregister').findOne({register_status:'Closed'});
             assert.equal(String(closed._id),session.registerId);
             assert.equal(closed.closing_expected,expected);

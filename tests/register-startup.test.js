@@ -73,6 +73,7 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
     db: { currentregister: { put: (record) => { indexed.push(record); return Promise.resolve(); } } },
     window: { location: '' },
     $: (selector) => ({ val(value) { if (value !== undefined) state.set(selector, value); return state.get(selector); }, toggle() {}, show() { shown.push([selector, 'show']); }, hide() {},
+      attr(name, value) { state.set(selector + '@' + name, value); return this; },
       find() { return { remove() {} }; }, modal(action) { shown.push([selector, action]); } }),
   };
   const restore = users.slice(users.indexOf('    restoreRegisterSession: function'), users.indexOf('    selectedRegisterActiveBranchUser: function'));
@@ -108,6 +109,7 @@ test('cached Open state is rechecked; a stale lock opens register selection befo
   assert.equal(screen.state.get('userRegisterStatus'), 'Closed');
   assert.equal(screen.indexed.at(-1).register_status, 'closed');
   assert.deepEqual(screen.shown, [['#salesRegisterModal', 'show']]);
+  assert.equal(screen.state.get('#sales_coupon_more@aria-expanded'), 'false');
   assert.equal(screen.state.get('cash_register_id'), 'cached-session', 'a refused session must not be silently replaced');
 });
 
@@ -170,6 +172,8 @@ test('Cash Register offers Resume even when the browser still remembers Open', (
   assert.match(rendered, /Resume/);
   context.PosnicPro.registers.renderOverview({ register_data: [{ ...row, resume_required: false }] });
   assert.doesNotMatch(rendered, /Resume/);
+  context.PosnicPro.registers.renderOverview({ register_data: [{ ...row, resume_required:false, resume_session_id:'original' }] }, true);
+  assert.match(rendered, /Resume/);
 });
 
 test('a late checkout response cannot cover register history or its detail view', () => {

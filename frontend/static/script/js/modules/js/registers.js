@@ -17,7 +17,6 @@ PosnicPro.registers = {
         $('#hide_show_cashbutton').hide();
         $('#cash_button_amount').hide();
         PosnicPro.users.registerMenuDetails();
-        PosnicPro.registers.renderOverview();
         $('#user_name').html(PosnicPro.local.get('username'));
         $('#cash_outbutton_amount').hide();
     },
@@ -26,7 +25,7 @@ PosnicPro.registers = {
      * to show NOTHING unless you were mid-open or mid-close. Reuses the
      * annotated register list; pass data when a caller already fetched it.
      */
-    renderOverview: function (data) {
+    renderOverview: function (data, missingLocalSession) {
         var paint = function (d) {
             var rows = (d && d.register_data) || [];
             PosnicPro.registers._overviewRows = rows;
@@ -45,8 +44,9 @@ PosnicPro.registers = {
                     // Resume covers the browser that lost its local session
                     // record; when the session is already live here the
                     // details below the table are the whole story.
-                    if (r.resume_required !== false || PosnicPro.local.get('userRegisterStatus') !== 'Open') {
-                        action = '<button type="button" class="btn btn-primary btn-sm register-open-btn" data-idx="' + i + '"><i class="feather icon-unlock"></i> Resume</button>';
+                    if (r.resume_required !== false || PosnicPro.local.get('userRegisterStatus') !== 'Open' ||
+                            (missingLocalSession && r.resume_session_id)) {
+                        action = '<button type="button" class="btn btn-primary btn-sm register-open-btn" data-idx="' + i + '"><i class="feather icon-unlock"></i> <lang class="lang_resume">Resume</lang></button>';
                     }
                 } else if (r.in_use) {
                     status = '<span class="badge badge-warning">Open, ' +
@@ -124,7 +124,6 @@ PosnicPro.registers = {
                 PosnicPro.local.set('userRegisterStatus', 'Open');
                 PosnicPro.local.set('hourAlertregister', 'false');
                 PosnicPro.users.registerMenuDetails();
-                PosnicPro.registers.renderOverview();
                 PosnicPro.alert(response.type, response.message);
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -625,12 +624,14 @@ PosnicPro.registers = {
                 var total_saleAmount = total_amount + total_pending_sum - collections;
                 $('#register_total_sales').html(total_saleAmount.toFixed(digits));
                 var payment_receive_sum = parseFloat(total_amount + return_sum);
-                $('#payment_receive').html(payment_receive_sum.toFixed(digits));
+                $('#payment_receive').text(payment_receive_sum.toFixed(digits));
+                PosnicPro.registers.showInvoiceShare($('#payment_receive'), collections, digits);
                 var net_amount = payment_receive_sum - return_sum;
                 $('#net_receipt').html(net_amount.toFixed(digits));
                 
-                // Disable denomination buttons if total sales is 0
-                PosnicPro.registers.checkDenominationAccess(total_saleAmount);
+                // An invoice receipt, opening float or cash movement can leave
+                // cash to count on a shift with no new sales.
+                PosnicPro.registers.checkDenominationAccess(total_saleAmount, data.paymentTally.Cash);
                 (data.payment_note !== '') ? $('#register_add_payment_description').editable('setValue', data.payment_note) :
                         $('#register_add_payment_description').editable('setValue', '');
                 PosnicPro.registers.reportSession = data._id;
@@ -812,6 +813,7 @@ PosnicPro.registers = {
             sheet.find('#in_Amount').text(summary.cashIn.toFixed(summary.digits));
             sheet.find('#out_Amount').text(summary.cashOut.toFixed(summary.digits));
             sheet.find('#received_Amount').text(summary.received.toFixed(summary.digits));
+            PosnicPro.registers.showInvoiceShare(sheet.find('#received_Amount'), summary.collections, summary.digits);
             sheet.find('#refund_Amount').text(summary.refunds.toFixed(summary.digits));
             sheet.find('#net_Amount').text(summary.net.toFixed(summary.digits));
             sheet.find('#total_sale').text(summary.total.toFixed(summary.digits));
@@ -826,6 +828,19 @@ PosnicPro.registers = {
             if (current()) unavailable();
         });
         return false;
+    },
+    // Keep this inside the receipt cell so it cannot be mistaken for
+    // another tender or added to the total when reading a printed report.
+    showInvoiceShare: function (received, collections, digits) {
+        var cell = received.parent();
+        cell.children('.register-invoice-share').remove();
+        if (!(collections > 0)) return;
+        var detail = $('<div class="register-invoice-share">').css({
+            fontSize: '0.92em', fontWeight: 'normal', marginBlockStart: '0.25em'
+        });
+        detail.append($('<span>').text(PosnicPro.i18n.t('lang_invoices_title', 'Invoices')), ' · ',
+            $('<bdi dir="ltr">').text(collections.toFixed(digits)));
+        cell.append(detail);
     },
     printSummaryFrame: function (contents) {
         var frame = $('<iframe aria-hidden="true">')
@@ -1147,11 +1162,10 @@ jQuery('.close_cashinOutbutton').click(function () {
 
 });
 
-// Check if denomination should be accessible based on total sales
 // The worksheet is independent of the confirmed cash tally. All amounts are
 // accumulated in the register's minor units, including fractional coins.
-PosnicPro.registers.checkDenominationAccess = function (totalSales) {
-    this.denomAllowed = totalSales > 0;
+PosnicPro.registers.checkDenominationAccess = function (totalSales, expectedCash) {
+    this.denomAllowed = totalSales > 0 || expectedCash > 0 || !!this.hasDenominationData;
     this.updateRegisterDenomTotal();
 };
 

@@ -40,6 +40,7 @@ test('history and reprint use the currency saved at close after an outlet change
   state.set('currencySign','JPY');
   data.currencyCode = 'KWD';
   data.reconciliation.digits = 3;
+  data.reconciliation.collections = 15.125;
   data.reconciliation.rows[0].expected = 140.125;
   data.reconciliation.rows[0].counted = 138.625;
   const response = details();
@@ -50,6 +51,7 @@ test('history and reprint use the currency saved at close after an outlet change
   button.trigger('click');
   requests.shift().ok({type:'success',data});
   assert.equal(prints[0].find('.print_register_currency').text(), 'KWD');
+  assert.equal(prints[0].find('.register-invoice-share').text(),'Invoices · 15.125');
   assert.equal(prints[0].find('#payment_types_print_tbody td').eq(1).text(), '140.125');
 });
 

@@ -43,6 +43,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.waitForFunction(sel => document.querySelectorAll(sel).length === 9, {}, results);
         const start = await counter();
         assert.ok(['Counter 701', 'Counter 704'].includes(start));
+        await page.$$eval(results, rows => rows[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+        assert.equal(await counter(), start, 'stationary pointer changed the filtered selection');
         if (start === 'Counter 701') {
             await press('ArrowDown');
             assert.equal(await counter(), 'Counter 702');
