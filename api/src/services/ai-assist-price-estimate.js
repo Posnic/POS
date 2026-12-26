@@ -1051,16 +1051,24 @@ async function fromChat(req, question, prefs, selected) {
     const data = {
       intent: 'help',
       answer: stock
-        ? check?.threshold
-          ? 'Open Low Stock for this branch and search for the item.\nCompare the quantity on hand with its alert level.'
-          : check?.quantity
-            ? 'Open Inventory → Items and search by name or SKU.\nCompare the branch quantity with the ' +
-              check.quantity +
-              ' requested.'
-            : 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
+        ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
         : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
+    if (check?.threshold) {
+      const gap = check.gap;
+      const guide = {
+        answer: gap
+          ? 'Open Low Stock for this branch and find the item.\nSubtract the quantity on hand from the alert level to see the shortfall.'
+          : 'Open Low Stock for this branch and search for the item.\nCompare the quantity on hand with its alert level.',
+      };
+      data.answer = guide.answer;
+    } else if (check?.quantity && validQuantity(check.quantity)) {
+      data.answer =
+        'Open Inventory → Items and search by name or SKU.\nCompare the branch quantity with the ' +
+        check.quantity +
+        ' requested.';
+    }
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
   }
