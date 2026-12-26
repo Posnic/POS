@@ -1,6 +1,6 @@
 // Never send a quote through the sale journal. Only opaque recovery IDs
 // survive a reload. Recovery checks the original document without selling.
-export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,sellerName,ready,refresh,saved,view}) {
+export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,seller,ready,refresh,saved,view}) {
     const button=document.createElement('button');
     const kind=invoice?'invoice':'quotation';
     button.id='save-'+kind;
@@ -32,6 +32,8 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     retry.textContent=t('lang_retry','Retry');
     const check=invoice?t('lang_invoice_draft_check','Check Invoices before creating another draft.'):
         t('lang_modern_quote_check','Check Quotes before starting another quotation.');
+    let sellerCode;
+    const withSeller=draft=>seller && draft ? {...draft,salesperson_code:sellerCode}:draft;
     let active, identity, pending=false, uncertain=false, reviewing=false;
     function clearMarker(){
         try{sessionStorage.removeItem(client.storageKey);}
@@ -62,7 +64,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     async function submit(){
         if(pending || !identity)return;
         if(reviewing){
-            if(current()!==active){
+            if(current()!==active || (seller && seller.value()!==sellerCode)){
                 retry.hidden=true;
                 alert.textContent=t('lang_modern_quote_changed','Check the cart and current prices before saving again.');
                 back.focus();
@@ -85,7 +87,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         try{
             // A disconnected confirmation may already have committed. Check the
             // original reference without issuing another write.
-            const result=await client.submit(identity,active?.draft,uncertain);
+            const result=await client.submit(identity,withSeller(active?.draft),uncertain);
             if(!root.contains(panel))return;
             uncertain=false;
             clearMarker();
@@ -160,6 +162,8 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     on(button,'click',async()=>{
         const attempt=current();
         if(!attempt || pending || panel.open)return;
+        if(seller && !seller.valid())return;
+        sellerCode=seller?.value();
         let result=attempt.pricing[kind];
         const request=++reviewRequest;
         open();
@@ -173,11 +177,13 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         if(client.review){
             info.textContent=t('lang_loading_3','Loading…');
             back.focus();
-            try{result=await client.review(attempt);}
-            catch{
+            try{result=await client.review(seller?{...attempt,draft:withSeller(attempt.draft)}:attempt);}
+            catch(error){
                 if(request!==reviewRequest || !panel.open)return;
                 info.textContent='';
-                alert.textContent=t('lang_unavailable','Unavailable');
+                alert.textContent=seller && error.response?.issue==='seller'
+                    ? t('lang_seller_inactive','Previous salesperson is inactive. Choose again.')
+                    : t('lang_unavailable','Unavailable');
                 return;
             }
             if(request!==reviewRequest || !panel.open || !root.contains(panel))return;
@@ -218,11 +224,11 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         info.textContent=invoice?t('lang_invoice_draft_notice','Saving moves these items to a draft and clears the cart. Stock and payments stay unchanged.'):
             t('lang_modern_quote_review','Saving creates a quotation and clears the cart. Stock and payments stay unchanged.');
         back.textContent=t('lang_cancel','Cancel');
-        // Seller credit belongs to a booked sale. The draft ledger cannot carry it.
-        const seller=sellerName?.();
-        if(seller)info.append(document.createElement('br'),
-            t('lang_salesperson','Salesperson')+' · '+String.fromCharCode(0x2068)+seller+String.fromCharCode(0x2069)+
-            ' — '+t('lang_not_saved','Not saved'));
+        if(invoice && result.seller){
+            const name=document.createElement('bdi');
+            name.textContent=result.seller;
+            info.append(document.createElement('br'),t('lang_salesperson','Salesperson')+' · ',name);
+        }
         retry.textContent=invoice?t('lang_save_draft','Save draft'):button.textContent;
         retry.hidden=false;
         back.focus();

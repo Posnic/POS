@@ -240,8 +240,16 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         try{await press('i');}finally{await page.keyboard.up('Alt');}
         await wait('#cart-invoice .primary:not([hidden])');
     };
+    const seller=process.argv.includes('--seller');
+    if(seller){
+        await press('F2');
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await press('Enter');
+        await wait('.seller-trigger.assigned');
+    }
     await press('F2');
     await open();
+    if(seller)assert.match(await page.$eval('#cart-invoice [role=status]',e=>e.innerText),/Meena/);
     await snap('review-draft');
     await press('Escape');
     assert.equal(await ledger.countDocuments(),14);
@@ -290,6 +298,13 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     await press('Enter');
     await wait('#invoice-browser .qb-detail dl');
     assert.equal(await page.$eval('#invoice-browser h2',e=>e.textContent),doc.invoice_id);
+    if(seller){
+        assert.deepEqual(doc.counter_seller,{id:'000000000000000000000154',code:'S014',via:'badge',name:'Meena'});
+        assert.ok(!JSON.stringify(doc).includes('PNSELL1-'));
+        assert.match(await page.$eval('#invoice-browser .qb-detail',e=>e.innerText),/Meena/);
+        assert.equal((await api({id:String(doc._id)})).body.seller,'Meena');
+        assert.equal(await db.collection('sales').countDocuments(),0);
+    }else assert.equal(doc.counter_seller,undefined);
     await snap('direct-draft');
     await press('Escape');
     await wait('#product-query:focus');
@@ -301,6 +316,10 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     assert.equal(await send({revision:'0'.repeat(64)}),409);
     assert.equal(await send({key,action:'recover'}),404);
     assert.equal(await send({key,expectedBranch:'000000000000000000000000'}),409);
+    if(seller){
+        assert.equal(await send({key,salesperson_code:'S001'}),409);
+        assert.equal(await send({key,salesperson_code:''}),409);
+    }
     const pair=await Promise.all([send({key}),send({key})]);
     assert.equal(typeof pair[0],'string');
     assert.equal(pair[0],pair[1]);
@@ -313,8 +332,48 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     assert.equal((await api({id:String(doc._id)})).status,404);
     assert.equal((await api({search:doc.invoice_id})).body.rows.length,0);
     assert.deepEqual(Object.keys(await ledger.findOne({_id:doc._id})).sort(),['_id','branch_id','counter_removed','license']);
+    assert.deepEqual(await counts(),before);
+    if(seller)await bookSellerDraft(page,db,await ledger.findOne({invoice_id:pair[0]}));
     await db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{invoices_enable:false}});
     assert.equal(await send({key}),403);
-    assert.deepEqual(await counts(),before);
     console.log('STATE draft review, lost reply, recovery, concurrent replay, direct view, deletion and disable passed');
+}
+
+async function bookSellerDraft(page,db,doc){
+    const scope={branch_id:doc.branch_id,license:doc.license};
+    const branch={_id:doc.branch_id,license:doc.license};
+    const buyer=await db.collection('customers').insertOne({...scope,name:'Invoice Buyer',status:'active'});
+    await db.collection('branches').updateOne(branch,{$set:{default_customer:buyer.insertedId}});
+    const team=db.collection('settings'),filter={...scope,kind:'sales_team'};
+    const issue=()=>page.evaluate(id=>new Promise(resolve=>window.PosnicPro.post({
+        url:'invoices/'+id+'/issue',data:'{}',quietStatuses:[400,409]
+    },body=>resolve(body.type),xhr=>resolve(xhr.status))),String(doc._id));
+    // Never give a replacement operator the original seller's credit.
+    await team.updateOne(filter,{$set:{'people.0.active':false,'people.1.code':'S014'}});
+    assert.equal(await issue(),400);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal((await db.collection('invoices').findOne({_id:doc._id})).issue_attempts,undefined);
+    await team.updateOne(filter,{$set:{'people.0.active':true,'people.0.code':'S099'}});
+    await db.collection('branches').updateOne(branch,{$set:{sales_team_enable:false}});
+    assert.equal(await issue(),400);
+    await db.collection('branches').updateOne(branch,{$set:{sales_team_enable:true}});
+    assert.equal(await issue(),'success');
+    assert.equal(await issue(),'success');
+    const sales=await db.collection('sales').find(scope).toArray();
+    assert.equal(sales.length,1);
+    const credit=sales[0].salesperson_credit;
+    assert.equal(credit.id,doc.counter_seller.id);
+    assert.equal(credit.code,'S099');
+    assert.equal(credit.via,'badge');
+    assert.equal(credit.cashier,'bakery');
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    const month=require('../../../api/src/services/sales-team').monthOf(credit.at,'America/New_York');
+    const rows=await page.evaluate(month=>new Promise((resolve,reject)=>window.PosnicPro.get({
+        url:'sales-team/report',data:{month}
+    },body=>resolve(body.data.rows),xhr=>reject(Error(String(xhr.status))))),month);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].id,credit.id);
+    assert.equal(rows[0].bills,1);
+    assert.equal(rows[0].net,4000);
+    console.log('STATE invoice badge persisted, roster revalidated, one monthly seller credit and one stock movement');
 }

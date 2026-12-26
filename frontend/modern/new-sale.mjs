@@ -1022,7 +1022,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     });
     const cartDocument=(client,invoice=false)=>mountQuotation(root,{
         actions:billActions,client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
-        sellerName:invoice && client.localOnly ? ()=>seller?.label() : undefined,
+        seller:invoice && client.localOnly ? seller : undefined,
         view:id=>{
             if(invoice && !client.localOnly){
                 showCart(true);

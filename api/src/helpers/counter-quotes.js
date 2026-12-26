@@ -45,6 +45,9 @@ function present(doc, options, today, detail, invoices) {
   if (!detail) return row;
   return {
     ...row,
+    ...(invoices && options.showSeller && doc.counter_seller
+      ? { seller: doc.counter_seller.name }
+      : {}),
     subtotal: doc.subtotal,
     discount: doc.discount?.computed,
     tax: doc.tax_total,
@@ -170,7 +173,7 @@ function buyerSnapshot(buyer) {
 
 // A quote is a document, never a held sale. Use only the authorized price
 // decision, and decline a lossy conversion before clearing the operator's cart.
-function prepare(pricing, buyer, inputs, policy, draft) {
+function prepare(pricing, buyer, inputs, policy, draft, seller) {
   if (policy?.needsApproval) return { issue: 'approval' };
   if (draft.create_customer_on_save) return { issue: 'customer' };
   if (draft.redeem_points !== undefined || draft.coupon_code || draft.tip_amount)
@@ -209,6 +212,7 @@ function prepare(pricing, buyer, inputs, policy, draft) {
     discount,
     customer_id: draft.customer_id,
     ...buyerSnapshot(buyer),
+    ...(seller ? { counter_seller: seller } : {}),
   };
   return { data, revision: fingerprint(data), total: money.total };
 }

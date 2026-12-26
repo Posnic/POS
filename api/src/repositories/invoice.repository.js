@@ -447,6 +447,8 @@ class InvoiceRepository extends BaseModel {
       if (context.counterInvoice) {
         doc._id = context.counterInvoice.id;
         doc.counter_revision = context.counterInvoice.revision;
+        // Only the reviewed counter path can attach a verified roster identity.
+        if (data.counter_seller) doc.counter_seller = data.counter_seller;
       }
       if (moneyPolicy.currencyCode) {
         doc.currencyCode = moneyPolicy.currencyCode;

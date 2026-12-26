@@ -159,6 +159,54 @@ beforeEach(() => {
   });
 });
 
+test('a counter draft keeps the seller identity, not a reassigned code or the issuer', async () => {
+  const original = { id: 'person-1', name: 'Ada', code: 'A', via: 'badge' };
+  mockGetInvoice.mockResolvedValue({
+    status: true,
+    data: invoice({ counter_revision: 'reviewed', counter_seller: original }),
+  });
+  mockEnrich.mockImplementation(async (c) => ({
+    ...c,
+    branchSettings: { sales_team_enable: true },
+  }));
+  collections.settings = {
+    findOne: jest.fn().mockResolvedValue({
+      people: [
+        { id: 'replacement', code: 'A', name: 'Other', active: true },
+        { id: original.id, code: 'B', name: 'Ada Lee', active: true },
+      ],
+    }),
+  };
+  expect((await booking.issueInvoice(INVOICE, ctx)).status).toBe(true);
+  expect(collections.settings.findOne).toHaveBeenCalledWith(
+    expect.objectContaining({
+      branch_id: new ObjectId(BRANCH),
+      license: new ObjectId(LICENSE),
+      kind: 'sales_team',
+    })
+  );
+  const [payload, , , context] = mockProcessSale.mock.calls[0];
+  expect(context.userName).toBe('owner');
+  expect(context.invoiceSeller).toEqual({ ...original, name: 'Ada Lee', code: 'B' });
+  expect(payload.salesperson_code).toBeUndefined();
+});
+
+test('inactive counter seller prevents booking before instant items or stock changes', async () => {
+  const person = { id: 'previous', code: 'A', name: 'Former', via: 'code' };
+  mockGetInvoice.mockResolvedValue({
+    status: true,
+    data: invoice({ counter_revision: 'reviewed', counter_seller: person }),
+  });
+  mockEnrich.mockImplementation(async (c) => ({
+    ...c,
+    branchSettings: { sales_team_enable: true },
+  }));
+  collections.settings = { findOne: async () => ({ people: [{ ...person, active: false }] }) };
+  expect((await booking.issueInvoice(INVOICE, ctx)).status).toBe(false);
+  expect(mockProcessSale).not.toHaveBeenCalled();
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+});
+
 test('the payload is the one the till would have built', async () => {
   const r = await booking.issueInvoice(INVOICE, ctx);
   expect(r.status).toBe(true);

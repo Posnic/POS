@@ -165,7 +165,7 @@ async function keyboardSale(req, res, next, operation) {
       const write =
         req.user.access?.sale?.write !== false &&
         (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0');
-      return { ...access, write };
+      return { ...access, write, showSeller: branch.sales_team_enable === true };
     };
     const quoteAccess = () => documentAccess(branch.quotes_enable);
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'invoices') {
@@ -173,7 +173,7 @@ async function keyboardSale(req, res, next, operation) {
         req.query,
         res,
         scope,
-        documentAccess(branch.invoices_enable),
+        invoiceAccess(),
         true
       );
     }
@@ -649,18 +649,32 @@ async function keyboardSale(req, res, next, operation) {
       const Customer = require('../repositories/customer.repository');
       const buyer = customer_id ? await new Customer().findById(customer_id) : null;
       if (customer_id && !buyer) return res.sendStatus(409);
+      let seller;
+      if (invoice && branch.sales_team_enable === true) {
+        const team = require('../services/sales-team');
+        const roster = await team.read(db, team.scope(scope.licenseId, scope.branchId));
+        try {
+          const selected = team.resolve(roster, req.body.salesperson_code, scope.userId, false);
+          if (selected.id) seller = selected;
+        } catch (error) {
+          if (error.status !== 400) throw error;
+          return res.status(409).json({ issue: 'seller' });
+        }
+      } else if (invoice && req.body.salesperson_code) return res.sendStatus(409);
       const proposal = quotes.prepare(
         result.data,
         buyer,
         items,
         result.data.discountPolicy,
-        req.body
+        req.body,
+        seller
       );
       if (req.body.action === 'review') {
         const { revision, issue, total } = proposal;
         return res.json({
           revision,
           issue,
+          ...(seller ? { seller: seller.name } : {}),
           total,
           items: result.data.items,
           header: result.data.header,

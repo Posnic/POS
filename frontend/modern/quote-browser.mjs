@@ -506,6 +506,12 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             for(const c of q.charges || [])row(c.name,c.amount);
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
+            if(localInvoices && q.seller){
+                const name=node('bdi',q.seller);
+                const seller=node('p',t('lang_salesperson','Salesperson')+' · ');
+                seller.append(name);
+                dates.before(seller);
+            }
             if(localInvoices && !q.currencyCode && !q.currencySymbol)
                 dates.after(node('small',t('lang_receipt_unspecified_currency',
                     '* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'))));

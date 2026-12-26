@@ -327,6 +327,27 @@ async function issueInvoice(invoiceId, context = {}, { payment } = {}) {
   }
   let payload;
   try {
+    // A draft has no earnings. Assign credit only when this invoice actually
+    // books a sale. Never resolve a reassigned badge or code to another person.
+    if (invoice.counter_revision && invoice.counter_seller) {
+      const team = require('./sales-team');
+      const selected = invoice.counter_seller;
+      if (saleContext.branchSettings?.sales_team_enable !== true)
+        throw new Error('Sales Team is disabled. Review the assigned salesperson before issuing.');
+      const roster = await team.read(
+        await BaseModel.getDb(),
+        team.scope(context.licenseId, context.branchId)
+      );
+      const person = roster.people.find((p) => p.active && p.id === selected.id);
+      if (!person)
+        throw new Error('The invoice salesperson is inactive. Review Sales Team before issuing.');
+      saleContext.invoiceSeller = {
+        id: person.id,
+        code: person.code,
+        name: person.name,
+        via: selected.via,
+      };
+    }
     payload = await buildSalePayload(invoice, saleContext, itemRepository);
   } catch (e) {
     await repo.releaseIssue(invoice, attempt, context);

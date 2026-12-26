@@ -2118,8 +2118,16 @@ const processSale = async (
     )
       finalSaleData.single_use_coupon = context.singleUseCoupon;
     // Server-issued invoices have one sale identity across operators and retries.
-    if (id === '' && context.invoiceBookingId)
+    if (id === '' && context.invoiceBookingId) {
       finalSaleData._id = new ObjectId(String(context.invoiceBookingId));
+      if (context.invoiceSeller) {
+        finalSaleData.salesperson_credit = {
+          ...context.invoiceSeller,
+          at: new Date(),
+          cashier: context.userName,
+        };
+      }
+    }
     if (extensionStock) {
       if (paymentStatus !== 'Paid')
         return { status: false, message: 'Allocated quantities require a completed payment.' };
