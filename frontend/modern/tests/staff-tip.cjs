@@ -12,7 +12,7 @@ module.exports=async function staffTip(page,{db,origin}){
     };
     async function configure(workforce,tips,marketing){
         const result=await db.collection('branches').updateOne({_id:branch._id},{$set:{
-            staff_shifts_enable:workforce,staff_tips_enable:tips,module_marketing_enable:marketing
+            staff_shifts_enable:workforce,staff_tips_enable:tips,module_marketing_enable:marketing,custom_charges_enable:marketing
         }});
         assert.equal(result.matchedCount,1);
         await page.reload({waitUntil:'domcontentloaded'});
@@ -150,6 +150,36 @@ module.exports=async function staffTip(page,{db,origin}){
     await page.click('#sale-tip .primary');
     await due('41.00');
     await snap('staff-tip-coupon');
+    const feeName='Long distance delivery service';
+    await page.click('.kb-extra summary');
+    await page.click('#charges');
+    await wait('#charge-name:focus');
+    await page.keyboard.type(feeName);
+    await press('Tab');
+    await page.keyboard.type('5');
+    await press('Enter');
+    await wait('#sale-charges .primary:enabled');
+    await page.click('#sale-charges .primary');
+    await due('46.00');
+    const original=page.viewport();
+    await page.select('.layout-choice','grid');
+    await page.setViewport({width:1024,height:768});
+    await wait('.bill-actions #charges');
+    for(const id of ['coupon','staff-tip','charges']){
+        assert.ok(await page.$eval('#'+id,el=>el.scrollWidth<=el.clientWidth+1),id);
+    }
+    assert.ok(await page.$eval('#charges',(el,name)=>el.getAttribute('aria-label').includes(name)
+        && el.innerText.includes('5.00'),feeName));
+    await snap('staff-tip-combined-touch');
+    await page.click('#charges');
+    await wait('#sale-charges li button');
+    assert.ok(await page.$eval('#sale-charges li',(el,name)=>el.innerText.includes(name),feeName));
+    await page.click('#sale-charges li button:last-child');
+    await wait('#sale-charges .primary:enabled');
+    await page.click('#sale-charges .primary');
+    await page.setViewport(original);
+    await page.select('.layout-choice','keyboard');
+    await due('41.00');
     await press('F9');
     await wait('#cash-given:focus');
     await press('Enter');

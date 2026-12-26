@@ -68,11 +68,13 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
         name.removeAttribute('aria-invalid');
         amount.removeAttribute('aria-invalid');
     }
-    function render() {
-        list.replaceChildren();
+    function render(quoteArrived=false) {
+        // Keep the focused or pressed button attached while tax is calculated.
+        if (!quoteArrived) list.replaceChildren();
         entries.forEach((entry,i)=>{
-            const row=document.createElement('li');
-            const edit=document.createElement('button');
+            const row=list.children[i] || document.createElement('li');
+            const edit=row.firstElementChild || document.createElement('button');
+            edit.replaceChildren();
             edit.append(isolated(entry.name),' · ',isolated(money(entry.amount)));
             if (entry.taxed) {
                 edit.append(document.createElement('br'));
@@ -80,7 +82,7 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
                 else edit.append(isolated(entry.tax_name),' ',isolated(money(entry.tax_amount)));
             }
             edit.setAttribute('aria-label',t('lang_action_edit','Edit')+' '+edit.textContent);
-            const remove=document.createElement('button');
+            const remove=row.lastElementChild || document.createElement('button');
             remove.textContent=t('lang_remove','Remove');
             remove.setAttribute('aria-label',remove.textContent+' '+entry.name);
             edit.onclick=()=>{
@@ -105,8 +107,10 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
                 refresh();
                 name.focus();
             };
-            row.append(edit,remove);
-            list.append(row);
+            if (!row.parentNode) {
+                row.append(edit,remove);
+                list.append(row);
+            }
         });
     }
     async function refresh() {
@@ -123,7 +127,7 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
             showTax(pricing.chargeOptions);
             entries=pricing.charges || [];
             ready=true;
-            render();
+            render(true);
             result.replaceChildren(t('lang_sale_total','Sale total')+' ',isolated(money(pricing.tip?.due ?? pricing.header.salesTotalForDoc)));
             if (entries.length===20) result.append(' · '+title+' '+editAmount(20)+'/'+editAmount(20));
             controls();
