@@ -4018,7 +4018,7 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
             currency: { $ifNull: ['$currencyCode', '$currency_code'] },
             dineType: '$dine_type',
           },
-          precision: { $max: '$currencyDigits' },
+          precision: { $max: { $ifNull: ['$currencyDigits', '$currency_digits'] } },
           sales_include_tax: {
             $sum: {
               $toDouble: {
@@ -4216,7 +4216,7 @@ module.exports = {
                 sales_id: 1,
                 currencyCode: 1,
                 currency_code: 1,
-                currencyDigits: 1,
+                currencyDigits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
                 customer_name: 1,
                 customer_phone: 1,
                 items_total: 1,
@@ -4281,7 +4281,7 @@ module.exports = {
           sales_id: 1,
           currencyCode: 1,
           currency_code: 1,
-          currencyDigits: 1,
+          currencyDigits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
           date: 1,
           string_date: {
             $dateToString: {

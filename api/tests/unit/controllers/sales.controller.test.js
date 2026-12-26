@@ -1553,12 +1553,12 @@ describe('SalesController', () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
-    test('preserves three decimal places and full receipt totals on page two', async () => {
-      salesService.getSaleById.mockResolvedValueOnce({
-        _id: VALID_ID,
-        currencyCode: 'KWD',
-        currencyDigits: 3,
-      });
+    test.each([
+      { currencyCode: 'KWD', currencyDigits: 3, currency_digits: 2 },
+      { currency_code: 'KWD', currency_digits: 3 },
+      { get: (key) => ({ currency_code: 'KWD', currency_digits: 3 })[key] },
+    ])('preserves three decimals and full receipt totals on page two for %j', async (money) => {
+      salesService.getSaleById.mockResolvedValueOnce({ _id: VALID_ID, ...money });
       salesHelper.calculateInstantMetrics.mockReturnValue({
         instantItems: [
           { total_amount: 2.125, item_quantity: 1 },

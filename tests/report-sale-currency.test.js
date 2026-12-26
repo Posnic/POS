@@ -30,8 +30,8 @@ test('Sales and Instant reports preserve each paid currency and precision on scr
     w.eval(src.slice(0, src.indexOf('$(document).ready')));
     const list = [
       {currencyCode:'EUR',currencyDigits:2,total_amount:21},
-      {currency_code:'JPY',currencyDigits:0,total_amount:500},
-      {currencyCode:'KWD',currencyDigits:3,total_amount:2.125},
+      {currency_code:'JPY',currency_digits:0,total_amount:500},
+      {currencyCode:'KWD',currencyDigits:3,currency_digits:2,total_amount:2.125},
       {total_amount:45}
     ].map((r,i) => ({
       ...r, _id:'sale'+i, sales_id:'S'+i, string_date:'25/12/2026 06:37',

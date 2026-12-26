@@ -3858,7 +3858,8 @@ class SalesController extends BaseController {
         sale.alternative_id ||
         (sale._id && sale._id.toString ? sale._id.toString() : '');
 
-      const digits = sale.currencyDigits;
+      // Legacy fields may only be accessible via get() on a hydrated sale.
+      const digits = sale.currencyDigits ?? sale.currency_digits ?? sale.get?.('currency_digits');
       const currencyDigits = Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2;
       const amountOf = (item) =>
         numberOrZero(item?.total ?? item?.total_amount ?? item?.line_total ?? item?.items_total, 0);
@@ -3895,7 +3896,7 @@ class SalesController extends BaseController {
       return this.success(
         res,
         {
-          currencyCode: sale.currencyCode || sale.currency_code,
+          currencyCode: sale.currencyCode || sale.currency_code || sale.get?.('currency_code'),
           currencyDigits,
           totalAmount: totalMinor / scale,
           totalQuantity: sortedItems.reduce((sum, item) => sum + quantityOf(item), 0),

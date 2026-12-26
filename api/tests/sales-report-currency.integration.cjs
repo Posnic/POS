@@ -27,6 +27,9 @@ test('detail and instant report projections retain branch-scoped receipt currenc
     await sales.insertMany(
       seed.map((row, i) => ({
         ...row,
+        ...(i < 2
+          ? { currencyDigits: null, currency_digits: row.currencyDigits }
+          : { currency_digits: 4 }),
         sales_total: row.items_total,
         branch_id: i === 3 ? new ObjectId() : branch,
         date: new Date(2026, 0, i + 1),

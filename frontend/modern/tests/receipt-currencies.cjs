@@ -16,7 +16,8 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         license:branch.license, branch_id:branch._id, user_id:user._id, user_name:'Till',
         date:new Date(now-i), updated_date:new Date(now-i), created_date:new Date(now-i),
         sale_process:'Add', payment_status:'Paid', payment_mode:'Cash',
-        sales_id:'QA-'+code, currencyCode:code, currencyDigits:digits,
+        sales_id:'QA-'+code, currencyCode:code,
+        ...(code==='EUR'?{currencyDigits:digits,currency_digits:4}:{currency_digits:digits}),
         discount: code === 'EUR' ? 3 : 0,
         customer_name:'Walk-in', customer_phone:'', sales_total:total, items_total:total, number_of_items:1,
         items:[{item_name:'Tea', item_status:'instant', item_quantity:1, item_price:total, total_amount:total}]

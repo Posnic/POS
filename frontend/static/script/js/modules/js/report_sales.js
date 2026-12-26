@@ -3,7 +3,7 @@ var salesReportFormatters = [];
 function salesReportMoney(row) {
     var code = row.currencyCode || row.currency_code;
     if (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code)) code = '';
-    var digits = row.currencyDigits;
+    var digits = row.currencyDigits == null ? row.currency_digits : row.currencyDigits;
     if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
     function format(amount) {
         if (!salesReportFormatters[digits]) {
