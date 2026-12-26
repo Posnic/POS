@@ -105,7 +105,8 @@ async function run(){
         if(process.argv.includes('--shift-roundtrip')){
             process.env.DEMO_MODE='true';
             await page.waitForSelector('#registerselect_form #choose_register_model',{visible:true});
-            return await require('./shift-roundtrip.cjs')(page,fixture);
+            await require('./shift-roundtrip.cjs')(page,fixture);
+            if(!counterInvoices)return;
         }
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));

@@ -51,7 +51,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     const api=query=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.get({
         url:'sales/keyboard-preview',data,quietStatuses:[400,403,404,409]
     },body=>resolve({status:200,body}),xhr=>resolve({status:xhr.status}))),{
-        kind:'invoices',expectedUser:session.user,expectedBranch:session.branch,...query
+        kind:'invoices',register_id:session.registerId,expectedUser:session.user,expectedBranch:session.branch,...query
     });
 
     await wait('.keyboard-sale');
@@ -59,6 +59,8 @@ exports.exercise=async(page,{db},session,docs)=>{
     if(process.argv.includes('--write-only') || process.argv.includes('--paired-invoices')){
         assert.equal(await invoiceDenied(page,session,'check-issue'),403);
         assert.equal(await invoiceDenied(page,session,'issue'),403);
+        for(const action of ['payment','check-payment'])assert.equal(await invoiceDenied(page,session,action),403);
+        console.log('STATE manual payment and status access refused');
     }
     if(process.argv.includes('--write-only')){
         assert.equal(await page.$('#saved-invoices'),null);
@@ -450,6 +452,16 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             };
             await startPayment();
             assert.ok(await page.$eval('#invoice-method',el=>Array.from(el.options).every(o=>['Cash','Card','UPI'].includes(o.value))));
+            const offer=(await api({id:String(doc._id)})).body;
+            const upi=process.argv.includes('--upi');
+            assert.deepEqual(offer.methods.slice().sort(),upi?['Card','Cash','UPI']:['Card','Cash']);
+            const attempt={action:'payment',request_id:'invalid-manual-payment',amount:10,method:'Cash',
+                expectedBalance:due,revision:offer.revision,paymentReview:offer.paymentReview};
+            for(const change of [{method:upi?'Other':'UPI'},{amount:due+1},{paymentReview:'changed'},{revision:2}])
+                assert.equal(await postIssue({...attempt,...change}),409);
+            for(const change of [{amount:0},{amount:1.001},{confirm:false},{reference:'A'.repeat(81)}])
+                assert.equal(await postIssue({...attempt,...change}),400);
+            assert.equal((await ledger.findOne({_id:doc._id})).balance,due);
             await snap('payment');
             await page.keyboard.type(String(due+1));
             await press('Enter');
@@ -459,7 +471,16 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await wait('#invoice-receive:focus');
             await startPayment();
             await page.keyboard.type('10');
+            const firstMethod=upi?'UPI':'Card';
+            await press('Tab');
+            await wait('#invoice-method:focus');
+            await press(firstMethod[0].toLowerCase());
+            await press('Tab');
+            await wait('#invoice-reference:focus');
+            await page.keyboard.type('TEST-10');
             const payment=await confirmPayment();
+            assert.equal(payment.method,firstMethod);
+            assert.equal(payment.reference,'TEST-10');
             assert.equal(payment.action,'payment');
             assert.equal(payment.amount,10);
             await wait('#invoice-receive');
@@ -500,6 +521,18 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.equal(paid.payment_revision,2);
             const settled=await db.collection('sales').findOne({_id:doc._id});
             assert.equal(settled.payment_pending,0);
+            if(process.argv.includes('--shift-roundtrip')){
+                const shift=await db.collection('cashregister').findOne({register_status:'Opened'});
+                assert.equal(String(shift._id),session.registerId);
+                assert.equal(shift.invoice_payment_locks.length,0);
+                assert.deepEqual(shift.invoice_collections.map(r=>[r.method,r.amount,r.request_id]),[
+                    [firstMethod.toLowerCase(),10,payment.request_id],['cash',due-10,final.request_id]
+                ]);
+                console.log('STATE two register collections matched original requests with no remaining locks');
+            }
+            assert.deepEqual(settled.invoice_payment_receipts.map(r=>r.input.method),[firstMethod,'Cash']);
+            assert.equal(settled.invoice_payment_receipts[0].input.reference,'TEST-10');
+            console.log('STATE reviewed tenders, reference, wrong method and malformed inputs',firstMethod,'Cash');
             assert.deepEqual(settled.invoice_payment_receipts.map(row=>row.amount),[10,due-10]);
             assert.equal(await db.collection('transaction').countDocuments({customer_id:doc.customer_id,type:'in'}),2);
             console.log('STATE partial, stale, missing, lost response, status only, ledger passed');
@@ -509,6 +542,48 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         await press('Escape');
         await wait('#product-query:focus');
         console.log('STATE named invoice cancel, credit refusal, retry, unpaid, seller, stock, focus passed');
+        if(process.argv.includes('--shift-roundtrip')&&process.argv.includes('--invoice-payment')){
+            const expected=100+due-10;
+            const origin=new URL(page.url()).origin;
+            assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
+            await page.goto(origin+'/public/dashboard.html#/registers');
+            try{
+                await page.waitForSelector('#counted_cash_amount',{visible:true,timeout:60000});
+            }catch(error){
+                await snap('invoice-register-error');
+                throw error;
+            }
+            await snap('invoice-tally');
+            assert.equal(Number(await page.$eval('#expected_cash_amount',el=>el.textContent)),expected);
+            await page.focus('#close_cash_edit');
+            await press('Enter');
+            await wait('.editable-input input:focus');
+            await page.keyboard.down('Control');
+            await press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.type(String(expected));
+            await press('Enter');
+            await page.waitForFunction(()=>document.querySelector('#diffrent_cash_amount')?.textContent==='0.00');
+            await wait('#register_cloeButton:enabled');
+            await page.focus('#register_cloeButton');
+            await snap('invoice-counted');
+            await page.evaluate(()=>{
+                window.PosnicPro.registers.printSummaryFrame=html=>{
+                    window.invoiceReport=new DOMParser().parseFromString(html,'text/html').body.textContent;
+                };
+            });
+            const closing=page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/registerClose'&&r.request().method()==='POST');
+            await press('Enter');
+            assert.equal((await closing).status(),200);
+            await page.waitForFunction(id=>window.invoiceReport?.includes(id),{},session.registerId);
+            const closed=await db.collection('cashregister').findOne({register_status:'Closed'});
+            assert.equal(String(closed._id),session.registerId);
+            assert.equal(closed.closing_expected,expected);
+            assert.equal(closed.closing_counted,expected);
+            assert.equal(closed.invoice_collections.length,2);
+            assert.equal(await postIssue({action:'check-payment',request_id:closed.invoice_collections[0].request_id}),409);
+            console.log('STATE counted and closed invoice cash, report intercepted, closed session denied',expected);
+        }
         return;
     }
     assert.equal(await page.$('#invoice-issue'),null);
