@@ -25,6 +25,14 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
     await press('Enter');
     await due('40.00');
     assert.ok(await page.$eval('#points',el=>el.hidden));
+    const lookups=[];
+    const observe=request=>{
+        if(request.method()==='POST' && new URL(request.url()).pathname==='/sales/keyboard-preview'){
+            const draft=JSON.parse(request.postData());
+            if(draft.customer_id)lookups.push(draft);
+        }
+    };
+    page.on('request',observe);
     await page.click('#choose-customer');
     await wait('#customer-picker input:focus');
     await page.keyboard.sendCharacter('Points Member');
@@ -32,7 +40,45 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
     await press('ArrowDown');
     await wait('#customer-picker .customer-result:focus');
     await press('Enter');
-    await page.waitForSelector('.kb-menu #points:enabled:not([hidden])');
+    if(repair==='paired'){
+        await page.waitForFunction(()=>document.querySelector('#choose-customer')?.innerText.includes('Points Member'));
+        await due('40.00');
+        page.off('request',observe);
+        assert.ok(lookups.length && lookups.every(row=>!row.discover_points));
+        assert.ok(await page.$eval('#points',el=>el.hidden));
+        assert.equal(await page.$('#pending-points'),null);
+        const status=await page.evaluate(draft=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-preview',data:JSON.stringify({...draft,redeem_points:2}),quietStatuses:[403]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),lookups.at(-1));
+        assert.equal(status,403);
+        const refused=await page.evaluate(draft=>new Promise(resolve=>{
+            const key=crypto.randomUUID();
+            window.PosnicPro.post({url:'sales',idempotencyKey:key,quietStatuses:[422],
+                data:JSON.stringify({...draft,idempotencyKey:key,redeem_points:2,loyalty_expected_value:1,
+                    sales_total:39,payment_mode:'Cash',multi_payment:{Cash:39}})},
+                ()=>resolve(200),xhr=>resolve([xhr.status,xhr.responseJSON?.unavailableAdjustment]));
+        }),lookups.at(-1));
+        assert.deepEqual(refused,[422,'points']);
+        assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal((await members.findOne({_id:member})).loyalty.points,20);
+        console.log('STATE paired points withheld, unchanged total and balance');
+        return;
+    }
+    await page.waitForSelector('.kb-menu #points:enabled:not([hidden])',{timeout:10000});
+    await press('F2');
+    await page.keyboard.sendCharacter('Croissant');
+    await press('Enter');
+    await due('80.00');
+    await press('ArrowDown');
+    await press('-');
+    await due('40.00');
+    page.off('request',observe);
+    assert.ok(lookups.length>=3);
+    assert.equal(lookups.filter(row=>row.discover_points===true).length,1);
+    assert.ok(lookups.every(row=>row.review_points===undefined && row.redeem_points===undefined));
+    console.log('STATE one discovery across customer selection, second item and quantity change');
     await page.focus('.kb-extra summary');
     await press('ArrowDown');
     await wait('#points:focus');
@@ -70,6 +116,7 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
         assert.equal(await page.$eval('#cash',el=>el.open),false);
         assert.ok(await page.$('#kb-save:disabled'));
         assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
+        assert.match(await page.$eval('#sale-cart > [role=status]',el=>el.innerText),/No payment taken.*Points 10.*Available 3/);
         await snap('points-changed');
         assert.equal(refusal.unavailableAdjustment,'points');
         assert.equal(refusal.pointsAvailable,3);
@@ -80,6 +127,17 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
         assert.ok(await page.$('#sale-points input[aria-invalid=true]'));
         assert.match(await page.$eval('#points-result',el=>el.innerText),/No payment taken/);
         await snap('points-recover');
+        await press('Tab');
+        await press('Tab');
+        await wait('#clear-points:focus');
+        await press('Enter');
+        await due('40.00');
+        await page.focus('.kb-extra summary');
+        await press('ArrowDown');
+        await wait('#points:focus');
+        assert.match(await page.$eval('#points',el=>el.textContent),/Points · 3$/);
+        await press('Enter');
+        await wait('#sale-points input:focus');
         await page.keyboard.sendCharacter('2');
         await press('Enter');
         await wait('#sale-points button.primary:enabled:focus');

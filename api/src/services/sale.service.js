@@ -1264,7 +1264,23 @@ const processSale = async (
     };
     let loyalty;
     const reviewedPoints = !preview && context.counterPoints;
-    if ((preview && pointsPreview) || reviewedPoints) {
+    let pointsOffer;
+    if (preview && pointsPreview?.discover && counter && pointsPreview.canReadCustomer === true) {
+      // Optional discovery must never reject a normal sale. It does not
+      // change pricing, enable redemption or travel with the saved draft.
+      if (pricingCustomer?.loyalty?.points > 0) {
+        try {
+          pointsOffer = await require('./loyalty-checkout').quotePoints(
+            data,
+            context,
+            pricingCustomer,
+            sale_tot_amount
+          );
+        } catch {
+          // The loyalty programme is unavailable. Keep the sale usable.
+        }
+      }
+    } else if ((preview && pointsPreview) || reviewedPoints) {
       if (counter && (reviewedPoints || pointsPreview.canReadCustomer === true)) {
         loyalty = await require('./loyalty-checkout').quotePoints(
           data,
@@ -1382,6 +1398,7 @@ const processSale = async (
         require('../utils/currency').counterPolicy(counterBranch).currencyDigits
       );
     }
+    if (preview && pointsOffer) decisionPricing.pointsOffer = pointsOffer;
     if (preview && loyalty) decisionPricing.loyalty = loyalty;
     if (preview) return { status: true, data: decisionPricing };
 

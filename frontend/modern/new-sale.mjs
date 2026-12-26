@@ -30,7 +30,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { displayCheck, branchCountry, savedPreview, recoverPoints, pendingPoints, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { displayCheck, branchCountry, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -256,7 +256,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     },t,options=>sellerSearch({...options,locale}));
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
-    let points;
+    let points, memberOffer;
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled)});
     const renderPoints=mountLoyalty(root,{
@@ -269,6 +269,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         },
         apply:offer=>{
             points=offer;
+            if(!offer)memberOffer=undefined;
             update();
             // An empty redemption hides the trigger during repricing. Keep
             // the next shortcut on the till instead of losing focus to body.
@@ -1094,6 +1095,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             couponCode='';
             points=undefined;
         }
+        if(!cart.size || memberOffer?.id!==customer.value)memberOffer=undefined;
         renderPoints(points);
         coupon?.render(couponCode,!cart.size);
         renderCharges?.(charges,!cart.size);
@@ -1126,7 +1128,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     async function priceCart(version,draft,discounted,firstPrice) {
         if (version!==revision || life.signal.aborted) return;
         try {
-            const pricing = firstPrice ?? await preview(draft);
+            const discover=pointsReview && draft.customer_id && !draft.redeem_points && !memberOffer;
+            const pricing = firstPrice ?? await preview(discover?{...draft,discover_points:true}:draft);
             if (version !== revision || life.signal.aborted) return;
             const total = quotedDue(pricing,draft,t);
             if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
@@ -1135,7 +1138,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 draft.zero_due_review=pricing.zeroDueReview;
                 if (total===0) review.textContent=t('lang_ask_review_sale','Review sale');
             }
-            renderPoints(points,pricing.loyalty);
+            if(discover && !firstPrice)memberOffer={id:draft.customer_id,offer:pricing.pointsOffer};
+            if(points && pricing.loyalty)memberOffer={id:draft.customer_id,offer:{balance:pricing.loyalty.balance}};
+            renderPoints(points,pricing.loyalty ?? memberOffer?.offer);
             if (points) {
                 if (pricing.loyalty?.used!==points.used || pricing.loyalty.discount!==points.discount)
                     throw Error('Points changed. Check or remove the points.');
@@ -1179,12 +1184,20 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
                 keyboard.clear();
-                if (points && error.response?.unavailableAdjustment==='points') {
-                    const balance=error.response.pointsAvailable;
-                    if(Number.isSafeInteger(balance) && balance>=0)renderPoints(points,{balance});
-                }
                 status.textContent = couponCode && error.response?.couponIssue==='expired'
                     ? coupon.markExpired() : error.message;
+                if (points && error.response?.unavailableAdjustment==='points') {
+                    const balance=error.response.pointsAvailable;
+                    if(Number.isSafeInteger(balance) && balance>=0){
+                        renderPoints(points,{balance});
+                        if(points.used>balance){
+                            const count=new Intl.NumberFormat(locale).format;
+                            status.textContent=[t('lang_hold_unpaid','No payment taken'),
+                                t('lang_points','Points')+' '+count(points.used),
+                                t('lang_available','Available')+' '+count(balance)].join(' · ');
+                        }
+                    }
+                }
                 recoverShift(error,status,update);
                 amountDue('—');
             }

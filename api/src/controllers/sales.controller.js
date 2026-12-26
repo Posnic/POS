@@ -1037,6 +1037,7 @@ class SalesController extends BaseController {
           message: 'Check the customer balance and points before continuing.',
         });
       if (payload.loyalty_expected_value !== undefined) {
+        if (!require('../services/loyalty-checkout').localCounterPoints()) return pointsRefused();
         if (
           processValue !== 'Add' ||
           payload.business_decision_id ||

@@ -141,16 +141,16 @@ async function keyboardSale(req, res, next, operation) {
         });
     }
     const canFind = sales.checkPermission('customer', 'read', req.user);
+    const canUsePoints = () =>
+      canFind &&
+      req.user.access?.customer?.read !== false &&
+      sales.checkPermission('customers', 'read', req.user) &&
+      sales.checkPermission('sales', 'read', req.user) &&
+      require('../services/loyalty-checkout').localCounterPoints();
     const listPoints = operation === 'pendingPoints';
     if (listPoints || operation === 'recoverPoints') {
       res.set('Cache-Control', 'no-store');
-      if (
-        !canFind ||
-        req.user.access?.customer?.read === false ||
-        !sales.checkPermission('customers', 'read', req.user) ||
-        !sales.checkPermission('sales', 'read', req.user)
-      )
-        return res.sendStatus(403);
+      if (!canUsePoints()) return res.sendStatus(403);
       const { expectedUser, expectedBranch, saleId } = req.body || {};
       if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
         return res.sendStatus(409);
@@ -417,6 +417,7 @@ async function keyboardSale(req, res, next, operation) {
         customerFields,
         canReturn,
         canPreview: sales.checkPermission('sales', 'read', req.user),
+        ...(kind === 'tiles' && start === 0 && canUsePoints() ? { pointsReview: true } : {}),
         digits: money.currencyDigits,
         registerName: register?.register_name,
         registerId: register?._id,
@@ -474,14 +475,11 @@ async function keyboardSale(req, res, next, operation) {
     // Only an explicit points review reads the balance. No extra lookup on scans.
     let pointsPreview;
     if (req.body.review_points === true || req.body.redeem_points !== undefined) {
-      if (
-        !canFind ||
-        req.user.access?.customer?.read === false ||
-        !sales.checkPermission('customers', 'read', req.user)
-      )
-        return res.sendStatus(403);
+      if (!canUsePoints()) return res.sendStatus(403);
       if (!customer_id) return res.sendStatus(422);
       pointsPreview = { canReadCustomer: true, points: req.body.redeem_points };
+    } else if (customer_id && req.body.discover_points === true && canUsePoints()) {
+      pointsPreview = { canReadCustomer: true, discover: true };
     }
     const { charges, tip_amount, tip_in_total } = req.body;
     if (charges !== undefined && !chargesEnabled)

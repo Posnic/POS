@@ -434,6 +434,19 @@ test('first register payment survives eight bill numbers already issued at a sib
   assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
 });
 
+test('reviewed points require a single local checkout authority', () => {
+  const { localCounterPoints } = require('../src/services/loyalty-checkout');
+  assert.equal(localCounterPoints({}), true);
+  assert.equal(localCounterPoints({ POSNIC_DESKTOP: '1', POSNIC_SYNC_PAIRED: '0' }), true);
+  assert.equal(localCounterPoints({ POSNIC_KEY: 'fixture' }), false);
+  assert.equal(localCounterPoints({ POSNIC_DESKTOP: '1', POSNIC_KEY: 'fixture' }), true);
+  for (const env of [{ POSNIC_CLOUD: '1' },
+    { POSNIC_SYNC_PAIRED: '1' }, { POSNIC_SYNC_PAIRED: 'unknown' }]) {
+    assert.equal(localCounterPoints(env), false);
+    assert.equal(localCounterPoints({ ...env, POSNIC_DESKTOP: '1' }), false);
+  }
+});
+
 test('till points preview keeps the selected amount exact without spending or reserving it', async () => {
   const branch_id = new ObjectId(context.branchId);
   const license = new ObjectId(context.licenseId);
@@ -456,6 +469,17 @@ test('till points preview keeps the selected amount exact without spending or re
     const normal = await sales.previewSale(structuredClone(draft), counter);
     assert.equal(normal.status, true, normal.message);
     assert.equal(normal.data.loyalty, undefined);
+    assert.equal(normal.data.pointsOffer, undefined);
+    const discover = () => quote(undefined, {}, { discover: true });
+    const suggested = await discover();
+    assert.deepEqual(suggested.data.pointsOffer, { balance: 20 });
+    assert.equal(suggested.data.loyalty, undefined);
+    assert.deepEqual(suggested.data.header, normal.data.header);
+    await db.collection('loyalty_config').updateOne({ _id: rules._id }, { $set: { enabled: false } });
+    const disabled = await discover();
+    assert.equal(disabled.data.pointsOffer, undefined);
+    assert.deepEqual(disabled.data.header, normal.data.header);
+    await db.collection('loyalty_config').updateOne({ _id: rules._id }, { $set: { enabled: true } });
     const offer = await quote(undefined);
     assert.deepEqual(offer.data.loyalty, { balance: 20 });
     assert.equal(offer.data.header.salesTotalForDoc, 32);

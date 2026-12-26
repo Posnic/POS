@@ -248,7 +248,7 @@ async function start(client) {
         }}:{}),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
-        pendingPoints:session.canPreview && session.canFind ? async ()=>{
+        pendingPoints:session.pointsReview ? async ()=>{
             check();
             const result=await post('sales/keyboard-points-pending',{
                 ...shift,expectedBranch:session.branch,expectedUser:session.user
@@ -256,7 +256,7 @@ async function start(client) {
             check();
             return result.pending;
         }:undefined,
-        recoverPoints:session.canPreview && session.canFind ? async saleId=>{
+        recoverPoints:session.pointsReview ? async saleId=>{
             check();
             const result=await post('sales/keyboard-points-recovery',{
                 saleId,...shift,expectedBranch:session.branch,expectedUser:session.user

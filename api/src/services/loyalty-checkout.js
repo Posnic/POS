@@ -8,6 +8,20 @@ const { withBranchScope } = require('./branch-scope');
 const { calculateSaleHeader } = require('./sale-header');
 const { policy } = require('../utils/currency');
 
+// Local checkout claims serialize only sales sharing this database.
+// A paired till cannot safely spend a copy of a cloud balance.
+function localCounterPoints(env = process.env) {
+  const { isMultiTenant } = require('../db/tenant-context');
+  const { resolveMode } = require('../utils/runtime-info');
+  return (
+    !isMultiTenant() &&
+    // Desktop also sets POSNIC_KEY for the installation. Pairing is separate.
+    resolveMode(env) !== 'cloud' &&
+    env.POSNIC_CLOUD !== '1' &&
+    (!env.POSNIC_SYNC_PAIRED || env.POSNIC_SYNC_PAIRED === '0')
+  );
+}
+
 // The caller supplies the customer already resolved under the shop's sharing
 // policy. Only the issuing branch can quote a redemption on its balance.
 async function quotePoints(data, context, buyer, subtotal, requested) {
@@ -318,4 +332,4 @@ async function recoverPoints(db, sale, license) {
   ));
 }
 
-module.exports = { quotePoints, claimPoints, settlePoints, recoverPoints };
+module.exports = { localCounterPoints, quotePoints, claimPoints, settlePoints, recoverPoints };

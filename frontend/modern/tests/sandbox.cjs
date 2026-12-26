@@ -258,19 +258,22 @@ async function run(){
             await require('./points-save.cjs')(page,fixture,process.argv.includes('--points-recovery'));
             return;
         }
+        if(process.argv.includes('--paired-points')){
+            assert.equal(fixture.db.databaseName,'new_sale_review');
+            const prior=process.env.POSNIC_SYNC_PAIRED;
+            try{
+                process.env.POSNIC_SYNC_PAIRED='1';
+                await page.reload({waitUntil:'domcontentloaded'});
+                await require('./loyalty-hold.cjs')(page,fixture,false,'paired');
+            }finally{
+                if(prior===undefined)delete process.env.POSNIC_SYNC_PAIRED;
+                else process.env.POSNIC_SYNC_PAIRED=prior;
+            }
+            return;
+        }
         const repair=process.argv.includes('--points-reopen')?'reopen':process.argv.includes('--points-repair');
         if(repair || process.argv.includes('--loyalty-hold') || process.argv.includes('--points-payment')){
-            // Exercise read-only review before final redemption is enabled.
-            // Request the actual offer from the isolated API, never fake it.
-            await page.setRequestInterception(true);
-            page.on('request',request=>{
-                const url=new URL(request.url());
-                if(url.origin===fixture.origin && url.pathname==='/sales/keyboard-preview' && request.method()==='POST'){
-                    const draft=JSON.parse(request.postData());
-                    if(draft.customer_id)return request.continue({postData:JSON.stringify({...draft,review_points:true})});
-                }
-                return request.continue();
-            });
+            // Exercise normal customer selection without rewriting requests.
             await require('./loyalty-hold.cjs')(page,fixture,repair || process.argv.includes('--points-payment'),repair);
             return;
         }
