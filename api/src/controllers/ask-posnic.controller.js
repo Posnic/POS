@@ -1905,6 +1905,20 @@ class AskPosnicController {
         );
       const daily = require('../services/ai-assist-daily-measure');
       const totalPrompt = daily.totalLocale(question);
+      const selection =
+        req.body.conversation_id &&
+        !req.body.period &&
+        preferences.store_conversations &&
+        daily.totalChoice(question);
+      const selectedReport =
+        selection &&
+        daily.resolveTotalChoice(
+          selection,
+          await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          }),
+          String(req.tenantContext.branchId)
+        );
       const contextNeeded =
         !!totalPrompt ||
         !!stockChange ||
@@ -1920,6 +1934,7 @@ class AskPosnicController {
           }))
         : null;
       const followup =
+        selectedReport ||
         stockFollowup ||
         (totalPrompt &&
           daily.totalFollowup(
@@ -2565,7 +2580,9 @@ class AskPosnicController {
           (contextNeeded || walletPrior.awaiting_name) &&
           loyaltyReport.follow(question, walletPrior)) ||
         loyaltyReport.parse(question);
-      const questionIntent = wallet ? 'loyalty_points' : assistant.intentFrom(question);
+      const questionIntent = wallet
+        ? 'loyalty_points'
+        : selectedReport?.intent || assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
       const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
       const manualCustomerPrice =
@@ -2722,7 +2739,7 @@ class AskPosnicController {
           state === 'community' &&
           recordedTotal &&
           require('../services/ai-assist-daily-measure').manualMeasure(
-            question,
+            selectedReport?.label || question,
             questionIntent,
             preferences.response_language
           );
@@ -3392,7 +3409,7 @@ class AskPosnicController {
         )
           data.answer =
             require('../services/ai-assist-daily-measure').manualMeasure(
-              question,
+              selectedReport?.label || question,
               intent,
               preferences.response_language
             ) || data.answer;
@@ -3499,6 +3516,14 @@ class AskPosnicController {
             : {}),
           ...(followup.calendarChoice
             ? { pending_calendar: followup.calendarChoice, period_selection: true }
+            : {}),
+          ...(followup.totalSelection && preferences.store_conversations
+            ? {
+                pending_daily_total: {
+                  ...followup.totalSelection,
+                  branch: String(req.tenantContext.branchId),
+                },
+              }
             : {}),
           ...(followup.pending_profit ? { pending_profit: followup.pending_profit } : {}),
           ...(explicitParts?.components
@@ -4414,7 +4439,7 @@ class AskPosnicController {
           period,
           inheritedTender && (!followup.reuseReportWindow || followup.keepTender)
             ? question + ' ' + inheritedTender
-            : question,
+            : selectedReport?.label || question,
           intent === 'sales' ? 'recorded_total' : intent,
           recentRange,
           customerName,
@@ -5512,7 +5537,7 @@ class AskPosnicController {
           false,
           ['profit', 'gross_profit'].includes(intent) && !sessionWindow && !measureRange
             ? require('../services/ai-assist-daily-report').dailyReport(
-                question,
+                selectedReport?.label || question,
                 intent,
                 preferences.response_language,
                 period
