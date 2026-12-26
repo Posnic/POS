@@ -1019,6 +1019,8 @@
 ["post","/users/recovery/reset","post_users_recovery_reset"],
 ["get","/users/recovery/codes","get_users_recovery_codes"],
 ["post","/users/recovery/codes","post_users_recovery_codes"],
+["get","/registers/counterMessages","get_registers_counterMessages"],
+["post","/registers/counterMessages","post_registers_counterMessages"],
 ["get","/registers/getDataChanges","get_registers_getDataChanges"],
 ["get","/registers/getcashField","get_registers_getcashField"],
 ["get","/registers/registerReportTable","get_registers_registerReportTable"],
