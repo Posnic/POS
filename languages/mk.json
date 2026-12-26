@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Додајте action и group_sku. Користете различен SubItem_SKU за секој ред. Шифрите и баркодовите на главниот производ се игнорираат. За тежина внесете kg или g во unit. Отстранете ги празните редови.",
+  "lang_lv_subitems": "create → Автоматско создавање на SKU што недостасуваат. update → Item_SKU = главен производ · Item_SKU + SubItem_SKU = варијанта.",
   "lang_lv_1_change_n_unchanged": "Промени 1 · Нема промена {n}",
   "lang_lv_1_change_saved": "Зачуван · Промени 1",
   "lang_lv__count_changes_n_unchanged": "Промени {count} · Нема промена {n}",

@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "הוסיפו action ו־group_sku. לכל שורה נדרש SubItem_SKU ייחודי. קוד המוצר הראשי והברקוד שלו לא ייובאו. למכירה במשקל הזינו kg או g בשדה unit. הסירו שורות ריקות.",
+  "lang_lv_subitems": "create → קודים חסרים נוצרים אוטומטית. update → Item_SKU = מוצר אב · Item_SKU + SubItem_SKU = גרסה.",
   "lang_lv_1_change_n_unchanged": "שינויים 1 · אין שינוי {n}",
   "lang_lv_1_change_saved": "נשמר · שינויים 1",
   "lang_lv__count_changes_n_unchanged": "שינויים {count} · אין שינוי {n}",

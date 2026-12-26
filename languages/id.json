@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Tambahkan action dan group_sku. Gunakan SubItem_SKU unik di setiap baris. Kode dan kode batang produk induk diabaikan. Untuk penjualan berdasarkan berat, isi unit dengan kg atau g. Hapus baris kosong.",
+  "lang_lv_subitems": "create → SKU yang kosong dibuat otomatis. update → Item_SKU = produk induk · Item_SKU + SubItem_SKU = varian.",
   "lang_lv_1_change_n_unchanged": "Perubahan 1 · Tidak ada perubahan {n}",
   "lang_lv_1_change_saved": "Disimpan · Perubahan 1",
   "lang_lv__count_changes_n_unchanged": "Perubahan {count} · Tidak ada perubahan {n}",

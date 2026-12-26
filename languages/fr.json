@@ -18,7 +18,7 @@
   "lang_lv_remove_combination": "Retirer la combinaison",
   "lang_lv_add_another_combination": "Ajouter une autre combinaison",
   "lang_lv_add_an_attribute_and_a_combination": "Ajoutez un attribut et une combinaison.",
-  "lang_lv_subitems": "Ajoutez action et group_sku. Utilisez un SubItem_SKU distinct par ligne. Les SKU et codes-barres parents sont ignorés. Pour la vente au poids, indiquez kg ou g dans la colonne unit. Retirez les lignes vides.",
+  "lang_lv_subitems": "create → Les SKU manquants sont générés automatiquement. update → Item_SKU = produit parent · Item_SKU + SubItem_SKU = variante.",
   "lang_lv_use_one_row_per_combination_for_create_rep": "Utilisez une ligne par combinaison. Pour create, répétez le premier SKU dans group_sku. Pour append, utilisez le SKU d’un membre du groupe enregistré. Pour une mise à jour, modifiez un export. Les cellules vides conservent les valeurs. Saisissez 0 pour mettre une valeur à zéro.",
   "lang_lv_no_linked_variants_in_this_branch": "Aucune variante liée dans ce point de vente.",
   "lang_lv_choose_utf_8_csv_up_to_5_000_rows": "Choisir un CSV UTF-8 de 5 000 lignes maximum",

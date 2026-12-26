@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Добавьте action и group_sku. Укажите уникальный SubItem_SKU в каждой строке. Артикул и штрихкод основного товара игнорируются. При продаже на вес введите kg или g в unit. Удалите пустые строки.",
+  "lang_lv_subitems": "create → Недостающие SKU создаются автоматически. update → Item_SKU = основной товар · Item_SKU + SubItem_SKU = вариант.",
   "lang_lv_1_change_n_unchanged": "Изменения 1 · Без изменений {n}",
   "lang_lv_1_change_saved": "Сохранено · Изменения 1",
   "lang_lv__count_changes_n_unchanged": "Изменения {count} · Без изменений {n}",

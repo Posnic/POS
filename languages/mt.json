@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Żid action u group_sku. Uża SubItem_SKU uniku għal kull ringiela. Il-kodiċi u l-barkowd tal-prodott ewlieni jiġu injorati. Għall-bejgħ bil-piż daħħal kg jew g f’unit. Neħħi r-ringieli vojta.",
+  "lang_lv_subitems": "create → L-SKU neqsin jinħolqu awtomatikament. update → Item_SKU = prodott ewlieni · Item_SKU + SubItem_SKU = varjant.",
   "lang_lv_1_change_n_unchanged": "Bidliet 1 · L-ebda bidla {n}",
   "lang_lv_1_change_saved": "Salvat · Bidliet 1",
   "lang_lv__count_changes_n_unchanged": "Bidliet {count} · L-ebda bidla {n}",

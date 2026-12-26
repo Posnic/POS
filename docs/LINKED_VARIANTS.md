@@ -6,7 +6,7 @@ Use **Items → Linked variants** for grouped items. The standard item importer 
 
 Download the example or export existing variants. Use UTF-8 and preserve identifier columns as text in spreadsheets, especially leading zeros. Comma, semicolon and tab separators are supported. Quote fields containing separators or quotes and double embedded quotes. Use a decimal point without thousands separators.
 
-Each row represents one sellable combination. These rows create two shirts.
+The example download uses item_sku for the parent and sku for the child. The subitem worksheet instructions below cover generated codes. Older files can still identify groups by a member SKU. These rows use that older format.
 
     action,group_sku,product,sku,barcode,selling_price,stock,attr:Colour,attr:Size,attr:Fabric
     create,TS-01,Café shirt,TS-01,001230,24.50,8,青,S,Cotton
@@ -23,10 +23,12 @@ Check the proposed mappings. Map custom columns to **Attribute** and name each o
 
 Save a copy of one sheet as CSV UTF-8. Format identifiers as text before entering them. Verify that leading zeros and long numbers have survived the conversion. Keep one heading row and one row per option. Blank separator rows are skipped and still count toward the original record numbers. An XLSX file cannot be imported directly.
 
-1. Add **action** and **group_sku**. Choose create or append. Give each option its own confirmed **SubItem_SKU**. Repeat one member SKU for each new family or an existing member SKU for additions. Parent Item_SKU and Item_Barcode are ignored because different products can share them. Never infer a family from these codes.
+1. Add **action**. For **create**, repeat the parent **Item_SKU** and give each option a distinct **SubItem_SKU**. Keep both headings even when cells are blank. A blank parent SKU groups rows by product name and category. Use explicit parent codes for similarly named products. Missing SKUs are generated during preview. Save the export for future updates. A parent barcode belongs only to the parent. It is never copied onto a child.
 2. Check **Item_Name** maps to product, **SubItem_Name** to the Option attribute and **SubItem_barcode** to barcode. A missing barcode is allowed. Use **Selling_Price_SubItem**, **Cost_Price_SubItem** and **Stock_Count_SubItem** for selling price, cost and opening stock. Enter a confirmed cost on new subitems. Use zero only when intended. For ordinary CSV creation a mapped cost column also requires a value. Omitting the column in an ordinary file uses the shop's default zero cost.
 3. Match **Category** to one active category in the selected branch. Create missing categories separately. Keep each family in one category and unit. **Sell_by_Unit_or_Fraction** maps to sale_mode. Unit sales use qty. For fraction, add a **unit** column and explicitly choose kg or g for weighed sales. Check that quantities, prices and costs use that same basis. No conversion is performed. Other fractional measures require separate review.
 4. Review the preview before applying. To update, start from a fresh linked export. Category, sale mode and unit are checked against saved values. This workflow does not change them on existing items.
+
+For **update**, include both SKU headings. A blank SubItem_SKU targets only the parent name or parent barcode. Supply only action, Item_SKU, an empty SubItem_SKU and the parent fields to change. The non-sellable parent has no stock or price. Its display name is exported as parent_name, separate from the original product name on each child. Both SKUs together target only that child. For stock changes, use the exported current_stock as the expected balance. Unknown parents, mismatched children and ambiguous rows block the batch. Use append with a known parent and a fresh child SKU for additions. Existing files without an Item_SKU column can still use group_sku.
 
 ## Preview, recovery and limits
 
@@ -40,6 +42,6 @@ Use one active branch with item read and write permission. Shared items and auto
 
 ## Design references
 
-[WooCommerce's CSV guide](https://woocommerce.com/document/product-csv-importer-exporter/) explains mapping and parent SKU links. Posnic uses a sellable member SKU because its families have no separate parent item.
+[WooCommerce's CSV guide](https://woocommerce.com/document/product-csv-importer-exporter/) explains mapping and parent SKU links. Posnic stores parent metadata on the first member of a linked group. Keep this member active to retain the parent identity.
 
 [Shopify's product CSV guide](https://help.shopify.com/en/manual/products/import-export/using-csv) explains dependencies between option columns and variant identity. Here a conflicting identity stops preview. [Shopify's inventory CSV guide](https://help.shopify.com/en/manual/products/inventory/getting-started-with-inventory/inventory-csv) distinguishes expected and desired stock per location. This workflow checks the active branch and compares the saved quantity before applying an adjustment.

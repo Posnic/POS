@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Dodajte action in group_sku. Za vsako vrstico uporabite enoličen SubItem_SKU. Šifre in črtne kode glavnega izdelka se prezrejo. Pri prodaji po teži v unit vnesite kg ali g. Odstranite prazne vrstice.",
+  "lang_lv_subitems": "create → Manjkajoče SKU se ustvarijo samodejno. update → Item_SKU = glavni izdelek · Item_SKU + SubItem_SKU = različica.",
   "lang_lv_1_change_n_unchanged": "Spremembe 1 · Brez sprememb {n}",
   "lang_lv_1_change_saved": "Shranjeno · Spremembe 1",
   "lang_lv__count_changes_n_unchanged": "Spremembe {count} · Brez sprememb {n}",

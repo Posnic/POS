@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "添加 action 和 group_sku 列。每行使用唯一的 SubItem_SKU。系统会忽略主商品的编码和条码。称重销售时，请在 unit 列填写 kg 或 g。删除空行。",
+  "lang_lv_subitems": "create → 自动生成缺失的 SKU. update → Item_SKU = 父商品 · Item_SKU + SubItem_SKU = 变体.",
   "lang_lv_1_change_n_unchanged": "变更 1 · 没有变化 {n}",
   "lang_lv_1_change_saved": "已保存 · 变更 1",
   "lang_lv__count_changes_n_unchanged": "变更 {count} · 没有变化 {n}",

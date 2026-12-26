@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action અને group_sku ઉમેરો. દરેક પંક્તિમાં અલગ SubItem_SKU આપો. મુખ્ય વસ્તુના કોડ અને બારકોડ અવગણવામાં આવશે. વજન માટે unit માં kg અથવા g લખો. ખાલી પંક્તિઓ દૂર કરો.",
+  "lang_lv_subitems": "create → ખૂટતા SKU આપમેળે બને છે. update → Item_SKU = મુખ્ય વસ્તુ · Item_SKU + SubItem_SKU = પ્રકાર.",
   "lang_lv_1_change_n_unchanged": "ફેરફારો 1 · કોઈ ફેરફાર નથી {n}",
   "lang_lv_1_change_saved": "સાચવેલું · ફેરફારો 1",
   "lang_lv__count_changes_n_unchanged": "ફેરફારો {count} · કોઈ ફેરફાર નથી {n}",

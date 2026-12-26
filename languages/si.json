@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action සහ group_sku එක් කරන්න. එක් එක් පේළියට වෙනස් SubItem_SKU යොදන්න. ප්‍රධාන භාණ්ඩයේ කේතය සහ තීරු කේතය නොසලකා හරියි. බර අනුව විකිණීමට unit යටතේ kg හෝ g යොදන්න. හිස් පේළි ඉවත් කරන්න.",
+  "lang_lv_subitems": "create → හිස් SKU ස්වයංක්‍රීයව ජනනය වේ. update → Item_SKU = ප්‍රධාන භාණ්ඩය · Item_SKU + SubItem_SKU = ප්‍රභේදය.",
   "lang_lv_1_change_n_unchanged": "වෙනස්කම් 1 · වෙනසක් නැත {n}",
   "lang_lv_1_change_saved": "සුරකින · වෙනස්කම් 1",
   "lang_lv__count_changes_n_unchanged": "වෙනස්කම් {count} · වෙනසක් නැත {n}",

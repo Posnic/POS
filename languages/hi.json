@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action और group_sku जोड़ें। हर पंक्ति में अलग SubItem_SKU दें। मुख्य उत्पाद के कोड और बारकोड को अनदेखा किया जाएगा। वज़न के लिए unit में kg या g लिखें। खाली पंक्तियाँ हटाएँ।",
+  "lang_lv_subitems": "create → खाली SKU अपने आप बनते हैं. update → Item_SKU = मुख्य उत्पाद · Item_SKU + SubItem_SKU = विकल्प.",
   "lang_lv_1_change_n_unchanged": "बदलाव 1 · कोई बदलाव नहीं {n}",
   "lang_lv_1_change_saved": "सेव किया गया · बदलाव 1",
   "lang_lv__count_changes_n_unchanged": "बदलाव {count} · कोई बदलाव नहीं {n}",

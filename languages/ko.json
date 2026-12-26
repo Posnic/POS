@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action 및 group_sku 열을 추가하고 행마다 고유한 SubItem_SKU를 입력하세요. 상위 상품의 코드와 바코드는 무시됩니다. 무게로 판매할 경우 unit 열에 kg 또는 g을 입력하세요. 빈 행을 삭제하세요.",
+  "lang_lv_subitems": "create → 빈 SKU 자동 생성. update → Item_SKU = 상위 상품 · Item_SKU + SubItem_SKU = 옵션.",
   "lang_lv_1_change_n_unchanged": "변경 사항 1 · 변경 없음 {n}",
   "lang_lv_1_change_saved": "저장됨 · 변경 사항 1",
   "lang_lv__count_changes_n_unchanged": "변경 사항 {count} · 변경 없음 {n}",

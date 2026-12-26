@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Lisage action ja group_sku. Kasutage igal real kordumatut SubItem_SKU väärtust. Põhitoote koode ja vöötkoode eiratakse. Kaalukauba puhul sisestage väljale unit kg või g. Eemaldage tühjad read.",
+  "lang_lv_subitems": "create → Puuduvad SKU-d luuakse automaatselt. update → Item_SKU = põhitoode · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Muudatused 1 · Muudatusi pole {n}",
   "lang_lv_1_change_saved": "Salvestatud · Muudatused 1",
   "lang_lv__count_changes_n_unchanged": "Muudatused {count} · Muudatusi pole {n}",

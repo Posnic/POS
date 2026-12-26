@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Přidejte action a group_sku. Každý řádek musí mít vlastní SubItem_SKU. Kódy a čárové kódy nadřazené položky se ignorují. Pro hmotnost zadejte do unit kg nebo g. Odstraňte prázdné řádky.",
+  "lang_lv_subitems": "create → Chybějící SKU se vygenerují automaticky. update → Item_SKU = hlavní produkt · Item_SKU + SubItem_SKU = varianta.",
   "lang_lv_1_change_n_unchanged": "Mění 1 · Žádná změna {n}",
   "lang_lv_1_change_saved": "Uloženo · Mění 1",
   "lang_lv__count_changes_n_unchanged": "Mění {count} · Žádná změna {n}",

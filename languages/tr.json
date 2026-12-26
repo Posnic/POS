@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action ve group_sku sütunlarını ekleyin. Her satır için benzersiz bir SubItem_SKU kullanın. Ana ürün kodu ve barkodu yok sayılır. Tartılı satış için unit alanına kg veya g girin. Boş satırları kaldırın.",
+  "lang_lv_subitems": "create → Eksik SKU kodları otomatik oluşturulur. update → Item_SKU = ana ürün · Item_SKU + SubItem_SKU = seçenek.",
   "lang_lv_1_change_n_unchanged": "Değişiklikler 1 · Değişiklik yok {n}",
   "lang_lv_1_change_saved": "Kaydedildi · Değişiklikler 1",
   "lang_lv__count_changes_n_unchanged": "Değişiklikler {count} · Değişiklik yok {n}",

@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Ergänzen Sie action und group_sku. Verwenden Sie pro Zeile eine eindeutige SubItem_SKU. Artikelnummer und Barcode des Hauptartikels werden ignoriert. Bei Gewichtsware unter unit kg oder g eintragen. Leere Zeilen entfernen.",
+  "lang_lv_subitems": "create → Fehlende SKUs werden automatisch erzeugt. update → Item_SKU = Hauptartikel · Item_SKU + SubItem_SKU = Variante.",
   "lang_lv_1_change_n_unchanged": "Änderungen 1 · Keine Änderung {n}",
   "lang_lv_1_change_saved": "Gespeichert · Änderungen 1",
   "lang_lv__count_changes_n_unchanged": "Änderungen {count} · Keine Änderung {n}",

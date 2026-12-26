@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Προσθέστε action και group_sku. Χρησιμοποιήστε διαφορετικό SubItem_SKU σε κάθε γραμμή. Οι κωδικοί και τα barcode του κύριου προϊόντος αγνοούνται. Για βάρος βάλτε kg ή g στο unit. Αφαιρέστε τις κενές γραμμές.",
+  "lang_lv_subitems": "create → Αυτόματη δημιουργία SKU που λείπουν. update → Item_SKU = κύριο προϊόν · Item_SKU + SubItem_SKU = παραλλαγή.",
   "lang_lv_1_change_n_unchanged": "Αλλαγές 1 · Καμία αλλαγή {n}",
   "lang_lv_1_change_saved": "Αποθηκεύτηκε · Αλλαγές 1",
   "lang_lv__count_changes_n_unchanged": "Αλλαγές {count} · Καμία αλλαγή {n}",

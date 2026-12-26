@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "Adăugați action și group_sku. Folosiți un SubItem_SKU unic pe fiecare rând. Codurile și codurile de bare ale produsului principal sunt ignorate. Pentru vânzarea la cântar introduceți kg sau g în unit. Eliminați rândurile goale.",
+  "lang_lv_subitems": "create → Codurile SKU lipsă se generează automat. update → Item_SKU = produs principal · Item_SKU + SubItem_SKU = variantă.",
   "lang_lv_1_change_n_unchanged": "Modificări 1 · Nici o schimbare {n}",
   "lang_lv_1_change_saved": "Salvat · Modificări 1",
   "lang_lv__count_changes_n_unchanged": "Modificări {count} · Nici o schimbare {n}",

@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action आणि group_sku जोडा. प्रत्येक ओळीसाठी वेगळा SubItem_SKU द्या. मुख्य वस्तूचा कोड आणि बारकोड वगळले जातील. वजनासाठी unit मध्ये kg किंवा g लिहा. रिकाम्या ओळी काढा.",
+  "lang_lv_subitems": "create → रिकामे SKU आपोआप तयार होतात. update → Item_SKU = मुख्य उत्पादन · Item_SKU + SubItem_SKU = पर्याय.",
   "lang_lv_1_change_n_unchanged": "बदल 1 · बदल नाही {n}",
   "lang_lv_1_change_saved": "जतन केले · बदल 1",
   "lang_lv__count_changes_n_unchanged": "बदल {count} · बदल नाही {n}",

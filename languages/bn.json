@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action ও group_sku যোগ করুন। প্রতি সারিতে আলাদা SubItem_SKU দিন। মূল পণ্যের কোড ও বারকোড বাদ যাবে। ওজনের জন্য unit ঘরে kg বা g লিখুন। ফাঁকা সারি সরান।",
+  "lang_lv_subitems": "create → অনুপস্থিত SKU স্বয়ংক্রিয়ভাবে তৈরি হয়. update → Item_SKU = মূল পণ্য · Item_SKU + SubItem_SKU = ভ্যারিয়েন্ট.",
   "lang_lv_1_change_n_unchanged": "পরিবর্তন 1 · কোন পরিবর্তন নেই {n}",
   "lang_lv_1_change_saved": "সংরক্ষিত · পরিবর্তন 1",
   "lang_lv__count_changes_n_unchanged": "পরিবর্তন {count} · কোন পরিবর্তন নেই {n}",

@@ -1,5 +1,5 @@
 {
-  "lang_lv_subitems": "action, group_sku എന്നിവ ചേർക്കുക. ഓരോ വരിയിലും വ്യത്യസ്ത SubItem_SKU നൽകുക. പ്രധാന ഉൽപ്പന്നത്തിന്റെ കോഡും ബാർകോഡും ഒഴിവാക്കും. തൂക്കത്തിന് unit എന്ന കോളത്തിൽ kg അല്ലെങ്കിൽ g നൽകുക. ശൂന്യമായ വരികൾ നീക്കുക.",
+  "lang_lv_subitems": "create → ഒഴിവുള്ള SKU സ്വയം സൃഷ്ടിക്കും. update → Item_SKU = പ്രധാന ഉൽപ്പന്നം · Item_SKU + SubItem_SKU = വകഭേദം.",
   "lang_lv_1_change_n_unchanged": "മാറ്റങ്ങൾ 1 · മാറ്റമില്ല {n}",
   "lang_lv_1_change_saved": "സംരക്ഷിച്ചു · മാറ്റങ്ങൾ 1",
   "lang_lv__count_changes_n_unchanged": "മാറ്റങ്ങൾ {count} · മാറ്റമില്ല {n}",
