@@ -314,6 +314,7 @@
     .modern-sale img { height: 80px; }
     .modern-sale .discount { flex-wrap: wrap; }
     .modern-sale .discount label { min-width: min(110px, 100%); }
+    .modern-sale #sale-cart:has(.bill-actions:not([hidden])) { gap: 8px; }
     .modern-sale .lines { min-height: 124px; }
     .modern-sale .lines > div { padding-block: 5px; }
     .modern-sale #cash { padding: 16px; }

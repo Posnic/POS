@@ -171,6 +171,16 @@ module.exports=async function staffTip(page,{db,origin}){
     assert.ok(await page.$eval('#charges',(el,name)=>el.getAttribute('aria-label').includes(name)
         && el.innerText.includes('5.00'),feeName));
     await snap('staff-tip-combined-touch');
+    await page.setViewport({width:360,height:768});
+    if(await page.$eval('#open-cart',el=>el.offsetWidth>0))await page.click('#open-cart');
+    await wait('#review');
+    assert.ok(await page.$eval('#review',el=>{
+        const box=el.getBoundingClientRect();
+        return box.height>=44 && box.top>=0 && box.bottom<=innerHeight;
+    }));
+    await snap('staff-tip-combined-narrow');
+    await page.setViewport({width:1024,height:768});
+    await wait('.bill-actions #charges');
     await page.click('#charges');
     await wait('#sale-charges li button');
     assert.ok(await page.$eval('#sale-charges li',(el,name)=>el.innerText.includes(name),feeName));
