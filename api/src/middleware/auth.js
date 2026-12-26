@@ -86,20 +86,6 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
   res.locals.user = currentUser;
   try {
     await attachTenantContext(req, currentUser);
-    if (registration !== undefined) {
-      if (
-        !(await require('../utils/web-pos-registration').active(
-          registration,
-          currentUser,
-          req.tenantContext?.branchId
-        ))
-      ) {
-        return res
-          .status(401)
-          .json({ status: 'error', message: 'This Web POS session has ended. Sign in again.' });
-      }
-      req.webPosRegistration = registration;
-    }
     if (req.captainSession)
       await require('../services/captain-access').verifySession(req, currentUser);
 
@@ -137,6 +123,20 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
       }
     }
 
+    if (registration !== undefined) {
+      if (
+        !(await require('../utils/web-pos-registration').active(
+          registration,
+          currentUser,
+          req.tenantContext?.branchId
+        ))
+      ) {
+        return res
+          .status(401)
+          .json({ status: 'error', message: 'This Web POS session has ended. Sign in again.' });
+      }
+      req.webPosRegistration = registration;
+    }
     const tenant = req.tenantContext || {};
     observeDenials(req, res, currentUser);
     return runWithRequestContext(
