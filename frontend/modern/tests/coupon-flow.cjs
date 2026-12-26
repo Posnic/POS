@@ -19,6 +19,12 @@ module.exports=async function couponFlow(page,{db,origin}){
     });
     await wait('.keyboard-sale');
     await press('F2');
+    if(branch.sales_team_enable){
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await press('Enter');
+        await wait('.seller-trigger.assigned');
+        await wait('#product-query:focus');
+    }
     await page.keyboard.sendCharacter('Croissant');
     await press('Enter');
     await wait('#kb-save:enabled');
@@ -90,6 +96,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     });
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
+    if(branch.sales_team_enable)assert.equal(sales[0].salesperson_credit.code,'S014');
     assert.equal(Number(sales[0].sales_total),36);
     assert.equal(sales[0].coupon_code,'BAKE10');
     assert.equal(Number(sales[0].coupon_discount_value),4);
