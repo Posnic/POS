@@ -1009,15 +1009,6 @@ function setupFromQuestion(question) {
   return draft;
 }
 
-// Preserve the existing Mongo identity for retries. Only identifiers belong
-// in this tuple, never the delivery destination or an account object.
-function scheduleRequestId(licenseId, branchId, userId, source, requestId) {
-  const scope = [licenseId, branchId, userId, source, requestId];
-  return new ObjectId(
-    crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
-  );
-}
-
 function clockReply(question) {
   const text = question.trim().replace(/\s+/g, ' ');
   const match =
@@ -1059,7 +1050,8 @@ async function reviseClock(question, previous, context) {
         license,
         branch_id,
         user_id,
-        _id: scheduleRequestId(license, branch_id, user_id, 'assist', requestId),
+        source: { $ne: 'messaging' },
+        preview_request_id: requestId,
       },
       { projection: { _id: 1 } }
     )
@@ -1361,13 +1353,16 @@ async function save(context, input, resume) {
   if (!input.id && input.request_id !== undefined) {
     if (typeof input.request_id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.request_id))
       throw new Error('Invalid schedule request ID.');
-    doc.create_fingerprint = crypto.createHash('sha256').update(JSON.stringify(doc)).digest('hex');
-    doc._id = scheduleRequestId(
+    const scope = [
       doc.license,
       doc.branch_id,
       doc.user_id,
       doc.source || 'assist',
-      input.request_id
+      input.request_id,
+    ];
+    doc.create_fingerprint = crypto.createHash('sha256').update(JSON.stringify(doc)).digest('hex');
+    doc._id = new ObjectId(
+      crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
     );
   }
   doc.updated_at = new Date();
@@ -1415,6 +1410,7 @@ async function save(context, input, resume) {
       );
     const visible = { ...result };
     delete visible.create_fingerprint;
+    delete visible.preview_request_id;
     delete visible.execution_owner;
     delete visible.running_claim;
     delete visible.recovery;
@@ -1423,7 +1419,13 @@ async function save(context, input, resume) {
   }
   doc.created_at = new Date();
   try {
-    const result = await col.insertOne(doc);
+    // Retain only the opaque preview reference on the saved row. A time
+    // correction can find its own report without reconstructing its Mongo ID.
+    const row =
+      doc.create_fingerprint && !doc.source
+        ? { ...doc, preview_request_id: input.request_id }
+        : doc;
+    const result = await col.insertOne(row);
     delete doc.create_fingerprint;
     return { ...doc, _id: result.insertedId };
   } catch (error) {
@@ -1439,6 +1441,7 @@ async function save(context, input, resume) {
       {
         projection: {
           create_fingerprint: 0,
+          preview_request_id: 0,
           execution_owner: 0,
           running_claim: 0,
           recovery: 0,
@@ -1467,6 +1470,7 @@ async function list(context, mine = false, projection) {
       {
         projection: projection || {
           create_fingerprint: 0,
+          preview_request_id: 0,
           execution_owner: 0,
           running_claim: 0,
           recovery: 0,

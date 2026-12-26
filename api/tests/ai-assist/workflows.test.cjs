@@ -78646,7 +78646,10 @@ test('report preview clock keeps weekday and alert rules after invalid time and 
     assert.equal(await service.reviseClock('at 7 pm',async()=>later,{...ctx,[field]:new ObjectId()}),null);
   }
   const input={...later.schedule_setup,request_id:later.schedule_request_id,destination:'operator@example.invalid'};
-  await service.save(ctx,input);
+  const created=await service.save(ctx,input);
+  const retry=await service.save(ctx,input);
+  assert.equal(String(retry._id),String(created._id));
+  for(const item of [created,retry,...await service.list(ctx,true)])assert(!Object.hasOwn(item,'preview_request_id'));
   await assert.rejects(service.save(ctx,{...input,hour:8,minute:0}),{status:409});
   const col=db.collection('ask_posnic_schedules');
   const before=await col.find().toArray();
