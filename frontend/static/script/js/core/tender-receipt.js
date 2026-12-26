@@ -19,7 +19,7 @@
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',
-            '#sales_new_items_table input, [id^="sales_new_customer_"], #sales_description', refreshVisible);
+            '#sales_new_items_table input, [id^="sales_new_customer_"], #sales_description, #time-format', refreshVisible);
         if (cartObserver) cartObserver.disconnect();
         cartObserver = new MutationObserver(refreshVisible);
         $('#sales_new_items_table tbody, #sales_new_subtotal, #tax, #RoundOff, #discount_sale_amount, #extraDisc, .tendered_total').each(function () {
@@ -33,6 +33,17 @@
 
     function number(value) {
         return parseFloat(String(value == null ? '' : value).replace(/,/g, '')) || 0;
+    }
+
+    function previewTime(sale) {
+        var zone = PosnicPro.timeZone && PosnicPro.timeZone();
+        if (!zone || !moment.tz || !moment.tz.zone(zone)) return moment();
+        var value = sale.checkoutDate && sale.checkoutDate();
+        // The edit picker keeps terminal wall time. New checkouts supply an instant.
+        var stamp = $('#time-format').hasClass('commonEditDate')
+            ? moment(value, ['YYYY/MM/DD hh:mm A', 'YYYY/MM/DD h:mm A'], 'en', true)
+            : moment(value, moment.ISO_8601, true);
+        return (stamp.isValid() ? stamp : moment()).tz(zone);
     }
 
     function cartData(branch) {
@@ -79,7 +90,7 @@
             items: items, items_return: [], sales_id: '',
             currencyDigits: sale.currencyDigits ?? 2,
             receipt_date_order: PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy' ? 'mdy' : 'dmy',
-            created_date: moment().format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
+            created_date: previewTime(sale).format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
                 ? 'MM/DD/YYYY' : 'DD/MM/YYYY') + ' h:mm A'),
             customer_name: $('#sales_new_customer_name').val() || '',
             customer_phone: $('#sales_new_customer_phone').val() || '',

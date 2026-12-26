@@ -641,3 +641,34 @@ for (const layout of ['80', '58', 'a4']) {
         } finally { dom.window.close(); }
     });
 }
+
+test('counter receipt preview follows the checkout instant and outlet date order', () => {
+    const { dom, win, $, branch, preview, settings } = till();
+    try {
+        win.eval(read('frontend/static/script/js/moment-timezone-with-data.min.js'));
+        const sales = read('frontend/static/script/js/modules/js/sales.js');
+        const start = sales.indexOf('PosnicPro.sales.checkoutDate = function');
+        win.eval(sales.slice(start, sales.indexOf('\n};', start) + 3));
+        win.PosnicPro.timeZone = () => 'America/New_York';
+        win.moment.now = () => Date.parse('2026-12-26T02:14:38Z');
+        settings.client_dateformat = 'mm/dd/yyyy';
+        const picker = $('<input id="time-format">').appendTo('body');
+        const stamp = () => preview.cartData(branch).created_date;
+        picker.val('2026/12/25 09:14 PM');
+        assert.equal(stamp(), '12/25/2026 9:14 PM');
+        settings.client_dateformat = 'dd/mm/yyyy';
+        picker.val('2026/07/15 12:05 AM');
+        assert.equal(stamp(), '15/07/2026 12:05 AM');
+        settings.allow_sale_date_edit = 'false';
+        assert.equal(stamp(), '25/12/2026 9:14 PM');
+        win.moment.now = () => Date.parse('2026-11-01T06:24:34Z');
+        assert.equal(stamp(), '01/11/2026 1:24 AM');
+        win.PosnicPro.timeZone = () => 'Asia/Kolkata';
+        assert.equal(stamp(), '01/11/2026 11:54 AM');
+        picker.addClass('commonEditDate').val(win.moment('2026-07-15T02:00:00Z').format('YYYY/MM/DD hh:mm A'));
+        assert.equal(stamp(), '15/07/2026 7:30 AM');
+        win.PosnicPro.sales.paymentOnlyMode = true;
+        win.PosnicPro.sales.EditRecentSaleParams = { created_date: 'original' };
+        assert.equal(stamp(), 'original');
+    } finally { dom.window.close(); }
+});
