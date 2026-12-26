@@ -269,6 +269,16 @@ class BackupManager {
         config.path, { path: backupFolder }, dataHash, collections, manifestText
       )) throw new Error('Backup verification failed. The previous copies have been retained.');
       
+      // Only this invocation's in-memory manifest may authorise an export.
+      // A rejected export must not invalidate the verified local recovery copy.
+      let portable;
+      if (options._ownerCopy === true && options._portable) {
+        try {
+          portable = await require('./portable-backup').seal(manifestText,
+            name => this._readBackupFile(backupFolder, name, config.path), options._portable);
+        } catch { /* The owner receives no file if verification or sealing failed. */ }
+      }
+
       // Update config
       this._saveConfig({
         status: 'success',
@@ -298,6 +308,7 @@ class BackupManager {
         success: true,
         path: backupFolder,
         ...(options._ownerCopy === true ? { verifiedAtCreation: true } : {}),
+        ...(portable ? { portable } : {}),
         collections: collections.length,
         totalDocuments: totalDocs,
         size: totalSize,
