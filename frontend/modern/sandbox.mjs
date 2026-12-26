@@ -303,7 +303,7 @@ async function start(client) {
             return result.completed===true;
         }:undefined,
         allowDeferred:false,
-        ...(session.canPreview ? {
+        ...(session.canHold ? {
             hold(draft,total,key){
                 return submit(draft,total,key,null);
             },

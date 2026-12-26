@@ -25,13 +25,15 @@ exports.start = async function ({restricted=false}={}) {
         await mongoose.connect(process.env.MONGODB_URI);
         const db = mongoose.connection.db;
         const writeOnly=process.argv.includes('--write-only');
+        const noReprint=process.argv.includes('--no-reprint');
         const license=new ObjectId(), branch=new ObjectId(), user=new ObjectId();
         const password=randomBytes(10).toString('hex');
         await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test Bakery',sales_prefix:'T',
             enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,
-            usertype:restricted||writeOnly||process.argv.includes('--no-customers')?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
+            usertype:restricted||writeOnly||noReprint||process.argv.includes('--no-customers')?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:!writeOnly},
+                ...(noReprint?{pos:{reprint_receipt:false}}:{}),
                 ...(!restricted && !writeOnly && process.argv.includes('--sale-tools') && process.argv.includes('--quick-stock-owner')
                     ? {item:{read:true,write:true}} : {}),...(process.argv.includes('--catalog-display')?{plan:{read:!restricted}}:{})},authVersion:1});
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:true});

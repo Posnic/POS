@@ -147,12 +147,13 @@ async function keyboardSale(req, res, next, operation) {
       sales.checkPermission('customers', 'read', req.user) &&
       sales.checkPermission('sales', 'read', req.user) &&
       require('../services/loyalty-checkout').localCounterPoints();
+    const canReadSales = sales.checkPermission('sales', 'read', req.user);
+    const canPreview = canReadSales && canPos(req.user, 'reprint_receipt');
     const listPoints = operation === 'pendingPoints';
     const receipt = operation === 'receipt';
     if (receipt || listPoints || operation === 'recoverPoints') {
       res.set('Cache-Control', 'no-store');
-      if (receipt ? !sales.checkPermission('sales', 'read', req.user) : !canUsePoints())
-        return res.sendStatus(403);
+      if (receipt ? !canPreview : !canUsePoints()) return res.sendStatus(403);
       const { expectedUser, expectedBranch, saleId } = req.body || {};
       if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
         return res.sendStatus(409);
@@ -464,7 +465,8 @@ async function keyboardSale(req, res, next, operation) {
         canCreate,
         customerFields,
         canReturn,
-        canPreview: sales.checkPermission('sales', 'read', req.user),
+        canHold: canReadSales,
+        canPreview,
         ...(kind === 'tiles' && start === 0 && canUsePoints() ? { pointsReview: true } : {}),
         digits: money.currencyDigits,
         registerName: register?.register_name,

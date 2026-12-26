@@ -26,7 +26,8 @@ module.exports=async function checkout(page,db,session){
         await ready();
     };
     await scan();
-    if(process.argv.includes('--write-only')){
+    const noReprint=process.argv.includes('--no-reprint');
+    if(process.argv.includes('--write-only') || noReprint){
         await press('F9');await wait('#cash[open]');
         await press('Enter');
         assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
@@ -35,7 +36,24 @@ module.exports=async function checkout(page,db,session){
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
         assert.equal(await receiptStatus((await db.collection('sales').findOne())._id),403);
-        console.log('Write-only cashier recovered one sale without access to preview');
+        assert.equal(await page.$('#kb-print'),null);
+        if(noReprint){
+            await scan();
+            await press('F7');
+            await press('F4');await wait('#park-cart[open]');
+            await press('Enter');
+            await page.waitForFunction(()=>!document.querySelector('#park-cart[open]')&&!document.querySelector('.lines').childElementCount);
+            await page.click('#parked');
+            await wait('#parked-list div button');
+            assert.equal(await db.collection('sales').countDocuments({payment_status:'Paid'}),1);
+            assert.equal(await db.collection('sales').countDocuments({sale_process:'Hold'}),1);
+            // Parking reserves the second item without recording a second payment.
+            assert.equal(await db.collection('stocklogs').countDocuments(),2);
+            assert.equal(await db.collection('sales').countDocuments(),2);
+            assert.equal(await db.collection('sales').countDocuments({sale_process:'Hold',payment_status:'Unpaid'}),1);
+            if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'parked.png')});
+            console.log('STATE cashier without reprint saved one sale and parked a second without a print action');
+        }else console.log('Write-only cashier recovered one sale without access to preview');
         return;
     }
     await press('F3');
