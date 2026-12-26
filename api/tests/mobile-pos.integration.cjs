@@ -36,6 +36,7 @@ before(
       _id: branchId,
       license,
       branch_name: 'Mobile test shop',
+      time_zone: 'Asia/Kolkata',
       country: 'India',
       sales_prefix: 'M',
       currency_value: [{ currency_text: 'INR' }],
@@ -207,6 +208,21 @@ test('real password login registers phone and downloads live branch catalogue', 
   assert.deepEqual(snapshot.shop.historyPolicy, { days: 90, maxReceipts: 10000 });
 });
 
+test('receipt timezone changes issue a new grant and invalid branch settings stay optional', async () => {
+  assert.equal(snapshot.shop.timeZone, 'Asia/Kolkata');
+  const setZone = (time_zone) =>
+    db.collection('branches').updateOne({ _id: branch._id }, { $set: { time_zone } });
+  try {
+    await setZone('America/New_York');
+    const next = await mobile.bootstrap(req);
+    assert.equal(next.shop.timeZone, 'America/New_York');
+    assert.notEqual(next.shop.snapshotVersion, snapshot.shop.snapshotVersion);
+    await setZone('Unknown/Zone');
+    assert.equal((await mobile.bootstrap(req)).shop.timeZone, undefined);
+  } finally {
+    await setZone(branch.time_zone);
+  }
+});
 test('legacy instant products are absent from both mobile catalogues even with branch_id', async () => {
   const row = {...item, _id:new ObjectId(), item_status:'instant', name:'Hidden tea'};
   const products = db.collection('items');
@@ -441,8 +457,17 @@ test('quick sale, customer and staff-confirmed UPI use configured branch account
   const saved = await db.collection('sales').findOne({ _id: new ObjectId(r.data.serverId) });
   assert.equal(saved.payment_mode, 'Upi');
   assert.equal(saved.sales_total, 35);
-  const byBill = await mobile.receipts({ ...req, query: { q: saved.sales_id.toLowerCase() } });
+  const branches = db.collection('branches');
+  await branches.updateOne({ _id: branch._id }, { $set: { time_zone: 'America/New_York' } });
+  let byBill;
+  try {
+    byBill = await mobile.receipts({ ...req, query: { q: saved.sales_id.toLowerCase() } });
+  } finally {
+    await branches.updateOne({ _id: branch._id }, { $set: { time_zone: branch.time_zone } });
+  }
   assert.equal(byBill.receipts.length, 1);
+  assert.equal(byBill.receipts[0].timeZone, 'Asia/Kolkata');
+  assert.equal(byBill.receipts[0].createdAt, s.createdAt);
   assert.equal(byBill.receipts[0].receipt, s.receipt);
   assert.equal(byBill.receipts[0].billNumber, saved.sales_id);
   assert.equal(byBill.receipts[0].lines[0].amount, 3500);
@@ -2357,14 +2382,77 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     const second = await returns.preview({ ...req, body: { ...body, count: 1 } });
     assert.equal(second.digital, 50);
     assert.equal(second.cash, 1000);
-    const other = await confirm(second.review);
-    assert.equal(other.status, 'processed');
-    assert.equal(other.cash, 1000);
-    assert.equal(attempts, 2);
+    // A list can lag behind an accepted refund. Keep both SDK and direct
+    // requests on the same local adapter and lose the first POST response.
+    const axios = require('axios');
     assert.equal(
-      refunds.reduce((s, r) => s + r.amount, 0),
-      1100
+      require.resolve('axios'),
+      require.resolve('axios', { paths: [require.resolve('razorpay')] })
     );
+    const adapter = axios.defaults.adapter;
+    const requests = [];
+    const accepted = new Map();
+    const reviews = db.collection('mobile_return_reviews');
+    const original = await reviews.findOne({ _id: new ObjectId(first.review) });
+    const retry = () =>
+      returns.confirm({ ...req, body: { review: second.review, destination: 'original' } });
+    try {
+      axios.defaults.adapter = async (config) => {
+        if (config.method === 'get') return { data: { items: [] } };
+        const key = config.headers.get('X-Refund-Idempotency');
+        const payload = JSON.parse(config.data);
+        requests.push({ key, payload, url: config.url });
+        const identity = key || String(requests.length);
+        if (!accepted.has(identity))
+          accepted.set(identity, {
+            ...payload,
+            payment_id: payment.id,
+            currency: 'INR',
+            id: 'rfnd_Transport' + requests.length,
+            status: 'processed',
+          });
+        if (requests.length === 1) throw Error('Lost provider reply');
+        return { data: accepted.get(identity) };
+      };
+      assert.equal((await retry()).status, 'pending');
+      const pending = await reviews.findOne({ _id: new ObjectId(second.review) });
+      const recovered = await retry();
+      assert.equal(requests.length, 2);
+      assert.equal(accepted.size, 1);
+      assert.equal(recovered.reference, 'rfnd_Transport1');
+      assert.equal(recovered.status, 'processed');
+      assert.equal(recovered.cash, 1000);
+      assert.equal(
+        requests[0].url,
+        'https://api.razorpay.com/v1/payments/' + payment.id + '/refund'
+      );
+      assert.match(requests[0].key, /^[0-9a-f-]{36}$/);
+      assert.equal(requests[0].key, pending.refundKey);
+      assert.notEqual(pending.refundKey, original.refundKey);
+      assert.deepEqual(requests[0], requests[1]);
+      assert.equal(requests[0].payload.amount, 50);
+      assert.equal(refunds[0].amount + requests[0].payload.amount, 1100);
+      assert.deepEqual(await retry(), recovered);
+      assert.equal(requests.length, 2);
+
+      // Old unkeyed submissions may be missing from the list temporarily.
+      // They may only be reconciled by receipt, never sent a second time.
+      const legacy = { ...pending, _id: new ObjectId() };
+      delete legacy.refundKey;
+      await reviews.insertOne(legacy);
+      const settle = require('../src/services/mobile-digital-refunds').settle;
+      assert.equal((await settle(req, legacy)).status, 'review');
+      assert.equal(requests.length, 2);
+      const prior = { ...accepted.get(pending.refundKey), receipt: 'mobile_' + legacy._id };
+      const lookupOnly = { fetchMultipleRefund: async () => ({ items: [prior] }) };
+      assert.equal(
+        (await settle(req, legacy, { razorpay: { payments: lookupOnly } })).status,
+        'processed'
+      );
+      await reviews.deleteOne({ _id: legacy._id });
+    } finally {
+      axios.defaults.adapter = adapter;
+    }
     const delayed = { ...draft, id: crypto.randomUUID() };
     assert.equal((await send(delayed, { cancel: true })).status, 'cancelled');
     assert.equal((await send(delayed)).status, 'cancelled');
@@ -2788,6 +2876,12 @@ test('linked exchange validates the replacement, recovers lost stock response an
   assert.equal(replaced.length, 1);
   assert.equal(replaced[0].exchangeReturn, outcome.returnId);
   assert.equal(replaced[0].exchangeFor, paid.receipt);
+  const byReturn = async (q) => (await mobile.receipts({ ...actor, query: { q } })).receipts;
+  const [returnId] = exchanged.returnIds;
+  assert.equal(returnId, outcome.returnId);
+  assert.deepEqual(await byReturn(' ' + returnId.toLowerCase() + ' '), replaced);
+  assert.deepEqual(await byReturn(returnId.slice(0, -1)), []);
+  assert.deepEqual(await byReturn(returnId.slice(0, -1) + '.'), []);
 });
 
 test('offline quick sales respect the original permission and current branch preference', async () => {

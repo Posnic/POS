@@ -193,6 +193,35 @@ test('real denomination and editable plugins load a normal report', () => {
   s.dom.window.close();
 });
 
+test('worksheet reload keeps saved coins, precise totals, keyboard edits and confirmed cash separate', () => {
+  const s = screen(true);
+  s.dom.window.PosnicPro.sales.SaleDenomination = [{amount:'1'}, {amount:'0.25'}];
+  s.registers.cashReportRegister('till');
+  respond(s, data({currencyCode:'KWD',currencyDigits:3,
+    cashDenomDetail:[{remove_id:'session',0:[{cash:'0.005',value:'3',amount:'0.015'}]}]}));
+  loaded(s);
+  s.registers.checkDenominationAccess(15);
+  const coin = s.$('#register_render_amount input[data-face="0.25"]');
+  assert.equal(s.$('#denomTotal').text(),'0.015');
+  coin.val('3').trigger('input');
+  assert.equal(s.$('#denomTotal').text(),'0.765');
+  coin.trigger(s.$.Event('keydown',{key:'ArrowUp'}));
+  assert.equal(s.$('#denomTotal').text(),'1.015');
+  assert.equal(s.$('#close_cash_counted').text(),'—');
+  coin.val('1.5').trigger('input');
+  assert.equal(s.$('#apply_register_count').prop('disabled'),true);
+  assert.equal(s.$('#denomTotal').text(),'—');
+  coin.val('1').trigger('input');
+  s.dom.window.PosnicPro.record_id = 'unrelated-document';
+  s.registers.saveDenominationData();
+  s.registers.saveDenominationData();
+  assert.equal(s.writes.length,1);
+  const write = JSON.parse(s.writes[0][0].data);
+  assert.equal(write.register_id,'session');
+  assert.deepEqual(write.denomination_values,[{cash:'0.005',value:'3',amount:'0.015'},{cash:'0.25',value:'1',amount:'0.250'}]);
+  s.dom.window.close();
+});
+
 test('valid multi-payment reports do not require an unused single-payment amount', () => {
   const s = screen(true);
   s.registers.cashReportRegister('till');
@@ -252,7 +281,10 @@ test('an absent count stays unknown and explicit zero requires a discrepancy rea
       s.dom.window.PosnicPro.alert = () => {};
       s.registers.registercloseFormSubmit();
       assert.equal(s.writes.length, 0);
-      s.$('#register_close_reason').val('Count verified twice');
+      assert.equal(s.$('#close_reason_required').prop('hidden'),false);
+      assert.equal(s.$('#register_close_reason').attr('aria-invalid'),'true');
+      s.$('#register_close_reason').val('Count verified twice').trigger('input');
+      assert.equal(s.$('#register_close_reason').attr('aria-invalid'),undefined);
       s.registers.registercloseFormSubmit();
       assert.equal(JSON.parse(s.writes[0][0].data).closing_reason, 'Count verified twice');
     } else {
@@ -340,6 +372,57 @@ test('a pending or unconfirmed count cannot be closed with the previous value', 
   s.dom.window.close();
 });
 
+test('recount opens the current cash editor only and ignores stale or pending shifts', () => {
+  const s = screen();
+  const opens = [];
+  s.$.fn.editable = function (action) {
+    if (action === 'show') opens.push(this.attr('id'));
+    return this;
+  };
+  for (const id of ['first','second']) {
+    s.registers.cashReportRegister(id);
+    respond(s, data({_id:id,register_id:id,paymentTally:{Cash:15,Card:2}}));
+  }
+  const edit = s.$('#close_cash_edit');
+  s.registers.countPending = true;
+  edit.trigger('click');
+  s.registers.countPending = false;
+  edit.trigger('click');
+  assert.deepEqual(opens, ['counted_cash_amount']);
+  s.$('#counted_cash_amount').trigger('hidden', ['cancel']);
+  assert.equal(s.dom.window.document.activeElement, edit[0]);
+  s.storage.set('cash_register_id','other');
+  edit.trigger('click');
+  assert.equal(opens.length,1);
+  assert.equal(s.writes.length,0);
+  s.dom.window.close();
+});
+
+test('close review separates a missing count from zero and preserves branch precision', () => {
+  const s = screen();
+  for (const [currencyCode,currencyDigits,expected,counted,difference] of [
+    ['JPY',0,310,null,'—'], ['KWD',3,1.235,1.234,'KWD -0.001'], ['USD',2,20,20,'USD 0.00']
+  ]) {
+    s.registers.cashReportRegister('till');
+    respond(s, data({currencyCode, currencyDigits, paymentTally:{Cash:expected},
+      countedAmount:counted === null ? [] : [{paymenttype:'cash',value:counted}]}));
+    loaded(s);
+    const needsReason = counted !== null && expected !== counted;
+    assert.equal(s.$('label[for="register_close_reason"]').text().trim(), 'Reason for cash difference');
+    assert.equal(s.$('#close_reason_required').prop('hidden'), !needsReason);
+    assert.equal(s.$('#register_close_reason').attr('aria-required'), String(needsReason));
+    assert.equal(s.$('#close_cash_review').prop('hidden'),false);
+    assert.equal(s.$('#close_cash_expected').text(), currencyCode+' '+expected.toFixed(currencyDigits));
+    assert.equal(s.$('#close_cash_counted').text(), counted === null ? '—' : currencyCode+' '+counted.toFixed(currencyDigits));
+    assert.equal(s.$('#close_cash_difference').text(),difference);
+  }
+  s.registers.cashReportRegister('till');
+  respond(s, data({paymentTally:{Card:12}}));
+  assert.equal(s.$('#close_cash_review').prop('hidden'), true);
+  assert.equal(s.$('#close_cash_counted').text(), '—');
+  s.dom.window.close();
+});
+
 test('an old count callback cannot unlock a different report, and saved zero is reviewed', () => {
   const s = screen();
   s.$.fn.editable = function (options) {
@@ -352,17 +435,52 @@ test('an old count callback cannot unlock a different report, and saved zero is 
     s.$('#counted_cash_amount').data('editor').url({value:'0'});
   }
   s.writes[0][1]({type:'success'});
+  assert.equal(s.$('#close_cash_counted').text(), '—');
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 2);
   assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
   s.writes[1][1]({type:'success'});
   loaded(s);
+  assert.equal(s.$('#close_cash_counted').text(), '0.00');
+  assert.equal(s.$('#close_cash_difference').text(), '-15.00');
   s.$('#register_close_reason').val('Zero confirmed');
   s.registers.registercloseFormSubmit();
   const close = JSON.parse(s.writes[2][0].data);
   assert.equal(close.cash_register_id, 'second');
   assert.deepEqual(close.reviewed_cash, {expected:15, counted:0});
   s.dom.window.close();
+});
+
+test('register report Today follows the outlet day across midnight, DST and branch changes', t => {
+  const { dom, $ } = screen();
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  for (const script of ['moment.js', 'moment-timezone-with-data.min.js', 'daterangepicker.min.js']) {
+    w.eval(read('frontend/static/script/js/' + script));
+  }
+  $('body').html(read('frontend/modules/registerReport.html'));
+  const period = $('.view_register_report_daterange');
+  const dashboard = read('frontend/static/script/js/modules/js/dashboard.js');
+  const init = dashboard.slice(dashboard.indexOf('    datePicker: function'), dashboard.indexOf('    /*', dashboard.indexOf("        $('.report-period').each")));
+  w.eval('PosnicPro.dashboard = {' + init + '};');
+  let zone = 'America/New_York';
+  w.PosnicPro.timeZone = () => zone;
+  const check = (utc, date) => {
+    w.moment.now = () => Date.parse(utc);
+    w.PosnicPro.dashboard.datePicker();
+    assert.equal(period.val(), date + ' 12:00 AM - ' + date + ' 11:59 PM');
+    const picker = period.data('daterangepicker');
+    assert.equal(picker.maxDate.format('YYYY/MM/DD'), date);
+    return picker;
+  };
+  check('2026-12-26T02:16:06Z', '2026/12/25');
+  check('2026-12-26T05:00:00Z', '2026/12/26');
+  check('2026-11-01T06:30:00Z', '2026/11/01');
+  check('2026-03-08T07:30:00Z', '2026/03/08');
+  const picker = check('2026-03-09T03:59:00Z', '2026/03/08');
+  assert.equal(picker.ranges.Yesterday[0].format('YYYY/MM/DD'), '2026/03/07');
+  zone = 'Asia/Kolkata';
+  check('2026-03-09T03:59:00Z', '2026/03/09');
 });
 
 test('visible report CSV includes signed cash variance, distinct card and unknown counts', async () => {
@@ -392,13 +510,15 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   app.registerreport.registerreportTable();
   const row = {id:'one', register_name:'Test', opening_float:100, register_amount:138,
     counted_cash:136.5, difference:-1.5, digits:2, tenders:[{method:'card',expected:30}]};
-  respond(s, { list:[row, {...row, id:'two', counted_cash:null, difference:null, tenders:[]}],
-    total:2, total_pages:1, current_page:1, per_page:5, data:[] });
+  respond(s, { list:[row, {...row, id:'two', counted_cash:null, difference:null, tenders:[]},
+    {...row, id:'three', currencyCode:'KWD', digits:3, register_amount:140.125, counted_cash:138.625}],
+    total:3, total_pages:1, current_page:1, per_page:5, data:[] });
   app.reportExport.csv('#registerreport_new', {filename:'test'});
   const lines = (await file.text()).split(/\r?\n/).filter(line => line.includes(','));
   assert.match(lines[0], /Counted,Difference,Card/i);
   assert.match(lines[1], /INR 138\.00,INR 136\.50,INR -1\.50,INR 30\.00$/);
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
+  assert.match(lines[3], /KWD 140\.125,KWD 138\.625,KWD -1\.500,KWD 30\.000$/);
   dom.window.close();
 });
 
@@ -418,6 +538,31 @@ test('carried totals are visible without attributing them to the cashier or offe
   assert.equal(rows.find('.delete-cashinout-btn').length, 1);
   assert.equal(rows.find('.delete-cashinout-btn').closest('tr').attr('data-index'), '1');
   s.dom.window.close();
+});
+
+test('register history defaults to the active physical till and rejects stale outlet IDs', () => {
+  const { $, dom, requests, storage } = screen();
+  const w = dom.window;
+  const app = w.PosnicPro;
+  $('body').html(read('frontend/modules/registerReport.html'));
+  const source = read('frontend/static/script/js/modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('$(document).ready')));
+  const selected = [];
+  app.registerreport.registerreportTable = () => selected.push($('#register_report_value').val());
+  storage.set('branch_id_set', 'one');
+  storage.set('RegisterId', '701');
+  storage.set('register_id', '703');
+  storage.set('cash_register_id', 'shift');
+  const list = ids => ids.map(id => ({ register_id: id, register_name: 'Till ' + id }));
+  app.registerroot.registerLoad();
+  requests[0].success({ type: 'success', data: list(['701', '702', '703']) });
+  assert.deepEqual(selected, ['703']);
+  storage.set('branch_id_set', 'two');
+  app.registerroot.registerLoad();
+  requests[1].success({ type: 'success', data: list(['801', '802']) });
+  assert.deepEqual(selected, ['703', '801']);
+  assert.equal(storage.get('register_id'), '703');
+  dom.window.close();
 });
 
 test('report picker rejects late outlet loads and retries without showing another till', () => {
@@ -521,14 +666,63 @@ test('the report register search browses 12 tills and supports partial search, a
   key(27);
   assert.equal(picker.val(), '3');
   open();
+  assert.equal(w.document.activeElement, panel.find('.select2-search__field')[0]);
+  // Select2 schedules a second focus on the closed selection. It can run
+  // after Escape, Enter and the first few characters of the next query.
+  const field = panel.find('.select2-search__field')[0];
+  $(field).val('ter ').trigger('input');
+  const selection = picker.next('.select2').find('.select2-selection')[0];
+  selection.focus();
+  assert.equal(w.document.activeElement, field);
+  assert.equal(field.value, 'ter ');
   // Touch keyboards and paste can insert an entire query without a keydown.
   $('.select2-search__field').val('ter 1').trigger('input');
   assert.equal(options().length, 4);
   key(40);
   key(13);
   assert.equal(picker.val(), '10');
+  assert.equal(w.document.activeElement, selection);
   open();
   options().last().trigger('mouseup');
   assert.equal(picker.val(), '12');
   dom.window.close();
+});
+
+test('worksheet removal locks close and resubmission, recovers on failure and ignores stale callbacks', () => {
+  const s = screen(true);
+  const { $, registers: reg, writes } = s;
+  const alerts = [];
+  s.dom.window.PosnicPro.alert = (...args) => alerts.push(args);
+  $('body').append($(read('frontend/modules/register_write.html')).filter('#delete_denomination_modal'));
+  function load(count) {
+    reg.cashReportRegister('till');
+    respond(s, data({currencyCode:'INR',currencyDigits:2,
+      cashDenomDetail:[{remove_id:'session',0:[{cash:'10',value:String(count)}]}]}));
+    reg.checkDenominationAccess(15);
+  }
+  load(3);
+  $('#register_render_amount input[data-face="10"]').val('4').trigger('input');
+  reg.deleteCashcalculation();
+  assert.equal($('#register_delete_amount').text(),'INR 30.00');
+  reg.deleteDenominationConfirmed();
+  reg.deleteDenominationConfirmed();
+  reg.saveDenominationData();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0][0].method,'DELETE');
+  assert.deepEqual(JSON.parse(writes[0][0].data),{id:'session'});
+  assert.equal($('#register_cloeButton').prop('disabled'),true);
+  writes[0][2]({responseText:'offline'});
+  assert.equal(alerts.length,1);
+  assert.equal($('#denomTotal').text(),'40.00');
+  assert.equal($('#register_delete_confirm').prop('disabled'),false);
+  assert.equal($('#register_cloeButton').prop('disabled'),false);
+  reg.deleteDenominationConfirmed();
+  assert.equal(writes.length,2);
+  load(7);
+  writes[1][1]({type:'success'});
+  reg.deleteDenominationConfirmed();
+  assert.equal(writes.length,2);
+  assert.equal(alerts.length,1);
+  assert.equal($('#denomTotal').text(),'70.00');
+  s.dom.window.close();
 });

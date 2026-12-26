@@ -1100,6 +1100,50 @@ PosnicPro.users = {
         }
     },
 
+    // Preserve the text while editing. A character filter can turn -35 into 35
+    // or a decimal comma into a hundredfold increase before the cashier submits.
+    openingFloatError: function ($field, digits) {
+        var id = $field.attr('id') + '_error';
+        var $error = $('#' + id);
+        if (!$error.length) $error = $('<div class="invalid-feedback register-amount-error" role="alert"></div>').attr('id', id).insertAfter($field);
+        var message = Number.isInteger(digits) ?
+            PosnicPro.i18n.t('lang_assist_tender_precision','Enter an amount with up to {digits} decimal places.').replace('{digits}', digits) :
+            PosnicPro.i18n.t('lang_enter_a_valid_amount','Enter a valid amount.');
+        $error.text(message).show();
+        $field.attr({'aria-invalid':'true','aria-describedby':id}).addClass('is-invalid')
+            .off('.openingFloat').one('input.openingFloat', function () {
+                $field.removeAttr('aria-invalid aria-describedby').removeClass('is-invalid');
+                $error.hide();
+            }).trigger('focus');
+    },
+    // A refusal is final. A lost reply may mean the session already opened.
+    registerOpenFailure: function (xhr) {
+        var message = xhr && xhr.responseJSON && xhr.responseJSON.message;
+        if (xhr && xhr.status === 403 && (!message || message === 'Unauthorized')) {
+            return PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that', 'You do not have permission for that.');
+        }
+        if (xhr && [400, 403, 409].includes(xhr.status) && typeof message === 'string' && message.trim()) {
+            return message;
+        }
+        return PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
+    },
+    readOpeningFloat: function ($field) {
+        var text = String($field.val() || '').trim().replace(/[^0-9.]/gu, function (ch) {
+            if (ch === '٫') return '.';
+            for (var zero of '٠۰०০੦૦୦௦౦೦൦෦๐໐၀០０') {
+                var n = ch.codePointAt(0) - zero.codePointAt(0);
+                if (n >= 0 && n <= 9) return String(n);
+            }
+            return ch;
+        });
+        // A comma with three trailing digits could be a grouping separator.
+        if (text.length > 32 || !/^(?:\d+|\d*[.]\d{1,4}|\d*,\d{1,2})$/.test(text)) {
+            PosnicPro.users.openingFloatError($field);
+            return null;
+        }
+        return text.replace(',', '.').replace(/^\./, '0.');
+    },
+
     /*
      * One way to fill a register dropdown, everywhere one exists.
      *
@@ -1110,51 +1154,173 @@ PosnicPro.users = {
      * in-use register shows a note under the select; opening your OWN open
      * register is fine (the server resumes the session) and says so.
      */
-    fillRegisterSelect: function ($selects, list) {
-        var html = '';
-        for (var i = 0; i < list.length; i++) {
-            var row = list[i];
-            var name = row.register_name;
-            var suffix = '';
-            if (row.in_use && row.in_use_by_me) suffix = ' (your open session)';
-            else if (row.in_use) suffix = ' (in use' + (row.in_use_by ? ' by ' + row.in_use_by : '') + ')';
-            html += '<option id="' + row.register_id + '" value="' + row.register_id + '"' +
-                ' data-inuse="' + (row.in_use ? '1' : '') + '"' +
-                ' data-inuseby="' + $('<span>').text(row.in_use_by || '').html() + '"' +
-                ' data-mine="' + (row.in_use_by_me ? '1' : '') + '">' +
-                $('<span>').text(name + suffix).html() +
-                '</option>';
-        }
+    fillRegisterSelect: function ($selects, list, previous) {
+        var label = PosnicPro.i18n.t('lang_select_register', 'Select Register');
+        var unavailable = PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
         $selects.each(function () {
             var $sel = $(this);
-            $sel.html(html);
-            $sel.find('option').each(function (index) {
-                var item = list[index];
-                if (item && item.in_use_by_me && item.resume_session_id) $(this).attr('data-session', item.resume_session_id);
+            if ($sel.data('openingBranch') === PosnicPro.local.get('branch_id_set') && $sel.data('openingBranch')) return;
+            var sales = this.id === 'sales_choose_register_model';
+            var $float = $(sales ? '#sales_opening_float' : '#opening_float');
+            var $open = $(sales ? '#sales_open_register' : '#open_register_log');
+            var branch = PosnicPro.local.get('branch_id_set');
+            var $refresh = $open.siblings('.register-refresh');
+            if (!$refresh.length) {
+                $refresh = $('<button type="button" class="btn register-refresh"></button>').insertAfter($open);
+            }
+            $refresh.text(PosnicPro.i18n.t('lang_refresh', 'Refresh')).prop('disabled', false);
+            $sel.removeAttr('aria-busy').prop('disabled', false);
+            $float.prop('readOnly', false).triggerHandler('input.openingFloat');
+            if (!sales) $('#posnic_app_card').hide();
+            $sel.off('.registerPicker');
+            if ($sel.data('select2')) $sel.select2('destroy');
+            $sel.empty().attr('aria-label', label);
+            list.forEach(function (row) {
+                var mine = !row.read_only && row.in_use_by_me;
+                var occupied = !!(row.read_only || row.in_use);
+                var reason = row.read_only ? PosnicPro.i18n.t('lang_read_only', 'Read only') : unavailable;
+                var status = mine ? PosnicPro.i18n.t('lang_resume', 'Resume') :
+                    occupied ? reason + (row.in_use_by ? ' · ' + row.in_use_by : '') : '';
+                var option = new Option(row.register_name + (status ? ' (' + status + ')' : ''), row.register_id);
+                option.dataset.inuse = occupied ? '1' : '';
+                option.dataset.mine = mine ? '1' : '';
+                option.dataset.name = row.register_name;
+                option.dataset.status = status;
+                if (mine && row.resume_session_id) option.dataset.session = row.resume_session_id;
+                $sel.append(option);
             });
+            // Never silently transfer a typed float to another register after a refresh.
+            if (previous) {
+                $sel.val(previous);
+                if (!$sel.val()) $float.val('0.00');
+            }
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
-                $note = $('<div class="register-inuse-note" style="display:none;"></div>');
+                $note = $('<div class="register-inuse-note" role="status"></div>').attr('id', this.id + '_status');
                 $sel.after($note);
             }
             var update = function () {
                 var $opt = $sel.find(':selected');
-                var field = $sel.attr('id') === 'sales_choose_register_model' ? '#sales_opening_float' : '#opening_float';
-                $(field).closest('.form-group').toggle(!$opt.attr('data-session'));
-                if ($opt.data('inuse') && !$opt.data('mine')) {
-                    var who = $opt.data('inuseby');
-                    $note.text('Already open' + (who ? ' by ' + who : ' on another till') +
-                        '. Choose another register, or ask them to close it first.')
-                        .show();
-                } else if ($opt.data('mine')) {
+                var blocked = !PosnicPro.users.canOpenRegister($sel);
+                $open.prop('disabled', blocked).text($opt.attr('data-session') ?
+                    PosnicPro.i18n.t('lang_resume', 'Resume') : PosnicPro.i18n.t('lang_openregbutton', 'Open Register'));
+                $float.closest('.form-group').toggle(!blocked && !$opt.attr('data-session'));
+                if (blocked) {
+                    $note.text($opt.length ? ($opt.attr('data-status') || unavailable) : list.length ? label : unavailable).show();
+                } else if ($opt.attr('data-session')) {
                     $note.text(PosnicPro.i18n.t('lang_this_is_your_open_session_opening_will_res', 'This is your open session - opening will resume it.')).show();
                 } else {
                     $note.hide();
                 }
             };
-            $sel.off('change.inuse').on('change.inuse', update);
+            $sel.on('change.registerPicker', update);
+            var current = function () {
+                return $sel[0].isConnected && $sel.data('registerPicker') === update &&
+                    branch === PosnicPro.local.get('branch_id_set');
+            };
+            $sel.data('registerPicker', update).data('registerBranch', branch);
+            $refresh.off('.registerPicker').on('click.registerPicker', function () {
+                if (!branch || !current() || $refresh.prop('disabled')) return;
+                var selected = $sel.val();
+                $refresh.add($open).add($sel).prop('disabled', true);
+                $float.prop('readOnly', true);
+                $sel.attr('aria-busy', 'true');
+                $note.text(PosnicPro.i18n.t('lang_refresh', 'Refresh') + '…').show();
+                var failed = function () {
+                    if (!current()) return;
+                    $sel.removeAttr('aria-busy');
+                    $float.prop('readOnly', false);
+                    $note.text(PosnicPro.i18n.t('lang_refresh_failed_try_again', 'Refresh failed. Try again.')).show();
+                    $refresh.prop('disabled', false).trigger('focus');
+                };
+                PosnicPro.get({ url: 'branches/userRegisterBranchSelect', data: { id: branch }, timeout: 12000 }, function (response) {
+                    if (!current()) return;
+                    if (!response || response.type !== 'success' || !response.data || !Array.isArray(response.data.register_data)) {
+                        failed();
+                        return;
+                    }
+                    var data = response.data;
+                    if (data.cash_register_enable === false || !data.register_data.length) {
+                        PosnicPro.users.restoreRegisterSession(data);
+                        if (sales) {
+                            $('#salesRegisterModal').modal('hide');
+                        } else {
+                            PosnicPro.users.createCookie('loginuser', 'yes', 1);
+                            window.location = 'dashboard.html#/dashboard';
+                        }
+                        return;
+                    }
+                    PosnicPro.users.fillRegisterSelect($sel, data.register_data, selected);
+                    $sel.next('.select2').find('.select2-selection').trigger('focus');
+                }, failed);
+            });
+            if ($.fn.select2) {
+                $sel.select2({
+                    width: '100%',
+                    dropdownParent: sales ? $sel.closest('.modal') : $(document.body),
+                    minimumResultsForSearch: 0,
+                    templateSelection: function (data) {
+                        return data.element && data.element.dataset.name || data.text;
+                    },
+                    language: { noResults: function () { return PosnicPro.i18n.t('lang_no_matches', 'No matches.'); } },
+                    dir: document.documentElement.dir || 'ltr'
+                });
+                var $selection = $sel.next('.select2').find('.select2-selection').attr({
+                    'aria-label': label, 'aria-describedby': $note.attr('id')
+                });
+                var dropdown = $sel.data('select2').$dropdown[0];
+                // A still pointer can emit mouseover after a list reflow or window repaint.
+                // Keep the keyboard highlight until the operator actually moves or clicks.
+                var navigating = false;
+                dropdown.addEventListener('keydown', function (event) {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') navigating = true;
+                }, true);
+                dropdown.addEventListener('mouseover', function (event) {
+                    if (navigating) event.stopPropagation();
+                }, true);
+                dropdown.addEventListener('mousemove', function (event) {
+                    if (!navigating || !(event.movementX || event.movementY)) return;
+                    navigating = false;
+                    $(event.target).closest('.select2-results__option[aria-selected]').trigger('mouseenter');
+                });
+                dropdown.addEventListener('mousedown', function () { navigating = false; });
+                // Select2 4.0.6 refocuses the selection a second time on a timer.
+                // A fast Tab between those two focus calls must keep its destination.
+                $sel.on('select2:close.registerPicker', function () {
+                    navigating = false;
+                    var next = null;
+                    var remember = function (event) {
+                        if (event.target !== $selection[0]) next = event.target;
+                    };
+                    document.addEventListener('focusin', remember);
+                    setTimeout(function () {
+                        document.removeEventListener('focusin', remember);
+                        if (next && next.isConnected && document.activeElement === $selection[0]) next.focus();
+                    }, 0);
+                });
+                $sel.on('select2:open.registerPicker', function () {
+                    var $dropdown = $sel.data('select2').$dropdown;
+                    $dropdown.addClass('register-picker-list');
+                    $dropdown.find('.select2-search__field').attr('aria-label', label);
+                });
+            }
+            if (sales) {
+                var $dialog = $('#salesRegisterModal');
+                var focusPicker = function () {
+                    if (document.activeElement !== $dialog[0] || !current()) return;
+                    var picker = $sel.next('.select2').find('.select2-selection')[0] || $sel[0];
+                    if (!$sel.prop('disabled')) picker.focus();
+                };
+                $dialog.off('.registerPicker').on('focus.registerPicker shown.bs.modal.registerPicker', focusPicker);
+                focusPicker();
+            }
             update();
         });
+    },
+
+    canOpenRegister: function ($select) {
+        var $option = $select.find(':selected');
+        return !$select.prop('disabled') && !!$option.val() && (!$option.attr('data-inuse') || !!$option.attr('data-session'));
     },
 
     restoreRegisterSession: function (data) {
@@ -1249,34 +1415,76 @@ PosnicPro.users = {
         });
     },
     loginregisterSelectFormSubmit: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
-        let registerId = $('#choose_register_model option:selected').val();
-        let registerNameType = {
-            register_name: registerName,
-            register_Id: registerId,
-            resume_session_id: $('#choose_register_model option:selected').attr('data-session') || undefined,
-            opening_float: $('#choose_register_model option:selected').attr('data-session') ? 0 : $('#opening_float').val()
-        };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerAdd',
-            data: JSON.stringify(Object.assign(registerNameType))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-                PosnicPro.local.set('cash_register_id', response.data);
-                PosnicPro.local.set('register_id', registerId);
-                PosnicPro.local.set('register_name', registerName);
-                PosnicPro.local.set('userRegisterStatus', 'Open');
-                PosnicPro.local.set('hourAlertregister', 'false');
-                $('.loginform_card').hide();
-                PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                window.location = 'dashboard.html#/dashboard';
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
+        return PosnicPro.users.submitSelectedRegister($('#choose_register_model'), function () {
+            $('.loginform_card').hide();
+            PosnicPro.users.createCookie('loginuser', 'yes', 1);
+            window.location = 'dashboard.html#/dashboard';
         });
+    },
+
+    // The reply can be lost after the drawer opens. Never resend blindly.
+    // Refresh verifies the current owner before allowing an explicit resume.
+    submitSelectedRegister: function ($sel, onSuccess) {
+        var branch = $sel.data('registerBranch');
+        var picker = $sel.data('registerPicker');
+        if (!branch || branch !== PosnicPro.local.get('branch_id_set') ||
+                !picker || !PosnicPro.users.canOpenRegister($sel)) return false;
+        var sales = $sel.attr('id') === 'sales_choose_register_model';
+        var $float = $(sales ? '#sales_opening_float' : '#opening_float');
+        var $open = $(sales ? '#sales_open_register' : '#open_register_log');
+        var $refresh = $open.siblings('.register-refresh');
+        var $note = $sel.parent().find('.register-inuse-note');
+        var $opt = $sel.find(':selected');
+        var registerId = $opt.val();
+        var registerName = $opt.attr('data-name');
+        var resume = $opt.attr('data-session');
+        var opening = resume ? 0 : PosnicPro.users.readOpeningFloat($float);
+        if (opening === null) return false;
+        var request = {
+            method: 'POST', url: 'registers/registerAdd', timeout: 20000, quietStatuses: [400, 403, 409],
+            data: JSON.stringify({
+                register_name: registerName, register_Id: registerId,
+                resume_session_id: resume || undefined,
+                opening_float: opening
+            })
+        };
+        $sel.data('openingBranch', branch).attr('aria-busy', 'true');
+        $sel.add($open).add($refresh).prop('disabled', true);
+        $float.prop('readOnly', true);
+        var finish = function (response) {
+            if ($sel.data('registerPicker') !== picker) return;
+            $sel.removeData('openingBranch').removeAttr('aria-busy');
+            if (!$sel[0].isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (!response || response.type !== 'success' || !response.data) {
+                var message = response && response.message ||
+                    PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
+                $note.text(message).show();
+                $refresh.prop('disabled', false).trigger('focus');
+                return;
+            }
+            db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
+            PosnicPro.local.set('cash_register_id', response.data);
+            PosnicPro.local.set('register_id', registerId);
+            PosnicPro.local.set('register_name', registerName);
+            PosnicPro.local.set('userRegisterStatus', 'Open');
+            PosnicPro.local.set('hourAlertregister', 'false');
+            onSuccess(response);
+        };
+        PosnicPro.request(request, finish, function (xhr) {
+            var detail = xhr && xhr.responseJSON && xhr.responseJSON.data;
+            if (!resume && xhr && xhr.status === 400 && detail && detail.field === 'opening_float') {
+                if ($sel.data('registerPicker') !== picker || !$sel[0].isConnected ||
+                    branch !== PosnicPro.local.get('branch_id_set')) return;
+                $sel.removeData('openingBranch').removeAttr('aria-busy');
+                $sel.add($refresh).prop('disabled', false);
+                $float.prop('readOnly', false);
+                picker();
+                PosnicPro.users.openingFloatError($float, detail.digits);
+                return;
+            }
+            finish({type: 'error', message: PosnicPro.users.registerOpenFailure(xhr)});
+        });
+        return false;
     },
     registerMenuDetails: function () {
         // A browser that has never opened a register here simply has no
@@ -1453,6 +1661,7 @@ PosnicPro.users = {
                         PosnicPro.local.set('timezone', response.data['branch_timezone']);
                         PosnicPro.local.set('timeformat', response.data['branch_timeformat']);
                         PosnicPro.local.set('currencySign', response.data['currency_type']);
+                        PosnicPro.local.set('checkout_digits_' + response.data.branchId, String(response.data.checkout_currency_digits ?? 2));
                         PosnicPro.local.set('userplan', response.data['plan']);
                         PosnicPro.users.insertLocalStorage(response);
                         PosnicPro.local.set('countryStateStorage', '');

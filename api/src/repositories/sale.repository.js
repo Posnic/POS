@@ -4970,6 +4970,7 @@ class SalesRepository {
       expectedRefund,
       expectedVersion,
       mobileReviewId,
+      tillReturnRequestId,
       recordRefundAudit,
       beforeRefund,
       reviewExpires,
@@ -5115,6 +5116,16 @@ class SalesRepository {
 
       // New tills identify the exact return history displayed for this operation.
       // Older tills retain content-based duplicate detection.
+      if (
+        tillReturnRequestId &&
+        existingReturnTransactions.some((entry) => entry.till_request_id === tillReturnRequestId)
+      ) {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'Check the saved refund before continuing.',
+        };
+      }
       const expectedCount = payload.expected_return_count;
       const versioned = expectedCount !== undefined;
       const priorCount = Array.isArray(saleDocument.items_return)
@@ -5832,6 +5843,7 @@ class SalesRepository {
               items_return: itemsReturnData,
               return_refund_transactions: {
                 ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
+                ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
@@ -5897,7 +5909,15 @@ class SalesRepository {
           const openingQuantity = { $toDouble: balanceInput };
           const itemDoc = await itemsCollection.findOneAndUpdate(
             { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
-            [{ $set: { available_quantity: stockBalanceExpression(openingQuantity, itemQty) } }],
+            [
+              {
+                $set: {
+                  available_quantity: stockBalanceExpression(openingQuantity, itemQty),
+                  // Sync reads the item independently of the refund and its stock log.
+                  updated_date: '$$NOW',
+                },
+              },
+            ],
             { returnDocument: 'before', includeResultMetadata: false, ...refundOptions }
           );
           if (!itemDoc) continue;
@@ -5952,6 +5972,7 @@ class SalesRepository {
               expectedRefund,
               expectedVersion,
               mobileReviewId,
+              tillReturnRequestId,
               recordRefundAudit,
               beforeRefund,
               reviewExpires,

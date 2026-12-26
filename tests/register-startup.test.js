@@ -83,6 +83,17 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
   return { context, state, indexed, shown, requests };
 }
 
+test('explicit sale recovery rechecks a stale module flag without opening a register', () => {
+  const screen = registerScreen({ moduleOn: false });
+  screen.context.window.location = { hash: '#/sales/new', search: '?checkRegister=1' };
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  assert.equal(screen.requests.length, 1);
+  assert.equal(screen.requests[0].params.url, 'branches/userRegisterBranchSelect');
+  screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+  assert.deepEqual(screen.shown, [['#salesRegisterModal', 'show']]);
+  assert.equal(screen.state.get('cash_register_id'), 'cached-session');
+});
+
 const openRegister = (resumeRequired) => ({
   open_register: { register_status: 'Opened', resume_required: resumeRequired,
     cash_register_id: 'server-session', register_id: 'register-1', register_name: 'Main' },
@@ -161,6 +172,19 @@ test('Cash Register offers Resume even when the browser still remembers Open', (
   assert.doesNotMatch(rendered, /Resume/);
 });
 
+test('a late checkout response cannot cover register history or its detail view', () => {
+  for (const hash of ['#/registerreport', '#/registerreport/previous/details']) {
+    const screen = registerScreen();
+    screen.context.window.location = { hash: '#/sales/new' };
+    screen.context.PosnicPro.sales.setSaleDefaults();
+    screen.context.window.location.hash = hash;
+    screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+    screen.context.PosnicPro.sales.setSaleDefaults();
+    assert.equal(screen.requests.length, 1);
+    assert.equal(screen.shown.length, 0);
+  }
+});
+
 test('background sales startup cannot cover Cash Register or replace its new session', () => {
   const screen = registerScreen();
   screen.context.window.location = { hash: '#/sales/new' };
@@ -171,6 +195,31 @@ test('background sales startup cannot cover Cash Register or replace its new ses
   assert.equal(screen.requests.length, 1);
   assert.equal(screen.shown.length, 0);
   assert.equal(screen.indexed.length, 0);
+});
+
+test('history dismisses the checkout picker even while Bootstrap is opening it', async t => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.invalid/#/registerreport' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.eval(read('jquery.min.js'));
+  w.eval(read('bootstrap.min.js'));
+  const $ = w.jQuery;
+  w.PosnicPro = {
+    local: { get: () => 'branch' }, sales: {}, registerroot: { loadedBranch: 'branch' },
+    dashboard: { datePicker() {} }, registerproductreport: { registerProductTabClick() {} },
+    HideSideBarModal() {}
+  };
+  const source = read('modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('PosnicPro.registerproductreport =')));
+  const picker = $('#salesRegisterModal');
+  const hidden = new Promise(resolve => picker.one('hidden.bs.modal', () => resolve(true)));
+  picker.modal('show');
+  w.PosnicPro.registerreport.showDataTablePage();
+  assert.equal(await Promise.race([hidden, new Promise(resolve => w.setTimeout(() => resolve(false), 1500))]), true);
+  assert.equal($('.modal-backdrop').length, 0);
+  assert.equal($('body').hasClass('modal-open'), false);
 });
 
 test('an immediate open response dismisses the real Bootstrap dialog and backdrop', async () => {
@@ -189,11 +238,28 @@ test('an immediate open response dismisses the real Bootstrap dialog and backdro
       request: (_, done) => done({ type: 'success', data: 'saved-shift' }),
       users: { registerMenuDetails() {} }, alert() {},
     };
+    const floats = users.slice(users.indexOf('    openingFloatError: function'), users.indexOf('    fillRegisterSelect: function'));
+    w.eval('Object.assign(PosnicPro.users, {' + floats + '});');
+    w.PosnicPro.i18n = { t: (_, text) => text };
     w.eval('PosnicPro.registers = {' + methods + 'renderOverview() {}}');
     const screen = w.PosnicPro.registers;
     screen._overviewRows = [{ register_id: 'till', register_name: 'Test' }];
     screen.promptOpen(0);
     assert.equal(w.document.querySelectorAll('.modal-backdrop').length, 1);
+    const field = w.$('#register_open_float');
+    for (const bad of ['-35', '12,345', '12,34.56', '12e2', ' ', '1 000', '12.']) {
+      field.val(bad).trigger('input');
+      screen.confirmOpen();
+      assert.equal(field.val(), bad);
+      assert.equal(field.attr('aria-invalid'), 'true');
+      assert.equal(w.document.activeElement, field[0]);
+      assert.equal(state.has('cash_register_id'), false);
+    }
+    for (const [raw, canonical] of [['12,50','12.50'], ['٣٥٫٥٠','35.50'], ['.5','0.5'], ['१२.५०','12.50']]) {
+      field.val(raw).trigger('input');
+      assert.equal(w.PosnicPro.users.readOpeningFloat(field), canonical);
+      assert.equal(field.attr('aria-invalid'), undefined);
+    }
     screen.confirmOpen();
     await new Promise((resolve) => w.setTimeout(resolve, 100));
     assert.equal(state.get('cash_register_id'), 'saved-shift');
@@ -253,3 +319,83 @@ test('login skips a disabled register even with an old open session', () => {
   assert.equal(screen.state.get('cash_register_id'),'');
   assert.equal(screen.state.get('userRegisterStatus'),'Closed');
 });
+
+test('both register links respect the switch, preserve close-out and initialize once', () => {
+  const source = registers.slice(registers.indexOf('    canShowPane: function'), registers.indexOf('    paneInit: function'));
+  const settings = read('modules/js/settings.js');
+  const section = settings.match(/^    openSection: function[\s\S]*?^    },/m)[0];
+  const calls = [];
+  let enabled = false, status = 'Closed';
+  const context = { PosnicPro: {
+    shiftWidget: {_setting: () => enabled}, local: {get: () => status}
+  }, $: selector => ({
+    length: 1, is: () => true, hasClass: () => false, addClass() {}, removeClass() {},
+    css: () => !enabled && selector === '#v-pills-cashregister-tab' ? 'none' : 'block',
+    0: {click() { calls.push(selector); }}
+  }) };
+  vm.runInNewContext('PosnicPro.registers = {' + source + '};', context);
+  vm.runInNewContext('PosnicPro.settings = {' + section + 'restoreCoreTab() {}};', context);
+  for (const open of [context.PosnicPro.registers.showDataTablePage, () => context.PosnicPro.settings.openSection('cashregister')]) {
+    enabled = false;
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-general-tab']);
+    status = 'Open';
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
+    status = 'Closed';
+    enabled = true;
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
+  }
+});
+
+for (const salesPicker of [false, true]) {
+  test((salesPicker ? 'Checkout' : 'Login') + ' distinguishes a refused opening from a lost reply', () => {
+    const { JSDOM } = require('jsdom');
+    const selectId = salesPicker ? 'sales_choose_register_model' : 'choose_register_model';
+    const openId = salesPicker ? 'sales_open_register' : 'open_register_log';
+    const amountId = salesPicker ? 'sales_opening_float' : 'opening_float';
+    const dom = new JSDOM('<div><select id="' + selectId + '">' +
+      '<option value="one" data-name="Front">Front</option></select>' +
+      '<div class="register-inuse-note" role="status"></div></div>' +
+      '<input id="' + amountId + '" value="100.125">' +
+      '<button id="' + openId + '"></button><button class="register-refresh"></button>',
+      { runScripts: 'outside-only' });
+    const w = dom.window;
+    try {
+      const $ = w.$ = w.jQuery = require('jquery')(w);
+      const field = $('#' + selectId);
+      let reject;
+      let branch = 'branch-a';
+      w.PosnicPro = {
+        local: { get: () => branch },
+        i18n: { t: (key, fallback) => key === 'lang_you_do_not_have_permission_for_that' ? 'Permission refused' : fallback },
+        request: (params, ok, fail) => { reject = fail; },
+      };
+      const method = (name, next) => users.slice(users.indexOf('    ' + name + ': function'),
+        users.indexOf('    ' + next + ': function'));
+      w.eval('PosnicPro.users = {' + method('openingFloatError', 'fillRegisterSelect') +
+        method('canOpenRegister', 'restoreRegisterSession') +
+        method('submitSelectedRegister', 'registerMenuDetails') + '};');
+      const note = $('.register-inuse-note');
+      for (const [status, message, expected] of [
+        [403, 'Unauthorized', 'Permission refused'],
+        [403, 'Select your current outlet.', 'Select your current outlet.'],
+        [409, 'Already open', 'Already open'],
+        [0, '', 'Check the register status before trying again.'],
+        [503, 'Proxy failed', 'Check the register status before trying again.'],
+      ]) {
+        field.data('registerBranch', branch).data('registerPicker', () => {}).prop('disabled', false);
+        w.PosnicPro.users.submitSelectedRegister(field, () => assert.fail('failed opening marked successful'));
+        reject({ status, responseJSON: { message } });
+        assert.equal(note.text(), expected);
+        assert.equal($('#' + amountId).val(), '100.125');
+        assert.equal($('#' + openId).prop('disabled'), true);
+        assert.equal(w.document.activeElement, $('.register-refresh')[0]);
+      }
+      branch = 'branch-b';
+      reject({ status: 403, responseJSON: { message: 'Unauthorized' } });
+      assert.equal(note.text(), 'Check the register status before trying again.');
+    } finally { w.close(); }
+  });
+}

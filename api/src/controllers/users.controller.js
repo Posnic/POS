@@ -1,3 +1,4 @@
+const { localRegister } = require('../utils/register-authority');
 const directory = require('../utils/staff-directory');
 const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
@@ -458,6 +459,7 @@ class UsersController extends BaseController {
         const openRegister = await cashregisterCollection.findOne({
           current_user_id: user._id,
           branch_id: branchId,
+          ...localRegister,
           register_status: 'Opened',
           license: user.license,
         });
@@ -576,6 +578,8 @@ class UsersController extends BaseController {
         branch_timezone: checkUserBranch.time_zone,
         branch_timeformat: checkUserBranch.time_format || 'enable',
         currency_type: checkUserBranch.currency_type,
+        checkout_currency_digits:
+          require('../utils/currency').policy(checkUserBranch).currencyDigits,
         branchCount: branchAccess.length,
         branchId: String(branchId),
         print_type: user.printing_design,
@@ -2444,6 +2448,8 @@ class UsersController extends BaseController {
         branch_timezone: checkUserBranch.time_zone,
         branch_timeformat: checkUserBranch.time_format || 'enable',
         currency_type: checkUserBranch.currency_type,
+        checkout_currency_digits:
+          require('../utils/currency').policy(checkUserBranch).currencyDigits,
         branchCount: branchLength,
         branchId: String(branchId),
         print_type: recordsFiltered.printing_design,

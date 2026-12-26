@@ -1,6 +1,10 @@
 [
   {
     "page": "lowstockitems",
+    "mobileReport": {
+      "prompt": "Show low stock",
+      "guide": "Use “Show low stock” for this branch’s list."
+    },
     "actionAccess": [["item", "write"], ["receiving", "write"]],
     "readOnlyGuide": "Open Low Stock to see what’s running low in this branch.",
     "operation": "get_items_itemLowStockTable",

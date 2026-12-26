@@ -1,4 +1,5 @@
 'use strict';
+const { localRegister, isReplica } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('node:util');
@@ -77,7 +78,7 @@ async function recover(db, c, id) {
     const registers = db.collection('cashregister');
     for (const rid of job.registers) {
       const locked = await registers.updateOne(
-        { ...scope(c), _id: rid, register_status: 'Opened' },
+        { ...scope(c), _id: rid, ...localRegister, register_status: 'Opened' },
         { $currentDate: { updated_date: true }, $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
@@ -115,6 +116,7 @@ async function recover(db, c, id) {
             {
               ...scope(c),
               _id: { $in: job.registers },
+              ...localRegister,
               register_status: 'Opened',
               payment_correction_locks: operation,
             },
@@ -199,7 +201,13 @@ async function recover(db, c, id) {
       }
     for (const rid of job.registers) {
       await registers.updateOne(
-        { ...scope(c), _id: rid, register_status: 'Opened', payment_correction_locks: operation },
+        {
+          ...scope(c),
+          _id: rid,
+          ...localRegister,
+          register_status: 'Opened',
+          payment_correction_locks: operation,
+        },
         {
           $set: {
             'register_sales.$[entry].register_amount': job.after.sales_total,
@@ -229,6 +237,7 @@ async function recover(db, c, id) {
       {
         ...scope(c),
         _id: { $in: job.registers },
+        ...localRegister,
         register_status: 'Opened',
         payment_correction_locks: operation,
       },
@@ -397,6 +406,7 @@ async function amend(req, payload, saleContext, options = {}) {
       ],
     })
     .toArray();
+  if (registers.some(isReplica)) fail('Use the original register for this correction.', 409);
   if (registers.some((r) => r.register_status !== 'Opened'))
     fail('This register is closed. The bill cannot be corrected.', 409);
   if (

@@ -6,6 +6,13 @@ PosnicPro.registerreport = {
         PosnicPro.registerreport.registerdetailsTable();
     },
     showDataTablePage: function () {
+        // A sales selector may already be visible or still fading in when
+        // history is opened. Viewing closed shifts never requires a new float.
+        if (PosnicPro.sales) PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
+        var selector = $('#salesRegisterModal');
+        selector.off('shown.bs.modal.history').one('shown.bs.modal.history', function () {
+            if (/^#\/registerreport(\/|$)/.test(window.location.hash)) selector.modal('hide');
+        }).modal('hide');
         var loader = $(".loader-register-report");
         loader.find(".loadingSpinner:first").remove();
         PosnicPro.dashboard.datePicker();
@@ -151,7 +158,7 @@ PosnicPro.registerreport = {
                                 .forEach(function (amount) {
                                     var cell = $('<td class="text-right text-nowrap">').appendTo(line);
                                     if (amount == null) cell.text('—');
-                                    else cell.text(currency + ' ' + Number(amount).toFixed(row.digits ?? 2));
+                                    else cell.text((row.currencyCode || currency) + ' ' + Number(amount).toFixed(row.digits ?? 2));
                                 });
                             table.children('tbody').append(line);
                         }
@@ -238,7 +245,8 @@ PosnicPro.registerreport = {
                 var offset = count ? (response.data.current_page - 1) * response.data.per_page : 0;
                 $('#view_registerdetails_page_total').text(count ? offset + 1 : 0);
                 $('#view_registerdetails_page_perpage_total').text(offset + count);
-                var currency = PosnicPro.local.get('currencySign');
+                var currency = response.data.details.currencyCode
+                    ? response.data.details.currencyCode + ' ' : PosnicPro.local.get('currencySign');
                 $('.register_view_user').text(response.data.details.current_user);
                 $('.register_view_name').text(response.data.details.register_name);
                 $('.register_view_branch').text(response.data.details.branch_name);
@@ -490,9 +498,20 @@ PosnicPro.registerroot = {
         PosnicPro.registerreport.listRequest = (PosnicPro.registerreport.listRequest || 0) + 1;
         // Select2 remembers a prevented Escape until the next input. Start
         // each search cleanly, including paste and touch without keydown.
+        picker.off('select2:closing.registerReport').on('select2:closing.registerReport', function () {
+            picker.data('select2')?.selection?.$selection?.off('focus.registerReport');
+        });
         picker.off('select2:open.registerReport').on('select2:open.registerReport', function () {
-            var dropdown = picker.data('select2')?.dropdown;
+            var instance = picker.data('select2');
+            var dropdown = instance?.dropdown;
             if (dropdown?._keyUpPrevented) dropdown._keyUpPrevented = false;
+            // Select2 focuses the selection again on a timer after close.
+            // Escape then Enter can reopen the search before that timer runs.
+            function focusSearch() {
+                if (instance?.isOpen()) dropdown?.$search?.[0]?.focus();
+            }
+            instance?.selection?.$selection?.off('focus.registerReport').on('focus.registerReport', focusSearch);
+            focusSearch();
         });
         picker.empty().trigger('change.select2');
         loader.find('.loadingSpinner,.register-report-error').remove();
@@ -514,7 +533,9 @@ PosnicPro.registerroot = {
             if (!current()) return;
             if (response?.type !== 'success' || !Array.isArray(response.data)) return failed();
             root.loadedBranch = branch;
-            var preferred = PosnicPro.local.get('RegisterId');
+            // Opening and resuming a shift store the physical till in register_id.
+            // Only options returned for this branch may become selected.
+            var preferred = PosnicPro.local.get('register_id') || PosnicPro.local.get('RegisterId');
             response.data.forEach(function (value) {
                 if (!value?.register_id) return;
                 var option = new Option(value.register_name, value.register_id, false, String(value.register_id) === String(preferred));

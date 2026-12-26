@@ -72,6 +72,12 @@ function copyRootPublicFiles() {
         .pipe(dest(publicDir));
 }
 
+// The bundled editable CSS resolves ../img relative to public/style.
+function copyEditableImages() {
+    return src('static/style/plugins/bootstrap-xeditable/img/{clear.png,loading.gif}', { encoding: false })
+        .pipe(dest(`${publicDir}/img`));
+}
+
 function copyVendorScripts() {
     return src('static/script/vendor/**/*', { base: 'static/script/vendor', encoding: false })
         .pipe(dest(`${publicDir}/script/vendor`));
@@ -149,6 +155,7 @@ exports.default = function() {
     watch('static/style/**/*.scss', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/script/**/*.js', series(buildJs, fingerprintAssets, buildServiceWorker));
     watch('static/script/vendor/**/*', copyVendorScripts);
+    watch('static/style/plugins/bootstrap-xeditable/img/*', copyEditableImages);
     watch('pages_css_js_map.json', series(parallel(buildCss, buildJs), fingerprintAssets, buildServiceWorker));
 };
 exports.js = buildJs
@@ -329,4 +336,4 @@ function copyKeyboardPage() {
     return src(['modern/keyboard-sale.html','modern/customer-display.html']).pipe(dest(publicDir));
 }
 const buildKeyboardSale = series(copyKeyboardSale, bundleKeyboardSale);
-exports.build = series(parallel(copyRootPublicFiles, buildKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+exports.build = series(parallel(copyRootPublicFiles, copyEditableImages, buildKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

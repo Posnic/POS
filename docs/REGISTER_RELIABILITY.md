@@ -74,3 +74,7 @@ Keep one device responsible for the drawer while offline. Before handing it over
 If sync reports a register conflict, stop taking payments on the affected till. Preserve both copies and receipt numbers. Ask a manager to compare the session, counted cash, tenders and movements with the last confirmed sync. Do not reset a lock, delete local data, repeat a payment or reopen the closed shift to clear the warning. Escalate unresolved differences for audited reconciliation.
 
 Before enabling incremental register updates, verify that the receiver rejects stale uploads and every participating device preserves unsent changes on pull. Run the opt-in register-reconnect.integration.cjs test with the authorized sync checkout on standalone MongoDB and a replica set. Verify a repeated upload after acknowledgement loss, a legacy undated shift, a device transfer, split payment, two successive closes and divergent offline writes. Hold rollout if either side silently replaces the other.
+
+### Register authority after reconnect
+
+A device transfer resumes a shift only against its authoritative database. An imported shift with a sync source remains read-only, even if it looks open. Resume it at the originating installation. A conflicting close must preserve the disconnected till’s unsent cash for reconciliation. The reconnect test exercises both an imported copy and a separate offline snapshot. This uses the existing register sync lane. No new collection or replication of payment commands is required.

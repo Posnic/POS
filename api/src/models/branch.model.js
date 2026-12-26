@@ -1,3 +1,4 @@
+const { isReplica } = require('../utils/register-authority');
 const registerLinkId = require('../utils/register-link');
 const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
@@ -659,6 +660,7 @@ class BranchModel {
                 current_user_id: 1,
                 register_opendate: 1,
                 lock_device_id: 1,
+                '_syncMeta.src': 1,
               },
             }
           )
@@ -674,9 +676,10 @@ class BranchModel {
           const open = byRegister.get(String(row.register_id));
           if (open) {
             row.in_use = true;
+            if (isReplica(open)) row.read_only = true;
             row.in_use_by = open.current_user || '';
             row.in_use_by_me =
-              !conflicts.has(row.register_id) && user._id
+              !isReplica(open) && !conflicts.has(row.register_id) && user._id
                 ? String(open.current_user_id || '') === String(user._id)
                 : false;
             if (row.in_use_by_me && open._id) row.resume_session_id = String(open._id);
