@@ -24,6 +24,24 @@ async function request(payments = [{method: 'UPI',amount:300},{method:'Cash',amo
   r.body = { requestId: new ObjectId().toString(), revision: options.revision, payments, reason: 'Mixed payment missed' };
   return r;
 }
+test('a synced receipt cannot accept a local correction without a register', async () => {
+  const r = await request();
+  await db.collection('cashregister').deleteOne({_id:registerId});
+  const sales = db.collection('sales');
+  await sales.updateOne({_id:saleId}, {$set:{'_syncMeta.src':'remote'}});
+  const original = await sales.findOne({_id:saleId});
+  await assert.rejects(service.save(r), /original till/);
+  await assert.rejects(service.read(req()), /original till/);
+  assert.deepEqual(await sales.findOne({_id:saleId}),original);
+});
+test('opening an imported pending correction never replays it', async () => {
+  const sales = db.collection('sales');
+  const job = {id:'from-another-till',registers:[],after:[{method:'Card',amount:500}]};
+  await sales.updateOne({_id:saleId}, {$set:{'_syncMeta.src':'other',payment_correction_pending:job}});
+  const original = await sales.findOne({_id:saleId});
+  await assert.rejects(service.read(req()), /original till/);
+  assert.deepEqual(await sales.findOne({_id:saleId}),original);
+});
 test('a later tender change requires reopening the correction', async () => {
   const r = await request();
   await db.collection('sales').updateOne({_id:saleId}, {$set:{cash_received:550,change_due:50}});

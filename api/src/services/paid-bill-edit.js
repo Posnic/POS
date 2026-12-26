@@ -29,6 +29,7 @@ function quantities(items) {
 async function recover(db, c, id) {
   const sales = db.collection('sales');
   const sale = await sales.findOne({ ...scope(c), _id: id });
+  if (isReplica(sale)) fail('Use the original till for this correction.', 409);
   const job = sale?.payment_correction_pending;
   if (!job || job.kind !== 'paid-bill-edit') return sale;
   // Older pending journals used the receipt-local request ID for durable writes.
@@ -59,6 +60,7 @@ async function recover(db, c, id) {
   const lease = await sales.updateOne(
     {
       ...scope(c),
+      ...localRegister,
       _id: id,
       'payment_correction_pending.id': job.id,
       $or: [
@@ -279,6 +281,7 @@ async function amend(req, payload, saleContext, options = {}) {
     fingerprint = hash(payload);
   const old = await db.collection('sales').findOne({ ...scope(c), _id: id });
   if (!old) fail('Sale not found.', 404);
+  if (isReplica(old)) fail('Use the original till for this correction.', 409);
   const previous = old.paid_bill_corrections?.find((row) => row.id === request.id);
   if (previous && previous.fingerprint !== fingerprint)
     fail('Reopen this bill before submitting a different correction.', 409);
@@ -344,7 +347,8 @@ async function amend(req, payload, saleContext, options = {}) {
     Money.toMinor(old.paid_amount, money) !== Money.toMinor(old.sales_total, money)
   )
     fail('The recorded payment does not match this bill. Reconcile it first.', 409);
-  const paymentOptions = await require('./payment-correction').read(req);
+  const { correctionMethods, normalize } = require('./payment-correction');
+  const methods = await correctionMethods(db, c, old);
   const quote =
     options.quote ||
     (async () =>
@@ -371,14 +375,12 @@ async function amend(req, payload, saleContext, options = {}) {
     String(after.coupon_code || '') !== String(old.coupon_code || '')
   )
     fail('Loyalty, coupon or tip adjustments require reconciliation before editing this bill.');
-  const payments = require('./payment-correction').normalize(
+  const payments = normalize(
     summary.rows(after).map((row) => ({
-      method:
-        paymentOptions.methods.find((m) => m.toLowerCase() === row.method.toLowerCase()) ||
-        row.method,
+      method: methods.find((m) => m.toLowerCase() === row.method.toLowerCase()) || row.method,
       amount: row.amount,
     })),
-    paymentOptions.methods,
+    methods,
     money
   );
   if (
@@ -487,6 +489,7 @@ async function amend(req, payload, saleContext, options = {}) {
   const claimed = await db.collection('sales').updateOne(
     {
       ...scope(c),
+      ...localRegister,
       _id: id,
       updated_date: old.updated_date,
       items: old.items,

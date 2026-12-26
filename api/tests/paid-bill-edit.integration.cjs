@@ -59,6 +59,13 @@ test('the same separately paid tip stays outside corrected register collections'
 });
 
 const apply=()=>service.amend(request,payload,{}, {quote:async()=>({status:true,data:structuredClone(afterBill)})});
+test('a synced paid bill cannot change stock or payment on a second till',async()=>{
+ await db.collection('sales').updateOne({_id:id},{$set:{'_syncMeta.src':'remote'}});
+ const original=await db.collection('sales').findOne({_id:id});
+ await assert.rejects(apply(),/original till/);
+ assert.deepEqual(await db.collection('sales').findOne({_id:id}),original);
+ assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,4);
+});
 test('moving a split bill to UPI retains original tender only in history', async()=>{
  const tender={cash_received:100,change_due:42.96};
  await db.collection('sales').updateOne({_id:id},{$set:tender});
@@ -122,6 +129,45 @@ test('Captain journal replay does not overwrite a corrected bill or its register
 });
 
 
+test('a stale second editor cannot take over the first editor’s pending claim',async()=>{
+ const other=structuredClone(payload);
+ other.paid_bill_correction.id='test-correction-000010';
+ const paused={...request,db:{collection(name){
+  const coll=db.collection(name);
+  if(name!=='sales')return coll;
+  return new Proxy(coll,{get(target,key){
+   if(key==='updateOne')return async(...args)=>{
+    const result=await target.updateOne(...args);
+    if(result.matchedCount && args[1].$set?.payment_correction_pending)throw Error('paused after claim');
+    return result;
+   };
+   return target[key];
+  }});
+ }}};
+ const quote=async()=>({status:true,data:structuredClone(afterBill)});
+ let staged=false;
+ const stale={...request,db:{collection(name){
+  const coll=db.collection(name);
+  if(name!=='captain_payment_plans')return coll;
+  return {async findOne(...args){
+   const plan=await coll.findOne(...args);
+   if(!staged){
+    staged=true;
+    await assert.rejects(service.amend(paused,payload,{}, {quote}),/paused after claim/);
+   }
+   return plan;
+  }};
+ }}};
+ await assert.rejects(service.amend(stale,other,{}, {quote}),/bill changed|pending/i);
+ assert.ok(staged);
+ const sale=await db.collection('sales').findOne({_id:id});
+ assert.equal(sale.payment_correction_pending?.id,payload.paid_bill_correction.id);
+ assert.equal(sale.sales_total,357);
+ assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,4);
+ await apply();
+ assert.equal((await db.collection('sales').findOne({_id:id})).paid_bill_corrections.length,1);
+ assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,5);
+});
 test('two corrections cannot both replace the same original bill',async()=>{
  const other=structuredClone(payload);other.paid_bill_correction.id='test-correction-000009';
  const results=await Promise.allSettled([apply(),service.amend(request,other,{}, {quote:async()=>({status:true,data:structuredClone(afterBill)})})]);

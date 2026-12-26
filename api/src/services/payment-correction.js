@@ -127,6 +127,7 @@ async function recover(db, c, id) {
   const sales = db.collection('sales'),
     registers = db.collection('cashregister');
   const sale = await sales.findOne({ ...scope(c), _id: id });
+  if (isReplica(sale)) fail('Use the original till for this correction.', 409);
   const job = sale?.payment_correction_pending;
   if (!job) return sale;
   if (job.kind === 'paid-bill-edit') return require('./paid-bill-edit').recover(db, c, id);
@@ -136,6 +137,7 @@ async function recover(db, c, id) {
   const lease = await sales.updateOne(
     {
       ...scope(c),
+      ...localRegister,
       _id: id,
       'payment_correction_pending.id': job.id,
       $or: [
@@ -282,12 +284,19 @@ async function recover(db, c, id) {
     );
   }
 }
+// Paid bill preparation already has a checked snapshot. Do not recover a
+// different editor's newer claim when looking up available methods.
+async function correctionMethods(db, c, sale) {
+  eligible(sale);
+  return methods(db, c);
+}
+
 async function read(req) {
   const c = await authorize(req, false),
     id = oid(req.params.id);
   const sale = await recover(req.db, c, id);
   if (!sale) fail('Sale not found.', 404);
-  eligible(sale);
+  const available = await correctionMethods(req.db, c, sale);
   const money = Money.snapshot(sale);
   return {
     enabled: [true, 'true'].includes(c.branch.allow_payment_correction),
@@ -295,7 +304,7 @@ async function read(req) {
     bill: sale.sales_id,
     revision: fingerprint(snapshot(sale)),
     payments: summary.rows(sale),
-    methods: await methods(req.db, c),
+    methods: available,
     reasons: REASONS,
     money,
     history: sale.payment_corrections || [],
@@ -362,14 +371,18 @@ async function save(req) {
   const expected = Object.fromEntries(
     fields.map((k) => [k, sale[k] === undefined ? { $exists: false } : sale[k]])
   );
-  const claimed = await req.db
-    .collection('sales')
-    .updateOne(
-      { ...scope(c), _id: id, ...expected, payment_correction_pending: { $exists: false } },
-      { $set: { payment_correction_pending: pending } }
-    );
+  const claimed = await req.db.collection('sales').updateOne(
+    {
+      ...scope(c),
+      ...localRegister,
+      _id: id,
+      ...expected,
+      payment_correction_pending: { $exists: false },
+    },
+    { $set: { payment_correction_pending: pending } }
+  );
   if (!claimed.matchedCount) fail('This sale changed. Reopen and review it.', 409);
   await recover(req.db, c, id);
   return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
 }
-module.exports = { read, save, recover, REASONS, normalize, previousTender };
+module.exports = { read, save, recover, REASONS, normalize, previousTender, correctionMethods };
