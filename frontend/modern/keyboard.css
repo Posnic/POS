@@ -275,7 +275,7 @@
 
 .modern-sale:not(.keyboard-sale) .kb-line-help,
 .keyboard-sale .line-count:empty + .kb-line-help{display:none}
-.keyboard-sale #sale-cart .kb-line-help{color:var(--kb-muted);font-size:.87em;flex:1 1 12ch;min-width:0;overflow-wrap:anywhere}
+.keyboard-sale #sale-cart .kb-line-help{color:var(--kb-muted);font-size:.87em;flex:1 1 12ch;min-width:0;overflow-wrap:anywhere;text-wrap:balance}
 .keyboard-sale #sale-cart .line-count:not(:empty){margin-inline-end:0}
 .keyboard-sale #sale-cart [role=spinbutton]{cursor:text}
 .keyboard-sale #sale-cart [role=spinbutton]:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
