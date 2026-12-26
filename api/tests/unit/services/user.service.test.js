@@ -574,7 +574,15 @@ describe('UsersService (singleton)', () => {
         expect((await switchBranch()).status).toBe(true);
         expect((await switchBranch()).status).toBe(false);
         expect(repository.findOne).toHaveBeenCalledWith(
-          { _id: FAKE_USER_ID, license: FAKE_LICENSE, 'branch_access.branch_id': FAKE_BRANCH_ID },
+          {
+            _id: FAKE_USER_ID,
+            license: FAKE_LICENSE,
+            'branch_access.branch_id': FAKE_BRANCH_ID,
+            disabled: { $ne: true },
+            activate: { $ne: false },
+            isActive: { $ne: false },
+            is_active: { $ne: false },
+          },
           { select: '_id', lean: true }
         );
         expect(repository.updateOne).not.toHaveBeenCalled();
