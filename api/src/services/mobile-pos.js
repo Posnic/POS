@@ -1264,6 +1264,8 @@ async function receipts(req) {
             { 'sale.receipt': match },
             { 'sale.cart.customer.name': match },
             { billNumber: match },
+            // The original receipt shows this reference even after a lost exchange reply.
+            { exchangeReturn: { $regex: '^' + literal + '$', $options: 'i' } },
           ],
         },
       },

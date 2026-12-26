@@ -2876,6 +2876,12 @@ test('linked exchange validates the replacement, recovers lost stock response an
   assert.equal(replaced.length, 1);
   assert.equal(replaced[0].exchangeReturn, outcome.returnId);
   assert.equal(replaced[0].exchangeFor, paid.receipt);
+  const byReturn = async (q) => (await mobile.receipts({ ...actor, query: { q } })).receipts;
+  const [returnId] = exchanged.returnIds;
+  assert.equal(returnId, outcome.returnId);
+  assert.deepEqual(await byReturn(' ' + returnId.toLowerCase() + ' '), replaced);
+  assert.deepEqual(await byReturn(returnId.slice(0, -1)), []);
+  assert.deepEqual(await byReturn(returnId.slice(0, -1) + '.'), []);
 });
 
 test('offline quick sales respect the original permission and current branch preference', async () => {
