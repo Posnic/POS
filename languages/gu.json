@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "પસંદગીની રકમ",
+  "lang_record_sale": "વેચાણ નોંધો",
+  "lang_quick_default_name": "વસ્તુનું ડિફૉલ્ટ નામ",
+  "lang_quick_default_method": "ચુકવણીની ડિફૉલ્ટ રીત",
   "lang_lv_subitems": "action અને group_sku ઉમેરો. દરેક પંક્તિમાં અલગ SubItem_SKU આપો. મુખ્ય વસ્તુના કોડ અને બારકોડ અવગણવામાં આવશે. વજન માટે unit માં kg અથવા g લખો. ખાલી પંક્તિઓ દૂર કરો.",
   "lang_lv_1_change_n_unchanged": "ફેરફારો 1 · કોઈ ફેરફાર નથી {n}",
   "lang_lv_1_change_saved": "સાચવેલું · ફેરફારો 1",

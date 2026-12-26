@@ -169,8 +169,16 @@ PosnicPro.dashboard = {
 
         $('.report-period').each(function () {
             var period = $(this);
-            if (period.data('daterangepicker')) return;
-            var start = moment().startOf('day'), end = moment().endOf('day');
+            var existing = period.data('daterangepicker');
+            var register = period.hasClass('view_register_report_daterange');
+            if (existing && !register) return;
+            // The register API interprets these calendar labels in the outlet
+            // zone. Use that date even when the terminal has crossed midnight.
+            var zone = register && PosnicPro.timeZone();
+            var day = zone && moment.tz && moment.tz.zone(zone)
+                ? moment(moment.tz(zone).format('YYYY-MM-DD'), 'YYYY-MM-DD') : moment();
+            var start = day.clone().startOf('day'), end = day.clone().endOf('day');
+            if (existing && existing.maxDate.isSame(end, 'day')) return;
             var ranges = {
                 'Today':[start,end],
                 'Yesterday':[start.clone().subtract(1,'day'),end.clone().subtract(1,'day')],
@@ -183,6 +191,18 @@ PosnicPro.dashboard = {
                 'Last 3 years':[start.clone().subtract(3,'years').add(1,'day'),end],
                 'All Time':[moment('1970-01-01').startOf('day'),end]
             };
+            if (existing) {
+                // Keep the existing listeners and any explicit custom interval.
+                existing.maxDate = end;
+                existing.ranges = ranges;
+                var chosen = period.data('reportPeriod');
+                if (Object.prototype.hasOwnProperty.call(ranges, chosen)) {
+                    existing.setStartDate(ranges[chosen][0]);
+                    existing.setEndDate(ranges[chosen][1]);
+                    paint(chosen, existing);
+                }
+                return;
+            }
             period.daterangepicker({startDate:start,endDate:end,maxDate:end,showDropdowns:true,
                 timePicker:true,autoUpdateInput:false,opens:'right',ranges:ranges,
                 locale:{format:'YYYY/MM/DD h:mm A',customRangeLabel:'Custom range'}});
@@ -197,7 +217,7 @@ PosnicPro.dashboard = {
             var picker = period.data('daterangepicker');
             period.on('apply.daterangepicker',function(e,p) { paint(p.chosenLabel || 'Custom range',p); });
             period.on('reportClear',function() {
-                picker.setStartDate(ranges['All Time'][0]); picker.setEndDate(ranges['All Time'][1]);
+                picker.setStartDate(picker.ranges['All Time'][0]); picker.setEndDate(picker.ranges['All Time'][1]);
                 picker.chosenLabel = 'All Time';
                 period.trigger('apply.daterangepicker',[picker]);
             });

@@ -1008,6 +1008,8 @@ class SalesController extends BaseController {
             .json({ type: 'error', message: 'Outlet currency changed. Review the sale again.' });
         context.cashReceivedMinor = req.cashReceivedMinor;
       }
+      if (payload.quick_sale)
+        context.quickSaleAllowed = require('../services/quick-sale').allowed(user);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       // Delegate core Add / Hold business logic to salesService.processSale,
@@ -1290,10 +1292,7 @@ class SalesController extends BaseController {
         return this.error(res, result.message || ERROR_MESSAGES.SALES_NOT_ADDED, 400, result.data);
       }
 
-      const message =
-        processValue === 'Hold'
-          ? 'Sales has been successfully hold'
-          : result.message || successMessage;
+      const message = processValue === 'Hold' ? successMessage : result.message || successMessage;
 
       const auditSaleId =
         result.data?.sale_number ||
@@ -1447,6 +1446,7 @@ class SalesController extends BaseController {
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
       context = await salesService.enrichSaleContext(context);
+      context.counterCheckout = true;
       context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 

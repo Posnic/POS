@@ -1086,10 +1086,34 @@ class AskPosnicController {
       // Explicit schedule verbs or delivery details cannot match this closed grammar.
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
       // An exact page lookup needs help access, not a read of saved schedules.
-      const checkSchedules =
-        req.assistAccess.cloud &&
-        !requestedViews &&
-        !require('../services/assist-directory').pageDirections(question);
+      const directions = require('../services/assist-directory').pageDirections(question);
+      const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
+      if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
+        const requested =
+          /\b(?:schedule|send|email|notify|alert|monitor|remind|automatically)\b/i.test(question) &&
+          !schedules.managementRequest(question) &&
+          schedules.setupFromQuestion(question);
+        const previous =
+          !requested && req.body.conversation_id && schedules.clockReply(question)
+            ? await platform.previousAnswer(req, req.body.conversation_id, {
+                requireLastMessage: true,
+              })
+            : null;
+        if (requested?.report || previous?.schedule_help) {
+          const data = {
+            intent: 'help',
+            answer: 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
+          };
+          data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+            question,
+          });
+          await platform.saveMessage(req, data.conversation_id, 'assistant', {
+            ...data,
+            schedule_help: true,
+          });
+          return res.json({ type: 'success', data });
+        }
+      }
       if (checkSchedules && schedules.managementRequest(question)) {
         if (!isOwner(req))
           return res
@@ -1101,7 +1125,25 @@ class AskPosnicController {
           data: await schedules.managementSummary(await scheduleDisplayContext(req), question),
         });
       }
-      const scheduleDraft = checkSchedules && schedules.setupFromQuestion(question);
+      const revised =
+        checkSchedules &&
+        isOwner(req) &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        (await schedules.reviseClock(
+          question,
+          () =>
+            platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }),
+          scheduleContext(req)
+        ));
+      if (revised?.saved) {
+        await require('../services/ai-assist-access').requireMode(req, 'settings');
+        const data = await schedules.managementSummary(await scheduleDisplayContext(req), question);
+        data.answer = 'This report is already saved. Open Scheduled Reports to change its time.';
+        return res.json({ type: 'success', data });
+      }
+      const scheduleDraft =
+        checkSchedules && (revised?.draft || schedules.setupFromQuestion(question));
       if (scheduleDraft) {
         if (['replenishment', 'stockout_alert'].includes(scheduleDraft.report) && isOwner(req)) {
           const { branch } = await require('../utils/branch-access').context(req);
@@ -1146,6 +1188,9 @@ class AskPosnicController {
                             ? 'Check your account email and customer invoice access before scheduling.'
                             : null);
         const monitor = schedules.monitors.get(scheduleDraft.report);
+        const period = { daily: 'day', weekly: 'seven days', monthly: 'month' }[
+          scheduleDraft.frequency
+        ];
         const description = monitor
           ? (scheduleDraft.report === 'stale_registers'
               ? monitor.summary.replace(
@@ -1188,7 +1233,7 @@ class AskPosnicController {
                   ? 'Profit and loss · Review revenue, cost of goods and recorded expenses.'
                   : 'Sales summary · Review sales, transaction count and payments by method.') +
                 ' Covers the previous complete ' +
-                { daily: 'day', weekly: 'seven days', monthly: 'month' }[scheduleDraft.frequency] +
+                period +
                 '. Choose a recipient and save to start delivery.';
         const review = monitor
           ? monitor.label +
@@ -1204,7 +1249,7 @@ class AskPosnicController {
         if (!denied) {
           data.link = '#/settings/ai';
           const { timezone } = await scheduleDisplayContext(req);
-          data.schedule_request_id = require('node:crypto').randomUUID();
+          data.schedule_request_id = revised?.requestId || require('node:crypto').randomUUID();
           data.schedule_setup = {
             ...scheduleDraft,
             ...platform.scope(req),
@@ -1222,7 +1267,14 @@ class AskPosnicController {
               }[scheduleDraft.report] ||
               'Scheduled report',
             cadence: 'About once a minute',
-            description,
+            description:
+              scheduleDraft.report === 'sales'
+                ? 'Sales, transaction count and payments by method for the previous complete ' +
+                  period +
+                  '.'
+                : scheduleDraft.report === 'profit'
+                  ? 'Revenue, cost of goods and expenses for the previous complete ' + period + '.'
+                  : description,
           };
           if (scheduleDraft.frequency !== 'watch') {
             const day = [
@@ -1250,7 +1302,14 @@ class AskPosnicController {
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        const message = revised?.pending
+          ? {
+              ...data,
+              pending_schedule_clock: revised.pending,
+              schedule_request_id: revised.requestId,
+            }
+          : data;
+        await platform.saveMessage(req, data.conversation_id, 'assistant', message);
         return res.json({ type: 'success', data });
       }
       if (req.assistAccess.cloud && req.body.conversation_id) {
@@ -2386,6 +2445,7 @@ class AskPosnicController {
       let op =
         (await catalog.resumeAvailability(req, question)) ||
         catalog.parse(question) ||
+        (await require('../services/ai-assist-item-tax').resume(req, question)) ||
         (await catalog.resumePrice(req, question)) ||
         (await require('../services/ai-assist-budget-coupon').follow(req, question)) ||
         (await require('../services/ai-assist-clearance').follow(req, question)) ||
@@ -2511,6 +2571,21 @@ class AskPosnicController {
       const manualCustomerPrice =
         req.assistAccess.state === 'community' &&
         cashSales.customerPriceRequest(question).customerPrice;
+      const manualCount =
+        req.assistAccess.state === 'community' &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        require('../services/ai-assist-order-lines').standaloneQuantity(question.trim());
+      const manualQuantity =
+        Number.isSafeInteger(manualCount) &&
+        manualCount > 0 &&
+        manualCount <= 100000 &&
+        (
+          await platform.previousAnswer(req, req.body.conversation_id, {
+            requireLastMessage: true,
+          })
+        )?.manual_cash_branch === String(req.tenantContext.branchId);
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -2519,6 +2594,7 @@ class AskPosnicController {
       if (
         req.assistAccess?.cloud === false &&
         (saleRequest ||
+          manualQuantity ||
           manualDiscount ||
           manualSplit ||
           manualCustomerPrice ||
@@ -2625,6 +2701,12 @@ class AskPosnicController {
             ' with ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax.';
+        if (state === 'community' && ['price', 'cost'].includes(op?.kind))
+          answer =
+            'Nothing changed. Open Inventory → Items and edit the product.\n' +
+            (op.kind === 'cost'
+              ? 'Under Price & Stock, update Cost and save.'
+              : 'Update the selling price and save.');
         if (state === 'community' && op?.kind === 'item_tax')
           answer =
             'Nothing changed. Open Inventory → Items.\nEdit the product, choose its tax and save.';
@@ -2655,7 +2737,16 @@ class AskPosnicController {
         if (peakDay)
           answer = 'Open Sales Reports and compare the daily totals for the period. ' + answer;
         if (state === 'community') {
-          if (manualDiscount && Number(manualDiscount[1]) > 0 && Number(manualDiscount[1]) <= 100)
+          if (manualQuantity)
+            answer =
+              'In New Sale, set the item quantity to ' +
+              manualCount +
+              '.\nCheck the total before paying. No sale was saved.';
+          else if (
+            manualDiscount &&
+            Number(manualDiscount[1]) > 0 &&
+            Number(manualDiscount[1]) <= 100
+          )
             answer =
               'In New Sale, apply ' +
               manualDiscount[1] +
@@ -2688,7 +2779,16 @@ class AskPosnicController {
               ? { cloud_offer: 'signup' }
               : {}),
         };
-        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        const manualCash =
+          state === 'community' &&
+          questionIntent === 'sale_checkout_action' &&
+          /^(?:sell|ring up) (?:it|this|that) (?:for |in )?cash[.!?]?$/i.test(question.trim());
+        await platform.saveMessage(
+          req,
+          conversation_id,
+          'assistant',
+          manualCash ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) } : data
+        );
         return res.json({ type: 'success', data });
       }
       if (cashLines)
@@ -3281,9 +3381,14 @@ class AskPosnicController {
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
         if (
           data.cloud_offer === 'signup' &&
-          ['gross_profit', 'receipt_average', 'payment_mix', 'top_items', 'no_sale_items'].includes(
-            intent
-          )
+          [
+            'profit',
+            'gross_profit',
+            'receipt_average',
+            'payment_mix',
+            'top_items',
+            'no_sale_items',
+          ].includes(intent)
         )
           data.answer =
             require('../services/ai-assist-daily-measure').manualMeasure(
@@ -5405,7 +5510,7 @@ class AskPosnicController {
           dates,
           undefined,
           false,
-          intent === 'gross_profit' && !sessionWindow && !measureRange
+          ['profit', 'gross_profit'].includes(intent) && !sessionWindow && !measureRange
             ? require('../services/ai-assist-daily-report').dailyReport(
                 question,
                 intent,
@@ -6184,8 +6289,14 @@ class AskPosnicController {
             },
           };
         }
-        if (message.payload.basket_context || message.payload.invoice_payment_source) {
+        if (
+          message.payload.manual_cash_branch ||
+          message.payload.basket_context ||
+          message.payload.invoice_payment_source
+        ) {
           const payload = { ...message.payload };
+          delete payload.manual_cash_branch;
+          delete payload.awaiting_cash_quantity;
           delete payload.basket_context;
           delete payload.invoice_payment_source;
           return { ...message, payload };

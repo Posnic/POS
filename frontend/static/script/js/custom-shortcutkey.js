@@ -1030,6 +1030,7 @@ $(document).ready(function () {
     }
     // Capture custom keys before legacy navigation can consume them.
     window.addEventListener('keydown', function (event) {
+        if (event.target?.closest?.('#quick_sale_modal')) return;
         if (event.target?.id === 'keys_choice' || event.defaultPrevented || event.isComposing ||
             event.getModifierState?.('AltGraph')) return;
         if (event.key === 'F1' && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey &&

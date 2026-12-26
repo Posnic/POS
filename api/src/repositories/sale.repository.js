@@ -5406,11 +5406,15 @@ class SalesRepository {
             normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
             String(line.item_id || line.item || line.itemId || '') === String(rawItemId || '')
         );
-        const instant =
-          !rawItemId &&
-          mobileBill &&
+        const counterAmount =
           originalLine?.item_status === 'instant' &&
-          /^[a-f0-9]{24}$/.test(originalLine.line_id);
+          String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license);
+        const instant =
+          counterAmount ||
+          (!rawItemId &&
+            mobileBill &&
+            originalLine?.item_status === 'instant' &&
+            /^[a-f0-9]{24}$/.test(originalLine.line_id));
         if (!instant && (!rawItemId || !MongooseObjectId.isValid(String(rawItemId)))) continue;
 
         const itemFilter = instant
@@ -5529,7 +5533,7 @@ class SalesRepository {
           item_discount_percentage: discountPercentage,
           item_quantity: qty,
           ...require('../utils/order-line').identity(item),
-          item_id: instant ? '' : rawItemId,
+          item_id: instant && !counterAmount ? '' : rawItemId,
           total_amount: totalAmount,
           barcode_id: itemDoc.barcode_id,
           company_price_total: companyPrice,
@@ -5896,6 +5900,11 @@ class SalesRepository {
                 normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
                 String(line.item_id || line.item) === String(rawItemId)
             ) || {};
+          if (
+            sourceLine.item_status === 'instant' &&
+            String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license)
+          )
+            continue;
           const itemQty = require('../helpers/selling-units').stockQuantity(
             sourceLine,
             item.item_quantity || 0

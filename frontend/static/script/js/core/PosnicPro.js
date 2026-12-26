@@ -4102,22 +4102,11 @@ PosnicPro = {
             autoClose: false,
             dateTimeSeparator: ' ',
             todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            toggleSelected: false,
-            onShow: function () {
-                var currentDate = currentDate = new Date();
-                var jsDate = $('#time-format').val();
-                if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                    $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-                }
-            }
+            toggleSelected: false
         });
+        // Opening the calendar must not replace the outlet date with the PC clock.
         $('.commonDate').click(function () {
             $(".datepicker").show();
-            var currentDate = new Date();
-            var jsDate = $('#time-format').val();
-            if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-            }
         });
 
         $('.field:last-child').remove();
@@ -7616,3 +7605,17 @@ $(document).on('input', '[data-filing-find] input', function () {
     bar.data('position',index).find('[role=status]').text((index+1) + ' of ' + rows.length);
     rows[index].scrollIntoView({block:'center'});
 });
+
+// Use the same outlet tenders and labels in Core Settings and at the till.
+PosnicPro.quickSaleMethods = function (select, config, parent) {
+    if (select.data('select2')) select.select2('destroy');
+    const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+    const labels = { Cash: t('lang_cash_title', 'Cash'), Card: t('lang_card', 'Card'), Upi: t('lang_upi', 'UPI') };
+    select.empty();
+    if (!config.methods.includes(config.method)) {
+        select.append(new Option(t('lang_select_payment_methods', 'Select payment methods'), ''));
+    }
+    config.methods.forEach(name => select.append(new Option(Object.hasOwn(labels, name) ? labels[name] : name, name)));
+    select.val(config.methods.includes(config.method) ? config.method : '').prop('disabled', !config.methods.length);
+    select.select2({ width: '100%', dropdownParent: parent, minimumResultsForSearch: 0 });
+};
