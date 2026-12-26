@@ -1765,6 +1765,9 @@
   "Item ID and new item name are required": [
     "src/repositories/stock-log.repository.js"
   ],
+  "Item access denied.": [
+    "src/routes/items.routes.js"
+  ],
   "Item and outlet financial access are required for pricing advice.": [
     "src/controllers/ask-posnic.controller.js"
   ],
