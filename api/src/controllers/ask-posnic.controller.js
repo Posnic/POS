@@ -2088,7 +2088,14 @@ class AskPosnicController {
         );
       let requestedProduct = reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
+      const categoryFollowup = require('../services/ai-assist-category-followup');
+      const categoryRequest =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        preferences.store_conversations &&
+        categoryFollowup.parse(question);
       const contextNeeded =
+        categoryRequest ||
         changeProduct ||
         requestedProduct?.relative ||
         !!totalPrompt ||
@@ -2101,11 +2108,19 @@ class AskPosnicController {
       const priorAnswer = contextNeeded
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
-            requireLastMessage: !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
+            requireLastMessage:
+              !!categoryRequest || !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
           }))
         : null;
+      const categoryReply =
+        categoryRequest && (await categoryFollowup.resolve(req, categoryRequest, priorAnswer));
+      if (categoryReply?.status)
+        return res
+          .status(categoryReply.status)
+          .json({ type: 'error', message: categoryReply.message });
       const followup =
         selectedReport ||
+        categoryReply ||
         stockFollowup ||
         (totalPrompt &&
           daily.totalFollowup(
@@ -3079,13 +3094,13 @@ class AskPosnicController {
       let customerName =
         lookup?.customer ||
         invoiceCustomer ||
-        (!requestedViews && routing.namedRevenue(question)) ||
+        (!categoryReply && !requestedViews && routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
           ? { name: previous.customer_name, id: previous.customer_id }
           : null);
       let employee =
         followup.employee ||
-        (!requestedViews && employeeDirectory.salesRequest(question)) ||
+        (!categoryReply && !requestedViews && employeeDirectory.salesRequest(question)) ||
         (followup.intent === 'employee_sales' && previous?.employee_name
           ? { name: previous.employee_name, id: previous.employee_id }
           : null);
@@ -3118,7 +3133,11 @@ class AskPosnicController {
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
       const rankingScope =
         intent === 'top_items' &&
-        (rankingHours ||
+        ((followup.categorySelection && {
+          category: followup.categorySelection,
+          period: followup.period,
+        }) ||
+          rankingHours ||
           language.receiptProduct(question) ||
           language.quantityLeaderScope(question));
       if (
@@ -3697,6 +3716,21 @@ class AskPosnicController {
       const conversationId = await platform.saveMessage(req, req.body?.conversation_id, 'user', {
         question,
       });
+      if (followup.categorySummary && intent === 'category_performance') {
+        const data = {
+          intent,
+          period,
+          mode: 'direct',
+          conversation_id: conversationId,
+          answer: followup.categorySummary,
+          scope: priorAnswer.scope,
+          ranking_export: priorAnswer.ranking_export,
+          source: 'Sale line categories',
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', { intent, period, report: data.source });
+        return res.json({ type: 'success', data });
+      }
       if (
         followup.clarification ||
         /^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question)
