@@ -277,7 +277,8 @@ class SyncAgentManager {
 
     console.log('[SyncAgent] starting from', agentDir);
     const backups = typeof this.backup === 'function' && !!process.env.POSNIC_MANAGED_PROFILE &&
-      cfg.devicePolicy?.deviceType === 'connected_desktop' && cfg.devicePolicy.mode === 'selected';
+      ['connected_desktop', 'branch_server', 'business_server'].includes(cfg.devicePolicy?.deviceType) &&
+      cfg.devicePolicy.mode === 'selected';
     env.POSNIC_LOCAL_BACKUP = backups ? '1' : '';
     this.child = spawn(process.execPath, [path.join(agentDir, 'src', 'index.js')], {
       env,
