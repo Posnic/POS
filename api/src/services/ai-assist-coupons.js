@@ -58,19 +58,56 @@ function quantityTerms(command) {
   };
 }
 
+function quantityEdit(input) {
+  const code = /^(?:change|set) (?:the )?(?:coupon |checkout )?code to ([a-z0-9_-]{2,32})$/i.exec(
+    input
+  );
+  if (code) return { code: code[1].toUpperCase() };
+  const sku = /^(?:use )?sku ([a-z0-9_-]+)(?: instead)?$/i.exec(input);
+  if (sku) return { sku: sku[1], product: null };
+  const product = /^(?:only for|change (?:the )?product to) (.{1,160})$/i.exec(input);
+  if (product) {
+    const terms = quantityTerms('create buy 1 get 1 free on ' + product[1]);
+    if (terms?.product || terms?.sku)
+      return { product: terms.product || null, sku: terms.sku || null };
+    return;
+  }
+  const change = /^(?:make it|change it to|move it to) (.+)$/i.exec(input)?.[1];
+  if (!change) return;
+  if (/^(?:this|next) weekend$/i.test(change))
+    return { weekend: change.toLowerCase().split(' ')[0], start: null, end: null };
+  if (!/^(?:buy |[0-9.]+% off )/i.test(change)) return;
+  const offer = parse('create ' + change);
+  if (
+    offer?.kind === 'quantity_coupon' &&
+    !offer.product &&
+    !offer.sku &&
+    !offer.start &&
+    !offer.weekend &&
+    offer.weekday == null
+  )
+    return { rule: offer.rule, rate: offer.rate };
+}
+
 async function followQuantity(req, text) {
   if (!req.body.conversation_id) return;
-  const match = /^(?:use )?sku\s+([a-z0-9_-]+)[.!?]?$/i.exec(text.trim());
-  if (!match) return;
+  const input = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]$/, '')
+    .replace(/^please /i, '');
+  const edit = quantityEdit(input);
+  if (!edit) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  if (
-    last?.catalog_branch !== String(req.tenantContext.branchId) ||
-    last.pendingQuantityCoupon?.kind !== 'quantity_coupon'
-  )
-    return;
-  return { ...last.pendingQuantityCoupon, sku: match[1], product: null };
+  if (last?.catalog_branch !== String(req.tenantContext.branchId)) return;
+  if (last.pendingQuantityCoupon?.kind === 'quantity_coupon' && edit.sku)
+    return last.pendingQuantityCoupon.revision
+      ? { ...last.pendingQuantityCoupon, edit }
+      : { ...last.pendingQuantityCoupon, ...edit };
+  if (last.catalog_kind === 'quantity_coupon' && last.intent === 'catalog_review' && last.proposal)
+    return { kind: 'quantity_coupon', revision: last.proposal, edit };
 }
 
 function parse(text) {
@@ -245,6 +282,8 @@ async function review(req, db, op) {
             : 'I couldn’t find that active item in this outlet. Reply with SKU followed by the code.',
         };
       const item = matches[0];
+      if (op.expectedItem && op.expectedItem !== String(item._id))
+        fail('The product changed. Review the offer again with its current SKU.', 409);
       quantityRule.item = String(item._id);
       productLabel = (item.name || 'Item') + (item.itemid ? ' · SKU ' + item.itemid : '');
     }

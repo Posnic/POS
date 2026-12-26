@@ -11624,6 +11624,14 @@ $(function () {
                     approval=count===1?'Approve 1 price change':'Approve all '+count+' price changes';
                 }
                 const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
+                if(r.catalog_kind==='quantity_coupon'){
+                    if(/^[a-f0-9]{24}$/i.test(r.supersedes)){
+                        feed.find('[data-quantity-review]').filter(function(){
+                            return this.dataset.quantityReview===r.supersedes;
+                        }).remove();
+                    }
+                    review.attr('data-quantity-review',r.proposal);
+                }
                 const notice=$('<div role="status" class="assist-decision-status">').appendTo(review);
                 const route='reviews/'+encodeURIComponent(r.proposal);
                 const lock=busy=>{
