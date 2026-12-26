@@ -10,7 +10,10 @@ test('More skips disabled or hidden actions and leaves custom keys and compositi
     const more=dom.window.document.querySelector('details');
     const menu=more.querySelector('div');
     const buttons=[...menu.children];
-    for(const button of buttons)button.getClientRects=()=>button.hidden?[]:[{}];
+    for(const [i,button] of buttons.entries()){
+        button.getClientRects=()=>button.hidden?[]:[{}];
+        button.getBoundingClientRect=()=>({top:48*i,left:0});
+    }
     const keys=new Map([['custom','ArrowUp']]);
     const bindings={mapping:()=>keys,chord:e=>e.key};
     more.addEventListener('keydown',e=>navigateMore(e,more,menu,bindings));
@@ -30,6 +33,22 @@ test('More skips disabled or hidden actions and leaves custom keys and compositi
     assert.equal(doc.activeElement,buttons[3]);
     keys.clear();
     send('ArrowUp');
+    assert.equal(doc.activeElement,buttons[1]);
+
+    // Same controls after a resize. A disabled neighbour must be skipped.
+    buttons[1].getBoundingClientRect=()=>({top:0,left:0});
+    buttons[0].getBoundingClientRect=()=>({top:0,left:60});
+    buttons[3].getBoundingClientRect=()=>({top:0,left:120});
+    keys.set('custom','ArrowRight');
+    assert.ok(send('ArrowRight'));
+    assert.equal(doc.activeElement,buttons[1]);
+    keys.clear();
+    assert.ok(send('ArrowRight',{isComposing:true}));
+    assert.ok(send('ArrowRight',{altKey:true}));
+    assert.equal(doc.activeElement,buttons[1]);
+    send('ArrowRight');
+    assert.equal(doc.activeElement,buttons[3]);
+    send('ArrowLeft');
     assert.equal(doc.activeElement,buttons[1]);
 });
 

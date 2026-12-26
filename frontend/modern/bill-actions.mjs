@@ -1,21 +1,46 @@
+// Use rendered positions so wrapping, hidden actions and RTL need no column map.
+function adjacentAction(items,current,key) {
+    const horizontal=key==='ArrowLeft' || key==='ArrowRight';
+    const forward=key==='ArrowRight' || key==='ArrowDown';
+    if(!current)return forward?items[0]:items.at(-1);
+    const origin=current.getBoundingClientRect();
+    let next, distance=Infinity, offset=Infinity;
+    for(const item of items){
+        if(item===current)continue;
+        const box=item.getBoundingClientRect();
+        const dx=box.left-origin.left, dy=box.top-origin.top;
+        if(horizontal && Math.abs(dy)>1)continue;
+        const step=(horizontal?dx:dy)*(forward?1:-1);
+        if(step<=1)continue;
+        // A partial final row can lack the current column.
+        if(step<distance || (step===distance && Math.abs(dx)<offset)){
+            next=item;
+            distance=step;
+            offset=Math.abs(dx);
+        }
+    }
+    if(next || horizontal)return next;
+    return forward?items[0]:items.at(-1);
+}
+
 // A till can alternate between a scanner, touch and physical keys mid-sale.
 export function navigateMore(event,more,menu,bindings,fitMenu) {
     if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey ||
         event.metaKey || event.shiftKey)return;
     const key=event.key;
-    if(!['ArrowUp','ArrowDown','Home','End'].includes(key) ||
-        (bindings && [...bindings.mapping().values()].includes(bindings.chord(event))))return;
+    const horizontal=key==='ArrowLeft' || key==='ArrowRight';
+    if(!horizontal && !['ArrowUp','ArrowDown','Home','End'].includes(key))return;
+    if(bindings && [...bindings.mapping().values()].includes(bindings.chord(event)))return;
+    if(horizontal && (!more.open || !menu.contains(event.target)))return;
     if(!more.open && (key==='Home' || key==='End'))return;
     event.preventDefault();
     more.open=true;
     fitMenu?.();
     const items=[...menu.querySelectorAll('button:enabled')].filter(b=>b.getClientRects().length);
     if(!items.length)return;
-    const start=items.indexOf(event.target);
-    const last=items.length-1;
-    const index=key==='Home'?0:key==='End'?last:key==='ArrowDown'?
-        (start===last?0:start+1):(start<=0?last:start-1);
-    items[index].focus();
+    const current=event.target.closest('button');
+    const next=key==='Home'?items[0]:key==='End'?items.at(-1):adjacentAction(items,current,key);
+    next?.focus();
 }
 
 // Optional commands live in More until they affect this sale.

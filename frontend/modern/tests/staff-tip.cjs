@@ -171,6 +171,19 @@ module.exports=async function staffTip(page,{db,origin}){
             });
             assert.deepEqual(targets,{inside:true,clipped:[]});
             await snap('more-landscape-'+dir);
+            const step=async (key,id)=>{
+                await press(key);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),id,dir+' '+key);
+            };
+            await step('Home','browse-receipts');
+            await step(dir==='rtl'?'ArrowLeft':'ArrowRight','coupon');
+            await step('ArrowDown','charges');
+            await step('ArrowUp','coupon');
+            await step(dir==='rtl'?'ArrowRight':'ArrowLeft','browse-receipts');
+            await step('ArrowDown','staff-tip');
+            await step('ArrowDown','open-customer-display');
+            await step('ArrowDown','browse-receipts');
+            console.log('STATE spatial More',dir);
             await press('Escape');
             await wait('.coupon-more:not([open]) summary:focus');
         }
@@ -364,10 +377,11 @@ module.exports=async function staffTip(page,{db,origin}){
     try{
         await page.setViewport({...viewport,width:1024,height:768});
         await page.focus('.coupon-more summary');
-        await firstAction('.coupon-more','coupon');
-        await press('ArrowDown');
-        await wait('.coupon-more #staff-tip:focus');
         const first=await page.$('.coupon-more #browse-receipts:enabled')?'browse-receipts':'coupon';
+        await press('ArrowDown');
+        await wait('.coupon-more #'+first+':focus');
+        await press(first==='coupon'?'ArrowRight':'ArrowDown');
+        await wait('.coupon-more #staff-tip:focus');
         await press('End');
         await wait('.coupon-more #open-customer-display:focus');
         await press('ArrowDown');
@@ -376,7 +390,7 @@ module.exports=async function staffTip(page,{db,origin}){
         await wait('.coupon-more #open-customer-display:focus');
         await press('Home');
         await wait('.coupon-more #'+first+':focus');
-        if(first!=='coupon')await press('ArrowDown');
+        if(first!=='coupon')await press('ArrowRight');
         await wait('.coupon-more #coupon:focus');
         await press('Enter');
         await wait('#coupon-code:focus');
