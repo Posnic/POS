@@ -6413,6 +6413,63 @@ test('named price edits separate the product, outlet currency and requested fiel
   assert.deepEqual(await read(),[65,31.5,10]);
 });
 
+test('quoted product edits keep price, cost and tax on one item and verify each saved amount',async()=>{
+  const {read,standard}=await taxCorrectionFixture();
+  const created=await ask('add coke to the items price 40rs plus tax');
+  const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+  const quote=()=>follow('How much is it with tax?');
+  const confirm=r=>post('reviews/'+r.proposal+'/confirm');
+  const before=await read();
+  assert.match((await quote()).answer,/47[.]20/);
+  const first=await follow('change its price to 55rs');
+  assert.ok(first.proposal,first.answer);
+  await post('reviews/'+first.proposal+'/cancel');
+  const price=await follow('change its price to 50rs');
+  assert.ok(price.proposal,price.answer);
+  assert.notEqual(price.proposal,first.proposal);
+  await post('reviews/'+first.proposal+'/confirm',{},{status:409});
+  assert.deepEqual(await read(),before);
+  assert.equal((await confirm(price)).itemId,created.itemId);
+  await confirm(price);
+  assert.match((await quote()).answer,/59[.]00/);
+  const cost=await follow('set its purchase cost to 22');
+  assert.ok(cost.proposal,cost.answer);
+  assert.equal(cost.catalog_kind,'cost');
+  assert.equal((await read()).company_price,before.company_price);
+  assert.equal((await confirm(cost)).itemId,created.itemId);
+  assert.match((await quote()).answer,/59[.]00/);
+  const review=await follow('change its tax to 5%');
+  assert.equal((await confirm(review)).itemId,created.itemId);
+  assert.match((await quote()).answer,/52[.]50/);
+  const after=await read();
+  assert.deepEqual([after.selling_price,after.company_price,after.tax,after.available_quantity],[50,22,5,before.available_quantity]);
+  assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+  const history=await call('/api/items/priceHistory/'+created.itemId);
+  assert.deepEqual(history.map(row=>[row.field,row.new_value]).sort(),[
+    ['company_price',22],['selling_price',50],['tax',5],['tax_name','Reduced GST']
+  ]);
+});
+test('quoted product edits ask for a SKU after a mixed basket or a different operation',async()=>{
+  const {read}=await taxCorrectionFixture();
+  const created=await ask('add coke to the items price 40rs plus tax');
+  const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+  await item('TEA',{name:'Tea',selling_price:10,available_quantity:5});
+  const before=await read();
+  for(const question of ['change its price to 50rs','set its purchase cost to 22']){
+    const quote=await follow('Calculate the total for 2 Coke and 3 Tea');
+    assert.equal(quote.presentation.rows.length,2);
+    const reply=await follow(question);
+    assert.equal(reply.intent,'catalog_price_input');
+    assert.equal(reply.proposal,undefined);
+  }
+  const price=await follow('change Coke price to 55rs');
+  await post('reviews/'+price.proposal+'/cancel');
+  const cost=await follow('set its purchase cost to 22');
+  assert.equal(cost.proposal,undefined);
+  assert.equal(cost.intent,'catalog_price_input');
+  assert.deepEqual(await read(),before);
+});
+
 test('price follow-ups after creation and exact lookup use the last item and preserve default tax',async()=>{
   await setMode('auto');
   const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard',rate:18});
