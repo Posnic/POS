@@ -22,7 +22,7 @@ function setup() {
         receiptDesignerEditor: { save: () => { receiptSaves++; } },
         put: request => requests.push({ url: request.url, data: JSON.parse(request.data) })
     };
-    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged', 'checkoutChanges', 'checkoutChoices', 'receiptPreferenceChanges']) {
+    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged', 'checkoutChanges', 'checkoutChoices', 'quickSaleChanges', 'receiptPreferenceChanges']) {
         const fn = blockAt(source, '    ' + method + ': function (');
         w.eval('PosnicPro.settings.' + method + ' = ' + fn.slice(fn.indexOf('function')));
     }
@@ -264,5 +264,31 @@ test('tracking changes refresh the current inventory menu after updating its cac
         }
         assert.deepEqual(observed, [true,false]);
         assert.equal(JSON.parse(saved).module_mobile_pos_enable,true);
+    } finally { h.dom.window.close(); }
+});
+
+test('Core saves only changed, editable Quick Sale defaults', () => {
+    const h = setup();
+    try {
+        const name = h.$('<input id="quick_sale_name">').appendTo('#tax_discount_add').val('Service').data('saved', 'Service');
+        const method = h.$('<select id="quick_sale_method"><option>Cash</option><option>Card</option></select>')
+            .appendTo('#tax_discount_add').data('saved', 'Cash');
+        const save = () => {
+            h.w.PosnicPro.settings.updateCommonSetting();
+            return h.requests.at(-1).data;
+        };
+        const original = save();
+        assert.equal(original.quick_sale_name, undefined);
+        assert.equal(original.quick_sale_method, undefined);
+        name.val('  Repair  ');
+        method.val('Card');
+        const changes = save();
+        assert.equal(changes.quick_sale_name, 'Repair');
+        assert.equal(changes.quick_sale_method, 'Card');
+        name.val('   ');
+        method.prop('disabled', true);
+        const cleared = save();
+        assert.equal(cleared.quick_sale_name, '');
+        assert.equal(cleared.quick_sale_method, undefined);
     } finally { h.dom.window.close(); }
 });

@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Произвољан износ",
+  "lang_record_sale": "Забележи продају",
+  "lang_quick_default_name": "Подразумевани назив артикла",
+  "lang_quick_default_method": "Подразумевани начин плаћања",
   "lang_lv_subitems": "Додајте action и group_sku. Унесите јединствен SubItem_SKU за сваки ред. Шифре и баркодови главног артикла се занемарују. За продају по тежини унесите kg или g у unit. Уклоните празне редове.",
   "lang_lv_1_change_n_unchanged": "Promene 1 · Nema promene {n}",
   "lang_lv_1_change_saved": "Sačuvano · Promene 1",

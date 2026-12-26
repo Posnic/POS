@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Vlastní částka",
+  "lang_record_sale": "Zaznamenat prodej",
+  "lang_quick_default_name": "Výchozí název položky",
+  "lang_quick_default_method": "Výchozí způsob platby",
   "lang_lv_subitems": "Přidejte action a group_sku. Každý řádek musí mít vlastní SubItem_SKU. Kódy a čárové kódy nadřazené položky se ignorují. Pro hmotnost zadejte do unit kg nebo g. Odstraňte prázdné řádky.",
   "lang_lv_1_change_n_unchanged": "Mění 1 · Žádná změna {n}",
   "lang_lv_1_change_saved": "Uloženo · Mění 1",
