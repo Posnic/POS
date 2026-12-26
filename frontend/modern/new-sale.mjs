@@ -1295,8 +1295,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         on, signal:life.signal, submit:barcode.submit,
         setActive(value) { cameraOpen = value; controls(); }
     });
+    const scanNotice=get('#scan-notice');
     on(search, 'input', () => {
-        if (!scanning) get('#scan-notice').textContent = '';
+        if (!scanning && scanNotice.firstChild) scanNotice.replaceChildren();
         shelf();
     });
     // Enter can queue a single match while the catalogue is loading.

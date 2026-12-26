@@ -267,6 +267,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             if (key === 'Escape') { e.preventDefault(); return; }
         }
         if (!key || e.repeat) return;
+        // Plain text in an editor cannot trigger a shortcut. Check it
+        // before querying open dialogs on every scanner keystroke.
+        if (!e.ctrlKey && !e.altKey && !e.metaKey && !/^(?:Shift\+)?F\d+$/.test(key) &&
+            (e.target.isContentEditable || e.target.matches('input,textarea,select'))) return;
         if (key === 'F1' && ![...keys().values()].includes(key)) {
             e.preventDefault();
             if (guide.open) guide.close();
@@ -295,8 +299,6 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             }
             return;
         }
-        if (!e.ctrlKey && !e.altKey && !e.metaKey && !/^(?:Shift\+)?F\d+$/.test(key) &&
-            (e.target.isContentEditable || e.target.matches('input,textarea,select'))) return;
         const map = keys();
         const action = actions.find(([id]) => map.get(id) === key);
         if (!action) return;

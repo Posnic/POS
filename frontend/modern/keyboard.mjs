@@ -261,6 +261,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     on(search,'blur',()=>{pendingResult=0;});
     on(window,'blur',()=>{pendingResult=0;});
     on(root,'keydown',e=>{
+        // Scanner digits belong to the search input. A digit on a basket
+        // line still starts quantity editing.
+        if(e.target===search && /^[0-9]$/.test(e.key))return;
         if(!active() || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || get('dialog[open]'))return;
         if(e.key==='Escape' && more.open){ more.open=false; more.firstChild.focus(); return; }
         const key=e.key;

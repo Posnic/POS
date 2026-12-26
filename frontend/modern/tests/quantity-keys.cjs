@@ -10,6 +10,14 @@ module.exports=async function exercise(page,names){
  const last=()=>page.$$eval('.kb-last bdi',els=>els.map(e=>e.textContent));
  assert.deepEqual(await counts(),[1,1]);
  assert.deepEqual(await last(),[names[1],'0 → 1']);
+ // Digits on the scanner stay in search, even with a selected basket line.
+ await press('F2');
+ await page.keyboard.type('8123000001199');
+ assert.equal(await page.$eval('#product-query',el=>el.value),'8123000001199');
+ assert.equal(await page.$('#ask-quantity[open]'),null);
+ assert.deepEqual(await counts(),[1,1]);
+ await press('Escape');
+ assert.equal(await page.$eval('#product-query',el=>el.value),'');
  await press('ArrowUp');assert.equal(await current(),0);
  await press('ArrowDown');assert.equal(await current(),1);
  await press('ArrowUp');await press('ArrowRight');
