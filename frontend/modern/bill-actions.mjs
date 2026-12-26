@@ -3,8 +3,6 @@ export function mountBillActions(root,{on,signal,t}) {
     const actions=document.createElement('div');
     actions.className='bill-actions';
     root.querySelector('.total').before(actions);
-    const charges=root.querySelector('#charges');
-    if (charges) actions.append(charges);
     const touchMore=document.createElement('details');
     touchMore.className='coupon-more';
     const summary=document.createElement('summary');
@@ -32,7 +30,7 @@ export function mountBillActions(root,{on,signal,t}) {
         workspace=next;
         touchMore.hidden=!!workspace;
         if(workspace)touchMore.open=false;
-        actions.hidden=!charges && (!!workspace || !entries.some(entry=>entry.applied));
+        actions.hidden=!!workspace || !entries.some(entry=>entry.applied);
         let previous;
         for(const {launch,applied} of entries){
             const target=applied ? workspace?.tools || actions : workspace?.menu || touchMenu;

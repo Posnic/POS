@@ -28,6 +28,22 @@ test('charge tax comes from this branch and license; stale untaxed values are sc
 test.each([-1, 0, Infinity, 'bad', '20abc'])('rejects invalid charge amount %s', async (amount) => {
   await expect(normalizeSaleCharges([{ name: 'Parcel', amount }], [], context)).rejects.toThrow();
 });
+test('a charge quote uses the scoped tax once and save rejects a changed rate', async () => {
+  const { loadChargeTax } = require('../../../src/services/sale-charges');
+  const tax = await loadChargeTax(context);
+  const entries = await normalizeSaleCharges(
+    [{ name: 'Delivery', amount: 5, taxed: true, tax_amount: 80 }],
+    [],
+    context,
+    tax
+  );
+  expect(entries[0]).toMatchObject({ amount: 5, tax_amount: 0.25, tax_name: 'GST 5%' });
+  expect(findOne).toHaveBeenCalledTimes(1);
+  findOne.mockResolvedValueOnce({ rate: 10, name: 'GST 10%' });
+  await expect(normalizeSaleCharges(entries, [], context)).rejects.toThrow(/differs/);
+  expect(findOne).toHaveBeenCalledTimes(2);
+});
+
 test('rejects supplied tax disagreement rather than accepting a changed payment', async () => {
   await expect(
     normalizeSaleCharges([{ name: 'Service', amount: 20, taxed: true, tax_amount: 2 }], [], context)

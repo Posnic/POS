@@ -249,11 +249,6 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     const cart = new Map();
     const shortages=new Map();
     let charges=[];
-    const renderCharges = chargesEnabled ? mountCharges(root,{
-        t,on,signal:life.signal,money,locale,currency,digits,
-        price:entries=>preview({...saleDraft(),charges:entries}),
-        apply:entries=>{charges=entries;update();}
-    }) : undefined;
     let couponCode='';
     const sellerMount=get('#seller-selection');
     const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
@@ -271,7 +266,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         },
         apply:offer=>{points=offer;update();}
     });
-    const billActions=couponsEnabled || tipsEnabled ? mountBillActions(root,{on,signal:life.signal,t}) : null;
+    const billActions=couponsEnabled || tipsEnabled || chargesEnabled ? mountBillActions(root,{on,signal:life.signal,t}) : null;
     const coupon = couponsEnabled ? mountCoupon(root,{
         actions:billActions,
         t,on,signal:life.signal,money,
@@ -285,6 +280,16 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         actions:billActions,
         on, t, money, currency, digits, locale,
         apply(value) { tip=value; update(); }
+    }) : undefined;
+    const renderCharges = chargesEnabled ? mountCharges(root,{
+        actions:billActions,t,on,signal:life.signal,money,locale,currency,digits,
+        price:entries=>{
+            const draft=saleDraft();
+            if(!entries.length && charges.length)delete draft.charges;
+            else draft.charges=entries;
+            return preview(draft);
+        },
+        apply:entries=>{charges=entries;update();}
     }) : undefined;
     const compact = window.matchMedia('(max-width: 760px)');
     const openCart = get('#open-cart');
@@ -1570,11 +1575,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 } catch (cause) {
                     if(quote.fromQuotation && cause.status===409)
                         throw Error(t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.'));
-                    if ((draft.redeem_points || draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
+                    if ((draft.redeem_points || draft.tip_amount || draft.coupon_code || draft.charges) && [403,422].includes(cause.status)) {
                         dialog.close();
                         await update();
                         if(cause.response?.couponIssue==='expired' && coupon?.recoverExpired(draft.coupon_code))return;
-                        get(draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':'#coupon').focus();
+                        get(draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':draft.coupon_code?'#coupon':'#charges').focus();
                         return;
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
@@ -1681,7 +1686,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                             return adjustment?t('lang_discount_title','Discount')+' '+adjustment:'';
                         }
                     });
-                    savedPreview({saved,basket,tax:priced.tax,shop,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
+                    const chargeTax=(documented.charges||[]).reduce((sum,charge)=>sum+charge.tax_amount,0);
+                    savedPreview({saved,basket,tax:priced.tax,chargeTax,shop,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
                 } catch {
                     status.append(' · '+t('lang_sale_saved','Sale saved')+' · '+t('lang_print_unavailable','Print unavailable'));
                 }

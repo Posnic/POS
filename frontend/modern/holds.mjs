@@ -132,6 +132,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         const {draft,total,pricing}=quote;
         const issue=notes?.conflict(true) || (draft.create_customer_on_save?t('lang_hold_save_buyer','Save the customer separately before holding this cart.'):
             draft.coupon_code || draft.redeem_points?t('lang_hold_remove_rewards','Remove coupons and points before holding. Apply them at payment.'):
+            draft.charges?.length?t('lang_additional_charges','Additional charges')+' · '+t('lang_remove','Remove'):
             draft.tip_amount?t('lang_hold_remove_tip','Remove the staff tip before holding. Add it at payment.'):
             pricing.discountPolicy?.needsApproval?t('lang_hold_remove_discount','Remove the discount requiring approval before holding.'):
             total===0?t('lang_hold_zero','Review this zero-total sale before completing it.'):'');

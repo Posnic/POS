@@ -1,6 +1,6 @@
 import { tenderLabel } from './tender.mjs';
 // Keep previews ephemeral. Printing never resubmits an order or opens a drawer.
-export function savedPreview({root,search,saved,basket,tax,shop,status,mobileStatus,total,allocation,change,customer,open,t,money}){
+export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,status,mobileStatus,total,allocation,change,customer,open,t,money}){
     function show(){
         if(!root.isConnected || root.querySelector('dialog[open]'))return;
         const dialog=document.createElement('dialog');
@@ -39,7 +39,11 @@ export function savedPreview({root,search,saved,basket,tax,shop,status,mobileSta
         }
         const details=append(body,'dl','');
         for(const [label,value] of basket.facts)row(details,label,value);
-        row(details,t('lang_tax','Tax'),money(tax));
+        // The basket already lists the tax on each charge by name.
+        const taxLabel=t('lang_tax','Tax');
+        if(!chargeTax)row(details,taxLabel,money(tax));
+        else if(tax>chargeTax && money(tax-chargeTax)!==money(0))
+            row(details,t('lang_items','Items')+' · '+taxLabel,money(tax-chargeTax));
         row(details,t('lang_sale_total','Sale total'),basket.total,true);
         const paid=append(body,'dl','');
         const payments=allocation||{Cash:total};

@@ -7,11 +7,10 @@ export function chargeAmount(text, locale, digits=2) {
 }
 
 // Only commit the staged list when the cashier accepts the service quote.
-export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,currency,digits,price,apply}) {
+export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,locale,currency,digits,price,apply}) {
     const launch=document.createElement('button');
     launch.id='charges';
     launch.setAttribute('aria-haspopup','dialog');
-    root.querySelector('.total').before(launch);
     const dialog=document.createElement('dialog');
     dialog.id='sale-charges';
     dialog.setAttribute('aria-labelledby','charges-title');
@@ -28,6 +27,7 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
         <button id="charge-retry" hidden></button>
         <footer><button id="cancel-charges"></button><button class="primary"></button></footer>`;
     root.append(dialog);
+    const place=actions.register(launch,dialog);
     const get=s=>dialog.querySelector(s);
     const name=get('#charge-name'), amount=get('#charge-amount'), tax=get('input[type=checkbox]');
     const list=get('ul'), form=get('form'), result=get('#charge-result'), retry=get('#charge-retry');
@@ -129,6 +129,8 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
             controls();
         } catch(error) {
             if (id!==revision) return;
+            // A disabled branch may still have a staged charge. Removing the
+            // last one must restore a normal quote without requesting charge access.
             retry.hidden=false;
             result.textContent=error.status===503?t('lang_request_failed','Request failed'):error.message;
         }
@@ -175,6 +177,7 @@ export function mountCharges(root,{t=(_,text)=>text,on,signal,money,locale,curre
     return (charges,empty)=>{
         accepted=charges;
         launch.hidden=empty;
+        place(!empty && charges.length>0);
         launch.textContent=charges.length?title+' ('+editAmount(charges.length)+')':t('lang_add_charge','Add charge');
     };
 }

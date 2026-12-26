@@ -1,0 +1,45 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+
+test('a custom charge uses More until applied and follows the basket across layouts',async t=>{
+    const {mountBillActions}=await import('../frontend/modern/bill-actions.mjs');
+    const {mountCharges}=await import('../frontend/modern/charges.mjs');
+    const dom=new JSDOM('<main><button id="open-customer-display"></button><button id="sale-note"></button><div class="total"></div><div class="tools"><details><summary>More</summary><div class="menu"></div></details></div></main>');
+    const previous=global.document;
+    global.document=dom.window.document;
+    const life=new dom.window.AbortController();
+    t.after(()=>{
+        life.abort();
+        dom.window.close();
+        if(previous===undefined)delete global.document;
+        else global.document=previous;
+    });
+    const root=document.querySelector('main');
+    const get=s=>root.querySelector(s);
+    const events={signal:life.signal,on:(node,event,callback)=>node.addEventListener(event,callback,{signal:life.signal})};
+    const actions=mountBillActions(root,{...events,t:(_,label)=>label});
+    const workspace={more:get('.tools details'),tools:get('.tools'),menu:get('.menu')};
+    const render=mountCharges(root,{...events,actions,locale:'en',currency:'USD',digits:2,money:String});
+    const launch=get('#charges');
+    const dialog=get('#sale-charges');
+    dialog.close=()=>dialog.removeAttribute('open');
+    const fee=[{name:'Delivery',amount:5}];
+    render([],true);
+    assert.ok(launch.hidden);
+    render([],false);
+    assert.equal(get('.coupon-more #charges'),launch);
+    assert.ok(get('.bill-actions').hidden);
+    actions.place(workspace);
+    assert.equal(get('.menu #charges'),launch);
+    render(fee,false);
+    assert.equal(get('.tools > #charges'),launch);
+    actions.place(null);
+    assert.equal(get('.bill-actions #charges'),launch);
+    assert.equal(get('.bill-actions').hidden,false);
+    render([],false);
+    assert.ok(get('.bill-actions').hidden);
+    assert.equal(get('.coupon-more #charges'),launch);
+    assert.equal(root.querySelectorAll('#charges').length,1);
+});

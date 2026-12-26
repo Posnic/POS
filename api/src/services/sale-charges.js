@@ -5,13 +5,24 @@ const BaseModel = require('../models/base.model');
 const { BadRequestError } = require('../utils/appError');
 const { round2 } = require('./sale-header');
 
+async function loadChargeTax(context) {
+  const taxId = context.branchSettings?.default_tax;
+  if (!taxId || !ObjectId.isValid(String(taxId))) return null;
+  const db = await BaseModel.getDb();
+  return db.collection('grouptax').findOne({
+    _id: new ObjectId(String(taxId)),
+    branch_id: new ObjectId(String(context.branchId)),
+    license: new ObjectId(String(context.licenseId)),
+  });
+}
+
 // Normalize once: payment validation, tax totals and the saved document must
 // all use the same charges. Existing, unchanged charges retain their tax snapshot.
-async function normalizeSaleCharges(input, existing, context) {
+async function normalizeSaleCharges(input, existing, context, previewChargeTax) {
   if (input === undefined) return existing || [];
   if (!Array.isArray(input) || input.length > 20)
     throw new BadRequestError('Provide at most 20 additional charges.');
-  let defaultTax;
+  let defaultTax = previewChargeTax;
   const output = [];
   for (const charge of input) {
     const name = String(charge?.name || '').trim();
@@ -38,15 +49,9 @@ async function normalizeSaleCharges(input, existing, context) {
         taxName = previous.tax_name;
       } else {
         if (defaultTax === undefined) {
-          const taxId = context.branchSettings?.default_tax;
-          if (!taxId || !ObjectId.isValid(String(taxId)))
+          defaultTax = await loadChargeTax(context);
+          if (!defaultTax)
             throw new BadRequestError('Configure a default tax before taxing additional charges.');
-          const db = await BaseModel.getDb();
-          defaultTax = await db.collection('grouptax').findOne({
-            _id: new ObjectId(String(taxId)),
-            branch_id: new ObjectId(String(context.branchId)),
-            license: new ObjectId(String(context.licenseId)),
-          });
         }
         if (!defaultTax || !Number.isFinite(Number(defaultTax.rate)) || Number(defaultTax.rate) < 0)
           throw new BadRequestError('The default charge tax is unavailable. Refresh settings.');
@@ -54,8 +59,9 @@ async function normalizeSaleCharges(input, existing, context) {
         taxName = String(defaultTax.name || '').slice(0, 40);
       }
       if (
-        !Number.isFinite(Number(charge.tax_amount)) ||
-        Math.abs(Number(charge.tax_amount) - taxAmount) > 0.005
+        previewChargeTax === undefined &&
+        (!Number.isFinite(Number(charge.tax_amount)) ||
+          Math.abs(Number(charge.tax_amount) - taxAmount) > 0.005)
       )
         throw new BadRequestError(
           'Additional charge tax differs from the configured tax. Refresh and review the bill.'
@@ -73,4 +79,4 @@ async function normalizeSaleCharges(input, existing, context) {
   return output;
 }
 
-module.exports = { normalizeSaleCharges };
+module.exports = { normalizeSaleCharges, loadChargeTax };

@@ -1228,12 +1228,28 @@ const processSale = async (
 
     // Stop before numbering, stock, payment or sale writes. This internal
     // preview uses the exact checkout tax and header calculations above/below.
+    // Price a new counter charge only on request. The save path independently
+    // validates the quoted tax and never accepts preview permissions from input.
+    const pricingCharges = preview && counter && data.charges !== undefined;
+    if (
+      counter &&
+      Array.isArray(data.charges) &&
+      data.charges.length &&
+      counterBranch?.custom_charges_enable !== true &&
+      data.charges.some((c) => c?.source !== 'parcel' && (!outlet || c?.source !== 'outlet'))
+    ) {
+      return { status: false, message: 'Additional charges are disabled for this branch.' };
+    }
+    const previewChargeTax = pricingCharges
+      ? await require('./sale-charges').loadChargeTax(context)
+      : undefined;
     const manualCharges = await normalizeSaleCharges(
       Array.isArray(data.charges)
         ? data.charges.filter((c) => c?.source !== 'parcel' && (!outlet || c?.source !== 'outlet'))
         : data.charges,
       (existingSale?.charges || []).filter((c) => c.source !== 'outlet'),
-      context
+      context,
+      previewChargeTax
     );
     data = {
       ...data,
@@ -1312,6 +1328,15 @@ const processSale = async (
             })),
           }
         : null;
+    if (pricingCharges) {
+      decisionPricing.charges = manualCharges;
+      if (Number(previewChargeTax?.rate) > 0 && Number.isFinite(Number(previewChargeTax.rate))) {
+        decisionPricing.chargeOptions = {
+          taxName: String(previewChargeTax.name || '').slice(0, 40),
+          rate: Number(previewChargeTax.rate),
+        };
+      }
+    }
     if (preview && counter && hasTip) {
       decisionPricing.tip = tipTender(
         data,
@@ -1387,11 +1412,11 @@ const processSale = async (
       tip_in_total:
         data.tip_in_total === undefined ? existingSale?.tip_in_total : data.tip_in_total,
     };
-    const { amount: tipAmount, collect: tipInTotal, due: effectiveDue } = tipTender(
-      tip,
-      finalSaleTotAmount,
-      currencyPolicy.currencyDigits
-    );
+    const {
+      amount: tipAmount,
+      collect: tipInTotal,
+      due: effectiveDue,
+    } = tipTender(tip, finalSaleTotAmount, currencyPolicy.currencyDigits);
 
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;

@@ -181,17 +181,20 @@ async function keyboardSale(req, res, next, operation) {
       available_for_sale: { $ne: false },
     };
     const couponsEnabled = branch.module_marketing_enable === true;
+    const chargesEnabled = branch.custom_charges_enable === true;
     async function price({
       items,
       customer_id,
       extra_discount,
       extra_discount_type,
       coupon_code,
+      charges,
       tip,
     }) {
       const payload = {
         dine_type: '',
         ...tip,
+        ...(charges !== undefined ? { charges } : {}),
         customer_id: customer_id || '',
         register_id: register?._id?.toString() || '',
         extra_discount,
@@ -331,6 +334,7 @@ async function keyboardSale(req, res, next, operation) {
           canPos(req.user, 'price_override') &&
           canPos(req.user, 'discount_apply'),
         couponsEnabled,
+        chargesEnabled,
         tipsEnabled: require('../services/sale-header').staffTipsEnabled(branch),
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
@@ -390,7 +394,22 @@ async function keyboardSale(req, res, next, operation) {
     if (coupon_code && !couponsEnabled) return res.sendStatus(403);
     if (coupon_code && (typeof coupon_code !== 'string' || !coupon_code.trim()))
       return res.sendStatus(422);
-    const { tip_amount, tip_in_total } = req.body;
+    const { charges, tip_amount, tip_in_total } = req.body;
+    if (charges !== undefined && !chargesEnabled) return res.sendStatus(403);
+    if (
+      charges !== undefined &&
+      (!Array.isArray(charges) ||
+        charges.length > 20 ||
+        charges.some(
+          (c) =>
+            !c ||
+            typeof c.name !== 'string' ||
+            typeof c.taxed !== 'boolean' ||
+            !Number.isFinite(c.amount) ||
+            (c.source !== undefined && c.source !== 'manual')
+        ))
+    )
+      return res.sendStatus(422);
     const hasTip = tip_amount !== undefined || tip_in_total !== undefined;
     if (hasTip && !require('../services/sale-header').staffTipsEnabled(branch))
       return res.sendStatus(403);
@@ -402,6 +421,7 @@ async function keyboardSale(req, res, next, operation) {
       extra_discount,
       extra_discount_type,
       coupon_code,
+      charges,
       tip: hasTip ? { tip_amount, tip_in_total } : undefined,
     });
     if (!result.status)

@@ -927,6 +927,26 @@ describe('SalesService', () => {
     });
   });
   describe('Additional charges in ordinary checkout', () => {
+    test.each([undefined, false, 'true'])(
+      'unapproved manual charges cannot post to a counter with switch %s',
+      async (enabled) => {
+        mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
+        const data = makeSaleData({
+          charges: [{ source: 'manual', name: 'Delivery', amount: 5, taxed: false }],
+          multi_payment: { Cash: 205 },
+        });
+        const result = await salesService.processSale(
+          data,
+          '',
+          'Add',
+          makeContext({ counterCheckout: true, branchSettings: { custom_charges_enable: enabled } })
+        );
+        expect(result.status).toBe(false);
+        expect(result.message).toMatch(/charges are disabled/);
+        expect(salesRepository.create).not.toHaveBeenCalled();
+      }
+    );
+
     test('counter preview and final payment use the menu parcel rate and quantity', async () => {
       mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc({ parcel_charge: 5 }));
       mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance: 0 });
@@ -1176,30 +1196,33 @@ describe('SalesService', () => {
     test.each([
       [true, 30],
       [false, 0],
-    ])('an edit keeps the recorded tip collection choice when omitted (%s)', async (collect, due) => {
-      salesRepository.getById.mockResolvedValue({
-        items: [],
-        changes: [],
-        sales_id: 'INV000001',
-        payment_status: 'Unpaid',
-        tip_amount: 30,
-        tip_in_total: collect,
-      });
-      const result = await salesService.processSale(
-        makeSaleData({ partial_check: 'true', partial_balance: '200' }),
-        '64f8f2f4c2b9c0a1e4b55555',
-        'Edit',
-        makeContext(),
-        { preparePaidEdit: true }
-      );
-      expect(result.status).toBe(true);
-      expect(result.data).toMatchObject({
-        tip_amount: 30,
-        tip_in_total: collect,
-        payment_pending: due,
-        payment_status: collect ? 'Partialy Paid' : 'Paid',
-      });
-    });
+    ])(
+      'an edit keeps the recorded tip collection choice when omitted (%s)',
+      async (collect, due) => {
+        salesRepository.getById.mockResolvedValue({
+          items: [],
+          changes: [],
+          sales_id: 'INV000001',
+          payment_status: 'Unpaid',
+          tip_amount: 30,
+          tip_in_total: collect,
+        });
+        const result = await salesService.processSale(
+          makeSaleData({ partial_check: 'true', partial_balance: '200' }),
+          '64f8f2f4c2b9c0a1e4b55555',
+          'Edit',
+          makeContext(),
+          { preparePaidEdit: true }
+        );
+        expect(result.status).toBe(true);
+        expect(result.data).toMatchObject({
+          tip_amount: 30,
+          tip_in_total: collect,
+          payment_pending: due,
+          payment_status: collect ? 'Partialy Paid' : 'Paid',
+        });
+      }
+    );
 
     test('changes saved through the till wake the same kitchen queue', async () => {
       const saleId = '64f8f2f4c2b9c0a1e4b55555';
