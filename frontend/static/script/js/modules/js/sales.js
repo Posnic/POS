@@ -1931,13 +1931,17 @@ PosnicPro.sales = {
         var saleEditIcon = (PosnicPro.local.get('sale_quick_edit') === 'disable') ? '' :
             '<a href="javascript:void(0)" class="sale-line-act sale-line-edit" data-id="' + id + '" title="Edit price, qty, discount, tax" data-t-title="lang_edit_price_qty_discount_tax"><i class="feather icon-edit-2"></i></a>';
         var amountWeightButton = PosnicPro.sales.isWeighedItem(params) ? '<button type="button" class="btn btn-sm btn-outline-primary sale-weight-amount" data-id="' + id + '" title="Weigh for a requested amount" data-t-title="lang_weigh_for_a_requested_amount"><i class="feather icon-target" aria-hidden="true"></i> By amount</button>' : '';
+        // Keep labels out of the cell text used by totals and receipts.
+        var compactLabel = function (key, fallback) {
+            return ' data-cart-label="' + PosnicPro.escapeHtml(PosnicPro.i18n?.t?.(key, fallback) || fallback) + '"';
+        };
         var rowHTMLLine = '<tr id="touch_row_' + id + '" class="touch-sales-hover-effect border-top pt-3"' + (saleEditIcon ? ' data-sale-edit="' + id + '" tabindex="0"' : '') + '> ' +
             '    <td id="addSalesLineItemName_' + id + '" class="font_size14" data-id="' + PosnicPro.escapeHtml(item_name) + '" ' + colWidth + '>' + PosnicPro.escapeHtml(item_name) + inlineNote + '</td>' +
             '    <td id="addSalesLineItemQty_' + id + '" class="text-center add_circle font_size14">' + addLineItemQty + amountWeightButton + '</td>' +
-            '    <td name ="addSalesLineItemUnit" id="addSalesLineItemUnit_' + id + '" class="text-center">' + item_unit + '</td>' +
-            '    <td name ="addSalesLineItemPrice" id="addSalesLineItemPrice_' + id + '" class="font_size14" ' + kotHideStyle + '>' + mrpPrice.toFixed(digits) + inlinePrice + '</td>' +
-            '    <td name ="addSalesLineItemDiscount" id="addSalesLineItemDiscountprint_' + id + '" class="text-center font_size14" ' + kotHideStyle + '>' + discount_percentages + inlineDiscount + '</td>' +
-            '    <td name="addSalesLineItemTax" id="addSalesLineItemTax_' + id + '" class="text-center font_size14" ' + kotHideStyle + '>' + lineItemTax + '<span>%</span></td>' +
+            '    <td name ="addSalesLineItemUnit" id="addSalesLineItemUnit_' + id + '" ' + compactLabel('lang_unit_title', 'Unit') + ' class="text-center">' + item_unit + '</td>' +
+            '    <td name ="addSalesLineItemPrice" id="addSalesLineItemPrice_' + id + '" ' + compactLabel('lang_price_title', 'Price') + ' class="font_size14" ' + kotHideStyle + '>' + mrpPrice.toFixed(digits) + inlinePrice + '</td>' +
+            '    <td name ="addSalesLineItemDiscount" id="addSalesLineItemDiscountprint_' + id + '" ' + compactLabel('lang_disc_2', 'Disc') + ' class="text-center font_size14" ' + kotHideStyle + '>' + discount_percentages + inlineDiscount + '</td>' +
+            '    <td name="addSalesLineItemTax" id="addSalesLineItemTax_' + id + '" ' + compactLabel('lang_module_tax', 'Tax') + ' class="text-center font_size14" ' + kotHideStyle + '>' + lineItemTax + '<span>%</span></td>' +
             '    <td name ="addSalesLineTotal" id="addSalesLineTotal_' + id + '" class="font_size14" ' + kotHideStyle + '>' + line_total.toFixed(digits) + '</td>' +
             '    <td id="addSalesRemoveLineItem_' + id + '" class="text-center font_size14">' + saleEditIcon + removeLineItem +
             '    </td>' +
@@ -11745,7 +11749,9 @@ PosnicPro.sales.mountSalesperson = function(sale) {
     };
     PosnicPro.sales.syncSalesperson();
 };
-PosnicPro.sales.addByBarcode = function (barcode) {
+PosnicPro.sales.addByBarcode = function (barcode, onTextMiss) {
+    var lookup = {};
+    PosnicPro.sales._lastBarcodeLookup = lookup;
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
         $('#sales_new_item_name').val('');
         PosnicPro.sales.seller.scan(String(barcode).trim());
@@ -11758,6 +11764,12 @@ PosnicPro.sales.addByBarcode = function (barcode) {
         if (items.length > 1) { PosnicPro.sales.chooseBarcodeItem(items); }
         else if (items.length === 1) { PosnicPro.sales.addScannedItem(items[0]); }
         else {
+            // A very fast word may look like a scanner with no Enter suffix.
+            // Only an explicit empty result may return it to autocomplete.
+            if (typeof onTextMiss === 'function' && response && Array.isArray(response.suggestions)) {
+                if (lookup === PosnicPro.sales._lastBarcodeLookup) onTextMiss();
+                return;
+            }
             $('#sales_new_item_name').focus();
             swal({ title: PosnicPro.i18n.t('lang_not_found', 'Not found!'), text: 'Barcode item not found. Please check item page.', icon: 'warning', button: 'Ok' });
         }
@@ -11844,7 +11856,13 @@ $('#sales_new_item_name').scannerDetection({
             }
         }
         validScan = true;
-        PosnicPro.sales.addByBarcode(barcode);
+        var field = $('#sales_new_item_name');
+        var prefix = field.val();
+        var word = !terminated && /^[\p{L}\p{M} ]+$/u.test(barcode);
+        PosnicPro.sales.addByBarcode(barcode, word ? function () {
+            if (!field.is(':focus') || field.val() !== prefix || PosnicPro.sales._searchScanPending) return;
+            field.val(prefix + barcode).trigger('input');
+        } : undefined);
     },
     onError: function (string, terminated) {
         PosnicPro.sales._searchScanPending = false;
@@ -14708,11 +14726,15 @@ $(function () {
     header.dataset.toolsReady = 'true';
     // The phone shell clears toggle-menu because it means an open drawer there.
     // Restore the sale rail only on re-entry, leaving manual desktop toggles alone.
-    window.matchMedia?.('(min-width: 768px)')?.addEventListener?.('change', event => {
-        if (event.matches && sale.getClientRects().length) PosnicPro.collapseMenuForWorkspace();
-    });
     const rail = document.querySelector('.leftbar');
     const tender = document.getElementById('infobar-settings-sidebar-tender-details');
+    window.matchMedia?.('(min-width: 768px)')?.addEventListener?.('change', event => {
+        if (!event.matches || !sale.getClientRects().length) return;
+        // The drawer can pass beneath a stationary pointer while shrinking.
+        // Reuse the payment guard until the operator interacts with the rail.
+        if (rail && tender && !rail.contains(document.activeElement)) rail.classList.add('sale-rail-resting');
+        PosnicPro.collapseMenuForWorkspace();
+    });
     if (rail && tender) {
         // Closing payment by keyboard should not expand the rail under an idle mouse.
         const resumeRail = () => rail.classList.remove('sale-rail-resting');

@@ -2,15 +2,30 @@ const assert=require('node:assert/strict');
 const puppeteer=require('../../../api/node_modules/puppeteer');
 
 async function run(){
+    const barcodeOnly=process.argv.includes('--barcode-only');
+    if(barcodeOnly && !process.argv.includes('--barcodes'))throw Error('--barcode-only requires --barcodes');
     const scannerInterval=process.argv.includes('--scanner-interval');
     if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
         throw Error('--scanner-interval requires --minute --barcodes');
     }
     const restricted=process.argv.includes('--restricted');
+    const shiftReports=process.argv.includes('--shift-reports');
+    if(shiftReports && (restricted || !process.argv.includes('--shift-roundtrip') || !process.argv.includes('--many-registers'))){
+        throw Error('--shift-reports requires an unrestricted --shift-roundtrip --many-registers fixture');
+    }
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        if(!restricted && (shiftReports || process.argv.includes('--receipt-currencies'))){
+            const grant=await fixture.db.collection('users').updateOne(
+                {username:'bakery',usertype:'owner'},{$set:{'access.report.read':true,plan:{name:'premium'}}});
+            assert.equal(grant.matchedCount,1);
+        }
+        if(process.argv.includes('--ask-quantity')){
+            const result=await branches.updateOne({branch_name:'Test Bakery'},{$set:{sales_ask_quantity:true}});
+            assert.equal(result.matchedCount,1);
+        }
         if(process.argv.includes('--dining-entry')){
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{table_options:true}});
         }
@@ -78,6 +93,8 @@ async function run(){
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(returnLayout)return await returnLayout.exercise(page,fixture);
+        if(process.argv.includes('--recovered-register'))return await require('./recovered-register.cjs')(page,fixture);
+        if(process.argv.includes('--receipt-currencies'))return await require('./receipt-currencies.cjs')(page,fixture);
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
         if(headerBranches)return await headerBranches(page);
@@ -436,8 +453,11 @@ async function run(){
                     {timeout:5000});
                 assert.match(await page.$eval('.shelf button',b=>b.innerText),/Croissant/);
                 await page.keyboard.press('Escape');
+                assert.equal(await page.$('.shelf button'),null,'hidden catalogue stays detached');
+                await page.select('.layout-choice',term==='BAKE42'?'grid':'modern');
                 await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===4,
                     {timeout:5000});
+                await page.select('.layout-choice','keyboard');
             }
             assert.equal(await page.$$eval('.lines>div',rows=>rows.length),0);
             assert.deepEqual(errors,[]);
@@ -474,6 +494,29 @@ async function run(){
         }
         if(process.argv.includes('--sale-labels')){
             await require('./sale-labels.cjs')(page);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--ask-quantity')){
+            for(const [i,layout] of ['grid','modern','keyboard'].entries()){
+                await page.select('.layout-choice',layout);
+                await page.keyboard.press('F2');
+                await page.keyboard.sendCharacter('Croiss');
+                await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===1,{timeout:6000});
+                await page.click('.shelf button');
+                await page.waitForSelector('#ask-quantity[open]',{timeout:5000});
+                await page.keyboard.sendCharacter('1.5');
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#quantity-value[aria-invalid=true]',{timeout:3000});
+                await page.keyboard.sendCharacter('1');
+                await page.click('#quantity-more');
+                assert.equal(await page.$eval('#quantity-value',e=>e.value),'2');
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
+                await page.keyboard.press(i===1?'Enter':'Tab');
+                await page.waitForFunction(expected=>document.querySelector('.lines .edit-quantity')?.textContent===String(expected),{timeout:4000},2*(i+1));
+                console.log('STATE manual quantity',layout,2*(i+1));
+            }
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             assert.deepEqual(errors,[]);
             return;
         }
@@ -570,13 +613,19 @@ async function run(){
         }
         const isSale=r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST';
         const keys=[],confirmed=[];
-        let scans=0,reprices=0;
+        if(barcodeOnly){
+            await page.click('.kb-extra summary');
+            await page.click('#barcode-mode');
+            assert.equal(await page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed')),'true');
+        }
+        let scans=0,reprices=0,searches=0;
         const track=request=>{
             if(barcodes){
                 const url=new URL(request.url());
                 if(url.pathname==='/sales/keyboard-preview'){
                     if(request.method()==='POST')reprices++;
-                    if(url.searchParams.get('firstUnit')==='true')scans++;
+                    if(url.searchParams.get('kind')==='search')searches++;
+                    if(url.searchParams.get('kind')==='barcode' && url.searchParams.get('firstUnit')==='true')scans++;
                 }
             }
             if(isSale(request))keys.push(JSON.parse(request.postData()).idempotencyKey);
@@ -623,6 +672,7 @@ async function run(){
         page.off('request',track);
         if(barcodes){
             assert.equal(scans,count,'each fresh sale uses one live scan');
+            if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
             assert.equal(reprices,0,'a simple first unit needs no extra pricing request');
         }
         const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
@@ -648,7 +698,7 @@ async function run(){
         assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,
+        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
         if(count===60)console.log(JSON.stringify({samples}));

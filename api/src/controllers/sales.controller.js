@@ -62,7 +62,6 @@ const {
   normalizeRangeDate,
   calculateInstantMetrics,
   normalizeSaleItems,
-  resolveTimeZonePreference,
   parseSalesFilters,
   parseBranchIdsFromRequest,
   formatSaleListEntry,
@@ -657,6 +656,32 @@ class SalesController extends BaseController {
     }
   }
 
+  async applySaleBenefits(req, saleData) {
+    const saleId = saleData && (saleData._id || saleData.sales_id);
+    if (!saleId) return;
+    const SaleModel = this.model || Sale;
+    // Only a walk-in without a coupon skips both earlier writes. Reuse that
+    // persisted record within this call, never across requests or edits.
+    let walkIn;
+    const readSale = async (initial = false) => {
+      if (walkIn) return walkIn;
+      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      if (
+        initial &&
+        sale &&
+        !sale.customer_id &&
+        !sale.coupon_code &&
+        sale.status !== SALE_STATUS.CANCELLED
+      ) {
+        walkIn = sale;
+      }
+      return sale;
+    };
+    await this.applyLoyaltyEarn(req, saleData, readSale);
+    await this.applyCoupon(req, saleId, readSale);
+    await this.applyCashback(req, readSale);
+  }
+
   /*
    * Loyalty is a side effect of a completed sale, not part of saving one. It
    * runs after the sale is safely committed and is wrapped so that a loyalty
@@ -664,13 +689,11 @@ class SalesController extends BaseController {
    * the spend and the earn are idempotent per sale, so a retry or an Edit will
    * not double-spend points or double-credit them.
    */
-  async applyLoyaltyEarn(req, saleData) {
+  async applyLoyaltyEarn(req, saleData, readSale) {
     try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      const sale = await readSale(true);
       if (!sale || !sale.customer_id) return; // walk-in => no loyalty
+      const saleId = saleData._id || saleData.sales_id;
       if (sale.status === SALE_STATUS.CANCELLED) return;
       const ctx = this.buildLoyaltyCtx(req);
 
@@ -727,12 +750,9 @@ class SalesController extends BaseController {
    * discount was already applied to the bill in processSale; this just books the
    * usage. Idempotent per sale and wrapped so it can never fail a sale.
    */
-  async applyCoupon(req, saleData) {
+  async applyCoupon(req, saleId, readSale) {
     try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      const sale = await readSale();
       if (!sale || sale.status === SALE_STATUS.CANCELLED) return;
       const code = (sale.coupon_code || '').toString().trim();
       const discount = Number(sale.coupon_discount_value) || 0;
@@ -756,12 +776,9 @@ class SalesController extends BaseController {
    * spend on their next visit. Idempotent per sale, and wrapped so it can never
    * fail a sale. Works for walk-in sales too; delivery just needs a phone.
    */
-  async applyCashback(req, saleData) {
+  async applyCashback(req, readSale) {
     try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      const sale = await readSale();
       if (!sale || sale.status === SALE_STATUS.CANCELLED) return;
       await cashbackService.issueForSale(sale, { ctx: this.buildLoyaltyCtx(req) });
     } catch (e) {
@@ -1200,9 +1217,7 @@ class SalesController extends BaseController {
 
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
-        await this.applyLoyaltyEarn(req, result.data);
-        await this.applyCoupon(req, result.data);
-        await this.applyCashback(req, result.data);
+        await this.applySaleBenefits(req, result.data);
       }
 
       return this.success(res, result.data, message, 200);
@@ -1890,6 +1905,17 @@ class SalesController extends BaseController {
       serving_periods,
       timezone: branch.time_zone || process.env.DEFAULT_TIMEZONE || 'UTC',
     };
+  }
+
+  async reportDateSettings(branchId) {
+    try {
+      return await currentConnection(mongoose.connection)
+        .db.collection('branches')
+        .findOne({ _id: branchId }, { projection: { client_dateformat: 1, time_zone: 1 } });
+    } catch (err) {
+      console.warn('Sales report: could not read branch date settings:', err.message);
+      return null;
+    }
   }
 
   async reportServingMatch(req, branchIds) {
@@ -3569,17 +3595,7 @@ class SalesController extends BaseController {
           $or: [{ sales_id: literal }, { invoice_number: literal }, { customer_name: literal }],
         });
       }
-      let branch = null;
-      try {
-        branch = await currentConnection(mongoose.connection)
-          .db.collection('branches')
-          .findOne(
-            { _id: branchObjectIds[0] },
-            { projection: { client_dateformat: 1, time_zone: 1 } }
-          );
-      } catch (err) {
-        console.warn('Sales report: could not read branch date settings:', err.message);
-      }
+      const branch = await this.reportDateSettings(branchObjectIds[0]);
 
       match.$and = [
         ...(match.$and || []),
@@ -3725,21 +3741,12 @@ class SalesController extends BaseController {
       match.$and = [...(match.$and || []), ...(await this.reportServingMatch(req, branchIds))];
 
       const SaleModel = this.model || Sale;
-      const timeZone = resolveTimeZonePreference(req.user);
-      console.log('🕐 instantSalesReports - Resolved timezone:', timeZone);
-      console.log('🕐 instantSalesReports - User timezone sources:', {
-        preferences_time_zone: req.user?.preferences?.time_zone,
-        user_time_zone: req.user?.time_zone,
-        user_timezone: req.user?.timezone,
-        env_timezone: process.env.APP_TIMEZONE,
-      });
+      const branch = await this.reportDateSettings(branchIds[0]);
       const { itemsList, total } = await salesService.getInstantSalesReportsData(
-        { match, page, limit },
+        { match, page, limit, branch },
         { SaleModel }
       );
 
-      // Map to match PHP response format (sales_model.php:2366-2386)
-      // PHP line 2368: isset($doc->string_date) ? $doc->string_date : formatDate($doc->date)
       const list = itemsList.map((doc) => {
         const formattedDate = doc.string_date || formatDate(doc.date);
 
@@ -3750,6 +3757,8 @@ class SalesController extends BaseController {
           item_name: doc.item_name || '',
           customer_name: doc.customer_name || '',
           user_name: doc.user_name || '',
+          currencyCode: doc.currencyCode || doc.currency_code,
+          currencyDigits: doc.currencyDigits,
           item_quantity: doc.item_quantity || 0,
           total_qty: doc.item_quantity || 0, // PHP maps item_quantity to total_qty
           total_amount: doc.total_amount || 0,
@@ -3849,17 +3858,20 @@ class SalesController extends BaseController {
         sale.alternative_id ||
         (sale._id && sale._id.toString ? sale._id.toString() : '');
 
+      const digits = sale.currencyDigits;
+      const currencyDigits = Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2;
+      const amountOf = (item) =>
+        numberOrZero(item?.total ?? item?.total_amount ?? item?.line_total ?? item?.items_total, 0);
+      const quantityOf = (item) =>
+        numberOrZero(item?.quantity ?? item?.item_quantity ?? item?.qty ?? item?.count, 0);
+      const scale = 10 ** currencyDigits;
+      const totalMinor = sortedItems.reduce(
+        (sum, item) => sum + Math.round(amountOf(item) * scale),
+        0
+      );
       const list = pagedItems.map((item) => {
-        const amount = roundToTwo(
-          numberOrZero(
-            item?.total ?? item?.total_amount ?? item?.line_total ?? item?.items_total ?? 0,
-            0
-          )
-        );
-        const quantity = numberOrZero(
-          item?.quantity ?? item?.item_quantity ?? item?.qty ?? item?.count ?? 0,
-          0
-        );
+        const amount = Math.round(amountOf(item) * scale) / scale;
+        const quantity = quantityOf(item);
         const itemIdCandidate =
           (item.item && (item.item._id || item.item.id)) ||
           item.item ||
@@ -3883,6 +3895,10 @@ class SalesController extends BaseController {
       return this.success(
         res,
         {
+          currencyCode: sale.currencyCode || sale.currency_code,
+          currencyDigits,
+          totalAmount: totalMinor / scale,
+          totalQuantity: sortedItems.reduce((sum, item) => sum + quantityOf(item), 0),
           total,
           current_page: page,
           total_pages: totalPages,

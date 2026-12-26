@@ -255,3 +255,32 @@ test('Windows PDF helper keeps wide roll labels across the print head', async t 
   }
   assert.equal(d.native.length, 2);
 });
+
+test('A4 metric exports show one period, skip missing contact text and align values at the right margin', () => {
+  const box = { PosnicPro: {} };
+  const start = core.indexOf('    reportExport: {');
+  const end = core.indexOf('        _withPdf: function', start);
+  const report = vm.runInNewContext('({' + core.slice(start, end) + '}}).reportExport', box);
+  box.PosnicPro.reportExport = report;
+  report.gather = () => [{ metricValues: true, title: 'Sales summary', rows: [
+    { cells: ['Metric', 'Value'], head: true }, { cells: ['Net sales', 'KWD 2.125'] }
+  ] }];
+  const words = [], rules = [];
+  class Page {
+    constructor() { this.internal = { getNumberOfPages: () => 1 }; }
+    setFont() {}
+    setFontSize() {}
+    setTextColor() {}
+    setDrawColor() {}
+    setLineWidth() {}
+    getTextWidth(value) { return value.length * 2; }
+    splitTextToSize(value) { return [value]; }
+    text(value, x, y, options) { words.push({value, x, y, align: options?.align}); }
+    line(x1, y1, x2) { rules.push([x1, x2]); }
+  }
+  report._buildDoc('sales', {shop: 'Test', address: 'undefined', phone: 'null', range: 'Today'}, Page);
+  assert.equal(words.filter(w => w.value.includes('Today')).length, 1);
+  assert.ok(!words.some(w => ['undefined', 'null'].includes(w.value)));
+  assert.ok(words.some(w => w.value === 'KWD 2.125' && w.x === 194.5 && w.align === 'right'));
+  assert.ok(rules.length >= 3 && rules.every(([left, right]) => left === 14 && right === 196));
+});

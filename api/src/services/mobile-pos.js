@@ -926,6 +926,10 @@ async function finish(db, intent, c, deps = {}) {
       branch_name: c.branch.branch_name,
       sales_id: number,
       billing_transaction_id: 'mobile:' + intent._id,
+      // Use the validated offline sale, even if the branch changed before replay.
+      // Mobile POS currently accepts only currencies with two fractional digits.
+      currencyCode: sale.currency,
+      currencyDigits: 2,
       sale_method: 'Live-Order',
       sale_process: 'Add',
       channel: 'pos',

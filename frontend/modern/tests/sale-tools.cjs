@@ -66,17 +66,120 @@ module.exports=async function saleTools(page,{origin,db}){
                 }),controls:rects.length};
         });
         console.log('STATE tools',width,JSON.stringify(layout));
+        for(const [name,selector] of [['Pay','#edit_style_button .btn-success-rgba'],['Apply','#sales_coupon_apply']]){
+            const action=await page.evaluateHandle(sel=>[...document.querySelectorAll(sel)].find(b=>b.offsetWidth),selector);
+            const checkContrast=async state=>{
+                const ratio=await action.evaluate(async button=>{
+                    await new Promise(resolve=>requestAnimationFrame(resolve));
+                    await Promise.allSettled(button.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+                    const label=[...button.querySelectorAll('lang,span')].find(el=>el.offsetWidth && el.textContent.trim()) || button;
+                    function luminance(color){
+                        const [r,g,b,a=1]=color.match(/[0-9.]+/g).map(Number);
+                        if(a!==1)throw Error('Expected opaque checkout colors');
+                        const linear=[r,g,b].map(channel=>channel/255).map(c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+                        return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
+                    }
+                    const fg=luminance(getComputedStyle(label).color);
+                    const bg=luminance(getComputedStyle(button).backgroundColor);
+                    return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+                });
+                console.log('STATE',name,'contrast',width,state,ratio);
+                assert.ok(ratio>=4.5);
+            };
+            await page.mouse.move(width/2,1);
+            await checkContrast('rest');
+            await action.asElement().hover();
+            await checkContrast('hover');
+            await page.mouse.move(width/2,1);
+            await action.dispose();
+        }
         await snap('tools-'+width);
         assert.ok(layout.reachable && layout.clear);
         assert.ok(layout.controls>=1);
         assert.equal(Number(layout.amount),40);
-        if(width>=768){
-            assert.ok(layout.inputs.every(input=>input.usable));
-            assert.ok(layout.inputs[0].width>=230);
+        assert.ok(layout.inputs.every(input=>input.usable),JSON.stringify(layout));
+        assert.ok(layout.inputs[0].width>=230);
+        if(width<768){
+            const pay=await page.evaluate(()=>{
+                const button=[...document.querySelectorAll('#edit_style_button .btn-success-rgba')].find(b=>b.offsetWidth);
+                if(!button)return null;
+                const r=button.getBoundingClientRect();
+                return {bottom:r.bottom,visible:[r.y+3,r.bottom-3].every(y=>button.contains(document.elementFromPoint(r.x+r.width/2,y)))};
+            });
+            console.log('STATE narrow Pay',width,pay);
+            if(width<576){
+                const line=await page.$eval('#sales_new_items_table tr[id^="touch_row_"]',row=>{
+                    const cells=[...row.cells].filter(c=>c.offsetWidth);
+                    const rects=cells.map(c=>c.getBoundingClientRect());
+                    return {
+                        count:cells.length,
+                        labels:cells.filter(c=>c.dataset.cartLabel).length,
+                        fits:rects.every(r=>r.left>=0 && r.right<=innerWidth+1),
+                        clipped:cells.filter(c=>c.scrollWidth>c.clientWidth+1).map(c=>c.cellIndex),
+                        overlap:rects.some((r,i)=>rects.slice(i+1).some(b=>
+                            Math.min(r.right,b.right)>Math.max(r.left,b.left)+1 &&
+                            Math.min(r.bottom,b.bottom)>Math.max(r.top,b.top)+1))
+                    };
+                });
+                console.log('STATE basket',width,JSON.stringify(line));
+                assert.deepEqual(line,{count:8,labels:4,fits:true,clipped:[],overlap:false});
+            }
+            assert.ok(pay?.visible);
+            const customerFit=await page.$eval('#sales_new_customer_name',el=>{
+                const css=getComputedStyle(el);
+                const ctx=document.createElement('canvas').getContext('2d');
+                ctx.font=css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
+                const available=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+                return {available,required:Math.ceil(ctx.measureText('Walk-in Customer').width)};
+            });
+            console.log('STATE customer width',width,customerFit);
+            assert.ok(customerFit.available>=customerFit.required);
+            const toggle='#sale-browse-toggle';
+            const labels=await page.$eval(toggle,b=>{
+                const text=b.querySelector('lang');
+                const saved=text.textContent;
+                const customer=document.querySelector('#sales_new_customer_name');
+                const owner=b.parentElement;
+                const dir=owner.getAttribute('dir');
+                try {
+                    return ['Products','Produktkatalog durchsuchen','المنتجات'].map((word,index)=>{
+                        owner.dir=index===2?'rtl':'ltr';
+                        text.textContent=word;
+                        const r=b.getBoundingClientRect(), c=customer.getBoundingClientRect();
+                        const range=document.createRange();
+                        range.selectNodeContents(text);
+                        return {lines:range.getClientRects().length, width:Math.round(r.width),
+                            fits:r.left>=0 && r.right<=innerWidth+1 && b.scrollWidth<=b.clientWidth+1 &&
+                                c.width>=90 && c.top<r.bottom && c.bottom>r.top && (c.right<=r.left || r.right<=c.left)};
+                    });
+                } finally {
+                    text.textContent=saved;
+                    if(dir===null)owner.removeAttribute('dir');
+                    else owner.setAttribute('dir',dir);
+                }
+            });
+            console.log('STATE browse labels',width,JSON.stringify(labels));
+            assert.equal(labels[0].lines,1);
+            assert.ok(labels.every(label=>label.fits));
+            const start=await page.$eval(toggle,b=>b.getBoundingClientRect().left);
+            await page.focus(toggle);
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#defaultTabJustified',{visible:true,timeout:4000});
+            assert.equal(await page.$eval(toggle,b=>b.getAttribute('aria-expanded')),'true');
+            assert.ok(await page.$eval(toggle,(b,x)=>Math.abs(b.getBoundingClientRect().left-x)<2,start));
+            assert.ok(await page.$$eval('#defaultTabJustified .nav-link',links=>links.every(el=>{
+                const r=el.getBoundingClientRect();
+                return !r.width || (r.left>=0 && r.right<=innerWidth+1 && r.height>=44);
+            })));
+            await snap('browse-'+width);
+            await page.click(toggle);
+            await page.waitForSelector('#defaultTabJustified',{hidden:true,timeout:4000});
+            assert.equal(Number(await page.$eval('#sales_new_grand_total',el=>el.innerText)),40);
         }
-        if(width===768 || desktop){
+        if(width<=768 || desktop){
             await page.click('#sales_new_item_name');
-            await page.keyboard.type('Cro');
+            // Type enough characters without Enter to exercise the scanner threshold.
+            await page.keyboard.type('Croiss');
             await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
                 .some(el=>el.offsetWidth && el.textContent.includes('Croissant')),{timeout:10000});
             await page.keyboard.press('Escape');
@@ -91,7 +194,17 @@ module.exports=async function saleTools(page,{origin,db}){
             assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
         }
     }
-    if(!desktop)await page.setViewport({width:1366,height:768});
+    if(!desktop){
+        await page.mouse.move(30,190);
+        await page.setViewport({width:1366,height:768});
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth<=65,{timeout:5000});
+        const customer=await page.$eval('#sales_new_customer_name',el=>{
+            const r=el.getBoundingClientRect();
+            return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;
+        });
+        assert.ok(customer,'returning to desktop must not cover customer search');
+        await page.mouse.move(610,300);
+    }
     if(desktop)assert.ok(await page.$eval('#posnic-desktop-fab',el=>el.hidden));
     await page.focus(assist);
     await page.keyboard.press('Enter');

@@ -20,6 +20,15 @@ module.exports=async function exercise(page,names){
  await press('NumpadAdd');assert.deepEqual(await counts(),[2,1]);
  await press('NumpadSubtract');assert.deepEqual(await counts(),[1,1]);
  await press('1');await press('2');await page.waitForSelector('#ask-quantity[open]');
+ const draft=()=>page.$eval('#quantity-value',el=>el.value);
+ assert.equal(await draft(),'12');
+ await press('NumpadAdd');assert.equal(await draft(),'13');
+ await page.click('#quantity-less');assert.equal(await draft(),'12');
+ await page.click('#quantity-more');assert.equal(await draft(),'13');
+ await press('NumpadSubtract');assert.equal(await draft(),'12');
+ assert.deepEqual(await counts(),[1,1]);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'quantity-value');
+ if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/quantity.png'});
  assert.equal(await page.$eval('#quantity-value',e=>e.value),'12');
  await page.setRequestInterception(true);
  // Hold the recalculation until after the early shortcut, independent of machine speed.
@@ -55,6 +64,14 @@ module.exports=async function exercise(page,names){
  console.log('settled total',await page.$eval('.total',e=>e.innerText));
  await page.click('.lines>div:nth-child(2) [role=spinbutton]');
  await page.waitForSelector('#ask-quantity[open]');
+ await page.click('#quantity-less');
+ assert.equal(await draft(),'1');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'quantity-value');
+ await page.keyboard.sendCharacter('0');
+ await press('Enter');
+ await page.waitForSelector('#quantity-value[aria-invalid=true]',{timeout:3000});
+ await page.keyboard.sendCharacter('2');
+ assert.equal(await draft(),'2');
  await press('Escape');
  assert.deepEqual(await counts(),[12,1]);
  console.log('Mouse and cancel passed');

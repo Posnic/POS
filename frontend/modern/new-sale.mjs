@@ -67,7 +67,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             <button id="barcode-mode" aria-pressed="false" title="Search only exact barcodes">Barcode</button>
           </div>
           <div><input id="product-query" type="search" autocomplete="off" placeholder="Name, SKU or barcode">
-            <button id="lookup-code" hidden>Find</button>
+            <button id="lookup-code" hidden></button>
           </div>
           <div id="scan-notice" aria-live="polite"></div>
         </div>
@@ -163,6 +163,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     get('label[for="product-query"]').textContent = t('lang_search_products', 'Search products');
     get('#shelf-photos bdi').textContent=t('lang_item_photos_title','Photos');
     get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
+    const findCode=get('#lookup-code');
+    findCode.textContent=t('lang_search','Search');
+    const submitHint=findCode.textContent+' · Enter ↵';
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
     get('.customer-label').textContent = t('lang_customer', 'Customer');
@@ -439,7 +442,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         return b;
     }
     let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
-    let visibleCatalogue, pageTiles;
+    let visibleCatalogue, pageTiles, catalogueDeferred=false;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
     const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
@@ -471,7 +474,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 paging=false;
                 pager();
                 // A new search or scan takes priority over refreshing the shelf.
-                if (!get('.shelf').contains(document.activeElement)) renderShelf(page.products);
+                if (!grid.contains(document.activeElement)) showCatalogue();
                 return;
             }
             shelf();
@@ -531,16 +534,20 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         waiting = acceptUnique = false;
         const term = search.value.trim();
         if(term)visibleCatalogue=undefined;
-        const findCode=get('#lookup-code'), hideLookup=!barcode?.exact();
+        const hideLookup=!barcode?.exact();
         if (findCode.hidden!==hideLookup) findCode.hidden=hideLookup;
         if ((barcode?.exact() || isSellerBadge(term)) && term) {
+            // Keep a single prompt throughout a scan. A seller badge can
+            // arrive while the explicit barcode search button is hidden.
+            const hint=hideLookup?'Enter ↵':submitHint;
+            if(grid.childNodes.length===1 && grid.firstChild.nodeValue===hint)return;
             searchState('idle');
-            grid.textContent = 'Press Enter or Find to check this barcode.';
+            grid.textContent=hint;
             return;
         }
         if (products && term) {
             waiting = true;
-            grid.replaceChildren();
+            if(grid.firstChild)grid.replaceChildren();
             searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
             runSearch = async () => {
                 runSearch=undefined;
@@ -559,26 +566,39 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                     searchState('error',t('lang_could_not_load_try_again','Could not load - try again.'));
                 }
             };
-            searchTimer = setTimeout(runSearch,120);
+            // A scanner can pause mid-code on a busy till. Allow another digit
+            // before sending a partial numeric search. Enter still runs immediately.
+            const numericScan = barcode && /^\d+$/.test(term);
+            searchTimer = setTimeout(runSearch, numericScan ? 320 : 120);
             return;
         }
-        if (!term) {
-            // A completed sale clears the query a second time. Keep the existing
-            // tiles and their loaded images when the same page is still visible.
-            const items=page ? page.products : catalog;
-            if(visibleCatalogue===items && grid.childElementCount) return;
-            // Restore only this register's current page after a search. Paging
-            // and price refreshes invalidate it. Never cache search results.
-            if(pageTiles && pageTiles.items===items){
-                grid.replaceChildren(...pageTiles.buttons);
-                visibleCatalogue=items;
-                searchState('idle');
-                return;
-            }
-            return renderShelf(items);
-        }
+        if (!term) return showCatalogue();
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
             s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
+    }
+    function showCatalogue() {
+        // Keyboard hides the unfiltered page. Keep the latest data, but defer
+        // attaching tiles and images until a layout actually displays them.
+        catalogueDeferred=root.dataset.view==='keyboard';
+        if(catalogueDeferred){
+            if(grid.firstChild)grid.replaceChildren();
+            visibleCatalogue=undefined;
+            searchState('idle');
+            return;
+        }
+        // A completed sale clears the query a second time. Keep the existing
+        // tiles and their loaded images when the same page is still visible.
+        const items=page ? page.products : catalog;
+        if(visibleCatalogue===items && grid.childElementCount) return;
+        // Restore only this register's current page after a search. Paging
+        // and price refreshes invalidate it. Never cache search results.
+        if(pageTiles && pageTiles.items===items){
+            grid.replaceChildren(...pageTiles.buttons);
+            visibleCatalogue=items;
+            searchState('idle');
+            return;
+        }
+        return renderShelf(items);
     }
     function renderShelf(matches,truncated=false) {
         visibleCatalogue=search.value.trim()?undefined:matches;
@@ -632,7 +652,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             return quote.items[0].total;
         }
     });
-    const promptQuantity = askQuantity && mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+    const promptQuantity = askQuantity && mountQuantity(root,{t,on,signal:life.signal,locale,money,remaining});
     let keyboardPrompt=promptQuantity;
     async function editCount(row,initial){
         const line=[...cart.values()].find(entry=>entry.row===row);
@@ -643,7 +663,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         }
         // Manual replacement uses the same unit and stock checks as Ask quantity.
         // Without that setting, the sale API accepts whole units only.
-        if(!keyboardPrompt)keyboardPrompt=mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+        if(!keyboardPrompt)keyboardPrompt=mountQuantity(root,{t,on,signal:life.signal,locale,money,remaining});
         const {item,count}=line;
         const value=await keyboardPrompt(askQuantity ? item : {...item,whole:true},count,true,initial);
         if(!value || !row.isConnected || cart.get(lineKey(item))!==line)return;
@@ -747,10 +767,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             }
             if (promptQuantity) {
                 const text = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
-                const edit = button('Edit quantity for '+label+', '+text,text,async()=>{
-                    const value = await promptQuantity(item,count,true);
-                    if (value) change(item,value-count);
-                });
+                const edit = button(t('lang_quantity','Quantity')+' '+label+', '+text,text,()=>editCount(row));
                 edit.className = 'edit-quantity';
                 edit.setAttribute('aria-haspopup','dialog');
                 row.append(heading,amount,button(t('lang_decrease','Decrease')+' '+label,'−',()=>change(item,-Math.min(1,count))),
@@ -1701,6 +1718,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     on(wide,'change',placeDocuments);
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
+        showProducts(){
+            if(catalogueDeferred && !search.value.trim())showCatalogue();
+        },
         review,editCount,lineDiscount:!!editLine,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
         missedScan:()=>barcode?.unresolved(),
         revealSearch(){

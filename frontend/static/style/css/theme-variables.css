@@ -2821,20 +2821,25 @@ html:not([data-theme]) .card-body {
 }
 #sales_coupon_panel .sales-coupon-apply {
     flex: 0 0 auto;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     padding: 0 16px;
     height: 26px;
-    border: 0;
+    border: 1px solid currentColor;
     border-radius: 6px;
-    background: rgba(67, 209, 135, 0.16);
-    color: #2ca77b;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
 }
 #sales_coupon_panel .sales-coupon-apply:hover {
-    background: #43d187;
-    color: #ffffff;
+    background: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+}
+#sales_coupon_panel .sales-coupon-apply lang { color: inherit !important; }
+#sales_coupon_panel .sales-coupon-apply:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
 }
 #sales_coupon_panel .sales-coupon-clear {
     flex: 0 0 auto;
@@ -3810,4 +3815,229 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 #v-pills-cashregister #apply_register_count:focus {
     outline: 2px solid currentColor !important;
     outline-offset: 2px;
+}
+
+
+/* Small Classic tills keep lookup and customer entry above the basket.
+   The same catalogue, permissions and handlers serve all widths. */
+#sales_new #sale-browse-toggle { display:none; }
+@media (max-width:767px) {
+    #sales_new #items_view_hide { order:-1; width:100%; min-width:0; }
+    /* Fill the row so optional actions cannot displace the catalogue toggle on open. */
+    #sales_new #items_view_hide .sales-search-toolbar { --sale-browse-width:clamp(110px,34%,160px); margin-bottom:6px; gap:6px; padding-inline:15px !important; }
+    #sales_new .sales-search-toolbar #sales_new_item_name { flex:1 0 100%; min-width:0; }
+    #sales_new .sales-search-toolbar .sales-customer-entry { flex:1 1 calc(100% - var(--sale-browse-width) - 6px); min-width:136px; }
+    #sales_new :is(.sales-search-toolbar input,#sales_coupon_code)::placeholder { color:var(--theme-text-primary) !important; opacity:.76; }
+    #sales_new #sales_customer_btn { flex-basis:44px; }
+    #sales_new .sales-search-toolbar #sales_new_customer_name {
+        padding-inline:clamp(4px,calc(10vw - 28px),12px) !important;
+        text-overflow:ellipsis;
+    }
+    @media (max-width:350px) {
+        #sales_new .sales-search-toolbar #sales_new_customer_name { font-size:.875rem !important; }
+    }
+    #sales_new #items_view_hide :is(#quick_sale_btn,#camera_scan_btn,#qs-sale) { min-width:44px; min-height:44px; }
+    #sales_new .sales-search-toolbar :is(#sales_new_item_name,#sales_new_customer_name,#sales_customer_btn) { height:44px; }
+    #sales_new #sales_customer_search { min-width:0; width:min(286px, calc(100vw - 36px)); inset-inline-start:0; inset-inline-end:auto; }
+    #sales_new #sale-browse-toggle { display:inline-flex; flex:0 0 var(--sale-browse-width); justify-content:center; align-items:center; gap:4px; min-height:44px; padding-inline:4px; max-width:46%; white-space:normal; overflow-wrap:anywhere; }
+    #sales_new #sale-browse-toggle[aria-expanded="true"] i { transform:rotate(180deg); }
+    #sales_new #items_view_hide:has(#sale-browse-toggle[aria-expanded="false"])
+        :is(#defaultTabJustified,#sales_new_productList,#sales_new_categoryList,#quick_sale_btn,#camera_scan_btn,#qs-sale) { display:none !important; }
+    #sales_new #items_view_hide #defaultTabJustified { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #sales_new #items_view_hide #defaultTabJustified .nav-link { white-space:normal; overflow-wrap:anywhere; min-height:44px; padding:8px 3px; }
+    #sales_new #items_view_hide #defaultTabJustified .nav-link i { display:inline; }
+    #sales_new #sales_table :is(th,td) { padding-inline:4px; }
+    #sales_new :is(#sales_new_productList,#sales_new_categoryList) { max-height:36vh; overflow:auto; }
+}
+
+/* Keep the Classic checkout action readable even with a bright success accent. */
+#sales_new #edit_style_button .btn-success-rgba {
+    color:var(--theme-card-bg) !important;
+    background:var(--theme-text-primary) !important;
+    border-color:var(--theme-text-primary) !important;
+    font-weight:600;
+}
+#sales_new #edit_style_button .btn-success-rgba :is(lang,span,i) { color:inherit !important; }
+#sales_new #edit_style_button .btn-success-rgba:enabled:hover,
+#sales_new #edit_style_button a.btn-success-rgba:hover {
+    text-decoration:underline;
+    text-underline-offset:3px;
+}
+#sales_new #edit_style_button .btn-success-rgba:focus-visible {
+    outline:2px solid var(--theme-text-primary) !important;
+    outline-offset:2px;
+}
+
+@media(max-width:575px) {
+    /* Reserve the first row for actions. The branch clock still runs for receipts. */
+    #sales_new .sale-header-time #time-format { display:none !important; }
+    #sales_new .sale-header-time { flex:0 0 auto; }
+    #sales_new .sale-header .sale-header-actions .btn { padding-inline:5px; }
+    #sales_new #sales_table :is(td,th) { padding-block:4px; }
+    /* One native row per item. Preserve hidden KOT amounts and metadata cells. */
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) { display:block; width:100%; }
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(thead,tbody) { display:block; }
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(tr.sales_new_class,tr:has(> td[data-cart-label])) {
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(52px,0.7fr) minmax(48px,0.6fr) minmax(46px,0.6fr) minmax(0,1fr);
+        grid-template-areas:"item qty qty qty amount" "unit price disc tax actions";
+        align-items:center; padding-block:0 !important;
+    }
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(th,td) {
+        min-width:0; width:auto; white-space:normal; overflow-wrap:anywhere; padding-inline:2px;
+    }
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) th:not(:is(:first-child,:nth-child(2),:nth-child(7))) {
+        position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; padding:0;
+    }
+    #sales_new #sales_new_items_table :is(th:first-child,td[id^="addSalesLineItemName_"]) { grid-area:item; }
+    #sales_new #sales_new_items_table :is(th:nth-child(2),td[id^="addSalesLineItemQty_"]) { grid-area:qty; }
+    #sales_new #sales_new_items_table :is(th:nth-child(7),td[name="addSalesLineTotal"]) { grid-area:amount; text-align:end; font-weight:700; }
+    #sales_new #sales_new_items_table td[name="addSalesLineItemUnit"] { grid-area:unit; }
+    #sales_new #sales_new_items_table td[name="addSalesLineItemPrice"] { grid-area:price; }
+    #sales_new #sales_new_items_table td[name="addSalesLineItemDiscount"] { grid-area:disc; }
+    #sales_new #sales_new_items_table td[name="addSalesLineItemTax"] { grid-area:tax; }
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) tr.sales_new_class th {
+        padding:5px 2px !important; align-self:stretch; line-height:1.3;
+    }
+    #sales_new #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] {
+        grid-area:actions; display:flex; align-items:center; justify-content:center; padding:0 !important;
+    }
+    #sales_new #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] > a {
+        flex:1 1 0; min-width:0; max-width:48px; margin:0 !important; padding:0 !important; min-height:44px;
+        display:inline-flex; align-items:center; justify-content:center;
+    }
+    #sales_new #sales_new_items_table td[data-cart-label] { font-size:13px; text-align:center; }
+    #sales_new #sales_new_items_table td[data-cart-label]::before {
+        display:block; content:attr(data-cart-label); font-size:12px; font-weight:600;
+    }
+    #sales_new #sales_new_items_tbody .cart-qty { flex:0 0 46px; width:46px !important; min-width:46px; padding-inline:2px !important; }
+    #sales_new #sales_new_items_tbody .button_qty_check { min-width:44px; width:44px !important; min-height:44px; }
+    /* Place the payable amount and action row together just below the cart.
+       Keep notes, the tax breakdown and discounts in the same scroll area. */
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) #paymentdisplay > tbody:has(#edit_style_button) {
+        display:flex;
+        flex-direction:column;
+    }
+    #sales_new #paymentdisplay > tbody > tr:has(> #edit_style_button) { order:-1; }
+    #sales_new #paymentdisplay > tbody > tr > td { padding-block:3px !important; }
+    #sales_new #sales_coupon_row > .mb-2 { margin-bottom:0 !important; }
+    #sales_new #sales_table .table { margin-bottom:4px; }
+}
+
+/* Sales summary: align currency rows even when a translated heading wraps. */
+#sale-summary-line > .row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+}
+#sale-summary-line { container-type: inline-size; }
+@container (max-width: 55rem) {
+    #sale-summary-line > .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 28rem) {
+    #sale-summary-line > .row { grid-template-columns: minmax(0, 1fr); }
+}
+#sale-summary-line > .row::before,
+#sale-summary-line > .row::after { display: none; }
+#sale-summary-line > .row > .col-lg-6,
+#sale-summary-line > .row > .col-lg-6 > .card-body,
+#sale-summary-line [id^="kanban-board-"] { display: contents; }
+#sale-summary-line .card.bg-primary-rgba {
+    min-width: 0;
+    margin: 0 !important;
+}
+#sale-summary-line .card.bg-primary-rgba:nth-child(2) { order: 1; }
+#sale-summary-line .card.bg-primary-rgba:nth-child(3) { order: 2; }
+#sale-summary-line .card.bg-primary-rgba > .card-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+#sale-summary-line .card .col-10 {
+    flex-basis: 100%;
+    max-width: 100%;
+}
+#sale-summary-line .avatar-group,
+#sale-summary-line .avatar-group h5 {
+    display: block;
+    width: 100%;
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+#sale-summary-line .avatar-group h5 > span[id] { display: block; }
+
+#sale-summary-line .avatar-group bdi {
+    font-size: 1rem;
+    line-height: 1.5;
+    unicode-bidi: isolate;
+    overflow-wrap: anywhere;
+}
+
+/* Do not let a fixed column squeeze the report name under its date filter. */
+@container report-header (max-width: 620px) {
+    #salereport_new .report-page-header .row_filter > :has(> .page-title) {
+        flex: 0 0 100%;
+        width: 100%;
+        max-width: 100%;
+    }
+    #salereport_new .report-page-header .row_filter .page-title {
+        max-width: 100% !important;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+@container (max-width: 28rem) {
+    #sale-summary-line > .row { gap: 0; }
+    #sale-summary-line .card.bg-primary-rgba {
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        border-inline: 0 !important;
+        border-bottom: 0 !important;
+    }
+    #sale-summary-line .card.bg-primary-rgba > .card-body {
+        flex-direction: row;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: .375rem .5rem;
+        padding: .625rem .25rem;
+    }
+    #sale-summary-line .card.bg-primary-rgba > .card-body > .row {
+        flex: 1 1 auto;
+        margin: 0 !important;
+        min-width: 0;
+        max-width: 100%;
+    }
+    #sale-summary-line .card.bg-primary-rgba .row > div { padding-inline: 0; }
+    #sale-summary-line .kanban-tag h5 { margin: 0; }
+}
+@media (max-width: 620px) {
+    #salereport_new .contentbar:has(#sale-summary-line) { padding-inline: .5rem !important; }
+    #salereport_new .card-body:has(> #defaultTabLine) { padding: .5rem; }
+    /* The floating launcher is anchored to the physical right, including RTL. */
+    body:has(> #ai-assist-launch:not([hidden])) #sale-summary-line { padding-right: 3.25rem; }
+    #salereport_new .card-body > #defaultTabLine {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: .125rem;
+        overflow: visible;
+    }
+    #salereport_new .card-body > #defaultTabLine .nav-item { min-width: 0; width: 100%; margin: 0; }
+    #salereport_new .card-body > #defaultTabLine .nav-link i { display: none; }
+    #salereport_new .card-body > #defaultTabLine .nav-link {
+        justify-content: center;
+        text-align: center;
+        line-height: 1.25;
+        font-size: 0.875rem;
+        height: 100%;
+        margin: 0;
+        padding: 0.375rem 0.25rem !important;
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
 }

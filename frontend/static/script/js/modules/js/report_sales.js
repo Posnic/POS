@@ -1,3 +1,30 @@
+// A report can span currency changes. Never apply today's branch symbol to an old bill.
+var salesReportFormatters = [];
+function salesReportMoney(row) {
+    var code = row.currencyCode || row.currency_code;
+    if (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code)) code = '';
+    var digits = row.currencyDigits;
+    if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
+    function format(amount) {
+        if (!salesReportFormatters[digits]) {
+            salesReportFormatters[digits] = new Intl.NumberFormat(undefined, {
+                minimumFractionDigits: digits, maximumFractionDigits: digits
+            });
+        }
+        return salesReportFormatters[digits].format(amount);
+    }
+    return {
+        code: code,
+        digits: digits,
+        format: format,
+        display: function (value) {
+            var amount = Number(value);
+            if (value == null || !Number.isFinite(amount)) return '—';
+            return '<bdi>' + (code ? code + '&nbsp;' : '') + format(amount) + '</bdi>';
+        }
+    };
+}
+
 PosnicPro.salereport = {
     displaySaleDate: function (value) {
         // The sales report already uses the branch's date order and wall clock.
@@ -158,17 +185,17 @@ PosnicPro.salereport = {
                         $('#view_salereport_page_total').text(row_total);
                         var page_totals = (table.data('current_page') - 1) * table.data('per_page');
                         $('#view_salereport_page_perpage_total').text(page_totals + response.data.list.length);
-                        var currency = PosnicPro.local.get('currencySign');
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
+                            var money = salesReportMoney(row);
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
                             var updateDate = PosnicPro.salereport.displaySaleDate(row.string_date);
-                            var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right"><a class="sale_color" href="tel:' + row.customer_phone + '">' + row.customer_phone + '</a></td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + (row.extra_discount || 0) + '</span></td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + row.items_total + '</span></td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
+                            var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td class="text-nowrap"><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date text-nowrap">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right"><a class="sale_color" href="tel:' + row.customer_phone + '">' + row.customer_phone + '</a></td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + money.display((row.extra_discount || 0)) + '</td> <td class="export-price text-right">' + money.display(row.items_total) + '</td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
                             $('#view_salereport').children('tbody').append(trow);
                             for (var j = 0; j < row.items.length; j++) {
                                 var val = row.items[j];
                                 var discount = (val.item_discount > 0) ? val.item_discount : val.item_discount_percentage;
-                                var discountSign = (val.item_discount > 0) ? currency : '%';
+                                var fixedDiscount = val.item_discount > 0;
                                 var price = val.item_price;
                                 var tax_value = 0;
                                 var discountValue = 0;
@@ -183,31 +210,31 @@ PosnicPro.salereport = {
                                 var updatePrice = 0;
 
                                 if (discount > 0) {
-                                    if (discountSign === '%') {
+                                    if (!fixedDiscount) {
                                         discountValue = (price * discount / 100) * val.item_quantity;
-                                        discountDisplay = discount + '% (' + discountValue.toFixed(2) + ')';
+                                        discountDisplay = discount + '% (' + discountValue.toFixed(money.digits) + ')';
                                     } else {
                                         discountValue = discount * val.item_quantity;
-                                        discountDisplay = '₹ ' + discount + ' (' + discountValue.toFixed(2) + ')';
+                                        discountDisplay = (money.code ? money.code + ' ' : '') + Number(discount).toFixed(money.digits) + ' (' + discountValue.toFixed(money.digits) + ')';
                                     }
-                                    updatePrice = ((price * val.item_quantity) - discountValue).toFixed(2);
+                                    updatePrice = ((price * val.item_quantity) - discountValue).toFixed(money.digits);
                                 } else {
-                                    updatePrice = (price * val.item_quantity).toFixed(2);
+                                    updatePrice = (price * val.item_quantity).toFixed(money.digits);
                                 }
 
                                 if (val.tax > 0) {
-                                    tax_value = val.tax + '% (' + (updatePrice * (val.tax / 100)).toFixed(2) + ')';
+                                    tax_value = val.tax + '% (' + (updatePrice * (val.tax / 100)).toFixed(money.digits) + ')';
                                 }
 
-                                var lineitem = '<tr><td><tbody><tr style="border: 1px solid wheat;"><td class="export-item-name">' + val.item_name + '</td><td class="export-item-barcode-id text-center">' + $('<span>').text(val.item_sku == null ? '' : val.item_sku).html() + '</td><td class="export-item-price text-right">' + currency + '&nbsp;<span class="number">' + price + '</span></td><td class="export-item-qty text-right">' + val.item_quantity + '</td><td class="export-item-discount-amount text-right">' + discountDisplay + '</td><td class="export-item-tax text-right">' + tax_value + '</td><td class="export-item-total text-right">' + currency + '&nbsp;<span class="number">' + val.total_amount + '</span></td></tr></tbody></td></tr>';
+                                var lineitem = '<tr><td><tbody><tr style="border: 1px solid wheat;"><td class="export-item-name">' + val.item_name + '</td><td class="export-item-barcode-id text-center">' + $('<span>').text(val.item_sku == null ? '' : val.item_sku).html() + '</td><td class="export-item-price text-right">' + money.display(price) + '</td><td class="export-item-qty text-right">' + val.item_quantity + '</td><td class="export-item-discount-amount text-right">' + discountDisplay + '</td><td class="export-item-tax text-right">' + tax_value + '</td><td class="export-item-total text-right">' + money.display(val.total_amount) + '</td></tr></tbody></td></tr>';
                                 $("#" + row._id + 'reportaction').children('tbody').append(lineitem);
                             }
-                            $('span.number').number(true, 2);
                         }
                     } else {
                         var salesreportexportdata = [];
                         data = response.data.list;
                         $(data).each(function (key, val) {
+                            var money = salesReportMoney(val);
                             var date = val.string_date;
                             var id = val.sales_id;
                             var customer = val.customer_name;
@@ -220,7 +247,7 @@ PosnicPro.salereport = {
                                 var sku = value.item_sku == null ? '' : value.item_sku;
                                 var quantity = value.item_quantity;
                                 var discount = (value.item_discount > 0) ? value.item_discount : value.item_discount_percentage;
-                                var discountSign = (value.item_discount > 0) ? currency : '%';
+                                var fixedDiscount = value.item_discount > 0;
                                 var tax_value = 0;
                                 var discountValue = 0;
                                 var discountDisplay = '0';
@@ -233,24 +260,24 @@ PosnicPro.salereport = {
                                 var updatePrice = 0;
 
                                 if (discount > 0) {
-                                    if (discountSign === '%') {
+                                    if (!fixedDiscount) {
                                         discountValue = (price * discount / 100) * value.item_quantity;
-                                        discountDisplay = discount + '% (' + discountValue.toFixed(2) + ')';
+                                        discountDisplay = discount + '% (' + discountValue.toFixed(money.digits) + ')';
                                     } else {
                                         discountValue = discount * value.item_quantity;
-                                        discountDisplay = currency + ' ' + discount + ' (' + discountValue.toFixed(2) + ')';
+                                        discountDisplay = (money.code ? money.code + ' ' : '') + Number(discount).toFixed(money.digits) + ' (' + discountValue.toFixed(money.digits) + ')';
                                     }
-                                    updatePrice = ((price * value.item_quantity) - discountValue).toFixed(2);
+                                    updatePrice = ((price * value.item_quantity) - discountValue).toFixed(money.digits);
                                 } else {
-                                    updatePrice = (price * value.item_quantity).toFixed(2);
+                                    updatePrice = (price * value.item_quantity).toFixed(money.digits);
                                 }
 
                                 if (value.tax > 0) {
-                                    tax_value = value.tax + '% (' + (updatePrice * (value.tax / 100)).toFixed(2) + ')';
+                                    tax_value = value.tax + '% (' + (updatePrice * (value.tax / 100)).toFixed(money.digits) + ')';
                                 }
                                 var total = value.total_amount;
                                 var itemsTotal = parseFloat(val.items_total) || 0;
-                                salesreportexportdata.push({SalesId: id, Date: date, CustomerName: customer, CustomerPhone: phone, NoOfItems: totalitems, ItemName: name, SKU: sku, ItemPrice: price.toFixed(2), ItemQty: quantity, ItemDiscount: discountDisplay, ItemTax: tax_value, ItemTotal: total, ExtraDiscount: extraDiscount.toFixed(2), Total: itemsTotal.toFixed(2)});
+                                salesreportexportdata.push({SalesId: id, Date: date, CustomerName: customer, CustomerPhone: phone, NoOfItems: totalitems, ItemName: name, SKU: sku, ItemPrice: price.toFixed(money.digits), ItemQty: quantity, ItemDiscount: discountDisplay, ItemTax: tax_value, ItemTotal: Number(total).toFixed(money.digits), ExtraDiscount: extraDiscount.toFixed(money.digits), Total: itemsTotal.toFixed(money.digits), Currency: money.code});
                             });
 
                         });
@@ -342,25 +369,25 @@ PosnicPro.instantreport = {
                         $('#view_instantreport_page_total').text(row_total);
                         var page_totals = (table.data('current_page') - 1) * table.data('per_page');
                         $('#view_instantreport_page_perpage_total').text(page_totals + response.data.list.length);
-                        var currency = PosnicPro.local.get('currencySign');
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
+                            var money = salesReportMoney(row);
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var trow = '<tr> <td scope="row">' + row_no + '</td><td><a href="#/instantreport/' + row._id + '/details"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '<i></a></td> <td>' + row.date + '</td> <td>' + row.customer_name + '</td> <td>' + row.user_name + '</td> <td class="text-center">' + row.total_qty + '</td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.total_amount + '</span></td></tr>';
+                            var trow = '<tr> <td scope="row">' + row_no + '</td><td class="text-nowrap"><a href="#/instantreport/' + row._id + '/details"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="text-nowrap">' + PosnicPro.salereport.displaySaleDate(row.date) + '</td> <td>' + row.customer_name + '</td> <td>' + row.user_name + '</td> <td class="text-center">' + row.total_qty + '</td> <td class="text-right">' + money.display(row.total_amount) + '</td></tr>';
                             $('#view_instantreport').children('tbody').append(trow);
                         }
-                        $('span.number').number(true, 2);
                     } else {
                         var receivingreportexportdata = [];
                         data = response.data.list;
                         $(data).each(function (key, val) {
+                            var money = salesReportMoney(val);
                             var id = val.sales_id;
                             var date = val.date;
                             var customer = val.customer_name;
                             var user = val.user_name;
                             var qty = val.total_qty;
                             var amount = val.total_amount;
-                            receivingreportexportdata.push({SalesId: id, Date: date, CustomerName: customer, UserName: user, TotalQty: qty, TotalAmount: amount});
+                            receivingreportexportdata.push({SalesId: id, Date: date, CustomerName: customer, UserName: user, TotalQty: qty, TotalAmount: Number(amount).toFixed(money.digits), Currency: money.code});
                         });
 
                         PosnicPro.JSONToCSVConvertor(receivingreportexportdata, 'instant-reports', true);
@@ -431,7 +458,7 @@ PosnicPro.instantdetails = {
                 $('#view_instantdetails_page_total').text(row_total);
                 var page_totals = (table.data('current_page') - 1) * table.data('per_page');
                 $('#view_instantdetails_page_perpage_total').text(page_totals + response.data.list.length);
-                var currency = PosnicPro.local.get('currencySign');
+                var money = salesReportMoney(response.data);
                 var tot = 0;
                 var qty = 0;
                 for (var i = 0; i < response.data.list.length; i++) {
@@ -439,15 +466,15 @@ PosnicPro.instantdetails = {
                     tot += row.total_amount;
                     qty += row.item_quantity;
                     var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.name + '</td> <td class="export-date">' + row.item_quantity + '</td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.total_amount + '</span></td></tr>';
+                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.name + '</td> <td class="export-date">' + row.item_quantity + '</td> <td class="text-right">' + money.display(row.total_amount) + '</td></tr>';
                     $('#view_instantdetails').children('tbody').append(trow);
                     $('.instant_view_name').html(row.sales_id);
                 }
-                $('span.number').number(true, 2);
 
-                $('.instantcurrency_symbol').html(currency);
-                $('.instant_details_totalsale').html(tot.toFixed(2));
-                $('.instant_details_noofsale').html(qty);
+
+                $('.instantcurrency_symbol').text(money.code);
+                $('.instant_details_totalsale').text(money.format(response.data.totalAmount ?? tot));
+                $('.instant_details_noofsale').text(response.data.totalQuantity ?? qty);
             }
         }, function (xhr) {
             var response = jQuery.parseJSON(xhr.responseText);
@@ -462,6 +489,8 @@ PosnicPro.salesummaryreport = {
     summaryreportTable: function () {
         var exportTable = $('#sales-summary-export').removeAttr('data-export-include');
         var exportRows = exportTable.children('tbody').empty();
+        $('#sale-summary-line [id^="sale_summary_"]').empty();
+        $('#sale-summary-line .display-currency').hide();
         var request = (exportTable.data('request') || 0) + 1;
         exportTable.data('request', request);
         var BranchId = $(".sale_branch_value").val().toString();
@@ -483,68 +512,54 @@ PosnicPro.salesummaryreport = {
                 loader.find(".loadingSpinner:first").remove();
                 if (exportTable.data('request') !== request) return;
                 if (response.type === 'success') {
-                    var data = response.data;
-                    $('#sale_summary_discounts').html(data.discounts.toFixed(2));
-                    $('#sale_summary_profit').html(data.gross_profit.toFixed(2));
-                    $('#sale_summary_refund').html(data.refunds.toFixed(2));
-                    $('#sale_summary_companyprice').html(data.cogs.toFixed(2));
-
-                    $('#sale_summary_excltaxval').html(data.sales_exclude_tax.toFixed(2));
-                    $('#sale_summary_incltaxval').html(data.sales_include_tax.toFixed(2));
-                    $('#sale_summary_netsale').html(data.net_sales.toFixed(2));
-                    $('#sale_summary_netsaletax').html(data.net_sales_tax.toFixed(2));
-
-                    // Order Type summary (Dine-in vs Take away)
-                    var orderTypeSummary = data.order_type_summary || [];
-                    var dineInTotal = 0, dineInCount = 0;
-                    var takeAwayTotal = 0, takeAwayCount = 0;
-
-                    for (var i = 0; i < orderTypeSummary.length; i++) {
-                        var row = orderTypeSummary[i] || {};
-                        var type = (row.dine_type || '').trim();
-                        var total = parseFloat(row.total_sales || 0) || 0;
-                        var count = parseInt(row.sale_count || 0, 10) || 0;
-
-                        if (type === 'Take away') {
-                            takeAwayTotal += total;
-                            takeAwayCount += count;
-                        } else {
-                            // Treat everything else as Dine-in (default)
-                            dineInTotal += total;
-                            dineInCount += count;
-                        }
-                    }
-
-                    $('#sale_summary_dinein_total').html(dineInTotal.toFixed(2));
-                    $('#sale_summary_dinein_count').html(dineInCount);
-                    $('#sale_summary_takeaway_total').html(takeAwayTotal.toFixed(2));
-                    $('#sale_summary_takeaway_count').html(takeAwayCount);
-
-                    // Respect table order setting: hide Order Type cards when table order is OFF
-                    var tableOptionsEnabled = (PosnicPro.local.get('table_options') === 'enable');
-                    var dineInCard = $('#sale_summary_dinein_total').closest('.card');
-                    var takeAwayCard = $('#sale_summary_takeaway_total').closest('.card');
-                    if (tableOptionsEnabled) {
-                        dineInCard.show();
-                        takeAwayCard.show();
-                    } else {
-                        dineInCard.hide();
-                        takeAwayCard.hide();
-                    }
-                    $('#sale-summary-line .card.bg-primary-rgba').each(function () {
-                        var card = $(this);
-                        if (card.css('display') === 'none') return;
-                        var metric = card.find('.kanban-tag h5').text().trim();
-                        var amount = card.find('.avatar-group h5').text().replace(/\s+/g, ' ').trim();
+                    var groups = response.data.currencyGroups || [response.data];
+                    var tables = PosnicPro.local.get('table_options') === 'enable';
+                    var fields = {
+                        incltaxval: 'sales_include_tax', excltaxval: 'sales_exclude_tax',
+                        netsale: 'net_sales', netsaletax: 'net_sales_tax',
+                        discounts: 'discounts', profit: 'gross_profit', refund: 'refunds', companyprice: 'cogs'
+                    };
+                    function exportValue(label, amount) {
                         var row = $('<tr>').appendTo(exportRows);
-                        $('<td>').text(metric).appendTo(row);
+                        $('<td>').text(label).appendTo(row);
                         $('<td>').text(amount).appendTo(row);
-                        var orders = card.find('h6 span[id]').text();
-                        if (orders) {
-                            var countRow = $('<tr>').appendTo(exportRows);
-                            $('<td>').text(metric + ' orders').appendTo(countRow);
-                            $('<td>').text(orders).appendTo(countRow);
+                    }
+                    function render(id, value, count) {
+                        var target = $('#sale_summary_' + id).empty();
+                        var card = target.closest('.card');
+                        card.find('.display-currency').hide();
+                        if (count) {
+                            card.toggle(tables);
+                            if (!tables) return;
                         }
+                        var label = card.find('.kanban-tag h5').text().trim();
+                        groups.forEach(function (group, index) {
+                            var money = salesReportMoney(group);
+                            var code = money.code || (groups.length > 1 ? '—' : '');
+                            var amount = (code ? code + ' ' : '') + money.format(value(group));
+                            if (index) target.append('<br>');
+                            $('<bdi>').text(amount).appendTo(target);
+                            exportValue(label, amount);
+                        });
+                        if (count) {
+                            var orders = card.find('h6 span[id]');
+                            var total = groups.reduce(function (sum, group) { return sum + count(group); }, 0);
+                            orders.text(total);
+                            exportValue(label + ' ' + card.find('h6 lang').text().trim(), total);
+                        }
+                    }
+                    Object.keys(fields).forEach(function (id) {
+                        render(id, function (group) { return group[fields[id]]; });
+                    });
+                    ['dinein', 'takeaway'].forEach(function (type) {
+                        function sum(group, field) {
+                            return (group.order_type_summary || []).reduce(function (total, row) {
+                                var takeaway = (row.dine_type || '').trim() === 'Take away';
+                                return total + (takeaway === (type === 'takeaway') ? Number(row[field]) || 0 : 0);
+                            }, 0);
+                        }
+                        render(type + '_total', function (group) { return sum(group, 'total_sales'); },
+                            function (group) { return sum(group, 'sale_count'); });
                     });
                     exportTable.attr('data-export-include', '');
                 } else {

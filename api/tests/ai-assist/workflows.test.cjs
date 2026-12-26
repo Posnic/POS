@@ -563,12 +563,7 @@ test('action discovery applies each current module permission to full and select
 test('earnings reports, saved answers and exports respect the active outlet session',async t=>{
   const auth={bearer:staffToken},sessions=db.collection('user_sessions');
   const users=db.collection('users'),question='Show net profit this year';
-  // Exercise the outlet clock regardless of the test runner's default zone.
-  const outlets=db.collection('branches');
-  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
-  await outlets.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
-  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
-    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('year').valueOf();
   const span=Date.now()-start;
   const when=fraction=>new Date(start+Math.floor(span*fraction));
@@ -12003,7 +11998,8 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
-test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async()=>{
+test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const line=(item_name,item_quantity)=>({item_name,item_quantity,item_id:String(new ObjectId()),total_amount:item_quantity});
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
@@ -14687,27 +14683,35 @@ test('calendar receipt views and returns use outlet dates across midnight withou
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
-  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
-  const date=require('moment-timezone').tz(zone).subtract(1,'day').startOf('day');
-  const at=(hour,minute)=>date.clone().hour(hour).minute(minute).toDate();
-  for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
-    await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
+  // Read-only lookups share the dashboard reporting clock for outlets without a zone.
+  const reportZone=process.env.DEFAULT_TIMEZONE || process.env.TZ || 'UTC';
+  // Seed yesterday in each clock so the half-open range is identical even near midnight.
+  async function seedTimes(clock){
+    const date=require('moment-timezone').tz(clock).subtract(1,'day').startOf('day');
+    const at=(hour,minute)=>date.clone().hour(hour).minute(minute).toDate();
+    for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
+      await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
+  }
+  await seedTimes(reportZone);
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
-  const before=await snapshot(),proof=[];
+  const beforeFallback=await snapshot(),proof=[];
   const request='Show me the last sale between 14:00 and 15:00';
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$unset:{time_zone:1}});
   const fallback=await ask(request);
-  assert.equal(fallback.pending_receipt_window?.zone,zone,JSON.stringify(fallback));
+  assert.equal(fallback.pending_receipt_window?.zone,reportZone,JSON.stringify(fallback));
   const read=await post('ask',{conversation_id:fallback.conversation_id,question:'Yesterday'});
   assert.equal(read.receipt_context,String(rows[1]._id));
-  assert.match(read.answer,/Asia\/Kolkata/);
+  assert.ok(read.answer.includes(reportZone),read.answer);
   for(const q of ['Edit the last sale','Refund the latest receipt in full']){
     const blocked=await ask(q+' between 14:00 and 15:00 yesterday');
     assert.match(blocked.answer,/time zone is unavailable/);
     assert.ok(!blocked.refund_request && !blocked.receipt_context);
   }
   await branches.updateOne({_id:branch},{$set:{time_zone:zone}});
+  assert.deepEqual(await snapshot(),beforeFallback);
+  await seedTimes(zone);
+  const before=await snapshot();
   for(const [question,day] of [
     [request,'Yesterday'],
     ['Hey just a sec, can you pull up the last sale info real quick? Like, the one that came through between 2 and 3 pm?','Yesterday'],
@@ -20243,6 +20247,7 @@ for (const scenario of [
 }
 
 test('sales calendar preserves leap day, long periods, currency groups and scope without filling gaps',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=Date.parse('2024-01-30T18:30:00Z');
   const bill=(offset,sales_total,extra={})=>({...scope,date:new Date(start+offset*86400000),
     sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',currencyCode:'INR',sales_total,...extra});
@@ -23312,7 +23317,8 @@ async function checkSavedBreakdown(report){
   }
 }
 
-test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async()=>{
+test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await setMode('read');
   const sales=db.collection('sales');
   const bill=(iso,fields)=>({...scope,date:new Date(iso+'+05:30'),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,...fields});
@@ -23388,7 +23394,8 @@ test('discount trend reads checkout snapshots after partial return and full retu
   if(process.env.ASSIST_DISCOUNT_DAILY)fs.writeFileSync(process.env.ASSIST_DISCOUNT_DAILY.replace('.json','-native.json'),JSON.stringify({prompt,stages},null,2));
 });
 
-test('daily refunds use return dates, separate partial events and reject inconsistent ledgers',async()=>{
+test('daily refunds use return dates, separate partial events and reject inconsistent ledgers',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await setMode('read');
   const sales=db.collection('sales');
   const stamp=iso=>new Date(iso+'+05:30');
@@ -31510,6 +31517,7 @@ test('damaged return retains condition when another conversation opens the same 
 });
 
 test('profit comparison reconciles damaged stock and Cash Book expenses together',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
   t.after(()=>branches.updateOne({_id:branch},{$unset:{pl_include_cashbook:1}}));
@@ -33379,7 +33387,8 @@ if(process.env.ASSIST_METRIC_WEB)for(const width of [320,768,1440])test('daily s
   fs.writeFileSync(path.join(dir,'Metric-source-'+width+'.json'),JSON.stringify({width,scope,before,after,prompt,reply,values,selected},null,2));
 });
 
-test('daily and hourly charts preserve recorded currency and reconcile with partial returns',async()=>{
+test('daily and hourly charts preserve recorded currency and reconcile with partial returns',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const rows=[
     ['2026-11-15T05:00Z','KWD',3,2.468],['2026-11-16T06:00Z','KWD',3,3.702,1.234],
@@ -47013,7 +47022,8 @@ test('sales investigations retain the breakdown on period changes and explain a 
   },null,2));
 });
 
-test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async()=>{
+test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
   const prior=start.clone().subtract(1,'month');
   const bill=(when,total,extra)=>({...scope,date:when.toDate(),sale_process:'Add',payment_status:'Paid',sales_total:total,...extra});
@@ -53912,6 +53922,7 @@ test('customer match review groups exact contacts without exposing contacts or m
 });
 
 test('cashier comparisons reconcile discounted bills and active outlet days by currency', async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales');
   await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true}});
   await users.updateOne({_id:cashier},{$set:{username:'Ravi'}});
@@ -54407,7 +54418,8 @@ test('open accounts align vendor credits and customer debt by local due day with
   if(process.env.ACCOUNTS_PROOF)fs.writeFileSync(process.env.ACCOUNTS_PROOF,JSON.stringify({scope,sales,purchases,runs,prior},null,2));
 });
 
-async function seedEarnings(){
+async function seedEarnings(t){
+  await useReportTestZone(t,'Asia/Kolkata');
   const date=require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(1,'month');
   const bill=(sales_total,total_companyprice,tax,extra={})=>({...scope,date:date.toDate(),sales_total,total_companyprice,tax,
     payment_status:'Paid',sale_process:'Add',currencyCode:'INR',...extra});
@@ -54475,8 +54487,8 @@ test('earnings statement arithmetic respects cost basis and scoped exclusions',(
     assert.equal(expenseBasis(question),undefined);
 });
 
-if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and currency reconciliation',async()=>{
-  await seedEarnings();
+if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and currency reconciliation',async t=>{
+  await seedEarnings(t);
   const ai=require('../../src/services/ai.service');
   // Synthetic regression prompts. Keep these distinct from unseen evaluation cases.
   const inputs=[
@@ -54607,7 +54619,7 @@ test('hourly gross profit reconciles tax returns costs and scoped statement down
 });
 
 test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
-  const {receipts,expenses,bill}=await seedEarnings();
+  const {receipts,expenses,bill}=await seedEarnings(t);
   const runs=[];
   for (const question of ['Calculate gross profit last month','Calculate net profit last month','Prepare a financial performance summary for the business owner last month']){
     const reply=await ask(question);
@@ -74933,8 +74945,8 @@ test('trading hours preserve day and metric until the operator confirms calendar
     assert.equal(confirmed.period,period);
   }
 });
-test('possessive sales periods retain financial scope without employee directory access',async()=>{
-  const {bill}=await seedEarnings();
+test('possessive sales periods retain financial scope without employee directory access',async t=>{
+  const {bill}=await seedEarnings(t);
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   await db.collection('sales').insertMany([
     bill(88,35,3,{date:start.toDate()}),
@@ -74952,8 +74964,8 @@ test('possessive sales periods retain financial scope without employee directory
   await post('ask',{question:"Show today's sales by admin"},{status:403});
 });
 
-test('earnings formulas preserve the direction of deductions, date and currency',async()=>{
-  await seedEarnings();
+test('earnings formulas preserve the direction of deductions, date and currency',async t=>{
+  await seedEarnings(t);
   const results=[];
   for(const [question,expected] of [
     ['Show sales minus cost of goods sold last month','gross_profit'],
@@ -74996,8 +75008,8 @@ test('earnings formulas preserve the direction of deductions, date and currency'
     assert.equal(expenseBasis(q),undefined,q);
 });
 
-test('gross profit basis survives a trailing request for the margin',async()=>{
-  await seedEarnings();
+test('gross profit basis survives a trailing request for the margin',async t=>{
+  await seedEarnings(t);
   const margin=await ask("What's last month's gross profit from all sales, not counting any operating costs, just the margin?");
   assert.equal(margin.intent,'gross_margin',margin.answer);
   assert.deepEqual(margin.metrics.map(m=>m.value),['43.85%','36.53%']);

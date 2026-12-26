@@ -763,6 +763,8 @@ PosnicPro.settings = {
                         first_run_decided: PosnicPro.features.keepFirstRunFlag(response.data, 'first_run_decided')
                     };
                     PosnicPro.local.set('general_settings', JSON.stringify(generalSettings));
+                    // The first report may already be visible when branch settings arrive.
+                    PosnicPro.injectReportGroupTabs?.();
                     PosnicPro.sales?.syncSalesperson?.();
                     PosnicPro.shiftWidget.applyEnabled();
                     
@@ -2721,6 +2723,7 @@ if ($("#sale_quick_edit").is(":checked")) {
         PosnicPro.settings.applyModuleVisibility();
     },
     applyModuleNav: function () {
+        PosnicPro.injectReportGroupTabs?.();
         PosnicPro.settings.refreshModuleCards();
         var s = {};
         try { s = JSON.parse(PosnicPro.local.get('general_settings') || '{}'); } catch (e) { /* defaults */ }

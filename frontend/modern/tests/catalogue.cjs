@@ -42,8 +42,9 @@ exports.exercise=async(page,db,session)=>{
     }
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
-    const oldFirst=await page.$('.shelf button');
+    assert.equal(await page.$('.shelf button'),null,'no initial hidden page');
     await page.select('.layout-choice','grid');
+    const oldFirst=await page.$('.shelf button');
     await wait('#next-products');
     await page.click('#next-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
@@ -61,7 +62,36 @@ exports.exercise=async(page,db,session)=>{
     assert.match(await page.$eval('.shelf',el=>el.textContent),/Croissant.*47[.]00/);
     await page.select('.layout-choice','keyboard');
     const first=await page.$('.shelf button');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.ok(await page.evaluate(()=>document.activeElement!==document.body),'layout must retain keyboard focus');
     await press('F2');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    // A 180 ms gap used to issue a partial query. Keep numeric typing
+    // discoverable when the operator really pauses, without adding a line.
+    const queries=[];
+    const track=request=>{
+        const url=new URL(request.url());
+        if(url.pathname==='/sales/keyboard-preview' && url.searchParams.get('kind')==='search')
+            queries.push(url.searchParams.get('query'));
+    };
+    page.on('request',track);
+    try{
+        await page.$eval('#product-query',async input=>{
+            const type=value=>{
+                input.value=value;
+                input.dispatchEvent(new Event('input',{bubbles:true}));
+            };
+            type('812300');
+            await new Promise(resolve=>setTimeout(resolve,180));
+            type('8123000001199');
+        });
+        await page.waitForFunction(()=>document.querySelector('.shelf').innerText.includes('Zürich'));
+        assert.deepEqual(queries,['8123000001199']);
+        assert.equal(await page.$('.lines > div'),null);
+    }finally{
+        page.off('request',track);
+    }
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
     await page.keyboard.sendCharacter('Tea');
     await page.waitForFunction(()=>document.querySelector('#product-feedback p').textContent.includes('48+'));
     await press('Enter');
@@ -75,8 +105,12 @@ exports.exercise=async(page,db,session)=>{
     assert.match(await page.$eval('.shelf',e=>e.innerText),/Zürich/);
     await press('ArrowDown');await press('Enter');
     await wait('#kb-save:enabled');
+    assert.equal(await page.$('.shelf button'),null,'no hidden page after adding a search match');
+    await page.select('.layout-choice','modern');
     assert.equal(await first.evaluate(el=>el===document.querySelector('.shelf button')),true);
     assert.equal(await page.$eval('#product-feedback',el=>el.dataset.state),'idle');
+    await page.select('.layout-choice','keyboard');
+    await press('F2');
     await scan('9000000000001');
     await wait('#barcode-picker[open]');
     assert.equal((await page.$$('#barcode-options button')).length,2);

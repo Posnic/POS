@@ -3,7 +3,7 @@ import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,editCount,lineDiscount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
+    review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -180,6 +180,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         toggle.hidden=!wide.matches;
         root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
+        if(root.dataset.view!=='keyboard')showProducts?.();
         if(active() && !original.size){
             const heading=get('.cart-heading');
             heading.append(customerGroup);
@@ -208,9 +209,14 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         sync();
         // Reparenting a focused control can leave focus on the document,
         // outside the till's scoped shortcuts. Preserve the operator's place.
-        if(hadFocus && document.activeElement===document.body && !get('dialog[open]')){
-            if(focused.isConnected)focused.focus({preventScroll:true});
-            if(document.activeElement===document.body)search.focus({preventScroll:true});
+        if(hadFocus && !get('dialog[open]')){
+            // A newly hidden tile may keep focus until the next paint. Move
+            // immediately so the next scan or shortcut still reaches the till.
+            if(document.activeElement===document.body && focused.isConnected)
+                focused.focus({preventScroll:true});
+            const current=document.activeElement;
+            if(current===document.body || (root.contains(current) && !current.getClientRects().length))
+                search.focus({preventScroll:true});
         }
     }
     on(toggle,'change',()=>{

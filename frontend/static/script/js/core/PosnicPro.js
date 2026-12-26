@@ -1172,7 +1172,7 @@ PosnicPro = {
                     // Reports often mark their header row with styled <td>s,
                     // not <th> - treat the first of several rows as the header.
                     if (rows.length > 1) { rows[0].head = true; }
-                    out.push({ title: $(this).attr('data-export-title') || title, rows: rows }); title = '';
+                    out.push({ title: $(this).attr('data-export-title') || title, rows: rows, metricValues: this.hasAttribute('data-export-metrics') }); title = '';
                 }
             });
             return out.length ? out : null;
@@ -1195,13 +1195,13 @@ PosnicPro = {
             doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
             doc.text(ex._pdfText(meta.shop || 'Report'), M, y + 2);
             doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 118, 130);
-            var sub = [meta.address, meta.phone].filter(Boolean).map(ex._pdfText);
+            var sub = [meta.address, meta.phone].map(ex._pdfText).filter(function (value) {
+                return value && !/^(undefined|null)$/i.test(value);
+            });
             for (var i = 0; i < sub.length; i++) { doc.text(sub[i], M, y + 7 + i * 4); }
             doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(26, 32, 44);
             doc.text(ex._pdfText(meta.title || 'Report'), W - M, y + 2, { align: 'right' });
-            doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 118, 130);
-            if (meta.range) { doc.text(ex._pdfText(meta.range), W - M, y + 7, { align: 'right' }); }
-            y += 7 + Math.max(sub.length, 1) * 4 + 3;
+            y += 10 + sub.length * 4;
             doc.setDrawColor(45, 55, 72); doc.setLineWidth(0.5);
             doc.line(M, y, W - M, y);
             y += 6;
@@ -1226,7 +1226,8 @@ PosnicPro = {
                 if (!cols) { return; }
                 var tableW = W - M * 2;
 
-                var fs = 8.3, maxW = [], numCount = [], bodyRows = 0;
+                var metricValues = sec.metricValues && cols === 2;
+                var fs = metricValues ? 10 : 8.3, maxW = [], numCount = [], bodyRows = 0;
                 for (var attempt = 0; attempt < 6; attempt++) {
                     doc.setFont('helvetica', 'normal'); doc.setFontSize(fs);
                     maxW = []; numCount = []; bodyRows = 0;
@@ -1251,6 +1252,12 @@ PosnicPro = {
                 var wSum = maxW.reduce(function (a, b) { return a + b; }, 0);
                 var scaleW = wSum > tableW ? tableW / wSum : 1;
                 var colW = maxW.map(function (w) { return w * scaleW; });
+                // Leave long descriptions room and share one right edge for amounts.
+                if (metricValues) {
+                    var valueWidth = Math.max(tableW * 0.4, colW[1]);
+                    colW = [tableW - valueWidth, valueWidth];
+                    rightCol = [false, true];
+                }
                 var usedW = colW.reduce(function (a, b) { return a + b; }, 0);
 
                 if (y + 14 > bottom) { footer(); doc.addPage(); y = M; }
@@ -3147,8 +3154,29 @@ PosnicPro = {
                 '<lang class="' + (i.t || '') + '">' + i.label + '</lang></a></li>';
         });
         html += '</ul></nav>';
-        header.children('.report-group-tabs').remove();
-        header.append(html);
+        var previous = header.children('.report-group-tabs');
+        // Keep translated labels, keyboard focus and scroll on unchanged settings.
+        if (previous.length === 1 && previous.data('reportMarkup') === html) return;
+        var focused = previous.find('.nav-link:focus').attr('href');
+        var tabs = $(html).data('reportMarkup', html).on('focusin', '.nav-link', PosnicPro.revealReportTab);
+        previous.remove();
+        header.append(tabs);
+        if (focused) {
+            var same = tabs.find('.nav-link').filter(function () { return this.getAttribute('href') === focused; });
+            var active = tabs.find('.nav-link.active');
+            (same.length ? same : active.length ? active : tabs.find('.nav-link').first()).trigger('focus');
+        }
+    },
+    revealReportTab: function () {
+        // Native Tab can leave a partially visible link clipped. Move only
+        // the horizontal strip, preserving the report's vertical position.
+        var strip = this.closest('.nav');
+        if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+        var bounds = strip.getBoundingClientRect();
+        var link = this.getBoundingClientRect();
+        var delta = link.left < bounds.left ? link.left - bounds.left :
+            Math.max(0, link.right - bounds.right);
+        if (delta) strip.scrollLeft += delta;
     },
     reportGroupForRoute: function (route) {
         return PosnicPro.REPORT_GROUPS.find(function (group) {
