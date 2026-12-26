@@ -76,7 +76,12 @@ test('suspension blocks old opt-ins before storage, quota or recognition', async
     enabled: false,
     orderReading: false,
   });
-  for (const run of [service.settings, service.upload, service.recognize, service.mobileRecognize]) {
+  for (const run of [
+    service.settings,
+    service.upload,
+    service.recognize,
+    service.mobileRecognize,
+  ]) {
     await expect(run(req)).rejects.toMatchObject({ status: 403 });
   }
   expect(sendS3).not.toHaveBeenCalled();

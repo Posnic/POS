@@ -132,7 +132,12 @@ function parse(blocks) {
   }
   return { table, pax, lines: lines.slice(0, 100), truncated: lines.length > 100 };
 }
-async function recognize(req, referenceOnly = false, mobileContext = null, referenceRequest = false) {
+async function recognize(
+  req,
+  referenceOnly = false,
+  mobileContext = null,
+  referenceRequest = false
+) {
   const c = mobileContext || (await scope(req));
   if (!orderReading.available() && !(referenceOnly && referenceRequest))
     fail('Order reading is unavailable.', 403);
