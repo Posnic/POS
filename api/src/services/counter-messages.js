@@ -34,6 +34,16 @@ module.exports = async function counterMessages(model, req) {
     .limit(2)
     .toArray();
   if (matches.length !== 1 || !valid(matches[0].register_id)) return null;
+  if (
+    !(await require('../utils/managed-profile').registeredUser(
+      model,
+      branchId,
+      matches[0].register_id,
+      actor,
+      licenseId
+    ))
+  )
+    return null;
   const key = String(branchId) + '-' + String(matches[0].register_id);
   const rows = await model.getCollection('counter_messages');
   if (rows.dbName !== db) return null;
