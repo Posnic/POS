@@ -56,6 +56,11 @@ test('sale sheet and designed receipts display the same split and escape method 
   w.eval('PosnicPro.sales.buildSaleSheet = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
   const data = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', multi_payment: '{"Upi":300,"Cash":200}', items: [], items_total: 500, sales_total: 500 };
   data.receipt_designs = w.PosnicPro.receiptDesigner.defaults(data);
+  for (const [sales_sub_total,expected] of [[undefined,'KWD 2.125'],[0,'KWD 0.000']]) {
+    const sale = {...data,currencyCode:'KWD',currencyDigits:3,items_subtotal:2.125,sales_sub_total};
+    const sheet = w.$('<div>').html(w.PosnicPro.sales.buildSaleSheet(sale));
+    assert.equal(sheet.find('.lang_subtotal').closest('tr').find('td:last').text().replace(/\s+/g,' '),expected);
+  }
   const htmls = [w.PosnicPro.sales.buildSaleSheet(data), ...['a4', '80', '58'].map(format => w.PosnicPro.receiptDesigner.render(data, format, false))];
   htmls.forEach(html => {
     const content = w.$('<div>').html(html).text();

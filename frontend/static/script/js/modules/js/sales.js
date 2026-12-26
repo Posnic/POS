@@ -1133,14 +1133,14 @@ PosnicPro.sales = {
                         : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
                 html += '<tr class="md-row sales-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
                     + ' data-id="' + esc(r._id) + '" style="cursor:pointer;">'
-                    + '<td>' + esc(r.sales_id) + '</td>'
-                    + '<td>' + esc(r.customer_name || 'Walk-in') + '</td>'
-                    + '<td>' + esc(r.sold_by || '—') + '</td>'
+                    + '<td class="sl-bill"><button type="button" aria-controls="sales_doc"><bdi>' + esc(r.sales_id || r._id) + '</bdi></button></td>'
+                    + '<td class="sl-customer">' + esc(r.customer_name || 'Walk-in') + '</td>'
+                    + '<td class="sl-seller"><span class="sl-caption">' + esc(PosnicPro.i18n.t('lang_sold_by','Sold by')) + ' </span>' + esc(r.sold_by || '—') + '</td>'
                     + '<td class="sl-col-date">' + esc(historyTime ? PosnicPro.convertDate(historyTime) : '-') + '</td>'
-                    + (restaurant ? '<td>' + esc(r.table_number || '-') + '</td>' : '')
+                    + (restaurant ? '<td class="sl-table"><span class="sl-caption">' + esc(PosnicPro.i18n.t('lang_table','Table')) + ' </span>' + esc(r.table_number || '-') + '</td>' : '')
                     + '<td class="text-right sl-col-items">' + esc(r.number_of_items != null ? r.number_of_items : (r.items || []).length) + '</td>'
-                    + '<td class="text-right"><bdi dir="ltr">' + esc(money.label) + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(money.digits) + '</bdi></td>'
-                    + '<td class="text-center">' + pill + '</td>'
+                    + '<td class="text-right sl-amount"><bdi dir="ltr">' + esc(money.label) + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(money.digits) + '</bdi></td>'
+                    + '<td class="text-center sl-status">' + pill + '</td>'
                     + '</tr>';
             });
             html += '</tbody></table></div>';
@@ -1338,7 +1338,7 @@ PosnicPro.sales = {
         });
         items += '</tbody><tfoot>'
             + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td>'
-            + '<td class="text-right">' + money(d.sales_sub_total) + '</td></tr>'
+            + '<td class="text-right">' + money(d.sales_sub_total ?? d.items_subtotal ?? d.subtotal) + '</td></tr>'
             + (Number(d.discount) > 0
                 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_discount_title">Discount</lang></td><td class="text-right">-' + money(d.discount) + '</td></tr>'
                 : '')

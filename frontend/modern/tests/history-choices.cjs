@@ -158,11 +158,23 @@ module.exports = async function historyChoices(page,{origin,db}) {
  await page.click('[data-close-sales-filter]');
  await page.setViewport({width:1366,height:768});
  await page.waitForSelector('#sales_list_rows tr.sales-row',{visible:true});
- await page.evaluate(()=>[...document.querySelectorAll('#sales_list_rows tr.sales-row')]
-    .find(row=>row.cells[0].textContent==='QA-17-12').click());
+ await page.evaluate(()=>[...document.querySelectorAll('#sales_list_rows .sl-bill button')]
+    .find(button=>button.textContent==='QA-17-12').focus());
+ await page.keyboard.press('Enter');
  await page.waitForSelector('#sales_doc .q-grand th:last-child',{visible:true,timeout:30000});
  const grand=await page.$eval('#sales_doc .q-grand th:last-child',el=>el.textContent.replace(/\s+/g,' ').trim());
  assert.equal(grand,'KWD 2.125');
+ const subtotal=await page.$eval('#sales_doc .lang_subtotal',el=>el.closest('tr').lastElementChild.textContent.replace(/\s+/g,' ').trim());
+ assert.equal(subtotal,grand);
+ const layout=await page.evaluate(()=>{
+    const rail=document.querySelector('#sales_list_rows').getBoundingClientRect();
+    const amounts=[...document.querySelectorAll('#sales_list_rows .sl-amount bdi')];
+    return amounts.length===3 && amounts.every(el=>{
+        const box=el.getBoundingClientRect();
+        return box.width>0 && box.left>=rail.left-1 && box.right<=rail.right+1;
+    });
+ });
+ assert.ok(layout,'History totals must fit beside the receipt');
  await capture('history-receipt');
  console.log('STATE history receipt',grand);
  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);

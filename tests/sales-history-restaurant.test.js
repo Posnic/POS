@@ -185,7 +185,7 @@ test('only a successful current history query enables export',()=>{
   assert.ok(exportButton.prop('disabled'));
   callbacks[0].cb(success);
   assert.equal(exportButton.prop('disabled'),false);
-  assert.equal(x.$('#sales_list_rows bdi').text().replace(/\s+/g,' '),'KWD 2.125');
+  assert.equal(x.$('#sales_list_rows .sl-amount bdi').text().replace(/\s+/g,' '),'KWD 2.125');
   history.loadHistory(2);
   history.loadHistory(3);
   callbacks[1].cb(success);

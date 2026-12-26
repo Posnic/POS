@@ -834,3 +834,35 @@ body.customer-display .contentbar {
 #sales_restaurant_filters :is(.select2-selection, .select2-search__field):focus-visible {
     outline:2px solid var(--theme-primary-color); outline-offset:-2px;
 }
+
+/* When the receipt is open, keep the bill and its amount in the same reading column. */
+#sales_list_rows .sl-caption { display:none; }
+#sales_list_rows .sl-bill button {
+    color:inherit; font:inherit; text-align:start; background:none; border:0;
+    padding:0; max-width:100%; min-height:24px; overflow-wrap:anywhere;
+}
+#sales_list_rows .sl-bill button:hover { text-decoration:underline; }
+#sales_list_rows .sl-bill button:focus-visible { outline:2px solid var(--theme-primary-color); outline-offset:2px; }
+.saleshist-split #sales_list_rows :is(table, tbody) { display:block; width:100%; }
+.saleshist-split #sales_list_rows thead {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+.saleshist-split #sales_list_rows tr.sales-row {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-areas:"bill amount" "customer status" "seller dining";
+    gap:4px 12px; align-items:baseline; padding:12px 14px;
+    border-block-end:1px solid var(--theme-border-color);
+}
+.saleshist-split #sales_list_rows tr.sales-row > td {
+    padding:0 !important; width:auto; min-width:0; overflow-wrap:anywhere;
+    text-align:start !important; white-space:normal;
+}
+.saleshist-split #sales_list_rows tr.sales-row > :is(.sl-amount,.sl-status,.sl-table) { text-align:end !important; }
+.saleshist-split #sales_list_rows .sl-bill { grid-area:bill; font-weight:600; }
+.saleshist-split #sales_list_rows .sl-amount { grid-area:amount; font-weight:700; }
+.saleshist-split #sales_list_rows .sl-customer { grid-area:customer; }
+.saleshist-split #sales_list_rows .sl-status { grid-area:status; }
+.saleshist-split #sales_list_rows .sl-seller { grid-area:seller; }
+.saleshist-split #sales_list_rows .sl-table { grid-area:dining; }
+.saleshist-split #sales_list_rows .sl-caption { display:inline; color:var(--theme-text-secondary); }
+.saleshist-split #sales_list_rows .rs-pill { max-width:100%; white-space:normal; }
