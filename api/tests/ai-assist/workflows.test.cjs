@@ -6413,6 +6413,20 @@ test('named price edits separate the product, outlet currency and requested fiel
   assert.deepEqual(await read(),[65,31.5,10]);
 });
 
+test('quoted product edits in Community explain the manual field without implying a save',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const [question,field] of [
+    ['change its price to 50rs',/selling price/],
+    ['set its purchase cost to 22',/Price & Stock.*Cost/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.match(r.answer,/^Nothing changed.*Inventory → Items.*\n/);
+    assert.match(r.answer,field);
+    assert.equal(r.answer.split('\n').length,2);
+    assert.ok(!r.proposal&&!r.action&&!r.presentation);
+  }
+});
 test('quoted product edits keep price, cost and tax on one item and verify each saved amount',async()=>{
   const {read,standard}=await taxCorrectionFixture();
   const created=await ask('add coke to the items price 40rs plus tax');
