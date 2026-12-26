@@ -419,6 +419,7 @@ async function inspectReturnHistory(page, {db, capture}) {
     assert.ok(await page.$eval('#return_button',el=>!el.disabled &&
         getComputedStyle(el).borderTopStyle==='solid'));
     console.log('STATE Return All preview and undo',code,(2*price).toFixed(digits));
+    assert.ok(await page.$eval('#check_button',el=>el.disabled));
     assert.deepEqual(await sales.findOne({_id:sale._id}),before);
     assert.equal(history.split(code+' '+price.toFixed(digits)).length-1,4);
     assert.ok(!history.includes('JPY 500.00'));
@@ -438,16 +439,9 @@ async function refundControls(page,state) {
             const v=Number(n)/255;
             return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
         },0);
-        const field=document.querySelector('#sales_coupon_code');
-        const hint=getComputedStyle(field,'::placeholder');
-        const fill=getComputedStyle(field.closest('.sales-coupon-box')).backgroundColor;
-        const background=luminance(fill);
-        const couponContrast=Math.min(...[getComputedStyle(field).color,hint.color].map(color=>{
-            const text=luminance(color);
-            return (Math.max(text,background)+.05)/(Math.min(text,background)+.05);
-        }));
-        if(!field.offsetWidth || !field.placeholder || Number(hint.opacity)!==1 || couponContrast<4.5)
-            throw Error('Coupon contrast '+couponContrast+' on '+fill+' for '+state?.preset);
+        if(document.querySelector('#sales_coupon_code').offsetWidth ||
+           document.querySelector('#saveQuoteButton').offsetWidth || document.querySelector('#saveInvoiceButton').offsetWidth)
+            throw Error('A new sale action leaked into the refund workflow');
         return [...document.querySelectorAll('#edit_style_button .btn, #return_button, #table_sale_page td > button[data-t-aria-label], #table_return_page td > button[data-t-aria-label]')]
             .filter(b=>b.getClientRects().length).map(b=>{
                 const style=getComputedStyle(b);
@@ -484,13 +478,6 @@ async function checkRefundPalettes(page,capture) {
 
 async function checkRefundFocus(page,capture) {
     await page.setViewport({width:320,height:768});
-    const input='#sales_coupon_code';
-    await page.focus(input);
-    await page.keyboard.type('QA42');
-    assert.ok(await page.$eval(input,el=>el.value==='QA42' &&
-        parseFloat(getComputedStyle(el.closest('.sales-coupon-box')).outlineWidth)>=2));
-    for(let i=0;i<4;i++) await page.keyboard.press('Backspace');
-    assert.equal(await page.$eval(input,el=>el.value),'');
     const selector='#return_button';
     await page.$eval(selector,el=>el.scrollIntoView({block:'center'}));
     await page.focus(selector);

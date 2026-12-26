@@ -39,6 +39,44 @@ module.exports=async function saleTools(page,{origin,db}){
         if(!desktop)await snap('empty-'+width);
         assert.ok(empty.clear && empty.fits);
     }
+    // Coupon entry belongs on a new sale. Exercise the real field there.
+    const input='#sales_coupon_code';
+    await page.focus(input);
+    await page.keyboard.type('QA42');
+    assert.ok(await page.$eval(input,el=>el.value==='QA42' &&
+        parseFloat(getComputedStyle(el.closest('.sales-coupon-box')).outlineWidth)>=2));
+    for(let i=0;i<4;i++) await page.keyboard.press('Backspace');
+    assert.equal(await page.$eval(input,el=>el.value),'');
+    const palettes=await page.evaluate(async()=>{
+        const manager=PosnicPro.themeManager;
+        const original=manager.getCurrentSettings();
+        const luminance=value=>value.match(/[0-9.]+/g).slice(0,3).reduce((sum,n,i)=>{
+            const v=Number(n)/255;
+            return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+        },0);
+        const states=Object.keys(manager.presets).map(preset=>({preset,overrides:{}}));
+        states.push({preset:'custom',overrides:{cardBg:'#fff9ed',textPrimary:'#22352b'}});
+        try{
+            for(const state of states){
+                manager.applyTheme(state);
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+                await Promise.allSettled(document.querySelector('#sales_coupon_panel').getAnimations({subtree:true})
+                    .filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+                const field=document.querySelector('#sales_coupon_code');
+                const hint=getComputedStyle(field,'::placeholder');
+                const fill=getComputedStyle(field.closest('.sales-coupon-box')).backgroundColor;
+                const background=luminance(fill);
+                const couponContrast=Math.min(...[getComputedStyle(field).color,hint.color].map(color=>{
+                    const text=luminance(color);
+                    return (Math.max(text,background)+.05)/(Math.min(text,background)+.05);
+                }));
+                if(!field.offsetWidth || !field.placeholder || Number(hint.opacity)!==1 || couponContrast<4.5)
+                    throw Error('Coupon contrast '+couponContrast+' on '+fill+' for '+state?.preset);
+            }
+            return states.length;
+        } finally { manager.applyTheme(original); }
+    });
+    console.log('STATE sale coupon palettes',palettes);
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
     await tile.asElement().click();
     await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]',{visible:true});
