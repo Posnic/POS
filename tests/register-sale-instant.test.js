@@ -8,9 +8,9 @@ const vm = require('node:vm');
 
 const read = name => fs.readFileSync(path.join(__dirname, '../frontend/static/script/js', name), 'utf8');
 const sales = read('modules/js/sales.js');
-function dates(value, zone, now, editing = false) {
+function dates(value, zone, now, editing = false, locked = false) {
   const context = vm.createContext({
-    PosnicPro: { sales: {}, timeZone: () => zone },
+    PosnicPro: { sales: {}, timeZone: () => zone, local: { get: () => String(!locked) } },
     $: () => ({ val: () => value, hasClass: name => name === 'commonEditDate' && editing })
   });
   for (const script of ['moment.js', 'moment-timezone-with-data.min.js']) vm.runInContext(read(script), context);
@@ -23,13 +23,13 @@ function dates(value, zone, now, editing = false) {
 }
 
 test('Classic sends an unambiguous instant across UTC midnight on every checkout path', () => {
-  const instant = '2026-12-26T02:14:00.000Z';
+  const instant = '2026-12-26T02:14:38.241Z';
   assert.deepEqual(dates('2026/12/25 09:14 PM', 'America/New_York', instant), Array(4).fill(instant));
 });
 
 test('the current minute in both occurrences of a repeated hour uses its actual offset', () => {
   for (const hour of ['05', '06']) {
-    const instant = '2026-11-01T' + hour + ':24:00.000Z';
+    const instant = '2026-11-01T' + hour + ':24:34.101Z';
     assert.deepEqual(dates('2026/11/01 1:24 AM', 'America/New_York', instant), Array(4).fill(instant));
   }
 });
@@ -68,4 +68,9 @@ test('opening the picker keeps the selected outlet date instead of resetting it 
   options.onShow?.();
   click();
   assert.equal(selected, '2026/12/25 09:14 PM');
+});
+
+test('a locked date uses checkout time even when the cart was opened earlier', () => {
+  const now = '2026-12-26T03:10:45.231Z';
+  assert.deepEqual(dates('2026/12/25 09:14 PM', 'America/New_York', now, false, true), Array(4).fill(now));
 });

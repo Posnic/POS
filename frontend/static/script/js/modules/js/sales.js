@@ -13301,7 +13301,10 @@ PosnicPro.sales.checkoutDate = function () {
     // occurrence for a live checkout instead of always choosing the first.
     var current = moment().tz(zone);
     var minute = 'YYYY-MM-DD HH:mm';
-    if (selected.format(minute) === current.format(minute)) selected = current.startOf('minute');
+    // A locked field is frozen at cart creation. Keep live seconds so the
+    // first payment of a shift cannot round back before its opening.
+    if (PosnicPro.local.get('allow_sale_date_edit') === 'false' ||
+        selected.format(minute) === current.format(minute)) return current.toISOString();
     return selected.toISOString();
 };
 // Super-admin "lock sale date": when the setting is off, the New Sale date is
