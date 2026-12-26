@@ -162,7 +162,7 @@ test('the panel loads on the way in, not only when the tab is clicked', () => {
   /* Core Settings is the tab that is ALREADY active, so a click handler alone
      never fires on first open and the switches sit at their markup default -
      disagreeing with what is stored. */
-  const entry = blockAt(settingsJs, 'showDataTablePage: function () {');
+  const entry = blockAt(settingsJs, 'showDataTablePage: function (section) {');
   assert.match(entry, /PosnicPro\.settings\.loadSharing\(\)/, 'first open would show stale switches');
 });
 
@@ -285,20 +285,22 @@ test('the removals left an explanation, not a hole', () => {
 
 test('a cashier welcome loads Features without requesting account sharing', () => {
   const vm = require('node:vm');
-  const entry = blockAt(settingsJs, 'showDataTablePage: function () {');
-  const fn = entry.slice(entry.indexOf('function ()'));
+  const entry = blockAt(settingsJs, 'showDataTablePage: function (section) {');
+  const fn = entry.slice(entry.indexOf('function (section)'));
   let reads = 0;
   const noop = () => {};
   const el = { hide: noop, show: noop, removeClass: noop, addClass: noop, hasClass: () => false };
   const settings = { coreTabsOverflow: noop, restoreCoreTab: noop, initPrintEditors: noop, viewSettings: noop,
     loadSharing: () => { reads++; } };
   const PosnicPro = { settings, local: { get: () => 'free' }, HideSideBarModal: noop, dashboard: { datePicker: noop } };
-  const window = { location: { hash: '#/settings/modules' } };
-  const enter = vm.runInNewContext('(' + fn + ')', { window, PosnicPro, $: () => el });
-  enter();
+  const enter = vm.runInNewContext('(' + fn + ')', { PosnicPro, $: () => el });
+  const section = blockAt(settingsJs, 'openSection: function (key) {');
+  assert.match(section, /PosnicPro\.settings\.showDataTablePage\(key\)/);
+  enter('modules');
   assert.equal(reads, 0);
-  window.location.hash = '#/settings';
-  enter();
+  enter('settings');
   assert.equal(reads, 1);
+  enter();
+  assert.equal(reads, 2);
   assert.match(settingsJs, /on\('click', '#v-pills-general-tab', function \(\) \{\s*PosnicPro\.settings\.loadSharing\(\)/);
 });
