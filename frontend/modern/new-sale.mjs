@@ -648,9 +648,15 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         if (products && term) {
             waiting = true;
             if(grid.firstChild)grid.replaceChildren();
-            searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
+            // Most numeric scans finish before any search is sent. Keep the
+            // basket still and announce loading only when a lookup starts.
+            const numericScan = barcode && /^\d+$/.test(term);
+            const loading=()=>searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
+            if(!numericScan)loading();
+            else if(productFeedback.dataset.state!=='idle')searchState('idle');
             runSearch = async () => {
                 runSearch=undefined;
+                if(numericScan)loading();
                 try {
                     const result = await products(term);
                     if (life.signal.aborted || version !== searchVersion) return;
@@ -668,7 +674,6 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             };
             // A scanner can pause mid-code on a busy till. Allow another digit
             // before sending a partial numeric search. Enter still runs immediately.
-            const numericScan = barcode && /^\d+$/.test(term);
             searchTimer = setTimeout(runSearch, numericScan ? 320 : 120);
             return;
         }

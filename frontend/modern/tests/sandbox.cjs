@@ -664,7 +664,7 @@ async function run(){
             if(barcodes)await items.updateOne({_id:product._id},{$set:{barcodes:[codes[index]]}});
         }
         const isSale=r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST';
-        const keys=[],confirmed=[];
+        const keys=[],confirmed=[],receipts=[];
         if(barcodeOnly){
             await page.click('.kb-extra summary');
             await page.click('#barcode-mode');
@@ -683,6 +683,28 @@ async function run(){
             if(isSale(request))keys.push(JSON.parse(request.postData()).idempotencyKey);
         };
         page.on('request',track);
+        // A hidden Electron window may throttle frame-based automation polls.
+        // Measure real Enter → enabled Save separately from the driver delay.
+        const readiness=await page.evaluateHandle(()=>{
+            const samples=[];
+            const down=event=>{
+                if(event.key==='Enter')samples.push({enter:performance.now()});
+                if(event.key==='F9' && event.shiftKey && samples.length)samples.at(-1).save=performance.now();
+            };
+            const observer=new MutationObserver(()=>{
+                const sample=samples.at(-1);
+                if(sample && sample.ready===undefined && document.querySelector('#kb-save:enabled')){
+                    sample.ready=performance.now();
+                }
+            });
+            document.addEventListener('keydown',down,true);
+            observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});
+            return ()=>{
+                document.removeEventListener('keydown',down,true);
+                observer.disconnect();
+                return samples;
+            };
+        });
         const start=performance.now();
         const durations=[],samples=[];
         let completedInMinute=0;
@@ -703,7 +725,7 @@ async function run(){
             }
             await page.keyboard.press('Enter');
             const typed=performance.now();
-            await page.waitForSelector('#kb-save:enabled');
+            await page.waitForFunction(()=>!!document.querySelector('#kb-save:enabled'),{polling:'mutation'});
             const priced=performance.now();
             const reply=page.waitForResponse(r=>isSale(r.request()));
             await page.keyboard.down('Shift');
@@ -713,6 +735,7 @@ async function run(){
             const received=performance.now();
             assert.equal(result.type,'success');
             confirmed.push(result.data._id);
+            receipts.push(result.data.sale_number);
             await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount&&document.activeElement.id==='product-query');
             const end=performance.now();
             if(end-start<60000)completedInMinute++;
@@ -722,6 +745,14 @@ async function run(){
         }
         const elapsed=performance.now()-start;
         page.off('request',track);
+        const events=await page.evaluate(read=>read(),readiness);
+        await readiness.dispose();
+        assert.equal(events.length,count);
+        for(const [i,{enter,ready,save}] of events.entries()){
+            assert.ok(enter<=ready && ready<=save,'Save must be enabled before Shift+F9');
+            samples[i].enterToReady=ready-enter;
+            samples[i].readyToSave=save-ready;
+        }
         if(barcodes){
             assert.equal(scans,count,'each fresh sale uses one live scan');
             if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
@@ -736,8 +767,24 @@ async function run(){
         // Check the persisted desktop-submission identity independently. The
         // controller normalizes the payload before computing its separate fingerprint.
         const {createHash}=require('node:crypto');
+        const movements=await fixture.db.collection('stocklogs').find().toArray();
+        const byReceipt=new Map(movements.map(m=>[m.reference,m]));
+        assert.equal(movements.length,count);
+        assert.equal(byReceipt.size,count);
         for(const [i,sale] of sales.entries()){
             assert.equal(confirmed[i],String(sale._id));
+            assert.equal(receipts[i],sale.sales_id);
+            assert.equal(Number(sale.multi_payment.Cash),i%2?60:40);
+            const movement=byReceipt.get(sale.sales_id);
+            assert.ok(movement,'Each sale needs its own stock movement');
+            const product=baseline[i%2];
+            assert.equal(String(movement.view_item_id),String(product._id));
+            assert.equal(String(movement.branch_id),String(session.branch));
+            assert.equal(movement.action,'subtract');
+            assert.equal(Number(movement.item_quantity),1);
+            const opening=product.available_quantity-Math.floor(i/2);
+            assert.equal(Number(movement.opening_balance),opening);
+            assert.equal(Number(movement.closing_balance),opening-1);
             assert.ok(sale.sales_id);
             const identity=JSON.stringify([session.branch,session.user,keys[i]]);
             assert.equal(sale.idempotency_key,'desktop-sale-'+createHash('sha256').update(identity).digest('hex'));
@@ -747,7 +794,6 @@ async function run(){
             const current=await items.findOne({_id:product._id});
             assert.equal(current.available_quantity,product.available_quantity-count/2);
         }
-        assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
         console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,

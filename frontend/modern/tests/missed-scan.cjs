@@ -31,6 +31,22 @@ module.exports=async function missedScan(page,db) {
     await items.updateOne({name:'Danish Pastry'},{$set:{barcodes:[valid]}});
     await scan('Cro');
     await page.waitForSelector('#kb-save:enabled');
+    const basketTop=()=>page.$eval('#sale-cart',el=>el.getBoundingClientRect().top);
+    const beforeScan=await basketTop();
+    await press('F2');
+    await page.keyboard.type(valid.slice(0,5));
+    const duringScan=await basketTop();
+    console.log('STATE cart top',beforeScan,duringScan);
+    assert.equal(duringScan,beforeScan,'A numeric scan should not displace the basket');
+    assert.ok(await page.$('#kb-save:disabled'));
+    assert.equal(await page.$eval('#product-feedback',el=>el.dataset.state),'idle');
+    await shot('scanner-entry');
+    // Pausing for a partial numeric search must still show a real result or
+    // an empty state. Never add an item without submitting the code.
+    await page.waitForSelector('#product-feedback:is([data-state=results],[data-state=empty])',{timeout:8000});
+    assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
+    await press('Escape');
+    await page.waitForSelector('#kb-save:enabled',{timeout:8000});
     // Within a scanner burst the first digit locks payment. Later digits
     // must not repeatedly announce loading or rewrite the same disabled state.
     const burst=()=>page.$eval('#product-query',(input,code)=>{
