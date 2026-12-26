@@ -21,6 +21,7 @@ import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
 import { fitsStock, lineKey, mountUnits, remainingBase, showStock, stockAdjustment } from './units.mjs';
 import { mountDrawer } from './drawer.mjs';
+import { mountReceiptPicker } from './receipt-picker.mjs';
 import { mountReceipt } from './receipt.mjs';
 import { mountSaleTime } from './sale-time.mjs';
 import { mountCamera } from './camera.mjs';
@@ -266,7 +267,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     }
     let points, memberOffer;
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
-        groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled)});
+        groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts)});
+    if(browseReceipts && !readReceipt){
+        const picker=mountReceiptPicker(root,null,{on,t,locale,digits,browseReceipts});
+        billActions.register(picker.trigger,picker.dialog);
+    }
     const renderPoints=mountLoyalty(root,{
         actions:billActions,t,
         on,signal:life.signal,money,locale,customerName:customerLabel,

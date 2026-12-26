@@ -15,7 +15,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     trigger.id='browse-receipts';
     trigger.textContent=t('lang_browse_receipts','Browse receipts');
     trigger.setAttribute('aria-haspopup','dialog');
-    lookup.querySelector('form').after(trigger);
+    lookup?.querySelector('form').after(trigger);
     const dialog=document.createElement('dialog');
     dialog.id='receipt-picker';
     dialog.setAttribute('aria-labelledby','receipt-picker-title');
@@ -79,8 +79,43 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 name.textContent=sale.customer_name;
                 when.textContent=sale.date?date.format(new Date(sale.date)):'—';
                 if(restore===sale._id)button.dataset.restore='true';
-                button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id},sale.order_revision);
-                li.append(button);
+                if(open)button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id},sale.order_revision);
+                else{
+                    const detail=document.createElement('div');
+                    detail.className='receipt-lines';
+                    detail.hidden=true;
+                    detail.setAttribute('role','status');
+                    button.setAttribute('aria-expanded','false');
+                    let request=0;
+                    button.onclick=async()=>{
+                        const seq=++request;
+                        detail.hidden=!detail.hidden;
+                        button.setAttribute('aria-expanded',String(!detail.hidden));
+                        if(detail.hidden)return;
+                        detail.textContent=t('lang_loading','Loading…');
+                        try{
+                            const fresh=await browseReceipts({id:sale._id});
+                            if(seq!==request || version!==current || !dialog.open)return;
+                            const record=fresh.list[0];
+                            if(record?._id!==sale._id || record.sales_id!==sale.sales_id ||
+                                record.order_revision!==sale.order_revision || record.sales_total!==sale.sales_total ||
+                                !record.lines?.length)throw Error();
+                            const qty=new Intl.NumberFormat(locale,{maximumFractionDigits:12});
+                            detail.replaceChildren(...record.lines.map(line=>{
+                                const row=document.createElement('div');
+                                const product=document.createElement('bdi');
+                                product.textContent=line.name || '—';
+                                row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
+                                return row;
+                            }));
+                        }catch{
+                            if(seq===request && version===current)
+                                detail.textContent=t('lang_sales_history_unavailable','Sales history unavailable.');
+                        }
+                    };
+                    li.append(detail);
+                }
+                li.prepend(button);
                 list.append(li);
             }
             const totals=result.summary?
@@ -113,9 +148,9 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     }
     on(trigger,'click',()=>{
         form.reset();
-        more.open=window.matchMedia('(min-width:541px)').matches;
+        more.open=!!lookup && window.matchMedia('(min-width:541px)').matches;
         get('summary').textContent=labels.slice(2).join(' · ');
-        fields.number.value=lookup.querySelector('input').value.trim();
+        fields.number.value=lookup?.querySelector('input').value.trim() || '';
         dialog.showModal();
         fields.number.focus();
         query(1);
@@ -133,7 +168,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     on(fields.sort,'change',()=>query(1));
     on(prev,'click',()=>{status.focus();query(page-1);});
     on(next,'click',()=>{status.focus();query(page+1);});
-    return {trigger,async refresh(id){
+    return {trigger,dialog,async refresh(id){
         if(!dialog.open)return;
         const top=dialog.scrollTop,offset=rows.scrollTop;
         const completed=await query(page,id);

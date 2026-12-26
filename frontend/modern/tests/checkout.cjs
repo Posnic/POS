@@ -26,6 +26,55 @@ module.exports=async function checkout(page,db,session){
         await ready();
     };
     await scan();
+    if(process.argv.includes('--history')){
+        const {license,branch_id}=await db.collection('users').findOne({username:'bakery'});
+        const rows=Array.from({length:13},(_,i)=>({
+            license,branch_id,branch:branch_id,sales_id:'B.'+(100+i),customer_name:'Sample '+i,
+            date:new Date(Date.UTC(2026,2,8,10,i)),sale_process:'Add',payment_status:'Paid',
+            sales_total:10,currencyCode:'USD',currencyDigits:2,items:[{name:'Croissant',quantity:2}]
+        }));
+        rows[12].sale_process='Cancel';
+        await db.collection('sales').insertMany(rows);
+        const before=await page.$eval('.lines',el=>el.innerText);
+        await tabTo('.kb-extra summary');await press('Enter');
+        await tabTo('#browse-receipts');await press('Enter');
+        const list='#receipt-picker';
+        await wait(list+' li button');
+        assert.equal(await page.$$eval(list+' li',els=>els.length),10);
+        await page.click(list+' footer button:last-child');
+        await page.waitForFunction(()=>document.querySelectorAll('#receipt-picker li').length===2,{timeout:5000});
+        await page.click(list+' input[name=number]');await type('B.100');await press('Enter');
+        await wait(list+' li button');
+        assert.equal(await page.$$eval(list+' li',els=>els.length),1);
+        await tabTo(list+' li button');await press('Enter');
+        await wait('#receipt-picker .receipt-lines div');
+        if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'history.png')});
+        assert.match(await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText),/2 × Croissant/);
+        await press('Escape');
+        await page.waitForFunction(()=>document.activeElement.matches('.kb-extra summary'),{timeout:3000});
+        assert.equal(await page.$eval('.lines',el=>el.innerText),before);
+        await press('F2');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+        for(const layout of ['modern','grid']){
+            await page.select('.layout-choice',layout);
+            const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
+            await page.click('.'+menu+' summary');
+            await wait('#browse-receipts');
+            await page.click('#browse-receipts');
+            await wait(list+' li button');
+            await page.type(list+' input[name=customer]','ple 11');
+            await page.click(list+' .primary');
+            await wait(list+' li button');
+            assert.equal(await page.$$eval(list+' li',els=>els.length),1);
+            await page.click(list+' li button');
+            await wait(list+' .receipt-lines div');
+            if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'history-'+layout+'.png')});
+            await page.click(list+' > div:first-child button');
+            assert.match(await page.$eval('.lines',el=>el.innerText),/Croissant/);
+        }
+        console.log('STATE receipt page two, exact and partial search, quantity, basket and scan focus passed across layouts');
+        return;
+    }
     const noReprint=process.argv.includes('--no-reprint');
     if(process.argv.includes('--write-only') || noReprint){
         await press('F9');await wait('#cash[open]');

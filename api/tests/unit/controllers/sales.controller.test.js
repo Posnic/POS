@@ -958,6 +958,41 @@ describe('SalesController', () => {
       expect(revoked.status).toHaveBeenCalledWith(403);
     });
 
+    test('only an exact receipt id loads recorded quantities and customer-facing names', async () => {
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      const invalid = mockRes();
+      await ctrl.getAll(
+        mockReq({ query: { ...pickerQuery, receipt_id: '123' } }),
+        invalid,
+        mockNext()
+      );
+      expect(invalid.status).toHaveBeenCalledWith(400);
+      expect(salesService.listSales).not.toHaveBeenCalled();
+      salesService.listSales.mockResolvedValue({
+        results: [
+          {
+            _id: VALID_ID,
+            sales_id: 'A.10',
+            items: [
+              { item_name: 'Tea', item_quantity: 1.25, cost_price: 12 },
+              { name: 'Rice', quantity: 3 },
+            ],
+          },
+        ],
+      });
+      const res = mockRes();
+      await ctrl.getAll(
+        mockReq({ query: { receipt_picker: 'true', branch: VALID_BRANCH, receipt_id: VALID_ID } }),
+        res,
+        mockNext()
+      );
+      expect(salesService.listSales.mock.calls[0][0].$and).toContainEqual({ _id: VALID_ID });
+      expect(res.json.mock.calls[0][0].data.list[0].lines).toEqual([
+        { name: 'Tea', quantity: 1.25 },
+        { name: 'Rice', quantity: 3 },
+      ]);
+    });
+
     test('receipt picker requires reprint access and a valid date before listing', async () => {
       const user = {
         ...restrictedUser(),

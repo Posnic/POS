@@ -12,6 +12,11 @@ function criteria(query, branch, zone) {
       sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
     },
   ];
+  if (query.receipt_id !== undefined) {
+    if (typeof query.receipt_id !== 'string' || !/^[a-f0-9]{24}$/i.test(query.receipt_id))
+      return null;
+    clauses.push({ _id: query.receipt_id });
+  }
   for (const field of ['sales_id', 'customer_name']) {
     const value = query[field];
     if (!value) continue;
@@ -56,4 +61,11 @@ function row({
   };
 }
 
-module.exports = { criteria, row };
+function lines(sale) {
+  return (sale.items || []).map((item) => ({
+    name: String(item.name || item.item_name || item.product_name || ''),
+    quantity: item.quantity ?? item.item_quantity ?? item.qty ?? null,
+  }));
+}
+
+module.exports = { criteria, row, lines };

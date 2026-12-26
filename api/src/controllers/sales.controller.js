@@ -1650,7 +1650,14 @@ class SalesController extends BaseController {
       };
 
       if (picker) {
-        payload.list = list.map(require('../helpers/receipt-picker').row);
+        const { row, lines } = require('../helpers/receipt-picker');
+        payload.list = list.map(row);
+        if (
+          req.query.receipt_id &&
+          payload.list.length === 1 &&
+          payload.list[0]._id === req.query.receipt_id
+        )
+          payload.list[0].lines = lines(docs[0]);
         payload.receiptZone = receiptZone;
       }
       if (req.query.include_summary === 'true') {

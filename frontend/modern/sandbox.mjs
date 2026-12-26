@@ -247,6 +247,20 @@ async function start(client) {
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
+        browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id})=>{
+            check();
+            const result=await new Promise((resolve,reject)=>client.get({
+                url:'sales',timeout:20000,quietStatuses:[403,404],
+                data:{branch:session.branch,receipt_picker:'true',...(id?{receipt_id:id,limit:1}:{
+                    include_summary:'true',page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day
+                })}
+            },resolve,()=>reject(Error())));
+            check();
+            const data=result?.data;
+            if(!data?.receiptZone || !Array.isArray(data.list) || data.current_page!==(page||1) ||
+                !Number.isInteger(data.total) || !Number.isInteger(data.total_pages))throw Error();
+            return data;
+        }:undefined,
         savedPreview:session.canPreview?options=>savedPreview({...options,locale,
             async reviewCorrection(id){
                 check();
