@@ -1946,6 +1946,54 @@ PosnicPro = {
             var $dd = $('#dropdown-notification');
             if (!$dd.length) return;
             if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.init();
+            var counterBox = $('<section class="px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
+            var generation = 0;
+            function clearInbox() {
+                generation++;
+                counterBox.empty().prop('hidden', true);
+            }
+            function loadInbox(before) {
+                if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
+                var version = ++generation;
+                var quiet = [0, 403, 404, 500, 502, 503, 504];
+                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before} : {}, quietStatuses:quiet}, function (reply) {
+                    if (version !== generation) return;
+                    var data = reply.data;
+                    if (!data || !Array.isArray(data.messages)) return clearInbox();
+                    if (!before) counterBox.empty().append($('<strong>').text('Counter messages'));
+                    counterBox.prop('hidden', !before && !data.messages.length);
+                    data.messages.forEach(function (message) {
+                        var row = $('<div class="py-2 border-bottom">').appendTo(counterBox);
+                        $('<p class="mb-1">').css({whiteSpace:'pre-wrap',overflowWrap:'anywhere'}).text(message.text).appendTo(row);
+                        var state = $('<small class="d-block">').appendTo(row);
+                        state.text(new Date(message.createdAt).toLocaleString() +
+                            (message.acknowledgedAt ? ' · Acknowledged' : message.closedAt ? ' · Closed' : ' · Pending'));
+                        function action(label, verb) {
+                            $('<button type="button" class="btn btn-sm btn-light mr-1">').text(label).appendTo(row).on('click', function (event) {
+                                event.stopPropagation();
+                                row.find('button').prop('disabled', true);
+                                function failed() {
+                                    row.find('button').prop('disabled', false);
+                                    state.text('Response unconfirmed. Reopen the bell to check.');
+                                }
+                                PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
+                                    data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
+                                    if (!answer.data || !answer.data.recorded) return failed();
+                                    row.find('button').remove();
+                                    state.text(verb === 'close' ? 'Closed' : 'Acknowledged');
+                                },failed);
+                            });
+                        }
+                        if (!message.acknowledgedAt) {
+                            action('Acknowledge','acknowledge');
+                            if (!message.closedAt) action('Close','close');
+                        }
+                    });
+                    if (data.next) $('<button type="button" class="btn btn-sm btn-light">').text('Older messages')
+                        .appendTo(counterBox).on('click',function(e){e.stopPropagation();$(this).remove();loadInbox(data.next);});
+                }, clearInbox);
+            }
+            $dd.on('hidden.bs.dropdown', clearInbox).on('shown.bs.dropdown', function(){loadInbox();});
             $dd.on('shown.bs.dropdown', function () {
                 PosnicPro.bellFeed._unseen = 0;
                 PosnicPro.local.set('bell_lowstock_seen', String(PosnicPro.bellFeed._lowStock || 0));

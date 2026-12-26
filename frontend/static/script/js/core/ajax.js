@@ -132,6 +132,7 @@ PosnicPro.request = function (params, callback, failure = null) {
         request.done(function (data, _status, xhr) {
             var csrfToken = xhr.getResponseHeader('X-CSRF-TOKEN');
             if (csrfToken) { PosnicPro.csrfToken = csrfToken; }
+            if (xhr.getResponseHeader('X-Posnic-Counters') === '1') PosnicPro.counterInboxEnabled = true;
             callback(data);
         });
 
