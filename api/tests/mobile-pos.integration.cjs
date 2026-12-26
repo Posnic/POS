@@ -209,6 +209,20 @@ test('real password login registers phone and downloads live branch catalogue', 
   assert.deepEqual(snapshot.shop.historyPolicy, { days: 90, maxReceipts: 10000 });
 });
 
+test('branch Quick sale defaults refresh offline grants without silently choosing cash', async () => {
+  const filter={_id:branch._id};
+  const branches=db.collection('branches');
+  const initial=await mobile.bootstrap(req);
+  assert.equal(initial.shop.quickDefaults.method,'cash');
+  try {
+    await branches.updateOne(filter,{$set:{quick_sale_name:'  Lunch  ',quick_sale_method:'Unavailable'}});
+    const current=await mobile.bootstrap(req);
+    assert.notEqual(current.shop.snapshotVersion,initial.shop.snapshotVersion);
+    assert.deepEqual(current.shop.quickDefaults,{name:'Lunch',method:'review'});
+  } finally {
+    await branches.updateOne(filter,{$unset:{quick_sale_name:'',quick_sale_method:''}});
+  }
+});
 test('receipt timezone changes issue a new grant and invalid branch settings stay optional', async () => {
   assert.equal(snapshot.shop.timeZone, 'Asia/Kolkata');
   const setZone = (time_zone) =>
@@ -3187,10 +3201,10 @@ test('linked exchange validates the replacement, recovers lost stock response an
 test('offline quick sales respect the original permission and current branch preference', async () => {
   const set = async enabled => db.collection('branches').updateOne({_id:branch._id},
     {$set:{sales_save_quick_items:enabled}});
-  const pay = async grant => {
+  const pay = async (grant,receiptOnly=false) => {
     const s=sale({snapshotVersion:grant.shop.snapshotVersion, total:2000,tax:0,
       payment:{method:'cash',received:2000,change:0}});
-    Object.assign(s.cart.lines[0],{itemId:'',name:'Special Juice',taxBps:0,taxInclusive:true,saveNamedQuick:true});
+    Object.assign(s.cart.lines[0],{receiptOnly,itemId:'',name:'Special Juice',taxBps:0,taxInclusive:true,saveNamedQuick:true});
     const result=await call('/mobile/v1/sales',{idempotencyKey:s.id,sale:s});
     assert.equal(result.status,200,JSON.stringify(result.data));
   };
@@ -3200,6 +3214,8 @@ test('offline quick sales respect the original permission and current branch pre
   await set(true);
   try {
     const on=(await call('/mobile/v1/bootstrap')).data;
+    await pay(on,true);
+    assert.equal(await count(),0);
     await pay(off);
     assert.equal(await count(),0);
     await pay(on);

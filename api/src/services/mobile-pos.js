@@ -290,9 +290,21 @@ async function bootstrap(req) {
   const aiAssist = await require('./ai-assist-beta').enabled(c.branchId, c.license);
   // A refreshed grant must not change the zone on an older offline sale.
   const zone = receiptZone(c.branch.time_zone);
+  const quickMethods = await require('./quick-sale').methods(req.db, c.branch);
+  const preferred = c.branch.quick_sale_method || 'Cash';
+  const quickDefaults = {
+    name: String(c.branch.quick_sale_name || '')
+      .trim()
+      .slice(0, 100),
+    method:
+      quickMethods.includes(preferred) && c.config.paymentMethods.includes(preferred.toLowerCase())
+        ? preferred.toLowerCase()
+        : 'review',
+  };
   const version = hash(
     canonical({
       ...zone,
+      quickDefaults,
       aiAssist,
       items: manifest ? manifest.digest : items,
       saveNamedQuick: c.branch.sales_save_quick_items === true,
@@ -325,6 +337,7 @@ async function bootstrap(req) {
     offlineUntil: until.toISOString(),
     historyPolicy: { days: c.config.historyDays, maxReceipts: c.config.historyMaxReceipts },
     receiptProfile: await require('./mobile-receipt-design').profile(c.branch),
+    quickDefaults,
     quickTaxBps: c.config.quickTaxBps,
     quickTaxInclusive: c.config.quickTaxInclusive,
     permissions: {
@@ -556,7 +569,7 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     tax += part;
     return {
       ...line,
-      saveNamedQuick: !item && lineGrant.saveNamedQuick === true,
+      saveNamedQuick: !item && line.receiptOnly !== true && lineGrant.saveNamedQuick === true,
       name: resolved?.name || item?.name || line.name.trim(),
       modifiers: resolved?.modifiers || null,
       unit: item?.unit || 'qty',
