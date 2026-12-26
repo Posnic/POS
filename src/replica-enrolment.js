@@ -62,4 +62,51 @@ function verifyResume(saved, deviceId, policy) {
   if (!saved || saved.deviceId!==deviceId || !isDeepStrictEqual(saved.devicePolicy,policy)) conflict();
 }
 
-module.exports={isEmpty,verifyPolicy,verifyResume,profileBinding};
+// Keep the identity within the desktop connector's read limit. Commit the
+// binding before activating the agent and never replace an existing profile.
+function persistBinding(fs,file,tenantDb,deviceId,policy) {
+  const expected=profileBinding(tenantDb,deviceId,policy);
+  const data=JSON.stringify(expected);
+  if (Buffer.byteLength(data)>65536) conflict();
+  try {
+    fs.writeFileSync(file,data,{mode:0o600,flag:'wx',flush:true});
+  } catch (error) {
+    if (error.code!=='EEXIST') throw error;
+  }
+  const stat=fs.lstatSync(file);
+  if (!stat.isFile() || stat.size>65536) conflict();
+  const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+  if (saved?.tenantDb!==expected.tenantDb ||
+      ((hasAssignment(saved) || policy) && !isDeepStrictEqual(saved,expected))) conflict();
+}
+
+function readOptional(file) {
+  try { return JSON.parse(require('node:fs').readFileSync(file,'utf8')); }
+  catch (error) { if (error.code==='ENOENT') return undefined; throw error; }
+}
+
+function hasAssignment(binding) {
+  return binding!=null && ['managed','devicePolicy'].some(key=>Object.hasOwn(binding,key));
+}
+
+// A reset or interrupted restore can leave only one of the two files. Never
+// interpret a missing identity as permission to open every local branch.
+function managedAtStartup(identityFile,configFile) {
+  try {
+    const binding=readOptional(identityFile);
+    if (hasAssignment(binding)) return true;
+    return hasAssignment(readOptional(configFile));
+  } catch { return true; }
+}
+
+// Offline billing can use a prepared identity while the cloud connection is
+// unavailable. Starting replication requires both records to agree.
+function verifySyncProfile(identityFile,config) {
+  const binding=readOptional(identityFile);
+  if (!hasAssignment(binding) && !hasAssignment(config)) return;
+  if (binding?.managed!==true || !config?.devicePolicy) conflict();
+  const expected=profileBinding(binding.tenantDb,config.deviceId,config.devicePolicy);
+  if (!isDeepStrictEqual(expected,binding)) conflict();
+}
+
+module.exports={isEmpty,verifyPolicy,verifyResume,profileBinding,persistBinding,managedAtStartup,verifySyncProfile};

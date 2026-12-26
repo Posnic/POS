@@ -116,9 +116,12 @@ class SyncAgentManager {
     try {
       const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!cfg.gatewayUrl || !cfg.deviceToken || !cfg.deviceId) return null;
+      require('./replica-enrolment').verifySyncProfile(
+        path.join(this.app.getPath('userData'), 'cloud-shop-identity.json'), cfg
+      );
       return cfg;
     } catch (err) {
-      console.warn('[SyncAgent] invalid posnic-cloud.json:', err.message);
+      console.warn('[SyncAgent] cloud configuration or shop identity could not be verified');
       return null;
     }
   }
