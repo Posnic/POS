@@ -221,31 +221,28 @@
 .modern-sale .discount { align-items: end; }
 .modern-sale .bill-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .modern-sale .bill-actions[hidden], .modern-sale .coupon-more[hidden] { display: none; }
-.modern-sale .coupon-more { position: relative; }
+/* More can wrap to either edge on landscape tills. Keep the entire
+   popover inside the cart, independent of the trigger position. */
+.modern-sale #sale-cart .cart-heading { position: relative; }
+.modern-sale .coupon-more { position: static; }
 .modern-sale .coupon-more summary { background: var(--soft); border-radius: 10px; cursor: pointer; padding: 12px; min-height: 44px; }
 .modern-sale .coupon-more:not(:has(button:not([hidden]))) { display: none; }
 .modern-sale .coupon-more[open] > div {
     display: grid; gap: 4px; padding: 6px; border-radius: 12px;
-    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-end: 0;
-    min-height: 48px; min-width: 100%; width: max-content; max-width: min(12em, 55vw);
+    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px);
+    min-height: 48px; inset-inline: 0;
+    grid-template-columns:repeat(auto-fit,minmax(min(9em,100%),1fr));
+    max-block-size:40vh; max-block-size:40dvh; overflow:auto;
+    overscroll-behavior:contain; box-shadow:0 6px 18px color-mix(in srgb,var(--ink) 14%,transparent);
     background: var(--paper); border: var(--edge); overflow-wrap: anywhere;
 }
 .modern-sale .coupon-more[open] button { min-height: 44px; text-align: start; }
 .modern-sale .coupon-more[open] button:is(:hover,:focus-visible) { background: var(--soft); }
 @media (max-width: 760px) {
-    /* Anchor to the whole heading so wrapping or RTL cannot push an
-       optional action off either edge or displace the checkout footer. */
-    .modern-sale #sale-cart .cart-heading { position:relative; gap:6px; }
+    .modern-sale #sale-cart .cart-heading { gap:6px; }
     .modern-sale #sale-cart .cart-heading h1 { order:-1; margin-inline-end:0; }
     .modern-sale #sale-cart .cart-heading .line-count { order:-1; margin-inline-end:auto; padding-inline:6px; }
-    .modern-sale .coupon-more { position:static; }
     .modern-sale .coupon-more summary { padding-inline:8px; }
-    .modern-sale .coupon-more[open] > div {
-        inset-inline:0; width:auto; min-width:0; max-width:none;
-        grid-template-columns:repeat(auto-fit,minmax(min(9em,100%),1fr));
-        max-block-size:40vh; max-block-size:40dvh; overflow:auto;
-        overscroll-behavior:contain; box-shadow:0 6px 18px color-mix(in srgb,var(--ink) 14%,transparent);
-    }
 }
 .modern-sale .kb-tools > :is(#coupon,#staff-tip,#charges,#points) { max-width: 18em; overflow-wrap: anywhere; font-weight: 600; }
 .modern-sale #charges bdi:first-child { display: inline-block; max-inline-size: min(100%, 12em); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
@@ -300,7 +297,8 @@
 .modern-sale header strong, .modern-sale #choose-customer {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.modern-sale aside > *, .modern-sale section > .search { flex-shrink: 0; }
+.modern-sale .cart-people { display: contents; }
+.modern-sale aside > *, .modern-sale .cart-people > *, .modern-sale section > .search { flex-shrink: 0; }
 .modern-sale .total { flex-wrap: wrap; }
 @media (max-width: 760px) {
     .modern-sale { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto; }
@@ -342,6 +340,11 @@
         margin: -8px -14px;
         background: var(--paper);
         border-block-start: var(--edge);
+    }
+    /* Keep the last applied action's focus outline above the sticky total. */
+    .modern-sale #sale-cart .bill-actions:not([hidden]) ~ .total {
+        margin-block-start: -2px;
+        padding-block-start: 2px;
     }
 }
 @media (max-height: 480px) and (max-width: 760px) {
@@ -1101,6 +1104,19 @@
     .modern-sale #sale-cart .lines > div { padding-block:6px; gap:6px; }
 }
 
+/* Short landscape tills keep the customer, first line and Pay in view.
+   Let longer translations and extra sale details grow and scroll normally. */
+@media (min-width:761px) and (max-width:959px) and (max-height:560px) {
+    .modern-sale:where(:not(.keyboard-sale)) > header { padding-block:4px; }
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart { padding-block:6px; gap:4px; }
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .cart-people > label:has(#choose-customer),
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart > .discount label {
+        grid-template-columns:fit-content(55%) minmax(0,1fr); align-items:center;
+    }
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines { min-height:108px; padding-block:2px; }
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines > div { padding-block:3px; gap:4px; }
+}
+
 /* The desktop basket needs room for an uninterrupted product label and
    one reachable row of quantity controls. Retain wrapping on smaller tills. */
 @media (min-width:960px) {
@@ -1119,7 +1135,7 @@
     .modern-sale #sale-cart .cart-heading button {
         padding-inline:6px; font-size:max(14px,.9em); max-width:100%; white-space:normal;
     }
-    .modern-sale #sale-cart > label:has(#choose-customer) {
+    .modern-sale #sale-cart .cart-people > label:has(#choose-customer) {
         grid-template-columns:auto minmax(0,1fr); align-items:center;
     }
     .modern-sale #sale-cart .lines { padding:2px; scrollbar-gutter:stable; }
@@ -2016,4 +2032,20 @@
 }
 .table-orders nav a:is(:focus,:hover), .table-orders button:enabled:hover {
     background:color-mix(in srgb,var(--theme-primary-color) 12%,transparent);
+}
+
+@media (min-width:350px) and (max-width:760px), (min-width:761px) and (max-height:560px) {
+    /* Share one row only when both pickers are present. A deferred
+       customer with an Edit action retains the normal stacked layout. */
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .cart-people:has(#choose-customer):has(#seller-selection:not([hidden])):has(#edit-sale-customer[hidden]) {
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:6px;
+        & > label { grid-template-columns:minmax(0,1fr); align-items:center; }
+        & .customer-label {
+            position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+        }
+    }
+}
+@media (min-width:960px) and (max-height:520px) {
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart { padding-block:6px; gap:4px; }
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines { min-height:80px; }
 }

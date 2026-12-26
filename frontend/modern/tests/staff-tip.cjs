@@ -58,14 +58,22 @@ module.exports=async function staffTip(page,{db,origin}){
     }
     await scan();
     assert.ok(await page.$eval('#staff-tip',b=>!!b.closest('details:not([open])')));
+    // A cashier with receipt access sees Browse receipts before adjustments.
+    const firstAction=async (menu,id)=>{
+        await press('ArrowDown');
+        if(await page.$(menu+' #browse-receipts:enabled')){
+            await wait(menu+' #browse-receipts:focus');
+            await press('ArrowDown');
+        }
+        await wait(menu+' #'+id+':focus');
+    };
     await page.focus('.kb-extra summary');
-    await press('ArrowDown');
-    await wait('.kb-menu #staff-tip:focus');
+    await firstAction('.kb-menu','staff-tip');
     await press('Enter');
     await wait('#tip-amount:focus');
     await press('Escape');
     await wait('.kb-extra summary:focus');
-    await press('ArrowDown');
+    await firstAction('.kb-menu','staff-tip');
     await press('Enter');
     await wait('#tip-amount:focus');
     await page.keyboard.sendCharacter('5.25');
@@ -89,7 +97,7 @@ module.exports=async function staffTip(page,{db,origin}){
     await page.click('#remove-tip');
     await due('40.00');
     await wait('.kb-extra summary:focus');
-    await press('ArrowDown');
+    await firstAction('.kb-menu','staff-tip');
     await press('Enter');
     await wait('#tip-amount:focus');
     await page.keyboard.sendCharacter('5.25');
@@ -127,6 +135,51 @@ module.exports=async function staffTip(page,{db,origin}){
     assert.ok(await page.$eval('#staff-tip',el=>el.disabled && !!el.closest('details:not([open])')));
     await configure(true,true,true);
     await scan();
+    // At 800px More can start the second row. A clipped menu can still pass
+    // a center click while hiding the first half of every translated label.
+    const originalViewport=page.viewport();
+    const direction=await page.evaluate(()=>document.documentElement.dir);
+    await page.select('.layout-choice','grid');
+    try{
+        for(const width of [1024,800]){
+            await page.setViewport({width,height:480});
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+            const checkout=await page.$eval('#sale-cart',cart=>{
+                const pay=cart.querySelector('#review').getBoundingClientRect();
+                const total=cart.querySelector('.total').getBoundingClientRect();
+                return {top:cart.scrollTop,visible:total.top>=0 && pay.bottom<=innerHeight && pay.height>=44};
+            });
+            assert.deepEqual(checkout,{top:0,visible:true});
+            await snap('short-checkout-'+width);
+        }
+        for(const dir of ['ltr','rtl']){
+            await page.evaluate(dir=>{document.documentElement.dir=dir;},dir);
+            await page.click('.coupon-more summary');
+            await wait('.coupon-more[open] #coupon');
+            const targets=await page.$eval('.coupon-more > div',menu=>{
+                const heading=menu.closest('.cart-heading').getBoundingClientRect();
+                const box=menu.getBoundingClientRect();
+                return {
+                    inside:box.left>=heading.left-1 && box.right<=heading.right+1 &&
+                        box.bottom<=innerHeight && menu.scrollWidth<=menu.clientWidth+1,
+                    clipped:[...menu.querySelectorAll('button:not([hidden])')].filter(button=>{
+                        const r=button.getBoundingClientRect();
+                        return r.height<44 || ![r.left+4,r.right-4].every(x=>
+                            button.contains(document.elementFromPoint(x,r.top+r.height/2)));
+                    }).map(button=>button.id)
+                };
+            });
+            assert.deepEqual(targets,{inside:true,clipped:[]});
+            await snap('more-landscape-'+dir);
+            await press('Escape');
+            await wait('.coupon-more:not([open]) summary:focus');
+        }
+    }finally{
+        await page.evaluate(dir=>{document.documentElement.dir=dir;},direction);
+        await page.setViewport(originalViewport);
+        await page.select('.layout-choice','keyboard');
+        await wait('.keyboard-sale');
+    }
     await page.click('.kb-extra summary');
     await wait('.kb-menu #staff-tip');
     await wait('.kb-menu #coupon');
@@ -223,6 +276,9 @@ module.exports=async function staffTip(page,{db,origin}){
         const box=el.getBoundingClientRect();
         return box.height>=44 && box.top>=0 && box.bottom<=innerHeight;
     }));
+    assert.ok(await page.$eval('#sale-cart',cart=>
+        cart.querySelector('.total').getBoundingClientRect().top -
+        cart.querySelector('.bill-actions').getBoundingClientRect().bottom >= 4));
     await snap('staff-tip-combined-narrow');
     await page.click('#hold-sale');
     await wait('#park-cart[open] #hold-adjustments');
@@ -308,17 +364,19 @@ module.exports=async function staffTip(page,{db,origin}){
     try{
         await page.setViewport({...viewport,width:1024,height:768});
         await page.focus('.coupon-more summary');
-        await press('ArrowDown');
-        await wait('.coupon-more #coupon:focus');
+        await firstAction('.coupon-more','coupon');
         await press('ArrowDown');
         await wait('.coupon-more #staff-tip:focus');
+        const first=await page.$('.coupon-more #browse-receipts:enabled')?'browse-receipts':'coupon';
         await press('End');
         await wait('.coupon-more #open-customer-display:focus');
         await press('ArrowDown');
-        await wait('.coupon-more #coupon:focus');
+        await wait('.coupon-more #'+first+':focus');
         await press('ArrowUp');
         await wait('.coupon-more #open-customer-display:focus');
         await press('Home');
+        await wait('.coupon-more #'+first+':focus');
+        if(first!=='coupon')await press('ArrowDown');
         await wait('.coupon-more #coupon:focus');
         await press('Enter');
         await wait('#coupon-code:focus');

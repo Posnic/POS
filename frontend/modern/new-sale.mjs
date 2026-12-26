@@ -99,9 +99,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
           <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
           <button id="back-products" aria-controls="products">Back to products</button>
         </div>
-        <label><span class="customer-label">Customer</span><select><option value="">Walk-in</option></select></label>
-        <button id="edit-sale-customer" hidden aria-haspopup="dialog"></button>
-        <div id="seller-selection" hidden></div>
+        <div class="cart-people">
+          <label><span class="customer-label">Customer</span><select><option value="">Walk-in</option></select></label>
+          <button id="edit-sale-customer" hidden aria-haspopup="dialog"></button>
+          <div id="seller-selection" hidden></div>
+        </div>
         <div class="lines"></div>
         <div class="cart-guide">
           <div>
