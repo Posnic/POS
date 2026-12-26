@@ -107,6 +107,15 @@ async function fromReport(model, previous, request) {
         'Please specify the products, quantities and supplier for that order. I haven’t prepared a draft.',
     };
   const branch = String(model.branchId);
+  if (
+    previous?.intent === 'purchase_budget' &&
+    previous.scope?.shortfalls &&
+    previous.scope.branch_id === branch
+  )
+    return {
+      answer:
+        'Shortages are not order quantities. Request a fresh budget plan before ordering.\nNo order was created.',
+    };
   const low = previous?.intent === 'low_stock' && previous.scope?.branch_id === branch;
   const balance =
     ['out_of_stock', 'negative_stock', 'zero_stock'].includes(previous?.intent) &&

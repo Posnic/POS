@@ -91,6 +91,64 @@ function canReadReorderReport(req, preferences) {
   );
 }
 
+async function purchasePlanReply(
+  req,
+  preferences,
+  model,
+  planning,
+  question,
+  prior,
+  conversationId,
+  previous
+) {
+  const plan = await require('../services/ai-assist-purchase-budget').plan(
+    req,
+    model,
+    planning,
+    question,
+    prior
+  );
+  // Preserve a comparison value, never the live order credential.
+  const basis =
+    plan.budget_review &&
+    require('node:crypto').createHash('sha256').update(plan.budget_review.snapshot).digest('hex');
+  if (previous && plan.budget_review) {
+    const same =
+      previous.budget_basis === basis &&
+      require('node:util').isDeepStrictEqual(previous.presentation?.rows, plan.presentation?.rows);
+    if (!same) {
+      delete plan.budget_review;
+      plan.answer =
+        'The plan changed or expired. Check the updated quantities and suppliers.\nNo order was created.';
+    } else {
+      plan.answer = 'Check the Buy quantities, then select Review orders.\nNo order was created.';
+    }
+  }
+  const data = {
+    intent: 'purchase_budget',
+    period: 'reorder_planning',
+    mode: 'direct',
+    conversation_id: conversationId,
+    ...plan,
+  };
+  // A saved report can seed a new plan, but cannot reopen the live editor.
+  delete data.budget_review;
+  await platform.saveMessage(
+    req,
+    conversationId,
+    'assistant',
+    basis ? { ...data, budget_basis: basis } : data
+  );
+  if (plan.budget_review && purchaseOrdersAllowed(req, preferences))
+    data.budget_review = plan.budget_review;
+  await platform.audit(req, 'question', {
+    intent: data.intent,
+    plan: planning,
+    report: plan.source,
+  });
+  return data;
+}
+
 function requireReorderAccess(req, preferences) {
   if (!canReadReorderReport(req, preferences))
     throw Object.assign(
@@ -982,6 +1040,7 @@ class AskPosnicController {
         .json({ type: 'error', message: 'Open a stock planning report in the current outlet.' });
     const result = await reorder.read(model, { lookback_days, coverage_days }, new Date(), intent, {
       withinHorizon: within_horizon,
+      productId: req.body.planning_export?.planning_item,
       exportRows: true,
     });
     if (from !== result.plan.from || to !== result.plan.to)
@@ -1087,6 +1146,12 @@ class AskPosnicController {
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
       // An exact page lookup needs help access, not a read of saved schedules.
       const directions = require('../services/assist-directory').pageDirections(question);
+      // An item's alert level is a stock read, even when scheduling is enabled.
+      const estimates = require('../services/ai-assist-price-estimate');
+      if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {
+        const data = await estimates.fromChat(req, question, preferences);
+        if (data) return res.json({ type: 'success', data });
+      }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
         const requested =
@@ -1372,6 +1437,40 @@ class AskPosnicController {
           data: await expenses.propose(req, question, preferences),
         });
       const deliveryService = require('../services/ai-assist-delivery');
+      const communityPurchases = !req.assistAccess.cloud && req.assistAccess.state === 'community';
+      const priceGuide =
+        !req.body.checkout_draft &&
+        (supplierPrices.guidance(question, communityPurchases) ||
+          (communityPurchases && (await supplierPrices.guideFollowup(req, question))));
+      const purchaseHelp =
+        !req.body.checkout_draft &&
+        (deliveryService.guidance(question, communityPurchases) ||
+          orderCheck.guidance(question, communityPurchases) ||
+          purchaseReturn.guidance(question, communityPurchases) ||
+          supplierBalances.guidance(question, communityPurchases) ||
+          priceGuide);
+      if (purchaseHelp) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = {
+          intent: 'help',
+          mode: 'purchase_guide',
+          answer: purchaseHelp,
+          link: '#/purchaseorders',
+          conversation_id,
+        };
+        const savedGuide =
+          priceGuide && communityPurchases && priceGuide === purchaseHelp
+            ? { ...data, price_guide_branch: String(req.tenantContext.branchId) }
+            : data;
+        await platform.saveMessage(req, conversation_id, 'assistant', savedGuide);
+        return res.json({ type: 'success', data });
+      }
       if (req.assistAccess.cloud) {
         const supplier = await deliveryService.continuation(req, question);
         if (supplier || deliveryService.matches(question))
@@ -1382,10 +1481,23 @@ class AskPosnicController {
       }
       const supplierPayment =
         req.assistAccess.cloud && (await supplierBalances.chatPayment(req, question));
-      if (req.assistAccess.cloud && (supplierPayment || supplierBalances.matches(question)))
+      const balanceTarget =
+        req.assistAccess.cloud &&
+        !supplierPayment &&
+        (await supplierBalances.chatTarget(req, question));
+      if (
+        req.assistAccess.cloud &&
+        (supplierPayment || balanceTarget || supplierBalances.matches(question))
+      )
         return res.json({
           type: 'success',
-          data: await supplierBalances.fromChat(req, question, preferences, supplierPayment),
+          data: await supplierBalances.fromChat(
+            req,
+            question,
+            preferences,
+            supplierPayment,
+            balanceTarget || undefined
+          ),
         });
       const purchaseCheck = req.assistAccess.cloud && orderCheck.intent(question);
       if (purchaseCheck)
@@ -1412,7 +1524,7 @@ class AskPosnicController {
           });
         }
       }
-      const priceQuery = req.assistAccess.cloud && supplierPrices.query(question);
+      const priceQuery = req.assistAccess.cloud && (await supplierPrices.chatQuery(req, question));
       if (priceQuery)
         return res.json({
           type: 'success',
@@ -1586,6 +1698,8 @@ class AskPosnicController {
         } else {
           await requirePurchaseAccess(req, preferences);
           if (reorderRequest) requireReorderAccess(req, preferences);
+          // Interpret references only inside the authorised purchase path.
+          const comparisonOrder = await supplierPrices.orderRequest(req, question);
 
           const model = await dashboardController.ensureContext(req);
           const catalog = require('../services/ask-posnic-sale-draft.service');
@@ -1616,6 +1730,34 @@ class AskPosnicController {
               type: 'error',
               message: 'Choose a supplier from the current purchase request.',
             });
+          const previous =
+            reorderRequest &&
+            (await platform.previousAnswer(req, req.body.conversation_id, {
+              requireLastMessage: true,
+            }));
+          if (
+            reorderRequest &&
+            !reorderRequest.qualified &&
+            previous?.intent === 'purchase_budget' &&
+            previous.scope?.budget &&
+            !previous.scope.shortfalls
+          ) {
+            const planning = reorder.options(previous.scope);
+            const id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+              question,
+            });
+            const fresh = await purchasePlanReply(
+              req,
+              preferences,
+              model,
+              planning,
+              '',
+              previous.scope,
+              id,
+              previous
+            );
+            return res.json({ type: 'success', data: fresh });
+          }
           let payload, line, lines;
           const currency = await inventoryChat.purchaseCurrency(model);
           try {
@@ -1625,10 +1767,17 @@ class AskPosnicController {
             ) {
               data.answer =
                 'The outlet currency changed. Start the order again to check all costs.';
+            } else if (comparisonOrder) {
+              if (selection != null || pickerSupplier != null)
+                throw Error('Start again from the supplier comparison.');
+              payload = await supplierPrices.prepareOrder(
+                req,
+                preferences,
+                model,
+                comparisonOrder,
+                currency
+              );
             } else if (reorderRequest) {
-              const previous = await platform.previousAnswer(req, req.body.conversation_id, {
-                requireLastMessage: true,
-              });
               const review =
                 !reorderRequest.qualified && previous?.intent === 'reorder_suggestions'
                   ? await reorder.fromReport(
@@ -1819,7 +1968,9 @@ class AskPosnicController {
               const order = payload.orders[0];
               const amount =
                 require('../utils/purchase-order-amount').orderCents(order.items) / 100;
-              data.summary = 'Save as a draft only. Nothing will be sent to the supplier.';
+              data.summary = payload.price_source
+                ? 'Using the recorded price before tax. Check it before saving.\nDraft only. Nothing will be sent to the supplier.'
+                : 'Save as a draft only. Nothing will be sent to the supplier.';
               data.presentation = {
                 version: 1,
                 title: 'Purchase order for ' + order.supplier_name,
@@ -1919,7 +2070,11 @@ class AskPosnicController {
           }),
           String(req.tenantContext.branchId)
         );
+      let requestedProduct = reorder.productRequest(question);
+      const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const contextNeeded =
+        changeProduct ||
+        requestedProduct?.relative ||
         !!totalPrompt ||
         !!stockChange ||
         /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(
@@ -1930,7 +2085,7 @@ class AskPosnicController {
       const priorAnswer = contextNeeded
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
-            requireLastMessage: !!totalPrompt,
+            requireLastMessage: !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
           }))
         : null;
       const followup =
@@ -1947,7 +2102,9 @@ class AskPosnicController {
         require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
           ? { intent: 'no_sale_items', period: 'all_time' }
           : contextNeeded
-            ? conversation.resolve(question, priorAnswer)
+            ? conversation.resolve(question, priorAnswer, {
+                community: req.assistAccess.cloud === false,
+              })
             : {});
       const movement =
         stockMovements.query(question) ||
@@ -2183,7 +2340,11 @@ class AskPosnicController {
             req,
             conversation_id,
             'assistant',
-            guide ? { ...data, stock_guide: guide.topic } : data
+            guide
+              ? { ...data, stock_guide: guide.topic }
+              : directory.mobileReport(question, req.user)?.prompt === 'Show low stock'
+                ? { ...data, stock_guide: 'low' }
+                : data
           );
           // A report shortcut belongs to the current outlet and live turn only.
           if (mobileReport) {
@@ -2580,9 +2741,17 @@ class AskPosnicController {
           (contextNeeded || walletPrior.awaiting_name) &&
           loyaltyReport.follow(question, walletPrior)) ||
         loyaltyReport.parse(question);
-      const questionIntent = wallet
-        ? 'loyalty_points'
-        : selectedReport?.intent || assistant.intentFrom(question);
+      const changingProduct =
+        changeProduct &&
+        priorAnswer?.intent === 'reorder_suggestions' &&
+        priorAnswer.scope?.planning_item &&
+        priorAnswer.scope.branch_id === String(req.tenantContext.branchId);
+      if (changingProduct) requestedProduct = changeProduct;
+      const questionIntent = changingProduct
+        ? 'reorder_suggestions'
+        : wallet
+          ? 'loyalty_points'
+          : selectedReport?.intent || assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
       const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
       const manualCustomerPrice =
@@ -2921,7 +3090,7 @@ class AskPosnicController {
                     : 'recent_sales'
                   : correction
                     ? 'customer_revenue'
-                    : questionIntent === 'sales_forecast'
+                    : requestedProduct || questionIntent === 'sales_forecast'
                       ? questionIntent
                       : employee
                         ? 'employee_sales'
@@ -3231,7 +3400,13 @@ class AskPosnicController {
           if (clarification.tool.intent === 'supplier_balances')
             return res.json({
               type: 'success',
-              data: await supplierBalances.fromChat(req, question, preferences),
+              data: await supplierBalances.fromChat(
+                req,
+                question,
+                preferences,
+                undefined,
+                clarification.tool.supplier ? { name: clarification.tool.supplier } : undefined
+              ),
             });
           if (orderCheck.intents.includes(clarification.tool.intent))
             return res.json({
@@ -3390,9 +3565,21 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
-        if (data.cloud_offer === 'signup' && intent === 'tax')
+        if (data.cloud_offer === 'signup' && intent === 'low_stock') {
+          data.stock_guide = 'low';
           data.answer =
-            'Open Reports → Tax and select the date range.\nCheck Sales Tax Collected for this outlet.';
+            'Open Low Stock to see items at or below their alert level.\nCheck that the correct branch is selected.';
+        }
+        if (data.cloud_offer === 'signup' && intent === 'purchase_budget') {
+          data.report_guide = 'purchase_budget';
+          data.answer = require('../services/ai-assist-purchase-budget').shortfallRequest(question)
+            ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
+            : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
+        }
+        if (data.cloud_offer === 'signup' && intent === 'tax') {
+          data.report_guide = 'tax';
+          data.answer = conversation.taxGuide(question);
+        }
         if (data.cloud_offer === 'signup' && intent === 'customer_average')
           data.answer =
             'In Sales History, exclude bills without a customer.\nDivide the remaining sales total by the number of distinct customers.';
@@ -4023,6 +4210,7 @@ class AskPosnicController {
         );
         await platform.saveMessage(req, conversationId, 'assistant', {
           ...data,
+          scope: { ...data.scope, restock_all: !snapshot?.below && !snapshot?.exact },
           stock_item_ids: stockIds,
         });
         await platform.audit(req, 'question', { intent, report: data.source });
@@ -4142,30 +4330,15 @@ class AskPosnicController {
           if (!/\bnext\b/i.test(question)) planning.coverage_days = followup.planning.coverage_days;
         }
         if (intent === 'purchase_budget') {
-          const plan = await require('../services/ai-assist-purchase-budget').plan(
+          const data = await purchasePlanReply(
             req,
+            preferences,
             model,
             planning,
             question,
-            followup.planning
+            followup.planning,
+            conversationId
           );
-          const data = {
-            intent,
-            period: 'reorder_planning',
-            mode: 'direct',
-            conversation_id: conversationId,
-            ...plan,
-          };
-          // A saved report can seed a new plan, but cannot reopen the live editor.
-          delete data.budget_review;
-          await platform.saveMessage(req, conversationId, 'assistant', data);
-          if (plan.budget_review && purchaseOrdersAllowed(req, preferences))
-            data.budget_review = plan.budget_review;
-          await platform.audit(req, 'question', {
-            intent: data.intent,
-            plan: planning,
-            report: plan.source,
-          });
           return res.json({ type: 'success', data });
         }
         const withinHorizon =
@@ -4177,7 +4350,38 @@ class AskPosnicController {
             (followup.planning && /\bnext\b/i.test(question))
           );
         if (window) planning.coverage_days = window.days;
+        if (changingProduct) Object.assign(planning, reorder.options(priorAnswer.scope));
+        let target;
+        if (intent === 'reorder_suggestions') {
+          const priorId =
+            previous?.intent === 'reorder_suggestions' &&
+            previous.scope?.branch_id === String(model.branchId)
+              ? previous.scope.planning_item
+              : undefined;
+          const keep = priorId && followup.planning && !requestedProduct;
+          if (requestedProduct || keep) {
+            const id = keep
+              ? priorId
+              : requestedProduct.relative
+                ? priorId ||
+                  require('../services/ai-assist-product-context').productForRead(req, previous)
+                : null;
+            target = await reorder.productTarget(model, requestedProduct || { relative: true }, id);
+            if (!target.id) {
+              const data = {
+                intent: 'clarification',
+                answer: target.answer,
+                mode: 'direct',
+                conversation_id: conversationId,
+              };
+              await platform.saveMessage(req, conversationId, 'assistant', data);
+              await platform.audit(req, 'question', { intent, report: 'Reorder item lookup' });
+              return res.json({ type: 'success', data });
+            }
+          }
+        }
         const result = await reorder.read(model, planning, new Date(), intent, {
+          productId: target?.id,
           withinHorizon,
           exportRows: intent !== 'clearance_review',
         });
@@ -4187,6 +4391,29 @@ class AskPosnicController {
           require('../services/ai-assist-operator').operatorScope(req)
         );
         const preview = reorder.answer({ ...result, rows: result.rows.slice(0, 500) }, intent);
+        if (target) {
+          const row = result.rows[0];
+          preview.answer = row
+            ? row.item_name +
+              ' · Order ' +
+              row.qty_ordered +
+              (row.unit ? ' ' + row.unit : '') +
+              ' for the next ' +
+              planning.coverage_days +
+              ' days.\nTarget ' +
+              row.target +
+              ' · ' +
+              row.current_quantity +
+              ' on hand · ' +
+              row.incoming +
+              ' incoming.'
+            : result.excluded
+              ? 'Check the item’s quantities before estimating an order.'
+              : target.name +
+                ' · No additional stock recommended for the next ' +
+                planning.coverage_days +
+                ' days.';
+        }
         if (result.count > 5000 && intent !== 'clearance_review')
           preview.presentation.note +=
             ' More than 5,000 products match. A full CSV is unavailable.';
@@ -5574,13 +5801,13 @@ class AskPosnicController {
           dates,
           sessionWindow ? 'the current session' : period
         );
-        const taxType = question.match(/\b(gst|vat)\b/i);
-        if (taxType)
+        const taxType =
+          question.match(/\b(gst|vat)\b/i)?.[1].toUpperCase() || followup.taxTypeRequested;
+        if (taxType) {
+          answer.tax_type_requested = taxType;
           answer.answer =
-            'This total includes all sales taxes. I can’t isolate ' +
-            taxType[1].toUpperCase() +
-            ' here.\n' +
-            answer.answer;
+            'Includes all sales taxes. I can’t isolate ' + taxType + '.\n' + answer.answer;
+        }
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
       } else {
@@ -6288,7 +6515,15 @@ class AskPosnicController {
           intent === 'stock_received' ||
           orderCheck.intents.includes(intent)
         ) {
-          const { balance_refs, arrival_sources, purchase_sources, ...payload } = message.payload;
+          const {
+            balance_refs,
+            arrival_sources,
+            purchase_sources,
+            supplier_balance_source,
+            price_retry,
+            price_guide_branch,
+            ...payload
+          } = message.payload;
           return { ...message, payload };
         }
         if (nameReport)
@@ -6696,6 +6931,8 @@ class AskPosnicController {
               await dashboardController.ensureContext(req),
               payload
             );
+          if (type === 'purchase_order' && payload.price_source)
+            await supplierPrices.recheckOrder(req, preferences, payload);
           if (['purchase_order', 'stock_count'].includes(type))
             await require('../services/ask-posnic-action-validation.service').validateInventory(
               type,
@@ -6874,6 +7111,8 @@ class AskPosnicController {
             (payload.source === 'demand' || payload.from_stock_report)
           )
             requireReorderAccess(req, preferences);
+          if (type === 'purchase_order' && payload.price_source)
+            await supplierPrices.recheckOrder(req, preferences, payload);
           if (['purchase_order', 'stock_count'].includes(type))
             await require('../services/ask-posnic-action-validation.service').validateInventory(
               type,

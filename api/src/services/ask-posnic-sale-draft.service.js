@@ -194,6 +194,7 @@ const saleProjection = {
   track_inventory: 1,
   negative_stock: 1,
   available_quantity: 1,
+  reorder_point: 1,
   items_expiry_date: 1,
 };
 const savedItem = /^@item:([a-f0-9]{24})$/i;

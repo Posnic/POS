@@ -418,6 +418,171 @@ function priceReference(input) {
   return { price, unit, includesTax: priceText !== input };
 }
 
+// These are read-only questions. Do not turn "can I sell" into a sale
+// instruction or interpret a quantity without an item as a barcode.
+// Distinguish a read of one item's configured limit from a request to
+// schedule stock notifications. Keep the original catalog name or SKU.
+function thresholdRead(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )/i, '');
+  if (
+    /^(?:what(?:'s| is) (?:its|this item's|that item's) (?:low[- ]stock alert(?: level)?|stock alert(?: level)?|reorder (?:point|level)))$/i.test(
+      text
+    )
+  )
+    return { kind: 'stock', threshold: true };
+  const match =
+    /^(?:what(?:'s| is)|check|show(?: me)?|find|how (?:to|do i) (?:find|check)) (?:the )?(?:low[- ]stock(?: (?:alert(?: level)?|level|threshold))?|stock alert(?: level)?|reorder (?:level|point)) (?:of|for) (.+)$/i.exec(
+      text
+    ) ||
+    /^is (.+?) (?:running low(?: on stock)?|low (?:on |in )?stock|(?:at or )?below (?:the |its )?(?:reorder (?:point|level)|(?:low[- ]stock )?alert level))(?: right now)?$/i.exec(
+      text
+    ) ||
+    /^what(?:'s| is) (.+?)['’]s (?:low[- ]stock alert(?: level)?|stock alert(?: level)?|reorder (?:point|level))$/i.exec(
+      text
+    ) ||
+    /^show(?: me)? (?:just |only )?(.+?) (?:in|on) (?:the )?low[- ]stock(?: list| report)?$/i.exec(
+      text
+    );
+  if (!match) return;
+  const name = match[1].trim();
+  if (/^(?:it|this|that|this item|that item)$/i.test(name))
+    return { kind: 'stock', threshold: true };
+  if (
+    /[,;\n]|\b(?:and|or|items?|products?|all|any|everything|what|which|today|tomorrow|daily|every|weekly|monthly|each|branches?|outlets?|notify|send|email|schedule|remind|at \d)\b/i.test(
+      name
+    )
+  )
+    return;
+  const item = onHandItem('stock for ' + name);
+  if (item) return { kind: 'stock', threshold: true, name: item };
+}
+
+function stockQuestion(text) {
+  const input = text
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )/, '');
+  if (
+    /^(?:how much stock (?:is (?:there |still )?(?:left|available|remaining)|do (?:we|i) (?:still )?have)|what(?:'s| is) (?:its|the item's|this item's|that item's) (?:current )?(?:stock|stock level|quantity)(?: on hand)?|how many (?:units|pieces) (?:are left|remain|do we have))$/.test(
+      input
+    )
+  )
+    return { kind: 'stock' };
+  if (
+    /^(?:is (?:it|this|that|this item|that item) (?:running low|low(?: (?:on |in )?stock)?|below (?:the |its )?reorder (?:point|level))|when should (?:we|i) reorder (?:it|this|that|this item|that item)|what(?:'s| is) (?:its|the) (?:reorder (?:point|level)|low stock (?:level|threshold)))$/.test(
+      input
+    )
+  )
+    return { kind: 'stock', threshold: true };
+  if (/^how (?:many|much) more (?:do (?:i|we) need|(?:is|are) needed)$/.test(input))
+    return { kind: 'stock', gap: true, threshold: true };
+  const amount =
+    /^(?:(?:can|could) (?:we|i) sell |(?:do (?:we|i) have|is there) enough (?:stock )?(?:of (?:it|this|that) )?(?:for |to sell )?)(.+?)(?: units?| pieces?)?(?: of (?:it|them|those|this|that|these|this item|that item))?$/.exec(
+      input
+    );
+  if (amount) {
+    const quantity = standaloneQuantity(amount[1]);
+    if (quantity !== undefined) return { kind: 'availability', quantity };
+  }
+}
+
+async function stockReference(req, prefs, check) {
+  const clarify = { kind: check.kind, clarify: 'Which item should I check? Give the name or SKU.' };
+  if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return clarify;
+  requireItems(req, prefs);
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const id = require('./ai-assist-product-context').productForRead(req, last);
+  if (!/^[a-f0-9]{24}$/i.test(id)) return clarify;
+  const requested = last?.intent === 'item_availability' && last.basket_context?.[0]?.qty;
+  if (check.gap && requested && validQuantity(requested))
+    return { kind: 'availability', lines: requested + ' x @item:' + id, quantity: requested };
+  const qty = check.quantity ?? 1;
+  if (!validQuantity(qty))
+    return {
+      kind: check.kind,
+      clarify: 'Enter a positive quantity with up to three decimal places.',
+    };
+  return { ...check, lines: qty + ' x @item:' + id };
+}
+
+// Only change the subject of a stock check for an exact active catalog
+// match. Leave unrelated changes of topic for the regular router.
+async function switchStockItem(req, prefs, text) {
+  if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
+  const change = /^(?:what|how) about (.{1,120})$/i.exec(text);
+  if (
+    !change ||
+    standaloneQuantity(change[1]) !== undefined ||
+    /^(?:it|them|these|that|this|those|today|yesterday|tomorrow|(?:last|this|next) (?:week|month|year)|@item:.+)$/i.test(
+      change[1]
+    )
+  )
+    return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    last?.intent !== 'item_availability' ||
+    !require('./ai-assist-product-context').productForRead(req, last)
+  )
+    return;
+  requireItems(req, prefs);
+  const model = await dashboard.ensureContext(req);
+  try {
+    const item = await drafts.matchItem(model, await model.getCollection('items'), change[1], {
+      allowMissing: true,
+      forSale: true,
+      channel: 'pos',
+    });
+    if (item) {
+      const quantity = last.basket_context?.[0]?.qty;
+      return validQuantity(quantity)
+        ? { kind: 'availability', quantity, lines: quantity + ' x @item:' + item._id }
+        : { kind: 'stock', lines: '1 x @item:' + item._id };
+    }
+  } catch (error) {
+    if (!error.itemChoices) throw error;
+    return {
+      kind: 'stock',
+      clarify: 'Which item do you mean? Enter its exact SKU to check stock.',
+    };
+  }
+}
+
+function stockLevel(item, branch, snapshot) {
+  const count = catalogNumber(item.available_quantity);
+  if (String(item.track_inventory) !== 'true' || !Number.isFinite(count)) return snapshot;
+  const level = catalogNumber(item.reorder_point);
+  const fallback = catalogNumber(branch.notification_range);
+  const limit = level >= 0 ? level : fallback >= 0 ? fallback : 10;
+
+  const row = snapshot.presentation.rows[0];
+  const difference = limit - count;
+  const gap = difference < 0.001 ? 'Less than 0.001' : Number(difference.toFixed(3));
+  const status = count > 0 && count <= limit && row[2] === 'In stock' ? 'Low stock' : row[2];
+  row[2] = status;
+  const answer =
+    item.name +
+    ' · ' +
+    row[1] +
+    ' on hand · ' +
+    status +
+    '.\n' +
+    (difference > 0 ? gap + ' below' : difference === 0 ? 'At' : 'Above') +
+    ' the alert level of ' +
+    limit +
+    '.';
+  return { ...snapshot, answer, summary: answer };
+}
+
 function remainingStock(text) {
   const input = text
     .trim()
@@ -679,7 +844,7 @@ async function selection(req, res, prefs, question) {
   }
   // A picker click sends a product label, not the original question.
   // Only carry language from the immediately preceding stock prompt.
-  let stockLanguage;
+  let stockLanguage, threshold;
   if (enquiry === 'stock' && req.body.conversation_id) {
     const prior = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
@@ -687,13 +852,16 @@ async function selection(req, res, prefs, question) {
     if (
       prior?.intent === 'price_estimate_help' &&
       prior.basket_context?.branch === String(req.tenantContext.branchId)
-    )
+    ) {
       stockLanguage = prior.basket_context.stockLanguage;
+      threshold = prior.basket_context.threshold === true;
+    }
   }
   const data = await fromChat(req, question, prefs, {
     enquiry,
     items: lines,
     resolved: true,
+    threshold,
     stockLanguage,
   });
   return res.json({ type: 'success', data });
@@ -901,8 +1069,9 @@ async function fromChat(req, question, prefs, selected) {
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
+  const check = !selected && !req.body.cart_review && (thresholdRead(text) || stockQuestion(text));
   const subject = !selected && !req.body.cart_review && basketSubject(text);
-  if (!subject && !selected && !req.body.cart_review) {
+  if (!check && !subject && !selected && !req.body.cart_review) {
     const inquiry = productQuestion(text, question);
     if (inquiry && (inquiry.catalog || !req.assistAccess.cloud))
       return catalogPresence(req, inquiry.name, prefs, question);
@@ -919,7 +1088,7 @@ async function fromChat(req, question, prefs, selected) {
   if (!req.assistAccess.cloud) {
     if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
     const { price, unit, includesTax } = priceReference(text);
-    const stock = remainingStock(text) || onHandItem(text);
+    const stock = check || remainingStock(text) || onHandItem(text);
     if (!stock && !unit && subject !== 'price' && !(price && includesTax)) return null;
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -931,6 +1100,20 @@ async function fromChat(req, question, prefs, selected) {
         : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
+    if (check?.threshold) {
+      const gap = check.gap;
+      const guide = {
+        answer: gap
+          ? 'Open Low Stock for this branch and find the item.\nSubtract the quantity on hand from the alert level to see the shortfall.'
+          : 'Open Low Stock for this branch and search for the item.\nCompare the quantity on hand with its alert level.',
+      };
+      data.answer = guide.answer;
+    } else if (check?.quantity && validQuantity(check.quantity)) {
+      data.answer =
+        'Open Inventory → Items and search by name or SKU.\nCompare the branch quantity with the ' +
+        check.quantity +
+        ' requested.';
+    }
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
   }
@@ -940,7 +1123,13 @@ async function fromChat(req, question, prefs, selected) {
     ((availability &&
       inventoryLanguage.requestedLine(countedItem(availability[1].toLowerCase()))) ||
       inventoryLanguage.parse(text));
-  const follow = selected ? null : await followUp(req, text, subject, local);
+  const follow = selected
+    ? null
+    : check
+      ? check.name
+        ? { ...check, lines: '1 x ' + check.name }
+        : await stockReference(req, prefs, check)
+      : (await followUp(req, text, subject, local)) || (await switchStockItem(req, prefs, text));
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
     const messages = inventoryLanguage.labels(req, prefs, local.language);
@@ -1056,6 +1245,7 @@ async function fromChat(req, question, prefs, selected) {
     {
       projection: {
         branch_name: 1,
+        notification_range: 1,
         time_zone: 1,
         currency: 1,
         currencyCode: 1,
@@ -1076,6 +1266,7 @@ async function fromChat(req, question, prefs, selected) {
         : await chatLines(req, query, { forSale: true, deferChoices: true, channel: 'pos' });
   const stockLanguage = local?.language || selected?.stockLanguage;
   const labels = onHand && inventoryLanguage.labels(req, prefs, stockLanguage);
+  const threshold = follow?.threshold || selected?.threshold;
   let response, context, basket_picker, replacements;
   try {
     if (follow?.kind === 'sale')
@@ -1103,9 +1294,12 @@ async function fromChat(req, question, prefs, selected) {
     } else if (onHand) {
       const snapshotItems = await drafts.resolveItems(model, lines, 'pos', true);
       context = snapshotItems.map(({ item }) => ({ id: String(item._id) }));
+      const snapshot = stockSnapshot(snapshotItems, outletDay(branch));
       response = {
         ...inventoryLanguage.localize(
-          stockSnapshot(snapshotItems, outletDay(branch)),
+          threshold && snapshotItems.length === 1
+            ? stockLevel(snapshotItems[0].item, branch, snapshot)
+            : snapshot,
           req,
           prefs,
           stockLanguage
@@ -1140,7 +1334,16 @@ async function fromChat(req, question, prefs, selected) {
       const short = usable.filter((row) => row[2] !== '—' && row[2] < row[1]).length;
       const answer =
         rows.length === 1
-          ? rows[0][0] + ' · ' + rows[0][3] + '.'
+          ? follow?.quantity && rows[0][2] !== '—'
+            ? rows[0][0] +
+              ' · ' +
+              rows[0][2] +
+              ' on hand · ' +
+              rows[0][1] +
+              ' requested · ' +
+              rows[0][3] +
+              '.'
+            : rows[0][0] + ' · ' + rows[0][3] + '.'
           : short || unknown || held
             ? [
                 held &&
@@ -1306,6 +1509,7 @@ async function fromChat(req, question, prefs, selected) {
         choices: picker.choices.map(publicChoice),
       };
     }
+    if (threshold && picker) context = { threshold: true, branch: String(branch._id) };
     if (labels && picker && picker.lines.length === 1) {
       basket_picker.actionLabel = labels.title;
       response.answer = picker.choices.length ? labels.choose(picker.query) : labels.search;
@@ -1323,7 +1527,7 @@ async function fromChat(req, question, prefs, selected) {
         .slice(0, 5)
         .map(
           (choice) =>
-            'Check stock for ' +
+            (threshold ? 'Check reorder level for ' : 'Check stock for ') +
             picker.lines
               .map((line, index) =>
                 index === picker.line
@@ -1379,4 +1583,4 @@ async function fromChat(req, question, prefs, selected) {
   };
 }
 
-module.exports = { fromChat, basket, search, selection };
+module.exports = { thresholdRead, fromChat, basket, search, selection };
