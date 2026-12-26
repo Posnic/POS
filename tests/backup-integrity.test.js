@@ -195,3 +195,18 @@ for (const change of ['missing', 'replaced']) {
     assert.deepEqual(writes, []);
   });
 }
+
+test('recovery keeps original reply routing without cached notices or terminal authority', () => {
+  const reply = {
+    _id: 'queued', type: 'counter-v1', tenantDb: 'training', deviceId: 'till',
+    revision: 2, key: 'branch-register', responses: [{ id: 'notice', action: 'close' }]
+  };
+  const before = { ...reply, messages: [{ text: 'Old' }], fetchedAt: new Date(), activeUntil: new Date() };
+  const ready = { _id: '__status', initialSyncComplete: true, replicaReady: { revision: 2 } };
+  const checkpoint = { _id: 'sales', last: 12 };
+  assert.deepEqual(BackupManager._restoreSyncState([
+    before, { ...before, _id: 'empty', responses: [] }, { _id: '__lan_authority' }, ready, checkpoint
+  ]), [reply, { _id: '__status', initialSyncComplete: false }, checkpoint]);
+  assert.equal(before.messages.length, 1);
+  assert.equal(ready.initialSyncComplete, true);
+});
