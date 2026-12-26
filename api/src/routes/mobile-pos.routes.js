@@ -534,6 +534,13 @@ router.post(
                     : intent.sale.total / 100,
               },
             ];
+      if (intent.sale.payment.method === 'multiple') {
+        payload.payments = intent.sale.payment.rows.map((r) => ({
+          label: r.label,
+          amount: r.applied / 100,
+        }));
+        payload.change = intent.sale.payment.rows.reduce((sum, r) => sum + r.change, 0) / 100;
+      }
       if (intent.sale.payment.method === 'cash') payload.change = intent.sale.payment.change / 100;
       payload.title = 'RECEIPT';
       if (payload.receiptDocument)
@@ -543,9 +550,10 @@ router.post(
           received_amount:
             intent.sale.payment.method === 'cash'
               ? intent.sale.payment.received / 100
-              : intent.sale.total / 100,
-          change_amount:
-            intent.sale.payment.method === 'cash' ? intent.sale.payment.change / 100 : 0,
+              : intent.sale.payment.method === 'multiple'
+                ? intent.sale.payment.rows.reduce((sum, r) => sum + r.received, 0) / 100
+                : intent.sale.total / 100,
+          change_amount: ['cash', 'multiple'].includes(intent.sale.payment.method) ? payload.change : 0,
         });
     } else
       payload = {

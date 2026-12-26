@@ -653,6 +653,20 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Ordered mobile payments in minor units. Merchant references stay in the restricted journal.
+    mobile_tenders: {
+      type: [
+        {
+          _id: false,
+          id: String,
+          label: String,
+          received: Number,
+          applied: Number,
+          change: Number,
+        },
+      ],
+      default: undefined,
+    },
     // Multi-payment support
     multi_payment: {
       type: mongoose.Schema.Types.Mixed, // Object with payment methods as keys
