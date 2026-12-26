@@ -256,7 +256,39 @@
         state.expanded = false;
         state.filter = 'active';
         render();
-        run(refresh);
+        if (!saleId || !fromTableFinder()) return void run(refresh);
+        const hash = location.hash;
+        const initial = document.activeElement;
+        run(async () => {
+            await refresh();
+            // An extra scanner Enter must not invoke a ticket action. Give the
+            // verified title focus once, unless staff already moved elsewhere.
+            if (location.hash !== hash || !root()?.offsetParent || !fromTableFinder() ||
+                String(state.sale?._id) !== String(saleId) ||
+                (document.activeElement !== document.body && document.activeElement !== initial) ||
+                document.querySelector('dialog[open],.modal.show,#posnic-lock.is-open')) return;
+            const title = root().querySelector('.kv2-order header h2');
+            const back = root().querySelector('[data-action="finderBack"]');
+            if (!title || !back) return;
+            title.tabIndex = 0;
+            const hint = document.createElement('bdi');
+            hint.dir = 'ltr';
+            hint.textContent = 'Esc';
+            // Keep the target stable from pointer down through click.
+            for (const control of [title, back]) {
+                control.addEventListener('focus', () => {
+                    back.setAttribute('aria-keyshortcuts', 'Escape');
+                    back.append(hint);
+                });
+                control.addEventListener('blur', event => {
+                    if (event.relatedTarget === title || event.relatedTarget === back) return;
+                    hint.remove();
+                    back.removeAttribute('aria-keyshortcuts');
+                });
+            }
+            title.focus({preventScroll:true});
+            title.scrollIntoView?.({block:'nearest',inline:'nearest'});
+        });
     }
     function activeOrderFilter() {
         return {
@@ -1528,6 +1560,15 @@ default: return text; } };
     document.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.shiftKey ||
             !root()?.offsetParent || document.querySelector('dialog[open],.modal.show,.sidebarview,.sidebarshow,.swal2-show,#posnic-lock.is-open,.select2-container--open')) return;
+        if (!e.ctrlKey && e.key === 'Escape') {
+            const back = root().querySelector('[data-action="finderBack"][aria-keyshortcuts="Escape"]');
+            if (back && (e.target === back || e.target === root().querySelector('.kv2-order header h2')) &&
+                !state.busy && fromTableFinder()) {
+                e.preventDefault();
+                back.click();
+            }
+            return;
+        }
         if (!e.ctrlKey && e.key === 'F2') {
             e.preventDefault();
             if (!state.draft) startDraft();

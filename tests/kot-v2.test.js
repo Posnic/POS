@@ -500,3 +500,44 @@ test('return to table finder requires the previous local entry and protects an a
     await app.refresh();
     assert.equal(control(),null);
 });
+
+test('ticket arrival leaves shortcuts scoped to the title and respects intervening focus',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app}=h, doc=w.document;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    const other=doc.createElement('input');
+    doc.body.append(other);
+    const open=()=>{
+        app.showDataTablePage(h.sale._id);
+        Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{value:doc.body,configurable:true});
+    };
+    open();
+    other.focus();
+    await flush();
+    assert.equal(doc.activeElement,other);
+    other.blur();
+    open();
+    await flush();
+    const title=doc.querySelector('.kv2-order header h2');
+    assert.equal(doc.activeElement,title);
+    const back=doc.querySelector('[data-action="finderBack"]');
+    assert.equal(back.getAttribute('aria-keyshortcuts'),'Escape');
+    let returns=0;
+    w.history.back=()=>returns++;
+    const escape=(target,options={})=>target.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,...options}));
+    escape(title,{isComposing:true});
+    escape(title,{repeat:true});
+    escape(title,{ctrlKey:true});
+    back.focus();
+    assert.equal(back.querySelectorAll('bdi').length,1);
+    assert.equal(back.getAttribute('aria-keyshortcuts'),'Escape');
+    other.focus();
+    assert.equal(back.hasAttribute('aria-keyshortcuts'),false);
+    escape(other);
+    assert.equal(returns,0);
+    title.focus();
+    escape(title);
+    await flush();
+    assert.equal(returns,1);
+});

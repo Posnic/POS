@@ -199,6 +199,22 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
+    const ticketTitle='.kv2-order header h2';
+    await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
+    await page.keyboard.press('Enter');
+    assert.ok(await page.$(ticketTitle+':focus'));
+    assert.equal(await page.$('dialog[open]'),null);
+    await page.keyboard.press('Tab');
+    assert.ok(await page.$('.kv2-order header button:focus'));
+    assert.equal(await page.$('.kv2-heading [aria-keyshortcuts="Escape"]'),null);
+    await page.keyboard.down('Shift');
+    try{await page.keyboard.press('Tab');}finally{await page.keyboard.up('Shift');}
+    await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
+    assert.ok(await page.$eval(ticketTitle,heading=>{
+        const hint=document.querySelector('[data-action="finderBack"] bdi');
+        return parseFloat(getComputedStyle(heading).outlineWidth)>=2 &&
+            hint?.textContent==='Esc' && parseFloat(getComputedStyle(hint).marginInlineStart)>=6;
+    }));
     await snap('chosen');
     const geometry=await page.evaluate(()=>{
         const row=document.querySelector('.kv2-line');
@@ -247,8 +263,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return box.height>=44 && box.width>=44 &&
             b.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
     }));
-    await page.focus(back);
-    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+    assert.ok(await page.$(back+'[aria-keyshortcuts="Escape"]'));
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Escape')]);
     await focusOrder('K-204');
     assert.equal(await page.$eval('#table-query',element=>element.value),'k-204');
     assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
@@ -257,4 +273,23 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     await snap('resumed');
     console.log('STATE Back restored the same filtered order without a write');
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+    const readyAt=Date.now();
+    await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'),{timeout:90000});
+    console.log('STATE second ticket ready after document load ms',Date.now()-readyAt);
+    await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
+    console.log('STATE second ticket focus confirmed ms',Date.now()-readyAt);
+    const edge=await page.$eval(back,b=>{
+        const box=b.getBoundingClientRect();
+        return {x:box.right-6,y:box.top+box.height/2,width:box.width};
+    });
+    await page.mouse.move(edge.x,edge.y);
+    await page.mouse.down();
+    const pressed=await page.$eval(back,b=>b.getBoundingClientRect().width);
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.mouse.up()]);
+    assert.equal(pressed,edge.width);
+    await focusOrder('K-204');
+    assert.equal(await tickets.countDocuments(),count);
+    assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
+    console.log('STATE Escape and Back edge click both returned to the same unpaid order');
 };

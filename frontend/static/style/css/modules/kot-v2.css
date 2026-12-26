@@ -411,3 +411,17 @@
 .kv2-room-dialog form{display:flex;flex-direction:column;max-height:calc(90dvh - 4px);margin:0}
 .kv2-room-dialog section{min-height:0}
 .kv2-room-dialog :is(header,footer){flex:none}
+
+/* Arrival from the table finder */
+#kot_v2 .kv2-order header h2[tabindex]:focus {
+    outline:2px solid currentColor !important;
+    outline-offset:3px;
+    border-radius:3px;
+}
+#kot_v2 [data-action="finderBack"] bdi {
+    margin-inline-start:6px;
+    border:1px solid currentColor;
+    border-radius:4px;
+    padding:1px 4px;
+    font-size:.9em;
+}
