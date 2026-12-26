@@ -76970,7 +76970,61 @@ test('Spanish receipt averages preserve the time window and reject unhandled fil
     assert.notEqual(averageIntent(q),'receipt_average',q);
 });
 
-test('Tamil profit questions distinguish overhead deductions using actual expenses',async()=>{
+if(process.env.ASSIST_REVISION_DIR)test('Tamil daily profit cards preserve the expense basis on compact and wide screens',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const date=new Date();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
+  await db.collection('expenses').insertOne({...scope,date,amount:35});
+  for(const width of [320,390,768,1366]){
+    const page=await browser.newPage();
+    const errors=await openTill(page,url,{width,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const chat='#ai-assist-chat',records=[];
+    for(const [question,label,value] of [
+      ['இன்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?','மொத்த லாபம்','170.00'],
+      ['இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?','நிகர லாபம்','135.00']
+    ]){
+      const request=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/ask-posnic/ask'));
+      await page.focus(chat+' textarea');
+      await page.keyboard.sendCharacter(question);
+      await page.keyboard.press('Enter');
+      const res=await request;
+      assert.equal(res.status(),200);
+      const {data}=await res.json();
+      assert.ok(data.answer.includes(label)&&data.answer.includes(value),data.answer);
+      await page.waitForFunction((sel,text)=>document.querySelector(sel).innerText.includes(text),{},chat,data.answer);
+      await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      const view=await page.$eval(chat,el=>({fit:el.scrollWidth<=el.clientWidth+1,focus:document.activeElement===el.querySelector('textarea')}));
+      assert.ok(view.fit&&view.focus);
+      records.push({question,answer:data.answer,intent:data.intent,card:data.presentation,...view});
+      await (await page.$(chat)).screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'ta-'+width+'-'+records.length+'.png')});
+    }
+    fs.writeFileSync(path.join(process.env.ASSIST_REVISION_DIR,'ta-'+width+'.json'),JSON.stringify(records));
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+});
+
+test('Tamil profit questions in Community explain the cost basis in two lines without reporting sales',async()=>{
+  cloud=false;
+  for(const [q,expected] of [
+    ['இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?',/இயக்கச் செலவு/],
+    ['நேற்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?',/அடக்க|கொள்முதல்/]
+  ]){
+    const reply=await ask(q);
+    assert.equal(reply.intent,'help');
+    assert.match(reply.answer,expected,reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.metrics&&!reply.presentation&&!reply.action);
+  }
+});
+
+test('Tamil profit questions distinguish overhead deductions using actual expenses',async t=>{
+  const preferences=db.collection('ask_posnic_preferences');
+  const key={license:String(license)};
+  const previous=await preferences.findOneAndUpdate(key,{$set:{response_language:'auto'}},{upsert:true});
+  t.after(async()=>{if(previous)await preferences.replaceOne(key,previous);else await preferences.deleteOne(key);});
   const date=new Date();
   await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:260,items_total:260,total_companyprice:90});
   await db.collection('expenses').insertOne({...scope,date,amount:35});
@@ -76984,12 +77038,37 @@ test('Tamil profit questions distinguish overhead deductions using actual expens
     assert.equal(result.intent,intent,q+' '+result.answer);
     assert.equal(result.period,'today');
     assert.ok(result.answer.includes(amount+'.00'),result.answer);
+    const title=intent==='profit'?'நிகர லாபம்':'மொத்த லாபம்';
+    assert.ok(result.answer.includes('இன்று')&&result.answer.includes(title),result.answer);
+    assert.ok(result.presentation.title.includes(title));
+    assert.equal(result.metrics[0].label,title);
+    for(const [label] of [...result.presentation.rows,...result.presentation.stats])assert.match(label,/\p{Script=Tamil}/u);
+    if(intent==='profit')assert.ok(result.presentation.rows.some(([name,value])=>name.includes('செலவு')&&value==='35.00'));
   }
   const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   await db.collection('sales').insertOne({...scope,date:yesterday,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:100,items_total:100,total_companyprice:30});
   const prior=await ask('நேற்று ஓவர்ஹெட் கழிப்பதற்கு முன் லாபம் எவ்வளவு?');
   assert.equal(prior.period,'yesterday');
   assert.ok(prior.answer.includes('70.00'),prior.answer);
+  assert.match(prior.answer,/நேற்று.*மொத்த லாபம்/);
+  const net='இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?';
+  await preferences.updateOne(key,{$set:{response_language:'en'}});
+  assert.match((await ask(net)).answer,/Net profit.*135\.00/);
+  await preferences.updateOne(key,{$set:{response_language:'ta'}});
+  const branches=db.collection('branches');
+  const old=await branches.findOneAndUpdate({_id:branch},{$set:{pl_include_cashbook:false}});
+  try{
+    const excluded=await ask(net);
+    assert.match(excluded.answer,/நிகர லாபம்.*170\.00/);
+    assert.match(excluded.presentation.note,/கழிக்கப்படவில்லை/);
+    assert.ok(!excluded.presentation.rows.some(([name])=>name.includes('செலவு')));
+  }finally{
+    await branches.updateOne({_id:branch},old.pl_include_cashbook===undefined?{$unset:{pl_include_cashbook:''}}:{$set:{pl_include_cashbook:old.pl_include_cashbook}});
+  }
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:19,items_total:19});
+  const missing=await ask(net);
+  assert.match(missing.answer,/நிகர லாப.*கொள்முதல்/);
+  assert.ok(!missing.metrics?.length);
   const {expenseBasis}=require('../../src/services/ai-assist-income-language');
   for(const q of ['இன்று ஓவர்ஹெட் கழித்த பிறகு நேற்று லாபம் எவ்வளவு?', 'சென்னை கிளையில் இன்று ஓவர்ஹெட் கழித்த பிறகு லாபம் எவ்வளவு?'])
     assert.equal(expenseBasis(q),undefined,q);
