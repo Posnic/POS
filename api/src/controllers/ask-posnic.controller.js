@@ -1738,6 +1738,7 @@ class AskPosnicController {
           if (
             reorderRequest &&
             !reorderRequest.qualified &&
+            !reorderRequest.single &&
             previous?.intent === 'purchase_budget' &&
             previous.scope?.budget &&
             !previous.scope.shortfalls
@@ -1767,7 +1768,20 @@ class AskPosnicController {
             ) {
               data.answer =
                 'The outlet currency changed. Start the order again to check all costs.';
-            } else if (comparisonOrder) {
+            } else if (
+              reorderRequest?.forecast &&
+              previous?.intent !== 'reorder_suggestions' &&
+              previous?.intent !== 'purchase_budget'
+            ) {
+              data.answer =
+                'Ask for reorder quantities first, then review the recommendations here.';
+            } else if (
+              reorderRequest?.single &&
+              (previous?.intent === 'purchase_budget' || previous?.scope?.product_count > 1)
+            ) {
+              data.answer =
+                'Which product should I order? Ask for the reorder quantity by name or SKU first.';
+            } else if (comparisonOrder && !reorderRequest?.forecast) {
               if (selection != null || pickerSupplier != null)
                 throw Error('Start again from the supplier comparison.');
               payload = await supplierPrices.prepareOrder(
@@ -1950,11 +1964,9 @@ class AskPosnicController {
             if (payload.from_stock_report) {
               const skipped = payload.skipped_without_supplier.length;
               data.answer =
-                'Review ' +
-                rows.length +
-                ' purchase line' +
-                (rows.length === 1 ? '' : 's') +
-                ' for the listed products.' +
+                (rows.length === 1
+                  ? 'Review ' + rows[0][2] + ' × ' + rows[0][1] + ' from ' + rows[0][0] + '.'
+                  : 'Review ' + rows.length + ' purchase lines for the listed products.') +
                 (skipped ? ' ' + skipped + ' skipped without a supplier.' : '');
               data.summary =
                 'Top-up quantities exclude incoming orders. Saving creates drafts only.';
