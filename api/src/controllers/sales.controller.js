@@ -648,7 +648,7 @@ class SalesController extends BaseController {
     }
   }
 
-  async applySaleBenefits(req, saleData) {
+  async applySaleBenefits(req, saleData, pointsClaim) {
     const saleId = saleData && (saleData._id || saleData.sales_id);
     if (!saleId) return;
     const SaleModel = this.model || Sale;
@@ -669,7 +669,7 @@ class SalesController extends BaseController {
       }
       return sale;
     };
-    await this.applyLoyaltyEarn(req, saleData, readSale);
+    await this.applyLoyaltyEarn(req, saleData, readSale, pointsClaim);
     await this.applyCoupon(req, saleId, readSale);
     await this.applyCashback(req, readSale);
   }
@@ -681,7 +681,7 @@ class SalesController extends BaseController {
    * the spend and the earn are idempotent per sale, so a retry or an Edit will
    * not double-spend points or double-credit them.
    */
-  async applyLoyaltyEarn(req, saleData, readSale) {
+  async applyLoyaltyEarn(req, saleData, readSale, pointsClaim) {
     try {
       const sale = await readSale(true);
       if (!sale || !sale.customer_id) return; // walk-in => no loyalty
@@ -692,13 +692,15 @@ class SalesController extends BaseController {
       // Spend first: the points the customer chose to redeem on this bill.
       const redeemPts = Math.max(0, parseInt(sale.loyalty_redeem_points, 10) || 0);
       if (redeemPts > 0) {
-        await loyaltyService.applyRedeemPoints(sale.customer_id, {
+        const debit = await loyaltyService.applyRedeemPoints(sale.customer_id, {
           points: redeemPts,
           value: Number(sale.loyalty_redeem_value) || 0,
           saleId: sale._id || saleId,
           reference: sale.sales_id || '',
           ctx,
         });
+        pointsClaim?.confirm(sale._id || saleId, debit);
+        if (!debit.status || pointsClaim?.pending) return;
       }
 
       // Then earn on what they actually paid (already net of the redemption).
@@ -914,6 +916,7 @@ class SalesController extends BaseController {
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
     let creditClaim;
+    let pointsClaim;
     const finishCredit = async () => {
       if (!creditClaim) return;
       try {
@@ -1024,6 +1027,18 @@ class SalesController extends BaseController {
         delete payload.loyalty_point_rate;
       }
       if (processValue !== 'Hold') {
+        const requested = payload.redeem_points ?? payload.loyalty_redeem_points;
+        if (Number(requested) > 0) {
+          if (!/^[a-f0-9]{24}$/i.test(String(payload.customer_id))) return pointsRefused();
+          pointsClaim = await require('../services/loyalty-checkout').claimPoints(
+            await BaseModel.getDb(),
+            context,
+            payload.customer_id
+          );
+          if (!pointsClaim)
+            return this.error(res, 'Check the previous points checkout before retrying.', 409);
+          context.pointsClaim = pointsClaim;
+        }
         if (!context.counterPoints && !(await this.prepareLoyaltyRedemption(req, payload)))
           return pointsRefused();
         // The reviewed till quotes against server-priced lines. The amount
@@ -1263,7 +1278,8 @@ class SalesController extends BaseController {
 
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
-        await this.applySaleBenefits(req, result.data);
+        await this.applySaleBenefits(req, result.data, pointsClaim);
+        if (pointsClaim?.pending) result.data.loyalty_pending = true;
       }
 
       return this.success(res, result.data, message, 200);
@@ -1273,6 +1289,14 @@ class SalesController extends BaseController {
       next(error);
     } finally {
       if (creditClaim) await finishCredit();
+      if (pointsClaim) {
+        try {
+          await pointsClaim.release();
+        } catch {
+          // Never turn an already saved sale into a retryable payment error.
+          console.error('[loyalty] check pending checkout before reusing points');
+        }
+      }
     }
   }
 

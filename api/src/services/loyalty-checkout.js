@@ -1,5 +1,6 @@
 'use strict';
 
+const { ObjectId } = require('mongodb');
 const LoyaltyService = require('./loyalty.service');
 const { calculateSaleHeader } = require('./sale-header');
 const { policy } = require('../utils/currency');
@@ -47,4 +48,73 @@ async function quotePoints(data, context, buyer, subtotal, requested) {
   return { balance, used: requested, discount: quote.value };
 }
 
-module.exports = { quotePoints };
+// Serialize redemptions across workers using the same checkout database.
+// Only an unbound pricing attempt can expire. Losing the insert response
+// must never free points that may already be attached to a saved sale.
+async function claimPoints(db, context, customerId) {
+  const claims = db.collection('loyalty_checkouts');
+  const key = { _id: new ObjectId(customerId), license: new ObjectId(context.licenseId) };
+  const token = new ObjectId();
+  const branch_id = new ObjectId(context.branchId);
+  const owner = { ...key, token, branch_id };
+  const unbound = { sale_id: { $exists: false } };
+  const now = new Date();
+  try {
+    await claims.updateOne(
+      { ...key, ...unbound, expires: { $lte: now } },
+      { $set: { token, branch_id, expires: new Date(now.getTime() + 120000) } },
+      { upsert: true }
+    );
+  } catch (error) {
+    if (error.code === 11000) return null;
+    throw error;
+  }
+  let bound;
+  let points;
+  let posted = false;
+  let refused = false;
+  return {
+    async bind(saleId, doc) {
+      if (String(doc.customer_id) !== String(key._id) || !(doc.loyalty_redeem_points > 0))
+        return false;
+      const change = await claims.updateOne(
+        { ...owner, ...unbound },
+        {
+          $set: {
+            sale_id: saleId,
+            points: doc.loyalty_redeem_points,
+            value: doc.loyalty_redeem_value,
+            started: new Date(),
+          },
+          $unset: { expires: '' },
+        }
+      );
+      if (change.matchedCount !== 1) return false;
+      bound = saleId;
+      points = doc.loyalty_redeem_points;
+      return true;
+    },
+    confirm(saleId, result) {
+      if (
+        bound &&
+        String(saleId) === String(bound) &&
+        result?.status === true &&
+        !result.data?.duplicate &&
+        result.data?.points === points
+      )
+        posted = true;
+    },
+    rejectInsert() {
+      refused = true;
+    },
+    get pending() {
+      return !!bound && !posted;
+    },
+    async release() {
+      if (bound && !posted && !refused) return;
+      await claims.deleteOne({ ...owner, ...(bound ? { sale_id: bound } : unbound) });
+    },
+  };
+}
+
+module.exports = { quotePoints, claimPoints };

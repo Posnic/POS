@@ -447,6 +447,7 @@ class LoyaltyService {
     if (!cust) return { status: false, message: 'Customer not found' };
     const cfg = await this.getConfig(ctx.branchId || cust.branch_id);
     const available = Number(cust.loyalty && cust.loyalty.points) || 0;
+    if (available < pts) return { status: false, message: MESSAGES.INSUFFICIENT_POINTS };
     const balanceAfter = available - pts;
     await this._entry(db, {
       customerId,
@@ -463,13 +464,14 @@ class LoyaltyService {
       tierAt: (cust.loyalty && cust.loyalty.tier) || '',
       ctx,
     });
-    await custCol.updateOne(
-      { _id: oid(customerId) },
+    const debit = await custCol.updateOne(
+      { _id: oid(customerId), license: BaseModel.license, 'loyalty.points': { $gte: pts } },
       {
         $inc: { 'loyalty.points': -pts, 'loyalty.pointsRedeemed': pts },
         $set: { 'loyalty.lastUpdated': new Date() },
       }
     );
+    if (debit.matchedCount !== 1) return { status: false, message: MESSAGES.INSUFFICIENT_POINTS };
     return {
       status: true,
       data: { points: pts, balance: balanceAfter },

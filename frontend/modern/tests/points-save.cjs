@@ -55,9 +55,16 @@ module.exports=async function pointsSave(page,{db,origin}){
     await rules.updateOne(scope,{$set:{enabled:false}});
     await refused(checkout);
     await rules.updateOne(scope,{$set:{enabled:true,redeem_value:1}});
-    checkout.billing_transaction_id='points-save-'+String(member);
-    const accepted=await post('sales',checkout);
-    assert.equal(accepted.status,200,JSON.stringify(accepted));
+    await members.updateOne({_id:member},{$set:{'loyalty.points':10}});
+    const attempts=['a','b'].map(suffix=>({...checkout,billing_transaction_id:'points-save-'+String(member)+suffix}));
+    const responses=await Promise.all(attempts.map(body=>post('sales',body)));
+    console.log('STATE simultaneous redemptions',responses.map(row=>row.status),
+        await db.collection('sales').countDocuments(),await db.collection('stocklogs').countDocuments(),
+        (await members.findOne({_id:member})).loyalty.points);
+    const winner=responses.findIndex(row=>row.status===200);
+    assert.ok(winner>=0);
+    assert.ok([409,422].includes(responses[1-winner].status));
+    checkout.billing_transaction_id=attempts[winner].billing_transaction_id;
     const sale=await db.collection('sales').findOne({customer_id:member});
     assert.equal(sale.sales_total,35);
     assert.equal(sale.loyalty_redeem_points,10);
@@ -65,8 +72,9 @@ module.exports=async function pointsSave(page,{db,origin}){
     const ledger=db.collection('loyalty_ledger');
     const entries=await ledger.find({sale_id:sale._id,customer_id:member}).toArray();
     assert.deepEqual(entries.filter(row=>row.type==='redeem').map(row=>row.points),[-10]);
+    assert.equal(await db.collection('loyalty_checkouts').countDocuments({_id:member}),0);
     const after=(await members.findOne({_id:member})).loyalty;
-    assert.equal(after.points,20+entries.reduce((sum,row)=>sum+row.points,0));
+    assert.equal(after.points,10+entries.reduce((sum,row)=>sum+row.points,0));
     assert.equal((await post('sales',checkout)).status,200);
     assert.deepEqual((await members.findOne({_id:member})).loyalty,after);
     assert.equal(await ledger.countDocuments({customer_id:member}),entries.length);

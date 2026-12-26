@@ -31,9 +31,10 @@ function getDotted(obj, path) {
 function matches(doc, query) {
   return Object.keys(query).every((k) => {
     const qv = query[k];
-    const dv = doc[k];
+    const dv = getDotted(doc, k);
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
+      if ('$gte' in qv) return Number(dv) >= Number(qv.$gte);
       if ('$gt' in qv) return Number(dv) > Number(qv.$gt);
     }
     return String(dv) === String(qv);
@@ -171,6 +172,22 @@ describe('LoyaltyService.applyRedeemPoints (DB)', () => {
   });
   afterEach(() => {
     BaseModel.getDb = undefined;
+  });
+
+  test('does not overdraw or record a debit when the balance is already insufficient', async () => {
+    const customers = makeCollection([
+      { _id: new ObjectId(CUST_ID), license: 'lic-test', loyalty: { points: 9 } },
+    ]);
+    const ledger = makeCollection([]);
+    BaseModel.getDb = jest
+      .fn()
+      .mockResolvedValue(
+        makeDb({ customers, loyalty_ledger: ledger, loyalty_config: makeCollection([]) })
+      );
+    const result = await svc.applyRedeemPoints(CUST_ID, { points: 10, value: 5, saleId: SALE_ID });
+    expect(result.status).toBe(false);
+    expect(customers._docs[0].loyalty.points).toBe(9);
+    expect(ledger._docs).toHaveLength(0);
   });
 
   test('debits the wallet by the decided points and ledgers the spend', async () => {

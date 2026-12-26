@@ -2273,6 +2273,16 @@ const processSale = async (
               registerChanged: true,
             });
         }
+        if (context.pointsClaim && finalSaleData.loyalty_redeem_points > 0) {
+          reservedSaleId ??= finalSaleData._id || new ObjectId();
+          const owned = await context.pointsClaim
+            .bind(reservedSaleId, finalSaleData)
+            .catch(() => false);
+          if (!owned)
+            throw Object.assign(new Error('Review customer points before payment.'), {
+              pointsRejected: true,
+            });
+        }
         result = await salesRepository.createSaleUnique(
           finalSaleData,
           async () => {
@@ -2284,13 +2294,15 @@ const processSale = async (
           { beforeInsert, reservedSaleId }
         );
       } catch (error) {
+        const insertRefused =
+          error.code === 11000 ||
+          error.code === 121 ||
+          error.name === 'ValidationError' ||
+          error.pointsRejected ||
+          error.reservationInterrupted;
+        if (insertRefused) context.pointsClaim?.rejectInsert();
         if (checkout) {
-          if (
-            error.code === 11000 ||
-            error.code === 121 ||
-            error.name === 'ValidationError' ||
-            error.reservationInterrupted
-          ) {
+          if (insertRefused) {
             await checkout.cancel();
           } else {
             // A lost response can follow a successful insert. Preserve both reservations.
@@ -2329,6 +2341,8 @@ const processSale = async (
             await itemRepository.updateStock(reservation.itemId, reservation.quantity);
           }
         }
+        if (error.pointsRejected)
+          return { status: false, unavailableAdjustment: 'points', message: error.message };
         if (error.registerChanged) return { status: false, message: error.message };
         if (error.code === 11000 && error.keyPattern?.single_use_coupon) {
           return {

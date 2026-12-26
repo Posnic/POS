@@ -91,6 +91,7 @@
     "business_prepared_summaries": "Prepared Business summaries enter through the assigned-publisher protocol, never last-writer-wins generic sync.",
     "business_authorizations": "Proof-bound browser consent requests belong only to the Business issuer; replication would permit cross-server replay.",
     "business_sessions": "Business token hashes and device revocation belong only to the issuing server and must never sync to another installation.",
+    "loyalty_checkouts": "Local redemption ownership and uncertain insert evidence belong to the checkout database. Replication could release another installation’s in-flight claim.",
     "credit_checkout_claims": "Stock reservations and rollback checkpoints belong to the checkout installation. Replicating a recovery claim could restore the same stock twice.",
     "ask_posnic_local_vectors": "Own-key knowledge embeddings and paid-call claims belong to this installation and must not be replayed by synchronization.",
     "ask_posnic_embedding_budget": "Atomic own-key embedding reservations and uncertain-call evidence stay with the installation that used the provider key.",
