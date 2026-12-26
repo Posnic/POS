@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Kassan viestit",
+  "lang_counter_acknowledge": "Kuittaa",
+  "lang_counter_acknowledged": "Kuitattu",
   "lang_more_branches": "Lisää toimipisteitä",
   "lang_request_offline_branch": "Pyydä toimipiste offline-käyttöön",
   "lang_offline_branch_request": "Offline-käyttöpyyntö",

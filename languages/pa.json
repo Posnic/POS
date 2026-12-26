@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "ਕਾਊਂਟਰ ਦੇ ਸੁਨੇਹੇ",
+  "lang_counter_acknowledge": "ਪ੍ਰਾਪਤੀ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
+  "lang_counter_acknowledged": "ਪ੍ਰਾਪਤੀ ਦੀ ਪੁਸ਼ਟੀ ਹੋਈ",
   "lang_more_branches": "ਹੋਰ ਸ਼ਾਖਾਵਾਂ",
   "lang_request_offline_branch": "ਔਫਲਾਈਨ ਸ਼ਾਖਾ ਮੰਗੋ",
   "lang_offline_branch_request": "ਔਫਲਾਈਨ ਸ਼ਾਖਾ ਦੀ ਬੇਨਤੀ",

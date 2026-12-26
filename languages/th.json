@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "ข้อความสำหรับเคาน์เตอร์",
+  "lang_counter_acknowledge": "ยืนยันการรับ",
+  "lang_counter_acknowledged": "ยืนยันการรับแล้ว",
   "lang_more_branches": "สาขาอื่น",
   "lang_request_offline_branch": "ขอใช้สาขาออฟไลน์",
   "lang_offline_branch_request": "คำขอใช้สาขาออฟไลน์",

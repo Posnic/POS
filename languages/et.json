@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Kassa teated",
+  "lang_counter_acknowledge": "Kinnita kättesaamine",
+  "lang_counter_acknowledged": "Kättesaamine kinnitatud",
   "lang_more_branches": "Veel filiaale",
   "lang_request_offline_branch": "Taotle filiaali võrguühenduseta kasutust",
   "lang_offline_branch_request": "Võrguühenduseta kasutuse taotlus",

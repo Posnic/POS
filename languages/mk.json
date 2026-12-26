@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Пораки за касата",
+  "lang_counter_acknowledge": "Потврди прием",
+  "lang_counter_acknowledged": "Приемот е потврден",
   "lang_more_branches": "Повеќе филијали",
   "lang_request_offline_branch": "Побарај офлајн филијала",
   "lang_offline_branch_request": "Барање за офлајн филијала",

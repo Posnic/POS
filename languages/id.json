@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Pesan kasir",
+  "lang_counter_acknowledge": "Konfirmasi penerimaan",
+  "lang_counter_acknowledged": "Penerimaan dikonfirmasi",
   "lang_more_branches": "Cabang lain",
   "lang_request_offline_branch": "Minta cabang luring",
   "lang_offline_branch_request": "Permintaan cabang luring",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Повідомлення для каси",
+  "lang_counter_acknowledge": "Підтвердити отримання",
+  "lang_counter_acknowledged": "Отримання підтверджено",
   "lang_more_branches": "Інші філії",
   "lang_request_offline_branch": "Запросити філію офлайн",
   "lang_offline_branch_request": "Запит філії офлайн",

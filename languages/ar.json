@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "رسائل نقطة البيع",
+  "lang_counter_acknowledge": "تأكيد الاستلام",
+  "lang_counter_acknowledged": "تم تأكيد الاستلام",
   "lang_more_branches": "فروع أخرى",
   "lang_request_offline_branch": "طلب فرع دون اتصال",
   "lang_offline_branch_request": "طلب فرع دون اتصال",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "پیام‌های صندوق",
+  "lang_counter_acknowledge": "تأیید دریافت",
+  "lang_counter_acknowledged": "دریافت تأیید شد",
   "lang_more_branches": "شعبه‌های دیگر",
   "lang_request_offline_branch": "درخواست شعبه آفلاین",
   "lang_offline_branch_request": "درخواست شعبه آفلاین",

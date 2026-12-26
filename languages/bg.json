@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Съобщения за касата",
+  "lang_counter_acknowledge": "Потвърди получаването",
+  "lang_counter_acknowledged": "Получаването е потвърдено",
   "lang_more_branches": "Още обекти",
   "lang_request_offline_branch": "Заяви офлайн обект",
   "lang_offline_branch_request": "Заявка за офлайн обект",

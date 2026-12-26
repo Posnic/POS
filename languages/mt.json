@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Messaġġi għall-kaxxier",
+  "lang_counter_acknowledge": "Ikkonferma li rċevejt",
+  "lang_counter_acknowledged": "Riċevuta kkonfermata",
   "lang_more_branches": "Aktar fergħat",
   "lang_request_offline_branch": "Itlob fergħa offline",
   "lang_offline_branch_request": "Talba għal fergħa offline",

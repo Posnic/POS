@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "কাউন্টারের বার্তা",
+  "lang_counter_acknowledge": "প্রাপ্তি নিশ্চিত করুন",
+  "lang_counter_acknowledged": "প্রাপ্তি নিশ্চিত হয়েছে",
   "lang_more_branches": "আরও শাখা",
   "lang_request_offline_branch": "অফলাইন শাখার অনুরোধ করুন",
   "lang_offline_branch_request": "অফলাইন শাখার অনুরোধ",

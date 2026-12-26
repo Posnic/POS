@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Kasa mesajları",
+  "lang_counter_acknowledge": "Alındığını onayla",
+  "lang_counter_acknowledged": "Alındığı onaylandı",
   "lang_more_branches": "Diğer şubeler",
   "lang_request_offline_branch": "Çevrimdışı şube iste",
   "lang_offline_branch_request": "Çevrimdışı şube talebi",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Messages de caisse",
+  "lang_counter_acknowledge": "Confirmer la réception",
+  "lang_counter_acknowledged": "Réception confirmée",
   "lang_more_branches": "Autres points de vente",
   "lang_request_offline_branch": "Demander un point de vente hors ligne",
   "lang_offline_branch_request": "Demande d’accès hors ligne",

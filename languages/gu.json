@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "કાઉન્ટર માટે સંદેશા",
+  "lang_counter_acknowledge": "પ્રાપ્તિની પુષ્ટિ કરો",
+  "lang_counter_acknowledged": "પ્રાપ્તિની પુષ્ટિ થઈ",
   "lang_more_branches": "અન્ય શાખાઓ",
   "lang_request_offline_branch": "ઑફલાઇન શાખા માગો",
   "lang_offline_branch_request": "ઑફલાઇન શાખાની વિનંતી",

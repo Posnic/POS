@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Tin nhắn cho quầy",
+  "lang_counter_acknowledge": "Xác nhận đã nhận",
+  "lang_counter_acknowledged": "Đã xác nhận",
   "lang_more_branches": "Chi nhánh khác",
   "lang_request_offline_branch": "Yêu cầu chi nhánh ngoại tuyến",
   "lang_offline_branch_request": "Yêu cầu chi nhánh ngoại tuyến",

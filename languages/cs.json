@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Zprávy pro pokladnu",
+  "lang_counter_acknowledge": "Potvrdit příjem",
+  "lang_counter_acknowledged": "Příjem potvrzen",
   "lang_more_branches": "Další pobočky",
   "lang_request_offline_branch": "Požádat o pobočku offline",
   "lang_offline_branch_request": "Žádost o pobočku offline",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Μηνύματα ταμείου",
+  "lang_counter_acknowledge": "Επιβεβαίωση λήψης",
+  "lang_counter_acknowledged": "Η λήψη επιβεβαιώθηκε",
   "lang_more_branches": "Άλλα υποκαταστήματα",
   "lang_request_offline_branch": "Αίτημα υποκαταστήματος εκτός σύνδεσης",
   "lang_offline_branch_request": "Αίτημα για χρήση εκτός σύνδεσης",

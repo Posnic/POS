@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "レジへのメッセージ",
+  "lang_counter_acknowledge": "受信を確認",
+  "lang_counter_acknowledged": "確認済み",
   "lang_more_branches": "その他の店舗",
   "lang_request_offline_branch": "オフライン店舗を申請",
   "lang_offline_branch_request": "オフライン店舗の申請",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Mesaje pentru casă",
+  "lang_counter_acknowledge": "Confirmă primirea",
+  "lang_counter_acknowledged": "Primire confirmată",
   "lang_more_branches": "Alte filiale",
   "lang_request_offline_branch": "Solicită filială offline",
   "lang_offline_branch_request": "Cerere pentru filială offline",

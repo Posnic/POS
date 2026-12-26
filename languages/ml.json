@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "കൗണ്ടറിലേക്കുള്ള സന്ദേശങ്ങൾ",
+  "lang_counter_acknowledge": "ലഭിച്ചതായി സ്ഥിരീകരിക്കുക",
+  "lang_counter_acknowledged": "ലഭിച്ചതായി സ്ഥിരീകരിച്ചു",
   "lang_more_branches": "മറ്റ് ശാഖകൾ",
   "lang_request_offline_branch": "ഓഫ്‌ലൈൻ ശാഖ ആവശ്യപ്പെടുക",
   "lang_offline_branch_request": "ഓഫ്‌ലൈൻ ശാഖയ്ക്കുള്ള അപേക്ഷ",

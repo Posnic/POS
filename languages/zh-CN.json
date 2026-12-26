@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "收银台消息",
+  "lang_counter_acknowledge": "确认收到",
+  "lang_counter_acknowledged": "已确认收到",
   "lang_more_branches": "更多分店",
   "lang_request_offline_branch": "申请离线分店",
   "lang_offline_branch_request": "离线分店申请",

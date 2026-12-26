@@ -1960,36 +1960,36 @@ PosnicPro = {
                     if (version !== generation) return;
                     var data = reply.data;
                     if (!data || !Array.isArray(data.messages)) return clearInbox();
-                    if (!before) counterBox.empty().append($('<strong>').text('Counter messages'));
+                    if (!before) counterBox.empty().append($('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
                     counterBox.prop('hidden', !before && !data.messages.length);
                     data.messages.forEach(function (message) {
                         var row = $('<div class="py-2 border-bottom">').appendTo(counterBox);
                         $('<p class="mb-1">').css({whiteSpace:'pre-wrap',overflowWrap:'anywhere'}).text(message.text).appendTo(row);
                         var state = $('<small class="d-block">').appendTo(row);
                         state.text(new Date(message.createdAt).toLocaleString() +
-                            (message.acknowledgedAt ? ' · Acknowledged' : message.closedAt ? ' · Closed' : ' · Pending'));
+                            (message.acknowledgedAt ? ' · ' + PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged') : message.closedAt ? ' · ' + PosnicPro.i18n.t('lang_closed', 'Closed') : ' · ' + PosnicPro.i18n.t('lang_mark_new', 'New')));
                         function action(label, verb) {
                             $('<button type="button" class="btn btn-sm btn-light mr-1">').text(label).appendTo(row).on('click', function (event) {
                                 event.stopPropagation();
                                 row.find('button').prop('disabled', true);
                                 function failed() {
                                     row.find('button').prop('disabled', false);
-                                    state.text('Response unconfirmed. Reopen the bell to check.');
+                                    state.text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
                                 }
                                 PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
                                     data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
                                     if (!answer.data || !answer.data.recorded) return failed();
                                     row.find('button').remove();
-                                    state.text(verb === 'close' ? 'Closed' : 'Acknowledged');
+                                    state.text(verb === 'close' ? PosnicPro.i18n.t('lang_closed', 'Closed') : PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
                                 },failed);
                             });
                         }
                         if (!message.acknowledgedAt) {
-                            action('Acknowledge','acknowledge');
-                            if (!message.closedAt) action('Close','close');
+                            action(PosnicPro.i18n.t('lang_counter_acknowledge', 'Acknowledge'),'acknowledge');
+                            if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
                     });
-                    if (data.next) $('<button type="button" class="btn btn-sm btn-light">').text('Older messages')
+                    if (data.next) $('<button type="button" class="btn btn-sm btn-light">').text(PosnicPro.i18n.t('lang_load_more', 'Load more'))
                         .appendTo(counterBox).on('click',function(e){e.stopPropagation();$(this).remove();loadInbox(data.next);});
                 }, clearInbox);
             }

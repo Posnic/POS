@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "काउंटर के संदेश",
+  "lang_counter_acknowledge": "प्राप्ति की पुष्टि करें",
+  "lang_counter_acknowledged": "प्राप्ति की पुष्टि हुई",
   "lang_more_branches": "अन्य शाखाएँ",
   "lang_request_offline_branch": "ऑफ़लाइन शाखा का अनुरोध करें",
   "lang_offline_branch_request": "ऑफ़लाइन शाखा का अनुरोध",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Сообщения для кассы",
+  "lang_counter_acknowledge": "Подтвердить получение",
+  "lang_counter_acknowledged": "Получение подтверждено",
   "lang_more_branches": "Другие филиалы",
   "lang_request_offline_branch": "Запросить филиал офлайн",
   "lang_offline_branch_request": "Запрос филиала офлайн",
