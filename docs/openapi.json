@@ -20626,8 +20626,8 @@
     },
     "/mobile/v1/print-jobs": {
       "post": {
-        "summary": "queued",
-        "operationId": "post_mobile_v1_receipt_counters_counter_print_jobs",
+        "summary": "enqueueReceipt",
+        "operationId": "post_mobile_v1_print_jobs",
         "tags": [
           "Mobile pos"
         ],
@@ -20645,8 +20645,41 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
-        "x-legacy-path": "/mobile/v1/receipt-counters/{counter}/print-jobs"
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/mobile/v1/receipt-counters/{counter}/print-jobs": {
+      "post": {
+        "summary": "enqueueReceipt",
+        "operationId": "post_mobile_v1_receipt_counters_counter_print_jobs",
+        "tags": [
+          "Mobile pos"
+        ],
+        "parameters": [
+          {
+            "name": "counter",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/mobile/v1/print-jobs/{saleId}": {
