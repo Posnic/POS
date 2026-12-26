@@ -1273,6 +1273,27 @@ async function propose(req, question, op) {
   }
   if (Object.hasOwn(batches, op.kind)) {
     const batch = batches[op.kind];
+    let revision;
+    if (op.kind === 'quantity_coupon' && op.revision) {
+      revision = op.revision;
+      const prior = await db.collection('assist_proposals').findOne({
+        ...reviewFilter(req, revision),
+        state: 'pending',
+        conversation_id: req.body.conversation_id,
+        'op.kind': 'quantity_coupon',
+      });
+      if (!prior)
+        fail('This review is no longer pending. Check the record before trying again.', 409);
+      // Preserve the dates actually reviewed, even across local midnight.
+      const { start_date: start, end_date: end } = prior.plan.changes[0];
+      const next = { ...prior.op, start, end, ...op.edit };
+      delete next.weekday;
+      if (!op.edit.weekend) delete next.weekend;
+      if (!op.edit.product && !op.edit.sku && prior.plan.quantityRule.item)
+        next.expectedItem = prior.plan.quantityRule.item;
+      else delete next.expectedItem;
+      op = next;
+    }
     let plan;
     try {
       plan = await batch.review(req, db, op);
@@ -1303,6 +1324,8 @@ async function propose(req, question, op) {
       question,
     });
     if (!plan.changes.length) {
+      if (revision && plan.pendingQuantityCoupon)
+        plan.pendingQuantityCoupon = { kind: op.kind, revision };
       const data = {
         intent: 'catalog_existing',
         catalog_kind: op.kind,
@@ -1333,6 +1356,15 @@ async function propose(req, question, op) {
     }
     const proposals = db.collection('assist_proposals');
     await proposals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+    // Only one edit or confirmation can claim the previous review.
+    if (revision) {
+      const retired = await proposals.updateOne(
+        { ...reviewFilter(req, revision), state: 'pending', conversation_id },
+        { $set: { state: 'cancelled', cancelledAt: new Date() } }
+      );
+      if (!retired.modifiedCount)
+        fail('This review is no longer pending. Check the record before trying again.', 409);
+    }
     const { insertedId } = await proposals.insertOne({
       session: access.session(req),
       op,

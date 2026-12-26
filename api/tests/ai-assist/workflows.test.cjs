@@ -64708,6 +64708,54 @@ test('one personal coupon across two competing tills',async()=>{
  if(process.env.COUPON_RACE)fs.writeFileSync(process.env.COUPON_RACE,JSON.stringify({requests,calls,sales,ledger,stock,available,entries},null,2));
 });
 
+test('quantity coupon edits replace only the current pending review and retain unchanged terms',async t=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
+ await setMode('auto');
+ const coke=await item('C-500',{name:'Coke 500ml',selling_price:40,tax_type:'inclusive',available_quantity:30});
+ await item('DIET',{name:'Diet Coke',selling_price:90,tax_type:'inclusive',available_quantity:30});
+ await item('OTHER',{name:'Coke 500ml',branch_id:otherBranch});
+ await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+ const question='Create a coupon FIZZ for buy 2 get 1 free on Coke 500ml this weekend';
+ const follow=(r,question,options)=>post('ask',{question,conversation_id:r.conversation_id},options);
+ const confirm=r=>'reviews/'+r.proposal+'/confirm';
+ const rows=r=>Object.fromEntries(r.presentation.rows);
+ const first=await ask(question);
+ const qty=await follow(first,'Make it buy 3 get 1 free');
+ assert.deepEqual(rows(qty),{...rows(first),Offer:'Buy 3, get 1 free'});
+ await post(confirm(first),{},{status:409});
+ const code=await follow(qty,'Change the code to SODA');
+ assert.deepEqual(rows(code),{...rows(qty),'Checkout code':'SODA'});
+ const date=await follow(code,'Make it next weekend');
+ assert.equal(rows(date).Starts,require('moment-timezone').tz('Asia/Kolkata').startOf('isoWeek').add(12,'days').format('YYYY-MM-DD'));
+ const pct=await follow(date,'Change it to 15% off 4 or more');
+ assert.deepEqual(rows(pct),{...rows(date),Offer:'15% off 4 or more'});
+ const missing=await follow(pct,'Only for Missing Cola');
+ assert.ok(!missing.proposal&&missing.pendingQuantityCoupon);
+ const diet=await follow(missing,'Use SKU DIET instead');
+ assert.deepEqual(rows(diet),{...rows(pct),Products:'Diet Coke · SKU DIET'});
+ await post(confirm(pct),{},{status:409});
+ const revised=await follow(diet,'Only for Coke 500ml');
+ assert.deepEqual(rows(revised),rows(pct));
+ const coupons=db.collection('coupons');
+ assert.equal(await coupons.countDocuments({...scope,code:{$in:['FIZZ','SODA']}}),0);
+ await post(confirm(revised),{});
+ const saved=await coupons.findOne({...scope,code:'SODA'});
+ assert.equal(saved.quantity_rule.item,String(coke));
+ assert.equal(saved.quantity_rule.percent,15);
+ assert.equal(saved.quantity_rule.minimum,4);
+ const separate=await ask(question);
+ await follow(separate,'How to find low stock?');
+ assert.ok(!(await follow(separate,'Change the code to NEWCODE')).proposal);
+ const cancelled=await ask(question);
+ await post('reviews/'+cancelled.proposal+'/cancel',{});
+ await follow(cancelled,'Make it next weekend',{status:409});
+ const stale=await ask(question);
+ await db.collection('items').updateOne({_id:coke},{$set:{name:'Cola'}});
+ await item('REPLACED',{name:'Coke 500ml'});
+ await follow(stale,'Change the code to NEWCODE',{status:409});
+ assert.equal(await coupons.countDocuments({...scope,code:'NEWCODE'}),0);
+});
+
 test('product quantity offers keep the exact item through approval and mixed-bill checkout',async t=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
  await setMode('auto');
