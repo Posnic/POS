@@ -98,10 +98,10 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
     assert.equal(await page.$$eval('.lines > div',rows=>rows.length),1);
     await wait('#coupon:focus');
-    assert.match(await page.$eval('[role=status]',el=>el.innerText),/No payment taken.*36[.]00.*38[.]00/);
+    assert.match(await page.$eval('#sale-cart > [role=status]',el=>el.innerText),/No payment taken.*36[.]00.*38[.]00/);
     await snap('till-rate-change');
     console.log('STATE revised coupon 36 to 38, retained line and no writes',
-        await page.evaluate(()=>[document.activeElement.id,document.querySelector('[role=status]').innerText]));
+        await page.evaluate(()=>[document.activeElement.id,document.querySelector('#sale-cart > [role=status]').innerText]));
     await changeRate(10);
     await press('Enter');
     await wait('#coupon-code:focus');
@@ -117,7 +117,7 @@ module.exports=async function couponFlow(page,{db,origin}){
         console.log('STATE checkout',await page.evaluate(()=>JSON.stringify({
             focus:document.activeElement.id,dialog:document.querySelector('dialog[open]')?.id,
             lines:document.querySelector('.lines').childElementCount,disabled:document.querySelector('#kb-save').disabled,
-            statuses:[...document.querySelectorAll('[role=status]')].map(el=>el.innerText).filter(Boolean).slice(0,3)
+            statuses:[...document.querySelectorAll('#sale-cart > [role=status]')].map(el=>el.innerText).filter(Boolean).slice(0,3)
         })),await db.collection('sales').countDocuments());
         throw error;
     });
@@ -135,5 +135,25 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('.coupon-more[open] #open-customer-display:focus');
     await page.reload({waitUntil:'domcontentloaded'});
     await wait('.coupon-more[open] #open-customer-display:focus');
+    // A branch without the module must not advertise the offer or reserve
+    // the shortcut. Its existing customer display link still has to work.
+    const setMarketing=async enabled=>assert.equal((await db.collection('branches').updateOne(
+        {_id:branch._id},{$set:{module_marketing_enable:enabled}})).matchedCount,1);
+    await setMarketing(false);
+    try{
+        await page.reload({waitUntil:'domcontentloaded'});
+        await wait('#open-customer-display:focus');
+        assert.equal(await page.$('#coupon, #sale-coupon, .coupon-more'),null);
+        await page.select('.layout-choice','keyboard');
+        await wait('.keyboard-sale');
+        await press('F2');
+        await chord('Alt','Digit7');
+        await wait('#product-query:focus');
+        assert.equal(await page.$('dialog[open]'),null);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('coupon_redemptions').countDocuments(),1);
+    }finally{
+        await setMarketing(true);
+    }
     console.log('STATE coupon preview, switch, remove, reapply and save 40 to 36, one redemption');
 };
