@@ -1022,14 +1022,31 @@ class AskPosnicController {
 
   async ask(req, res) {
     try {
-      const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
-      if (!question || question.length > 1000) {
+      const originalQuestion =
+        typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      if (!originalQuestion || originalQuestion.length > 1000) {
         return res
           .status(400)
           .json({ type: 'error', message: 'Enter a question up to 1,000 characters.', data: null });
       }
 
       const preferences = await platform.getPreferences(req);
+      const daily = require('../services/ai-assist-daily-measure');
+      const selection =
+        req.body.conversation_id &&
+        !req.body.period &&
+        preferences.store_conversations &&
+        daily.totalChoice(originalQuestion);
+      const question =
+        (selection &&
+          daily.resolveTotalChoice(
+            selection,
+            await platform.previousAnswer(req, req.body.conversation_id, {
+              requireLastMessage: true,
+            }),
+            String(req.tenantContext.branchId)
+          )) ||
+        originalQuestion;
       // Apply current permissions to earlier cards even when this turn is
       // unrelated. Keep the restriction outside the saved answer and archive.
       const restriction = require('../services/ai-assist-catalog-review').catalogRestriction(
@@ -1903,7 +1920,6 @@ class AskPosnicController {
           lastStockTurn,
           String(req.tenantContext.branchId)
         );
-      const daily = require('../services/ai-assist-daily-measure');
       const totalPrompt = daily.totalLocale(question);
       const contextNeeded =
         !!totalPrompt ||
@@ -3471,7 +3487,7 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       const conversationId = await platform.saveMessage(req, req.body?.conversation_id, 'user', {
-        question,
+        question: originalQuestion,
       });
       if (
         followup.clarification ||
@@ -3499,6 +3515,14 @@ class AskPosnicController {
             : {}),
           ...(followup.calendarChoice
             ? { pending_calendar: followup.calendarChoice, period_selection: true }
+            : {}),
+          ...(followup.totalSelection && preferences.store_conversations
+            ? {
+                pending_daily_total: {
+                  ...followup.totalSelection,
+                  branch: String(req.tenantContext.branchId),
+                },
+              }
             : {}),
           ...(followup.pending_profit ? { pending_profit: followup.pending_profit } : {}),
           ...(explicitParts?.components
