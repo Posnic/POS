@@ -36930,6 +36930,44 @@ test('localized on-hand widget refreshes a fractional stock count at '+width,asy
   fs.writeFileSync(path.join(dir,width+'-stock.json'),JSON.stringify({lang,question,follow,initial,refreshed}));
 });
 
+test('named stock limits read the current item without creating an alert or changing stock',async()=>{
+ const branchRecord=db.collection('branches');
+ await branchRecord.updateOne({_id:branch},{$set:{notification_range:5,stock_management:true}});
+ const records=db.collection('items');
+ const first=await item('C-9',{name:'Coke',available_quantity:3,reorder_point:5});
+ await item('D-9',{name:'Diet Coke',available_quantity:12,reorder_point:4});
+ await item('OTHER',{name:'Coke',available_quantity:99,branch_id:otherBranch});
+ const snapshot=()=>Promise.all(['items','stocklogs','sales','purchase_orders','ask_posnic_schedules'].map(k=>db.collection(k).find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ for(const question of ['How to find low stock for Coke?', 'Is Coke low on stock?', 'What is the low stock alert for Coke?', 'Check reorder level for C-9','show me just Coke on low stock',"What's Coke’s reorder point?"]){
+   const r=await ask(question);
+   assert.equal(r.intent,'item_availability',question+' '+r.answer);
+   assert.match(r.answer,/Coke · 3 on hand · Low stock[.]\n2 below the alert level of 5[.]/);
+   assert.ok(!r.action&&!r.proposal&&!r.schedule_setup&&!r.purchase_review);
+ }
+ assert.deepEqual(await snapshot(),before);
+ const {conversation_id}=await ask('How much Diet Coke is left?');
+ const follow=question=>post('ask',{question,conversation_id});
+ assert.match((await follow('What is its low stock alert?')).answer,/Above the alert level of 4/);
+ await records.updateOne({_id:first},{$set:{available_quantity:5,reorder_point:null}});
+ assert.match((await follow('Is Coke running low?')).answer,/At the alert level of 5/);
+ await records.updateOne({_id:first},{$set:{available_quantity:0,reorder_point:0}});
+ assert.match((await follow('What is its stock alert level?')).answer,/At the alert level of 0/);
+ await records.updateOne({_id:first},{$set:{track_inventory:false}});
+ assert.match((await follow('Is Coke below its reorder level?')).answer,/not tracked/i);
+ const large=await item('ML',{name:'Milk Large',available_quantity:2,reorder_point:7});
+ await item('MS',{name:'Milk Small',available_quantity:21,reorder_point:9});
+ const choice=await ask('What is the low stock alert for Milk?');
+ assert.equal(choice.basket_picker?.enquiry,'stock',choice.answer);
+ const chosen=await post('ask',{question:'Milk Large',conversation_id:choice.conversation_id,basket_selection:{enquiry:'stock',lines:'1 x @item:'+large}});
+ assert.match(chosen.answer,/Milk Large .*\n5 below the alert level of 7/);
+ assert.equal((await ask('Alert me daily about products running low')).schedule_setup?.stock_alert,true);
+ cloud=false;
+ const guide=await ask('What is the low stock alert for Coke?');
+ assert.match(guide.answer,/Open Low Stock.*\nCompare/);
+ assert.ok(!guide.presentation&&!guide.schedule_setup);
+});
+
 test('stock questions retain the product and requested count without starting a sale',async t=>{
  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
  const coke=await item('COLA',{name:'Coke',available_quantity:3,reorder_point:5,selling_price:40,tax:18,tax_type:'exclusive'});

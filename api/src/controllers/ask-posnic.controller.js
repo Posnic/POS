@@ -1145,6 +1145,12 @@ class AskPosnicController {
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
       // An exact page lookup needs help access, not a read of saved schedules.
       const directions = require('../services/assist-directory').pageDirections(question);
+      // An item's alert level is a stock read, even when scheduling is enabled.
+      const estimates = require('../services/ai-assist-price-estimate');
+      if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {
+        const data = await estimates.fromChat(req, question, preferences);
+        if (data) return res.json({ type: 'success', data });
+      }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
         const requested =
