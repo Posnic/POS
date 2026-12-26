@@ -8,7 +8,12 @@ const {
 } = require('./ai-assist-sale-values');
 const platform = require('./ask-posnic-platform.service');
 const { allowed } = require('./ai-assist-operator');
-const { chatLines, checkoutLines, countedItem } = require('./ai-assist-order-lines');
+const {
+  chatLines,
+  checkoutLines,
+  countedItem,
+  standaloneQuantity,
+} = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
 const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
@@ -473,11 +478,15 @@ async function followUp(req, text, subject, local) {
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
   const sale = /^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
+  const quantityReply =
+    !sale && req.body.conversation_id && !req.body.checkout_draft && !req.body.cart_review
+      ? standaloneQuantity(input)
+      : undefined;
   const stock = remaining || local?.position !== undefined || local?.again;
   const available = /^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision = /^(?:what|how) about (.+)$/.exec(input);
   const ref = subject ? 'them' : stock ? undefined : price || (sale || available || revision)?.[1];
-  if (!ref && !stock && !unit) return null;
+  if (!ref && !stock && !unit && !quantityReply) return null;
   // Bare numeric price lookups may be barcodes. A revision or a spoken
   // number can change the count without naming the product again.
   const quantityOnly =
@@ -504,14 +513,21 @@ async function followUp(req, text, subject, local) {
     requireLastMessage: true,
   });
   const branchId = String(req.tenantContext.branchId);
-  // An existence check is not a cart. Only carry a unique active item
-  // into a read, and resolve it again by ID in the current outlet.
+  const pendingCash =
+    prior?.intent === 'price_estimate_help' &&
+    prior.awaiting_cash_quantity === true &&
+    prior.basket_context?.length === 1 &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft;
+  if (quantityReply && !pendingCash) return null;
+  // A catalog result identifies the item only. Never infer a quantity or
+  // displace a checkout. Cash reviews reload the item by ID in this outlet.
   const savedProduct = require('./ai-assist-product-context').savedProduct(prior);
   const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
   const fromCatalog =
     ((prior?.intent === 'item_availability' && prior.catalogItemName) ||
-      (savedProduct && (price || unit || stock || available))) &&
-    !sale &&
+      (savedProduct && (price || unit || stock || available || sale))) &&
+    !(sale && (req.body.checkout_draft || req.body.cart_review || prior.checkout_draft_active)) &&
     !subject &&
     !revision &&
     !ordinal &&
@@ -523,7 +539,7 @@ async function followUp(req, text, subject, local) {
         clarify: 'Which item do you mean? Give the item name or SKU.',
       };
   } else if (
-    !['price_estimate', 'item_availability'].includes(prior?.intent) ||
+    (!pendingCash && !['price_estimate', 'item_availability'].includes(prior?.intent)) ||
     prior.scope?.branch_id !== branchId
   )
     return missingItem;
@@ -548,8 +564,9 @@ async function followUp(req, text, subject, local) {
     selected.some((row) => !row || !/^[a-f0-9]{24}$/.test(row.id))
   )
     return null;
-  const kind =
-    local?.quantity !== undefined
+  const kind = quantityReply
+    ? 'sale'
+    : local?.quantity !== undefined
       ? 'availability'
       : subject ||
         (sale
@@ -581,14 +598,26 @@ async function followUp(req, text, subject, local) {
       kind,
       clarify: 'Which item do you mean? Give the item name or code and the quantity you want.',
     };
-  if (sale && !counted && selected.some((row) => !row.qty))
+  if (sale && !counted && selected.some((row) => !row.qty)) {
+    if (
+      selected.length === 1 &&
+      !req.body.checkout_draft &&
+      !req.body.cart_review &&
+      !prior.checkout_draft_active
+    )
+      return {
+        clarify: 'How many should I sell for cash?',
+        cashItem: selected[0].id,
+        kind: 'sale',
+      };
     return {
       clarify:
         'How many should I sell? Include the quantity and payment method, for example “Sell two of them for cash”.',
     };
+  }
   const lines = selected.map((row) => [
     row.id,
-    local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : (row.qty ?? 1)),
+    quantityReply ?? local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : (row.qty ?? 1)),
   ]);
   if (lines.some(([, qty]) => !validQuantity(qty)))
     return {
@@ -1002,6 +1031,19 @@ async function fromChat(req, question, prefs, selected) {
       ),
       { statusCode: 403 }
     );
+  if (follow?.cashItem) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
+    await platform.saveMessage(req, conversation_id, 'assistant', {
+      ...data,
+      awaiting_cash_quantity: true,
+      scope: { branch_id: String(req.tenantContext.branchId) },
+      basket_context: [{ id: follow.cashItem }],
+    });
+    return data;
+  }
   if (follow?.clarify)
     return {
       intent: 'price_estimate_help',
