@@ -154,16 +154,25 @@ class SyncAgentManager {
       busy = true;
       let outcome = 'failed';
       let verifiedAtCreation = false;
+      let transfer;
       try {
-        const result = await this.backup();
+        if (message.publicKey && (!process.env.POSNIC_PORTABLE_BACKUP_DB ||
+            typeof message.publicKey !== 'string' || message.publicKey.length > 800 ||
+            message.revision !== cfg.devicePolicy.revision)) return;
+        const result = message.publicKey ? await this.backup({
+          publicKey: message.publicKey, revision: message.revision, deviceId: cfg.deviceId
+        }) : await this.backup();
         if (result?.success && !result.skipped) {
           outcome = 'completed';
           verifiedAtCreation = result.verifiedAtCreation === true;
+          if (message.publicKey && verifiedAtCreation && result.portable) {
+            transfer = { archive: result.portable.archive.toString('base64'), envelope: result.portable.envelope };
+          }
         }
       } catch { /* Local Backup Manager keeps failure details on the computer. */ }
       finally { busy = false; }
       if (active()) {
-        try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome, ...(verifiedAtCreation ? { verifiedAtCreation } : {}) }, () => {}); }
+        try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome, ...(verifiedAtCreation ? { verifiedAtCreation } : {}), ...(transfer || {}) }, () => {}); }
         catch { /* No acknowledgement means the owner must check this till. */ }
       }
     });
@@ -284,6 +293,7 @@ class SyncAgentManager {
       ['connected_desktop', 'branch_server', 'business_server'].includes(cfg.devicePolicy?.deviceType) &&
       cfg.devicePolicy.mode === 'selected';
     env.POSNIC_LOCAL_BACKUP = backups ? '1' : '';
+    env.POSNIC_PORTABLE_BACKUP_DB = backups ? process.env.POSNIC_PORTABLE_BACKUP_DB || '' : '';
     this.child = spawn(process.execPath, [path.join(agentDir, 'src', 'index.js')], {
       env,
       cwd: agentDir,
