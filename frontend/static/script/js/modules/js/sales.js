@@ -7879,11 +7879,11 @@ PosnicPro.sales.setSaleDefaults = function () {
     // Its blocking selector must never cover another module or replace a later open.
     var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
     PosnicPro.sales.registerCheckId = checkId;
-    var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
+    var onRegisterPage = function () { return /^#\/(settings|registers|registerreport)(\/|$)/.test(window.location.hash || ''); };
     // A branch can enable registers after sign-in. Ask the service again on
     // explicit recovery even if this browser still has the old module flag.
     var recheckRegister = window.location.hash === '#/sales/new' && window.location.search === '?checkRegister=1';
-    if ((registerModuleOn || recheckRegister) && !onSettings()) {
+    if ((registerModuleOn || recheckRegister) && !onRegisterPage()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7891,7 +7891,7 @@ PosnicPro.sales.setSaleDefaults = function () {
         };
         
         PosnicPro.get(params, function (response) {
-            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onSettings()) return;
+            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onRegisterPage()) return;
             if (response.type === 'success') {
                 if (PosnicPro.users.restoreRegisterSession(response.data) || response.data.cash_register_enable === false) {
                     // Already verified, or this outlet does not use registers.
