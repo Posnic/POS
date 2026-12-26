@@ -68,9 +68,26 @@ function directionDestination(question) {
   const topic = directionQuestion(question);
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
-  return topic.match(
+  const destination = topic.match(
     /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
   )?.[1];
+  // Informal questions can name a stock condition instead of the page.
+  // Only accept an unqualified condition after a request for directions.
+  const condition =
+    destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
+  if (!condition) return null;
+  const subject = condition.replace(
+    / (?:in my (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/,
+    ''
+  );
+  if (
+    /^(?:low stocks?|(?:if |whether )?stock is low|what(?: s| is) running low)$/.test(subject) ||
+    /^(?:which )?(?:products|items) (?:are running low|are low on stock|need reordering)$/.test(
+      subject
+    )
+  )
+    return 'low stock';
+  return destination;
 }
 function mobileReport(question, user) {
   const destination = directionDestination(question);
