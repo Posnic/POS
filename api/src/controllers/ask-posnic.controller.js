@@ -1430,12 +1430,11 @@ class AskPosnicController {
           data: await expenses.propose(req, question, preferences),
         });
       const deliveryService = require('../services/ai-assist-delivery');
+      const communityPurchases = !req.assistAccess.cloud && req.assistAccess.state === 'community';
       const purchaseHelp =
         !req.body.checkout_draft &&
-        deliveryService.guidance(
-          question,
-          !req.assistAccess.cloud && req.assistAccess.state === 'community'
-        );
+        (deliveryService.guidance(question, communityPurchases) ||
+          orderCheck.guidance(question, communityPurchases));
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
