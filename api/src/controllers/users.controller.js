@@ -415,6 +415,7 @@ class UsersController extends BaseController {
         try {
           checkUserBranch = await Branch.findOne({
             license: user.license,
+            ...require('../utils/tenant-context').activeAssignment(user.license),
             $or: branchCondition,
           }).lean();
         } catch (err) {
@@ -773,8 +774,10 @@ class UsersController extends BaseController {
         });
       }
 
+      const license = req.tenantContext?.licenseId || req.user.license;
       const available = await Branch.find({
-        license: req.tenantContext?.licenseId || req.user.license,
+        license,
+        ...require('../utils/tenant-context').activeAssignment(license),
         _id: { $in: branchAccess.map((entry) => entry.branch_id).filter(Boolean) },
       })
         .select('_id branch_name')
