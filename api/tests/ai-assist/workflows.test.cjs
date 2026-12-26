@@ -13658,7 +13658,31 @@ if(process.env.ASSIST_REVISION_DIR)test('short page directions leave the destina
     await page.evaluate(()=>{window.PosnicPro.userACL={item:{read:true}};});
     await page.addScriptTag({path:path.resolve(__dirname,'../../../frontend/static/script/js/core/command-palette.js')});
     const chat='#ai-assist-chat',link=chat+' a.assist-page-link[href="#/lowstockitems"]';
-    await page.type(chat+' textarea','how to find low stock ?');
+    await page.evaluate(()=>{
+      Object.assign(window.PosnicPro.userACL,{sales:{read:true},branch:{write:true}});
+      window.PosnicPro.authority??={installationOwner:()=>false};
+      const menu=document.createElement('nav');
+      menu.className='vertical-menu';
+      menu.innerHTML='<a href="#/invoices" data-module="sales" data-access="read||write">Invoices</a><a href="#/settings/invoices" data-module="branch" data-access="write">Invoices</a>';
+      document.body.append(menu);
+    });
+    await page.type(chat+' textarea','Where are invoices in my shop?');
+    await page.keyboard.press('Enter');
+    const invoices=chat+' a.assist-page-link[href="#/invoices"]';
+    const settings=chat+' a.assist-page-link[href="#/settings/invoices"]';
+    await page.waitForSelector(invoices,{visible:true,timeout:8000});
+    await page.waitForSelector(settings,{visible:true,timeout:8000});
+    assert.ok(await page.$eval(chat,el=>el.scrollWidth<=el.clientWidth+1));
+    await page.screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'invoices-'+width+'.png')});
+    await page.click(settings);
+    await page.waitForFunction(()=>location.hash==='#/settings/invoices'&&document.querySelector('#ai-assist-chat').hidden);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector(invoices,{visible:true});
+    await page.click(invoices);
+    await page.waitForFunction(()=>location.hash==='#/invoices'&&document.querySelector('#ai-assist-chat').hidden);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector(invoices,{visible:true});
+    await page.type(chat+' textarea','how to find low stock in my shop ?');
     await page.keyboard.press('Enter');
     await page.waitForSelector(link,{visible:true});
     await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
@@ -13682,6 +13706,74 @@ test('short page directions never paste unrelated raw document chunks',async()=>
   const directory=require('../../src/services/assist-directory');
   assert.equal(directory.needsDirections('Where do I see outstanding balances?'),true);
   assert.equal(directory.needsDirections('How can I view balances? Include sources.'),false);
+});
+
+test('scoped menu directions follow feature switches without changing them',async t=>{
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:false,quotes_enable:false,cash_register_enable:false}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':true,'access.branch.write':false,'access.setting.write':false}});
+  for(const name of ['invoices','quotes','cash register']){
+    const question='Where can I find '+name+' in my shop?';
+    const owner=await ask(question);
+    assert.match(owner.answer,/turned off\.\nOpen Settings → Features/,question+' '+owner.answer);
+    assert.equal(owner.answer.split('\n').length,2);
+    assert.ok(!owner.proposal&&!owner.action);
+    const staff=await post('ask',{question},{bearer:staffToken});
+    assert.match(staff.answer,/Ask your shop admin to turn it on/);
+    assert.doesNotMatch(staff.answer,/Open /);
+  }
+  assert.equal((await flags.findOne(scope)).invoices_enable,false);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  assert.match((await ask('Where are invoices in my shop?')).answer,/Open Invoices.*\nOpen Settings → Invoices/);
+});
+
+test('scoped menu directions recheck each visible section as permissions change',async()=>{
+  const grant=access=>db.collection('users').updateOne({_id:cashier},{$set:access});
+  const check=async question=>(await post('ask',{question},{bearer:staffToken})).answer;
+  const question='Where are invoices in our outlet?';
+  await grant({'access.sales.read':false,'access.sales.write':false,'access.branch.write':false,'access.item.read':false});
+  for(const q of [question,'Where is the cash register in my shop?','How do I get to stock counts in my store?','Where are invoice settings?']){
+    const denied=await check(q);
+    assert.match(denied,/access/i,q);
+    assert.doesNotMatch(denied,/Open /);
+  }
+  for(const verb of ['read','write']){
+    await grant({['access.sales.'+verb]:true});
+    assert.equal(await check(question),'Open Invoices from the POS menu.');
+    assert.doesNotMatch(await check('Where are invoice settings?'),/Open /);
+    await grant({['access.sales.'+verb]:false});
+  }
+  await grant({'access.branch.write':true});
+  assert.equal(await check(question),'Open Settings → Invoices.');
+  assert.doesNotMatch(await check('Where is the invoice list?'),/Open /);
+});
+
+test('scoped menu directions stay short across editions and distinguish matching settings',async t=>{
+  // Checkout fixtures may leave the register disabled. Set this outlet's
+  // feature state explicitly and restore it even on a failed assertion.
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true,cash_register_enable:true}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const [question,expected] of [
+      ['Where is the stock counts screen in my shop?',/Open Stock Counts/],
+      ['How do I get to the supplier report in my branch?',/Open Supplier Report/],
+      ['Where can I find customers in my store?',/Open Customers/],
+      ['How can we see the sales history in our outlet?',/Open Sales History/],
+      ['Where are invoices in my shop?',/Invoices.*\n.*Settings/],
+      ['Where is the invoice list in my shop?',/Open Invoices/],
+      ['Where are invoice settings in my shop?',/Settings.*Invoices/],
+      ['Where is the cash register in Settings?',/Settings.*Cash Register/],
+    ]){
+      const result=await ask(question);
+      assert.equal(result.mode,'directory',question+' '+result.answer);
+      assert.match(result.answer,expected,question);
+      assert.ok(result.answer.length<140 && result.answer.split('\n').length<=2);
+      assert.ok(!result.action&&!result.proposal&&!result.presentation&&!result.citations);
+    }
+  }
 });
 
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
@@ -13762,7 +13854,8 @@ test('short page directions follow the current operator grants on every turn',as
   await grant({'access.item.read':false,'access.item.write':false,'access.receiving.write':false,
     'access.customer.read':false});
   for(const question of ['how to find low stock ?','Where can I find my products?',
-    'Where to find a customer?', 'Can you tell me where to find low stock?']){
+    'Where to find a customer?', 'Can you tell me where to find low stock?',
+    'Where are customers in my shop?', 'How can I get to my items in our store?']){
     const denied=await askStaff(question);
     assert.equal(denied.mode,'directory',question);
     assert.match(denied.answer,/access/i);
