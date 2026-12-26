@@ -893,6 +893,13 @@
 .modern-sale #remove-note { width:100%; }
 .modern-sale .cart-heading h1 { margin-inline-end: auto; }
 .modern-sale #parked-list div button { width: 100%; text-align: start; overflow-wrap: anywhere; margin-block-end: 10px; }
+.modern-sale #park-cart { inline-size: min(28em,95vw); overflow-wrap: anywhere; }
+.modern-sale #hold-adjustments:not(:empty) { display: grid; gap: 6px; }
+.modern-sale #hold-adjustments button {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+    gap: 4px 12px; min-inline-size: 0; min-block-size: 44px; text-align: start;
+}
+.modern-sale #hold-adjustments button:is(:hover,:focus-visible) { background: var(--soft); }
 .modern-sale #parked-list small { display: block; margin-block-start: 4px; }
 .modern-sale #parked-list footer { margin-block-start: 10px; }
 

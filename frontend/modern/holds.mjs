@@ -1,3 +1,5 @@
+import { chargeTotal } from './charges.mjs';
+import { tipLabel } from './tips.mjs';
 import { holdLabels } from './hold.labels.mjs';
 import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
@@ -115,7 +117,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     panel.innerHTML=`
         <h2 id="park-title">Hold sale</h2>
         <p id="hold-buyer"></p><dl><dt>Total</dt><dd></dd></dl>
-        <p id="hold-help"></p><p role="alert"></p>
+        <p id="hold-help"></p><div id="hold-adjustments"></div><p role="alert"></p>
         <footer><button id="stay">Back</button><button class="primary" id="park-confirm">Hold sale</button></footer>`;
     panel.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(panel);
@@ -130,12 +132,52 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         const quote=current();
         if(!quote || saving || unknown || (seller && !seller.valid())) return;
         const {draft,total,pricing}=quote;
-        const issue=notes?.conflict(true) || (draft.create_customer_on_save?t('lang_hold_save_buyer','Save the customer separately before holding this cart.'):
-            draft.coupon_code || draft.redeem_points?t('lang_hold_remove_rewards','Remove coupons and points before holding. Apply them at payment.'):
-            draft.charges?.length?t('lang_additional_charges','Additional charges')+' · '+t('lang_remove','Remove'):
-            draft.tip_amount?t('lang_hold_remove_tip','Remove the staff tip before holding. Add it at payment.'):
+        // Show only adjustments on this draft. A review opens the existing
+        // editor and never strips a discount or submits the sale.
+        const adjustments=get('#hold-adjustments');
+        adjustments.replaceChildren();
+        const blockers=[
+            [draft.coupon_code,'coupon',t('lang_coupon','Coupon'),draft.coupon_code,draft.coupon_code && money(-draft.coupon_expected_discount)],
+            [draft.redeem_points,'points',t('lang_points','Points'),draft.redeem_points,draft.redeem_points && money(-draft.loyalty_expected_value)],
+            [draft.charges?.length,'charges',t('lang_additional_charges','Additional charges'),draft.charges?.length && money(chargeTotal(draft.charges))],
+            [draft.tip_amount,'staff-tip',tipLabel(t,draft.tip_in_total),draft.tip_amount && money(draft.tip_amount)]
+        ].filter(([present])=>present);
+        const reviewHelp=/^en(-|$)/i.test(locale || 'en')?'Remove these adjustments before holding the sale.':
+            t('lang_remove','Remove')+' · '+t('lang_rd_required','Required');
+        const prerequisite=notes?.conflict(true) || (draft.create_customer_on_save?
+            t('lang_hold_save_buyer','Save the customer separately before holding this cart.'):'');
+        const issue=prerequisite || (blockers.length?reviewHelp:
             pricing.discountPolicy?.needsApproval?t('lang_hold_remove_discount','Remove the discount requiring approval before holding.'):
             total===0?t('lang_hold_zero','Review this zero-total sale before completing it.'):'');
+        if(blockers.length && !prerequisite){
+            for(const [,id,label,...values] of blockers){
+                const button=document.createElement('button');
+                button.type='button';
+                button.setAttribute('aria-haspopup','dialog');
+                const caption=document.createElement('span');
+                caption.textContent=label;
+                for(const value of values.filter(Boolean)){
+                    const detail=document.createElement('bdi');
+                    detail.textContent=value;
+                    caption.append(' · ',detail);
+                }
+                const edit=document.createElement('span');
+                edit.textContent=t('lang_action_edit','Edit');
+                button.append(caption,edit);
+                button.onclick=()=>{
+                    if(saving || unknown || !panel.open)return;
+                    const target=get('#'+id);
+                    if(current()!==quote || !target || target.disabled || target.hidden){
+                        error.textContent=t('lang_hold_cart_changed','Cart changed. Go back and review it.');
+                        return;
+                    }
+                    panel.close();
+                    target.focus();
+                    target.click();
+                };
+                adjustments.append(button);
+            }
+        }
         get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
         help.hidden=false;
@@ -144,9 +186,10 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         confirm.textContent=holdLabel;
         error.textContent='';
         const note=get('#discount-note').value.trim();
-        attempt={quote,key:crypto.randomUUID(),draft:{...draft,...notes?.fields(),...(seller?{salesperson_code:seller.value()}:{}),...(note?{discount_description:note}:{})}};
+        attempt=issue?undefined:{quote,key:crypto.randomUUID(),draft:{...draft,...notes?.fields(),...(seller?{salesperson_code:seller.value()}:{}),...(note?{discount_description:note}:{})}};
         panel.showModal();
         if(!issue)confirm.focus();
+        else adjustments.firstElementChild?.focus();
     });
     on(back,'click',()=>panel.close());
     // Repeated Escape can produce a non-cancelable native close request.

@@ -6,6 +6,11 @@ export function chargeAmount(text, locale, digits=2) {
     return Number.isFinite(amount) && amount>0 ? amount : null;
 }
 
+// Display the server-quoted fees, including tax, wherever the basket is reviewed.
+export function chargeTotal(charges) {
+    return charges.reduce((sum,fee)=>sum+fee.amount+(fee.tax_amount||0),0);
+}
+
 // Only commit the staged list when the cashier accepts the service quote.
 export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,locale,currency,digits,price,apply}) {
     const launch=document.createElement('button');
@@ -188,8 +193,7 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
             return;
         }
         const label=charges.length===1?charges[0].name:title+' ('+editAmount(charges.length)+')';
-        const total=charges.reduce((sum,fee)=>sum+fee.amount+(fee.tax_amount||0),0);
-        const formatted=money(total);
+        const formatted=money(chargeTotal(charges));
         launch.replaceChildren(isolated(label),' · ',isolated(formatted));
         launch.setAttribute('aria-label',t('lang_action_edit','Edit')+' '+title+' · '+label+' '+formatted);
     };
