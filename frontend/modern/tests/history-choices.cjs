@@ -221,6 +221,24 @@ module.exports = async function historyChoices(page,{origin,db}) {
  await page.waitForFunction(()=>document.activeElement.matches('#sales_doc [data-t-title="lang_show_or_hide_the_list"]'),{timeout:4000});
  await page.keyboard.press('Escape');
  await backAtBill('Escape');
+ // Exercise the real pager with a small page size and the same three receipts.
+ await page.evaluate(()=>{PosnicPro.sales.HIST_PAGE_SIZE=2; PosnicPro.sales.loadHistory(1);});
+ const secondPage='#sales_list_paging .q-pg-num:nth-of-type(2) button';
+ await page.waitForSelector(secondPage,{visible:true,timeout:10000});
+ await page.click(secondPage);
+ await page.waitForFunction(()=>PosnicPro.sales._lastHistoryQuery?.page===2 &&
+    document.querySelectorAll('#sales_list_rows .sl-bill button').length===1,{timeout:10000});
+ const secondBill=await page.$eval('#sales_list_rows .sl-bill button',button=>{
+    button.focus(); return button.textContent;
+ });
+ await page.keyboard.press('Enter');
+ await page.waitForSelector(close,{visible:true,timeout:12000});
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(bill=>location.hash==='#/sales' &&
+    PosnicPro.sales._lastHistoryQuery?.page===2 && document.activeElement.textContent===bill &&
+    document.activeElement.matches('#sales_list_rows .sl-bill button'),{timeout:10000},secondBill);
+ console.log('STATE page two focus',secondBill);
+ await capture('history-return');
  await page.evaluate(()=>{location.hash='#/dashboard';});
  await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:10000});
  console.log('STATE history receipt',grand);
