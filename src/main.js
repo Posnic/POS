@@ -1364,6 +1364,9 @@ async function connectVerifiedCloudDevice(activation, base) {
   } catch (error) {
     return { ok: false, canResume: true, error: error.message || 'Cloud sync could not start. Please retry.' };
   }
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop') {
+    global.apiServer?.startTerminalListener?.();
+  }
   console.log('[Cloud] Device activated:', deviceId);
   createMenu(); // refresh: local-only entries (e.g. Backup Manager) hide
   if (tray && tray.rebuildMenu) tray.rebuildMenu();
