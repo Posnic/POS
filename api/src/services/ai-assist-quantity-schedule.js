@@ -52,10 +52,7 @@ function parse(input) {
   const command = match[1]
     .replace(/['‘“"](buy [a-z0-9]+ get [a-z0-9]+ free)['’”"]/i, '$1')
     .replace(/ deal$/i, ' offer')
-    .replace(/\b(buy|get) ([a-z]+)\b/gi, (part, verb, count) => {
-      const n = numbers.indexOf(count.toLowerCase());
-      return n < 0 ? part : verb + ' ' + n;
-    });
+    .replace(/\b(buy|get) ([a-z]+)\b/gi, (part, verb, word) => verb + ' ' + count(word));
   return { command, weekday, start: weekday < 0 ? match[2] : null, end: match[3] || null };
 }
 
@@ -64,4 +61,8 @@ function nextDate(zone, weekday) {
   return today.add((weekday - today.day() + 7) % 7 || 7, 'days').format('YYYY-MM-DD');
 }
 
-module.exports = { parse, nextDate };
+function count(text) {
+  const n = numbers.indexOf(text.toLowerCase());
+  return n < 0 ? text : String(n);
+}
+module.exports = { parse, nextDate, count };

@@ -64708,6 +64708,73 @@ test('one personal coupon across two competing tills',async()=>{
  if(process.env.COUPON_RACE)fs.writeFileSync(process.env.COUPON_RACE,JSON.stringify({requests,calls,sales,ledger,stock,available,entries},null,2));
 });
 
+test('product quantity offers keep the exact item through approval and mixed-bill checkout',async t=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
+ await setMode('auto');
+ const coke=await item('C-500',{name:'Coke 500ml',selling_price:40,tax_type:'inclusive',available_quantity:30});
+ const diet=await item('DIET',{name:'Diet Coke',selling_price:90,tax_type:'inclusive',available_quantity:30});
+ await item('OTHER',{name:'Coke 500ml',branch_id:otherBranch});
+ await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+ const confirm=r=>'reviews/'+r.proposal+'/confirm',items=db.collection('items'),coupons=db.collection('coupons');
+ const initialOrders=await db.collection('purchase_orders').countDocuments(scope);
+ const question='Create a coupon FIZZ for buy 2 get 1 free on Coke 500ml';
+ await post('ask',{question},{bearer:staffToken,status:403});
+ for(const prompt of ['Buy 2 Coke 500ml get 1 free','Make a buy 2 get 1 free offer on SKU C-500','Create a buy 2 get 1 free promotion for Coke 500ml']){
+   const r=await ask(prompt);
+   assert.equal(r.catalog_kind,'quantity_coupon',r.answer);
+   assert.ok(r.proposal&&!r.purchase_review);
+   assert.deepEqual(r.presentation.rows[2],['Products','Coke 500ml · SKU C-500']);
+ }
+ const weekend=await ask('Set up buy two get one free on Diet Coke next weekend');
+ const window=Object.fromEntries(weekend.presentation.rows);
+ const sat=require('moment-timezone').tz('Asia/Kolkata').startOf('isoWeek').add(12,'days');
+ assert.equal(window.Starts,sat.format('YYYY-MM-DD'));
+ assert.equal(window['Last day'],sat.add(1,'day').format('YYYY-MM-DD'));
+ assert.equal(window.Products,'Diet Coke · SKU DIET');
+ const compound=await ask('Create a buy 2 get 1 free offer for Coke 500ml and Diet Coke');
+ assert.ok(!compound.proposal&&!compound.pendingQuantityCoupon);
+ const pct=await ask('Give 10% off when someone buys 5 or more Coke 500ml');
+ assert.deepEqual(pct.presentation.rows.slice(1,3),[['Offer','10% off 5 or more'],['Products','Coke 500ml · SKU C-500']]);
+ const stale=await ask(question);
+ await items.updateOne({_id:coke},{$set:{itemid:'COLA'}});
+ await post(confirm(stale),{},{status:409});
+ assert.equal(await coupons.countDocuments({...scope,code:'FIZZ'}),0);
+ await items.updateOne({_id:coke},{$set:{itemid:'C-500'}});
+ const duplicate=await item('C-ALT',{name:'Coke 500ml'});
+ const choose=await ask(question);
+ assert.ok(!choose.proposal&&/SKU/.test(choose.answer));
+ const review=await post('ask',{question:'SKU C-500',conversation_id:choose.conversation_id});
+ assert.deepEqual(review.presentation.rows.slice(0,3),[['Checkout code','FIZZ'],['Offer','Buy 2, get 1 free'],['Products','Coke 500ml · SKU C-500']]);
+ assert.equal(await coupons.countDocuments({...scope,code:'FIZZ'}),0);
+ const saved=await post(confirm(review));
+ const code='FIZZ',coupon=await coupons.findOne({...scope,code});
+ assert.equal(coupon.quantity_rule.item,String(coke));
+ assert.match(saved.answer,/Coke 500ml/);
+ assert.equal(await coupons.countDocuments({...scope,code:'FIZZ'}),1);
+ const stock=async()=>Promise.all([coke,diet,duplicate].map(async _id=>(await items.findOne({_id})).available_quantity));
+ const before=await stock();
+ const lines=[{id:String(coke),qty:3,total:120},{id:String(diet),qty:3,total:270}];
+ const quote=rows=>require('../../src/services/coupon-quantity').quote(coupon.quantity_rule,rows);
+ assert.equal(quote([lines[1]]).valid,false);
+ assert.equal(quote([{...lines[0],qty:2,total:80},lines[1]]).valid,false);
+ const valid=await call('/api/coupons/validate',{method:'POST',body:{code,billTotal:390,lines}});
+ assert.equal(valid.discount,40);
+ const body={coupon_code:code,coupon_quote:40,billing_transaction_id:'named-fizz',sales_total:390,payment_mode:'Cash',multi_payment:{Cash:350},
+   items:lines.map(l=>({item_id:l.id,item_quantity:l.qty,item_price_total:l.total,sale_inline_item_price:l.total/l.qty,tax:0,tax_type:'inclusive'}))};
+ await call('/api/sales',{method:'POST',body:{...body,coupon_quote:130},status:400});
+ assert.deepEqual(await stock(),before);
+ await call('/api/sales',{method:'POST',body});
+ const bill=await db.collection('sales').findOne({...scope,coupon_code:code});
+ const after=await stock();
+ assert.deepEqual(after,[27,27,10]);
+ assert.equal(bill.sales_total,350);
+ assert.equal(bill.coupon_discount_value,40);
+ const redemptions=await db.collection('coupon_redemptions').find({...scope,code}).toArray();
+ assert.equal(redemptions.length,1);
+ assert.equal(String(redemptions[0].sale_id),String(bill._id));
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),initialOrders);
+});
+
 test('quantity promotion approvals and till reconciliation',async()=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
  await setMode('auto');

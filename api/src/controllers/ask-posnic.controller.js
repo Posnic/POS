@@ -1585,11 +1585,15 @@ class AskPosnicController {
       const drafts = require('../services/ask-posnic-inventory-drafts.service');
       const reorderRequest = drafts.reference(question);
       const budgetRequest = require('../services/ai-assist-purchase-budget').matches(question);
-      let namedOrder = !budgetRequest && inventoryChat.supplierOrder(question);
+      const buyOffer =
+        /^(?:(?:please|can you|could you|would you)\s+)*buy\s+.+?\bget\s+\w+ free\b/i.test(
+          question.trim()
+        );
+      let namedOrder = !buyOffer && !budgetRequest && inventoryChat.supplierOrder(question);
       const cost = inventoryChat.unitCost(question);
       let purchase = namedOrder
         ? namedOrder.lines
-        : !budgetRequest && inventoryChat.purchaseLine(question);
+        : !buyOffer && !budgetRequest && inventoryChat.purchaseLine(question);
       const quantityReply = require('../services/ai-assist-order-lines').startsWithQuantity(
         question
       );
@@ -2633,6 +2637,7 @@ class AskPosnicController {
       let op =
         (await catalog.resumeAvailability(req, question)) ||
         catalog.parse(question) ||
+        (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
         (await catalog.resumePrice(req, question)) ||
         (await require('../services/ai-assist-budget-coupon').follow(req, question)) ||
