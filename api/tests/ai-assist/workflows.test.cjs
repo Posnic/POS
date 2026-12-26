@@ -35873,14 +35873,13 @@ test('inventory conversation follows a product through repricing and cash review
     JSON.stringify({turns,payment,bills,movements,retry:retry.sales_id},(k,v)=>k==='cash_review'?undefined:v));
 });
 
-if(process.env.ASSIST_CHAIN_SCREENS)for(const width of [320,390,768,1440])
-test('inventory conversation widget confirms the selected product only after a cash decision at '+width,async t=>{
-  const dir=process.env.ASSIST_CHAIN_SCREENS;
+for(const [dir,catalog] of [[process.env.ASSIST_CHAIN_SCREENS,false],[process.env.ASSIST_CATALOG_CASH,true]])if(dir)for(const width of [320,390,768,1440])
+test((catalog?'catalog cash handoff widget':'inventory conversation widget')+' confirms the selected product only after a cash decision at '+width,async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
   const id=await item('JUICE-01',{name:'Mango juice',selling_price:42,available_quantity:3});
-  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,'Stock for Mango juice',false,width<500?680:890);
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,catalog?'we have Mango juice already ?':'Stock for Mango juice',false,width<500?680:890);
   const send=async q=>{
     await page.waitForSelector('#ai-assist-chat textarea:enabled');
     await page.type('#ai-assist-chat textarea',q);
@@ -35891,11 +35890,19 @@ test('inventory conversation widget confirms the selected product only after a c
     assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
     await panel.screenshot({path:path.join(dir,width+'-'+name+'.png')});
   };
-  await waitText('.assist-feed','In stock');
-  await send('How much for two of those?');
-  await waitText('.assist-feed','84.00');
-  await capture('estimate');
-  await send('Sell them for cash');
+  if(catalog){
+    await waitText('.assist-feed','already exists');
+    await send('Sell it for cash');
+    await waitText('.assist-feed','How many should I sell for cash?');
+    await capture('quantity');
+    await send('two please');
+  }else{
+    await waitText('.assist-feed','In stock');
+    await send('How much for two of those?');
+    await waitText('.assist-feed','84.00');
+    await capture('estimate');
+    await send('Sell them for cash');
+  }
   await page.waitForSelector('.assist-cash-tender input',{visible:true});
   await page.type('.assist-cash-tender input','100');
   await waitText('.assist-cash-tender','16.00');
@@ -35907,7 +35914,7 @@ test('inventory conversation widget confirms the selected product only after a c
   await capture('receipt');
   const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm'))
     .map(e=>({question:e.question,intent:e.response.intent,status:e.status,answer:e.response.answer})));
-  assert.deepEqual(calls.slice(0,3).map(e=>e.intent),['item_availability','price_estimate','cash_sale_action']);
+  assert.deepEqual(calls.slice(0,3).map(e=>e.intent),['item_availability',catalog?'price_estimate_help':'price_estimate','cash_sale_action']);
   assert.equal(calls.length,4);
   assert.ok(calls.every(e=>e.status===200));
   const bills=await db.collection('sales').find(scope,{projection:{sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
@@ -78683,4 +78690,102 @@ test('report preview clock explains Community limits without proposing a deliver
   assert.match((await follow('how to find low stock ?')).answer,/Open Low Stock/);
   assert.doesNotMatch((await follow('6 pm')).answer,/Scheduled reports require/);
   assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
+test('catalog cash handoff rechecks the item and prepares only the requested quantity for review',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const id=await item('COKE',{name:'Coke',selling_price:40,available_quantity:7});
+  const result=await ask('we have coke already ?');
+  assert.equal(result.intent,'item_availability',result.answer);
+  const items=db.collection('items');
+  await items.updateOne({_id:id},{$set:{name:'Cola',selling_price:45}});
+  await item('COKE-X',{name:'Coke',selling_price:12,available_quantity:80});
+  const draft=await post('ask',{conversation_id:result.conversation_id,question:'Sell two of them for cash'});
+  assert.equal(draft.intent,'cash_sale_action',draft.answer);
+  assert.ok(draft.cash_review);
+  assert.deepEqual(draft.receipt_summary.lines.map(l=>[l.item_id,l.item_name,l.qty]),[[String(id),'Cola',2]]);
+  assert.equal(draft.receipt_summary.total,90);
+  assert.equal((await items.findOne({_id:id})).available_quantity,7);
+  for(const name of ['sales','transaction','stocklogs'])assert.equal(await db.collection(name).countDocuments(scope),0);
+  const payment={revision:0,cash_received:'100'};
+  const route='cash-sales/'+draft.cash_review+'/confirm';
+  const paid=await post(route,payment);
+  const retry=await post(route,payment);
+  assert.equal(retry.sales_id,paid.sales_id);
+  const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray();
+  const movements=await db.collection('stocklogs').find({view_item_id:id},{projection:{opening_balance:1,closing_balance:1}}).toArray();
+  assert.equal(bills.length,1);
+  const bill=bills[0];
+  assert.deepEqual([bill.sales_total,bill.payment_status,bill.cash_received,bill.change_due],[2*45,'Paid',100,100-2*45]);
+  assert.deepEqual(movements.map(m=>[m.opening_balance,m.closing_balance]),[[7,5]]);
+  assert.equal((await items.findOne({_id:id})).available_quantity,5);
+  assert.equal((await items.findOne({itemid:'COKE-X'})).available_quantity,80);
+
+});
+
+test('catalog cash handoff asks for a count and accepts the next quantity without inferring one',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const id=await item('COLA',{name:'Coke',selling_price:40,available_quantity:7});
+  for(const q of ['2','two please','Sell two of them for cash']){
+    const first=await ask('we have coke already ?');
+    const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+    const missing=await follow('Sell it for cash');
+    assert.match(missing.answer,/How many/);
+    assert.ok(!missing.cash_review&&!missing.proposal);
+    const review=await follow(q);
+    assert.equal(review.intent,'cash_sale_action',review.answer);
+    assert.equal(review.receipt_summary.total,80);
+    assert.equal(review.receipt_summary.lines[0].item_id,String(id));
+    const history=await call(assistant+'history/'+first.conversation_id);
+    assert.doesNotMatch(JSON.stringify(history),/basket_context/);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,7);
+});
+
+test('catalog cash handoff keeps default tax on a new product and still requires payment confirmation',async()=>{
+  await taxCorrectionFixture();
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const first=await ask('add coke to the items price 40rs plus tax');
+  assert.match(first.answer,/18% default tax/i);
+  const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+  const review=await next('Sell two of them for cash');
+  assert.ok(review.cash_review,review.answer);
+  assert.equal(review.receipt_summary.total,94.4);
+  assert.equal(review.receipt_summary.lines[0].item_id,first.itemId);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const payment={revision:0,cash_received:'100'};
+  const route='cash-sales/'+review.cash_review+'/confirm';
+  const paid=await post(route,payment);
+  assert.equal((await post(route,payment)).sales_id,paid.sales_id);
+  const bills=await db.collection('sales').find(scope).toArray();
+  assert.deepEqual(bills.map(b=>[b.sales_total,b.cash_received,b.change_due,b.payment_status]),[[94.4,100,5.6,'Paid']]);
+});
+
+test('catalog cash handoff drops the pending quantity after a different question and rechecks access',async()=>{
+  await setMode('ask');
+  await item('COLA',{name:'Coke',selling_price:40,available_quantity:7});
+  const start=async()=>{
+    const first=await ask('we have coke already ?');
+    const follow=(question,status=200)=>post('ask',{conversation_id:first.conversation_id,question},{status});
+    assert.match((await follow('Sell it for cash')).answer,/How many/);
+    return follow;
+  };
+  const pending=await db.collection('assist_cash_reviews').countDocuments();
+  const old=await start();
+  await old('How to find low stock?');
+  assert.ok(!(await old('2')).cash_review);
+  const current=await start();
+  await setMode('read');
+  await current('two',403);
+  assert.equal(await db.collection('assist_cash_reviews').countDocuments(),pending);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });

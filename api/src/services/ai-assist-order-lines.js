@@ -61,6 +61,7 @@ const spokenQuantity =
   units.join('|') +
   '))?';
 const quantity = '(?:' + numeric + '|an?|' + spokenQuantity + ')';
+const standaloneCount = new RegExp('^(' + numeric + '|' + spokenQuantity + ')(?: please)?$', 'i');
 const adjacentCount = new RegExp('(?:^|\\s)(' + quantity + ')(?:\\s*[x×])?\\s+$', 'i');
 const counted = new RegExp('^(' + quantity + ')(?:\\s*([x×]))?\\s+(.+)$', 'i');
 // Only explicit multiplication makes a trailing digit a quantity. Coke 300 stays intact.
@@ -425,6 +426,10 @@ module.exports = {
   chatLines,
   spokenNumber,
   adjacentCount: (prefix) => adjacentCount.exec(prefix)?.[1],
+  standaloneQuantity(text) {
+    const match = standaloneCount.exec(text);
+    return match ? Number(normalizedNumber(match[1])) : undefined;
+  },
   countedItem(text) {
     const head = text.match(counted) || text.match(compact);
     const tail = !head && tailCount(text);
