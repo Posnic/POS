@@ -3792,33 +3792,52 @@ PosnicPro.tableorder = PosnicPro.tableOrders;
 
 PosnicPro.payment = {
     triggerModules: function () {
-        PosnicPro.showAddModal('payment');
-        $('.payment_id').val('');
-            $('#payment-heading').text(PosnicPro.i18n.t('lang_new_title', 'Add'));
-            $('#payment_text_change').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
-        var loader = $(".loader-tax");
-        loader.find(".loadingSpinner:first").remove();
-        $('#payment_reset').show();
-        $('.payment_edit_reset').hide();
+        PosnicPro.payment.openEditor('');
     },
     triggerTaxEdit: function (id) {
-        var module = $('#setting_payment_edit_' + id);
-        PosnicPro.showAddModal('payment');
-        $('.payment_id').val(id);
-        $('#payment_value').val(module.data('paymentvalue'));
-        $('#tax-heading').text(PosnicPro.i18n.t('lang_action_edit', 'Edit'));
-            $('#payment-heading').text(PosnicPro.i18n.t('lang_action_edit', 'Edit'));
-            $('#payment_text_change').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
-        $('#payment_reset').hide();
-        $('.payment_edit_reset').show();
-        $('.payment_edit_reset').attr("id", id);
+        PosnicPro.payment.openEditor(id);
+    },
+    openEditor: function (id) {
+        var panel = $('#infobar-settings-sidebar-payment');
+        var form = panel.find('#payment_add_form');
+        var source = id ? document.getElementById('setting_payment_edit_' + id) : null;
+        if (id && !source) return;
+        form.data('paymentEditor', {});
+        form.validate().resetForm();
+        form.find('#payment_value').removeAttr('aria-invalid aria-describedby').css('border-color', '');
+        form.find('.payment_id').val(id);
+        panel.find('#payment-heading').text(id ? PosnicPro.i18n.t('lang_action_edit', 'Edit') : PosnicPro.i18n.t('lang_new_title', 'Add'));
+        panel.find('#payment_text_change').text(id ? PosnicPro.i18n.t('lang_updatebtn_title', 'Update') : PosnicPro.i18n.t('lang_save_title', 'Save'));
+        panel.find('#payment_reset').toggle(!id);
+        panel.find('.payment_edit_reset').toggle(!!id);
         $('.mobile_tooltip').tooltip('hide');
+        PosnicPro.showAddModal('payment');
+        form.find('#payment_value').val(source ? source.getAttribute('data-paymentvalue') : '').trigger('focus').trigger('select');
+    },
+    closeEditor: function () {
+        // Keep the populated Payments tab and its scroll position on dismiss.
+        if (!$('#pay-sub-modes').is(':visible')) return false;
+        var panel = $('#infobar-settings-sidebar-payment');
+        var id = panel.find('.payment_id').val();
+        panel.removeClass('sidebarshow');
+        $('.infobar-settings-sidebar-overlay').css({background:'transparent', position:'initial'});
+        var active = hasher.changed.active;
+        hasher.changed.active = false;
+        try {
+            hasher.setHash('settings/general');
+            currentHash = 'settings/general';
+        } finally {
+            hasher.changed.active = active;
+        }
+        var source = id && document.getElementById('setting_payment_edit_' + id);
+        (source || document.querySelector('#pay-sub-modes a[href="#/settings/payment/new"]'))?.focus();
+        return true;
     },
     triggerTaxDelete: function (id) {
         PosnicPro.payment.deletePaymentField(id);
     },
-    paymentTable: function () {
-        var loader = $(".loader-table-tax");
+    paymentTable: function (focusId) {
+        var loader = $("#view_payment").closest(".loader-table-tax");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         var table = $('#view_payment');
         var params = {
@@ -3850,6 +3869,9 @@ PosnicPro.payment = {
                         payment_value: row.payment_value, enabled: row.enabled !== false
                     };
                 }
+                if (focusId && table.is(':visible') && document.activeElement === document.body) {
+                    document.getElementById('setting_payment_edit_' + focusId)?.focus();
+                }
                 // Only refresh payment UI if we're on the sales page
                 var currentHash = window.location.hash;
                 if (currentHash && currentHash.includes('sales')) {
@@ -3872,66 +3894,58 @@ PosnicPro.payment = {
         });
     },
     addPaymentField: function () {
-        if ($('#payment_value').val() !== '') {
-            var loader = $(".loader-tax");
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
-            var params = {
-                url: 'setting/addPaymentData',
-                data: JSON.stringify(PosnicPro.getFormData($('#payment_add_form')))
-            };
-            PosnicPro.post(params, function (response) {
-                if (response.type === 'success') {
-                    PosnicPro.payment.paymentTable();
-                    PosnicPro.payment.paymentClearForm();
-
-                    /*
-                     * STAY OPEN, READY FOR THE NEXT ONE.
-                     *
-                     * A shop setting up its payment methods enters several in
-                     * a row - Cash, UPI, Card, Zomato - and the panel closed
-                     * itself after each one, so every entry cost a reopen.
-                     * Owner: "also dont close after save. lets ready to
-                     * insert new. if user wants, then he can close or press
-                     * esc."
-                     *
-                     * The form is already cleared above, so the cursor goes
-                     * back to the name box and typing continues. Closing is
-                     * the Close button or Escape, both of which the person
-                     * chooses - see the Escape handler in PosnicPro.js.
-                     */
-                    $('#payment_value').val('').trigger('focus');
-
-                    loader.find(".loadingSpinner:first").remove();
-                }
-                PosnicPro.alert(response.type, response.message);
-            }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
-            });
-        }
+        PosnicPro.payment.saveMethod(false);
     },
     editPaymentField: function () {
-        var loader = $(".loader-tax");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
+        PosnicPro.payment.saveMethod(true);
+    },
+    saveMethod: function (editing) {
+        var panel = $('#infobar-settings-sidebar-payment');
+        var form = panel.find('#payment_add_form');
+        if (form.attr('aria-busy') === 'true') return;
+        var data = PosnicPro.getFormData(form);
+        var name = form.find('#payment_value');
+        var instance = form.data('paymentEditor');
         var params = {
-            url: 'setting/editPaymentForm',
-            data: JSON.stringify(PosnicPro.getFormData($('#payment_add_form')))
+            url: editing ? 'setting/editPaymentForm' : 'setting/addPaymentData',
+            data: JSON.stringify(data)
         };
-        PosnicPro.put(params, function (response) {
+        form.attr('aria-busy', 'true');
+        form.find(':submit').prop('disabled', true);
+        var spinner = $('<div class="loadingSpinner"></div>').appendTo(panel.find('.loader-tax'));
+        function finish() {
+            spinner.remove();
+            form.removeAttr('aria-busy');
+            form.find(':submit').prop('disabled', false);
+            // A slow response must not erase a later draft or close a reopened panel.
+            return panel.hasClass('sidebarshow') && form.data('paymentEditor') === instance &&
+                name.val() === data.payment_value;
+        }
+        function completed(response) {
+            var current = finish();
             if (response.type === 'success') {
-                PosnicPro.payment.paymentClearForm();
-                PosnicPro.payment.paymentTable();
-                $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
-                $("#infobar-settings-sidebar-tax").removeClass("sidebarshow");
-                hasher.setHash('settings');
+                if (current && editing) {
+                    if (!PosnicPro.payment.closeEditor()) panel.find('.infobar-settings-close').first().trigger('click');
+                } else if (current) {
+                    // Keep Add open for consecutive entries. Escape or Close leaves the panel.
+                    PosnicPro.payment.paymentClearForm();
+                }
+                PosnicPro.payment.paymentTable(current && editing ? data.payment_id : null);
+            } else if (current) {
+                name.trigger('focus');
             }
-            loader.find(".loadingSpinner:first").remove();
             PosnicPro.alert(response.type, response.message);
-            $('.mobile_tooltip').tooltip('hide');
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }
+        function failed(xhr) {
+            if (finish()) name.trigger('focus');
+            var response = xhr.responseJSON;
+            if (!response && xhr.responseText) {
+                try { response = JSON.parse(xhr.responseText); } catch (_) { /* Non-JSON error */ }
+            }
+            PosnicPro.alert('error', response?.message || PosnicPro.i18n.t('lang_request_failed', 'Request failed'));
+        }
+        if (editing) PosnicPro.put(params, completed, failed);
+        else PosnicPro.post(params, completed, failed);
     },
     deletePaymentField: function (id) {
         if (PosnicPro.deleteConfirmation) {
@@ -3961,10 +3975,12 @@ PosnicPro.payment = {
         window['PosnicPro']['payment']['' + PosnicPro.callbackRegistry.name](PosnicPro.callbackRegistry.arguments);
     },
     paymentClearForm: function () {
-        $("#payment_add_form").trigger("reset");
+        var form = $('#payment_add_form');
+        form.validate().resetForm();
+        form.find('#payment_value').removeAttr('aria-invalid aria-describedby').css('border-color', '').val('').trigger('focus');
     },
-    resetEditButton: function (id) {
-        PosnicPro.payment.triggerTaxEdit(id);
+    resetEditButton: function () {
+        PosnicPro.payment.triggerTaxEdit($('#payment_add_form .payment_id').val());
     }
 };
 
@@ -4664,11 +4680,15 @@ $("#denom_add_form").validate({
     }
 });
 $("#payment_add_form").validate({
-    highlight: function (element, errorClass) {
-        $(element).css("border-color", "#f9616d");
+    errorPlacement: function (error, element) {
+        error.attr({id:'payment-method-error', role:'alert'}).addClass('font-weight-bold').insertAfter(element);
     },
-    unhighlight: function (element, errorClass) {
-        $(element).css("border-color", "#eae8e8");
+    highlight: function (element) {
+        $(element).attr({'aria-invalid':'true', 'aria-describedby':'payment-method-error'})
+            .css('border-color', 'var(--theme-danger-color)');
+    },
+    unhighlight: function (element) {
+        $(element).removeAttr('aria-invalid aria-describedby').css('border-color', '');
     },
     rules: {
         payment_value: {
@@ -4679,7 +4699,7 @@ $("#payment_add_form").validate({
     },
     messages: {
         payment_value: {
-            required: "Enter a payment amount",
+            required: function () { return PosnicPro.i18n.t('lang_enter_name', 'Enter Name'); },
             minlength: "value must be at least 1 characters",
             maxlength: "value should not be more than 12 characters"
         }
@@ -4707,8 +4727,8 @@ $("#denom_add_form").submit(function (event) {
 });
 $("#payment_add_form").submit(function (event) {
     event.preventDefault();
-    if ($('#payment_add_form').valid()) {            // checks form for validity
-        if ($('.payment_id').val() !== '') {
+    if ($(this).valid()) {
+        if ($(this).find('.payment_id').val() !== '') {
             PosnicPro.payment.editPaymentField();
         } else {
             PosnicPro.payment.addPaymentField();

@@ -17,6 +17,12 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        const paymentEditor=process.argv.includes('--payment-editor');
+        if(paymentEditor){
+            const owner=await fixture.db.collection('users').updateOne(
+                {username:'bakery',usertype:'owner'},{$set:{'access.branch':{read:true,write:true}}});
+            assert.equal(owner.matchedCount,1);
+        }
         const couponTest=process.argv.includes('--coupon-flow');
         const tipTest=process.argv.includes('--staff-tip');
         if(couponTest)await branches.updateOne({branch_name:'Test Bakery'},{$set:{module_marketing_enable:true}});
@@ -104,6 +110,7 @@ async function run(){
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
         if(headerBranches)return await headerBranches(page);
+        if(paymentEditor)return await require('./payment-editor.cjs')(page,fixture);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(process.argv.includes('--catalog-display'))return await require('./catalog-display.cjs')(page,fixture);
         if(customerDisplay){

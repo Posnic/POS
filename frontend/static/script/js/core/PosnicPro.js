@@ -6283,6 +6283,10 @@ $(".infobar-settings-close").on("click", function (e) {
             return;
         }
     }
+    if ($(this).data('id') === 'payment' && PosnicPro.payment.closeEditor()) {
+        e.preventDefault();
+        return;
+    }
     /*
      * A slide-over opened OVER a mini-dossier pane (a category's sales
      * activity, an employee's full profile) is an overlay, not the owner
