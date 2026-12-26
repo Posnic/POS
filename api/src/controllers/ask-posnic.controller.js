@@ -1576,8 +1576,7 @@ class AskPosnicController {
       const access = require('../services/ai-assist-access');
       const inventoryChat = require('../services/ai-assist-inventory-chat');
       const drafts = require('../services/ask-posnic-inventory-drafts.service');
-      const comparisonOrder = await supplierPrices.orderRequest(req, question);
-      const reorderRequest = !comparisonOrder && drafts.reference(question);
+      const reorderRequest = drafts.reference(question);
       const budgetRequest = require('../services/ai-assist-purchase-budget').matches(question);
       let namedOrder = !budgetRequest && inventoryChat.supplierOrder(question);
       const cost = inventoryChat.unitCost(question);
@@ -1663,7 +1662,7 @@ class AskPosnicController {
       // Treat a report reference as a purchase request, including when a prior
       // supplier prompt was pending. Use the same permission gate for every source.
       if (reorderRequest) purchase = question;
-      if (comparisonOrder || purchase || namedOrder || pendingPurchase || expiry) {
+      if (purchase || namedOrder || pendingPurchase || expiry) {
         let data, mobileGroups;
         if (reorderRequest && req.assistAccess.state === 'community' && !req.assistAccess.cloud) {
           data = {
@@ -1692,6 +1691,8 @@ class AskPosnicController {
         } else {
           await requirePurchaseAccess(req, preferences);
           if (reorderRequest) requireReorderAccess(req, preferences);
+          // Interpret references only inside the authorised purchase path.
+          const comparisonOrder = await supplierPrices.orderRequest(req, question);
 
           const model = await dashboardController.ensureContext(req);
           const catalog = require('../services/ask-posnic-sale-draft.service');

@@ -49616,6 +49616,11 @@ test('supplier price comparison orders require a current unambiguous offer and e
  const cheapest=()=>ask('Who is the cheapest supplier for Coffee?');
  const order=async(question,report)=>post('ask',{question,conversation_id:report.conversation_id});
  const confirm=(review,status=200)=>post('actions/confirm',{token:review.purchase_review},{status});
+ const denied=await cheapest();
+ await prefs.updateOne(key,{$pull:{allowed_actions:'purchase_order'}});
+ await post('ask',{question:'Order 4 from them',conversation_id:denied.conversation_id},{status:403});
+ assert.equal(await count(),before);
+ await prefs.updateOne(key,{$addToSet:{allowed_actions:'purchase_order'}});
  const first=await ask('Compare supplier prices for Coffee over the last six months');
  const report=await order('Who’s cheapest?',first);
  const review=await order('Order 4 from them',report);
