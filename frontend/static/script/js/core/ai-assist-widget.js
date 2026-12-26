@@ -2843,7 +2843,7 @@ $(function () {
                             load.attr({'aria-busy':'true','aria-disabled':'true'});
                             status.text('Checking purchase prices…');
                             try{
-                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,
+                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,product:scope.product,
                                     intent,period:report.period,signature:scope.signature,monthly:view.monthly===true});
                                 if(!current())return;
                                 if(!Array.isArray(data?.rows) || data.rows.length!==view.totalRows ||
@@ -5263,7 +5263,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id){
                 const download=monthly=>async current=>{
-                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,
+                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,product:report.scope.product,
                         intent:report.intent,period:report.period,signature:report.scope.signature,monthly});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],monthly?'monthly-prices':'supplier-prices');
@@ -8560,11 +8560,12 @@ $(function () {
                     purchaseLineMatches(item,order.line_totals_cents[i])) &&
                 order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents);
     }
-    function renderSupplierOrders(orders,scope,prefix,phase,currency){
+    function renderSupplierOrders(orders,scope,prefix,phase,currency,source){
         const cards=[];
         for(const order of orders){
             const card=businessReport({
                 version:1,layout:'stockPlanning',title:prefix+order.supplier_name,
+                note:source?.day?order.supplier_name+' · Price recorded '+source.day+' before tax. Verify the cost before saving.':'',
                 stats:[[currency?'Draft total · '+currency:'Draft total',purchaseReviewTotal(order)]],
                 columns:['Item','Quantity','Unit cost','Line total'],
                 rows:order.items.map((item,i)=>[
@@ -8844,7 +8845,7 @@ $(function () {
                 reviewButton.remove();
                 track(reopen?'Ready for review':'Remaining orders ready for review');
                 const controls=$('<div class="assist-purchase-approval">');
-                renderSupplierOrders(orders,{},reopen?'Order · ':'Remaining · ','recovery',review.payload.review_currency);
+                renderSupplierOrders(orders,{},reopen?'Order · ':'Remaining · ','recovery',review.payload.review_currency,review.payload.price_source);
                 controls.appendTo(feed);
                 approvalButton(controls,reopen?label:i18n.t('lang_save_remaining_orders', 'Save remaining orders'),revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
             }).trigger('focus');
@@ -10890,7 +10891,7 @@ $(function () {
             if(r.purchase_review){
                 const signed=draftEnvelope(r.purchase_review,'purchase_order',r.purchase_action_id);
                 if(!signed)throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
-                renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency);
+                renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency,signed.payload.price_source);
                 dismissibleDraft(purchaseApproval(feed,r,revision),revision,r.purchase_action_id,'purchase_order',r.purchase_review);
                 feedback(r.exchange_id,r.feedback_state);
                 feed.scrollTop(feed[0].scrollHeight);

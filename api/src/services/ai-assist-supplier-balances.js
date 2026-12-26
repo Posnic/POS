@@ -54,6 +54,7 @@ function balanceTarget(question) {
   if (matches(text)) return;
   const owe = /^(?:please )?(?:how much|what) do (?:i|we) (?:still )?owe (?:to )?(.+)$/i.exec(text);
   const specific =
+    /^(?:how much|what) is (?:still )?outstanding (?:with|to) (.+)$/i.exec(text) ||
     /^(?:show (?:me )?)?(?:pending |unpaid |outstanding )?(?:supplier|vendor) (?:balance|dues|payments) for (.+)$/i.exec(
       text
     );
