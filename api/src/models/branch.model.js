@@ -697,7 +697,8 @@ class BranchModel {
       if (
         user?._id &&
         user.license &&
-        !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase())
+        (process.env.POSNIC_MANAGED_PROFILE ||
+          !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase()))
       ) {
         const actor = await this.model.db
           .collection('users')
@@ -705,10 +706,25 @@ class BranchModel {
             { _id: new Types.ObjectId(user._id), license: new Types.ObjectId(user.license) },
             { projection: { registers: 1 } }
           );
-        if (Array.isArray(actor?.registers) && actor.registers.length) {
+        if (
+          process.env.POSNIC_MANAGED_PROFILE &&
+          (!actor || (actor.registers != null && !Array.isArray(actor.registers)))
+        ) {
+          offered = [];
+        } else if (Array.isArray(actor?.registers) && actor.registers.length) {
           const allowed = new Set(actor.registers.map(registerLinkId));
           offered = registerData.filter((row) => allowed.has(row.register_id));
         }
+      }
+      if (process.env.POSNIC_MANAGED_PROFILE) {
+        offered =
+          user?._id && user.license
+            ? await require('../utils/managed-profile').assignedRegisters(
+                this.model.db,
+                branchId,
+                offered
+              )
+            : [];
       }
       const enabled = branch.cash_register_enable !== false;
       const mine = enabled ? offered.filter((row) => row.resume_session_id) : [];

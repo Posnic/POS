@@ -87,6 +87,18 @@ async function permitted(db, branchId, registerId = null) {
   );
 }
 
+// Limit both the visible list and automatic drawer resumption to the same
+// prepared register scope used when the sale is committed.
+async function assignedRegisters(db, branchId, rows) {
+  const bound = await assignmentFor(db);
+  if (!bound || !bound.branches.includes(String(branchId)) || !Array.isArray(bound.registers))
+    return [];
+  const match = bound.registers.find((r) => r?.branchId === String(branchId));
+  if (!Array.isArray(match?.ids)) return [];
+  const ids = new Set(match.ids);
+  return rows.filter((row) => ids.has(String(row.register_id)));
+}
+
 // A pulled user or branch can arrive before the last collection is ready.
 // Login and the chooser must continue to show the previous ready set.
 async function preparedEntries(db, entries) {
@@ -204,4 +216,4 @@ async function register(model, branchId, registerId, userId, licenseId) {
     )
   );
 }
-module.exports = { permitted, register, branchRequest, preparedEntries };
+module.exports = { permitted, register, branchRequest, preparedEntries, assignedRegisters };

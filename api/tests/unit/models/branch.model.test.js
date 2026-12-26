@@ -668,6 +668,66 @@ describe('BranchModel.getRegisterList', () => {
     expect(r.data.register_data).toEqual([]);
   });
 
+  test('managed terminal offers only its own drawer even if the user can resume a different one', async () => {
+    const original = process.env.POSNIC_MANAGED_PROFILE;
+    const branchId = validId();
+    const user = { _id: validObjId(), license: validObjId(), usertype: 'super_admin' };
+    const left = validObjId();
+    const right = validObjId();
+    const assignment = {
+      managed: true,
+      deviceId: 'terminal',
+      devicePolicy: {
+        version: 1,
+        revision: 1,
+        deviceType: 'branch_server',
+        mode: 'selected',
+        operating: [branchId],
+        offline: [branchId],
+        registers: [{ branchId, ids: [String(left)] }],
+      },
+    };
+    const read = jest
+      .spyOn(require('node:fs/promises'), 'readFile')
+      .mockResolvedValue(JSON.stringify(assignment));
+    try {
+      process.env.POSNIC_MANAGED_PROFILE = 'training';
+      mockModel.findOne.mockReturnValue({
+        lean: async () => ({
+          register: [{ register_id: left }, { register_id: right }],
+        }),
+      });
+      mockCollection.find = jest.fn(() => ({
+        toArray: async () => [
+          {
+            register_id: right,
+            current_user_id: user._id,
+            _id: validObjId(),
+            lock_device_id: 'here',
+          },
+        ],
+      }));
+      const actor = { registers: [left, right] };
+      mockCollection.findOne.mockImplementation(async (filter) =>
+        filter._id === '__status'
+          ? {
+              initialSyncComplete: true,
+              replicaReady: { revision: 1, deviceId: 'terminal', branches: [branchId] },
+            }
+          : actor
+      );
+      const list = async () => (await bm.getRegisterList(branchId, user, 'here')).data;
+      expect((await list()).register_data.map((r) => r.register_id)).toEqual([String(left)]);
+      expect((await list()).open_register).toBeNull();
+      actor.registers = [right];
+      expect((await list()).register_data).toEqual([]);
+    } finally {
+      read.mockRestore();
+      if (original === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+      else process.env.POSNIC_MANAGED_PROFILE = original;
+    }
+  });
+
   test('selection uses the enabled flag and one snapshot of assigned device locks', async () => {
     const user = { _id: validObjId(), license: validObjId(), usertype: 'cashier' };
     const sessions = ['away', 'here'].map((lock_device_id) => ({
