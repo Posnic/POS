@@ -534,8 +534,8 @@ for (const process of ['Hold', 'Add', 'Edit']) {
     assert.equal(previous.payment_status, 'Unpaid');
     const payment = () => ({ ...cart(), payment_mode: 'Cash', cash_received: '10',
       multi_payment: { Cash: 7 }, unpaid: 'false' });
-    const settle = () => runWithRequestContext(scope, () => sales.processSale(
-      { ...payment(), sale_process: 'Edit' }, String(previous._id), 'Edit', counter));
+    const settle = (register_id) => runWithRequestContext(scope, () => sales.processSale(
+      { ...payment(), register_id, sale_process: 'Edit' }, String(previous._id), 'Edit', counter));
     for (const unavailable of [async () => { throw Error('Simulated outlet outage'); }, async () => null]) {
       branches.findById = unavailable;
       const refused = await settle();
@@ -555,9 +555,22 @@ for (const process of ['Hold', 'Add', 'Edit']) {
     assert.match(stillRequired.message, /open or resume a register/i);
     assert.deepEqual(await invoices.findOne(order), previous);
     await outlets.updateOne({ _id: branch_id, license }, { $set: { cash_register_enable: false } });
-    const settled = await settle();
+    // The old session can be missing, still open, or absent from the tab.
+    const key = { _id: new ObjectId() };
+    const registers = db.collection('cashregister');
+    if (process === 'Add') {
+      await registers.insertOne({ ...key, branch_id, license, register_id: new ObjectId(),
+        register_status: 'Opened', current_user_id: BaseModel.loggedUser,
+        lock_device_id: 'unknown', opening_float: 20, register_sales: [] });
+      t.after(() => registers.deleteOne(key));
+    }
+    const before = await registers.findOne(key);
+    const settled = await settle(process === 'Edit' ? undefined : String(key._id));
+    assert.deepEqual(await registers.findOne(key), before);
     assert.equal(settled.status, true, settled.message);
-    assert.equal((await invoices.findOne(order)).payment_status, 'Paid');
+    const paid = await invoices.findOne(order);
+    assert.equal(paid.payment_status, 'Paid');
+    assert.ok(!paid.cashregister_id);
     assert.equal(await invoices.countDocuments(order), 1);
   });
 }
