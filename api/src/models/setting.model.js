@@ -1895,6 +1895,8 @@ class SettingModel extends BaseModel {
         'sales_exact_numeric_codes',
         'sales_ask_quantity',
         'sales_save_quick_items',
+        'quick_sale_name',
+        'quick_sale_method',
       ]) {
         if (data[key] !== undefined) salesPreferences[key] = data[key];
       }

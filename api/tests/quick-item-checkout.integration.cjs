@@ -363,3 +363,55 @@ test('first register payment survives eight bill numbers already issued at a sib
   assert.equal(journal.register_sales[0].register_amount, 42);
   assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
 });
+
+test('counter open amount snapshots inclusive tax and tender, replays once and never writes Items', async () => {
+  const quick = require('../src/services/quick-sale');
+  const branch = await db.collection('branches').findOne({ _id: new ObjectId(context.branchId) });
+  const tax = { _id: new ObjectId(), branch_id: branch._id, license: branch.license, name: 'VAT', rate: 20 };
+  await db.collection('grouptax').insertOne(tax);
+  Object.assign(branch, { currencyCode: 'GBP', module_tax_enable: true, default_tax: tax._id,
+    quick_sale_name: 'Delivery', quick_sale_method: 'Cash', printall: true, sales_save_quick_items: true });
+  const config = await quick.configuration(db, branch);
+  const amount = 12.5;
+  const request = {
+    idempotencyKey: require('node:crypto').randomUUID(),
+    quick_sale: { branch: config.branch, currency: 'GBP', digits: 2, tax: config.tax.id,
+      method: 'Cash', name: 'Delivery' },
+    customer_name: 'Walk-in customer', sales_total: amount, payment_mode: 'Cash',
+    multi_payment: { Cash: amount }, cash_received: amount,
+    items: [{ item_id: config.id, item_name: 'Delivery', item_unit: 'qty', item_quantity: 1,
+      item_status: 'instant', sale_inline_item_price: amount, item_price_total: amount,
+      tax: 20, tax_type: 'inclusive' }],
+  };
+  const ctx = { ...context, counterCheckout: true, quickSaleAllowed: true, branchSettings: branch };
+  const submit = (changes = {}, policy = {}) => sales.processSale(structuredClone({ ...request, ...changes }),
+    '', 'Add', { ...ctx, ...policy });
+  const before = await db.collection('items').countDocuments();
+  const count = await db.collection('sales').countDocuments();
+  for (const invalid of [0, -1, 1.001, 1000001, Infinity]) {
+    assert.equal((await submit({ sales_total: invalid, multi_payment: { Cash: invalid } })).status, false);
+  }
+  assert.equal((await submit({}, { quickSaleAllowed: false })).status, false);
+  assert.equal((await submit({ items: [...request.items, ...request.items] })).status, false);
+  assert.equal((await submit({}, { branchSettings: { ...branch, register: [{}] } })).status, false);
+  assert.equal(await db.collection('sales').countDocuments(), count);
+  const result = await submit();
+  assert.equal(result.status, true, JSON.stringify(result));
+  assert.equal(result.data.print, true);
+  const saved = await db.collection('sales').findOne({ _id: new ObjectId(result.data.sales_id) });
+  assert.equal(saved.payment_status, 'Paid');
+  assert.equal(saved.sales_total, amount);
+  assert.equal(saved.cash_received, amount);
+  assert.equal(saved.items[0].item_status, 'instant');
+  assert.equal(saved.items[0].item_name, 'Delivery');
+  assert.equal(saved.items[0].tax, 20);
+  assert.equal(saved.items[0].track_inventory, false);
+  assert.equal((await submit({ idempotencyKey: require('node:crypto').randomUUID() })).status, true);
+  await db.collection('payment_method').insertOne({ branch_id: branch._id, license: branch.license,
+    payment_field: 'Cash', enabled: false });
+  assert.equal((await submit()).data.duplicate, true);
+  const rejected = await submit({ idempotencyKey: require('node:crypto').randomUUID() });
+  assert.equal(rejected.data.submission_outcome, 'not_saved');
+  assert.equal(await db.collection('sales').countDocuments(), count + 2);
+  assert.equal(await db.collection('items').countDocuments(), before);
+});
