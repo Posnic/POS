@@ -92,6 +92,12 @@ function permittedDirections(user, route, text, workflow, features) {
 }
 function directionDestination(question) {
   const topic = directionQuestion(question);
+  if (
+    /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set|change|edit|adjust|update) (?:the |an? (?:item|product) s )?(?:(?:low )?stock alert level|reorder point)(?: for (?:an item|a product))?$/.test(
+      topic
+    )
+  )
+    return 'item reorder point';
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
   const destination = topic.match(
@@ -105,11 +111,12 @@ function directionDestination(question) {
   const subject = condition
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
+  const stock = require('../ai-assist-stock-snapshot').stockCondition(subject);
+  if (stock?.below) return 'items below minimum stock';
+  if (stock?.exact) return 'items at minimum stock';
   if (
     /^(?:low stocks?|(?:if |whether )?stock is low|what(?: s| is) running low)$/.test(subject) ||
-    /^(?:which )?(?:products|items) (?:are running low|are low on stock|need reordering)$/.test(
-      subject
-    )
+    stock
   )
     return 'low stock';
   return destination ? subject : null;
