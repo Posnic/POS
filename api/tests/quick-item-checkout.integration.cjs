@@ -80,13 +80,15 @@ test('cash change includes only the tip collected at this till and short cash le
   await registers.insertOne({ _id: session, license: BaseModel.license, branch_id: BaseModel.currentBranch,
     register_status: 'Opened', register_sales: [], current_user_id: BaseModel.loggedUser,
     lock_device_id: deviceId, register_id: new ObjectId(), opening_float: 100 });
-  const sale = (received, collect) => sales.processSale({
+  const coffee = (received, collect) => ({
     billing_transaction_id: 'coffee-' + collect, sales_total: '42', payment_mode: 'Cash',
     register_id: String(session), cash_received: received, multi_payment: { Cash: collect ? 45.25 : 42 },
     tip_amount: '3.25', tip_in_total: collect, customer_name: 'Walk-In-Customer',
     items: [{ item_id: String(item._id), item_quantity: '1', item_price_total: '42',
       sale_inline_item_price: '42', tax: 0, tax_type: 'inclusive', item_status: 'instant' }],
-  }, '', 'Add', { ...context, counterCheckout: true, deviceId, branchSettings: { staff_tips_enable: true } });
+  });
+  const shop = { ...context, counterCheckout: true, deviceId, branchSettings: { staff_tips_enable: true } };
+  const sale = (received, collect) => sales.processSale(coffee(received, collect), '', 'Add', shop);
   const short = await sale('45.24', true);
   assert.equal(short.status, false);
   assert.match(short.message, /cash received/i);
@@ -107,6 +109,33 @@ test('cash change includes only the tip collected at this till and short cash le
   const RegisterRepository = require('../src/repositories/register.repository');
   assert.equal(new RegisterRepository()._expectedCashAtClose(journal), 187.25);
   assert.deepEqual(journal.register_sales.map(row => row.register_amount), [45.25, 42]);
+
+  // Classic's edit form omits both tip fields. A merchandise-only payment
+  // must not silently replace the original collection or touch the drawer.
+  const saved = await invoices.findOne({ billing_transaction_id: 'coffee-true' });
+  const edit = coffee('50', true);
+  delete edit.tip_amount;
+  delete edit.tip_in_total;
+  delete edit.cash_received;
+  delete edit.billing_transaction_id;
+  edit.multi_payment = { Cash: 42 };
+  const { runWithRequestContext } = require('../src/utils/request-context');
+  const amend = () => runWithRequestContext({
+    currentBranch: BaseModel.currentBranch, license: BaseModel.license, loggedUser: BaseModel.loggedUser,
+  }, () => sales.processSale(edit, String(saved._id), 'Edit', shop));
+  const shortEdit = await amend();
+  assert.equal(shortEdit.status, false);
+  assert.ok(shortEdit.message.includes('bill total (45.25)'), shortEdit.message);
+  assert.deepEqual(await invoices.findOne({ _id: saved._id }), saved);
+  assert.deepEqual((await registers.findOne({ _id: session })).register_sales, journal.register_sales);
+  edit.multi_payment = { Cash: 45.25 };
+  const corrected = await amend();
+  assert.equal(corrected.status, true, corrected.message);
+  const updated = await invoices.findOne({ _id: saved._id });
+  assert.deepEqual([updated.sales_total, updated.tip_amount, updated.tip_in_total], [42, 3.25, true]);
+  const drawer = await registers.findOne({ _id: session });
+  assert.equal(drawer.register_sales.length, 2);
+  assert.equal(new RegisterRepository()._expectedCashAtClose(drawer), 187.25);
 });
 
 test('file import stores a shared creation batch and re-import cannot rewrite it', async () => {
