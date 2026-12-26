@@ -110,3 +110,27 @@ test('saved-item details route removes stock quantity before invoking the item e
   expect(req.body).toEqual({ name: 'Item', brand: 'Brand' });
   expect(controller.edit).toHaveBeenCalledWith(req, {}, expect.any(Function));
 });
+
+test.each(['/expiryReminders', '/stockPreference'])(
+  '%s reports denied item reads without accessing the database',
+  async (path) => {
+    const route = router.stack.find(
+      (layer) => layer.route?.path === path && layer.route.methods.get
+    );
+    const req = {
+      user: { usertype: 'cashier', access: { item: { read: false } } },
+      db: { collection: jest.fn() },
+    };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const next = jest.fn();
+    await route.route.stack.at(-1).handle(req, res, next);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'Item access denied.',
+      data: null,
+    });
+    expect(req.db.collection).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  }
+);

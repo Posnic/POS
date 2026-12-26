@@ -11925,7 +11925,6 @@ $(document).ready(function () {
     // local blob) and on cross-tab storage writes, so no refresh needed.
     PosnicPro.sales.applyQuickSaleGate();
     $(window).on('hashchange storage', PosnicPro.sales.applyQuickSaleGate);
-    PosnicPro.sales.loadCatTiles();
 });
 PosnicPro.sales.defaultDenominations = function () {
     return PosnicPro.currencyDenominations(PosnicPro.local.get('currencySign'));
@@ -12389,11 +12388,16 @@ PosnicPro.autoTile = function (name) {
    one render-time rule everywhere - photo beats the item's own tile,
    which beats the category's, which beats the name-hash dressing. */
 PosnicPro.sales._catTiles = {};
-PosnicPro.sales.loadCatTiles = function () {
+PosnicPro.sales.loadCatTiles = function (allowed) {
+    var branch = PosnicPro.local.get('branch_id_set');
+    var pending = PosnicPro.sales._catTiles = {};
+    // Older servers omit the hint and authorize the read at the endpoint.
+    if (!branch || allowed === false) return;
     PosnicPro.get({
         url: 'categories',
-        data: { page: 1, limit: 200, branch_id: PosnicPro.local.get('branch_id_set') }
+        data: { page: 1, limit: 200, branch_id: branch }
     }, function (r) {
+        if (PosnicPro.sales._catTiles !== pending || branch !== PosnicPro.local.get('branch_id_set')) return;
         var rows = (r && r.data && (r.data.list || r.data)) || [];
         if (!rows.forEach) { rows = []; }
         var map = {};

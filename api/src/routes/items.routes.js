@@ -144,6 +144,10 @@ const preferenceHandler = (fn) => async (req, res, next) => {
   try {
     res.json({ type: 'success', data: await fn(req) });
   } catch (error) {
+    // Branch access reports a numeric status. The generic handler expects statusCode.
+    if (error.status === 403) {
+      return res.status(403).json({ type: 'error', message: 'Item access denied.', data: null });
+    }
     next(error);
   }
 };
