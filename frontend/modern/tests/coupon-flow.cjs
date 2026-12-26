@@ -84,6 +84,33 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#kb-save:enabled');
     await press('F2');
     await wait('#product-query:focus');
+    // A branch edits its offer while the cashier has a reviewed basket.
+    // An old total must never silently turn into a larger cash payment.
+    const changeRate=async value=>assert.equal((await db.collection('coupons').updateOne(
+        {_id:offer.insertedId},{$set:{value}})).modifiedCount,1);
+    await changeRate(5);
+    await chord('Shift','F9');
+    await page.waitForFunction(()=>!document.querySelector('dialog[open]') &&
+        document.querySelector('#coupon .coupon-saving')?.textContent.includes('2.00') &&
+        document.querySelector('.total output')?.textContent.includes('38.00'),{timeout:15000});
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+    assert.equal(await page.$$eval('.lines > div',rows=>rows.length),1);
+    await wait('#coupon:focus');
+    assert.match(await page.$eval('[role=status]',el=>el.innerText),/No payment taken.*36[.]00.*38[.]00/);
+    await snap('till-rate-change');
+    console.log('STATE revised coupon 36 to 38, retained line and no writes',
+        await page.evaluate(()=>[document.activeElement.id,document.querySelector('[role=status]').innerText]));
+    await changeRate(10);
+    await press('Enter');
+    await wait('#coupon-code:focus');
+    await press('Enter');
+    await wait('#sale-coupon [type=submit]:focus:enabled');
+    await press('Enter');
+    await wait('#kb-save:enabled');
+    await page.waitForFunction(()=>document.querySelector('.total output')?.textContent.includes('36.00'));
+    await press('F2');
     await chord('Shift','F9');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
         document.activeElement.id==='product-query',{timeout:15000}).catch(async error=>{

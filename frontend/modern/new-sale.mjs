@@ -1546,7 +1546,18 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                     dialog.close();
                     await update();
                     refreshPrices();
-                    if (draft.redeem_points && review.disabled) {
+                    if (draft.coupon_code && fresh.coupon?.discount!==draft.coupon_expected_discount) {
+                        // Only describe the latest successfully priced basket. Keep any
+                        // stock or eligibility error from update() if repricing failed.
+                        if (quote && quote.draft.coupon_code===draft.coupon_code) {
+                            const amounts=document.createElement('bdi');
+                            amounts.dir='ltr';
+                            amounts.textContent=money(total)+' → '+money(quote.total);
+                            status.replaceChildren(t('lang_hold_unpaid','No payment taken')+' · '+
+                                t('lang_total_title','Total')+' ',amounts,' · '+t('lang_ask_review_sale','Review sale'));
+                        }
+                        get('#coupon').focus({preventScroll:true});
+                    } else if (draft.redeem_points && review.disabled) {
                         get('#points').focus();
                     } else {
                         status.textContent='Prices or discounts changed. Review the sale again.';
