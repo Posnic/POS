@@ -458,3 +458,43 @@ test('quick tender configuration follows outlet, region, approvals and shop iden
   assert.equal(configured.method, '');
   assert.equal(other.method, 'Cash');
 });
+
+test('a stale counter can hold a sale after registers are disabled without changing the old shift', async () => {
+  const branch_id = BaseModel.currentBranch;
+  const license = BaseModel.license;
+  const register_id = new ObjectId();
+  const session = new ObjectId();
+  const registers = db.collection('cashregister');
+  const key = { _id: session };
+  await registers.insertOne({ ...key, register_id, branch_id, license, register_status: 'Closed',
+    register_sales: [], opening_float: 100, closing_expected: 100, closing_counted: 100 });
+  const frozen = await registers.findOne(key);
+  const created = await items.createInstantItem({ items_name: 'Disabled register hold',
+    items_quantity: 1, items_selling_price: '7', items_tax: '0', items_tax_type: 'inclusive' }, context);
+  assert.equal(created.status, true, created.message);
+  const item = await db.collection('items').findOne({ name: 'Disabled register hold' });
+  const bill = { billing_transaction_id: 'disabled-register-hold' };
+  const idempotencyKey = require('node:crypto').randomUUID();
+  const submit = (enabled, counterCheckout = true) => sales.processSale({
+    ...bill, idempotencyKey, register_id: String(session), customer_name: 'Synthetic customer',
+    sales_total: '7', sale_process: 'Hold', payment_mode: '', unpaid: 'true',
+    items: [{ item_id: String(item._id), item_quantity: 1, item_price: 7, item_price_total: 7,
+      total_amount: 7, tax: 0, tax_type: 'inclusive', sales_type: 'instant', instant_status: 'ok' }],
+  }, '', 'Hold', { ...context, counterCheckout, branchSettings: {
+    _id: branch_id, license, cash_register_enable: enabled, register: [{ register_id }],
+  } });
+  const invoices = db.collection('sales');
+  for (const attempt of [() => submit(true), () => submit(undefined), () => submit(false, false)]) {
+    assert.equal((await attempt()).status, false);
+    assert.equal(await invoices.countDocuments(bill), 0);
+  }
+  const result = await submit(false);
+  assert.equal(result.status, true, result.message);
+  const saved = await invoices.findOne(bill);
+  assert.equal(saved.sale_process, 'Hold');
+  assert.equal(saved.payment_status, 'Unpaid');
+  assert.ok(!saved.cashregister_id);
+  assert.equal((await submit(false)).status, true);
+  assert.equal(await invoices.countDocuments(bill), 1);
+  assert.deepEqual(await registers.findOne(key), frozen);
+});
