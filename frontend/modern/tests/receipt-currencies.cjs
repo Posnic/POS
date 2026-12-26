@@ -401,6 +401,21 @@ async function inspectReturnHistory(page, {db, capture}) {
         assert.equal(await amount('#refund_grand_total'),(0).toFixed(digits));
     }
     console.log('STATE prior return and two refund preview/cancel cycles',code,price.toFixed(digits));
+    // Return All is a preview. Verify the two remaining units, then undo.
+    await page.focus('#return_button');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(lineTotal,{visible:true,timeout:5000});
+    assert.equal(await amount('#refund_grand_total'),(2*price).toFixed(digits));
+    assert.ok(await page.$eval('#return_button',el=>el.disabled &&
+        getComputedStyle(el).borderTopStyle==='dashed'));
+    const undo = pending+' button[data-t-aria-label="lang_move_back_to_sale"]';
+    await page.focus(undo);
+    await page.keyboard.press('Space');
+    await page.waitForSelector(lineTotal,{hidden:true,timeout:5000});
+    assert.equal(await amount('#refund_grand_total'),(0).toFixed(digits));
+    assert.ok(await page.$eval('#return_button',el=>!el.disabled &&
+        getComputedStyle(el).borderTopStyle==='solid'));
+    console.log('STATE Return All preview and undo',code,(2*price).toFixed(digits));
     assert.deepEqual(await sales.findOne({_id:sale._id}),before);
     assert.equal(history.split(code+' '+price.toFixed(digits)).length-1,4);
     assert.ok(!history.includes('JPY 500.00'));
