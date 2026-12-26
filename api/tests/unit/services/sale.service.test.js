@@ -1173,6 +1173,34 @@ describe('SalesService', () => {
       expect(kotNotifications).toEqual([]);
     });
 
+    test.each([
+      [true, 30],
+      [false, 0],
+    ])('an edit keeps the recorded tip collection choice when omitted (%s)', async (collect, due) => {
+      salesRepository.getById.mockResolvedValue({
+        items: [],
+        changes: [],
+        sales_id: 'INV000001',
+        payment_status: 'Unpaid',
+        tip_amount: 30,
+        tip_in_total: collect,
+      });
+      const result = await salesService.processSale(
+        makeSaleData({ partial_check: 'true', partial_balance: '200' }),
+        '64f8f2f4c2b9c0a1e4b55555',
+        'Edit',
+        makeContext(),
+        { preparePaidEdit: true }
+      );
+      expect(result.status).toBe(true);
+      expect(result.data).toMatchObject({
+        tip_amount: 30,
+        tip_in_total: collect,
+        payment_pending: due,
+        payment_status: collect ? 'Partialy Paid' : 'Paid',
+      });
+    });
+
     test('changes saved through the till wake the same kitchen queue', async () => {
       const saleId = '64f8f2f4c2b9c0a1e4b55555';
       salesRepository.getById.mockResolvedValue({

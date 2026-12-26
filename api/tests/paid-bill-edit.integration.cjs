@@ -36,6 +36,28 @@ beforeEach(async()=>{
  afterBill={items:[{item_id:String(itemB),item_quantity:1,item_total:168}],sales_total:168,items_total:168,paid_amount:168,payment_status:'Paid',payment_mode:'UPI',multi_payment:{UPI:168},tax:8,discount:0};
  request={db,user:{_id:new ObjectId(),username:'Tester',access:{sales:{write:true}}},tenantContext:{branchId,licenseId:license},params:{id:String(id)}};
 });
+for(const [before,after] of [[false,true],[true,false],[true,true]]) {
+test(`a correction cannot reclassify or discard a collected tip (${before} to ${after})`, async()=>{
+  await db.collection('sales').updateOne({_id:id},{$set:{tip_amount:5,tip_in_total:before}});
+  Object.assign(afterBill,{tip_amount:5,tip_in_total:after});
+  await assert.rejects(apply(),/tip adjustments require reconciliation/);
+  const sale=await db.collection('sales').findOne({_id:id});
+  assert.equal(sale.tip_in_total,before);
+  assert.equal(sale.sales_total,357);
+  assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,4);
+  assert.equal((await db.collection('cashregister').findOne({_id:register})).register_sales[0].register_amount,357);
+});
+
+}
+test('the same separately paid tip stays outside corrected register collections', async()=>{
+  await db.collection('sales').updateOne({_id:id},{$set:{tip_amount:5,tip_in_total:false}});
+  Object.assign(afterBill,{tip_amount:5,tip_in_total:false});
+  await apply();
+  const sale=await db.collection('sales').findOne({_id:id});
+  assert.deepEqual([sale.tip_amount,sale.tip_in_total,sale.sales_total],[5,false,168]);
+  assert.equal((await db.collection('cashregister').findOne({_id:register})).register_sales[0].register_amount,168);
+});
+
 const apply=()=>service.amend(request,payload,{}, {quote:async()=>({status:true,data:structuredClone(afterBill)})});
 test('corrects removed item and mixed payment to UPI 168 with audit and exactly-once stock restoration',async()=>{
  const plan=await db.collection('captain_payment_plans').findOne({_id:'plan'});

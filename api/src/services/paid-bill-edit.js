@@ -354,6 +354,10 @@ async function amend(req, payload, saleContext, options = {}) {
   if (
     Number(after.loyalty_redeem_points || 0) > 0 ||
     Number(after.loyalty_redeem_value || 0) > 0 ||
+    // Captain corrections replace the register entry with merchandise only.
+    // Never drop a collected tip or change how a separate tip was paid.
+    (Number(old.tip_amount) > 0 && String(old.tip_in_total) === 'true') ||
+    (Number(after.tip_amount) > 0 && String(after.tip_in_total) === 'true') ||
     Number(after.tip_amount || 0) !== Number(old.tip_amount || 0) ||
     String(after.coupon_code || '') !== String(old.coupon_code || '')
   )

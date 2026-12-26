@@ -1381,9 +1381,17 @@ const processSale = async (
       : currency.policy(context.branchSettings);
     // Use the same amount for cash change, shortfall and tender validation.
     // A tip paid separately leaves the payable and merchandise total unchanged.
-    const { collect: tipInTotal, due: effectiveDue } = hasTip
-      ? tipTender(data, finalSaleTotAmount, currencyPolicy.currencyDigits)
-      : { collect: false, due: finalSaleTotAmount };
+    // An edit may omit either field. Resolve both once for the saved bill and tender.
+    const tip = {
+      tip_amount: data.tip_amount ?? existingSale?.tip_amount ?? 0,
+      tip_in_total:
+        data.tip_in_total === undefined ? existingSale?.tip_in_total : data.tip_in_total,
+    };
+    const { amount: tipAmount, collect: tipInTotal, due: effectiveDue } = tipTender(
+      tip,
+      finalSaleTotAmount,
+      currencyPolicy.currencyDigits
+    );
 
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;
@@ -1787,19 +1795,9 @@ const processSale = async (
       loyalty_redeem_value: loyaltyRedeemValue,
       coupon_code: couponCode,
       coupon_discount_value: couponDiscountValue,
-      // Tip captured at tender (standard POS tip line). Metadata beside the
-      // bill: never part of sales_total, tax or drawer expectations (tip-jar
-      // model); reported per employee via the labour report. An Edit that does
-      // not send the field preserves the recorded tip.
-      tip_amount:
-        data.tip_amount !== undefined && data.tip_amount !== null
-          ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2))
-          : existingSale?.tip_amount || 0,
-      // Presence-gated: only an explicit tick ever sets it; edits keep it.
-      tip_in_total:
-        data.tip_in_total !== undefined
-          ? String(data.tip_in_total) === 'true'
-          : existingSale?.tip_in_total || false,
+      // Only collected tips enter the drawer. Both modes stay outside sales and tax.
+      tip_amount: tipAmount,
+      tip_in_total: tipInTotal,
       // A sale born from a quote remembers its origin and whether the
       // quoted prices were honoured (QUOTED_PRICE_ON_CONVERT_DESIGN).
       // Presence-gated on create; an edit that does not resend them keeps
