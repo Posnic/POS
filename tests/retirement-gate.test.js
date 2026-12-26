@@ -1,0 +1,76 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const {randomUUID} = require('node:crypto');
+const gateFor = require('../src/retirement-gate');
+
+test('desktop and LAN admissions, verified copy, retained data and restart', async t => {
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'posnic-gate-'));
+  const identity=path.join(dir,'identity');
+  const tenantDb='posnic_t_training';
+  const values={POSNIC_MANAGED_PROFILE:identity,POSNIC_RETIREMENT_DB:tenantDb,POSNIC_RETIRE_LOCK_DB:tenantDb};
+  const prior=Object.fromEntries(Object.keys(values).map(k=>[k,process.env[k]]));
+  t.after(()=>{
+    for(const [k,v] of Object.entries(prior))if(v===undefined)delete process.env[k];else process.env[k]=v;
+    for(const name of ['identity','retired-v1.lock'])fs.rmSync(path.join(dir,name),{force:true});
+    fs.rmdirSync(dir);
+  });
+  const msg={id:randomUUID(),revision:2,deviceId:'training',expiresAt:Date.now()+60000};
+  fs.writeFileSync(identity,JSON.stringify({managed:true,tenantDb,deviceId:msg.deviceId,devicePolicy:{mode:'selected',revision:2}}));
+  Object.assign(process.env,values);
+  let gate=gateFor(dir),dirty,copy={success:true},current=true;
+  const command=(phase,overrides)=>gate.command({...msg,phase,...overrides},()=>current,async()=>copy,
+    {collection:name=>({findOne:async()=>dirty===name?{}:null})});
+  let finish,started;
+  const ready=new Promise(resolve=>{started=resolve;});
+  const server=http.createServer((req,res)=>{
+    if(!gate.admit(req,res))return;
+    if(req.url==='/sale'){finish=()=>res.end();started();}else res.end();
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const post=async route=>(await fetch('http://127.0.0.1:'+server.address().port+route,{method:'POST'})).status;
+  const sale=post('/sale');
+  await ready;
+  assert.equal(await command('hold'),'busy');
+  finish();
+  assert.equal(await sale,200);
+  assert.equal(await command('hold',{expiresAt:1}),'blocked');
+  assert.equal(await command('inspect'),'blocked');
+  assert.equal(await command('inspect',{expiresAt:1}),'expired');
+  assert.equal(await post('/desktop'),200);
+  assert.equal(await command('hold',{revision:3}),'blocked');
+  for(dirty of ['sync_outbox','cashregister','_posnic_sync']){
+    assert.equal(await command('hold'),'held');
+    assert.equal(await post('/desktop'),423);
+    assert.equal(await command('backup'),'blocked');
+    assert.equal(await post('/desktop'),200);
+  }
+  dirty=null;
+  assert.equal(await command('hold'),'held');
+  assert.equal(await command('backup'),'backup_failed');
+  assert.equal(await post('/lan'),200);
+  copy.verifiedAtCreation=true;
+  assert.equal(await command('hold'),'held');
+  assert.equal(await command('backup'),'verified');
+  dirty='sync_outbox';
+  assert.equal(await command('commit'),'blocked');
+  dirty=null;
+  assert.equal(await command('hold'),'held');
+  assert.equal(await command('backup'),'verified');
+  assert.equal(await command('commit',{id:randomUUID()}),'blocked');
+  assert.equal(await command('commit'),'locked');
+  assert.equal(await post('/lan'),423);
+  gate=gateFor(dir);
+  assert.equal(await command('inspect',{expiresAt:1}),'locked');
+  assert.equal(await command('inspect',{expiresAt:1,id:randomUUID()}),'blocked');
+  assert.equal(await command('inspect',{expiresAt:1,revision:3}),'blocked');
+  assert.equal(await command('hold'),'locked');
+  assert.equal(await command('hold',{id:randomUUID()}),'blocked');
+  delete process.env.POSNIC_RETIRE_LOCK_DB;
+  assert.equal(await post('/desktop'),423);
+  assert.ok(fs.existsSync(identity));
+});
