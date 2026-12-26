@@ -52304,6 +52304,11 @@ test('every composable report rechecks outlet and saved period on history replay
 });
 
 test('saved customer segments respect later session restrictions across detail and both history lists',async t=>{
+  // The displayed timestamp below is in outlet time, independent of the host.
+  const outlets=db.collection('branches');
+  const prior=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}},{returnDocument:'before',includeResultMetadata:false});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(prior,'time_zone')?
+    {$set:{time_zone:prior.time_zone}}:{$unset:{time_zone:''}}));
   const users=db.collection('users'),sales=db.collection('sales'),sessions=db.collection('user_sessions');
   const customer={...scope,name:'Returning shopper',_id:new ObjectId()};
   await db.collection('customers').insertOne(customer);

@@ -621,84 +621,8 @@ class UsersController extends BaseController {
       // Also include the legacy token in the response body for Electron client usage
       param.jwt_token = token;
 
-      // Create or update session record in user_sessions collection (PHP-style logic)
       try {
-        require('mongodb');
-        const mongoClient = req.app.locals.mongoClient;
-
-        if (mongoClient) {
-          const dbName = process.env.MONGODB_URI?.split('/')?.pop()?.split('?')[0] || 'PosnicPro';
-          const db = mongoClient.db(dbName);
-          const userSessionsCollection = db.collection('user_sessions');
-
-          // Check if user has sales.session_filter permission (PHP logic)
-          const hasSessionFilterPermission = user.access?.sales?.session_filter === true;
-
-          if (!hasSessionFilterPermission) {
-            console.log(
-              '⚠️ User does not have session filter permission - skipping session record creation'
-            );
-            // Skip session record creation for users without permission
-          } else {
-            // Check if user already has an active session (logout_time: null, is_active: true)
-            const existingSession = await userSessionsCollection.findOne({
-              user_id: user._id,
-              logout_time: null,
-              is_active: true,
-            });
-
-            const currentTime = new Date();
-
-            if (existingSession) {
-              // User has existing active session - update it (PHP behavior)
-              console.log('📋 Found existing active session, updating...');
-              console.log('📋 Original login time:', existingSession.login_time);
-
-              const updateResult = await userSessionsCollection.updateOne(
-                { _id: existingSession._id },
-                {
-                  $set: {
-                    session_id: req.sessionID,
-                    license: user.license,
-                    branch_id: branchId,
-                    ip_address: clientIp(req),
-                    user_agent: req.get('User-Agent'),
-                    updated_date: currentTime,
-                  },
-                }
-              );
-
-              if (updateResult.modifiedCount > 0) {
-              } else {
-              }
-            } else {
-              // No existing session - create new one
-              console.log('📋 No existing session found, creating new...');
-
-              const sessionRecord = {
-                user_id: user._id,
-                user_name: user.username || user.firstname,
-                session_id: req.sessionID,
-                login_time: currentTime,
-                logout_time: null,
-                is_active: true,
-                created_date: currentTime,
-                updated_date: currentTime,
-                license: user.license,
-                branch_id: branchId,
-                ip_address: clientIp(req),
-                user_agent: req.get('User-Agent'),
-              };
-
-              const insertResult = await userSessionsCollection.insertOne(sessionRecord);
-
-              if (insertResult.insertedId) {
-              } else {
-              }
-            }
-          } // Close the else block for session filter permission
-        } else {
-        }
+        await sessionFilterUtil.open(req, user, branchId, clientIp(req));
       } catch (sessionError) {
         console.error('❌ Error managing session record:', sessionError.message);
       }
@@ -729,85 +653,8 @@ class UsersController extends BaseController {
       console.log('🔥 Request URL:', req.url);
       console.log('🔥 Request method:', req.method);
 
-      // Update session record in database
       try {
-        require('mongodb');
-        const mongoClient = req.app.locals.mongoClient;
-
-        if (mongoClient) {
-          const dbName = process.env.MONGODB_URI?.split('/')?.pop()?.split('?')[0] || 'PosnicPro';
-          const db = mongoClient.db(dbName);
-          const userSessionsCollection = db.collection('user_sessions');
-
-          // Find and update active session for this user
-          const logoutTime = new Date();
-          let sessionUpdated = false;
-
-          // Try to find session by user_id if available
-          if (req.user?._id) {
-            const updateResult = await userSessionsCollection.updateOne(
-              {
-                user_id: req.user._id,
-                logout_time: null,
-                is_active: true,
-              },
-              {
-                $set: {
-                  logout_time: logoutTime,
-                  is_active: false,
-                  updated_date: logoutTime,
-                },
-              }
-            );
-
-            sessionUpdated = updateResult.modifiedCount > 0;
-          }
-
-          // If not found by user_id, try by session ID
-          if (!sessionUpdated && req.sessionID) {
-            const updateResult = await userSessionsCollection.updateOne(
-              {
-                session_id: req.sessionID,
-                logout_time: null,
-                is_active: true,
-              },
-              {
-                $set: {
-                  logout_time: logoutTime,
-                  is_active: false,
-                  updated_date: logoutTime,
-                },
-              }
-            );
-
-            sessionUpdated = updateResult.modifiedCount > 0;
-          }
-
-          // If still not found, try any active session
-          if (!sessionUpdated) {
-            const updateResult = await userSessionsCollection.updateMany(
-              {
-                logout_time: null,
-                is_active: true,
-              },
-              {
-                $set: {
-                  logout_time: logoutTime,
-                  is_active: false,
-                  updated_date: logoutTime,
-                },
-              }
-            );
-
-            sessionUpdated = updateResult.modifiedCount > 0;
-          }
-
-          if (sessionUpdated) {
-          } else {
-            console.log('⚠️ No active session found to update');
-          }
-        } else {
-        }
+        await sessionFilterUtil.close(req);
       } catch (dbError) {
         console.error('❌ Error updating session record:', dbError.message);
       }
