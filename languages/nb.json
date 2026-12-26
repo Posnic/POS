@@ -3,7 +3,7 @@
   "lang_record_sale": "Registrer salg",
   "lang_quick_default_name": "Standard varenavn",
   "lang_quick_default_method": "Standard betalingsmåte",
-  "lang_lv_subitems": "Legg til action og group_sku. Bruk en unik SubItem_SKU per rad. Hovedvarens koder og strekkoder ignoreres. Ved vektsalg skriver du kg eller g i unit. Fjern tomme rader.",
+  "lang_lv_subitems": "create → Manglende SKU-er opprettes automatisk. update → Item_SKU = hovedvare · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Endringer 1 · Ingen endring {n}",
   "lang_lv_1_change_saved": "Lagret · Endringer 1",
   "lang_lv__count_changes_n_unchanged": "Endringer {count} · Ingen endring {n}",

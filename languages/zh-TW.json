@@ -3,7 +3,7 @@
   "lang_record_sale": "記錄銷售",
   "lang_quick_default_name": "預設商品名稱",
   "lang_quick_default_method": "預設付款方式",
-  "lang_lv_subitems": "新增 action 和 group_sku 欄。每列使用唯一的 SubItem_SKU。系統會忽略主商品的編碼和條碼。秤重銷售時，請在 unit 欄填入 kg 或 g。刪除空白列。",
+  "lang_lv_subitems": "create → 自動產生缺少的 SKU. update → Item_SKU = 主商品 · Item_SKU + SubItem_SKU = 變體.",
   "lang_lv_1_change_n_unchanged": "變更 1 · 沒有變更 {n}",
   "lang_lv_1_change_saved": "已儲存 · 變更 1",
   "lang_lv__count_changes_n_unchanged": "變更 {count} · 沒有變更 {n}",

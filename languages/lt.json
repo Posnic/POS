@@ -3,7 +3,7 @@
   "lang_record_sale": "Registruoti pardavimą",
   "lang_quick_default_name": "Numatytasis prekės pavadinimas",
   "lang_quick_default_method": "Numatytasis mokėjimo būdas",
-  "lang_lv_subitems": "Pridėkite action ir group_sku. Kiekvienoje eilutėje naudokite unikalų SubItem_SKU. Pagrindinės prekės kodai ir brūkšniniai kodai ignoruojami. Sveriamos prekės laukelyje unit įrašykite kg arba g. Pašalinkite tuščias eilutes.",
+  "lang_lv_subitems": "create → Trūkstami SKU sukuriami automatiškai. update → Item_SKU = pagrindinė prekė · Item_SKU + SubItem_SKU = variantas.",
   "lang_lv_1_change_n_unchanged": "Pokyčiai 1 · Jokių pokyčių {n}",
   "lang_lv_1_change_saved": "Išsaugotas · Pokyčiai 1",
   "lang_lv__count_changes_n_unchanged": "Pokyčiai {count} · Jokių pokyčių {n}",

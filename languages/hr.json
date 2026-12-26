@@ -3,7 +3,7 @@
   "lang_record_sale": "Zabilježi prodaju",
   "lang_quick_default_name": "Zadani naziv artikla",
   "lang_quick_default_method": "Zadani način plaćanja",
-  "lang_lv_subitems": "Dodajte action i group_sku. U svaki redak unesite jedinstveni SubItem_SKU. Šifre i barkodovi glavnog artikla se zanemaruju. Za masu upišite kg ili g u unit. Uklonite prazne retke.",
+  "lang_lv_subitems": "create → SKU koji nedostaje generira se automatski. update → Item_SKU = glavni proizvod · Item_SKU + SubItem_SKU = varijanta.",
   "lang_lv_1_change_n_unchanged": "Promjene 1 · Nema promjene {n}",
   "lang_lv_1_change_saved": "Sačuvano · Promjene 1",
   "lang_lv__count_changes_n_unchanged": "Promjene {count} · Nema promjene {n}",

@@ -3,7 +3,7 @@
   "lang_record_sale": "Regjistro shitjen",
   "lang_quick_default_name": "Emri i parazgjedhur i artikullit",
   "lang_quick_default_method": "Mënyra e parazgjedhur e pagesës",
-  "lang_lv_subitems": "Shtoni action dhe group_sku. Përdorni një SubItem_SKU unik për çdo rresht. Kodet dhe barkodet e produktit kryesor shpërfillen. Për shitje sipas peshës vendosni kg ose g te unit. Hiqni rreshtat bosh.",
+  "lang_lv_subitems": "create → SKU që mungojnë krijohen automatikisht. update → Item_SKU = produkti kryesor · Item_SKU + SubItem_SKU = varianti.",
   "lang_lv_1_change_n_unchanged": "Ndryshimet 1 · Asnjë ndryshim {n}",
   "lang_lv_1_change_saved": "Ruajtur · Ndryshimet 1",
   "lang_lv__count_changes_n_unchanged": "Ndryshimet {count} · Asnjë ndryshim {n}",

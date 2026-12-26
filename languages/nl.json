@@ -46,7 +46,7 @@
   "lang_lv_saved_value": "Opgeslagen waarde",
   "lang_lv_show_100_more": "Nog 100 tonen",
   "lang_lv_use_1_5_000_rows_and_at_most_200_columns": "Gebruik 1 tot 5.000 rijen en maximaal 200 kolommen.",
-  "lang_lv_subitems": "Voeg action en group_sku toe. Gebruik per rij een unieke SubItem_SKU. De SKU en barcode van het hoofdartikel worden genegeerd. Vul bij verkoop op gewicht kg of g in de kolom unit in. Verwijder lege rijen.",
+  "lang_lv_subitems": "create → Ontbrekende SKU’s worden automatisch aangemaakt. update → Item_SKU = hoofdproduct · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_use_one_row_per_combination_for_create_rep": "Gebruik één rij per combinatie. Herhaal bij create de eerste SKU als group_sku. Gebruik bij append de SKU van een bestaand groepslid. Bewerk voor updates een exportbestand. Lege waarden behouden de bestaande gegevens. Vul 0 in om de waarde op nul te zetten.",
   "lang_lv_history_completed_done_pending_left_previe": "Geschiedenis bijgewerkt voor {done} · nog {left} open. Bekijk het voorbeeld opnieuw.",
   "lang_lv__count_changes_saved": "{count} wijzigingen opgeslagen.",

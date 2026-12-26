@@ -2390,7 +2390,12 @@ class ItemRepository extends BaseModel {
        */
       if (data.variant_group_id && ObjectId.isValid(String(data.variant_group_id))) {
         updateData.variant_group_id = new ObjectId(String(data.variant_group_id));
-        if (context.linkedImport) updateData.variant_attributes = data.variant_attributes;
+        if (context.linkedImport) {
+          updateData.variant_attributes = data.variant_attributes;
+          if (data.variant_catalog_parent)
+            updateData.variant_catalog_parent = data.variant_catalog_parent;
+          if (data.variant_generated_sku) updateData.variant_generated_sku = true;
+        }
         updateData.variant_axis = String(data.variant_axis || '').trim();
         updateData.variant_value = String(data.variant_value || '').trim();
         updateData.variant_parent_name = String(data.variant_parent_name || '').trim();
