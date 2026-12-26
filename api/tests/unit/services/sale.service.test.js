@@ -1894,6 +1894,7 @@ describe('SalesService', () => {
         makeSaleData({
           register_id: 'reg001',
           payment_mode: 'Cash',
+          idempotencyKey: 'short-tender',
           cash_received: '229.99',
           multi_payment: { Cash: 230 },
           tip_amount: '30',
@@ -1908,6 +1909,11 @@ describe('SalesService', () => {
       );
       expect(result.status).toBe(false);
       expect(result.message).toMatch(/cash received/i);
+      expect(result.data).toEqual({
+        submission_outcome: 'not_saved',
+        request_id: 'short-tender',
+        code: 'amount_review',
+      });
       expect(salesRepository.create).not.toHaveBeenCalled();
       expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
     });

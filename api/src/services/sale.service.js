@@ -358,6 +358,10 @@ const processSale = async (
     // Apply the outlet policy only to counter sales, after idempotent replay.
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
+    // Only a definite pre-write refusal of this identified till submission
+    // may leave recovery and request a fresh review of the amount due.
+    const amountReview =
+      counter && missingItemOutcome ? { ...missingItemOutcome, code: 'amount_review' } : null;
     const counterBranch = context.branchSettings;
     const outletUnavailable = {
       status: false,
@@ -1564,7 +1568,11 @@ const processSale = async (
     if (receivedMinor !== undefined) {
       const change = receivedMinor - Math.round(effectiveDue * currencyPolicy.factor);
       if (change < 0)
-        return { status: false, message: 'Cash received is below the current sale total.' };
+        return {
+          status: false,
+          message: 'Cash received is below the current sale total.',
+          ...(amountReview && { data: amountReview }),
+        };
       cashTender.cash_received = receivedMinor / currencyPolicy.factor;
       cashTender.change_due = change / currencyPolicy.factor;
     }
@@ -1766,9 +1774,10 @@ const processSale = async (
           // This validation precedes every sale, stock and payment write. The
           // desktop may release this request from uncertain-submit recovery.
           data:
-            id === '' && typeof data.idempotencyKey === 'string'
+            amountReview ||
+            (id === '' && typeof data.idempotencyKey === 'string'
               ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
-              : null,
+              : null),
           message: `Payment total does not match the ${partialCheck ? 'payment amount' : 'bill total'} (${expectedTender.toFixed(currencyPolicy.currencyDigits)}). Review the payment amount before saving.`,
         };
       }

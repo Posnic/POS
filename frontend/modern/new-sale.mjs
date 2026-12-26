@@ -577,6 +577,17 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             }
         }
     }
+    function focusPayment() {
+        keyboard.sync();
+        (keyboard.active()?get('#kb-review'):review).focus();
+    }
+    function showPriceChange(previous,current) {
+        const amounts=document.createElement('bdi');
+        amounts.dir='ltr';
+        amounts.textContent=money(previous)+' → '+money(current);
+        status.replaceChildren(t('lang_hold_unpaid','No payment taken')+' · '+
+            t('lang_total_title','Total')+' ',amounts,' · '+t('lang_ask_review_sale','Review sale'));
+    }
     function refreshPrices() {
         if (page && loadTiles && !search.value.trim() && !paging) load(page.offset,true);
     }
@@ -1490,7 +1501,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 quote.approval = token;
                 policy.textContent = 'Discount approved';
                 review.textContent = quote.total===0 ? t('lang_ask_review_sale','Review sale') : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? paymentReview : cashReview;
-                review.focus();
+                focusPayment();
             });
             return;
         }
@@ -1628,14 +1639,14 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                     dialog.close();
                     await update();
                     status.textContent='Payment methods changed. No sale submitted. Review the payment again.';
-                    review.focus();
+                    focusPayment();
                     return;
                 }
                 if(credit && !fresh.customerCredit){
                     dialog.close();
                     await update();
                     status.textContent='Customer credit changed. Review the payment again.';
-                    review.focus();
+                    focusPayment();
                     return;
                 }
                 if (wallet && (fresh.wallet?.available!==wallet.available || fresh.wallet.amount!==wallet.amount ||
@@ -1643,7 +1654,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                     dialog.close();
                     await update();
                     status.textContent='Wallet or total changed. No payment submitted. Review again.';
-                    review.focus();
+                    focusPayment();
                     return;
                 }
                 if (quotedDue(fresh,draft,t)!==total ||
@@ -1661,18 +1672,14 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                         // Only describe the latest successfully priced basket. Keep any
                         // stock or eligibility error from update() if repricing failed.
                         if (quote && quote.draft.coupon_code===draft.coupon_code) {
-                            const amounts=document.createElement('bdi');
-                            amounts.dir='ltr';
-                            amounts.textContent=money(total)+' → '+money(quote.total);
-                            status.replaceChildren(t('lang_hold_unpaid','No payment taken')+' · '+
-                                t('lang_total_title','Total')+' ',amounts,' · '+t('lang_ask_review_sale','Review sale'));
+                            showPriceChange(total,quote.total);
                         }
                         get('#coupon').focus({preventScroll:true});
                     } else if (draft.redeem_points && review.disabled) {
                         get('#points').focus();
                     } else {
                         status.textContent='Prices or discounts changed. Review the sale again.';
-                        review.focus();
+                        focusPayment();
                     }
                     return;
                 }
@@ -1748,6 +1755,20 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 quote.key=crypto.randomUUID();
                 confirm.textContent=cashText.confirm;
             }
+            if (declined && refusal.code==='amount_review' && !quote.fromQuotation) {
+                const previous=quote.total;
+                dialog.close();
+                const expected=revision+1;
+                await update();
+                if(life.signal.aborted || revision!==expected)return;
+                refreshPrices();
+                // Preserve stock, permission and other failures from repricing.
+                if(!quote)return;
+                if(quote.total!==previous)showPriceChange(previous,quote.total);
+                else status.textContent=error.message;
+                focusPayment();
+                return;
+            }
             if (declined && error.stockRefused && !quote.fromQuotation) {
                 dialog.close();
                 for(const row of refusal.shortages) shortages.set(row.item_id,row.item_quantity);
@@ -1796,7 +1817,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 dialog.close();
                 review.textContent = 'Request manager approval';
                 policy.textContent = 'Sale declined. Check permissions and request approval again.';
-                review.focus();
+                focusPayment();
                 return;
             }
             uncertain ||= !!error.uncertain;

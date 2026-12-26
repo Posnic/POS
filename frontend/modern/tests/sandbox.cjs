@@ -284,6 +284,11 @@ async function run(){
             await require('./loyalty-hold.cjs')(page,fixture,repair || process.argv.includes('--points-payment'),repair);
             return;
         }
+        if(process.argv.includes('--price-review')){
+            await require('./price-review.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(tipTest){
             await require('./staff-tip.cjs')(page,fixture);
             return;
