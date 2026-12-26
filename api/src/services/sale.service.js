@@ -380,7 +380,10 @@ const processSale = async (
       )
         return refuse('Open or resume a register at this outlet before taking payment.');
     }
-    if (counter && counterBranch?.cash_register_enable === false) {
+    // A tab may still send its last shift after the outlet disabled registers.
+    // Ignore it on new counter holds as well as sales, never on bill edits.
+    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
+    if ((counter || counterHold) && counterBranch?.cash_register_enable === false) {
       data = { ...data, register_id: '' };
     }
     if (data.register_id) {
