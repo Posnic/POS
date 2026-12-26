@@ -327,6 +327,35 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     function offerIssue(q){
         const action=node('button',q.checkIssue?t('lang_check_status','Check status'):
             t('lang_issue_invoice','Issue invoice'));
+        if(q.issueReview && client.issue){
+            action.id='invoice-issue';
+            if(q.due)detail.append(node('p',t('lang_due_date','Due date')+' · '+when(q.due,validity)));
+            detail.append(action);
+            action.onclick=()=>{
+                const review=node('div','');
+                review.className='invoice-payment';
+                const hint=node('p',t('lang_check_the_quantities_below_then_confirm_to','Check the quantities below, then confirm to update stock.'));
+                hint.id='invoice-issue-effect';
+                const amount=node('bdi',formatFor(q)(q.total));
+                amount.dir='ltr';
+                const effect=node('strong',t('lang_unpaid','Unpaid')+' · ');
+                effect.append(amount,' · ',t('lang_hold_unpaid','No payment taken'));
+                effect.id='invoice-unpaid';
+                const cancel=node('button',t('lang_cancel','Cancel'));
+                const confirm=node('button',t('lang_issue_invoice','Issue invoice'));
+                cancel.id='invoice-cancel-issue';
+                confirm.id='invoice-confirm-issue';
+                confirm.className='primary';
+                confirm.setAttribute('aria-describedby','invoice-unpaid invoice-issue-effect');
+                detail.querySelector('dl').before(hint);
+                review.append(effect,cancel,confirm);
+                action.replaceWith(review);
+                cancel.onclick=()=>{hint.remove();review.replaceWith(action);action.focus();};
+                confirm.onclick=()=>recordInvoice(q.id,{reviewedAt:q.issueReview,reviewedTotal:q.total},true);
+                cancel.focus();
+            };
+            return;
+        }
         const hint=node('p',q.checkIssue?t('lang_business_request_unknown','The request may still be on its way. Check its status before starting another request.'):
             t('lang_invoice_issue_effect','Issuing creates an unpaid sale and updates stock. No payment is recorded.'));
         hint.id='invoice-issue-effect';
@@ -384,7 +413,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             if(!live(request))return;
             await showDocument(id);
             if(panel.open && !detail.hidden && retry.hidden){
-                status.textContent=issuing?(result.pending?'':t('lang_invoice_issued','Invoice issued')):
+                status.textContent=issuing?(result.pending?'':t('lang_issued','Issued')):
                     t('lang_invoice_recorded','Payment recorded')+' · '+amount(result.received);
                 heading.focus();
             }
@@ -721,7 +750,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                     get(buyer?'#edit-invoice-buyer':items?'#edit-invoice-items':'#edit-invoice-details')?.focus();
                 }
             });
-            if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);
+            if(invoices && (q.reviewedAt || q.issueReview || q.checkIssue))offerIssue(q);
             if(invoices && q.reviewedAt){
                 offerDraftRemoval(q,false);
                 if(q.canDelete)offerDraftRemoval(q,true);

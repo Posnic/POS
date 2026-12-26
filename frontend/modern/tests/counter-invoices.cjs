@@ -58,6 +58,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.equal(Boolean(await page.$('#save-invoice')),!!session.invoiceAccess?.write);
     if(process.argv.includes('--write-only') || process.argv.includes('--paired-invoices')){
         assert.equal(await invoiceDenied(page,session,'check-issue'),403);
+        assert.equal(await invoiceDenied(page,session,'issue'),403);
     }
     if(process.argv.includes('--write-only')){
         assert.equal(await page.$('#saved-invoices'),null);
@@ -243,6 +244,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         try{await press('i');}finally{await page.keyboard.up('Alt');}
         await wait('#cart-invoice .primary:not([hidden])');
     };
+    const issueNamed=process.argv.includes('--invoice-issue');
+    if(issueNamed){
+        const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+        await db.collection('customers').insertOne({branch_id:branch._id,license:branch.license,
+            name:'River Books',is_deleted:false,phone:'5550123',creditLimit:39});
+        await page.click('#choose-customer');
+        await wait('#customer-picker input:focus');
+        await page.keyboard.sendCharacter('River Books');
+        await page.waitForFunction(()=>document.querySelector('#customer-picker .customer-result')?.innerText.includes('River Books'));
+        await press('ArrowDown');
+        await wait('#customer-picker .customer-result:focus');
+        await press('Enter');
+        await wait('#product-query:focus');
+    }
     const seller=process.argv.includes('--seller');
     if(seller){
         await press('F2');
@@ -310,6 +325,67 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     }else assert.equal(doc.counter_seller,undefined);
     assert.equal(await page.$('#invoice-check-sale'),null);
     await snap('direct-draft');
+    if(issueNamed){
+        const postIssue=changes=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-invoice',data:JSON.stringify(data),quietStatuses:[400,403,409]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),{
+            action:'issue',id:String(doc._id),confirm:true,expectedUser:session.user,expectedBranch:session.branch,
+            currency:session.currency,digits:session.digits,register_id:session.registerId,
+            reviewedAt:doc.updated_date.toISOString(),reviewedTotal:doc.total,...changes
+        });
+        assert.equal(await postIssue({confirm:false}),400);
+        assert.equal(await postIssue({expectedBranch:'000000000000000000000000'}),409);
+        assert.equal(await postIssue({reviewedTotal:1}),409);
+        await wait('#invoice-issue');
+        await page.focus('#invoice-issue');
+        await press('Enter');
+        await wait('#invoice-cancel-issue:focus');
+        await snap('confirm-issue');
+        await press('Enter');
+        await wait('#invoice-issue:focus');
+        assert.deepEqual(await counts(),before);
+        const submit=async()=>{
+            await press('Enter');
+            await wait('#invoice-cancel-issue:focus');
+            await press('Tab');
+            await wait('#invoice-confirm-issue:focus');
+            const post=request();
+            await press('Enter');
+            const body=JSON.parse((await post).postData());
+            assert.equal(body.action,'issue');
+            assert.equal(body.id,String(doc._id));
+            assert.equal(body.customer_id,undefined);
+        };
+        await submit();
+        await wait('#invoice-retry:focus');
+        console.log('STATE invoice decline',await page.$eval('#invoice-browser [role=alert]',e=>e.innerText));
+        assert.match(await page.$eval('#invoice-browser [role=alert]',e=>e.innerText),/credit limit/i);
+        assert.deepEqual(await counts(),before);
+        await db.collection('customers').updateOne({_id:doc.customer_id},{$set:{creditLimit:40}});
+        await press('Enter');
+        await wait('#invoice-issue');
+        await page.focus('#invoice-issue');
+        await submit();
+        await wait('#invoice-browser h2:focus');
+        await wait('#invoice-browser .qb-detail dl');
+        assert.equal(await page.$('#invoice-issue'),null);
+        await snap('issued');
+        const saved=await ledger.findOne({_id:doc._id});
+        assert.equal(saved.status,'unpaid');
+        assert.equal(saved.balance,40);
+        assert.equal(await postIssue({}),409);
+        const sale=await db.collection('sales').findOne({_id:doc._id});
+        assert.equal(String(sale.customer_id),String(doc.customer_id));
+        assert.equal(sale.payment_pending,40);
+        assert.equal(sale.salesperson_credit.id,doc.counter_seller.id);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        await press('Escape');
+        await wait('#product-query:focus');
+        console.log('STATE named invoice cancel, credit refusal, retry, unpaid, seller, stock, focus passed');
+        return;
+    }
+    assert.equal(await page.$('#invoice-issue'),null);
     await press('Escape');
     await wait('#product-query:focus');
     const send=changes=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({

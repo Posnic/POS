@@ -177,6 +177,9 @@ async function start(client) {
             zone:access.zone,
             localOnly:true,
             ...(invoice && access.write ? {
+                async issue(id,{reviewedAt,reviewedTotal}){
+                    return documentRequest(true,'issue',{id,reviewedAt,reviewedTotal,confirm:true});
+                },
                 async checkIssue(id){
                     return documentRequest(true,'check-issue',{id});
                 }

@@ -804,7 +804,7 @@ class InvoiceRepository extends BaseModel {
       .toArray();
   }
 
-  async beginIssue(invoice, context) {
+  async beginIssue(invoice, context, { reviewed = false } = {}) {
     const wall = this._wall(context);
     if (!wall?.license) return null;
     const collection = await this.getCollection(this.collectionName);
@@ -816,6 +816,7 @@ class InvoiceRepository extends BaseModel {
         status: 'draft',
         sale_id: null,
         updated_date: invoice.updated_date || null,
+        ...(reviewed ? { 'issue_attempts.0': { $exists: false } } : {}),
       },
       { $push: { issue_attempts: attempt } }
     );

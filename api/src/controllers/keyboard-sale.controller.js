@@ -165,7 +165,13 @@ async function keyboardSale(req, res, next, operation) {
       const write =
         req.user.access?.sale?.write !== false &&
         (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0');
-      return { ...access, write, showSeller: branch.sales_team_enable === true };
+      return {
+        ...access,
+        write,
+        showSeller: branch.sales_team_enable === true,
+        currencyCode,
+        digits: money.currencyDigits,
+      };
     };
     const quoteAccess = () => documentAccess(branch.quotes_enable);
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'invoices') {
@@ -333,6 +339,20 @@ async function keyboardSale(req, res, next, operation) {
         if (!result.status) return res.sendStatus(409);
         return res.json({ pending: result.data.mirrored !== true });
       }
+      if (invoice && action === 'issue') {
+        if (!access.buyers) return res.sendStatus(403);
+        if (!validId(req.body.id) || req.body.confirm !== true) return res.sendStatus(400);
+        const filter = await catalogFilter();
+        return await require('../helpers/counter-quotes').issue({
+          db,
+          scope,
+          access,
+          price,
+          filter,
+          input: req.body,
+          res,
+        });
+      }
       if (!['review', 'save', 'recover'].includes(action)) return res.sendStatus(400);
       if (req.body.customer_id && !access.buyers) return res.sendStatus(403);
       if (action !== 'review') {
@@ -371,13 +391,16 @@ async function keyboardSale(req, res, next, operation) {
         canFind,
       });
     }
-    const filter = {
-      license,
-      'branch_access.branch_id': branchId,
-      ...activeCatalog(),
-      ...(await demoData.filter(scope)),
-      available_for_sale: { $ne: false },
-    };
+    async function catalogFilter() {
+      return {
+        license,
+        'branch_access.branch_id': branchId,
+        ...activeCatalog(),
+        ...(await demoData.filter(scope)),
+        available_for_sale: { $ne: false },
+      };
+    }
+    const filter = await catalogFilter();
     const couponsEnabled = branch.module_marketing_enable === true;
     const chargesEnabled = branch.custom_charges_enable === true;
     async function price({

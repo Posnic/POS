@@ -337,7 +337,7 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     saleContext.invoiceCreditTotal = estimate;
   }
 
-  const attempt = await repo.beginIssue(invoice, context);
+  const attempt = await repo.beginIssue(invoice, context, { reviewed: Boolean(review) });
   if (!attempt) {
     const latest = await repo.getInvoice(invoiceId, context);
     if (latest.data?.sale_id)

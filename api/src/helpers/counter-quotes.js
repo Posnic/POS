@@ -21,6 +21,34 @@ function boundary(value, zone, end) {
   return (end ? date.endOf('day') : date).toISOString();
 }
 
+// Unpaid counter invoices need a named account. Never assign a walk-in
+// document to whichever customer happens to be the default at issue time.
+function reviewable(doc, access) {
+  return (
+    access.write &&
+    access.buyers &&
+    doc.status === 'draft' &&
+    !doc.issue_pending &&
+    !doc.sale_id &&
+    doc.counter_revision &&
+    doc.customer_id &&
+    doc.customer_name?.trim() &&
+    doc.updated_date instanceof Date &&
+    Number.isFinite(doc.updated_date.getTime()) &&
+    doc.currencyCode === access.currencyCode &&
+    doc.currencyDigits === access.digits &&
+    (!doc.counter_seller || access.showSeller) &&
+    Number.isFinite(doc.total) &&
+    doc.total > 0 &&
+    doc.items?.length &&
+    doc.items.length <= 100 &&
+    doc.items.every(
+      (line) =>
+        line.item_id && line.kind !== 'custom' && Number.isSafeInteger(line.qty) && line.qty > 0
+    )
+  );
+}
+
 function present(doc, options, today, detail, invoices) {
   const valid = doc.valid_until && moment.utc(doc.valid_until).format('YYYY-MM-DD');
   const row = {
@@ -46,6 +74,12 @@ function present(doc, options, today, detail, invoices) {
   return {
     ...row,
     ...(invoices && options.write && doc.issue_pending ? { checkIssue: true } : {}),
+    ...(invoices && reviewable(doc, options)
+      ? {
+          issueReview: doc.updated_date.toISOString(),
+          due: doc.due_date && moment.utc(doc.due_date).format('YYYY-MM-DD'),
+        }
+      : {}),
     ...(invoices && options.showSeller && doc.counter_seller
       ? { seller: doc.counter_seller.name }
       : {}),
@@ -215,7 +249,7 @@ function prepare(pricing, buyer, inputs, policy, draft, seller) {
     ...buyerSnapshot(buyer),
     ...(seller ? { counter_seller: seller } : {}),
   };
-  return { data, revision: fingerprint(data), total: money.total };
+  return { data, lines, revision: fingerprint(data), total: money.total };
 }
 
 // A request key belongs to exactly one cashier, outlet and reviewed cart.
@@ -272,4 +306,94 @@ async function save(db, scope, id, proposal, res, invoice = false) {
   return res.json({ id: String(prior._id), number: prior[number] });
 }
 
-module.exports = { access, read, prepare, identity, existing, save };
+// Rebuild the counter decision from the scoped draft. Never take a buyer,
+// item, discount, seller, or amount to post from a confirmation request.
+async function issue({ db, scope, access, price, filter, input, res }) {
+  const refuse = (code = 'REVIEW') => res.status(409).json({ code });
+  const InvoiceRepository = require('../repositories/invoice.repository');
+  const found = await new InvoiceRepository().getInvoice(input.id, scope);
+  const doc = found.data;
+  if (
+    !found.status ||
+    !doc ||
+    !reviewable(doc, access) ||
+    input.reviewedAt !== doc.updated_date.toISOString() ||
+    input.reviewedTotal !== doc.total
+  )
+    return refuse();
+
+  const booking = require('../services/invoice-booking');
+  const items = doc.items.map((line) => {
+    const d = booking.discountFields(line);
+    return {
+      item_id: String(line.item_id),
+      item_quantity: line.qty,
+      sale_inline_discount_value: d.amount,
+      sale_inline_discount_pervalue: d.percent,
+    };
+  });
+  if (items.some((line) => !ObjectId.isValid(line.item_id))) return refuse();
+  const ids = doc.items.map((line) => new ObjectId(String(line.item_id)));
+  if (
+    (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
+  )
+    return refuse();
+  const charges = (doc.charges || []).map((c) => ({
+    name: c.name,
+    amount: c.sign * c.computed,
+    taxed: false,
+  }));
+  // Generated rounding is reapplied by the sale engine, never as a manual fee.
+  if (charges.at(-1)?.name === 'Rounding') charges.pop();
+  if (charges.length && scope.branchSettings.custom_charges_enable !== true) return refuse();
+  const draft = {
+    items,
+    customer_id: String(doc.customer_id),
+    extra_discount: doc.discount?.computed || 0,
+    extra_discount_type: 'price',
+    ...(charges.length ? { charges } : {}),
+  };
+  const priced = await price(draft);
+  if (!priced.status || priced.data.discountPolicy?.needsApproval)
+    return refuse('INVOICE_PERMISSION');
+  const Customer = require('../repositories/customer.repository');
+  const buyer = await new Customer().findById(draft.customer_id);
+  if (!buyer) return refuse();
+  const proposal = prepare(
+    priced.data,
+    buyer,
+    items,
+    priced.data.discountPolicy,
+    draft,
+    doc.counter_seller
+  );
+  if (
+    proposal.revision !== doc.counter_revision ||
+    proposal.total !== doc.total ||
+    proposal.lines.some((item, index) => {
+      const line = doc.items[index];
+      return (
+        item.unit_price !== line.unit_price ||
+        item.tax_type !== line.tax_type ||
+        item.tax_value !== line.tax_value ||
+        item.item_name !== line.item_name ||
+        item.tax_amount !== line.tax_amount ||
+        item.line_total !== line.line_total
+      );
+    }) ||
+    proposal.data.customer_name !== doc.customer_name
+  )
+    return refuse('INVOICE_TOTAL');
+  if (access.showSeller && !doc.counter_seller) {
+    const team = require('../services/sales-team');
+    const roster = await team.read(db, team.scope(scope.licenseId, scope.branchId));
+    if (roster.mode === 'required') return refuse();
+  }
+  const result = await booking.issueInvoice(input.id, scope, {
+    review: { at: input.reviewedAt, total: input.reviewedTotal },
+  });
+  if (!result.status) return refuse(result.code);
+  return res.json({ pending: result.data.mirrored === false });
+}
+
+module.exports = { access, read, prepare, identity, existing, save, issue };
