@@ -3690,7 +3690,14 @@ class AskPosnicController {
           (!answer && require('../services/assist-directory').needsDirections(question))
         )
           matches = [];
-        if (!answer && matches.length) answer = excerptAnswer(matches);
+        if (!answer && matches.length) {
+          const brief = require('../services/ai-assist-concise-source').conciseSource(
+            question,
+            matches
+          );
+          answer = brief?.answer;
+          matches = brief ? [brief.match] : [];
+        }
         let hostedKnowledge;
         if (!answer && !matches.length && reason !== 'unsupported') {
           hostedKnowledge = await require('../services/ai-assist-beta').publishedKnowledge(

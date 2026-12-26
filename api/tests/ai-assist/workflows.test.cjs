@@ -4882,6 +4882,26 @@ test('removing a local chat only affects that operator and leaves feedback evide
   const feedback=await db.collection('ai_assist_feedback_receipts').findOne({_id:reply.exchange_id});
   assert.equal(feedback.vote.rating,'helpful');
 });
+test('concise approved help keeps the complete answer and its citation without pasting unrelated passages',async t=>{
+  await setMode('ask');
+  const ai=require('../../src/services/ai.service');
+  t.mock.method(ai,'available',async()=>false);
+  const docs=db.collection('ask_posnic_documents');
+  const group=new ObjectId();
+  t.after(()=>docs.deleteMany({group}));
+  const answer='A winter catalogue lists seasonal goods. Only managers can publish it.';
+  const text=['Sales history is sorted by date. '.repeat(10),answer,'Item labels are printed separately. '.repeat(10)].join('\n\n');
+  const source=(title,content)=>({group,license:String(license),status:'published',visibility:'customer',kind:'markdown',
+    title,content,chunks:[content],revision:'1'});
+  await docs.insertMany([source('Seasonal guide',text),source('Catalogue printing','Print a catalogue from the register.'),
+    {...source('Winter catalogue','A winter catalogue contains private details.'),visibility:'internal'}]);
+  const reply=await ask('What is a winter catalogue?');
+  assert.equal(reply.answer,answer);
+  assert.equal(reply.verified,true);
+  assert.deepEqual(reply.citations.map(c=>c.title),['Seasonal guide']);
+  assert.match(reply.citations[0].source_version,/^[a-f0-9]{64}$/);
+});
+
 test('grounded chat lists only verified sources and invalidates a retired passage',async t=>{
   const ai=require('../../src/services/ai.service');
   const docs=db.collection('ask_posnic_documents');
