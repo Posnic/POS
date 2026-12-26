@@ -334,6 +334,8 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    if (context.pointsReplayOnly) return { status: false, pointsBusy: true };
+
     // Replay was checked above. Both missing-item checks precede stock and sale writes.
     // Only a new, identified submission can be released from local recovery.
     const missingItemOutcome =

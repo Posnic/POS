@@ -280,6 +280,13 @@ class CustomerService {
    */
   async updateCustomer(id, updateData, reviewedContact) {
     try {
+      // A stale contact form must not overwrite checkout balances or their
+      // redemption marker. Loyalty changes use the dedicated point operations.
+      updateData = Object.fromEntries(
+        Object.entries(updateData).filter(
+          ([key]) => key !== 'loyalty' && !key.startsWith('loyalty.')
+        )
+      );
       // Check if customer exists
       const existing = await this.repository.findById(id);
       if (!existing) {

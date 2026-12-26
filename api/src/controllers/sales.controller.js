@@ -324,6 +324,23 @@ function canReplayBilling(req, sale) {
   );
 }
 
+async function replaySaleData(sale) {
+  const result = duplicateSaleData(sale);
+  if (sale.loyalty_redeem_points > 0) {
+    try {
+      await require('../services/loyalty-checkout').settlePoints(
+        await BaseModel.getDb(),
+        loyaltyService,
+        sale,
+        BaseModel.license
+      );
+    } catch {
+      result.loyalty_pending = true;
+    }
+  }
+  return result;
+}
+
 const findSaleByBillingTransaction = async (license, transactionId) => {
   const query = Sale.findOne({
     license,
@@ -531,7 +548,7 @@ class SalesController extends BaseController {
    * and the customer's real balance, and caps it at the configured share of the
    * bill. An invalid redemption must never silently become a full-price sale.
    */
-  async prepareLoyaltyRedemption(req, payload) {
+  async prepareLoyaltyRedemption(req, payload, pointsClaim) {
     const raw = payload.redeem_points ?? payload.loyalty_redeem_points;
     payload.loyalty_redeem_points = 0;
     delete payload.loyalty_redeem_value;
@@ -555,6 +572,7 @@ class SalesController extends BaseController {
       const billBasis = Number(payload.loyalty_bill_total || payload.sales_total || 0);
       const r = LoyaltyService.computeRedeem(requested, billBasis, available, cfg);
       if (!r.valid || !(r.value > 0)) return false;
+      pointsClaim?.terms(cust, cfg);
       payload.loyalty_redeem_points = r.points;
       payload.loyalty_redeem_value = r.value;
       payload.loyalty_point_rate = Number(cfg.redeem_value) / Number(cfg.redeem_points);
@@ -691,7 +709,23 @@ class SalesController extends BaseController {
 
       // Spend first: the points the customer chose to redeem on this bill.
       const redeemPts = Math.max(0, parseInt(sale.loyalty_redeem_points, 10) || 0);
-      if (redeemPts > 0) {
+      if (redeemPts > 0 && pointsClaim) {
+        const posted = await require('../services/loyalty-checkout').settlePoints(
+          await BaseModel.getDb(),
+          loyaltyService,
+          sale,
+          BaseModel.license
+        );
+        if (!posted) return;
+        pointsClaim.confirm(sale._id, { status: true, data: { points: posted.redeemed } });
+        saleData.loyalty_result = posted;
+        if (posted.earned > 0)
+          saleData.loyalty_earned = {
+            points: posted.earned,
+            balance: posted.balance,
+            tier: posted.tier,
+          };
+      } else if (redeemPts > 0) {
         const debit = await loyaltyService.applyRedeemPoints(sale.customer_id, {
           points: redeemPts,
           value: Number(sale.loyalty_redeem_value) || 0,
@@ -699,19 +733,20 @@ class SalesController extends BaseController {
           reference: sale.sales_id || '',
           ctx,
         });
-        pointsClaim?.confirm(sale._id || saleId, debit);
-        if (!debit.status || pointsClaim?.pending) return;
+        if (!debit.status) return;
       }
 
       // Then earn on what they actually paid (already net of the redemption).
       const amount = Number(sale.sales_total || sale.total || 0);
       if (amount > 0) {
-        const earned = await loyaltyService.earn(sale.customer_id, {
-          amount,
-          saleId: sale._id || saleId,
-          reference: sale.sales_id || '',
-          ctx,
-        });
+        const earned = saleData.loyalty_result
+          ? null
+          : await loyaltyService.earn(sale.customer_id, {
+              amount,
+              saleId: sale._id || saleId,
+              reference: sale.sales_id || '',
+              ctx,
+            });
         /* Hand the points back to the till. This runs before the response is
            written, so attaching them here puts them in it - and the cashier
            can tell the customer what they just earned while they are still
@@ -954,7 +989,7 @@ class SalesController extends BaseController {
             return this.error(res, 'Check Sales History before retrying checkout.', 409);
           return this.success(
             res,
-            duplicateSaleData(existingSale),
+            await replaySaleData(existingSale),
             'Sale already saved. Duplicate billing prevented.',
             200
           );
@@ -1035,11 +1070,18 @@ class SalesController extends BaseController {
             context,
             payload.customer_id
           );
-          if (!pointsClaim)
-            return this.error(res, 'Check the previous points checkout before retrying.', 409);
+          if (!pointsClaim) {
+            if (!context.counterPoints || !payload.idempotencyKey)
+              return this.error(res, 'Check the previous points checkout before retrying.', 409);
+            // Only the original verified submission may finish a pending debit.
+            context.pointsReplayOnly = true;
+          }
           context.pointsClaim = pointsClaim;
         }
-        if (!context.counterPoints && !(await this.prepareLoyaltyRedemption(req, payload)))
+        if (
+          !context.counterPoints &&
+          !(await this.prepareLoyaltyRedemption(req, payload, pointsClaim))
+        )
           return pointsRefused();
         // The reviewed till quotes against server-priced lines. The amount
         // submitted by the cashier is a comparison only, never a discount.
@@ -1160,6 +1202,8 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (result.pointsBusy)
+          return this.error(res, 'Check the previous points checkout before retrying.', 409);
         if (result.unavailableAdjustment === 'points') return pointsRefused();
         if (result.reservationInterrupted)
           return this.error(res, 'Check the receipt before retrying this credit checkout.', 409);
@@ -1222,7 +1266,7 @@ class SalesController extends BaseController {
               return this.error(res, 'Check Sales History before retrying checkout.', 409);
             return this.success(
               res,
-              duplicateSaleData(existingSale),
+              await replaySaleData(existingSale),
               'Sale already saved. Duplicate billing prevented.',
               200
             );
@@ -1278,6 +1322,14 @@ class SalesController extends BaseController {
 
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
+        if (result.data.duplicate && context.counterPoints) {
+          const sale = await salesService.getSaleById(result.data._id, {
+            SaleModel: this.model || Sale,
+          });
+          if (!sale || !canReplayBilling(req, sale))
+            return this.error(res, 'Check Sales History before retrying checkout.', 409);
+          return this.success(res, await replaySaleData(sale), message, 200);
+        }
         await this.applySaleBenefits(req, result.data, pointsClaim);
         if (pointsClaim?.pending) result.data.loyalty_pending = true;
       }

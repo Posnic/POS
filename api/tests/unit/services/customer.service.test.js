@@ -552,6 +552,18 @@ describe('CustomerService', () => {
   // updateCustomer
   // ══════════════════════════════════════════════════════════════════════════
   describe('updateCustomer', () => {
+    test('a stale profile edit preserves the loyalty balance and redemption marker', async () => {
+      repo.findById.mockResolvedValue(makeMockCustomer());
+      const result = await service.updateCustomer(CUSTOMER_ID, {
+        name: 'New name',
+        loyalty: { points: 10, lastRedemptionSale: null },
+        'loyalty.lastRedemptionSale': null,
+        'loyalty.points': 10,
+      });
+      expect(result.status).toBe(true);
+      expect(repo.update).toHaveBeenCalledWith(CUSTOMER_ID, { name: 'New name' });
+    });
+
     const existing = () => makeMockCustomer({ _id: CUSTOMER_ID, email: 'old@b.com', phone: '111' });
 
     test('returns {status:false, "Customer not found"} when customer missing', async () => {

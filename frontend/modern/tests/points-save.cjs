@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 
 // Use the signed-in, disposable till only. The final request can race with
 // another checkout even after all browser preview checks have succeeded.
-module.exports=async function pointsSave(page,{db,origin}){
+module.exports=async function pointsSave(page,{db,origin},recover=false){
     assert.equal(new URL(page.url()).origin,origin);
     assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
@@ -16,11 +16,12 @@ module.exports=async function pointsSave(page,{db,origin}){
     assert.ok(item);
     const post=(url,body)=>page.evaluate(({url,body})=>new Promise(resolve=>{
         const client=window.PosnicPro;
-        const key=crypto.randomUUID();
+        const key=body.idempotencyKey || crypto.randomUUID();
         const register_id=client.local.get('cash_register_id');
         client.post({url,data:JSON.stringify({...body,...(register_id?{register_id}:{}),idempotencyKey:key}),
             idempotencyKey:key,timeout:15000,quietStatuses:[400,403,409,422]},
-        data=>resolve({status:200,total:data.header?.salesTotalForDoc}),
+        data=>resolve({status:200,total:data.header?.salesTotalForDoc,pending:data.data?.loyalty_pending,
+            duplicate:data.data?.duplicate}),
         xhr=>resolve({status:xhr.status,reason:xhr.responseJSON?.unavailableAdjustment}));
     }),{url,body});
     const draft={customer_id:String(member),redeem_points:10,extra_discount:0,extra_discount_type:'price',
@@ -28,6 +29,64 @@ module.exports=async function pointsSave(page,{db,origin}){
     const review=await post('sales/keyboard-preview',draft);
     assert.equal(review.total,35,JSON.stringify(review));
     const checkout={...draft,sales_total:35,loyalty_expected_value:5,payment_mode:'Cash',multi_payment:{Cash:35}};
+    if(recover){
+        assert.equal(db.databaseName,'new_sale_review');
+        await rules.updateOne(scope,{$set:{earn_amount:10,earn_points:1,earn_rounding:'floor'}});
+        const ledger=db.collection('loyalty_ledger');
+        const proto=Object.getPrototypeOf(ledger);
+        const insert=proto.insertOne;
+        let interrupted=false;
+        checkout.idempotencyKey=require('node:crypto').randomUUID();
+        proto.insertOne=async function(row,...options){
+            if(this.collectionName==='loyalty_ledger' && String(row.customer_id)===String(member) &&
+               row.type==='earn' && !interrupted){
+                interrupted=true;
+                throw new Error('Synthetic interrupted earn posting');
+            }
+            return insert.call(this,row,...options);
+        };
+        try{
+            const saved=await post('sales',checkout);
+            assert.ok(interrupted);
+            assert.equal(saved.status,200);
+            assert.equal(saved.pending,true);
+        }finally{proto.insertOne=insert;}
+        const sale=await db.collection('sales').findOne({customer_id:member});
+        const before=(await members.findOne({_id:member})).loyalty;
+        assert.equal(String(before.lastRedemptionSale),String(sale._id));
+        assert.equal(before.points,13);
+        assert.equal(await ledger.countDocuments({sale_id:sale._id}),1);
+        const pending=db.collection('loyalty_checkouts');
+        assert.equal(await pending.countDocuments({sale_id:sale._id}),1);
+        // A profile opened before checkout must not reset the wallet when saved.
+        const contact=await page.evaluate(id=>new Promise(resolve=>window.PosnicPro.put({
+            url:'customers/'+id,timeout:15000,data:JSON.stringify({
+                name:'Updated points member',loyalty:{points:20,lastRedemptionSale:null}
+            })},()=>resolve(200),xhr=>resolve(xhr.status))),String(member));
+        assert.equal(contact,200);
+        const updated=await members.findOne({_id:member});
+        assert.equal(updated.name,'Updated points member');
+        assert.deepEqual(updated.loyalty,before);
+        console.log('STATE stale customer edit preserved balance and sale marker');
+        await rules.updateOne(scope,{$set:{earn_points:100}});
+        const mismatch=await post('sales',{...checkout,sales_total:34});
+        assert.notEqual(mismatch.status,200);
+        assert.equal(await pending.countDocuments({sale_id:sale._id}),1);
+        const [retry,parallel]=await Promise.all([post('sales',checkout),post('sales',checkout)]);
+        assert.equal(parallel.duplicate,true);
+        assert.ok(!parallel.pending);
+        console.log('STATE recovery response',retry.status,retry.duplicate,retry.pending);
+        assert.equal(retry.duplicate,true);
+        assert.ok(!retry.pending);
+        assert.equal(await pending.countDocuments({sale_id:sale._id}),0);
+        assert.deepEqual((await members.findOne({_id:member})).loyalty,before);
+        const rows=await ledger.find({sale_id:sale._id}).toArray();
+        assert.deepEqual(rows.map(row=>row.points).sort((a,b)=>a-b),[-10,3]);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        console.log('STATE recovered original 3 earned after config change, one debit, balance 13, one sale and stock movement');
+        return;
+    }
     const refused=async body=>{
         const response=await post('sales',body);
         console.log('STATE points save',response.status,response.reason,await db.collection('sales').countDocuments());

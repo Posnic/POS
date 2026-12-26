@@ -537,8 +537,12 @@ test('only the active points checkout can bind or release a customer balance', a
   const claims = db.collection('loyalty_checkouts');
   const id = new ObjectId();
   const sale = new ObjectId();
-  const doc = { customer_id: id, loyalty_redeem_points: 10, loyalty_redeem_value: 5 };
-  const take = () => claimPoints(db, context, id);
+  const doc = { customer_id: id, loyalty_redeem_points: 10, loyalty_redeem_value: 5, sales_total: 35 };
+  const take = async () => {
+    const claim = await claimPoints(db, context, id);
+    claim?.terms({ _id: id, license: context.licenseId, loyalty: { points: 10 } }, { enabled: true });
+    return claim;
+  };
   const abandoned = await take();
   assert.equal(await take(), null);
   await claims.updateOne({ _id: id }, { $set: { expires: new Date(0) } });
@@ -569,4 +573,43 @@ test('only the active points checkout can bind or release a customer balance', a
   next.rejectInsert();
   await next.release();
   assert.equal(await claims.countDocuments({ _id: id }), 0);
+});
+
+test('rebuild missing ledger entries after interruption without debiting a customer twice', async () => {
+  const { claimPoints, settlePoints } = require('../src/services/loyalty-checkout');
+  const LoyaltyService = require('../src/services/loyalty.service');
+  const { SALE_STATUS } = require('../src/constants');
+  const service = new LoyaltyService();
+  const members = db.collection('customers');
+  const ledger = db.collection('loyalty_ledger');
+  const claims = db.collection('loyalty_checkouts');
+  const license = new ObjectId(context.licenseId);
+  const branch_id = new ObjectId(context.branchId);
+  const member = { _id: new ObjectId(), license, branch_id, loyalty: { points: 14 } };
+  await members.insertOne(member);
+  const doc = { _id: new ObjectId(), license, branch_id, customer_id: member._id,
+    sales_total: 30.001, loyalty_redeem_points: 6, loyalty_redeem_value: 3 };
+  const claim = await claimPoints(db, context, member._id);
+  claim.terms(member, { enabled: true, earn_amount: 10, earn_points: 2 });
+  assert.equal(await claim.bind(doc._id, doc), true);
+  const resume = (sale=doc, engine=service) => settlePoints(db, engine, sale, license);
+  await assert.rejects(resume({ ...doc, license: new ObjectId() }));
+  await assert.rejects(resume({ ...doc, status: SALE_STATUS.CANCELLED }));
+  await assert.rejects(resume({ ...doc, sales_total: 25 }));
+  assert.equal(await resume({ ...doc, branch_id: new ObjectId() }), null);
+  assert.deepEqual((await members.findOne({_id:member._id})).loyalty,member.loyalty);
+  await assert.rejects(resume(doc,{async _entry(){throw new Error('before debit row');}}),/before debit/);
+  const first=(await members.findOne({_id:member._id})).loyalty;
+  assert.deepEqual([first.points,first.pointsEarned,first.pointsRedeemed],[14,6,6]);
+  assert.equal(await ledger.countDocuments({sale_id:doc._id}),0);
+  await assert.rejects(resume(doc,{async _entry(...args){
+    await service._entry(...args);
+    if (args[1].type === 'earn') throw new Error('lost ledger response');
+  }}),/lost ledger/);
+  assert.equal(await ledger.countDocuments({sale_id:doc._id}),2);
+  await Promise.all([resume(),resume()]);
+  assert.equal(await resume(),null);
+  assert.deepEqual((await members.findOne({_id:member._id})).loyalty,first);
+  assert.equal(await claims.countDocuments({_id:member._id}),0);
+  assert.deepEqual((await ledger.find({sale_id:doc._id}).toArray()).map(x=>x.points).sort((a,b)=>a-b),[-6,6]);
 });

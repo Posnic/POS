@@ -254,8 +254,8 @@ async function run(){
             console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
             return;
         }
-        if(process.argv.includes('--points-save')){
-            await require('./points-save.cjs')(page,fixture);
+        if(process.argv.includes('--points-save') || process.argv.includes('--points-recovery')){
+            await require('./points-save.cjs')(page,fixture,process.argv.includes('--points-recovery'));
             return;
         }
         if(process.argv.includes('--loyalty-hold') || process.argv.includes('--points-payment')){

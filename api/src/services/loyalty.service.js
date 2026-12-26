@@ -30,6 +30,10 @@ class LoyaltyService {
 
   // ============================ pure maths ============================
 
+  static ledgerValue(value) {
+    return round2(value || 0);
+  }
+
   static _round(n, mode) {
     if (mode === ROUNDING.CEIL) return Math.ceil(n);
     if (mode === ROUNDING.ROUND) return Math.round(n);
@@ -203,7 +207,7 @@ class LoyaltyService {
   // ==================== earn / redeem / reverse ====================
 
   async _entry(db, e, options = {}) {
-    const now = new Date();
+    const now = e.postedAt || new Date();
     await db.collection('loyalty_ledger').insertOne(
       {
         ...(e.entryId ? { _id: e.entryId } : {}),
@@ -213,7 +217,7 @@ class LoyaltyService {
         type: e.type,
         points: e.points,
         balance_after: e.balanceAfter,
-        value: round2(e.value || 0),
+        value: LoyaltyService.ledgerValue(e.value),
         currency: e.currency || '',
         sale_id: e.saleId ? oid(e.saleId) : null,
         reference: e.reference || '',

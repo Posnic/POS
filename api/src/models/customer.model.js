@@ -112,6 +112,7 @@ class CustomerModel extends BaseModel {
         points: { type: Number, default: 0, min: 0 },
         pointsEarned: { type: Number, default: 0 },
         pointsRedeemed: { type: Number, default: 0 },
+        lastRedemptionSale: { type: 'ObjectId' },
         tier: {
           type: String,
           enum: ['bronze', 'silver', 'gold', 'platinum'],
