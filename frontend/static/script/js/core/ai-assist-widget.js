@@ -5037,7 +5037,8 @@ $(function () {
                 $('<dd>').text(value).appendTo(list);
             }
         }
-        const status=$('<p role="status">').text(i18n.t('lang_review_and_save_in_settings_to_start_deliv', 'Review and save in settings to start delivery.')).appendTo(card);
+        const status=$('<p role="status">').appendTo(card);
+        if(!hasSchedulePreview(report)) status.text(i18n.t('lang_review_and_save_in_settings_to_start_deliv', 'Review and save in settings to start delivery.'));
         recordLink(card,report.link,i18n.t('lang_review_schedule','Review schedule')).on('click',event=>{
             if(generation!==scopeRevision || !draft.branch_id || String(PosnicPro.local.get('branch_id_set'))!==String(draft.branch_id)){
                 event.preventDefault();

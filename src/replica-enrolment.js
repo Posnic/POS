@@ -86,14 +86,15 @@ function persistBinding(fs,file,tenantDb,deviceId,policy) {
       fs.writeFileSync(fd,data);
       fs.fsyncSync(fd);
     }
-    const stat=fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size<1 || stat.size>65536) conflict();
-    const bytes=Buffer.alloc(stat.size);
+    // NTFS file identifiers can exceed the exact range of a JS number.
+    const stat=fs.fstatSync(fd,{bigint:true});
+    if (!stat.isFile() || stat.size<1n || stat.size>65536n) conflict();
+    const bytes=Buffer.alloc(Number(stat.size));
     if (fs.readSync(fd,bytes,0,bytes.length,0)!==bytes.length) conflict();
     const saved=JSON.parse(bytes.toString('utf8'));
     if (saved?.tenantDb!==expected.tenantDb ||
         ((hasAssignment(saved) || policy) && !isDeepStrictEqual(saved,expected))) conflict();
-    const current=fs.lstatSync(file);
+    const current=fs.lstatSync(file,{bigint:true});
     if (!current.isFile() || current.dev!==stat.dev || current.ino!==stat.ino ||
         current.size!==stat.size) conflict();
   } finally {

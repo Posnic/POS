@@ -442,6 +442,7 @@ class RegistersController extends BaseController {
   async cashRegisterOpenManual(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const id = req.query.id;
       const result = await this.service.cashRegisterOpenManualModel(id);
 
@@ -460,6 +461,7 @@ class RegistersController extends BaseController {
   async getCashRegister(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const id = req.query.id;
       const result = await this.service.getCashRegisterModel(id);
 
