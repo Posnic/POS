@@ -3827,7 +3827,7 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #items_view_hide .sales-search-toolbar { --sale-browse-width:clamp(110px,34%,160px); margin-bottom:6px; gap:6px; padding-inline:15px !important; }
     #sales_new .sales-search-toolbar #sales_new_item_name { flex:1 0 100%; min-width:0; }
     #sales_new .sales-search-toolbar .sales-customer-entry { flex:1 1 calc(100% - var(--sale-browse-width) - 6px); min-width:136px; }
-    #sales_new :is(.sales-search-toolbar input,#sales_coupon_code)::placeholder { color:var(--theme-text-primary) !important; opacity:.76; }
+    #sales_new .sales-search-toolbar input::placeholder { color:var(--theme-text-primary) !important; opacity:.76; }
     #sales_new #sales_customer_btn { flex-basis:44px; }
     #sales_new .sales-search-toolbar #sales_new_customer_name {
         padding-inline:clamp(4px,calc(10vw - 28px),12px) !important;
