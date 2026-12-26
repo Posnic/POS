@@ -61383,6 +61383,84 @@ test('purchase budget withholds approval on swapped amounts and recovers on fres
   fs.writeFileSync(path.join(dir,'Recovery.json'),JSON.stringify({question,swapped,before,after,calls},null,2));
 });
 
+test('restocking from low stock keeps the budget, shows gaps and requires a fresh quantity review',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+  const supplier_id=new ObjectId();
+  await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'Sun Traders',company_name:'Sun Traders'});
+  for(const [name,available_quantity,reorder_point,company_price,extra] of [
+    ['Soap',0,5,60],['Tea',0,4,40],['Milk',1,5,20],['Rice',2,8,30],['Unknown',0,3,null],
+    ['Other',0,5,1,{branch_id:otherBranch}],['Enough',9,4,10]])
+    await item(name.toUpperCase(),{name,supplier_id,supplier_name:'Sun Traders',available_quantity,reorder_point,company_price,...extra});
+  const snapshot=async()=>Promise.all(['items','stocklogs','receivings','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot(),orders=db.collection('purchase_orders');
+  const low=await ask('What’s low?');
+  assert.equal(low.intent,'low_stock');
+  assert.equal(low.presentation.rows.length,5);
+  const start=await ask('How to find low stock?');
+  const follow=question=>post('ask',{conversation_id:start.conversation_id,question});
+  assert.equal((await follow('Show me those items')).intent,'low_stock');
+  const report=await follow('I have 350 rupees');
+  assert.equal(report.scope.budget.limit,35000);
+  assert.equal(report.presentation.stats[1][1],'330.00');
+  const gaps=await follow('Which items are still short?');
+  assert.match(gaps.answer,/Soap × 4.*Unknown × 3.*check cost.*Rice × 5/);
+  assert.equal(gaps.budget_review,undefined);
+  assert.equal(gaps.action,undefined);
+  const smaller=await follow('What about ₹250?');
+  assert.equal(smaller.presentation.stats[1][1],'240.00');
+  const review=await follow('Can you make a purchase order for these?');
+  assert.match(review.answer,/Review orders/);
+  assert.equal(review.scope.budget.limit,25000);
+  assert.deepEqual(review.presentation.rows,smaller.presentation.rows);
+  const budget={...review.scope.budget,version:1,snapshot:review.budget_review.snapshot,quantities:review.presentation.rows.map(row=>row[2])};
+  const draft=await post('actions/draft',{type:'purchase_order',payload:{source:'demand',budget}},{status:201});
+  assert.deepEqual(await snapshot(),before);
+  assert.equal(await orders.countDocuments(scope),0);
+  await post('actions/confirm',{token:draft.token});
+  await post('actions/confirm',{token:draft.token},{status:400});
+  const saved=await orders.find(scope).toArray();
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].status,'draft');
+  assert.equal(saved[0].grand_total,240);
+  assert.deepEqual(saved[0].items.map(x=>[x.item_name,x.qty_ordered]),[['Tea',4],['Milk',4]]);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('spoken replenishment limits reject stale costs, qualified lists and unrelated amounts',async t=>{
+  await setMode('ask');
+  const {products}=await budgetFixture(t);
+  for(const question of ['What can I restock for ₹350?', 'I can spend ₹350. What should I order?']){
+    const plan=await ask(question);
+    assert.equal(plan.intent,'purchase_budget',plan.answer);
+    assert.equal(plan.scope.budget.limit,35000);
+    assert.ok(plan.budget_review);
+  }
+  const plan=await ask('What can I restock for ₹350?');
+  await db.collection('items').updateOne({_id:products[0]},{$set:{company_price:50}});
+  const changed=await post('ask',{conversation_id:plan.conversation_id,question:'Order these'});
+  assert.match(changed.answer,/changed or expired/);
+  assert.equal(changed.budget_review,undefined);
+  assert.equal(changed.action,undefined);
+  const service=require('../../src/services/ai-assist-purchase-budget');
+  for(const reply of ['I have ₹350!', 'I have 350 rupees to spend.', 'Budget of 1.5 lakh INR?', 'make it ₹250...'])
+    assert.equal(service.spendingReply(reply),true,reply);
+  for(const reply of ['3','I have 3','350 packets','₹350 each','I have 350 rupees for Tea','I have ₹350 and ₹200'])
+    assert.equal(service.spendingReply(reply),false,reply);
+  for(const topic of ['Show items below their reorder point','Show total sales today']){
+    const prior=await ask(topic);
+    const result=await post('ask',{conversation_id:prior.conversation_id,question:'I have 350 rupees'});
+    assert.notEqual(result.intent,'purchase_budget',topic);
+    assert.ok(!result.budget_review&&!result.action);
+  }
+  const first=await ask('What can I restock for ₹350?');
+  const gaps=await post('ask',{conversation_id:first.conversation_id,question:'What is still short?'});
+  const stop=await post('ask',{conversation_id:gaps.conversation_id,question:'Order these'});
+  assert.ok(!stop.budget_review&&!stop.action&&!stop.proposal);
+  assert.match(stop.answer,/Shortages are not order quantities/);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('budgeted purchasing allocates full shortages before partial lines and rechecks live costs',async()=>{
   const inputs=[
     ['SOAP',0,5,60],['TEA',0,4,40],['MILK',1,5,20],['RICE',2,8,30],['UNKNOWN',0,3,null],

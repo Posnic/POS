@@ -91,6 +91,64 @@ function canReadReorderReport(req, preferences) {
   );
 }
 
+async function purchasePlanReply(
+  req,
+  preferences,
+  model,
+  planning,
+  question,
+  prior,
+  conversationId,
+  previous
+) {
+  const plan = await require('../services/ai-assist-purchase-budget').plan(
+    req,
+    model,
+    planning,
+    question,
+    prior
+  );
+  // Preserve a comparison value, never the live order credential.
+  const basis =
+    plan.budget_review &&
+    require('node:crypto').createHash('sha256').update(plan.budget_review.snapshot).digest('hex');
+  if (previous && plan.budget_review) {
+    const same =
+      previous.budget_basis === basis &&
+      require('node:util').isDeepStrictEqual(previous.presentation?.rows, plan.presentation?.rows);
+    if (!same) {
+      delete plan.budget_review;
+      plan.answer =
+        'The plan changed or expired. Check the updated quantities and suppliers.\nNo order was created.';
+    } else {
+      plan.answer = 'Check the Buy quantities, then select Review orders.\nNo order was created.';
+    }
+  }
+  const data = {
+    intent: 'purchase_budget',
+    period: 'reorder_planning',
+    mode: 'direct',
+    conversation_id: conversationId,
+    ...plan,
+  };
+  // A saved report can seed a new plan, but cannot reopen the live editor.
+  delete data.budget_review;
+  await platform.saveMessage(
+    req,
+    conversationId,
+    'assistant',
+    basis ? { ...data, budget_basis: basis } : data
+  );
+  if (plan.budget_review && purchaseOrdersAllowed(req, preferences))
+    data.budget_review = plan.budget_review;
+  await platform.audit(req, 'question', {
+    intent: data.intent,
+    plan: planning,
+    report: plan.source,
+  });
+  return data;
+}
+
 function requireReorderAccess(req, preferences) {
   if (!canReadReorderReport(req, preferences))
     throw Object.assign(
@@ -1616,6 +1674,34 @@ class AskPosnicController {
               type: 'error',
               message: 'Choose a supplier from the current purchase request.',
             });
+          const previous =
+            reorderRequest &&
+            (await platform.previousAnswer(req, req.body.conversation_id, {
+              requireLastMessage: true,
+            }));
+          if (
+            reorderRequest &&
+            !reorderRequest.qualified &&
+            previous?.intent === 'purchase_budget' &&
+            previous.scope?.budget &&
+            !previous.scope.shortfalls
+          ) {
+            const planning = reorder.options(previous.scope);
+            const id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+              question,
+            });
+            const fresh = await purchasePlanReply(
+              req,
+              preferences,
+              model,
+              planning,
+              '',
+              previous.scope,
+              id,
+              previous
+            );
+            return res.json({ type: 'success', data: fresh });
+          }
           let payload, line, lines;
           const currency = await inventoryChat.purchaseCurrency(model);
           try {
@@ -1626,9 +1712,6 @@ class AskPosnicController {
               data.answer =
                 'The outlet currency changed. Start the order again to check all costs.';
             } else if (reorderRequest) {
-              const previous = await platform.previousAnswer(req, req.body.conversation_id, {
-                requireLastMessage: true,
-              });
               const review =
                 !reorderRequest.qualified && previous?.intent === 'reorder_suggestions'
                   ? await reorder.fromReport(
@@ -2185,7 +2268,11 @@ class AskPosnicController {
             req,
             conversation_id,
             'assistant',
-            guide ? { ...data, stock_guide: guide.topic } : data
+            guide
+              ? { ...data, stock_guide: guide.topic }
+              : directory.mobileReport(question, req.user)?.prompt === 'Show low stock'
+                ? { ...data, stock_guide: 'low' }
+                : data
           );
           // A report shortcut belongs to the current outlet and live turn only.
           if (mobileReport) {
@@ -3392,6 +3479,17 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (data.cloud_offer === 'signup' && intent === 'low_stock') {
+          data.stock_guide = 'low';
+          data.answer =
+            'Open Low Stock to see items at or below their alert level.\nCheck that the correct branch is selected.';
+        }
+        if (data.cloud_offer === 'signup' && intent === 'purchase_budget') {
+          data.report_guide = 'purchase_budget';
+          data.answer = require('../services/ai-assist-purchase-budget').shortfallRequest(question)
+            ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
+            : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
+        }
         if (data.cloud_offer === 'signup' && intent === 'tax') {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);
@@ -4026,6 +4124,7 @@ class AskPosnicController {
         );
         await platform.saveMessage(req, conversationId, 'assistant', {
           ...data,
+          scope: { ...data.scope, restock_all: !snapshot?.below && !snapshot?.exact },
           stock_item_ids: stockIds,
         });
         await platform.audit(req, 'question', { intent, report: data.source });
@@ -4145,30 +4244,15 @@ class AskPosnicController {
           if (!/\bnext\b/i.test(question)) planning.coverage_days = followup.planning.coverage_days;
         }
         if (intent === 'purchase_budget') {
-          const plan = await require('../services/ai-assist-purchase-budget').plan(
+          const data = await purchasePlanReply(
             req,
+            preferences,
             model,
             planning,
             question,
-            followup.planning
+            followup.planning,
+            conversationId
           );
-          const data = {
-            intent,
-            period: 'reorder_planning',
-            mode: 'direct',
-            conversation_id: conversationId,
-            ...plan,
-          };
-          // A saved report can seed a new plan, but cannot reopen the live editor.
-          delete data.budget_review;
-          await platform.saveMessage(req, conversationId, 'assistant', data);
-          if (plan.budget_review && purchaseOrdersAllowed(req, preferences))
-            data.budget_review = plan.budget_review;
-          await platform.audit(req, 'question', {
-            intent: data.intent,
-            plan: planning,
-            report: plan.source,
-          });
           return res.json({ type: 'success', data });
         }
         const withinHorizon =
