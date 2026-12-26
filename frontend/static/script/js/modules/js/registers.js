@@ -184,6 +184,9 @@ PosnicPro.registers = {
         var branch = PosnicPro.local.get('branch_id_set');
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
+        PosnicPro.registers.notePending = false;
+        var editor = document.getElementById('register-note-dialog');
+        if (editor && editor.open) editor.close();
         function clearReview() {
             $('#close_cash_edit,#apply_register_count').off('.closeCash');
             $('#close_reason_required').prop('hidden', true);
@@ -632,8 +635,7 @@ PosnicPro.registers = {
                 // An invoice receipt, opening float or cash movement can leave
                 // cash to count on a shift with no new sales.
                 PosnicPro.registers.checkDenominationAccess(total_saleAmount, data.paymentTally.Cash);
-                (data.payment_note !== '') ? $('#register_add_payment_description').editable('setValue', data.payment_note) :
-                        $('#register_add_payment_description').editable('setValue', '');
+                PosnicPro.registers.bindPaymentNote(data, id, requestId, branch);
                 PosnicPro.registers.reportSession = data._id;
                 PosnicPro.registers.reportBranch = branch;
                 PosnicPro.registers.reportReady = true;
@@ -672,6 +674,120 @@ PosnicPro.registers = {
         };
         PosnicPro.registers.addLineTable = registerNameClose
     },
+    // A note belongs to a shift, not to whichever till is current when
+    // the request completes. Only show the text after confirmation.
+    bindPaymentNote: function (data, physical, requestId, branch) {
+        var reg = this, t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+        var field = $('#register_add_payment_description');
+        var host = field.closest('.form-group');
+        if (!host.length) return;
+        if (field.data('editable')) field.editable('destroy');
+        field.detach();
+        host.empty().addClass('register-payment-note');
+        $('<link rel="stylesheet" href="script/modern/register-review.css">').appendTo(host);
+        var title = t('lang_paymentnote_title','Payment Note');
+        var launch = $('<button type="button" id="register-note-open" class="btn btn-outline-primary" aria-haspopup="dialog">').appendTo(host);
+        var preview = $('<bdi>').appendTo(launch);
+        var message = $('<span role="status" class="sr-only">').appendTo(host);
+        var panel = $('<dialog id="register-note-dialog" aria-labelledby="register-note-title">').appendTo(host);
+        $('<label id="register-note-title" for="register_add_payment_description">').text(title).appendTo(panel);
+        field.prop('readOnly',false).attr({dir:'auto',placeholder:t('lang_enter_payment_note','Enter payment note')}).appendTo(panel);
+        var notice = $('<div role="alert">').appendTo(panel);
+        var footer = $('<footer>').appendTo(panel);
+        var cancel = $('<button type="button" class="btn btn-outline-primary">').text(t('lang_cancel','Cancel')).appendTo(footer);
+        var save = $('<button type="button" class="btn btn-primary">').appendTo(footer);
+        var saved = String(data.payment_note || '');
+        var user = PosnicPro.local.get('userid');
+        function current() {
+            if (reg.reportRequestId !== requestId || !panel[0].isConnected) return false;
+            if (reg.reportReady && branch === PosnicPro.local.get('branch_id_set') &&
+                user === PosnicPro.local.get('userid') && data._id === PosnicPro.local.get('cash_register_id')) return true;
+            // A different branch can become active before a reply arrives.
+            // Release the old modal without applying its result to another shift.
+            reg.notePending = false;
+            if (panel[0].open) panel[0].close();
+            field.val('');
+            launch.prop('disabled',true);
+            preview.text(title+' · '+t('lang_unavailable','Unavailable'));
+            return false;
+        }
+        function display() {
+            launch.attr('aria-label',title+(saved?' · '+saved:''));
+            preview.text(saved ? title+' · '+saved : '+ '+title);
+            field.val(saved);
+            save.text(t('lang_save_note','Save note')).prop('disabled',true);
+            notice.text('');
+        }
+        function lock(value) {
+            reg.notePending = value;
+            field.prop('readOnly',value);
+            cancel.add(save).add($('#register_cloeButton,#register-back-sale')).prop('disabled',value);
+            panel.attr('aria-busy',String(value));
+        }
+        function submit() {
+            if (!current() || !panel[0].open || reg.notePending || save.prop('disabled')) return;
+            var draft = field.val();
+            lock(true);
+            notice.text(t('lang_saving','Saving ...'));
+            function finish(ok) {
+                if (!current() || !reg.notePending) return;
+                lock(false);
+                if (!ok) {
+                    notice.text(ok === null ? t('lang_register_open_unknown','Check the register status before trying again.') :
+                        t('lang_desktop_save_failed','Could not save. Please try again.'));
+                    save.text(t('lang_retry','Retry'));
+                    field.trigger('focus');
+                    return;
+                }
+                saved = draft;
+                display();
+                panel[0].close();
+                if (saved) preview.prepend($('<span aria-hidden="true">').text('✓ '));
+                message.text(t('lang_saved','Saved.'));
+                launch.trigger('focus');
+            }
+            PosnicPro.request({
+                method:'POST', url:'registers/registerPaymentNote', timeout:20000,
+                data:JSON.stringify({id:data._id,note:draft})
+            },function (result) { finish(result && result.type === 'success'); },function (xhr) {
+                if (!current()) return;
+                if (xhr && xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408) return finish(false);
+                // Lost acknowledgement. Read back the same active shift once,
+                // never automatically replay the write.
+                PosnicPro.get({url:'registers/cashRegisterOpenManual',data:{id:physical},timeout:15000},
+                    function (result) {
+                        var fresh = result && result.type === 'success' && result.data;
+                        finish(fresh && fresh._id === data._id ? fresh.payment_note === draft : null);
+                    },function () { finish(null); });
+            });
+        }
+        launch.on('click',function () {
+            if (!current() || reg.notePending || reg.countPending || reg.movementPending || reg.denomPending) return;
+            display();
+            message.text('');
+            panel[0].showModal();
+            field.trigger('focus');
+        });
+        panel.on('cancel',function (event) {
+            if (reg.notePending) event.preventDefault();
+            else field.val(saved);
+        });
+        cancel.on('click',function () {
+            field.val(saved);
+            panel[0].close();
+        });
+        save.on('click',submit);
+        field.off('.registerNote').on('input.registerNote',function () {
+            save.prop('disabled',reg.notePending || field.val() === saved);
+        }).on('keydown.registerNote',function (event) {
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+                event.preventDefault();
+                if (!event.repeat) submit();
+            }
+        });
+        display();
+    },
+
     // The general Settings route still starts with the branch overview.
     // A cashier arriving from Sales needs the active count first.
     showSaleReturn: function (session, branch) {
@@ -725,14 +841,13 @@ PosnicPro.registers = {
         pane.insertBefore(report, overview);
         var actions = $('<div class="register-sale-actions col-lg-6 d-flex flex-wrap justify-content-lg-end">')
             .appendTo(heading);
-        $('<link rel="stylesheet" href="script/modern/register-review.css">').appendTo(actions);
         var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
         function button(id, label, handler) {
             return $('<button type="button" class="btn btn-outline-primary">').attr('id',id)
                 .text(label).on('click',handler).appendTo(actions);
         }
         function ready() {
-            return sameShift() && reg.reportReady && !reg.countPending && !reg.denomPending && !reg.movementPending;
+            return sameShift() && reg.reportReady && !reg.notePending && !reg.countPending && !reg.denomPending && !reg.movementPending;
         }
         var back = button('register-back-sale',t('lang_back_to_sale','Back to sale'),function () {
             if (!ready()) return;
@@ -785,7 +900,7 @@ PosnicPro.registers = {
     //register closing form when click close button on cash register
     registercloseFormSubmit: function (approvalToken) {
         if (PosnicPro.registers.reportReady !== true || PosnicPro.registers.reportBranch !== PosnicPro.local.get('branch_id_set')) return false;
-        if (PosnicPro.registers.denomPending || PosnicPro.registers.countPending || PosnicPro.registers.movementPending) return false;
+        if (PosnicPro.registers.notePending || PosnicPro.registers.denomPending || PosnicPro.registers.countPending || PosnicPro.registers.movementPending) return false;
         var session = PosnicPro.registers.reportSession;
         var requestId = PosnicPro.registers.reportRequestId;
         function current() {

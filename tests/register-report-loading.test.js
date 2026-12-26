@@ -210,6 +210,77 @@ test('count an opening float or a collected invoice even with no new sales', t =
   }
 });
 
+test('a register note waits for confirmation, reads back once and ignores a replaced shift', t => {
+  const s = screen(true);
+  const w = s.dom.window;
+  t.after(() => w.close());
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  s.storage.set('userid','cashier');
+  s.storage.set('branch_id_set','branch');
+  s.storage.set('cash_register_id','session');
+  const render = note => {
+    s.registers.cashReportRegister('till');
+    respond(s,data({payment_note:note}));
+    loaded(s);
+  };
+  const launch = () => s.$('#register-note-open');
+  const draft = text => s.$('#register_add_payment_description').val(text).trigger('input');
+  const submit = () => s.$('#register-note-dialog .btn-primary').trigger('click');
+  render('Previously saved');
+  launch().trigger('click');
+  const text = '交接 <b>cash</b>';
+  draft(text);
+  submit();
+  submit();
+  s.registers.registercloseFormSubmit();
+  assert.equal(s.writes.length,1);
+  assert.equal(s.writes[0][0].url,'registers/registerPaymentNote');
+  assert.deepEqual(JSON.parse(s.writes[0][0].data),{id:'session',note:text});
+  assert.match(launch().text(),/Previously saved/);
+  s.writes[0][2]({status:409});
+  assert.equal(s.requests.length,1);
+  assert.equal(s.$('#register_add_payment_description').val(),text);
+  assert.equal(s.$('#register-note-dialog .btn-primary').text(),'Retry');
+  submit();
+  s.writes[1][2]({status:0});
+  assert.equal(s.requests.at(-1).params.data.id,'till');
+  assert.equal(s.registers.notePending,true);
+  respond(s,data({payment_note:text}));
+  assert.equal(s.writes.length,2);
+  assert.equal(s.registers.notePending,false);
+  assert.ok(launch().text().includes(text));
+  assert.equal(launch().find('b').length,0);
+  launch().trigger('click');
+  draft('');
+  submit();
+  s.writes[2][1]({type:'success'});
+  assert.equal(launch().text(),'+ Payment Note');
+  launch().trigger('click');
+  draft('Late');
+  submit();
+  render('New shift');
+  s.writes[3][1]({type:'success'});
+  assert.equal(launch().length,1);
+  assert.match(launch().text(),/New shift/);
+  assert.equal(s.$('#register-note-dialog').length,1);
+  launch().trigger('click');
+  assert.equal(s.$('#register_add_payment_description').prop('readOnly'),false);
+  draft('Discard me');
+  s.$('#register-note-dialog footer .btn-outline-primary').trigger('click');
+  assert.equal(s.$('#register_add_payment_description').val(),'New shift');
+  launch().trigger('click');
+  draft('Pending branch');
+  submit();
+  s.storage.set('branch_id_set','other');
+  s.writes[4][2]({status:0});
+  assert.equal(s.registers.notePending,false);
+  assert.equal(s.$('#register-note-dialog').prop('open'),false);
+  assert.equal(s.$('#register_add_payment_description').val(),'');
+  assert.equal(launch().prop('disabled'),true);
+  assert.equal(s.requests.length,3);
+});
+
 test('only a fresh return from the active user, branch and shift puts counting first', t => {
   const s = screen(true);
   const w = s.dom.window;

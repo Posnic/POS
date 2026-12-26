@@ -1,3 +1,29 @@
+#v-pills-cashregister .register-payment-note {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:8px;
+    margin:0;
+    min-inline-size:0;
+}
+#v-pills-cashregister .register-payment-note button { min-height:44px; }
+#register-note-open { max-inline-size:100%; text-align:start; }
+#register-note-open bdi { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#register-note-dialog {
+    width:min(28rem,94vw);
+    padding:20px;
+    border:1px solid var(--theme-border-color,currentColor);
+    border-radius:12px;
+    color:var(--theme-text-primary);
+    background:var(--theme-card-bg);
+}
+#register-note-dialog::backdrop { background:rgb(0 0 0 / 44%); }
+#register-note-dialog label { font-size:1.15em; font-weight:600; }
+#register-note-dialog textarea { min-height:7em; margin-block:8px; resize:vertical; }
+#register-note-dialog footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; margin-block-start:16px; }
+#register-note-dialog footer button { white-space:normal; overflow-wrap:anywhere; }
+#register-note-dialog :focus-visible, #register-note-open:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
 /* Only the current shift opened from Sales. Settings keeps its normal order. */
 #v-pills-cashregister:has(.register-sale-actions) {
     .register-sale-actions { gap:8px; }
@@ -22,12 +48,6 @@
     .register_details_data .cart-head { border:0; padding:0; }
     .register_details_data .table :is(th,td) { padding:9px 6px; }
     .register_details_data .cart-head :is(td,th):not(:first-child) { text-align:end; }
-    #register_add_payment_description.editable-empty:not(:focus) {
-        min-block-size:44px;
-        block-size:44px;
-        color:var(--theme-text-primary);
-        font-style:normal;
-    }
     .register_details_data .font_24 { font-size:1rem !important; }
     .register_details_data .buttoncashed { display:flex; gap:8px; flex-wrap:wrap; }
     .buttoncashed > button { flex:1 1 60px; min-block-size:44px; margin:0; }

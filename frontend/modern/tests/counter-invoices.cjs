@@ -615,11 +615,11 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await page.waitForSelector('#register-back-sale',{visible:true,timeout:60000});
             assert.ok(await page.evaluate(()=>document.querySelector('#counted_cash_amount').getBoundingClientRect().top <
                 document.querySelector('#register_overview_row').getBoundingClientRect().top));
-            await page.waitForFunction(()=>document.querySelector('.register-sale-actions link')?.sheet,{timeout:12000});
+            await page.waitForFunction(()=>document.querySelector('.register-payment-note link')?.sheet,{timeout:12000});
             const view=await page.evaluate(()=>{
                 const rect=selector=>document.querySelector(selector).getBoundingClientRect();
                 return {
-                    note:rect('#register_add_payment_description').height,
+                    note:rect('#register-note-open').height,
                     date:rect('#open_date').height,
                     counted:rect('#counted_cash_amount').top,
                     action:rect('#register-count-notes').height,
@@ -628,6 +628,54 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             });
             console.log('STATE till dimensions',JSON.stringify(view));
             await snap('till-first');
+            const field='#register_add_payment_description';
+            const notePanel='#register-note-dialog';
+            const submitNote=async()=>{
+                await page.keyboard.down('Control');
+                try{await press('Enter');}finally{await page.keyboard.up('Control');}
+            };
+            const handover='Float checked · காலை · 交接';
+            await page.focus('#register-note-open');
+            await press('Enter');
+            await wait(field+':focus');
+            await page.keyboard.sendCharacter(handover);
+            await page.evaluate(()=>{
+                const original=PosnicPro.request;
+                window.noteAttempts=0;
+                PosnicPro.request=function(options,done,fail){
+                    if(options.url!=='registers/registerPaymentNote')return original.call(this,options,done,fail);
+                    window.noteAttempts++;
+                    if(window.noteAttempts===1){
+                        window.rejectNote=()=>fail({status:409});
+                        return;
+                    }
+                    PosnicPro.request=original;
+                    // Only drop a response after a real, acknowledged save.
+                    return original.call(this,options,result=>{
+                        window.noteWritten=result.type==='success';
+                        fail({status:0});
+                    },fail);
+                };
+            });
+            await submitNote();
+            await wait(notePanel+'[aria-busy=true]');
+            await press('Escape');
+            await submitNote();
+            assert.ok(await page.$(notePanel+'[open]'));
+            assert.ok(await page.$('#register_cloeButton:disabled'));
+            assert.ok(await page.$('#register-back-sale:disabled'));
+            assert.equal(await page.evaluate(()=>window.noteAttempts),1);
+            await page.evaluate(()=>window.rejectNote());
+            await wait(notePanel+'[aria-busy=false] button.btn-primary:enabled');
+            assert.equal(await page.$eval(field,el=>el.value),handover);
+            await snap('note-retry');
+            await submitNote();
+            await wait('#register-note-open:focus');
+            assert.equal(await page.evaluate(()=>window.noteWritten),true);
+            assert.equal(await page.evaluate(()=>window.noteAttempts),2);
+            assert.ok((await page.$eval('#register-note-open',el=>el.textContent)).includes(handover));
+            await snap('note-saved');
+            console.log('STATE note refusal, pending guards, retry and lost reply passed');
             assert.ok(view.counted>0 && view.counted<view.viewport && view.action>=44);
             if(process.argv.includes('--issue-touch')){
                 await page.click('#register-count-notes');
@@ -652,6 +700,15 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await wait('#shift-details');
             await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.click('#shift-details')]);
             await page.waitForSelector('#register-count-notes',{visible:true,timeout:60000});
+            await page.click('#register-note-open');
+            await wait(field+':focus');
+            assert.equal(await page.$eval(field,el=>el.value),handover);
+            await page.keyboard.sendCharacter(' unsaved');
+            await press('Escape');
+            await wait('#register-note-open:focus');
+            assert.ok(!(await page.$eval('#register-note-open',el=>el.textContent)).includes('unsaved'));
+            assert.equal(await page.$eval(field,el=>el.value),handover);
+            console.log('STATE note survived navigation and cancellation');
             await page.click('#register-count-notes');
             await wait('#register_render_amount input:focus');
             console.log('STATE active tally first, sale focus and denomination focus passed');
@@ -719,6 +776,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.ok(await page.evaluate(value=>window.invoiceReport.includes('Invoices · '+value),due.toFixed(2)));
             const closed=await db.collection('cashregister').findOne({register_status:'Closed'});
             assert.equal(String(closed._id),session.registerId);
+            assert.equal(closed.payment_note,handover);
             assert.equal(closed.closing_expected,expected);
             assert.equal(closed.closing_counted,expected);
             assert.equal(closed.invoice_collections.length,2);

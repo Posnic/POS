@@ -163,40 +163,7 @@ $(document).ready(function () {
      * elements to clear them between sales.
      */
 
-    $('#register_add_payment_description').editable({
-        type: 'textarea',
-        tpl: '<textarea maxlength="500"></textarea>',
-        pk: 1,
-        placement: 'left',
-        placeholder: 'Sale description here...',
-        title: 'Enter comments',
-        inputclass: 'form-control form-control-sm textarea-height',
-        validate: function (value) {
-            if (value.length > 500) {
-                return 'Allowed 500 characters only';
-            }
-        },
-        success: function (k, val) {
-
-            let countedCashData = {
-                id: $('#reg_upd_id').val(),
-                note: val
-            };
-            let params = {
-                method: 'POST',
-                url: 'registers/registerPaymentNote',
-                data: JSON.stringify(Object.assign(countedCashData))
-            };
-            PosnicPro.request(params, function (response) {
-                if (response.type === 'success') {
-                    $('#register_add_payment_description').val(val);
-                }
-            }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
-            });
-        }
-    });
+    // Register notes are bound to the loaded shift by registers.js.
 
     $('#editableusername').editable({
         type: 'text',
