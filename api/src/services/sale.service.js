@@ -147,6 +147,9 @@ const getBranchById = async (id) => {
 const enrichSaleContext = async (context = {}) => {
   const updated = { ...context };
   const rawBranchId = updated.branchId;
+  // A missing outlet is different from an outlet with registers switched off.
+  // Keep the failed read visible through pricing, including on stale tabs.
+  if (updated.counterCheckout) updated.outletUnavailable = true;
 
   if (!rawBranchId) {
     return updated;
@@ -178,6 +181,7 @@ const enrichSaleContext = async (context = {}) => {
       .toString()
       .trim();
     updated.printingAddress = branchDoc.printing_address;
+    if (updated.counterCheckout) updated.outletUnavailable = false;
 
     return updated;
   } catch (error) {
@@ -346,6 +350,13 @@ const processSale = async (
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
     const counterBranch = context.branchSettings;
+    const outletUnavailable = {
+      status: false,
+      billRejected: true,
+      message: 'Could not verify outlet settings. Check the connection and retry.',
+      data: missingItemOutcome,
+    };
+    if (counter && context.outletUnavailable) return outletUnavailable;
     let quickDocument;
     if (data.quick_sale) {
       const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
@@ -1508,6 +1519,8 @@ const processSale = async (
      */
     const settlingTheBill =
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
+    if (settlingTheBill && (pendingCounterOrder || resumingParked) && !paymentBranch)
+      return outletUnavailable;
     const deferredPayment = settlingTheBill && pendingCounterOrder && !resumingParked;
     if (
       deferredPayment &&
