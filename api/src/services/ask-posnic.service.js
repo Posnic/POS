@@ -471,7 +471,30 @@ function receiptCountRequest(question) {
   );
 }
 
+// A collected-tax total has no product, rate or tender filter. Consume the
+// whole request so a qualified question cannot become an outlet-wide figure.
+function collectedTaxRequest(question) {
+  const text = String(question || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/u, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const day = /^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/u;
+  const first = text.match(day);
+  const query = first ? text.slice(first[0].length).replace(/^,? /u, '') : text;
+  const request = query.replace(/\b(?:sales taxes|sales tax|taxes|gst|vat)\b/gu, 'tax');
+  const words = request.match(
+    /^(?:how much tax (?:(?:did (?:we|i|you) collect)|(?:have (?:we|i|you)|was|were|has been|have been) collected)|(?:how much|what) (?:did (?:we|i|you) collect|have (?:we|i|you) collected) in tax)(?: (.+))?$/u
+  );
+  if (!words) return false;
+  const suffix = words[1];
+  return !suffix || (!first && day.exec(suffix)?.[0] === suffix);
+}
+
 function intentFrom(question) {
+  if (collectedTaxRequest(question)) return 'tax';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
   if (daily && activityPeriod(question, null)) return daily;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
@@ -999,7 +1022,13 @@ function intentFrom(question) {
     )
   )
     return 'receivables';
-  if (/tax summary|tax collected|gst(?: was)? collected|sales tax/.test(text)) return 'tax';
+  if (
+    /tax summary|tax collected|gst(?: was)? collected|sales tax/.test(text) &&
+    !/\b(?:how much (?:gst|vat|(?:sales )?tax(?:es)?) (?:did|was|were|have|has)|what did we collect in)\b/u.test(
+      text
+    )
+  )
+    return 'tax';
   if (
     /low stock|low inventory|running low|running out of stock|nearly out of stock|reorder|restock|stock alert/.test(
       text
