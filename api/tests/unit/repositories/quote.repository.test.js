@@ -218,7 +218,15 @@ describe('QuoteRepository', () => {
     expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches', 'counters']);
     expect(mockCounters.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: 'quote-number:' + BRANCH },
-      expect.any(Array),
+      [
+        {
+          $set: expect.objectContaining({
+            kind: 'quote_id',
+            branch_key: BRANCH,
+            license_key: LICENSE,
+          }),
+        },
+      ],
       { upsert: true, returnDocument: 'after', includeResultMetadata: false }
     );
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);

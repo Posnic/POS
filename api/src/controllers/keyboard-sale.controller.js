@@ -158,6 +158,15 @@ async function keyboardSale(req, res, next, operation) {
               sales.checkPermission('customers', 'read', req.user)
           )
         : undefined;
+    const invoiceAccess = () => {
+      const access = documentAccess(branch.invoices_enable);
+      if (!access) return undefined;
+      // A paired till cannot originate a draft on the cloud issuing ledger.
+      const write =
+        req.user.access?.sale?.write !== false &&
+        (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0');
+      return { ...access, write };
+    };
     const quoteAccess = () => documentAccess(branch.quotes_enable);
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'invoices') {
       return await require('../helpers/counter-quotes').read(
@@ -298,10 +307,12 @@ async function keyboardSale(req, res, next, operation) {
       req.user.access?.sales?.write === true &&
       canPos(req.user, 'refund') &&
       !(Number(req.user.access?.pos?.refund_max_amount) > 0);
-    const quotation = operation === 'quotation';
-    let quoteId;
-    if (quotation) {
-      const access = quoteAccess();
+    const invoice = operation === 'invoice';
+    const cartDocument = invoice || operation === 'quotation';
+    let documentId;
+    if (cartDocument) {
+      const access = invoice ? invoiceAccess() : quoteAccess();
+      if (invoice && !access?.write) return res.sendStatus(403);
       if (!access || req.user.access?.sale?.write === false) return res.sendStatus(403);
       const { action, expectedBranch, expectedUser, currency, digits, key, revision } = req.body;
       if (
@@ -315,14 +326,17 @@ async function keyboardSale(req, res, next, operation) {
       if (req.body.customer_id && !access.buyers) return res.sendStatus(403);
       if (action !== 'review') {
         const quotes = require('../helpers/counter-quotes');
-        quoteId = quotes.identity(scope, key);
-        if (!quoteId || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision))
+        documentId = quotes.identity(scope, key, invoice);
+        if (!documentId || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision))
           return res.sendStatus(400);
-        const prior = await quotes.existing(db, scope, quoteId);
+        const prior = await quotes.existing(db, scope, documentId, invoice);
         if (prior) {
           if (prior.counter_removed) return res.sendStatus(410);
           if (prior.counter_revision !== revision) return res.sendStatus(409);
-          return res.json({ id: String(prior._id), number: prior.quote_id });
+          return res.json({
+            id: String(prior._id),
+            number: invoice ? prior.invoice_id : prior.quote_id,
+          });
         }
         if (action === 'recover') return res.sendStatus(404);
       }
@@ -518,7 +532,7 @@ async function keyboardSale(req, res, next, operation) {
         canReturn,
         canHold: canReadSales,
         ...(kind === 'tiles' && start === 0 && branch.invoices_enable === true
-          ? { invoiceAccess: documentAccess(branch.invoices_enable) }
+          ? { invoiceAccess: invoiceAccess() }
           : {}),
         ...(quotes
           ? { quoteAccess: { ...quotes, write: req.user.access?.sale?.write !== false } }
@@ -630,7 +644,7 @@ async function keyboardSale(req, res, next, operation) {
         ...(result.couponIssue === 'expired' ? { couponIssue: 'expired' } : {}),
         ...(canFind && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });
-    if (quotation) {
+    if (cartDocument) {
       const quotes = require('../helpers/counter-quotes');
       const Customer = require('../repositories/customer.repository');
       const buyer = customer_id ? await new Customer().findById(customer_id) : null;
@@ -653,7 +667,7 @@ async function keyboardSale(req, res, next, operation) {
         });
       }
       if (!proposal.revision || proposal.revision !== req.body.revision) return res.sendStatus(409);
-      return await quotes.save(db, scope, quoteId, proposal, res);
+      return await quotes.save(db, scope, documentId, proposal, res, invoice);
     }
     return res.json(result.data);
   } catch (err) {
@@ -662,6 +676,7 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.invoice = (req, res, next) => keyboardSale(req, res, next, 'invoice');
 module.exports.quotation = (req, res, next) => keyboardSale(req, res, next, 'quotation');
 module.exports.pendingPoints = (req, res, next) => keyboardSale(req, res, next, 'pendingPoints');
 module.exports.recoverPoints = (req, res, next) => keyboardSale(req, res, next, 'recoverPoints');

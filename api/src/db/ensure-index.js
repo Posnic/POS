@@ -52,11 +52,50 @@ async function ensureIndexOnce(collection, keys, options = {}) {
   if (ensured.has(key)) return true;
 
   try {
-    await collection.createIndex(keys, options);
+    if (name === 'one_counter_per_scope') await createCounterIndex(collection, keys, options);
+    else await collection.createIndex(keys, options);
     ensured.add(key);
     return true;
   } catch (e) {
     return false;
+  }
+}
+
+// Before the first sale a shop may already have reserved several document
+// numbers. Legacy reservations have only _id and seq and collide as nulls.
+// Only repair those exact legacy keys after a duplicate index build, leaving
+// sales, purchases, custom counters and every sequence value untouched.
+async function createCounterIndex(collection, keys, options) {
+  try {
+    return await collection.createIndex(keys, options);
+  } catch (error) {
+    if (error.code !== 11000 || collection.collectionName !== 'counters') throw error;
+    await collection.updateMany(
+      {
+        _id: /^(invoice|quote)-number:[0-9a-f]{24}$/,
+        kind: { $exists: false },
+        branch_key: { $exists: false },
+        license_key: { $exists: false },
+      },
+      [
+        {
+          $set: {
+            kind: {
+              $cond: [
+                { $regexMatch: { input: '$_id', regex: /^invoice-/ } },
+                'invoice_id',
+                'quote_id',
+              ],
+            },
+            branch_key: { $arrayElemAt: [{ $split: ['$_id', ':'] }, 1] },
+            // The next authenticated allocation fills in the licence.
+            license_key: '',
+          },
+        },
+      ]
+    );
+    // Retry once even if a concurrent request repaired the same keys.
+    return collection.createIndex(keys, options);
   }
 }
 
@@ -65,4 +104,4 @@ function _reset() {
   ensured.clear();
 }
 
-module.exports = { ensureIndexOnce, databaseNameOf, _reset };
+module.exports = { createCounterIndex, ensureIndexOnce, databaseNameOf, _reset };

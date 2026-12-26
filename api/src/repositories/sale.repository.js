@@ -16,7 +16,7 @@ const datePreference = require('../utils/date-preference');
 const { WALK_IN_NAME } = require('../utils/walk-in');
 const tradingDay = require('../utils/trading-day');
 const demoData = require('../services/demo-data');
-const { ensureIndexOnce } = require('../db/ensure-index');
+const { ensureIndexOnce, createCounterIndex } = require('../db/ensure-index');
 const { formatDate } = require('../utils/helpers');
 const { notifyKotReady } = require('../helpers/kot-notify');
 const { notifyBillRequested } = require('../helpers/bill-notify');
@@ -15285,7 +15285,7 @@ class SalesRepository {
     } else if (!this.constructor._countersIndexEnsured) {
       this.constructor._countersIndexEnsured = true;
       try {
-        await counters.createIndex(
+        await createCounterIndex(counters,
           { kind: 1, branch_key: 1, license_key: 1 },
           { unique: true, name: 'one_counter_per_scope' }
         );

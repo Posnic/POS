@@ -1,6 +1,6 @@
 // Never send a quote through the sale journal. Only opaque recovery IDs
 // survive a reload. Recovery checks the original document without selling.
-export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,ready,refresh,saved,view}) {
+export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,sellerName,ready,refresh,saved,view}) {
     const button=document.createElement('button');
     const kind=invoice?'invoice':'quotation';
     button.id='save-'+kind;
@@ -111,7 +111,9 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
                 uncertain=false;
                 clearMarker();
                 const removed=error.status===410;
-                title.textContent=removed?t('lang_quote_delete_done','Quote deleted.'):
+                title.textContent=invoice
+                    ? removed?t('lang_invoice_delete_done','Draft deleted.'):t('lang_invoice_not_found','Invoice not found')
+                    : removed?t('lang_quote_delete_done','Quote deleted.'):
                     t('lang_quote_not_found','Quote not found');
                 alert.textContent=removed && active
                     ? t('lang_quote_cart_kept','Your cart is unchanged. You can continue the sale.')
@@ -216,6 +218,11 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         info.textContent=invoice?t('lang_invoice_draft_notice','Saving moves these items to a draft and clears the cart. Stock and payments stay unchanged.'):
             t('lang_modern_quote_review','Saving creates a quotation and clears the cart. Stock and payments stay unchanged.');
         back.textContent=t('lang_cancel','Cancel');
+        // Seller credit belongs to a booked sale. The draft ledger cannot carry it.
+        const seller=sellerName?.();
+        if(seller)info.append(document.createElement('br'),
+            t('lang_salesperson','Salesperson')+' · '+String.fromCharCode(0x2068)+seller+String.fromCharCode(0x2069)+
+            ' — '+t('lang_not_saved','Not saved'));
         retry.textContent=invoice?t('lang_save_draft','Save draft'):button.textContent;
         retry.hidden=false;
         back.focus();

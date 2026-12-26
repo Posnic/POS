@@ -8,6 +8,27 @@ exports.seed=async db=>{
     const branch=await branches.findOne({branch_name:'Test Bakery'});
     assert.equal(await db.collection('invoices').countDocuments(),0);
     await branches.updateOne({_id:branch._id},{$set:{invoices_enable:true,time_zone:'America/New_York'}});
+    if(process.argv.includes('--invoice-draft')){
+        const counters=db.collection('counters');
+        const branchKey=String(branch._id);
+        const oldQuote={_id:'quote-number:'+branchKey,seq:12};
+        const oldInvoice={_id:'invoice-number:'+branchKey,seq:2000};
+        const unrelated={_id:'shop-custom',seq:7};
+        assert.equal(await counters.countDocuments(),0);
+        await counters.insertMany([oldQuote,oldInvoice,unrelated]);
+        const {ensureIndexOnce}=require('../../../api/src/db/ensure-index');
+        const fields={kind:1,branch_key:1,license_key:1};
+        const options={unique:true,name:'one_counter_per_scope'};
+        assert.equal(await ensureIndexOnce(counters,fields,options),true);
+        assert.deepEqual(await counters.findOne({_id:unrelated._id}),unrelated);
+        for(const [record,kind] of [[oldQuote,'quote_id'],[oldInvoice,'invoice_id']]){
+            assert.deepEqual(await counters.findOne({_id:record._id}),{
+                ...record,kind,branch_key:branchKey,license_key:''
+            });
+        }
+        await counters.insertOne({kind:'sales_id',branch_key:branchKey,license_key:String(branch.license),seq:43});
+        console.log('STATE legacy invoice and quote numbers preserved, unique scope index active');
+    }
     const ObjectId=branch._id.constructor;
     const docs=Array.from({length:14},(_,i)=>({
         _id:new ObjectId(),branch_id:i===12?new ObjectId():branch._id,license:i===13?new ObjectId():branch.license,
@@ -34,11 +55,20 @@ exports.exercise=async(page,{db},session,docs)=>{
     });
 
     await wait('.keyboard-sale');
-    assert.equal(await page.$('#save-invoice'),null);
+    assert.equal(Boolean(await page.$('#save-invoice')),!!session.invoiceAccess?.write);
     if(process.argv.includes('--write-only')){
         assert.equal(await page.$('#saved-invoices'),null);
         assert.equal((await api({})).status,403);
+        assert.equal(await invoiceDenied(page,session),403);
         console.log('STATE write-only invoice access denied');
+        return;
+    }
+    if(process.argv.includes('--paired-invoices')){
+        assert.equal(session.invoiceAccess.write,false);
+        assert.equal((await api({})).status,200);
+        assert.equal(await invoiceDenied(page,session),403);
+        assert.equal(await db.collection('invoices').countDocuments(),14);
+        console.log('STATE paired till read only, invoice review denied');
         return;
     }
     assert.equal(session.invoiceAccess.zone,'America/New_York');
@@ -135,6 +165,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     await wait(list+' button:focus');
     await press('Escape');
     await wait('.kb-extra summary:focus');
+    if(process.argv.includes('--invoice-draft'))await exerciseDraft(page,db,session,snap,wait,press,api);
     if(process.argv.includes('--invoice-widths'))await widths(page,db,docs[0],snap,wait,press);
     console.log('STATE invoice lookup passed', {buyers});
 };
@@ -191,4 +222,99 @@ async function widths(page,db,doc,snap,wait,press){
         await press('Escape');
     }
     assert.deepEqual(errors,[]);
+}
+
+function invoiceDenied(page,session){
+    return page.evaluate(register_id=>new Promise(resolve=>window.PosnicPro.post({
+        url:'sales/keyboard-invoice',data:JSON.stringify({register_id,action:'review'}),quietStatuses:[403]
+    },()=>resolve(200),xhr=>resolve(xhr.status))),session.registerId);
+}
+
+async function exerciseDraft(page,db,session,snap,wait,press,api){
+    const ledger=db.collection('invoices');
+    const counts=async()=>Promise.all(['sales','stocklogs','quotes'].map(k=>db.collection(k).countDocuments()));
+    const before=await counts();
+    const request=()=>page.waitForRequest(r=>new URL(r.url()).pathname==='/sales/keyboard-invoice');
+    const open=async()=>{
+        await page.keyboard.down('Alt');
+        try{await press('i');}finally{await page.keyboard.up('Alt');}
+        await wait('#cart-invoice .primary:not([hidden])');
+    };
+    await press('F2');
+    await open();
+    await snap('review-draft');
+    await press('Escape');
+    assert.equal(await ledger.countDocuments(),14);
+    await press('F2');
+    await open();
+    // Lose the confirmation only after the real draft insert succeeds.
+    await page.evaluate(()=>{
+        const client=window.PosnicPro,post=client.post;
+        client.post=function(options,done,fail){
+            if(options.url!=='sales/keyboard-invoice')return post.apply(this,arguments);
+            client.post=post;
+            return post.call(this,options,()=>fail({status:0}),fail);
+        };
+    });
+    const capture=request();
+    await page.click('#cart-invoice .primary');
+    const payload=JSON.parse((await capture).postData());
+    await wait('#cart-invoice [role=alert]:not(:empty)');
+    await wait('#cart-invoice .primary:focus');
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
+    assert.equal(await ledger.countDocuments(),15);
+    await snap('uncertain-draft');
+    const recovery=request();
+    await press('Enter');
+    const lookup=JSON.parse((await recovery).postData());
+    assert.equal(lookup.action,'recover');
+    assert.equal(lookup.key,payload.key);
+    assert.equal(lookup.items,undefined);
+    await wait('#view-cart-invoice:not([hidden])');
+    const doc=await ledger.findOne({counter_revision:payload.revision});
+    assert.equal(doc.status,'draft');
+    assert.match(doc.invoice_id,/2001$/);
+    const counters=db.collection('counters');
+    const seq=await counters.findOne({_id:'invoice-number:'+session.branch});
+    assert.equal(seq.license_key,String(doc.license));
+    assert.equal(seq.kind,'invoice_id');
+    assert.equal((await counters.findOne({kind:'sales_id'})).seq,43);
+    assert.equal(doc.total,40);
+    assert.equal(doc.currencyCode,session.currency);
+    assert.equal(doc.items[0].qty,1);
+    assert.equal(doc.sale_id,null);
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),0);
+    await snap('saved-draft');
+    await press('Tab');
+    await wait('#view-cart-invoice:focus');
+    await press('Enter');
+    await wait('#invoice-browser .qb-detail dl');
+    assert.equal(await page.$eval('#invoice-browser h2',e=>e.textContent),doc.invoice_id);
+    await snap('direct-draft');
+    await press('Escape');
+    await wait('#product-query:focus');
+    const send=changes=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+        url:'sales/keyboard-invoice',data:JSON.stringify(data),quietStatuses:[400,403,404,409,410,422]
+    },body=>resolve(body.number),xhr=>resolve(xhr.status))),{...payload,...changes});
+    const key=require('node:crypto').randomUUID();
+    assert.equal(await send({}),doc.invoice_id);
+    assert.equal(await send({revision:'0'.repeat(64)}),409);
+    assert.equal(await send({key,action:'recover'}),404);
+    assert.equal(await send({key,expectedBranch:'000000000000000000000000'}),409);
+    const pair=await Promise.all([send({key}),send({key})]);
+    assert.equal(typeof pair[0],'string');
+    assert.equal(pair[0],pair[1]);
+    assert.equal(await ledger.countDocuments(),16);
+    const removed=await page.evaluate(id=>new Promise(resolve=>window.PosnicPro.delete(
+        {url:'invoices/'+id,data:'{}'},body=>resolve(body?.type),xhr=>resolve(xhr.status)
+    )),String(doc._id));
+    assert.equal(removed,'success');
+    assert.equal(await send({}),410);
+    assert.equal((await api({id:String(doc._id)})).status,404);
+    assert.equal((await api({search:doc.invoice_id})).body.rows.length,0);
+    assert.deepEqual(Object.keys(await ledger.findOne({_id:doc._id})).sort(),['_id','branch_id','counter_removed','license']);
+    await db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{invoices_enable:false}});
+    assert.equal(await send({key}),403);
+    assert.deepEqual(await counts(),before);
+    console.log('STATE draft review, lost reply, recovery, concurrent replay, direct view, deletion and disable passed');
 }

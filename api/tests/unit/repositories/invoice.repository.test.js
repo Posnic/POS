@@ -108,7 +108,16 @@ describe('InvoiceRepository', () => {
     expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches', 'counters']);
     expect(mockCounter.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: 'invoice-number:' + BRANCH },
-      [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, 0] }, 1] } } }],
+      [
+        {
+          $set: {
+            kind: 'invoice_id',
+            branch_key: BRANCH,
+            license_key: LICENSE,
+            seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, 0] }, 1] },
+          },
+        },
+      ],
       { upsert: true, returnDocument: 'after', includeResultMetadata: false }
     );
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);

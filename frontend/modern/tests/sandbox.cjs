@@ -17,6 +17,7 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        if(process.argv.includes('--paired-invoices'))process.env.POSNIC_SYNC_PAIRED='1';
         const counterInvoices=process.argv.includes('--counter-invoices') && require('./counter-invoices.cjs');
         const invoices=counterInvoices && await counterInvoices.seed(fixture.db);
         const counterQuotes=process.argv.includes('--counter-quotes') && require('./counter-quotes.cjs');

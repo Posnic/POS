@@ -169,12 +169,50 @@ async function start(client) {
         sellerClient=client;
     }
     const shift=session.registerId?{register_id:session.registerId}:{};
-    async function quoteRequest(action,draft,identity){
+    // Only an explicit review from More requests a document price.
+    function documentClient(access,invoice){
+        if(!access)return undefined;
+        return {
+            buyers:access.buyers,
+            zone:access.zone,
+            localOnly:true,
+            ...(access.write ? {
+                storageKey:[invoice?'posnic.counter.invoice.v1':'posnic.counter.quote.v1',session.branch,session.user,session.registerId||'-'].join('.'),
+                async review(attempt){
+                    const result=await documentRequest(invoice,'review',attempt.draft);
+                    if(result.issue)return result;
+                    const priced=attempt.pricing;
+                    const fields=['itemId','name','quantity','unitPrice','discountAmount','discountPercent',
+                        'taxRate','taxType','taxAmount','total'];
+                    if(result.items.length!==priced.items.length ||
+                        result.items.some((line,i)=>fields.some(k=>line[k]!==priced.items[i][k])) ||
+                        ['salesExtraDiscount','roundOffForDoc'].some(k=>result.header[k]!==priced.header[k]))
+                        return {issue:'amount'};
+                    return result;
+                },
+                async submit(identity,draft,uncertain){
+                    // Retry is a lookup only. Missing can mean deleted or still in flight.
+                    const result=!draft || uncertain
+                        ? await documentRequest(invoice,'recover',undefined,identity)
+                        : await documentRequest(invoice,'save',draft,identity);
+                    if(!result?.number)throw Error();
+                    return {number:result.number,id:result.id};
+                }
+            } : {}),
+            async read(query){
+                check();
+                const result=await catalogue({...query,kind:invoice?'invoices':'quotes',expectedBranch:session.branch,expectedUser:session.user});
+                check();
+                return result;
+            }
+        };
+    }
+    async function documentRequest(invoice,action,draft,identity){
         const verify=()=>{
             try{check();}catch(error){throw Object.assign(error,{status:409,sessionChanged:true});}
         };
         verify();
-        const result=await post('sales/keyboard-quotation',{
+        const result=await post(invoice?'sales/keyboard-invoice':'sales/keyboard-quotation',{
             ...draft,...shift,...identity,action,expectedUser:session.user,expectedBranch:session.branch,
             currency:session.currency,digits:session.digits
         });
@@ -258,51 +296,8 @@ async function start(client) {
             review:input=>refundRequest(input),
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
-        invoiceClient:session.invoiceAccess ? {
-            ...session.invoiceAccess,localOnly:true,
-            async read(query){
-                check();
-                const result=await catalogue({...query,kind:'invoices',expectedBranch:session.branch,expectedUser:session.user});
-                check();
-                return result;
-            }
-        } : undefined,
-        // Only opening More → Save quotation asks for a document price.
-        // Item scans stay on the ordinary retail path.
-        quotationClient:session.quoteAccess ? {
-            buyers:session.quoteAccess.buyers,
-            zone:session.quoteAccess.zone,
-            localOnly:true,
-            ...(session.quoteAccess.write ? {
-                storageKey:['posnic.counter.quote.v1',session.branch,session.user,session.registerId||'-'].join('.'),
-                async review(attempt){
-                    const result=await quoteRequest('review',attempt.draft);
-                    if(result.issue)return result;
-                    const priced=attempt.pricing;
-                    const fields=['itemId','name','quantity','unitPrice','discountAmount','discountPercent',
-                        'taxRate','taxType','taxAmount','total'];
-                    if(result.items.length!==priced.items.length ||
-                        result.items.some((line,i)=>fields.some(k=>line[k]!==priced.items[i][k])) ||
-                        ['salesExtraDiscount','roundOffForDoc'].some(k=>result.header[k]!==priced.header[k]))
-                        return {issue:'amount'};
-                    return result;
-                },
-                async submit(identity,draft,uncertain){
-                    // Retry is a lookup only. Missing can mean deleted or still in flight.
-                    const result=!draft || uncertain
-                        ? await quoteRequest('recover',undefined,identity)
-                        : await quoteRequest('save',draft,identity);
-                    if(!result?.number)throw Error();
-                    return {number:result.number,id:result.id};
-                }
-            } : {}),
-            async read(query){
-                check();
-                const result=await catalogue({...query,kind:'quotes',expectedBranch:session.branch,expectedUser:session.user});
-                check();
-                return result;
-            }
-        } : undefined,
+        invoiceClient:documentClient(session.invoiceAccess,true),
+        quotationClient:documentClient(session.quoteAccess,false),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id})=>{
             const verify=()=>{

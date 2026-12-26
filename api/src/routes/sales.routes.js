@@ -476,6 +476,11 @@ router.post(
 router.use(protect);
 router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
+router.post(
+  '/keyboard-invoice',
+  require('../middleware/auth-rate-limit').invoiceLimiter,
+  require('../controllers/keyboard-sale.controller').invoice
+);
 router.post('/keyboard-quotation', require('../controllers/keyboard-sale.controller').quotation);
 router.post(
   '/keyboard-points-pending',

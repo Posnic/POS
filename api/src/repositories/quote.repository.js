@@ -63,9 +63,15 @@ class QuoteRepository extends BaseModel {
     // Reserve above both high-water marks in one operation, as invoices do.
     // Failed inserts may leave a gap. Reusing a number is never safe.
     const counters = await this.getCollection('counters');
+    // Share the sales counter index without changing the historical sequence id.
+    const scope = {
+      kind: 'quote_id',
+      branch_key: String(wall.branch_id),
+      license_key: String(wall.license || ''),
+    };
     const reservation = await counters.findOneAndUpdate(
       { _id: 'quote-number:' + String(wall.branch_id) },
-      [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, max] }, 1] } } }],
+      [{ $set: { ...scope, seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, max] }, 1] } } }],
       { upsert: true, returnDocument: 'after', includeResultMetadata: false }
     );
     if (!Number.isSafeInteger(reservation?.seq) || reservation.seq <= max)

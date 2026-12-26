@@ -137,16 +137,22 @@ class InvoiceRepository extends BaseModel {
     // Reserve a number across simultaneous draft, quote and booked-order saves.
     // A failed save can leave a gap, but must never cause a number to be reused.
     const counters = await this.getCollection('counters');
+    // Share the sales counter index without changing the historical sequence id.
+    const scope = {
+      kind: 'invoice_id',
+      branch_key: String(wall.branch_id),
+      license_key: String(wall.license || ''),
+    };
     const counter = { _id: 'invoice-number:' + String(wall.branch_id) };
     if (quoteClaim) {
       // MongoDB disallows $expr in upsert filters. Initialize without
       // allocating a number, then claim it against the database clock.
-      await counters.updateOne(counter, { $setOnInsert: { seq: 0 } }, { upsert: true });
+      await counters.updateOne(counter, { $setOnInsert: { ...scope, seq: 0 } }, { upsert: true });
       await quoteClaim.verify();
     }
     const reservation = await counters.findOneAndUpdate(
       { ...counter, ...quoteClaim?.filter },
-      [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, max] }, 1] } } }],
+      [{ $set: { ...scope, seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, max] }, 1] } } }],
       { upsert: !quoteClaim, returnDocument: 'after', includeResultMetadata: false }
     );
     if (!reservation)
@@ -435,7 +441,13 @@ class InvoiceRepository extends BaseModel {
          quotations (a shop has one bank account), the terms are the invoice's
          own, and the due date follows the shop's credit days. */
       const defaults = await this._defaults(wall);
-      const moneyPolicy = require('../utils/currency').policy(defaults);
+      const moneyPolicy = context.counterInvoice
+        ? require('../utils/currency').counterPolicy(context.branchSettings)
+        : require('../utils/currency').policy(defaults);
+      if (context.counterInvoice) {
+        doc._id = context.counterInvoice.id;
+        doc.counter_revision = context.counterInvoice.revision;
+      }
       if (moneyPolicy.currencyCode) {
         doc.currencyCode = moneyPolicy.currencyCode;
         doc.currencyDigits = moneyPolicy.currencyDigits;
@@ -490,6 +502,12 @@ class InvoiceRepository extends BaseModel {
         if (booking) Object.assign(doc, booking.fields);
         inserted = await collection.insertOne(doc, booking?.options || {});
       } catch (error) {
+        if (
+          context.counterInvoice &&
+          error.code === 11000 &&
+          error.keyValue?._id?.equals?.(doc._id)
+        )
+          return { status: false, data: null, message: 'Check the original draft.' };
         if (!conversionId || error.code !== 11000) throw error;
         const invoice = await collection.findOne(
           { _id: conversionId, ...wall, source_quote_id: doc.source_quote_id },
@@ -582,7 +600,7 @@ class InvoiceRepository extends BaseModel {
     try {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
-      const filter = { ...wall };
+      const filter = { ...wall, counter_removed: { $ne: true } };
       if (params.invoiceId) filter._id = new ObjectId(params.invoiceId);
       const now = new Date();
       if (params.customerId) {
@@ -754,7 +772,11 @@ class InvoiceRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid invoice id' };
       }
       const collection = await this.getCollection(this.collectionName);
-      const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
+      const doc = await collection.findOne({
+        _id: new ObjectId(String(id)),
+        ...wall,
+        counter_removed: { $ne: true },
+      });
       if (!doc) return { status: false, data: null, message: 'Invoice not found' };
       return { status: true, data: InvoiceRepository._decorate(doc), message: 'success' };
     } catch (error) {
@@ -1121,11 +1143,23 @@ class InvoiceRepository extends BaseModel {
           message: 'A sale already exists for this invoice. Use Issue to refresh its status.',
         };
       }
-      const result = await collection.deleteOne({
+      const editable = {
         _id: new ObjectId(String(id)),
         ...wall,
         'issue_attempts.0': { $exists: false },
         status: { $in: EDITABLE },
+      };
+      // Keep the scoped request id occupied even during an in-flight retry.
+      // Erase all invoice content. Ordinary Classic drafts still use hard delete.
+      const removed = await collection.updateOne(
+        { ...editable, counter_revision: { $exists: true } },
+        [{ $project: { _id: 1, branch_id: 1, license: 1, counter_removed: { $literal: true } } }]
+      );
+      if (removed.modifiedCount)
+        return { status: true, data: { id: String(id) }, message: 'Invoice deleted' };
+      const result = await collection.deleteOne({
+        ...editable,
+        counter_revision: { $exists: false },
       });
       if (!result.deletedCount) {
         return {

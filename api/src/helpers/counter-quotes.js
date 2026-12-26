@@ -215,12 +215,12 @@ function prepare(pricing, buyer, inputs, policy, draft) {
 
 // A request key belongs to exactly one cashier, outlet and reviewed cart.
 // Do not accept document ids, prices or customer details from the browser.
-function identity(scope, key) {
+function identity(scope, key, invoice = false) {
   if (typeof key !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(key))
     return null;
   return new ObjectId(
     fingerprint({
-      type: 'cart-quotation',
+      type: invoice ? 'cart-invoice' : 'cart-quotation',
       shop: String(scope.licenseId),
       branch: String(scope.branchId),
       cashier: String(scope.userId),
@@ -229,29 +229,42 @@ function identity(scope, key) {
   );
 }
 
-async function existing(db, scope, id) {
-  return db.collection('quotes').findOne(
+async function existing(db, scope, id, invoice = false) {
+  return db.collection(invoice ? 'invoices' : 'quotes').findOne(
     {
       _id: id,
       branch_id: new ObjectId(scope.branchId),
       license: new ObjectId(scope.licenseId),
     },
-    { projection: { quote_id: 1, counter_revision: 1, counter_removed: 1 } }
+    {
+      projection: {
+        [invoice ? 'invoice_id' : 'quote_id']: 1,
+        counter_revision: 1,
+        counter_removed: 1,
+      },
+    }
   );
 }
 
-async function save(db, scope, id, proposal, res) {
-  const result = await new QuoteRepository().upsertQuote(proposal.data, '', {
-    ...scope,
-    counterQuote: { id, revision: proposal.revision },
-  });
-  if (result.status) return res.json({ id: result.data.id, number: result.data.quote_id });
+async function save(db, scope, id, proposal, res, invoice = false) {
+  const number = invoice ? 'invoice_id' : 'quote_id';
+  const request = { id, revision: proposal.revision };
+  const result = invoice
+    ? await new (require('../repositories/invoice.repository'))().upsertInvoice(proposal.data, '', {
+        ...scope,
+        counterInvoice: request,
+      })
+    : await new QuoteRepository().upsertQuote(proposal.data, '', {
+        ...scope,
+        counterQuote: request,
+      });
+  if (result.status) return res.json({ id: result.data.id, number: result.data[number] });
   // A concurrent retry can lose the insert race but observe its own document.
-  const prior = await existing(db, scope, id);
+  const prior = await existing(db, scope, id, invoice);
   if (!prior) return res.sendStatus(503);
   if (prior.counter_removed) return res.sendStatus(410);
   if (prior.counter_revision !== proposal.revision) return res.sendStatus(409);
-  return res.json({ id: String(prior._id), number: prior.quote_id });
+  return res.json({ id: String(prior._id), number: prior[number] });
 }
 
 module.exports = { access, read, prepare, identity, existing, save };
