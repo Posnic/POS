@@ -1179,7 +1179,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 charges=pricing.charges;
                 renderCharges(charges,false);
             }
-            keyboard.price(cart,pricing);
+            keyboard.price(cart,pricing,total);
             amountDue(money(total));
             [...cart.values()].forEach((line,i)=>{
                 const priced=pricing.items[i];

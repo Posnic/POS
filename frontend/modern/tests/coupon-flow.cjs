@@ -50,6 +50,10 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#kb-save:enabled');
     const closed=async()=>assert.ok(await page.$eval('#coupon',el=>!el.checkVisibility() && !!el.closest('details:not([open])')));
     await closed();
+    const facts=()=>page.$eval('.kb-facts',el=>el.textContent);
+    assert.doesNotMatch(await facts(),/lines|subtotal/i);
+    const basketHeight=()=>page.$eval('.lines',el=>el.clientHeight);
+    const originalHeight=await basketHeight();
     await snap('till-before');
     await page.click('.kb-extra summary');
     await wait('.kb-menu #coupon');
@@ -202,6 +206,11 @@ module.exports=async function couponFlow(page,{db,origin}){
         await wait('#coupon .coupon-saving');
         assert.match(await page.$eval('#coupon',el=>el.textContent),/BAKE10/);
         if(layout==='grid')assert.ok(await page.$eval('#coupon',el=>el.offsetHeight<=54));
+        if(layout==='keyboard'){
+            await wait('#kb-save:enabled');
+            assert.match(await facts(),/subtotal.*40[.]00/i);
+            assert.equal(await basketHeight(),originalHeight);
+        }
         await snap('till-applied-'+layout);
     }
     await page.click('#coupon');

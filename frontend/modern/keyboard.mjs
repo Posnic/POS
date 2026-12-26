@@ -436,13 +436,15 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             for(const el of lines.querySelectorAll('.kb-amount'))el.textContent='…';
             sync();
         },
-        price(cart,{items,header,tax}){
+        price(cart,{items,header,tax,subtotal},total){
             pricing=false;
             resetHelp();
             let i=0;
             for(const {row} of cart.values())row.querySelector('.kb-amount').textContent=money(items[i++].total);
             facts.replaceChildren();
-            for(const [label,value] of [[t('lang_lines','Lines'),cart.size],
+            // The basket heading already shows the line count.
+            const showSubtotal=Number.isFinite(subtotal) && subtotal!==total;
+            for(const [label,value] of [[t('lang_sub_total','Subtotal'),showSubtotal ? money(subtotal) : null],
                 [t('lang_tax','Tax'),money(tax ?? items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
                 [t('lang_modern_order_discount',t('lang_discount_title','Order discount')),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
                 if(value===null)continue;
