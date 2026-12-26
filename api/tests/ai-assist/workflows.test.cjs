@@ -31419,8 +31419,13 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
   const field=card+' input';
   const submit=async()=>{
     const sel=card+' [type=submit]';
+    // A review error can move the button below the visible part of the feed.
     await page.$eval(sel,b=>b.scrollIntoView({block:'center',behavior:'instant'}));
-    await page.click(sel);
+    await page.waitForFunction(selector=>{
+      const button=document.querySelector(selector),r=button.getBoundingClientRect();
+      return !button.disabled&&button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    },{},sel);
+    await page.locator(sel).click();
   };
   await page.waitForSelector(field);
   assert.equal((await page.$$(field)).length,2);

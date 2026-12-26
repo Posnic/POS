@@ -3195,7 +3195,11 @@ $(function () {
                     trigger.on('focus',()=>{
                         if(trigger.attr('aria-expanded')==='true')picker.find('.select2-search__field').trigger('focus');
                     });
-                    select.on('select2:open',()=>{
+                    // The dropdown is inline. Select2's overlay scroll lock can survive
+                    // closing when a filter shrinks the feed below its scroll height.
+                    const unlock=()=>feed.off('scroll.select2.'+select.data('select2').id);
+                    select.on('select2:close',unlock).on('select2:open',()=>{
+                        unlock();
                         const field=picker.find('.select2-search__field');
                         field.attr('aria-label',i18n.t('lang_search','Search')+' · '+select.attr('aria-label'));
                         field.off('keydown.delivery').on('keydown.delivery',event=>{
@@ -3297,7 +3301,13 @@ $(function () {
                     });
                     button(controls,'Edit',()=>edit(choice,data,entered));
                     button(controls,'Cancel',choose);
-                }catch(err){review.prop('disabled',false);status.text(err.message);}
+                }catch(err){
+                    if(!current()||!form[0].isConnected)return;
+                    review.prop('disabled',false);
+                    status.text(err.message);
+                    review.trigger('focus');
+                    row[0].scrollIntoView({block:'nearest'});
+                }
             });
         }
         choose();
@@ -11370,9 +11380,6 @@ $(function () {
                         choices.remove();const scope={'This sale only':'this sale','Reusable coupon':'a coupon','Item defaults':'all catalog items'}[label];input.val('Apply '+r.discount_rate+'% discount to '+scope);composer.trigger('submit');
                     });
                 }
-            }
-            if(r.intent==='help' && r.mode==='purchase_guide' && r.link==='#/purchaseorders'){
-                recordLink($('<div class="assist-record-actions">').appendTo(feed),r.link,i18n.t('lang_po_title','Purchases')).addClass('assist-page-link');
             }
             if(r.restaurant_enable && r.intent==='help' && r.feature==='restaurant' && r.mode==='feature_guide' &&
                 r.restaurant_enable===String(PosnicPro.local.get('branch_id_set')) &&
