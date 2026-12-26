@@ -152,3 +152,37 @@ test('restore retains the chosen copy on failure and disables duplicate requests
   el('restoreConfirmBtn').click();
   assert.equal(calls.length, 2);
 });
+
+for (const change of ['missing', 'replaced']) {
+  test('restore stops before dropping a collection when validated data is ' + change, async t => {
+    const { manager, root } = setup(t);
+    const folder = path.join(root, 'posnic-backup-recheck');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => ({ name, documents: 1 }));
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ collections }));
+    for (const { name } of collections) {
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync('[{"total":42}]'));
+    }
+    const writes = [];
+    const collection = {
+      findOne: async () => null,
+      drop: async () => writes.push('drop'),
+      insertMany: async () => writes.push('insert')
+    };
+    const mongo = require('mongodb').MongoClient.prototype;
+    t.mock.method(mongo, 'connect', async () => {
+      const file = path.join(folder, 'sales.json.gz');
+      if (change === 'missing') fs.unlinkSync(file);
+      else fs.writeFileSync(file, zlib.gzipSync('[{"total":12}]'));
+    });
+    t.mock.method(mongo, 'db', () => ({ collection: () => collection }));
+    t.mock.method(mongo, 'close', async () => {});
+    manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    assert.match(result.error, /Restore incomplete/);
+    assert.equal(result.restored.length, 1);
+    assert.equal(result.restored[0].name, 'sales');
+    assert.deepEqual(writes, []);
+  });
+}

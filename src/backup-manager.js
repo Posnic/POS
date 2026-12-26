@@ -123,26 +123,28 @@ class BackupManager {
     }
   }
 
+  _readBackupFile(folder, name, root = folder) {
+    const file = path.join(folder, name);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    try {
+      const opened = fs.fstatSync(fd, { bigint: true });
+      const entry = fs.lstatSync(file, { bigint: true });
+      if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+          path.dirname(fs.realpathSync(file)) !== fs.realpathSync(folder) ||
+          !this._isInside(root, file)) throw new Error('Missing backup file');
+      return fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
   _verifyCopy(root, previous, dataHash, collections, expectedManifest) {
     try {
       if (!previous || !path.isAbsolute(previous.path) ||
           !path.basename(previous.path).startsWith('posnic-backup-') ||
           fs.lstatSync(previous.path).isSymbolicLink() ||
           path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
-      const read = name => {
-        const file = path.join(previous.path, name);
-        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
-        try {
-          const opened = fs.fstatSync(fd, { bigint: true });
-          const entry = fs.lstatSync(file, { bigint: true });
-          if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
-              path.dirname(fs.realpathSync(file)) !== fs.realpathSync(previous.path) ||
-              !this._isInside(root, file)) throw new Error('Missing backup file');
-          return fs.readFileSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
-      };
+      const read = name => this._readBackupFile(previous.path, name, root);
       const raw = read('manifest.json');
       if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
       const manifest = JSON.parse(raw.toString('utf8'));
@@ -568,28 +570,30 @@ class BackupManager {
         throw new Error(`Backup folder not found: ${backupFolder}`);
       }
       
+      backupFolder = fs.realpathSync(backupFolder);
+      if (!this._mayRestoreFrom(backupFolder)) throw new Error('Backup folder changed');
       const manifestPath = path.join(backupFolder, 'manifest.json');
       if (!fs.existsSync(manifestPath)) {
         throw new Error('Invalid backup: manifest.json not found');
       }
       
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const manifest = JSON.parse(this._readBackupFile(backupFolder, 'manifest.json').toString('utf8'));
       if (!Array.isArray(manifest.collections) || manifest.collections.some(c =>
         !c || typeof c.name !== 'string' || !c.name || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
       }
-      const names = new Set();
+      const checked = new Map();
       const hashes = [];
       let checkedDocuments = 0;
       for (const c of manifest.collections) {
-        if (names.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
-        names.add(c.name);
+        if (checked.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
         const file = path.join(backupFolder, `${c.name}.json.gz`);
         if (fs.existsSync(file) && !this._isInside(backupFolder, file)) throw new Error('Backup file escapes selected folder');
         // Validate every collection before any existing data can be replaced.
         if (c.error || !fs.existsSync(file)) throw new Error('Incomplete backup: ' + c.name);
-        const json = zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
+        const json = zlib.gunzipSync(this._readBackupFile(backupFolder, c.name + '.json.gz')).toString('utf8');
         const actualHash = crypto.createHash('sha256').update(json).digest('hex');
+        checked.set(c.name, actualHash);
         hashes.push(`${c.name}:${actualHash}`);
         if (c.hash && actualHash !== c.hash) {
           throw new Error('Backup checksum mismatch: ' + c.name);
@@ -628,26 +632,26 @@ class BackupManager {
       
       try {
         const db = client.db(this.dbName);
+        // A detached replica can still contain the only copy of a sale.
+        // Standalone tills also record markers, but have no sync history.
+        const projection = { projection: { _id: 1 } };
+        if (await db.collection('_posnic_sync').findOne({}, projection) &&
+            await db.collection('sync_outbox').findOne({}, projection)) {
+          throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
+        }
         const restored = [];
         
         for (const collInfo of manifest.collections) {
           if (collInfo.name === 'branch_admin_grants') continue;
-          if (collInfo.error) {
-            console.log(`[BackupManager]   ⊘ Skipping ${collInfo.name} (had error in backup)`);
-            continue;
-          }
-          
-          const filePath = path.join(backupFolder, `${collInfo.name}.json.gz`);
-          if (!fs.existsSync(filePath)) {
-            console.log(`[BackupManager]   ⊘ ${collInfo.name}: file missing, skipping`);
-            continue;
-          }
-          
           try {
-            // Read and decompress
-            const compressed = fs.readFileSync(filePath);
+            // A removable volume may have changed while connecting to Mongo.
+            // Compare the exact input used for insertion, including legacy copies.
+            const compressed = this._readBackupFile(backupFolder, collInfo.name + '.json.gz');
             const json = zlib.gunzipSync(compressed).toString('utf8');
-            
+            if (crypto.createHash('sha256').update(json).digest('hex') !== checked.get(collInfo.name)) {
+              throw new Error('Backup changed after validation');
+            }
+
             // Always use EJSON to parse - it handles both:
             //   - New EJSON backups ({"$oid": "...", "$date": "..."}): direct parse
             //   - Legacy string backups (plain hex strings, ISO dates): parse + repair
@@ -661,6 +665,16 @@ class BackupManager {
               docs = docs.map(d => BackupManager._repairLegacyDoc(d));
             }
             
+            // A restored machine must receive its own current terminal approvals and readiness checks.
+            if (collInfo.name === '_posnic_sync') {
+              docs = docs.filter(doc => doc._id !== '__lan_authority');
+              for (const doc of docs) {
+                if (doc._id === '__status' && doc.replicaReady) {
+                  delete doc.replicaReady;
+                  doc.initialSyncComplete = false;
+                }
+              }
+            }
             const collection = db.collection(collInfo.name);
             
             // Drop existing if requested
@@ -694,6 +708,7 @@ class BackupManager {
               name: collInfo.name,
               error: err.message
             });
+            break; // Leave later collections untouched after a failed restore.
           }
         }
         
