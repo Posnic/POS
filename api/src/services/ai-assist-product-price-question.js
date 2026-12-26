@@ -1,0 +1,80 @@
+'use strict';
+
+// These questions read the current item price. Keep receipt tax, tax
+// collection reports, edits and historical periods with their own tools.
+function productPriceQuestion(input) {
+  const text = input.replace(/\s+/g, ' ').replace(/^please /i, '');
+  if (
+    /\b(?:sales?|bills?|orders?|purchases?|receipts?|refunds?|revenue|collected|invoices?|transactions?|expenses?|today|yesterday|tomorrow|month|week|year|quarter|branch|outlet|customers?|supplier|balance|payment|owed|paid|change|set|update|remove|apply to all)\b/i.test(
+      text.replace(/^(how much (?:will|does) )(?:the )?customer pay for /i, '')
+    )
+  )
+    return;
+  const rate =
+    /^(?:what(?:'s| is) (?:the )?(?:tax|gst|vat)(?: rate| amount)? (?:on|for)|how much (?:is )?(?:the )?(?:tax|gst|vat)(?: amount)? (?:on|for|is in)|what (?:tax|gst|vat)(?: rate)? did you (?:apply|use|charge) (?:on|to|for)) (.+)$/i.exec(
+      text
+    );
+  const included =
+    /^(?:does (?:the price of )?(.+?) include (?:tax|gst|vat)|is (?:the )?(?:tax|gst|vat) included (?:on|for|in the price of) (.+)|is (.+?) (?:inclusive|exclusive) of (?:tax|gst|vat))$/i.exec(
+      text
+    );
+  const relative =
+    /^(?:what (?:tax|gst|vat)(?: rate)? did you (?:apply|use)|what(?:'s| is) (?:its|that item's) (?:tax|gst|vat)(?: rate| amount)?|is (?:the )?(?:tax|gst|vat) included(?: in (?:that|this|the|its) price)?|does (?:that|this|the|its) price include (?:tax|gst|vat)|is (?:it|that|this|the price|that price) (?:inclusive|exclusive) of (?:tax|gst|vat))$/i.test(
+      text
+    );
+  const final =
+    /^(?:what(?:'s| is) (?:its|the) final price(?: (?:for|of) (.+))?|how much (?:do (?:i|we) collect|(?:will|does) (?:the )?customer pay) for (.+))$/i.exec(
+      text
+    );
+  const quoted =
+    /^is (.+?) (?:₹|rs\.? ?|inr )?(\d+(?:\.\d+)?)(?: ?rs)? (?:with|including) (?:gst|tax|vat) or (?:before|plus|excluding) (?:gst|tax|vat)$/i.exec(
+      text
+    );
+  if (!relative && !rate && !final && !included && !quoted) return;
+  let target = relative
+    ? 'it'
+    : rate?.[1] ||
+      final?.[1] ||
+      final?.[2] ||
+      included?.[1] ||
+      included?.[2] ||
+      included?.[3] ||
+      quoted?.[1] ||
+      'it';
+  if (
+    /^(?:the |my |our )?(?:store|shop|business|day|total|income|turnover|last)(?: |$)/i.test(target)
+  )
+    return;
+  if (/^(?:that|this|the) (?:price|item|product)$/i.test(target)) target = 'it';
+  // An unmarked number may be a product code. Only infer units from a
+  // spoken quantity or a question explicitly asking how much to collect.
+  if (
+    final?.[2] &&
+    /^(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)$/i.test(target)
+  )
+    target += ' of them';
+  return 'How much for ' + target + ' including tax';
+}
+
+function explain(line, format, tax, total) {
+  const unit = format(line.unit_price);
+  const rate = line.tax_value;
+  const basis = rate
+    ? line.tax_type === 'exclusive'
+      ? unit + ' plus ' + rate + '% tax'
+      : unit + ' including ' + rate + '% tax'
+    : unit + ' with no tax';
+  return (
+    (line.qty === 1 ? '' : line.qty + ' × ') +
+    line.item_name +
+    ' · ' +
+    basis +
+    (line.qty === 1 ? '' : ' each') +
+    '.\nTax ' +
+    format(tax) +
+    ' · Total ' +
+    total +
+    '.'
+  );
+}
+module.exports = { productPriceQuestion, explain };
