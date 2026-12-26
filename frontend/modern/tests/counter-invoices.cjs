@@ -742,6 +742,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.deepEqual(await page.$$eval('#cash_outbutton_amount,#cash_outbutton_note',els=>els.map(el=>el.value)),['','']);
             console.log('STATE cash movement cancelled, cleared and focus restored');
             if(process.argv.includes('--test-movements')){
+                await page.evaluate(()=>{
+                    const request=PosnicPro.request;
+                    window.movementWrites=0;
+                    PosnicPro.request=function(options,done,fail){
+                        if(options.url!=='registers/registerInDetail')return request.call(this,options,done,fail);
+                        window.movementWrites++;
+                        if(window.movementWrites===2)PosnicPro.request=request;
+                        if(window.movementWrites!==1)return request.call(this,options,done,fail);
+                        return request.call(this,options,response=>{
+                            window.movementAccepted=response.type==='success';
+                            fail({status:0});
+                        },fail);
+                    };
+                });
                 for(const incoming of [true,false]){
                     const amount=incoming?'#cash_button_amount':'#cash_outbutton_amount';
                     await page.click(incoming?'#cash_button_in':'#cash_button_out');
@@ -754,6 +768,12 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                         Number(document.querySelector('#expected_cash_amount').textContent)===value,
                         {timeout:30000},expected+(incoming?5:0));
                     assert.deepEqual(await movements(),[true,!incoming]);
+                    assert.deepEqual(await page.evaluate(()=>[window.movementAccepted,window.movementWrites]),
+                        [true,incoming?1:2]);
+                    await wait((incoming?'#cash_button_in':'#cash_button_out')+':focus .movement-check');
+                    assert.equal(await page.$eval('#cash-movement-status',el=>el.getAttribute('role')),'status');
+                    assert.equal(await page.$eval(amount,el=>el.value),'');
+                    if(incoming)console.log('STATE cash accepted, lost response recovered from one entry');
                     await snap(incoming?'cash-in':'cash-both');
                 }
                 assert.equal(await page.$$eval('.cashinout-row',rows=>rows.length),2);
