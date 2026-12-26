@@ -50570,6 +50570,46 @@ test('large supplier balance snapshots revalidate the complete report when refer
   assert.deepEqual((await read()).presentation.rows,original.presentation.rows);
 });
 
+test('supplier balances isolate a named supplier through payment review and confirmed returns',async t=>{
+ await db.collection('receivings').deleteMany(scope);
+ await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','supplier_payment']}});
+ const sku=await item('FILTER-98',{available_quantity:12});
+ const doc={...scope,supplier_id:new ObjectId(),receiving_id:'RCV-98',receiving_number:'GRN-0098',supplier_name:'Lake Foods',currencyCode:'INR',date:new Date(),receiving_status:'Received',balance:8,paid_amount:2,total_amount:10,items_total:10,payment_status:'partial',items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
+ await db.collection('receivings').insertMany([doc,{...doc,receiving_id:'RCV-99',receiving_number:'GRN-0099',supplier_id:new ObjectId(),supplier_name:'River Foods'}]);
+ const ask=(question,prior)=>post('ask',{question,conversation_id:prior?.conversation_id});
+ const all=await ask('Show pending supplier payments');
+ const before=await ask('Just Lake Foods',all);
+ assert.equal(before.answer,'Lake Foods · Due INR 8.00');
+ const body={supplier:before.scope.supplier,signature:before.scope.signature,report_branch:String(branch)};
+ const download=(params=body,status=200)=>post('reports/supplier-balances',params,{status});
+ assert.deepEqual((await download()).rows.map(row=>row[0]),['RCV-98']);
+ await download({...body,supplier:'River Foods'},409);
+ await download({...body,supplier:undefined},409);
+ const payment={id:before.presentation.orderIds[0],signature:body.signature,amount:'2',reference:'BANK-98'};
+ await post('supplier-payments/review',payment,{status:409});
+ await post('supplier-payments/review',{...payment,supplier:body.supplier});
+ const review=await ask('Return two filter coffee from purchase RCV-98');
+ assert.ok(review.purchase_return_token,review.answer);
+ assert.equal((await ask('How much do I still owe them?',review)).answer,before.answer);
+ await post('actions/confirm',{token:review.purchase_return_token});
+ const after=await ask('How much do I still owe them now?',review);
+ assert.equal(after.answer,'Lake Foods · Due INR 1.33');
+ assert.equal((await ask('How much do I owe lake foods?')).answer,after.answer);
+ await download(body,409);
+ assert.equal((await ask('How much do I owe River Foods?')).answer,'River Foods · Due INR 8.00');
+ assert.equal((await ask('How much do I still owe them?')).intent,'clarification');
+ const bill={...doc,_id:new ObjectId(),currencyCode:'USD',receiving_id:'RCV-101',receiving_number:'GRN-0101'};
+ await db.collection('receivings').insertOne(bill);
+ const split=await ask('Show supplier balance for Lake Foods');
+ assert.match(split.answer,/INR 1\.33/);
+ assert.match(split.answer,/USD 8\.00/);
+ await db.collection('receivings').insertOne({...bill,_id:new ObjectId(),supplier_id:new ObjectId(),receiving_id:'RCV-102',receiving_number:'GRN-0102'});
+ const ambiguous=await ask('How much do I owe Lake Foods?');
+ assert.equal(ambiguous.intent,'clarification');
+ assert.match(ambiguous.answer,/More than one/);
+ assert.ok(!ambiguous.presentation);
+});
+
 test('supplier payment follow-ups bind the displayed position and require a fresh choice after changes',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);

@@ -485,6 +485,14 @@ async function review(req, question, preferences, request) {
     question,
   });
   const { purchase_return_token, ...history } = data;
+  if (receipt?.supplier_name && data.link === '#/receivings/' + receipt._id + '/return') {
+    history.supplier_balance_source = {
+      receipt: String(receipt._id),
+      name: receipt.supplier_name,
+      key: String(receipt.supplier_id || ''),
+      branch: String(branchId),
+    };
+  }
   await platform.saveMessage(req, data.conversation_id, 'assistant', history);
   return data;
 }

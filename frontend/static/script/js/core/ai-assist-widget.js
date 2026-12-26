@@ -601,7 +601,7 @@ $(function () {
                 const fields=amount.add(reference).add(review).prop('disabled',true);
                 status.text('Checking the purchase…');
                 try{
-                    const data=await request('supplier-payments/review',{id,signature:scope.signature,
+                    const data=await request('supplier-payments/review',{id,signature:scope.signature,...(scope.supplier?{supplier:scope.supplier}:{}),
                         amount:amount.val().trim(),reference:reference.val().trim()});
                     if(!current() || !form[0].isConnected)return;
                     if(!validSupplierReview(selected,amount.val().trim(),reference.val().trim(),data))
@@ -5243,7 +5243,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(!report.scope?.selected && report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id)
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature});
+                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature,...(report.scope.supplier?{supplier:report.scope.supplier}:{})});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
                     return data.rows.length;
