@@ -162,7 +162,7 @@ test('a managed till requests a label once and cannot grant itself a location', 
     const source=fs.readFileSync(require.resolve('../frontend/static/script/js/core/PosnicPro.js'),'utf8');
     const method=source.slice(source.indexOf('    offlineBranchRequest:'),source.indexOf('    // Select2 4.0.6'));
     const requests=[];
-    const PosnicPro={post: (body,done)=>requests.push({body,done})};
+    const PosnicPro={i18n:{t:(_,english)=>english},post: (body,done)=>requests.push({body,done})};
     const api=vm.runInNewContext('({'+method+'})',{$,document:win.document,PosnicPro});
     let calls=0;
     win.electronAPI={cloud:{openWebPOS: async (...args) => {
