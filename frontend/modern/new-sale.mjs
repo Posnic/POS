@@ -99,11 +99,6 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         </div>
         <label><span class="customer-label">Customer</span><select><option value="">Walk-in</option></select></label>
         <button id="edit-sale-customer" hidden aria-haspopup="dialog"></button>
-        <dialog id="customer-picker" aria-labelledby="find-title">
-          <h2 id="find-title">Find customer</h2>
-          <label>Name or phone<input type="search" autocomplete="off"></label>
-          <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
-        </dialog>
         <div id="seller-selection" hidden></div>
         <div class="lines"></div>
         <div class="cart-guide">
@@ -126,6 +121,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         <div class="total">Total <output></output></div>
         <button class="primary" id="review" disabled>Review cash payment</button>
       </aside>
+      <dialog id="customer-picker" aria-labelledby="find-title">
+        <h2 id="find-title">Find customer</h2>
+        <label>Name or phone<input type="search" autocomplete="off"></label>
+        <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
+      </dialog>
       <dialog id="cash" aria-labelledby="cash-title"><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
         <button type="button" id="payment-note" aria-haspopup="dialog"></button></div>
         <p></p><div class="tender-body"><div class="tender-methods"><button id="use-wallet" aria-pressed="false" hidden></button>
@@ -316,7 +316,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     on(compact,'change',() => {
         // These dialogs are mounted outside the cart. Keep their openers
         // visible so the browser can restore focus on dismissal.
-        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-charges[open]')));
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-charges[open],#customer-picker[open],#customer-entry[open]')));
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
@@ -370,9 +370,18 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             trigger.textContent = person.name+(deferred?' · Save with sale':'');
             trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + person.name);
             picker.close();
-            search.focus();
+            if(compact.matches && root.classList.contains('show-cart'))trigger.focus();
+            else search.focus();
             update();
             coupon?.customerChanged();
+        }
+        function markCurrent(control,id) {
+            if(customer.value!==String(id))return;
+            control.setAttribute('aria-current','true');
+            const tick=document.createElement('span');
+            tick.setAttribute('aria-hidden','true');
+            tick.textContent='✓ ';
+            (control.querySelector('bdi') || control).prepend(tick);
         }
         function reset() {
             clearTimeout(timer);
@@ -395,6 +404,17 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 picker.close();
                 return;
             }
+            if((event.key==='PageDown' || event.key==='PageUp') &&
+                !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+                (event.target===input || results.contains(event.target))){
+                const destination=results.querySelector('[aria-keyshortcuts="'+event.key+'"]');
+                if(destination){
+                    event.preventDefault();
+                    input.focus();
+                    lookup(Number(destination.dataset.customerPage),true);
+                }
+                return;
+            }
             const options=[...results.querySelectorAll('button')];
             if(event.target===input && event.key==='Enter' && pendingCustomer){
                 event.preventDefault();
@@ -412,12 +432,16 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             }
         });
         on(input, 'input', () => lookup());
-        function lookup(page=1) {
+        function lookup(page=1,focusFirst=false) {
             reset();
             const token=generation, query=input.value.trim();
             const status=document.createElement('span');
             status.textContent=t('lang_searching','Searching…');
-            if (!query) results.append(button(walkIn,walkIn,()=>select({name:walkIn,id:''})));
+            if (!query) {
+                const guest=button(walkIn,walkIn,()=>select({name:walkIn,id:''}));
+                markCurrent(guest,'');
+                results.append(guest);
+            }
             results.append(status);
             results.scrollTop=0;
             // Enter can accept a unique typed match, never a browse or paging result.
@@ -434,6 +458,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                             lookup(destination);
                         });
                         control.dataset.customerPage=destination;
+                        control.setAttribute('aria-keyshortcuts',destination>page?'PageDown':'PageUp');
                         return control;
                     }
                     if(page>1)results.append(pageButton(t('lang_previous_page','Previous page'),page-1));
@@ -450,8 +475,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                             phone.textContent=c.phone;
                             row.append(phone);
                         }
+                        markCurrent(row,c.id);
                         results.append(row);
                     }
+                    if(focusFirst && document.activeElement===input)results.querySelector('.customer-result')?.focus();
                     if(more)results.append(pageButton(t('lang_next_page','Next page'),page+1));
                     if(!matches.length && (query || page>1))results.append(t('lang_no_matching_customers','No matching customers'));
                     if(acceptCustomer && matches.length===1 && !more && document.activeElement===input &&
@@ -465,7 +492,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                     if(token===generation)pendingCustomer=acceptCustomer=false;
                 }
             };
-            timer=setTimeout(lookupNow,180);
+            if(focusFirst)lookupNow();
+            else timer=setTimeout(lookupNow,180);
         }
     } else picker.remove();
 

@@ -70,6 +70,24 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#customer-picker input:focus');
     await wait('#customer-picker [data-customer-page="2"]');
     await snap('till-browse-members');
+    const original=page.viewport();
+    try {
+        await page.setViewport({...original,width:320});
+        await wait('.show-cart #customer-picker input:focus');
+        assert.ok(await page.$eval('#customer-picker',e=>e.scrollWidth<=e.clientWidth+1));
+    } finally {
+        await page.setViewport(original);
+    }
+    await wait('#customer-picker input:focus');
+    await press('PageDown');
+    await wait('#customer-picker .customer-result:focus');
+    assert.match(await page.$eval('#customer-picker :focus',e=>e.innerText),/Member 13/);
+    await press('PageUp');
+    await wait('#customer-picker [data-customer-page="2"]');
+    assert.match(await page.$eval('#customer-picker :focus',e=>e.innerText),/Member 01/);
+    await press('ArrowUp');
+    await press('ArrowUp');
+    await wait('#customer-picker input:focus');
     await press('ArrowDown');
     for(let i=0;i<13;i++)await press('ArrowDown');
     await wait('#customer-picker [data-customer-page="2"]:focus');
@@ -79,9 +97,20 @@ module.exports=async function couponFlow(page,{db,origin}){
     await press('Escape');
     await wait('#coupon-customer:focus');
     assert.equal(await page.$eval('#coupon-code',el=>el.value),'BAKE10');
-    const chooseMember=async text=>{
+    const chooseMember=async (text,previous)=>{
         await press('Enter');
         await wait('#customer-picker input:focus');
+        if(previous){
+            await wait('#customer-picker [data-customer-page="2"]');
+            await press('PageDown');
+            await wait('#customer-picker .customer-result[aria-current="true"]');
+            assert.match(await page.$eval('#customer-picker [aria-current="true"]',e=>e.innerText),previous);
+            await press('PageUp');
+            await wait('#customer-picker [data-customer-page="2"]');
+            await press('ArrowUp');
+            await press('ArrowUp');
+            await wait('#customer-picker input:focus');
+        }
         await page.keyboard.sendCharacter(text);
         await press('Enter');
     };
@@ -90,7 +119,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.waitForFunction(()=>document.querySelector('#coupon-name').textContent.includes('Member 13'));
     assert.doesNotMatch(await page.$eval('#sale-coupon',el=>el.innerText),/Member 14/);
     await snap('till-other-member');
-    await chooseMember('bEr 14');
+    await chooseMember('bEr 14',/Member 13/);
     await wait('#sale-coupon [type=submit]:focus:enabled');
     assert.match(await page.$eval('#coupon-name',el=>el.textContent),/Member 14/);
     assert.match(await page.$eval('#coupon-result',el=>el.textContent),/36[.]00/);
