@@ -45,11 +45,26 @@ const COLLECTION = 'handsets';
  * notice a phone is gone.
  */
 const CACHE_MS = 30 * 1000;
-const cache = new Map();
+// A handset can sign in to several businesses. Scope decisions to both
+// the Mongo client and database, including when db() returns a new handle.
+let clients = new WeakMap();
+function cacheFor(db) {
+  const client = db.client && typeof db.client === 'object' && db.databaseName ? db.client : db;
+  let cache = clients.get(client);
+  if (!cache) {
+    cache = new Map();
+    clients.set(client, cache);
+  }
+  return cache;
+}
+
+function cacheKey(db, id) {
+  return JSON.stringify([db.databaseName || '', id]);
+}
 
 const now = () => Date.now();
 
-function cacheGet(key) {
+function cacheGet(cache, key) {
   const held = cache.get(key);
   if (!held) return null;
   if (now() - held.at > CACHE_MS) {
@@ -59,7 +74,7 @@ function cacheGet(key) {
   return held;
 }
 
-function cachePut(key, revoked) {
+function cachePut(cache, key, revoked) {
   /* A shop has tens of handsets, not thousands, but a device id arrives from
      a client and a client can say anything. Sweep rather than grow. */
   if (cache.size > 500) {
@@ -70,10 +85,16 @@ function cachePut(key, revoked) {
   cache.set(key, { revoked, at: now() });
 }
 
-/** Forget what was cached about one phone, or about all of them. */
-function forget(deviceId) {
-  if (deviceId) cache.delete(String(deviceId));
-  else cache.clear();
+// Invalidate in-flight lookups too. A caller without a database can
+// invalidate everything, as older callers do during process reset.
+function forget(deviceId, db) {
+  if (!db || !deviceId) {
+    clients = new WeakMap();
+    return;
+  }
+  const cache = cacheFor(db);
+  cache.delete(cacheKey(db, String(deviceId)));
+  cache.revision = (cache.revision || 0) + 1;
 }
 
 /*
@@ -194,7 +215,7 @@ async function remember(db, { device, user, ip, branchId } = {}) {
       );
     }
 
-    forget(deviceId);
+    forget(deviceId, db);
     return deviceId;
   } catch (error) {
     /*
@@ -216,7 +237,10 @@ async function revoked(db, deviceId) {
   const id = clean(deviceId, 64);
   if (!db || !id || !ID.test(id)) return false;
 
-  const held = cacheGet(id);
+  const cache = cacheFor(db);
+  const key = cacheKey(db, id);
+  const revision = cache.revision;
+  const held = cacheGet(cache, key);
   if (held) return held.revoked;
 
   try {
@@ -224,7 +248,7 @@ async function revoked(db, deviceId) {
       .collection(COLLECTION)
       .findOne({ device_id: id }, { projection: { revoked: 1 } });
     const answer = !!(row && row.revoked);
-    cachePut(id, answer);
+    if (cache.revision === revision) cachePut(cache, key, answer);
     return answer;
   } catch (error) {
     /* A database that cannot be asked must not lock a floor out. */
@@ -265,7 +289,7 @@ async function setRevoked(db, deviceId, stop, by) {
 
   try {
     const said = await db.collection(COLLECTION).updateOne({ device_id: id }, change);
-    forget(id);
+    forget(id, db);
     return said.matchedCount > 0;
   } catch (error) {
     return false;
