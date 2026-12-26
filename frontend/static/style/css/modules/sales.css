@@ -814,7 +814,7 @@ body.customer-display .contentbar {
     #sales_filter_dialog .lf-row, #sales_filter_dialog .sales-history-provenance { grid-template-columns:minmax(0,1fr); gap:12px; }
 }
 #sales_filter_dialog #sales_restaurant_filters { width:100%; align-items:end; column-gap:22px !important; }
-#sales_restaurant_filters > div:not(.history-restaurant-results) { flex:1 1 124px; min-width:0; }
+#sales_restaurant_filters > div:not(.history-restaurant-results) { flex:1 1 146px; min-width:0; }
 #sales_restaurant_filters .select2-selection--single {
     height:auto; min-height:44px; max-height:none; display:flex; align-items:center;
     overflow:visible; border-radius:6px;

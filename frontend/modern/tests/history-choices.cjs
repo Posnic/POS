@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 module.exports = async function historyChoices(page,{origin,db}) {
  assert.equal(new URL(page.url()).origin,origin);
  assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
- await page.waitForSelector('#view_sales_page');
+ await page.waitForFunction(()=>location.hash==='#/dashboard' && window.PosnicPro?.sales && document.readyState!=='loading',{timeout:65000});
  const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
  const user=await db.collection('users').findOne({username:'bakery'});
  assert.ok(branch && user);
@@ -39,9 +39,9 @@ module.exports = async function historyChoices(page,{origin,db}) {
     },{timeout:10000},ids);
  };
  const nextList=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales')&&r.request().method()==='GET',{timeout:15000});
- await page.evaluate(()=>{localStorage.setItem('table_options','enable');location.hash='#/sales';});
+ await page.evaluate(()=>{PosnicPro.local.set('table_options','enable');document.querySelector('#view_sales_page').click();});
  await page.waitForSelector('#sales_filter_btn',{visible:true,timeout:15000});
- await page.evaluate(()=>{if(PosnicPro.local.get('table_options')!=='enable'){PosnicPro.local.set('table_options','enable');PosnicPro.sales.mountRestaurantHistory();}});
+
  await page.waitForFunction(()=>document.querySelector('#sales_history_period').options.length>=19,{timeout:10000});
  await page.click('#sales_filter_btn');
  await page.waitForSelector('#sales_filter_dialog[open]',{timeout:5000});
