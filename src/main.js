@@ -3976,9 +3976,17 @@ const BackupManager = require('./backup-manager');
 
 let backupManager = null;
 
-function runOwnerBackup() {
+function runOwnerBackup(request) {
   if (!process.env.POSNIC_MANAGED_PROFILE) return { success: false };
-  return getBackupManager().runBackup({ force: true, _manual: true, _ownerCopy: true });
+  let portable;
+  if (request) {
+    const binding = JSON.parse(fs.readFileSync(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
+    if (!binding.managed || !binding.tenantDb || binding.tenantDb !== process.env.POSNIC_PORTABLE_BACKUP_DB ||
+        binding.deviceId !== request.deviceId || binding.devicePolicy?.revision !== request.revision ||
+        binding.devicePolicy.mode !== 'selected') return { success: false };
+    portable = { publicKey: request.publicKey, branches: binding.devicePolicy.offline };
+  }
+  return getBackupManager().runBackup({ force: true, _manual: true, _ownerCopy: true, _portable: portable });
 }
 
 function getBackupManager() {

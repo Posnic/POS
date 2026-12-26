@@ -172,6 +172,7 @@
       "src/local-ports.js",
       "src/backup-manager.html",
       "src/backup-manager.js",
+      "src/portable-backup.js",
       "src/maintenance-access.js",
       "src/update-integration.js",
       "src/update-service.js",
@@ -725,6 +726,7 @@
   },
   "dependencies": {
     "@serialport/parser-readline": "^13.0.0",
+    "@zip.js/zip.js": "2.29.0",
     "electron-log": "^5.4.4",
     "electron-updater": "^6.8.9",
     "mongodb": "7.10.0",
