@@ -210,6 +210,55 @@ test('count an opening float or a collected invoice even with no new sales', t =
   }
 });
 
+test('only a fresh return from the active user, branch and shift puts counting first', t => {
+  const s = screen(true);
+  const w = s.dom.window;
+  t.after(() => w.close());
+  s.storage.set('userid','cashier');
+  s.storage.set('branch_id_set','branch');
+  s.storage.set('cash_register_id','session');
+  let entry;
+  Object.defineProperty(w,'sessionStorage',{value:{
+    getItem: key => key === 'posnic.register.fromSale.v1' && entry,
+    removeItem: () => { entry = null; }
+  }});
+  const source = {user:'cashier',branch:'branch',shift:'session',at:Date.now()};
+  const first = () => s.$('#register_overview_row,.register_details_data').first().attr('id');
+  function render() {
+    s.registers.cashReportRegister('till');
+    respond(s,data());
+    loaded(s);
+  }
+  for (const wrong of [null,{user:'other'},{branch:'other'},{shift:'other'},{at:Date.now()-130000}]) {
+    entry = wrong && JSON.stringify({...source,...wrong});
+    render();
+    assert.equal(first(),'register_overview_row');
+    assert.equal(s.$('#register-back-sale').length,0);
+  }
+  entry = JSON.stringify(source);
+  render();
+  assert.equal(entry,null);
+  assert.equal(s.$('#register_overview_row,.register_details_data').first().hasClass('register_details_data'),true);
+  render();
+  assert.equal(s.$('#register-back-sale').length,1);
+  let prompts = 0;
+  w.confirm = () => { prompts++; return false; };
+  const coin = s.$('#register_render_amount input').first();
+  coin.val('3').trigger('input');
+  s.registers.countPending = true;
+  s.$('#register-back-sale').trigger('click');
+  assert.equal(prompts,0);
+  s.registers.countPending = false;
+  s.$('#register-back-sale').trigger('click');
+  assert.equal(prompts,1);
+  assert.equal(coin.val(),'3');
+  s.storage.set('userid','other');
+  render();
+  assert.equal(first(),'register_overview_row');
+  assert.equal(s.$('#register-back-sale').length,0);
+  assert.equal(s.writes.length,0);
+});
+
 test('real denomination and editable plugins load a normal report', () => {
   const s = screen(true);
   s.registers.cashReportRegister('till');

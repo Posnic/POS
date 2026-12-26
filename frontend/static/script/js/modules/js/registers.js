@@ -639,6 +639,7 @@ PosnicPro.registers = {
                 PosnicPro.registers.reportReady = true;
                 $('.register_details_data,.register_details_visibledata').show();
                 $('#register_cloeButton').prop('disabled', false);
+                PosnicPro.registers.showSaleReturn(data._id, branch);
             } catch (error) {
                 console.error('Cash Register report rendering failed:', error);
                 failLoad('The register data could not be displayed. Please share this error with support: ' + error.message);
@@ -671,6 +672,90 @@ PosnicPro.registers = {
         };
         PosnicPro.registers.addLineTable = registerNameClose
     },
+    // The general Settings route still starts with the branch overview.
+    // A cashier arriving from Sales needs the active count first.
+    showSaleReturn: function (session, branch) {
+        var reg = this, key = 'posnic.register.fromSale.v1';
+        var overview = document.getElementById('register_overview_row');
+        var pane = overview && overview.parentElement;
+        if (!pane) return;
+        var heading = pane.querySelector('.register_details_visibledata');
+        var report = pane.querySelector('.register_details_data');
+        if (!heading || !report || report.parentElement !== pane) return;
+        var entry = $(pane).data('saleReturn');
+        var source = entry && entry.source;
+        if (!source) {
+            try {
+                var raw = sessionStorage.getItem(key);
+                if (!raw) return;
+                sessionStorage.removeItem(key);
+                source = JSON.parse(raw);
+                var age = Date.now() - source.at;
+                if (!(age >= 0 && age < 120000)) return;
+            } catch (_) { return; }
+        }
+        function sameShift() {
+            return source.shift === session && source.branch === branch &&
+                PosnicPro.local.get('branch_id_set') === branch &&
+                PosnicPro.local.get('userid') === source.user &&
+                PosnicPro.local.get('cash_register_id') === session;
+        }
+        $(heading).find('.register-sale-actions').remove();
+        if (!sameShift()) {
+            if (entry && entry.anchor.parentNode === pane) entry.anchor.replaceWith(report);
+            if (entry && entry.notesAnchor && entry.notesAnchor.parentNode) entry.notesAnchor.replaceWith(entry.notes);
+            $(pane).removeData('saleReturn');
+            return;
+        }
+        if (!entry) {
+            var anchor = document.createComment('register details');
+            pane.insertBefore(anchor, report);
+            entry = {source:source,anchor:anchor};
+            var notes = report.querySelector('#register_render_amount');
+            var tally = report.querySelector('#counted_cash_amount');
+            entry.notes = notes && notes.closest('.card');
+            var firstCard = tally && tally.closest('.card');
+            if (firstCard && entry.notes && firstCard.parentNode === entry.notes.parentNode) {
+                entry.notesAnchor = document.createComment('register worksheet');
+                entry.notes.before(entry.notesAnchor);
+                firstCard.after(entry.notes);
+            }
+            $(pane).data('saleReturn',entry);
+        }
+        pane.insertBefore(report, overview);
+        var actions = $('<div class="register-sale-actions col-lg-6 d-flex flex-wrap justify-content-lg-end">')
+            .appendTo(heading);
+        $('<link rel="stylesheet" href="script/modern/register-review.css">').appendTo(actions);
+        var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+        function button(id, label, handler) {
+            return $('<button type="button" class="btn btn-outline-primary">').attr('id',id)
+                .text(label).on('click',handler).appendTo(actions);
+        }
+        function ready() {
+            return sameShift() && reg.reportReady && !reg.countPending && !reg.denomPending && !reg.movementPending;
+        }
+        var back = button('register-back-sale',t('lang_back_to_sale','Back to sale'),function () {
+            if (!ready()) return;
+            var notesChanged = (reg.denomInputs || []).some(function (row) {
+                return row.input.val() !== row.savedValue;
+            });
+            if (notesChanged || String($('#register_close_reason').val() || '').trim() ||
+                $(report).find('.editable-input:visible,#hide_show_cashbutton:visible').length) {
+                if (!window.confirm(t('lang_discard_unsaved_changes','Discard unsaved changes?'))) return;
+            }
+            if (ready()) window.location.replace('keyboard-sale.html');
+        });
+        if (reg.denomAllowed && reg.denomInputs && reg.denomInputs.length) {
+            button('register-count-notes',t('lang_denominations','Count denominations'),function () {
+                var first = report.querySelector('#register_render_amount input:enabled');
+                if (!ready() || !first) return;
+                first.scrollIntoView({block:'center'});
+                first.focus({preventScroll:true});
+            });
+        }
+        if (document.activeElement === document.body) back.trigger('focus');
+    },
+
     viewDenomination: function (data) {
         this.hasDenominationData = !!data;
         this.initRegisterDenominationButtons(this.denomDigits, this.denomCurrency, data);
@@ -1217,7 +1302,7 @@ PosnicPro.registers.initRegisterDenominationButtons = function (digits, currency
             .attr('data-face', String(face)).attr('aria-label', t('lang_quantity','Quantity') + ' ' + name).val(rows.get(units) || '').appendTo(group);
         var minus = $('<button type="button">').text('−')
             .attr('aria-label', t('lang_decrease','Decrease') + ' ' + name).appendTo(group);
-        reg.denomInputs.push({ units: units, input: input, minus: minus });
+        reg.denomInputs.push({ units: units, input: input, minus: minus, savedValue: input.val() });
         function step(delta) {
             var number = Number(input.val());
             if (!Number.isSafeInteger(number) || number < 0 || !reg.denomAllowed || reg.denomPending) return;
@@ -1294,6 +1379,7 @@ PosnicPro.registers.writeRegisterWorksheet = function (remove) {
                 reg.viewDenomination(null);
                 $('#delete_denomination_modal').modal('hide');
             } else {
+                reg.denomInputs.forEach(function (row) { row.savedValue = row.input.val(); });
                 reg.savedDenomAmount = reg.denomAmount;
                 reg.hasDenominationData = true;
                 $('#saveDenominationBtn').hide();

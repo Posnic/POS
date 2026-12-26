@@ -603,6 +603,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             const expected=100+due-10;
             const origin=new URL(page.url()).origin;
             assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
+            const preferred=await page.$eval('.layout-choice',el=>el.value);
             await page.click('#review-shift');
             await wait('#shift-details');
             await page.keyboard.down('Shift');
@@ -611,6 +612,49 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
             assert.equal(new URL(page.url()).hash,'#/registers');
             console.log('STATE register details reached from summary');
+            await page.waitForSelector('#register-back-sale',{visible:true,timeout:60000});
+            assert.ok(await page.evaluate(()=>document.querySelector('#counted_cash_amount').getBoundingClientRect().top <
+                document.querySelector('#register_overview_row').getBoundingClientRect().top));
+            await page.waitForFunction(()=>document.querySelector('.register-sale-actions link')?.sheet,{timeout:12000});
+            const view=await page.evaluate(()=>{
+                const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+                return {
+                    note:rect('#register_add_payment_description').height,
+                    date:rect('#open_date').height,
+                    counted:rect('#counted_cash_amount').top,
+                    action:rect('#register-count-notes').height,
+                    viewport:innerHeight
+                };
+            });
+            console.log('STATE till dimensions',JSON.stringify(view));
+            await snap('till-first');
+            assert.ok(view.counted>0 && view.counted<view.viewport && view.action>=44);
+            if(process.argv.includes('--issue-touch')){
+                await page.click('#register-count-notes');
+                await wait('#register_render_amount input:focus');
+                await press('3');
+                let prompt;
+                page.once('dialog',async d=>{prompt=d.type();await d.dismiss();});
+                await page.click('#register-back-sale');
+                await wait('#register-back-sale:focus');
+                assert.equal(prompt,'confirm');
+                assert.equal(await page.$eval('#register_render_amount input',el=>el.value),'3');
+                await page.click('#register-count-notes');
+                await press('Backspace');
+                assert.equal(await page.$eval('#register_render_amount input',el=>el.value),'');
+            }
+            await page.focus('#register-back-sale');
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
+            await page.waitForSelector('#product-query:focus',{visible:true,timeout:60000});
+            assert.equal(await page.$eval('.layout-choice',el=>el.value),preferred);
+            await snap('till-return');
+            await page.click('#review-shift');
+            await wait('#shift-details');
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.click('#shift-details')]);
+            await page.waitForSelector('#register-count-notes',{visible:true,timeout:60000});
+            await page.click('#register-count-notes');
+            await wait('#register_render_amount input:focus');
+            console.log('STATE active tally first, sale focus and denomination focus passed');
             if(process.argv.includes('--lost-invoice-register')){
                 await page.waitForSelector('#counted_cash_amount',{visible:true,timeout:60000});
                 // Clear only the synthetic browser's local drawer record. Keep

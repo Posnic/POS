@@ -428,6 +428,13 @@ async function start(client) {
         ...(session.canReviewShift && session.registerId ? {
             openRegister(){
                 check();
+                // One-use navigation context, scoped to this tab and open shift.
+                // Storage denial must not prevent access to the shared count.
+                try{
+                    sessionStorage.setItem('posnic.register.fromSale.v1',JSON.stringify({
+                        branch:session.branch,user:session.user,shift:session.registerId,at:Date.now()
+                    }));
+                }catch{}
                 location.assign('dashboard.html#/registers');
             },
             async readShift(){
