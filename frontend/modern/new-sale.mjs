@@ -1096,7 +1096,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
                 keyboard.clear();
-                status.textContent = error.message;
+                status.textContent = couponCode && error.response?.couponIssue==='expired'
+                    ? coupon.markExpired() : error.message;
                 recoverShift(error,status,update);
                 amountDue('—');
             }
@@ -1505,6 +1506,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                     if ((draft.redeem_points || draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
                         dialog.close();
                         await update();
+                        if(cause.response?.couponIssue==='expired' && coupon?.recoverExpired(draft.coupon_code))return;
                         get(draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':'#coupon').focus();
                         return;
                     }

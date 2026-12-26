@@ -233,9 +233,7 @@
 .modern-sale .coupon-more[open] button { min-height: 44px; text-align: start; }
 .modern-sale .coupon-more[open] button:is(:hover,:focus-visible) { background: var(--soft); }
 @media (max-width: 760px) {
-    .modern-sale .coupon-more:not(:has(button:not([hidden]))) { display: none; }
-.modern-sale .coupon-more[open] > div {
-    display: grid; gap: 4px; padding: 6px; border-radius: 12px; position: static; }
+    .modern-sale .coupon-more[open] > div { position: static; }
 }
 .modern-sale .kb-tools > #coupon { max-width: 18em; overflow-wrap: anywhere; font-weight: 600; }
 .modern-sale .bill-actions button { flex: 1 1 115px; overflow-wrap: anywhere; }

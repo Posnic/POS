@@ -390,7 +390,11 @@ async function keyboardSale(req, res, next, operation) {
     if (coupon_code && (typeof coupon_code !== 'string' || !coupon_code.trim()))
       return res.sendStatus(422);
     const result = await price({ items, customer_id, extra_discount, extra_discount_type, coupon_code });
-    if (!result.status) return res.status(422).json({ message: result.message });
+    if (!result.status)
+      return res.status(422).json({
+        message: result.message,
+        ...(result.couponIssue === 'expired' ? { couponIssue: 'expired' } : {}),
+      });
     return res.json(result.data);
   } catch (err) {
     return next(err);

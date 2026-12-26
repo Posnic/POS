@@ -102,9 +102,39 @@ module.exports=async function couponFlow(page,{db,origin}){
     await snap('till-rate-change');
     console.log('STATE revised coupon 36 to 38, retained line and no writes',
         await page.evaluate(()=>[document.activeElement.id,document.querySelector('#sale-cart > [role=status]').innerText]));
-    await changeRate(10);
+    // Expiry while the sale is open must never silently remove the saving.
+    const setExpiry=async end_date=>assert.equal((await db.collection('coupons').updateOne(
+        {_id:offer.insertedId},{$set:{end_date,calendar_zone:'Asia/Kolkata'}})).matchedCount,1);
+    await setExpiry(new Date('2001-01-01T00:00:00Z'));
+    await press('F2');
+    await chord('Shift','F9');
+    await wait('#coupon-code:focus');
+    await wait('#kb-save:disabled');
+    assert.match(await page.$eval('#coupon-result',el=>el.innerText),/Expired.*No payment taken/);
+    assert.equal(await page.$eval('#coupon-code',el=>el.value.slice(el.selectionStart,el.selectionEnd)),'BAKE10');
+    await snap('till-expired');
+    console.log('STATE expired',await page.$eval('#sale-cart > [role=status]',el=>el.innerText));
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+    assert.equal(await page.$$eval('.lines > div',rows=>rows.length),1);
+    await press('Escape');
+    await wait('#coupon:focus');
+    await wait('#kb-save:disabled');
     await press('Enter');
     await wait('#coupon-code:focus');
+    await press('Tab');
+    await wait('#remove-coupon:focus');
+    await press('Enter');
+    await wait('#kb-save:enabled');
+    await closed();
+    assert.match(await page.$eval('.total output',el=>el.innerText),/40[.]00/);
+    await setExpiry(null);
+    await changeRate(10);
+    await press('F2');
+    await chord('Alt','Digit7');
+    await wait('#coupon-code:focus');
+    await page.keyboard.sendCharacter('BAKE10');
     await press('Enter');
     await wait('#sale-coupon [type=submit]:focus:enabled');
     await press('Enter');

@@ -1086,8 +1086,14 @@ const processSale = async (
         billTotal: sale_tot_amount,
         lines: couponLines,
       }, licenseId);
-      if (!result.valid || !(result.data?.discount > 0))
-        return { status: false, message: result.message || 'Review the coupon before completing the sale.' };
+      if (!result.valid || !(result.data?.discount > 0)) {
+        const { MESSAGES } = require('../constants/coupon.constants');
+        return {
+          status: false,
+          message: result.message || 'Review the coupon before completing the sale.',
+          ...(result.message === MESSAGES.EXPIRED ? { couponIssue: 'expired' } : {}),
+        };
+      }
       data.coupon_code = result.data.code;
       data.coupon_discount_value = result.data.discount;
       if (result.data.singleUseCoupon) context.singleUseCoupon = result.data.singleUseCoupon;

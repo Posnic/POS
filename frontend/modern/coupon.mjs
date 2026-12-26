@@ -91,14 +91,31 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         input.removeAttribute('aria-invalid');
         result.textContent='';
     }
-    on(launch,'click',()=>{
+    let expired=false;
+    function expiryMessage(){
+        return title+' · '+t('lang_expired','Expired');
+    }
+    function open(){
         reset();
         input.value=current;
         remove.hidden=!current;
         touchMore.open=false;
+        if(expired){
+            // Replacement starts with typing. Tab goes straight to removal.
+            submit.hidden=submit.disabled=true;
+            result.textContent=expiryMessage()+' · '+t('lang_hold_unpaid','No payment taken');
+            input.setAttribute('aria-invalid','true');
+        }
         dialog.showModal();
         input.select();
-    });
+    }
+    function recoverExpired(code){
+        if(!expired || !current || code!==current || signal.aborted || root.querySelector('dialog[open]'))return false;
+        launch.focus({preventScroll:true});
+        open();
+        return true;
+    }
+    on(launch,'click',open);
     on(input,'input',reset);
     on(get('#cancel-coupon'),'click',()=>dialog.close());
     on(remove,'click',()=>{ dialog.close(); apply(''); });
@@ -152,6 +169,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         }
     });
     function render(code,empty,offer) {
+        expired=false;
         current=code;
         place(workspace);
         launch.disabled=empty;
@@ -169,5 +187,9 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         input.focus();
         get('form').requestSubmit();
     }
-    return {render,customerChanged,place};
+    function markExpired(){
+        expired=!!current;
+        return expiryMessage();
+    }
+    return {render,customerChanged,place,markExpired,recoverExpired};
 }
