@@ -808,7 +808,9 @@ describe('cashRegisterOpenManual', () => {
     });
     const req = mockReq({ user: adminUser(), query: { id: VALID_REG_ID } });
     const res = mockRes();
+    branchesService.getBranchById.mockResolvedValueOnce({ time_zone: 'America/New_York' });
     await ctrl.cashRegisterOpenManual(req, res);
+    expect(ctrl.registerModel.timeZone).toBe('America/New_York');
     expect(res.status).toHaveBeenCalledWith(200);
     expect(ctrl.service.cashRegisterOpenManualModel).toHaveBeenCalledWith(VALID_REG_ID);
   });
@@ -859,7 +861,9 @@ describe('getCashRegister', () => {
     });
     const req = mockReq({ user: adminUser(), query: { id: VALID_REG_ID } });
     const res = mockRes();
+    branchesService.getBranchById.mockResolvedValueOnce({ time_zone: 'America/New_York' });
     await ctrl.getCashRegister(req, res);
+    expect(ctrl.registerModel.timeZone).toBe('America/New_York');
     expect(res.status).toHaveBeenCalledWith(200);
     expect(ctrl.service.getCashRegisterModel).toHaveBeenCalledWith(VALID_REG_ID);
   });
