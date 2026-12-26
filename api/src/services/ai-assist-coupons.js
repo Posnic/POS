@@ -4,6 +4,75 @@ const moment = require('moment-timezone');
 const CouponService = require('./coupon.service');
 const platform = require('./ask-posnic-platform.service');
 
+// Split the rule from the product without normalizing numbers inside a name.
+// Both the price break and the free unit must use the same selling unit.
+function quantityTerms(command) {
+  const input = command.trim().replace(/\s+/g, ' ');
+  const prefix =
+    /^(?:create|launch|set up|add|make|issue|generate|run|start) (?:a )?(?:(?:coupon|promotion|offer|promo code) (?:called |named )?(?!(?:buy|for|with|giving) )([a-z0-9_-]{2,32}) (?:(?:for|with|giving) )?)?(?:quantity discount )?/i.exec(
+      input
+    );
+  const text = prefix
+    ? input
+        .slice(prefix[0].length)
+        .replace(/^(?:coupon|offer|promotion) (?:for |with |giving )?(?=buy |\d+%)/i, '')
+    : input;
+  const { count } = require('./ai-assist-quantity-schedule');
+  const free =
+    /^buy (\d+|[a-z]+)(?: (.+?))?,? (?:and )?get (\d+|[a-z]+) free(?: (?:promotion|offer|discount|coupon|deal))?(?: (?:of|on|for) (.+))?$/i.exec(
+      text
+    );
+  const discount =
+    /^(?:give )?(\d+(?:\.\d{1,2})?)\s*% off (?:when (?:buying|(?:someone|a customer) buys) )?(\d+|[a-z]+) or more(?: (?:of |on |for )?(.+))?$/i.exec(
+      text
+    );
+  if (!free && (!discount || (!prefix && !/^give /i.test(text)))) return;
+  const minimum = count(free ? free[1] : discount[2]);
+  const bonus = free && count(free[3]);
+  if (!/^\d+$/.test(minimum) || (free && !/^\d+$/.test(bonus))) return;
+  const middle = free?.[2] && !/^(?:and|units?|items?)$/i.test(free[2]) ? free[2] : undefined;
+  if (middle && free[4]) return;
+  let product = free ? middle || free[4] : discount[3];
+  if (discount && / or more (?:promotion|offer|discount|coupon)$/i.test(text)) product = undefined;
+  if (product && /^sku /i.test(product))
+    product = product.replace(/ (?:promotion|offer|discount|coupon)$/i, '');
+  if (!prefix && !product) return;
+  if (
+    product &&
+    (product.length > 160 ||
+      /\b(?:except|excluding|until|through|from|starting|weekends?|tomorrow|today|week|month|only|min(?:imum)? spend)\b/i.test(
+        product
+      ))
+  )
+    return;
+  const sku = product && /^sku ([a-z0-9_-]+)$/i.exec(product)?.[1];
+  if (product && /^sku\b/i.test(product) && !sku) return;
+  return {
+    code: prefix?.[1],
+    buy: free && minimum,
+    free: bonus,
+    percent: discount?.[1],
+    count: minimum,
+    sku,
+    product: sku ? undefined : product,
+  };
+}
+
+async function followQuantity(req, text) {
+  if (!req.body.conversation_id) return;
+  const match = /^(?:use )?sku\s+([a-z0-9_-]+)[.!?]?$/i.exec(text.trim());
+  if (!match) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    last?.catalog_branch !== String(req.tenantContext.branchId) ||
+    last.pendingQuantityCoupon?.kind !== 'quantity_coupon'
+  )
+    return;
+  return { ...last.pendingQuantityCoupon, sku: match[1], product: null };
+}
+
 function parse(text) {
   const input = text
     .replace(/^(?:(?:please|can you|could you|would you)\s+)+/i, '')
@@ -14,13 +83,12 @@ function parse(text) {
   if (clearance) return clearance;
   const weekend = require('./ai-assist-weekend').parse(input);
   if (weekend) return weekend;
-  const schedule = require('./ai-assist-quantity-schedule').parse(input);
-  const quantity =
-    /^(?:create|launch|set up|add|make|issue|generate|run|start)\s+(?:a\s+)?(?:(?:coupon|promotion|offer|promo code)\s+(?:called\s+|named\s+)?([a-z0-9_-]{2,32})\s+(?:(?:for|with|giving)\s+)?)?(?:quantity discount\s+)?(?:buy\s+(\d+),?\s+get\s+(\d+)\s+free|(\d+(?:\.\d{1,2})?)\s*%\s+off\s+(?:when buying\s+)?(\d+)\s+or more)(?:\s+(?:of|on|for)\s+sku\s+([a-z0-9_-]+))?(?:\s+(?:promotion|offer|discount|coupon))?$/i.exec(
-      schedule?.command || input
-    );
+  const weekendWindow = /(?: for)? (this|next) weekend$/i.exec(input);
+  const offer = weekendWindow ? input.slice(0, weekendWindow.index) : input;
+  const schedule = !weekendWindow && require('./ai-assist-quantity-schedule').parse(offer);
+  const quantity = quantityTerms(schedule?.command || offer);
   if (quantity) {
-    const [, code, buy, free, percent, count, sku] = quantity;
+    const { code, buy, free, percent, count, sku, product } = quantity;
     const rule = buy
       ? { kind: 'free', minimum: Number(buy), free: Number(free) }
       : { kind: 'percent', minimum: Number(count), percent: Number(percent) };
@@ -33,6 +101,8 @@ function parse(text) {
       rate: rule.percent || 0,
       rule,
       sku: sku || null,
+      ...(product ? { product } : {}),
+      ...(weekendWindow ? { weekend: weekendWindow[1].toLowerCase() } : {}),
       start: schedule?.start || null,
       end: schedule?.end || null,
       ...(schedule?.weekday >= 0 ? { weekday: schedule.weekday } : {}),
@@ -135,45 +205,67 @@ async function review(req, db, op) {
       reason: 'No active expired coupons found for this outlet. Shared coupons are excluded.',
     };
   }
-  let quantityRule = null;
+  let quantityRule = null,
+    productLabel;
   if (op.kind === 'quantity_coupon') {
     if (!require('./coupon-quantity').describe(op.rule) || op.code.length > 32)
       fail('Check the offer quantities and discount.', 400);
     quantityRule = { ...op.rule };
-    if (op.sku) {
+    if (op.sku || op.product) {
+      const { branch_id, ...tenant } = scope;
       const matches = await db
         .collection('items')
         .find(
           {
-            ...scope,
-            itemid: op.sku,
-            is_deleted: { $ne: true },
-            del_status: { $nin: [true, 1, '1'] },
+            ...tenant,
+            ...require('./ask-posnic-catalog').activeCatalog(),
+            ...require('../utils/item-barcodes').branchScope(branch_id),
+            ...(op.sku ? { itemid: op.sku } : { name: op.product }),
           },
-          { projection: { _id: 1 } }
+          { projection: { name: 1, itemid: 1 } }
         )
         .collation({ locale: 'en', strength: 2 })
         .limit(2)
         .toArray();
+      if (
+        !matches.length &&
+        op.product &&
+        /[,;]|\b(?:and|or|plus|except|unless|each|if)\b/i.test(op.product)
+      )
+        return {
+          changes: [],
+          reason: 'Choose one product per quantity coupon. Include its name or SKU in the offer.',
+        };
       if (matches.length !== 1)
-        return { changes: [], reason: 'Check the SKU. I need one active item at this outlet.' };
-      quantityRule.item = String(matches[0]._id);
+        return {
+          changes: [],
+          pendingQuantityCoupon: op,
+          reason: matches.length
+            ? 'Several items match. Reply with SKU followed by the code to apply this offer to one product.'
+            : 'I couldn’t find that active item in this outlet. Reply with SKU followed by the code.',
+        };
+      const item = matches[0];
+      quantityRule.item = String(item._id);
+      productLabel = (item.name || 'Item') + (item.itemid ? ' · SKU ' + item.itemid : '');
     }
   } else if (!(op.rate > 0 && op.rate <= 100)) fail('Use a discount above 0% and up to 100%.', 400);
-  const dated = op.start || Number.isInteger(op.weekday);
+  const dated = op.weekend || op.start || Number.isInteger(op.weekday);
   const zone = dated ? branch.time_zone || req.tenantContext.timeZone : null;
-  let start = op.start;
+  let start = op.start,
+    end = op.end;
   if (dated) {
     require('./ai-assist-setup-guide').requirePromotionZone(zone);
+    if (op.weekend)
+      ({ start, end } = require('./ai-assist-weekend').dates(zone, op.weekend === 'next'));
     if (Number.isInteger(op.weekday))
       start = require('./ai-assist-quantity-schedule').nextDate(zone, op.weekday);
     if (
       !moment(start, 'YYYY-MM-DD', true).isValid() ||
-      (op.end &&
-        (!moment(op.end, 'YYYY-MM-DD', true).isValid() ||
-          start > op.end ||
-          op.end < moment.tz(zone).format('YYYY-MM-DD'))) ||
-      (!op.end && (op.kind !== 'quantity_coupon' || start < moment.tz(zone).format('YYYY-MM-DD')))
+      (end &&
+        (!moment(end, 'YYYY-MM-DD', true).isValid() ||
+          start > end ||
+          end < moment.tz(zone).format('YYYY-MM-DD'))) ||
+      (!end && (op.kind !== 'quantity_coupon' || start < moment.tz(zone).format('YYYY-MM-DD')))
     )
       fail('Check the coupon dates in the outlet time zone.', 400);
     if (op.guide) {
@@ -225,6 +317,7 @@ async function review(req, db, op) {
     zone,
     buyer,
     quantityRule,
+    ...(productLabel ? { productLabel } : {}),
     changes: [
       {
         code: op.code,
@@ -232,7 +325,7 @@ async function review(req, db, op) {
         currency,
         value: op.rate,
         start_date: start,
-        end_date: op.end,
+        end_date: end,
         customer_id: buyer?.id || null,
         usage_limit: buyer ? 1 : 0,
         active: true,
@@ -252,6 +345,7 @@ function preview(op, plan) {
         ? { pendingBudgetCoupon: plan.pendingBudgetCoupon, currency: plan.currency }
         : {}),
       ...(plan.pendingClearance ? { pendingClearance: plan.pendingClearance } : {}),
+      ...(plan.pendingQuantityCoupon ? { pendingQuantityCoupon: plan.pendingQuantityCoupon } : {}),
       ...(plan.pendingWeekend ? { pendingWeekend: plan.pendingWeekend } : {}),
     };
   if (op.kind === 'budget_coupon') return require('./ai-assist-budget-coupon').preview(op, plan);
@@ -274,7 +368,9 @@ function preview(op, plan) {
     };
   if (plan.quantityRule)
     return {
-      answer: 'Create a quantity coupon at ' + plan.branch + '?',
+      answer: plan.productLabel
+        ? 'Create ' + op.code + ' for ' + plan.productLabel + ' at ' + plan.branch + '?'
+        : 'Create a quantity coupon at ' + plan.branch + '?',
       presentation: {
         version: 1,
         title: 'Quantity promotion',
@@ -282,15 +378,15 @@ function preview(op, plan) {
         rows: [
           ['Checkout code', op.code],
           ['Offer', require('./coupon-quantity').describe(plan.quantityRule)],
-          ['Products', op.sku ? 'SKU ' + op.sku : 'All, counted separately'],
-          ['Uses', op.end ? 'Unlimited' : 'Unlimited · no expiry'],
+          ['Products', plan.productLabel || 'All, counted separately'],
+          ['Uses', plan.changes[0].end_date ? 'Unlimited' : 'Unlimited · no expiry'],
           ...(plan.changes[0].start_date
             ? [
                 ['Starts', plan.changes[0].start_date],
                 ['Time zone', plan.zone],
               ]
             : []),
-          ...(op.end ? [['Last day', op.end]] : []),
+          ...(plan.changes[0].end_date ? [['Last day', plan.changes[0].end_date]] : []),
         ],
         note:
           'Enter the code at the till. Whole units of the same product and selling unit count together. ' +
@@ -420,8 +516,16 @@ async function confirm(req, db, filter, row) {
           created +
           'Enter the code at the till. ' +
           require('./coupon-quantity').describe(plan.quantityRule) +
+          (plan.productLabel ? ' for ' + plan.productLabel : '') +
           '.' +
-          (rule.start_date ? ' Starts ' + rule.start_date + ' (' + plan.zone + ').' : '');
+          (rule.start_date
+            ? ' Starts ' +
+              rule.start_date +
+              (rule.end_date ? ' through ' + rule.end_date : '') +
+              ' (' +
+              plan.zone +
+              ').'
+            : '');
       } else {
         data.answer =
           created +
@@ -524,4 +628,4 @@ function modelCommand(kind, fields, question) {
     return base + ' for customer ' + fields.customer;
   return null;
 }
-module.exports = { selection, parse, review, preview, confirm, modelCommand };
+module.exports = { followQuantity, selection, parse, review, preview, confirm, modelCommand };
