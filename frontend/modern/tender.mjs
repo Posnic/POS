@@ -1,4 +1,4 @@
-// Cash handed over is temporary. Only the authoritative amount due goes to checkout.
+// Cash handed over is separate from the net tender. The service verifies change.
 export function tenderAmounts(locale, precision) {
     const format = new Intl.NumberFormat(locale, {useGrouping:false,
         minimumFractionDigits:precision, maximumFractionDigits:precision}).format;

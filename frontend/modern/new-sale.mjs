@@ -1633,7 +1633,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             }
             const quoteCustomer=quote.pricing.loyalty;
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
-            const documented=quote.fromQuotation?attributed:{...attributed,...notes.fields()};
+            // Record what changed hands separately from the net sale. Keep
+            // split, wallet and credit tenders on their own allocation paths.
+            const handedOver=cashEdited && !changePanel.hidden && !allocation && !wallet && !credit
+                ? {cash_received:amounts.parse(given.value)/scaleMoney} : {};
+            const documented={...attributed,...(quote.fromQuotation?{}:notes.fields()),...handedOver};
             const forcePrint=quote.printRequested;
             const recovering=uncertain;
             const priced=quote.pricing;

@@ -1335,6 +1335,13 @@ const processSale = async (
     const currencyPolicy = counter
       ? currency.counterPolicy(context.branchSettings)
       : currency.policy(context.branchSettings);
+    // Use the same amount for cash change, shortfall and tender validation.
+    // A tip paid separately leaves the payable and merchandise total unchanged.
+    const tipInTotal = String(data.tip_in_total) === 'true' && parseFloat(data.tip_amount || 0) > 0;
+    const effectiveDue =
+      finalSaleTotAmount +
+      (tipInTotal ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2)) : 0);
+
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;
     if (
@@ -1357,7 +1364,7 @@ const processSale = async (
       }
     }
     if (receivedMinor !== undefined) {
-      const change = receivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
+      const change = receivedMinor - Math.round(effectiveDue * currencyPolicy.factor);
       if (change < 0)
         return { status: false, message: 'Cash received is below the current sale total.' };
       cashTender.cash_received = receivedMinor / currencyPolicy.factor;
@@ -1376,18 +1383,6 @@ const processSale = async (
     let paymentPending = 0.0;
 
     // PHP line 547-552: Check if partial_check is 'true'
-    /*
-     * Tip in the bill (TIP_IN_TOTAL_DESIGN.md, revised): India default keeps
-     * the tip OUT of the payable; when the till ticked "add to bill"
-     * (tip_in_total), the amount due grows by the tip. Flag absent =>
-     * effectiveDue === finalSaleTotAmount and every comparison below is
-     * byte-identical to before.
-     */
-    const tipInTotal = String(data.tip_in_total) === 'true' && parseFloat(data.tip_amount || 0) > 0;
-    const effectiveDue =
-      finalSaleTotAmount +
-      (tipInTotal ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2)) : 0);
-
     if (isset(data.partial_check) && String(data.partial_check) === 'true') {
       // PHP line 548: $partialCheck = $data['partial_check']; (stores string 'true', not boolean)
       partialCheck = data.partial_check;

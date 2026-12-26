@@ -68,6 +68,43 @@ test('create Quick Item then pay its inclusive entered price using the persisted
   assert.equal((await db.collection('items').findOne({ _id: stored._id })).available_quantity, 1);
 });
 
+test('cash change includes only the tip collected at this till and short cash leaves no posting', async () => {
+  const name = 'Tipped coffee';
+  const created = await items.createInstantItem({ items_name: name, items_quantity: 1,
+    items_selling_price: '42', items_tax: '0', items_tax_type: 'inclusive' }, context);
+  assert.equal(created.status, true, created.message);
+  const item = await db.collection('items').findOne({ name });
+  const session = new ObjectId();
+  const deviceId = 'test-coffee';
+  const registers = db.collection('cashregister');
+  await registers.insertOne({ _id: session, license: BaseModel.license, branch_id: BaseModel.currentBranch,
+    register_status: 'Opened', register_sales: [], current_user_id: BaseModel.loggedUser,
+    lock_device_id: deviceId, register_id: new ObjectId(), opening_float: 100 });
+  const sale = (received, collect) => sales.processSale({
+    billing_transaction_id: 'coffee-' + collect, sales_total: '42', payment_mode: 'Cash',
+    register_id: String(session), cash_received: received, multi_payment: { Cash: collect ? 45.25 : 42 },
+    tip_amount: '3.25', tip_in_total: collect, customer_name: 'Walk-In-Customer',
+    items: [{ item_id: String(item._id), item_quantity: '1', item_price_total: '42',
+      sale_inline_item_price: '42', tax: 0, tax_type: 'inclusive', item_status: 'instant' }],
+  }, '', 'Add', { ...context, counterCheckout: true, deviceId });
+  const short = await sale('45.24', true);
+  assert.equal(short.status, false);
+  assert.match(short.message, /cash received/i);
+  const invoices = db.collection('sales');
+  assert.equal(await invoices.countDocuments({ billing_transaction_id: 'coffee-true' }), 0);
+  assert.equal((await registers.findOne({ _id: session })).register_sales.length, 0);
+  for (const [collect, change] of [[true, 4.75], [false, 8]]) {
+    const result = await sale('50', collect);
+    assert.equal(result.status, true, result.message);
+    const saved = await invoices.findOne({ billing_transaction_id: 'coffee-' + collect });
+    assert.deepEqual([saved.sales_total, saved.tip_amount, saved.tip_in_total,
+      saved.cash_received, saved.change_due], [42, 3.25, collect, 50, change]);
+  }
+  const journal = await registers.findOne({ _id: session });
+  assert.equal(journal.checkout_locks.length, 0);
+  assert.deepEqual(journal.register_sales.map(row => row.multi_payment.Cash), [45.25, 42]);
+});
+
 test('file import stores a shared creation batch and re-import cannot rewrite it', async () => {
   items.checkPlan = async () => 100;
   const makeRow = (name, sku) => ({ name, itemid: sku, category_name: 'Audit fixture',

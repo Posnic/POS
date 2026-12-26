@@ -308,7 +308,16 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#kb-save:enabled');
     await page.waitForFunction(()=>document.querySelector('.total output')?.textContent.includes('36.00'));
     await press('F2');
-    await chord('Shift','F9');
+    if(shared){
+        await press('F9');
+        await wait('#cash-given:focus');
+        await chord('Control','a');
+        await page.keyboard.sendCharacter('50');
+        await page.waitForFunction(()=>document.querySelector('#change-result').textContent.includes('14.00'));
+        await press('Enter');
+        await wait('#confirm:focus:enabled');
+        await press('Enter');
+    }else await chord('Shift','F9');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
         document.activeElement.id==='product-query',{timeout:15000}).catch(async error=>{
         console.log('STATE checkout',await page.evaluate(()=>JSON.stringify({
@@ -325,6 +334,9 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.equal(String(sales[0].customer_id),String(member));
     if(shared){
         assert.equal(String(sales[0].branch_id),String(branch._id));
+        assert.equal(sales[0].cash_received,50);
+        assert.equal(sales[0].change_due,14);
+        assert.equal(sales[0].multi_payment.Cash,36);
         const person=await db.collection('customers').findOne({_id:member});
         assert.notEqual(String(person.branch_id),String(branch._id));
         assert.equal(String(person.branch_access[0].branch_id),String(branch._id));

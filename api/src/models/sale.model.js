@@ -497,6 +497,10 @@ const saleSchema = new mongoose.Schema(
 
     cash_received: Number,
     change_due: Number,
+    // Keep the staff amount separate from merchandise revenue. The receipt
+    // and shift report need the collection decision after a database reload.
+    tip_amount: Number,
+    tip_in_total: Boolean,
 
     // PHP-style payment/sales descriptions
     payment_description: {

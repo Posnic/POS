@@ -1763,6 +1763,59 @@ describe('SalesService', () => {
         ).toBe(200);
       }
     );
+    test.each([
+      [true, 230, 20],
+      [false, 200, 50],
+    ])('cash change counts a staff tip only when collected with the bill (%s)', async (collect, due, change) => {
+      const result = await salesService.processSale(
+        makeSaleData({
+          register_id: 'reg001',
+          payment_mode: 'Cash',
+          cash_received: '250',
+          multi_payment: { Cash: due },
+          tip_amount: '30',
+          tip_in_total: collect,
+        }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result.status).toBe(true);
+      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+        sales_total: 200,
+        tip_amount: 30,
+        tip_in_total: collect,
+        cash_received: 250,
+        change_due: change,
+      });
+    });
+
+    test('cash below the tip-inclusive due cannot post a sale or reserve a register', async () => {
+      const result = await salesService.processSale(
+        makeSaleData({
+          register_id: 'reg001',
+          payment_mode: 'Cash',
+          cash_received: '229.99',
+          multi_payment: { Cash: 230 },
+          tip_amount: '30',
+          tip_in_total: 'true',
+        }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/cash received/i);
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+    });
+
     test('refuses payment without a session when a counter is configured', async () => {
       const result = await salesService.processSale(
         makeSaleData({ register_id: '' }),
