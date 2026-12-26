@@ -240,7 +240,15 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await tickets.countDocuments(),count);
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     console.log('STATE active table paging, literal search, exclusions and keyboard detail passed');
-    await page.goBack({waitUntil:'domcontentloaded'});
+    const back='.kv2-heading [data-action="finderBack"]';
+    await page.waitForSelector(back,{visible:true,timeout:10000});
+    assert.ok(await page.$eval(back,b=>{
+        const box=b.getBoundingClientRect();
+        return box.height>=44 && box.width>=44 &&
+            b.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+    }));
+    await page.focus(back);
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await focusOrder('K-204');
     assert.equal(await page.$eval('#table-query',element=>element.value),'k-204');
     assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);

@@ -468,3 +468,35 @@ test('late branch settings resume only the same visible kitchen link once', asyn
         } finally { h.close(); }
     }
 });
+
+test('return to table finder requires the previous local entry and protects an active draft',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app}=h;
+    const control=()=>w.document.querySelector('[data-action="finderBack"]');
+    let previous='https://elsewhere.invalid/keyboard-sale.html',returns=0;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:previous},{url:w.location.href}]};
+    w.history.back=()=>returns++;
+    app.showDataTablePage();
+    await flush();
+    assert.equal(control(),null);
+    previous='http://localhost/keyboard-sale.html';
+    app.state.selected=h.sale._id;
+    await app.refresh();
+    assert.ok(control());
+    app.state.busy=true;
+    await h.click('finderBack');
+    app.state.busy=false;
+    assert.equal(returns,0);
+    previous='http://localhost/dashboard.html';
+    await h.click('finderBack');
+    assert.equal(returns,0);
+    previous='http://localhost/keyboard-sale.html';
+    await h.click('finderBack');
+    assert.equal(returns,1);
+    app.state.draft={items:[]};
+    await h.click('finderBack');
+    assert.equal(returns,1);
+    await app.refresh();
+    assert.equal(control(),null);
+});
