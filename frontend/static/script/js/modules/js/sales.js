@@ -858,13 +858,18 @@ PosnicPro.sales = {
                 });
                 var control = field.next('.select2').find('.select2-selection');
                 control.attr('aria-labelledby', label.attr('id') + ' ' + control.attr('aria-labelledby'));
+                // Select2 pins scrollable ancestors on open. Make space before it does.
+                field.on('select2:opening.restaurantPicker', function () {
+                    var box = dialog[0].getBoundingClientRect();
+                    var controls = panel[0].getBoundingClientRect();
+                    var room = Math.min(180, window.innerHeight * 0.24) + 80;
+                    var shift = Math.min(controls.top - box.top - 8, controls.bottom + room - box.bottom);
+                    if (shift > 0) dialog[0].scrollTop += Math.ceil(shift);
+                });
                 field.on('select2:open.restaurantPicker', function () {
                     results.find('.select2-search__field').attr({
                         'aria-labelledby': label.attr('id'),
                         placeholder: PosnicPro.i18n.t('lang_search', 'Search')
-                    });
-                    requestAnimationFrame(function () {
-                        if (dialog[0].open && results.is(':visible')) results[0].scrollIntoView({block:'nearest'});
                     });
                 });
             });

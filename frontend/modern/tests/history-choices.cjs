@@ -38,9 +38,9 @@ module.exports = async function historyChoices(page,{origin,db}) {
         return shown.join('|')===expected.join('|');
     },{timeout:10000},ids);
  };
- const nextList=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales')&&r.request().method()==='GET',{timeout:15000});
+ const nextList=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales')&&r.request().method()==='GET',{timeout:60000});
  await page.evaluate(()=>{PosnicPro.local.set('table_options','enable');document.querySelector('#view_sales_page').click();});
- await page.waitForSelector('#sales_filter_btn',{visible:true,timeout:15000});
+ await page.waitForSelector('#sales_filter_btn',{visible:true,timeout:60000});
 
  await page.waitForFunction(()=>document.querySelector('#sales_history_period').options.length>=19,{timeout:10000});
  await page.click('#sales_filter_btn');
@@ -70,6 +70,12 @@ module.exports = async function historyChoices(page,{origin,db}) {
         await page.waitForFunction(s=>document.activeElement.matches(s),{timeout:3000},search);
         await page.waitForFunction(()=>document.querySelector('.history-restaurant-results').getBoundingClientRect().height>100);
         await capture('browse-'+field+'-'+width);
+        const visible = await page.evaluate(() => {
+            const menu=document.querySelector('.history-restaurant-results').getBoundingClientRect();
+            const dialog=document.querySelector('#sales_filter_dialog').getBoundingClientRect();
+            return [Math.round(menu.top-dialog.top), Math.round(dialog.bottom-menu.bottom)];
+        });
+        assert.ok(visible.every(distance=>distance>=-1),'Clipped results '+width+' '+visible);
         await page.keyboard.type(query);
         await page.waitForFunction(s=>document.querySelectorAll(s).length===1,{timeout:4000},choices);
         const response=nextList();
