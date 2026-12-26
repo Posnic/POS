@@ -121,7 +121,7 @@ async function run(){
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
-        if(process.argv.includes('--dining-entry') || process.argv.includes('--history-choices')){
+        if(process.argv.includes('--dining-entry')){
             await require('./dining-entry.cjs')(page,fixture);
             return;
         }
