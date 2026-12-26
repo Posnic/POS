@@ -3179,15 +3179,38 @@ $(function () {
             typeof d.signature==='string' && /^[a-f0-9]{64}$/.test(d.signature) &&
             typeof d.reference==='string' && d.reference.trim() && typeof d.supplier==='string' && d.supplier.trim()) &&
             new Set(reply.deliveries.map(d=>d.id)).size===reply.deliveries.length;
+        let selected=0;
         function choose(){
             card.empty();
             $('<div>').text(validChoices?instruction:'Check the open purchases in Purchases before receiving.').appendTo(card);
             if(validChoices && reply.deliveries.length && current()){
                 const select=$('<select aria-label="Open purchase" data-t-aria-label="lang_open_purchase">').appendTo(card);
                 reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
+                select.val(String(selected)).on('change',()=>{selected=Number(select.val());});
+                if($.fn.select2){
+                    const picker=select.wrap('<div class="assist-open-purchase">').parent();
+                    select.select2({width:'100%',minimumResultsForSearch:0,dropdownParent:picker});
+                    const trigger=picker.find('[role=combobox]').attr('aria-label',select.attr('aria-label'));
+                    // Select2 can refocus the closed trigger after a quick Escape and reopen.
+                    trigger.on('focus',()=>{
+                        if(trigger.attr('aria-expanded')==='true')picker.find('.select2-search__field').trigger('focus');
+                    });
+                    // The dropdown is inline. Select2's overlay scroll lock can survive
+                    // closing when a filter shrinks the feed below its scroll height.
+                    const unlock=()=>feed.off('scroll.select2.'+select.data('select2').id);
+                    select.on('select2:close',unlock).on('select2:open',()=>{
+                        unlock();
+                        const field=picker.find('.select2-search__field');
+                        field.attr('aria-label',i18n.t('lang_search','Search')+' · '+select.attr('aria-label'));
+                        field.off('keydown.delivery').on('keydown.delivery',event=>{
+                            if(event.key==='Escape')event.stopPropagation();
+                        }).trigger('focus');
+                    });
+                }
                 button(actions(card),'Enter received quantities',async function(){
                     if(!current())return;
-                    const choice=reply.deliveries[Number(select.val())];
+                    const choice=reply.deliveries[selected];
+                    if(select.data('select2'))select.select2('destroy');
                     select.prop('disabled',true);
                     this.disabled=true;
                     try{
@@ -3222,6 +3245,7 @@ $(function () {
             const review=$('<button type="submit">').text(i18n.t('lang_review_delivery', 'Review delivery')).appendTo(row);
             button(row,'Cancel',choose);
             fields[0].trigger('focus');
+            fields.forEach(field=>field.on('input',()=>status.empty()));
             form.on('submit',async e=>{
                 e.preventDefault();
                 if(!current()||review.prop('disabled'))return;
@@ -3277,7 +3301,13 @@ $(function () {
                     });
                     button(controls,'Edit',()=>edit(choice,data,entered));
                     button(controls,'Cancel',choose);
-                }catch(err){review.prop('disabled',false);status.text(err.message);}
+                }catch(err){
+                    if(!current()||!form[0].isConnected)return;
+                    review.prop('disabled',false);
+                    status.text(err.message);
+                    review.trigger('focus');
+                    row[0].scrollIntoView({block:'nearest'});
+                }
             });
         }
         choose();
