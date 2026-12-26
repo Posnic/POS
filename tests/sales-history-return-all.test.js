@@ -6,6 +6,7 @@ const { JSDOM } = require('jsdom');
 
 test('Return all submits the receipt line once and excludes the empty cart message', t => {
   const dom = new JSDOM(`<input id="sales_new_customer_name" value="Walk-in">
+    <input id="time-format" class="commonDate" value="2025/12/25 09:14 PM">
     <table id="sales_new_items_table"><tbody><tr id="touch_row_line1">
     <td id="addSalesLineItemName_line1">Bolt</td><td id="addSalesLineItemPrice_line1">125</td>
     <td><input id="touchsale_item_return_qtyline1" value="1"></td><td id="returndecreSales_line1">0</td>
@@ -20,7 +21,7 @@ test('Return all submits the receipt line once and excludes the empty cart messa
   w.$.fn.number = w.$.fn.modal = function () { return this; };
   let request;
   w.PosnicPro = {
-    local: { get: () => null }, escapeHtml: String,
+    local: { get: () => null }, escapeHtml: String, timeZone: () => 'America/New_York',
     request: params => { request = params; },
     sales: {
       refundSaleAction: true, refundSaleId: 'receipt',
@@ -29,6 +30,11 @@ test('Return all submits the receipt line once and excludes the empty cart messa
     }
   };
   const source = fs.readFileSync('frontend/static/script/js/modules/js/sales.js', 'utf8');
+  for (const script of ['moment.js', 'moment-timezone-with-data.min.js']) {
+    w.eval(fs.readFileSync('frontend/static/script/js/' + script, 'utf8'));
+  }
+  const checkoutDate = source.indexOf('PosnicPro.sales.checkoutDate = function');
+  w.eval(source.slice(checkoutDate, source.indexOf('\n};', checkoutDate) + 3));
   for (const name of ['quantity', 'editSale']) {
     const start = source.indexOf('PosnicPro.sales.' + name + ' = {');
     w.eval(source.slice(start, source.indexOf('\n};', start) + 3));
@@ -37,6 +43,7 @@ test('Return all submits the receipt line once and excludes the empty cart messa
   w.PosnicPro.sales.editSale.cartOrderSubmit();
   assert.equal(request.url, 'sales/returnSales');
   const payload = JSON.parse(request.data);
+  assert.equal(payload.date, '2025-12-26T02:14:00.000Z');
   assert.deepEqual(payload.items, []);
   assert.equal(payload.sale_process, 'FullReturn');
   assert.equal(payload.items_return.length, 1);
