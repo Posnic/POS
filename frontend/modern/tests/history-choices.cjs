@@ -178,7 +178,26 @@ module.exports = async function historyChoices(page,{origin,db}) {
     });
  });
  assert.ok(layout,'History totals must fit beside the receipt');
+ const tools = await page.evaluate(()=>{
+    const ids=['ai-assist-launch'];
+    if(window.electronAPI) ids.push('posnic-desktop-fab');
+    return ids.map(id=>{
+        const el=document.getElementById(id);
+        const box=el?.getBoundingClientRect();
+        return !!el?.closest('#sales .sales-history-tools') && box.width>0 && box.right<=innerWidth &&
+            box.bottom<=document.querySelector('#sales_doc').getBoundingClientRect().top;
+    });
+ });
+ assert.ok(tools.every(Boolean),'Tools must clear the receipt');
  await capture('history-receipt');
+ if(tools.length===2){
+    await page.click('#posnic-desktop-fab .fab-btn');
+    await page.waitForSelector('#posnic-desktop-fab.open .fab-menu',{visible:true,timeout:3000});
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#posnic-desktop-fab.open',{hidden:true,timeout:3000});
+ }
+ await page.evaluate(()=>{location.hash='#/dashboard';});
+ await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:10000});
  console.log('STATE history receipt',grand);
  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
 };

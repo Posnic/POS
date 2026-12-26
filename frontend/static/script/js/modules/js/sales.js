@@ -14631,26 +14631,29 @@ $(function () {
         for (const event of ['pointermove', 'pointerdown', 'focusin']) rail.addEventListener(event, resumeRail);
     }
     const ids = ['ai-assist-launch', 'posnic-desktop-fab'];
+    const historyPage = document.getElementById('sales');
+    const historyTools = historyPage?.querySelector('.sales-history-tools');
     function alignTools() {
         const visible = !sale.hidden && sale.style.display !== 'none';
         if (!visible) rail?.classList.remove('sale-rail-resting');
+        const target = visible ? header :
+            historyTools && !historyPage.hidden && historyPage.style.display !== 'none' ? historyTools : document.body;
         for (const id of ids) {
             const control = document.getElementById(id);
-            if (!control) continue;
-            if (visible && control.parentNode === document.body) {
-                // Keep Desktop last so its menu opens toward the centre.
-                const desktop = header.querySelector('#posnic-desktop-fab');
-                header.insertBefore(control, desktop);
-            } else if (!visible && control.parentNode === header) {
-                document.body.append(control);
-            }
+            if (!control || control.parentNode === target) continue;
+            // Leave controls owned by other modules alone.
+            if (![document.body, header, historyTools].includes(control.parentNode)) continue;
+            if (target === document.body) target.append(control);
+            else target.insertBefore(control, target.querySelector('#posnic-desktop-fab'));
         }
     }
     const observer = new window.MutationObserver(records => {
-        if (records.some(record => record.target === sale ||
+        if (records.some(record => record.target === sale || record.target === historyPage ||
             Array.from(record.addedNodes).some(node => ids.includes(node.id)))) alignTools();
     });
-    observer.observe(sale, {attributes:true, attributeFilter:['style','hidden']});
+    for (const view of [sale, historyPage]) {
+        if (view) observer.observe(view, {attributes:true, attributeFilter:['style','hidden']});
+    }
     observer.observe(document.body, {childList:true});
     alignTools();
 });
