@@ -32,9 +32,9 @@
  * with its own content, markup byte-identical to the old page, so every
  * selector and test downstream behaves as before.
  *
- * Desktop inflates everything right here, at core load - before any other
+ * Ordinary desktop routes inflate right here, at core load - before any other
  * bundle file runs, which keeps desktop behaviour indistinguishable from
- * the pre-template page. A phone keeps the panes furled and inflates them
+ * the pre-template page. Phones and direct table tickets defer reports
  * at ONE choke point: the first PosnicPro.lazy.load('reports') call - the
  * moment a report route is actually entered - which also runs before the
  * chunk's own top-level code can look for its markup.
@@ -97,7 +97,9 @@ function __posnicRepairInflatedPanes() {
     });
 }
 window.__posnicInflatePanes = __posnicInflatePanes;
-if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
+// A ticket opened from the till should not initialize every report filter.
+if (!window.location?.hash?.startsWith('#/kot_v2/') &&
+    !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
     __posnicInflatePanes();
 } else {
     /*
@@ -1075,7 +1077,7 @@ PosnicPro = {
             });
         },
         load: function (name) {
-            /* a phone's furled report panes must exist before the chunk's
+            /* Deferred report panes must exist before the chunk's
                own code goes looking for them */
             if (name === 'reports') { __posnicInflatePanes(); }
             if (PosnicPro.lazy._loads[name]) return PosnicPro.lazy._loads[name];

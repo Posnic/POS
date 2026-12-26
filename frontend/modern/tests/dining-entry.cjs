@@ -279,6 +279,26 @@ module.exports = async function diningEntry(page,{db,origin}) {
     console.log('STATE second ticket ready after document load ms',Date.now()-readyAt);
     await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
     console.log('STATE second ticket focus confirmed ms',Date.now()-readyAt);
+    // A direct ticket skips report work. Opening reports later must still
+    // initialize the filters and restore the signed-in branch before use.
+    const reports=await page.evaluate(async()=>{
+        const selector='#sale_branch_value';
+        const pending=document.querySelectorAll('template.pane-defer').length;
+        const early=!!document.querySelector(selector);
+        await PosnicPro.lazy.load('reports');
+        const field=document.querySelector(selector);
+        await PosnicPro.lazy.load('reports');
+        return {pending,early,active:!!$(field).data('select2'),
+            selected:$(field).val(),same:field===document.querySelector(selector),
+            count:document.querySelectorAll(selector).length};
+    });
+    console.log('STATE deferred reports',reports.pending,reports.early,reports.active,reports.same,reports.count);
+    assert.ok(reports.pending>0);
+    assert.equal(reports.early,false);
+    assert.equal(reports.active,true);
+    assert.equal(reports.same,true);
+    assert.equal(reports.count,1);
+    assert.deepEqual(reports.selected,[String(shop._id)]);
     const edge=await page.$eval(back,b=>{
         const box=b.getBoundingClientRect();
         return {x:box.right-6,y:box.top+box.height/2,width:box.width};
