@@ -397,9 +397,13 @@
 }
 .modern-sale[data-view=modern] #products { padding-top: 10px; }
 .modern-sale[data-view=modern] #product-query { min-height: 48px; padding-block: 8px; font-size: 1.15em; }
-.modern-sale[data-view=modern] #sale-cart .cart-heading { padding-block: 4px; }
 .modern-sale[data-view=modern] #sale-cart .kb-foot { min-height: 0; padding-block: 9px; }
-.modern-sale[data-view=modern] #sale-cart .kb-tools { padding-block: 5px; }
+.modern-sale[data-view=modern] #sale-cart .kb-tools { padding-block: 4px; }
+.modern-sale[data-view=modern] #sale-cart .cart-heading { padding-block: 2px; }
+.modern-sale[data-view=modern] #sale-cart .cart-heading :is(#new-customer,#choose-customer),
+.modern-sale[data-view=modern] #sale-cart :is(.cart-heading button,.kb-tools > button,.kb-extra summary,.kb-menu button:not([hidden])) {
+    min-block-size: 44px;
+}
 
 @media (min-width:960px) {
     .modern-sale[data-view=touch] #product-results:not(.price-list) {

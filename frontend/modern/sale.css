@@ -233,7 +233,19 @@
 .modern-sale .coupon-more[open] button { min-height: 44px; text-align: start; }
 .modern-sale .coupon-more[open] button:is(:hover,:focus-visible) { background: var(--soft); }
 @media (max-width: 760px) {
-    .modern-sale .coupon-more[open] > div { position: static; }
+    /* Anchor to the whole heading so wrapping or RTL cannot push an
+       optional action off either edge or displace the checkout footer. */
+    .modern-sale #sale-cart .cart-heading { position:relative; gap:6px; }
+    .modern-sale #sale-cart .cart-heading h1 { order:-1; margin-inline-end:0; }
+    .modern-sale #sale-cart .cart-heading .line-count { order:-1; margin-inline-end:auto; padding-inline:6px; }
+    .modern-sale .coupon-more { position:static; }
+    .modern-sale .coupon-more summary { padding-inline:8px; }
+    .modern-sale .coupon-more[open] > div {
+        inset-inline:0; width:auto; min-width:0; max-width:none;
+        grid-template-columns:repeat(auto-fit,minmax(min(9em,100%),1fr));
+        max-block-size:40vh; max-block-size:40dvh; overflow:auto;
+        overscroll-behavior:contain; box-shadow:0 6px 18px color-mix(in srgb,var(--ink) 14%,transparent);
+    }
 }
 .modern-sale .kb-tools > :is(#coupon,#staff-tip,#charges,#points) { max-width: 18em; overflow-wrap: anywhere; font-weight: 600; }
 .modern-sale #charges bdi:first-child { display: inline-block; max-inline-size: min(100%, 12em); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
@@ -1805,9 +1817,10 @@
         }
         & .shelf button:enabled:hover {background:var(--tint)}
         & #sale-cart {padding:14px 18px;gap:10px}
-        & #sale-cart .cart-heading h1 {margin:0;letter-spacing:-.03em}
-        & .cart-heading .line-count {margin-inline-end:auto}
-        & #sale-cart .cart-heading button {border:0;background:var(--soft);padding-inline:12px}
+        & #sale-cart .cart-heading h1 {margin:0;letter-spacing:-.03em;order:-1}
+        & .cart-heading .line-count {order:-1;margin-inline-end:auto;padding-inline:7px}
+        & #sale-cart .cart-heading button {border:0;background:var(--soft);padding-inline:9px}
+        & #sale-cart .coupon-more summary {padding-inline:9px}
         & #choose-customer {text-align:start;background:var(--soft);border-color:transparent}
         & #sale-cart .lines > div:has(> [role=spinbutton]) {
             padding:6px 9px;column-gap:4px;

@@ -258,6 +258,13 @@ async function run(){
             await require('./points-save.cjs')(page,fixture,process.argv.includes('--points-recovery'));
             return;
         }
+        const pointsLayout=process.argv.includes('--touch-points')?'grid':process.argv.includes('--modern-points')?'modern':
+            process.argv.includes('--narrow-points')?'narrow':null;
+        if(pointsLayout){
+            await require('./points-touch.cjs')(page,fixture,pointsLayout);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--paired-points')){
             assert.equal(fixture.db.databaseName,'new_sale_review');
             const prior=process.env.POSNIC_SYNC_PAIRED;
