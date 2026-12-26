@@ -6413,6 +6413,15 @@ test('named price edits separate the product, outlet currency and requested fiel
   assert.deepEqual(await read(),[65,31.5,10]);
 });
 
+test('stock product context in Community gives manual steps without claiming a live balance',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const question of ['How many do we have left?', 'How much Coke is in stock?', 'How many are left?', 'How much do I have on hand?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help');
+    assert.match(reply.answer,/Inventory → Items.*\nCheck the quantity.*branch/);
+    assert.ok(!reply.action&&!reply.presentation&&!reply.proposal&&!reply.cloud_offer);
+  }
+});
 test('stock product context refreshes quantity between item edits without changing inventory',async()=>{
   const {read,items}=await taxCorrectionFixture();
   const made=await ask('add coke to the items price 40rs plus tax');
