@@ -497,9 +497,7 @@ async function followUp(req, text, subject, local) {
   const branchId = String(req.tenantContext.branchId);
   // An existence check is not a cart. Only carry a unique active item
   // into a read, and resolve it again by ID in the current outlet.
-  const savedProduct =
-    ['catalog_saved', 'catalog_existing'].includes(prior?.intent) &&
-    ['create', 'price', 'item_tax'].includes(prior.catalog_kind);
+  const savedProduct = require('./ai-assist-product-context').savedProduct(prior);
   const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
   const fromCatalog =
     ((prior?.intent === 'item_availability' && prior.catalogItemName) ||
