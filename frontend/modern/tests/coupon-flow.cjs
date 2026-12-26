@@ -362,6 +362,32 @@ module.exports=async function couponFlow(page,{db,origin}){
     }
     assert.equal(sales[0].coupon_code,'BAKE10');
     assert.equal(Number(sales[0].coupon_discount_value),4);
+    // Check the customer-facing bill after checkout without opening a printer.
+    for(let step=0;step<35;step++){
+        if(await page.evaluate(()=>document.activeElement.matches('.sandbox-preview')))break;
+        await press('Tab');
+    }
+    await wait('.sandbox-preview:focus');
+    await press('Enter');
+    await wait('.sandbox-receipt[open] footer .primary:focus');
+    const checkReceipt=async()=>{
+        const rows=await page.$$eval('.sandbox-receipt section dl:not(:first-of-type) > div',nodes=>
+            nodes.map(row=>[row.querySelector('dt').innerText,row.querySelector('dd').innerText]));
+        const amount=label=>rows.filter(([key])=>key===label).map(([,value])=>value);
+        assert.deepEqual(amount('Subtotal'),['₹40.00']);
+        assert.deepEqual(amount('Coupon'),['-₹4.00']);
+        assert.deepEqual(amount('Sale total'),['₹36.00']);
+        assert.deepEqual(amount('Cash'),['₹36.00']);
+        assert.deepEqual(amount('Cash received'),shared?['₹50.00']:[]);
+        assert.deepEqual(amount('Change to return'),shared?['₹14.00']:[]);
+    };
+    await checkReceipt();
+    await snap('coupon-receipt');
+    await require('./preview-paper.cjs').printProof(page,null,checkReceipt);
+    await checkReceipt();
+    await press('Escape');
+    await wait('#product-query:focus');
+    assert.equal(await db.collection('sales').countDocuments(),1);
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal(await db.collection('coupon_redemptions').countDocuments({coupon_id:offer.insertedId}),1);
     await closed();

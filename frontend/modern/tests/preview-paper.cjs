@@ -51,7 +51,7 @@ module.exports=async function previewPaper(page,{db}){
 
 // Capture Chromium output during the actual verified Print command only.
 // No OS print dialog, drawer command or external printer is used in this test.
-async function printProof(page,file){
+async function printProof(page,file,checkPrintedReceipt){
     const hidden=async()=>{
         await page.emulateMediaType('print');
         const visible=await page.$eval('.sandbox-receipt',el=>el.innerText);
@@ -71,6 +71,7 @@ async function printProof(page,file){
         }));
         console.log('STATE paper layout',JSON.stringify(metrics));
         assert.match(await page.$eval('.sandbox-receipt',el=>el.innerText),/Croissant|Roll-01/);
+        if(checkPrintedReceipt)await checkPrintedReceipt();
         if(file && typeof page.pdf==='function')await page.pdf({path:file,format:'A5',printBackground:true});
         await page.emulateMediaType('screen');
         assert.deepEqual(metrics,{clipped:[],outline:'none',showFooter:false});
