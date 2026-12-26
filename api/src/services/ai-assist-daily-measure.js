@@ -458,7 +458,12 @@ function resolveTotalChoice(choice, previous, branch) {
     !suggestions.every((label, i) => previous.suggestions[i] === label)
   )
     return null;
-  return suggestions[choice - 1];
+  return {
+    intent: choice === 1 ? 'recorded_total' : 'gross_profit',
+    label: suggestions[choice - 1],
+    period: pending.period,
+    receiptBranch: branch,
+  };
 }
 
 function totalFollowup(language, previous, period, preference) {
