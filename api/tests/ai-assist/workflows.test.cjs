@@ -49595,6 +49595,51 @@ test('a recurring report requires approval, retries preparation and suspends aft
   },null,2));
 });
 
+test('supplier price comparisons retain one item and period through follow-ups and exports',async t=>{
+ const tea=await item('LEAF',{name:'Tea'}),coffee=await item('BEAN',{name:'Coffee'});
+ const receipts=db.collection('receivings');
+ const line=(id,name,sku,price)=>({item_id:String(id),item_name:name,item_sku:sku,item_quantity:2,item_price:price,tax_type:'exclusive'});
+ const bill=(supplier_name,c,p)=>({...scope,supplier_name,supplier_id:new ObjectId(),date:new Date(),currencyCode:'INR',receiving_status:'Received',items:[line(coffee,'Coffee','BEAN',c),line(tea,'Tea','LEAF',p)]});
+ await receipts.insertMany([bill('Brook',18,7),bill('Atlas',15,9),{...bill('Outside',1,1),branch_id:otherBranch}]);
+ const ask=(question,prev)=>post('ask',{question,conversation_id:prev?.conversation_id});
+ const query='Compare supplier prices for Coffee over the last six months';
+ const report=await ask(query);
+ assert.equal(report.intent,'supplier_prices',report.answer);
+ assert.deepEqual(report.presentation.rows.map(row=>row.slice(0,2)),[['Coffee · BEAN','Atlas'],['Coffee · BEAN','Brook']]);
+ const body={intent:report.intent,period:report.period,signature:report.scope.signature,report_branch:String(branch),product:report.scope.product};
+ const download=(params,status=200)=>post('reports/supplier-prices',params,{status});
+ assert.deepEqual((await download(body)).rows,report.presentation.rows);
+ assert.deepEqual((await download({...body,monthly:true})).rows,report.presentations[1].rows);
+ await download({...body,product:'tea'},409);
+ await download({...body,product:undefined},409);
+ const cheapest=await ask('Who’s cheapest?',report);
+ assert.equal(cheapest.period,'last six months');
+ assert.match(cheapest.answer,/Atlas · INR 15 per unit before tax/);
+ const swap=await ask('What about Tea?',cheapest);
+ assert.equal(swap.period,'last six months');
+ assert.match(swap.answer,/Brook · INR 7 per unit before tax/);
+ const month=await ask('What about this month?',swap);
+ assert.equal(month.period,'this month');
+ assert.equal(month.scope.product_id,String(tea));
+ const second=await ask('Compare supplier prices for BEAN');
+ const again=await ask('Who is the cheapest supplier?',second);
+ assert.equal(again.scope.product_id,String(coffee));
+ const same=bill('Equal',15,10);
+ await receipts.insertOne(same);
+ await download(body,409);
+ const tie=await ask('Who is the cheapest supplier for Coffee?');
+ assert.deepEqual(tie.presentation.rows.map(r=>r[1]),['Atlas','Equal']);
+ const variant=await item('DECAF',{name:'Decaf'});
+ await receipts.insertOne({...bill('Decaf vendor',4,2),items:[line(variant,'Coffee','DECAF',2)]});
+ const choose=await ask(query);
+ assert.equal(choose.intent,'clarification');
+ assert.match(choose.answer,/SKU/);
+ const retry=await ask('SKU BEAN',choose);
+ assert.equal(retry.period,'last six months');
+ assert.equal(retry.scope.product_id,String(coffee));
+ assert.deepEqual(retry.presentation.rows.map(row=>row[1]),['Atlas','Equal','Brook']);
+});
+
 test('supplier price comparisons reconcile received costs, ties, historical changes and scoped exports',async()=>{
   const receipts=db.collection('receivings'),items=db.collection('items');
   await receipts.deleteMany(scope);

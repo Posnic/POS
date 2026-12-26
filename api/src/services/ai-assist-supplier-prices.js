@@ -173,6 +173,8 @@ function canRead(req, prefs, intent) {
   );
 }
 
+const pricePeriod =
+  / (?:(?:over|during|for|in) (?:the )?)?((?:last|past) (?:six|6) months|today|yesterday|(?:this|last) (?:week|month|year))$/;
 function query(question) {
   let text = question
     .toLowerCase()
@@ -183,9 +185,7 @@ function query(question) {
       /^(?:please )?(?:(?:show|tell|give|find|list|identify|recommend|display)(?: me)? |who (?:is|has|offers) |which )?(?:the |our |my )?/,
       ''
     );
-  const suffix = text.match(
-    / (?:(?:over|during|for|in) (?:the )?)?((?:last|past) (?:six|6) months|today|yesterday|(?:this|last) (?:week|month|year))$/
-  );
+  const suffix = text.match(pricePeriod);
   const period = suffix ? (suffix[1].endsWith('months') ? 'last six months' : suffix[1]) : null;
   if (suffix) text = text.slice(0, suffix.index);
   text = text.replace(/ (?:for|by) (?:each |every |all )?(?:products?|items?|skus?)$/, '');
@@ -215,6 +215,99 @@ function query(question) {
     )
   )
     return { intent: 'supplier_prices', period };
+}
+
+function label(value) {
+  return String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function parseComparison(question) {
+  const text = label(question)
+    .replace(/[?!.]+$/, '')
+    .replace(/^who['’]s /, 'who is ');
+  const direct = query(text);
+  const suffix = text.match(pricePeriod);
+  const stem = suffix ? text.slice(0, suffix.index) : text;
+  const period = suffix ? (suffix[1].endsWith('months') ? 'last six months' : suffix[1]) : null;
+  const contextualCheapest =
+    /^(?:who is|which (?:one|supplier|vendor) is) (?:the )?cheapest(?: (?:one|supplier|vendor))?$/.test(
+      stem
+    );
+  if (direct && !contextualCheapest) return { direct };
+  const named = /^(.+?) for (.+)$/.exec(stem);
+  const base = named && query(named[1]);
+  if (base && named[2].length <= 150) return { direct: { ...base, period, product: named[2] } };
+  return { stem, period, direct, contextualCheapest, suffix };
+}
+
+function guidance(question, community) {
+  const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
+  if (!community && !how.test(question.trim())) return;
+  const { direct } = parseComparison(question.trim().replace(how, ''));
+  if (!direct || !['cheapest_supplier', 'supplier_prices'].includes(direct.intent)) return;
+  return 'In Purchases, open each supplier’s order and check Unit cost for the same item.\nCompare matching units, currency and tax treatment.';
+}
+
+async function chatQuery(req, question) {
+  const { stem, period, direct, contextualCheapest, suffix } = parseComparison(question);
+  if (!stem) return direct;
+  if (!req.body.conversation_id) return direct;
+  const sku = /^(?:sku[: ]+)(.{1,150})$/.exec(stem);
+  const other = /^(?:what about|how about|just|only) (.{1,150})$/.exec(stem);
+  const changePeriod = suffix && /^(?:what about|how about|and)$/.test(stem);
+  if (!contextualCheapest && !other && !changePeriod && !sku) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (sku) {
+    const retry = previous?.price_retry;
+    if (retry?.branch === String(req.tenantContext.branchId) && Object.hasOwn(modes, retry.intent))
+      return { intent: retry.intent, period: period || retry.period, product: sku[1] };
+    return;
+  }
+  if (
+    !previous ||
+    !Object.hasOwn(modes, previous.intent) ||
+    previous.scope?.branch_id !== String(req.tenantContext.branchId)
+  )
+    return direct;
+  const prior = previous.scope.product;
+  if (
+    other &&
+    /\b(?:sales|stock|customers?|payments?|profit|returns?|outlets?|invoices?)\b/.test(other[1])
+  )
+    return;
+  return {
+    intent: contextualCheapest ? 'cheapest_supplier' : previous.intent,
+    period: period || previous.period || null,
+    product: other ? other[1] : prior,
+    expectedId: other ? undefined : previous.scope.product_id,
+  };
+}
+
+// Names can change and SKUs can be reused. Resolve the receipt identity before
+// grouping prices so a historical rename does not omit a supplier or mix items.
+function resolveProduct(events, product, expectedId) {
+  const ids = new Set();
+  for (const doc of events)
+    for (const line of doc.items) {
+      if (line?.item_id && (label(line.item_name) === product || label(line.item_sku) === product))
+        ids.add(String(line.item_id));
+      if (ids.size > 1)
+        return {
+          unresolved: 'More than one product matches. Reply with SKU followed by the product code.',
+        };
+    }
+  const [id] = ids;
+  if (!id || (expectedId && expectedId !== id))
+    return {
+      unresolved:
+        'No matching purchase found for that product at this outlet in the selected period. Reply with SKU followed by the product code.',
+    };
+  return { id };
 }
 
 function number(value) {
@@ -311,7 +404,7 @@ async function datedReceipts(db, scope, purchases, date) {
   return events.sort((a, b) => b.date - a.date || String(b._id).localeCompare(String(a._id)));
 }
 
-async function read(req, prefs, intent, period, watch) {
+async function read(req, prefs, intent, period, watch, product, expectedId) {
   if (!canRead(req, prefs, intent))
     throw Object.assign(new Error('Receiving and financial access are required.'), {
       statusCode: 403,
@@ -352,6 +445,8 @@ async function read(req, prefs, intent, period, watch) {
     purchases,
     date
   );
+  const selected = product && resolveProduct(cursor, product, expectedId);
+  if (selected?.unresolved) return selected;
   const groups = new Map();
   // A new receipt can invalidate a comparison even if the conflicting group
   // stays excluded. Bind exports to the source set as well as the output.
@@ -367,6 +462,7 @@ async function read(req, prefs, intent, period, watch) {
       continue;
     }
     for (const line of doc.items) {
+      if (selected && String(line?.item_id) !== selected.id) continue;
       const quantity = number(
         line?.qty_received ?? (doc.receiving_status === 'Partial' ? 0 : line?.item_quantity)
       );
@@ -552,18 +648,44 @@ async function read(req, prefs, intent, period, watch) {
     : undefined;
   const signature = crypto
     .createHash('sha256')
-    .update(JSON.stringify([intent, period, rows, monthly, excluded, sources?.digest('hex')]))
+    .update(
+      JSON.stringify([
+        intent,
+        period,
+        rows,
+        monthly,
+        excluded,
+        sources?.digest('hex'),
+        ...(selected ? [product, selected.id] : []),
+      ])
+    )
     .digest('hex');
-  return { rows, signature, excluded, timezone, unopposed, monthly, tradeoffs };
+  return {
+    rows,
+    signature,
+    excluded,
+    timezone,
+    unopposed,
+    monthly,
+    tradeoffs,
+    productId: selected?.id,
+  };
 }
 
-async function fromChat(req, question, prefs, { intent, period }) {
-  const { rows, signature, excluded, timezone, unopposed, monthly, tradeoffs } = await read(
-    req,
-    prefs,
-    intent,
-    period
-  );
+async function fromChat(req, question, prefs, { intent, period, product, expectedId }) {
+  const result = await read(req, prefs, intent, period, undefined, product, expectedId);
+  if (result.unresolved) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const response = { intent: 'clarification', answer: result.unresolved, conversation_id };
+    await platform.saveMessage(req, conversation_id, 'assistant', {
+      ...response,
+      price_retry: { intent, period, branch: String(req.tenantContext.branchId) },
+    });
+    return response;
+  }
+  const { rows, signature, excluded, timezone, unopposed, monthly, tradeoffs, productId } = result;
   const summary = rows.length
     ? rows.length +
       (rows.length === 1 ? ' result' : ' results') +
@@ -586,11 +708,37 @@ async function fromChat(req, question, prefs, { intent, period }) {
   ]
     .filter(Boolean)
     .join(' ');
-  const overview = tradeoffs.length ? summary + ' ' + tradeoffs[0] : summary;
+  const overview =
+    productId && intent === 'cheapest_supplier' && rows.length === 1
+      ? rows[0][0] +
+        ' · ' +
+        rows[0][1] +
+        ' · ' +
+        rows[0][3] +
+        ' ' +
+        rows[0][4] +
+        ' per ' +
+        rows[0][2]
+          .replace(/^qty · /, 'unit · ')
+          .replace(/ · exclusive$/, ' before tax')
+          .replace(/ · inclusive$/, ' including tax')
+          .replace(/ · unspecified$/, ' (tax basis unknown)') +
+        '\n' +
+        (unopposed ? 'Only recorded supplier' : 'Lowest recorded price') +
+        ' · ' +
+        (period || 'all recorded dates')
+      : tradeoffs.length
+        ? summary + ' ' + tradeoffs[0]
+        : summary;
   const data = {
     intent,
     period,
-    scope: { branch_id: String(req.tenantContext.branchId), timezone, signature },
+    scope: {
+      branch_id: String(req.tenantContext.branchId),
+      timezone,
+      signature,
+      ...(productId && { product, product_id: productId }),
+    },
     answer: overview,
     summary: overview,
     link: '#/receivings',
@@ -638,8 +786,21 @@ async function exportRows(req, res) {
   const { report_branch, intent, period, signature } = req.body;
   if (report_branch !== String(req.tenantContext.branchId))
     throw Object.assign(new Error('Open this report in the current outlet.'), { statusCode: 403 });
-  const data = await read(req, await platform.getPreferences(req), intent, period);
-  if (data.signature !== signature)
+  const { product } = req.body;
+  if (
+    product !== undefined &&
+    (typeof product !== 'string' || !label(product) || product.length > 150)
+  )
+    throw Object.assign(new Error('Choose a valid product.'), { statusCode: 400 });
+  const data = await read(
+    req,
+    await platform.getPreferences(req),
+    intent,
+    period,
+    undefined,
+    label(product)
+  );
+  if (data.unresolved || data.signature !== signature)
     throw Object.assign(new Error('Supplier prices changed. Run the report again.'), {
       statusCode: 409,
     });
@@ -681,4 +842,13 @@ async function priceAlerts(req, prefs, range) {
   };
 }
 
-module.exports = { priceAlerts, canRead, query, fromChat, exportRows, intents: Object.keys(modes) };
+module.exports = {
+  priceAlerts,
+  canRead,
+  query,
+  chatQuery,
+  guidance,
+  fromChat,
+  exportRows,
+  intents: Object.keys(modes),
+};

@@ -1436,7 +1436,8 @@ class AskPosnicController {
         (deliveryService.guidance(question, communityPurchases) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
-          supplierBalances.guidance(question, communityPurchases));
+          supplierBalances.guidance(question, communityPurchases) ||
+          supplierPrices.guidance(question, communityPurchases));
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
@@ -1508,7 +1509,7 @@ class AskPosnicController {
           });
         }
       }
-      const priceQuery = req.assistAccess.cloud && supplierPrices.query(question);
+      const priceQuery = req.assistAccess.cloud && (await supplierPrices.chatQuery(req, question));
       if (priceQuery)
         return res.json({
           type: 'success',
@@ -6418,6 +6419,7 @@ class AskPosnicController {
             arrival_sources,
             purchase_sources,
             supplier_balance_source,
+            price_retry,
             ...payload
           } = message.payload;
           return { ...message, payload };
