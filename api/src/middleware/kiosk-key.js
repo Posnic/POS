@@ -125,13 +125,22 @@ function makeEnsurePrintDevice(ERROR_MESSAGES) {
 
     /* This machine's own, checked first and without touching the database:
        it is the overwhelmingly common case and the cheapest answer. */
-    if (expected && keyMatches(supplied, expected)) return next();
+    // Use only the authenticated installation for addressed print jobs. Never
+    // persist the key, its registry digest, or a client-supplied display name.
+    const admit = () => {
+      req.printCounter = require('node:crypto')
+        .createHmac('sha256', supplied.trim())
+        .update('posnic.receipt-counter.v1')
+        .digest('hex');
+      return next();
+    };
+    if (expected && keyMatches(supplied, expected)) return admit();
 
     /* Required inside the function: this file promises to open no connection
        when it is merely required, and a repository at the top would break it. */
     const { tillIsAllowed } = require('../repositories/print-till.repository');
     return Promise.resolve(tillIsAllowed(supplied))
-      .then((ok) => (ok ? next() : ensure(req, res, next)))
+      .then((ok) => (ok ? admit() : ensure(req, res, next)))
       .catch(() => ensure(req, res, next));
   };
 }

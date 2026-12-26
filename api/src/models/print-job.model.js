@@ -44,6 +44,7 @@ const printJobSchema = new mongoose.Schema(
      * is what a one-till shop wants and what an app that has never been told
      * about tills will send.
      */
+    counter_id: { type: String, default: null },
     till_id: {
       type: String,
       trim: true,

@@ -483,8 +483,46 @@ router.post(
     return { revoked: true };
   })
 );
+const counters = require('../services/mobile-receipt-counters');
+async function counterContext(req) {
+  const c = await mobile.context(req);
+  if (
+    !req.handsetDevice ||
+    !mobile.allowed(req.user, 'sales') ||
+    !mobile.allowed(req.user, 'pos', 'reprint_receipt')
+  )
+    mobile.fail('Receipt printing is not permitted for this user.', 403);
+  return c;
+}
+router.get(
+  '/receipt-counters',
+  wrap(async (req) => {
+    const c = await counterContext(req);
+    return { branchId: String(c.branchId), counters: await counters.list(req.db, c) };
+  })
+);
 router.post(
-  '/print-jobs',
+  '/receipt-counters/check',
+  wrap(async (req) => {
+    const c = await counterContext(req);
+    const id = await counters.begin(req.db, c, req.handsetDevice, req.body?.counter);
+    if (!id) mobile.fail('Counter unavailable or busy. Refresh the list and try again.', 409);
+    require('../helpers/print-pace').announceJob(c.branchId);
+    require('../helpers/bill-notify').notifyBillRequested({ branchId: c.branchId, count: 1 });
+    return { id };
+  })
+);
+router.get(
+  '/receipt-counters/:counter/:id',
+  wrap(async (req) => {
+    const c = await counterContext(req);
+    return {
+      state: await counters.status(req.db, c, req.handsetDevice, req.params.counter, req.params.id),
+    };
+  })
+);
+router.post(
+  ['/print-jobs', '/receipt-counters/:counter/print-jobs'],
   wrap(async (req) => {
     const c = await mobile.context(req);
     if (!mobile.allowed(req.user, 'sales') || !req.handsetDevice)
@@ -492,6 +530,8 @@ router.post(
     if (!mobile.allowed(req.user, 'pos', 'reprint_receipt'))
       mobile.fail('Receipt printing is not permitted for this user.', 403);
     const { id, saleId, document } = req.body || {};
+    const target = req.params.counter;
+    if (target && !counters.valid(target)) mobile.fail('Select a valid counter.', 400);
     if (typeof id !== 'string' || id.length > 120 || !['receipt', 'test'].includes(document))
       mobile.fail('Invalid print request.');
     let payload;
@@ -553,7 +593,9 @@ router.post(
               : intent.sale.payment.method === 'multiple'
                 ? intent.sale.payment.rows.reduce((sum, r) => sum + r.received, 0) / 100
                 : intent.sale.total / 100,
-          change_amount: ['cash', 'multiple'].includes(intent.sale.payment.method) ? payload.change : 0,
+          change_amount: ['cash', 'multiple'].includes(intent.sale.payment.method)
+            ? payload.change
+            : 0,
         });
     } else
       payload = {
@@ -566,12 +608,21 @@ router.post(
       mobile.hash(String(c.branchId) + ':' + req.handsetDevice + ':' + id).slice(0, 24)
     );
     const Model = require('../models/print-job.model');
+    const previous = await Model.findOne({ _id: jobId, branch_id: c.branchId }).lean();
+    if (previous) {
+      if ((previous.counter_id || null) !== (target || null))
+        mobile.fail('Already sent. Check the original counter.', 409);
+      return { id: String(jobId), status: previous.status };
+    }
+    if (target && !(await counters.verified(req.db, c, req.handsetDevice, target)))
+      mobile.fail('Check this counter is online and ready before printing.', 409);
     await Model.updateOne(
       { _id: jobId },
       {
         $setOnInsert: {
           branch_id: c.branchId,
-          till_id: c.config.tillId || null,
+          counter_id: target || null,
+          till_id: target ? 'counter:' + target : c.config.tillId || null,
           kind: 'bill',
           payload,
           label: 'Mobile POS receipt',
@@ -581,6 +632,9 @@ router.post(
       },
       { upsert: true }
     );
+    const stored = await Model.findOne({ _id: jobId, branch_id: c.branchId }).lean();
+    if (!stored || (stored.counter_id || null) !== (target || null))
+      mobile.fail('Check the original counter.', 409);
     require('../helpers/print-pace').announceJob(c.branchId);
     require('../helpers/bill-notify').notifyBillRequested({ branchId: c.branchId, count: 1 });
     return { id: String(jobId), status: 'queued' };

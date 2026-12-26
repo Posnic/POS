@@ -8061,6 +8061,7 @@ class SalesController extends BaseController {
       const { pacingFor, waitForJob, worthHolding } = require('../helpers/print-pace');
 
       const ask = {
+        counterId: req.body.counterProtocol === 1 ? req.printCounter : undefined,
         branchId: req.body.branchId,
         tillId: req.body.tillId || req.body.till_id || '',
         kind: req.body.kind || 'bill',
@@ -8088,7 +8089,11 @@ class SalesController extends BaseController {
       }
 
       const jobs = this.mongoDateFilter(this.mongoIDFilter(out.data || []));
-      return this.success(res, { jobs, poll: pacingFor(ask.branchId, jobs.length) }, 'success');
+      // A directory failure must not withhold jobs that were already claimed.
+      const probe = ask.counterId && ask.kind === 'bill'
+        ? await require('../services/mobile-receipt-counters').poll(req).catch(() => null)
+        : null;
+      return this.success(res, { jobs, poll: pacingFor(ask.branchId, jobs.length), ...(probe ? { probe } : {}) }, 'success');
     } catch (error) {
       console.error('Error in claimPrintJobs:', error);
       return this.error(res, ERROR_MESSAGES.SOMETHING_WENT_WRONG, 500);
@@ -8099,6 +8104,8 @@ class SalesController extends BaseController {
     try {
       const { finishPrintJob } = require('../repositories/print-job.repository');
       const out = await finishPrintJob(req.body.id || req.body.jobId, {
+        counterId: req.printCounter,
+        attempt: req.body.attempt,
         ok: req.body.ok !== false,
         error: req.body.error || '',
       });
@@ -8130,6 +8137,7 @@ class SalesController extends BaseController {
     try {
       const { jobsNeedingAttention } = require('../repositories/print-job.repository');
       const out = await jobsNeedingAttention({
+        counterId: req.printCounter,
         branchId: req.body.branchId || req.query.branchId,
         limit: Number(req.body.limit) || 20,
       });
@@ -8164,6 +8172,7 @@ class SalesController extends BaseController {
     try {
       const { resolveAttention } = require('../repositories/print-job.repository');
       const out = await resolveAttention(req.body.id || req.body.jobId, {
+        counterId: req.printCounter,
         printed: req.body.printed === true || req.body.printed === 'true',
         by: req.body.by || '',
       });

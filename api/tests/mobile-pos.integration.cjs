@@ -3176,3 +3176,148 @@ test('mobile bill retry is bounded and never renumbers a duplicate transaction',
     assert.equal(await db.collection('sales').countDocuments({ _id: journal.serverId }), 0);
   }
 });
+
+test('addressed receipt only accepts the selected counter and current attempt', async () => {
+  const queue = require('../src/repositories/print-job.repository');
+  const jobs = db.collection('printjobs');
+  const target = 'a'.repeat(64);
+  const other = 'b'.repeat(64);
+  const id = new ObjectId();
+  const branchId = new ObjectId();
+  const tillId = 'counter:' + target;
+  await jobs.insertOne({
+    _id: id,
+    branch_id: branchId,
+    counter_id: target,
+    till_id: tillId,
+    kind: 'bill',
+    payload: {},
+    status: 'queued',
+    attempts: 0,
+    created_at: new Date(),
+  });
+  const claim = async (counterId, branch = branchId) => {
+    const result = await queue.claimPrintJobs({ branchId: branch, tillId, counterId });
+    assert.equal(result.status, true);
+    return result.data.length;
+  };
+  const finish = async (counterId, attempt, ok = true) =>
+    (await queue.finishPrintJob(id, { counterId, attempt, ok })).status;
+  assert.equal(await claim(other), 0);
+  assert.equal(await claim(undefined), 0);
+  assert.equal(await claim(target, new ObjectId()), 0);
+  assert.equal((await Promise.all([claim(target), claim(target)])).sort().join(), '0,1');
+  assert.equal(await finish(other, 1), false);
+  assert.equal(await finish(undefined, 1), false);
+  assert.equal(await finish(target, 1, false), true);
+  assert.equal(await claim(target), 0);
+  assert.equal((await queue.jobsNeedingAttention({ branchId, counterId: other })).data.length, 0);
+  assert.equal((await queue.resolveAttention(id, { counterId: other })).status, false);
+  assert.equal((await queue.resolveAttention(id, { counterId: target })).status, true);
+  assert.equal(await claim(target), 1);
+  assert.equal(await finish(target, 1), false);
+  assert.equal(await finish(target, 2), true);
+  assert.equal(await finish(target, 2), true);
+  assert.equal(await finish(target, 2, false), false);
+  assert.equal(await claim(target), 0);
+  assert.equal((await jobs.findOne({ _id: id })).status, 'done');
+});
+
+test('phone verifies a counter without paper before targeting a test job', async () => {
+  const service = require('../src/services/mobile-receipt-counters');
+  const counter = 'c'.repeat(64);
+  const poll = {
+    db,
+    printCounter: counter,
+    body: { branchId: String(branch._id), counterProtocol: 1, tillId: 'QA till' },
+  };
+  const root = '/mobile/v1/receipt-counters';
+  const doc = { document: 'test', id: 'test-' + crypto.randomUUID() };
+  const path = root + '/' + counter + '/print-jobs';
+  const jobs = db.collection('printjobs');
+  const before = await jobs.countDocuments();
+  assert.equal(await service.poll(poll), null);
+  assert.deepEqual((await call(root)).data.counters, [{ id: counter, name: 'QA till' }]);
+  assert.equal((await call(path, doc)).status, 409);
+  const check = await call(root + '/check', { counter });
+  assert.equal(check.status, 200);
+  const probe = await service.poll(poll);
+  assert.equal(probe, check.data.id);
+  assert.equal((await call(root + '/' + counter + '/' + probe)).data.state, 'waiting');
+  const reply = { ...poll, body: { ...poll.body, probe, ready: true } };
+  assert.equal(await service.reply({ ...reply, printCounter: 'd'.repeat(64) }), false);
+  assert.equal(await service.reply(reply), true);
+  assert.equal(await service.reply(reply), false);
+  assert.equal((await call(root + '/' + counter + '/' + probe)).data.state, 'ready');
+  assert.equal(await jobs.countDocuments(), before);
+  const saved = await call(path, doc);
+  assert.equal(saved.status, 200);
+  assert.equal((await call(path, doc)).data.id, saved.data.id);
+  assert.equal((await call('/mobile/v1/print-jobs', doc)).status, 409);
+  assert.equal((await call(root + '/' + 'd'.repeat(64) + '/print-jobs', doc)).status, 409);
+  assert.equal((await jobs.findOne({ _id: new ObjectId(saved.data.id) })).counter_id, counter);
+  assert.equal(await jobs.countDocuments(), before + 1);
+});
+
+test('desktop counter readiness uses the actual bill poll without sending paper', async () => {
+  const previous = process.env.KIOSK_API_KEY;
+  const key = crypto.randomBytes(32).toString('hex');
+  const express = require('express');
+  const endpoint = express();
+  endpoint.use(express.json());
+  endpoint.use((r, res, next) => {
+    r.db = db;
+    next();
+  });
+  endpoint.use('/sales', require('../src/routes/sales.routes'));
+  const local = endpoint.listen(0, '127.0.0.1');
+  await new Promise((resolve) => local.once('listening', resolve));
+  try {
+    process.env.KIOSK_API_KEY = key;
+    const site = 'http://127.0.0.1:' + local.address().port;
+    const Manager = require('../../src/bill-manager');
+    const branchId = String(branch._id);
+    const root = '/mobile/v1/receipt-counters';
+    const manager = new Manager(
+      { listPrinters: async () => [{ name: 'QA test', status: 0 }] },
+      { branchId, tillId: 'Selected desk', findReceiptPrinter: async () => 'QA test' }
+    );
+    const attempts = [];
+    manager._printOne = async (data) => {
+      attempts.push(data._windowsBillJob);
+      return { ok: true };
+    };
+    const poll = () => manager._drain(site, { key, timeoutMs: 4000 });
+    await poll();
+    const counter = (await call(root)).data.counters.find((c) => c.name === 'Selected desk');
+    assert.ok(counter);
+    const check = await call(root + '/check', { counter: counter.id });
+    assert.equal(check.status, 200);
+    const before = attempts.length;
+    await poll();
+    let state;
+    for (let i = 0; i < 30; i++) {
+      state = (await call(root + '/' + counter.id + '/' + check.data.id)).data.state;
+      if (state !== 'waiting') break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(state, 'ready');
+    assert.equal(attempts.length, before);
+    const saved = await call(root + '/' + counter.id + '/print-jobs', {
+      id: 'test-' + crypto.randomUUID(),
+      document: 'test',
+    });
+    assert.equal(saved.status, 200);
+    await poll();
+    await poll();
+    assert.deepEqual(attempts.slice(before), [saved.data.id]);
+    assert.equal(
+      (await db.collection('printjobs').findOne({ _id: new ObjectId(saved.data.id) })).status,
+      'done'
+    );
+  } finally {
+    await new Promise((resolve) => local.close(resolve));
+    if (previous === undefined) delete process.env.KIOSK_API_KEY;
+    else process.env.KIOSK_API_KEY = previous;
+  }
+});

@@ -364,6 +364,7 @@ async function bootstrap(req) {
       saleSync: true,
       devicePairing: true,
       tillPrint: true,
+      receiptCounters: true,
       printStatus: true,
       cloudDelivery: Boolean(cloudDelivery),
       terminal: false,
