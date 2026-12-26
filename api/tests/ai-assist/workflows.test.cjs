@@ -5903,6 +5903,19 @@ test('item tax correction edits issue a new review for the same item without rev
  assert.equal((await follow('change its tax to 18%')).proposal,undefined);
  assert.equal((await read()).tax,12);
 });
+test('item tax correction requires the cancelled review to belong to the current conversation',async()=>{
+ const {read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ const review=await follow('change its tax to 5%');
+ await post('reviews/'+review.proposal+'/cancel');
+ const moved=await db.collection('assist_proposals').updateOne({_id:new ObjectId(review.proposal)},{$set:{conversation_id:String(new ObjectId())}});
+ assert.equal(moved.modifiedCount,1);
+ const reply=await follow('change its tax to 5%');
+ assert.equal(reply.proposal,undefined);
+ assert.match(reply.answer,/Which product/);
+ assert.equal((await read()).tax,18);
+});
 test('item tax correction rejects changed prices, changed component rates, duplicate rates and cancelled reviews',async()=>{
  const {items,read,taxes,reduced}=await taxCorrectionFixture();
  await ask('add coke to the items price 40rs plus tax');

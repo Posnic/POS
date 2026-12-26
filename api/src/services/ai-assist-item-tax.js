@@ -61,20 +61,21 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     if (
       last.intent === 'catalog_review' &&
       last.catalog_kind === 'item_tax' &&
+      typeof req.body.conversation_id === 'string' &&
+      /^[a-f0-9]{24}$/i.test(req.body.conversation_id) &&
       /^[a-f0-9]{24}$/i.test(last.proposal)
     ) {
       const cancelled = await db.collection('assist_proposals').findOne(
         {
           _id: new ObjectId(last.proposal),
           session: access.session(req),
-          conversation_id: req.body.conversation_id,
           'op.kind': 'item_tax',
           state: 'cancelled',
           expires: { $gt: new Date() },
         },
-        { projection: { itemId: 1 } }
+        { projection: { itemId: 1, conversation_id: 1 } }
       );
-      if (cancelled) id = String(cancelled.itemId);
+      if (cancelled?.conversation_id === req.body.conversation_id) id = String(cancelled.itemId);
     } else if (last.intent === 'item_availability') id = last.catalogTargetId;
     else if (
       ['catalog_saved', 'catalog_existing'].includes(last.intent) &&
