@@ -179,7 +179,10 @@ PosnicPro.registers = {
         PosnicPro.deleteTableData(PosnicPro.registers_checkbox, 'registers');
     },
 
-    //  Get cash register data and display function on whole
+    // The service enforces this permission for both entries and reversals.
+    canMoveCash: function () {
+        return typeof PosnicPro.posCan === 'function' && PosnicPro.posCan('cash_in_out');
+    },
     cashReportRegister: function (id) {
         var branch = PosnicPro.local.get('branch_id_set');
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
@@ -318,6 +321,13 @@ PosnicPro.registers = {
                 $('#counted_cheque_amount').editable('setValue', chequeGetAmount);
                 var diffrent_cheque = parseFloat(chequeGetAmount) - parseFloat($('#expected_cheque_amount').html());
                 $('#diffrent_cheque_amount').html(diffrent_cheque.toFixed(digits));
+                const allowMovement = PosnicPro.registers.canMoveCash();
+                const triggers = $('#cash_button_in,#cash_button_out').prop('disabled', !allowMovement);
+                triggers.closest('.buttoncashed').prop('hidden', !allowMovement);
+                if (!allowMovement) {
+                    triggers.attr('aria-expanded','false');
+                    $('#hide_show_cashbutton').hide().find('input,textarea').val('');
+                }
                 $('.cash_Intable').empty();
                 $('.cash_Outtable').empty();
                 $('#register_name').html(data.register_name).css('textTransform', 'capitalize');
@@ -345,7 +355,7 @@ PosnicPro.registers = {
                 $.each(data.cashInOutDetail, function (index, val) {
                     // A legacy total is not an individual movement by the current cashier.
                     var actor = $('<span>').text(val.legacy_summary ? PosnicPro.i18n.t('lang_total', 'Total') : data.current_user).html();
-                    var action = val.legacy_summary ? '<td>—</td>' :
+                    var action = !allowMovement || val.legacy_summary ? '<td>—</td>' :
                         '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>';
                     cash_inData += parseFloat(val.cashin_amount);
                     cash_outData += parseFloat(val.cashout_amount);
@@ -371,22 +381,25 @@ PosnicPro.registers = {
 
                 });
 
+                (data.cashInOutDetail || []).forEach(function (entry, index) {
+                    if (entry.reversal_of == null) return;
+                    [index, entry.reversal_of].forEach(function (position) {
+                        $('.cashinout-row').filter(function () { return $(this).data('index') === position; })
+                            .children('td:last-child').addClass('register-reversed').text(PosnicPro.i18n.t('lang_entry_reversed','Reversed')).attr('title', entry.reason);
+                    });
+                });
                 // Cash movement cards are narrow alongside the tally. Keep the
                 // amount and action visible even with a long account name.
                 $('.cash_Intable,.cash_Outtable').each(function () {
                     const table = $(this).closest('table').css({tableLayout:'fixed',width:'100%'});
                     table.find('th,td').css({whiteSpace:'normal',overflowWrap:'anywhere',padding:'0.3rem'});
-                    table.find('th:first-child').css('width','24%');
+                    // Leave room for the cashier name when no action or status is present.
+                    const showAction = $(this).find('.delete-cashinout-btn,.register-reversed').length > 0;
+                    table.find('th:last-child,td:last-child').toggle(showAction);
+                    table.find('th:first-child').css('width',showAction ? '24%' : '44%');
                     table.find('th:last-child').css('width','32%');
                     $(this).find('td:first-child').each(function () {
-                        $(this).attr('title', $(this).text()).css({whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});
-                    });
-                });
-                (data.cashInOutDetail || []).forEach(function (entry, index) {
-                    if (entry.reversal_of == null) return;
-                    [index, entry.reversal_of].forEach(function (position) {
-                        $('.cashinout-row').filter(function () { return $(this).data('index') === position; })
-                            .find('.delete-cashinout-btn').parent().text(PosnicPro.i18n.t('lang_entry_reversed','Reversed')).attr('title', entry.reason);
+                        $(this).attr('title', $(this).text());
                     });
                 });
                 // Build Payment Tally dynamically from API data
@@ -1072,7 +1085,7 @@ PosnicPro.registers = {
         const requestId = register.reportRequestId;
         if (!register.reportReady || register.movementPending || register.countPending || register.denomPending || !session ||
             branch !== PosnicPro.local.get('branch_id_set') || session !== PosnicPro.local.get('cash_register_id')) return false;
-        if (register.notePending || !$('#hide_show_cashbutton').is(':visible')) return false;
+        if (!register.canMoveCash() || register.notePending || !$('#hide_show_cashbutton').is(':visible')) return false;
         const incoming = $('#cash_button_Incheck').is(':visible');
         const amount = Number($(incoming ? '#cash_button_amount' : '#cash_outbutton_amount').val());
         if (!Number.isFinite(amount) || amount <= 0) {
@@ -1331,7 +1344,7 @@ PosnicPro.registers = {
 
 $('#cash_button_in,#cash_button_out').on('click',function () {
     const reg = PosnicPro.registers;
-    if (!reg.reportReady || reg.movementPending || reg.notePending) return;
+    if (!reg.canMoveCash() || !reg.reportReady || reg.movementPending || reg.notePending) return;
     const incoming = this.id === 'cash_button_in';
     $('#hide_show_cashbutton').show();
     $('.cash_outbutton,.cash_button_Outcheck').toggle(!incoming);
@@ -1530,8 +1543,9 @@ $(document).on('click', '.register-open-btn', function () {
     PosnicPro.registers.promptOpen(parseInt($(this).data('idx'), 10));
 });
 
-// Delete Cash In/Out functionality - API based
+// A reversal needs the same permission as the original cash movement.
 $(document).on('click', '.delete-cashinout-btn', function() {
+    if (!PosnicPro.registers.canMoveCash()) return;
     var $row = $(this).closest('tr');
     var type = $row.data('type');
     var index = $row.data('index');
@@ -1554,6 +1568,10 @@ $(document).on('click', '.delete-cashinout-btn', function() {
 
 // Confirm delete Cash In/Out - API based
 $('#confirm_delete_cashinout').off('click').on('click', function() {
+    if (!PosnicPro.registers.canMoveCash()) {
+        $('#delete_cashinout_modal').modal('hide');
+        return;
+    }
     var index = $(this).data('index');
     var type = $(this).data('type');
     

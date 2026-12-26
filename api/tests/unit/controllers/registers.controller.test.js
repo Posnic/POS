@@ -657,6 +657,18 @@ describe('registerUpdate', () => {
 // QUIRK: failure returns 400 (not 404)
 // =============================================================================
 
+test.each([
+  ['registerInDetail', 'registerInOutDetail'],
+  ['deleteCashInOut', 'deleteCashInOut'],
+])('%s refuses staff without cash movement access before a write', async (handler, method) => {
+  const user = userWithRegister({ usertype: 'normal', access: { pos: { cash_in_out: false } } });
+  const res = mockRes();
+  ctrl.service[method] = jest.fn();
+  await ctrl[handler](mockReq({ user, body: { cash_register_id: VALID_ID } }), res);
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(ctrl.service[method]).not.toHaveBeenCalled();
+});
+
 describe('registerInDetail', () => {
   const cashBody = {
     register_id: VALID_REG_ID,

@@ -758,6 +758,38 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 }
                 assert.equal(await page.$$eval('.cashinout-row',rows=>rows.length),2);
                 console.log('STATE two opposite cash movements balanced',expected);
+                // Restrict only the local view. The controller tests cover service refusal.
+                await page.evaluate(()=>{
+                    const check=PosnicPro.posCan;
+                    window.restoreMovementCheck=()=>{PosnicPro.posCan=check;};
+                    PosnicPro.posCan=function(action){
+                        return action!=='cash_in_out' && check.call(this,action);
+                    };
+                    PosnicPro.registers.cashReportRegister(document.querySelector('#register_id_hidden').value);
+                });
+                try{
+                    await page.waitForFunction(()=>PosnicPro.registers.reportReady &&
+                        document.querySelector('#cash_button_in').disabled,{timeout:30000});
+                    assert.deepEqual(await movements(),[true,true]);
+                    assert.equal(await page.$$eval('.delete-cashinout-btn',buttons=>buttons.length),0);
+                    assert.equal(await page.$eval('.buttoncashed',el=>el.getBoundingClientRect().height),0);
+                    assert.equal(Number(await page.$eval('#expected_cash_amount',el=>el.textContent)),expected);
+                    assert.equal(await page.$eval('.cash_Intable',el=>
+                        el.closest('table').querySelector('th:last-child').getBoundingClientRect().width),0);
+                    await snap('cash-read-only');
+                }finally{
+                    await page.evaluate(()=>{
+                        window.restoreMovementCheck();
+                        delete window.restoreMovementCheck;
+                        PosnicPro.registers.cashReportRegister(document.querySelector('#register_id_hidden').value);
+                    });
+                }
+                await page.waitForFunction(()=>PosnicPro.registers.reportReady &&
+                    !document.querySelector('#cash_button_in').disabled,{timeout:30000});
+                assert.equal(await page.$$eval('.delete-cashinout-btn',buttons=>buttons.length),2);
+                assert.ok(await page.$eval('.cash_Intable',el=>
+                    el.closest('table').querySelector('th:last-child').getBoundingClientRect().width>0));
+                console.log('STATE simulated cash permission removal and restoration retained both movements');
             }
             await page.click('#register-count-notes');
             await wait('#register_render_amount input:focus');

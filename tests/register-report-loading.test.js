@@ -18,10 +18,10 @@ function screen(realHelpers = false) {
   const requests = [], writes = [], storage = new Map();
   w.console.log = () => {};
   w.console.error = () => {};
-  w.PosnicPro = { local: { get: k => storage.get(k), set: (k,v) => storage.set(k,v) },
+  w.PosnicPro = { posCan: () => true, local: { get: k => storage.get(k), set: (k,v) => storage.set(k,v) },
     get: (params, success, failure) => requests.push({ params, success, failure }),
     request: (...args) => writes.push(args), i18n: { t: (k, fallback) => fallback } };
-  const method = source.slice(source.indexOf('    cashReportRegister: function'), source.indexOf('    viewDenomination: function'));
+  const method = source.slice(source.indexOf('    canMoveCash: function'), source.indexOf('    viewDenomination: function'));
   const share = source.slice(source.indexOf('    showInvoiceShare: function'),source.indexOf('    printSummaryFrame: function'));
   w.eval('PosnicPro.registers = {' + method + share + '};');
   const close = source.slice(source.indexOf('    registercloseFormSubmit: function'), source.indexOf('    printRegisterscreen: function'));
@@ -665,6 +665,45 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
   assert.match(lines[3], /KWD 140\.125,KWD 138\.625,KWD -1\.500,KWD 30\.000$/);
   dom.window.close();
+});
+
+test('cash permissions leave history readable and discard an inaccessible draft', t => {
+  const s = screen(true);
+  const w = s.dom.window;
+  t.after(() => w.close());
+  let allowed = true;
+  w.PosnicPro.posCan = action => action === 'cash_in_out' && allowed;
+  s.storage.set('cash_register_id','session');
+  const render = () => {
+    s.registers.cashReportRegister('till');
+    respond(s, data({cashInOutDetail: [
+      {cashin_amount:5}, {cashout_amount:5,reversal_of:0,reason:'Correction'}, {cashin_amount:7}
+    ]}));
+    loaded(s);
+  };
+  render();
+  assert.equal(s.$('.delete-cashinout-btn').length,1);
+  s.$('#cash_button_in').trigger('click');
+  s.$('#cash_button_note').val('Draft');
+  allowed = false;
+  s.$('.delete-cashinout-btn').trigger('click');
+  assert.equal(s.$('#confirm_delete_cashinout').data('session'),undefined);
+  s.$('#confirm_delete_cashinout').data('session','session');
+  s.$('#cash_reversal_reason').val('Correction');
+  s.$('#confirm_delete_cashinout').trigger('click');
+  assert.equal(s.writes.length,0);
+  render();
+  assert.equal(s.$('.buttoncashed').prop('hidden'),true);
+  assert.equal(s.$('#cash_button_note').val(),'');
+  assert.equal(s.$('.delete-cashinout-btn').length,0);
+  assert.equal(s.$('.cashinout-row').length,3);
+  assert.equal(s.$('.cashinout-row td[title="Correction"]').length,2);
+  assert.notEqual(s.$('.cashinout-row td[title="Correction"]').css('display'),'none');
+  assert.match(s.$('.cash_Intable').text(),/7\.00/);
+  allowed = true;
+  render();
+  assert.equal(s.$('.buttoncashed').prop('hidden'),false);
+  assert.equal(s.$('.delete-cashinout-btn').length,1);
 });
 
 test('carried totals are visible without attributing them to the cashier or offering reversal', () => {
