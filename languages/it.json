@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Importo libero",
+  "lang_record_sale": "Registra vendita",
+  "lang_quick_default_name": "Nome articolo predefinito",
+  "lang_quick_default_method": "Metodo di pagamento predefinito",
   "lang_lv_subitems": "Aggiungi action e group_sku. Usa un SubItem_SKU univoco per riga. I codici e i codici a barre del prodotto principale vengono ignorati. Per la vendita a peso indica kg o g in unit. Rimuovi le righe vuote.",
   "lang_lv_1_change_n_unchanged": "Modifiche 1 · Nessuna modifica {n}",
   "lang_lv_1_change_saved": "Salvato · Modifiche 1",

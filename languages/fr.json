@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Montant libre",
+  "lang_record_sale": "Enregistrer la vente",
+  "lang_quick_default_name": "Nom de l’article par défaut",
+  "lang_quick_default_method": "Mode de paiement par défaut",
   "lang_lv_choose_each_field_once_and_name_every_attr": "Sélectionnez chaque champ une seule fois et nommez chaque attribut.",
   "lang_lv_apply_changes": "Appliquer les modifications",
   "lang_lv_branch_changed_reopen_linked_variants": "Le point de vente a changé. Rouvrez les variantes liées.",

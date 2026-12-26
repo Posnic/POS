@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Kiasi maalum",
+  "lang_record_sale": "Rekodi mauzo",
+  "lang_quick_default_name": "Jina chaguomsingi la bidhaa",
+  "lang_quick_default_method": "Njia chaguomsingi ya malipo",
   "lang_lv_subitems": "Ongeza action na group_sku. Tumia SubItem_SKU ya kipekee kwa kila safu mlalo. Misimbo na misimbopau ya bidhaa kuu hupuuzwa. Kwa mauzo ya uzani, andika kg au g katika unit. Ondoa safu mlalo tupu.",
   "lang_lv_1_change_n_unchanged": "Mabadiliko 1 · Hakuna mabadiliko {n}",
   "lang_lv_1_change_saved": "Imeokowa · Mabadiliko 1",

@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "ਮਨਚਾਹੀ ਰਕਮ",
+  "lang_record_sale": "ਵਿਕਰੀ ਦਰਜ ਕਰੋ",
+  "lang_quick_default_name": "ਵਸਤੂ ਦਾ ਡਿਫੌਲਟ ਨਾਮ",
+  "lang_quick_default_method": "ਭੁਗਤਾਨ ਦਾ ਡਿਫੌਲਟ ਤਰੀਕਾ",
   "lang_lv_subitems": "action ਅਤੇ group_sku ਜੋੜੋ। ਹਰੇਕ ਕਤਾਰ ਲਈ ਵੱਖਰਾ SubItem_SKU ਦਿਓ। ਮੁੱਖ ਉਤਪਾਦ ਦੇ ਕੋਡ ਅਤੇ ਬਾਰਕੋਡ ਨੂੰ ਅਣਡਿੱਠਾ ਕੀਤਾ ਜਾਵੇਗਾ। ਭਾਰ ਲਈ unit ਵਿੱਚ kg ਜਾਂ g ਲਿਖੋ। ਖਾਲੀ ਕਤਾਰਾਂ ਹਟਾਓ।",
   "lang_lv_1_change_n_unchanged": "ਬਦਲਾਅ 1 · ਕੋਈ ਤਬਦੀਲੀ ਨਹੀਂ {n}",
   "lang_lv_1_change_saved": "ਸੁਰੱਖਿਅਤ · ਬਦਲਾਅ 1",

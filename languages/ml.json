@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "ഇഷ്ടമുള്ള തുക",
+  "lang_record_sale": "വിൽപ്പന രേഖപ്പെടുത്തുക",
+  "lang_quick_default_name": "ഇനത്തിന്റെ ഡിഫോൾട്ട് പേര്",
+  "lang_quick_default_method": "ഡിഫോൾട്ട് പണമടയ്ക്കൽ രീതി",
   "lang_lv_subitems": "action, group_sku എന്നിവ ചേർക്കുക. ഓരോ വരിയിലും വ്യത്യസ്ത SubItem_SKU നൽകുക. പ്രധാന ഉൽപ്പന്നത്തിന്റെ കോഡും ബാർകോഡും ഒഴിവാക്കും. തൂക്കത്തിന് unit എന്ന കോളത്തിൽ kg അല്ലെങ്കിൽ g നൽകുക. ശൂന്യമായ വരികൾ നീക്കുക.",
   "lang_lv_1_change_n_unchanged": "മാറ്റങ്ങൾ 1 · മാറ്റമില്ല {n}",
   "lang_lv_1_change_saved": "സംരക്ഷിച്ചു · മാറ്റങ്ങൾ 1",

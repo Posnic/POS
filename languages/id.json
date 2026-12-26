@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Jumlah khusus",
+  "lang_record_sale": "Catat penjualan",
+  "lang_quick_default_name": "Nama barang bawaan",
+  "lang_quick_default_method": "Metode pembayaran bawaan",
   "lang_lv_subitems": "Tambahkan action dan group_sku. Gunakan SubItem_SKU unik di setiap baris. Kode dan kode batang produk induk diabaikan. Untuk penjualan berdasarkan berat, isi unit dengan kg atau g. Hapus baris kosong.",
   "lang_lv_1_change_n_unchanged": "Perubahan 1 · Tidak ada perubahan {n}",
   "lang_lv_1_change_saved": "Disimpan · Perubahan 1",

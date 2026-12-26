@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Amaun tersuai",
+  "lang_record_sale": "Rekod jualan",
+  "lang_quick_default_name": "Nama item lalai",
+  "lang_quick_default_method": "Kaedah pembayaran lalai",
   "lang_lv_subitems": "Tambahkan action dan group_sku. Gunakan SubItem_SKU unik bagi setiap baris. Kod dan kod bar produk induk diabaikan. Untuk jualan mengikut berat, masukkan kg atau g dalam unit. Buang baris kosong.",
   "lang_lv_1_change_n_unchanged": "Perubahan 1 · Tiada perubahan {n}",
   "lang_lv_1_change_saved": "Disimpan · Perubahan 1",

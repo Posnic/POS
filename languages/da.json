@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Valgfrit beløb",
+  "lang_record_sale": "Registrer salg",
+  "lang_quick_default_name": "Standardvarenavn",
+  "lang_quick_default_method": "Standardbetalingsmetode",
   "lang_lv_subitems": "Tilføj action og group_sku. Brug et unikt SubItem_SKU pr. række. Hovedvarens koder og stregkoder ignoreres. Angiv kg eller g i unit ved vægtsalg. Fjern tomme rækker.",
   "lang_lv_1_change_n_unchanged": "Ændringer 1 · Ingen ændring {n}",
   "lang_lv_1_change_saved": "Gemt · Ændringer 1",

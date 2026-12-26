@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Vrij bedrag",
+  "lang_record_sale": "Verkoop registreren",
+  "lang_quick_default_name": "Standaardartikelnaam",
+  "lang_quick_default_method": "Standaardbetaalmethode",
   "lang_lv_1_change_n_unchanged": "1 wijziging · {n} ongewijzigd.",
   "lang_lv_1_change_saved": "1 wijziging opgeslagen.",
   "lang_lv__count_changes_n_unchanged": "{count} wijzigingen · {n} ongewijzigd.",

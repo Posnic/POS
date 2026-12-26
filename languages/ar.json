@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "مبلغ مخصص",
+  "lang_record_sale": "تسجيل البيع",
+  "lang_quick_default_name": "اسم الصنف الافتراضي",
+  "lang_quick_default_method": "طريقة الدفع الافتراضية",
   "lang_lv_choose_each_field_once_and_name_every_attr": "اختر كل حقل مرة واحدة وسمّ كل سمة.",
   "lang_lv_apply_changes": "تطبيق التغييرات",
   "lang_lv_branch_changed_reopen_linked_variants": "تغيّر الفرع. أعد فتح المتغيرات المرتبطة.",

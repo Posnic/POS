@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Довільна сума",
+  "lang_record_sale": "Записати продаж",
+  "lang_quick_default_name": "Назва товару за замовчуванням",
+  "lang_quick_default_method": "Спосіб оплати за замовчуванням",
   "lang_lv_subitems": "Додайте action і group_sku. Вкажіть унікальний SubItem_SKU в кожному рядку. Артикул і штрихкод основного товару ігноруються. Для продажу на вагу введіть kg або g у unit. Видаліть порожні рядки.",
   "lang_lv_1_change_n_unchanged": "Зміни 1 · Немає змін {n}",
   "lang_lv_1_change_saved": "Збережено · Зміни 1",
