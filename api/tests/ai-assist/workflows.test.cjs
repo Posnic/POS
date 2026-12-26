@@ -13749,7 +13749,12 @@ test('scoped menu directions recheck each visible section as permissions change'
   assert.doesNotMatch(await check('Where is the invoice list?'),/Open /);
 });
 
-test('scoped menu directions stay short across editions and distinguish matching settings',async()=>{
+test('scoped menu directions stay short across editions and distinguish matching settings',async t=>{
+  // Checkout fixtures may leave the register disabled. Set this outlet's
+  // feature state explicitly and restore it even on a failed assertion.
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true,cash_register_enable:true}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
   for(const edition of [false,true]){
     cloud=edition;
     for(const [question,expected] of [
