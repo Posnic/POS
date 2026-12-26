@@ -31,7 +31,7 @@ function reconciledReturn() {
       {
         $and: [
           { $gt: [{ $size: '$items_return' }, 0] },
-          matches('$items_total', sum('$items', 'total_amount')),
+          { $or: ['$allocationMatches', matches('$items_total', sum('$items', 'total_amount'))] },
           matches('$tax', sum('$items', 'tax_amount')),
           matches('$total_companyprice', sum('$items', 'company_price_total')),
           matches('$items_return_total', sum('$items_return', 'returnArray.itemsTotalAmount')),
@@ -43,6 +43,144 @@ function reconciledReturn() {
       false,
     ],
   };
+}
+
+// Use only an original line payment that reconciles to the receipt. Returns
+// round the cumulative refunded share half up, not the remaining share.
+function pricedItems() {
+  const receipt = '$coupon_pricing.receipt';
+  const units = numeric('$$part.units'),
+    paid = numeric('$$part.paid');
+  const left = {
+    $multiply: [1000, numeric({ $ifNull: ['$$line.item_quantity', '$$line.quantity'] })],
+  };
+  const key = {
+    $convert: {
+      input: { $ifNull: ['$$line.line_id', { $ifNull: ['$$line.item_id', '$$line.item'] }] },
+      to: 'string',
+      onError: null,
+      onNull: null,
+    },
+  };
+  const matching = { $filter: { input: receipt, as: 'p', cond: { $eq: ['$$p.key', key] } } };
+  const valid = {
+    $and: [
+      { $eq: [{ $size: '$$matches' }, 1] },
+      { $ne: [key, null] },
+      { $ne: [key, ''] },
+      { $eq: [paid, { $trunc: paid }] },
+      { $eq: [units, { $trunc: units }] },
+      { $gt: [units, 0] },
+      { $gte: [paid, 0] },
+      { $gt: [left, 0] },
+      { $lte: [left, units] },
+    ],
+  };
+  const refunded = {
+    $floor: {
+      $add: [0.5, { $divide: [{ $multiply: [paid, { $subtract: [units, left] }] }, units] }],
+    },
+  };
+  const amount = {
+    $let: {
+      vars: { matches: matching },
+      in: {
+        $let: {
+          vars: { part: { $arrayElemAt: ['$$matches', 0] } },
+          in: { $cond: [valid, { $divide: [{ $subtract: [paid, refunded] }, '$scale'] }, null] },
+        },
+      },
+    },
+  };
+  return {
+    $map: {
+      input: '$items',
+      as: 'line',
+      in: { $mergeObjects: ['$$line', { allocatedAmount: amount }] },
+    },
+  };
+}
+function couponStages() {
+  const snapshot = {
+    $and: [
+      { $isArray: '$coupon_pricing.receipt' },
+      { $isArray: '$items' },
+      { $eq: ['$coupon_pricing.version', 1] },
+      { $in: ['$currencyDigits', [0, 1, 2, 3, 4]] },
+      { $eq: ['$currencyDigits', '$coupon_pricing.currencyDigits'] },
+      { $gt: [numeric('$coupon_discount_value'), 0] },
+    ],
+  };
+  return [
+    { $set: { priced: snapshot } },
+    { $set: { scale: { $cond: ['$priced', { $pow: [10, '$currencyDigits'] }, 1] } } },
+    { $set: { items: { $cond: ['$priced', pricedItems(), '$items'] } } },
+    {
+      $set: {
+        allocationMatches: {
+          $cond: [
+            '$priced',
+            {
+              $and: [
+                { $gte: [numeric('$items_total'), 0] },
+                { $gte: [numeric('$sales_total'), 0] },
+                { $gte: [numeric('$coupon_pricing.paidMinor'), 0] },
+                {
+                  $eq: [
+                    numeric('$coupon_pricing.paidMinor'),
+                    {
+                      $reduce: {
+                        input: '$coupon_pricing.receipt',
+                        initialValue: 0,
+                        in: { $add: ['$$value', numeric('$$this.paid')] },
+                      },
+                    },
+                  ],
+                },
+                {
+                  $eq: [
+                    numeric('$coupon_pricing.paidMinor'),
+                    { $multiply: [numeric('$sales_total'), '$scale'] },
+                  ],
+                },
+                {
+                  $eq: [
+                    numeric('$coupon_pricing.discountMinor'),
+                    { $multiply: [numeric('$coupon_discount_value'), '$scale'] },
+                  ],
+                },
+                {
+                  $eq: [
+                    numeric('$items_total'),
+                    {
+                      $reduce: {
+                        input: '$items',
+                        initialValue: 0,
+                        in: { $add: ['$$value', '$$this.allocatedAmount'] },
+                      },
+                    },
+                  ],
+                },
+                {
+                  $eq: [
+                    numeric('$sales_total'),
+                    {
+                      $add: [
+                        numeric('$items_total'),
+                        numeric({ $ifNull: ['$items_return_total', 0] }),
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            false,
+          ],
+        },
+      },
+    },
+    { $unset: ['coupon_pricing', 'priced', 'scale'] },
+  ];
 }
 
 async function productProfit(model, range, period, intent = 'product_profit', exportGroups) {
@@ -85,6 +223,7 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   const groups = sales.aggregate(
     [
       { $match: match },
+      ...couponStages(),
       {
         $set: {
           allocated: {
@@ -119,7 +258,13 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
           product: { $ifNull: ['$items.item_id', { $ifNull: ['$items.item', '$items.item_sku'] }] },
           label: { $ifNull: ['$items.item_name', { $ifNull: ['$items.name', '$items.item_sku'] }] },
           units: numeric({ $ifNull: ['$items.item_quantity', '$items.quantity'] }),
-          amount: numeric({ $ifNull: ['$items.total_amount', '$items.total'] }),
+          amount: {
+            $cond: [
+              '$allocationMatches',
+              '$items.allocatedAmount',
+              numeric({ $ifNull: ['$items.total_amount', '$items.total'] }),
+            ],
+          },
           tax: numeric('$items.tax_amount'),
           ...(revenueOnly
             ? {}
@@ -163,12 +308,15 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
                 ? []
                 : [{ $gt: ['$cost', 0] }, { $lte: ['$cost', Number.MAX_VALUE] }]),
               '$allocated',
-              ...[
-                'sale_extra_discount',
-                'extra_discount',
-                'coupon_discount_value',
-                'loyalty_redeem_value',
-              ].map((field) => ({ $eq: [numeric({ $ifNull: ['$' + field, 0] }), 0] })),
+              {
+                $or: [
+                  '$allocationMatches',
+                  { $eq: [numeric({ $ifNull: ['$coupon_discount_value', 0] }), 0] },
+                ],
+              },
+              ...['sale_extra_discount', 'extra_discount', 'loyalty_redeem_value'].map((field) => ({
+                $eq: [numeric({ $ifNull: ['$' + field, 0] }), 0],
+              })),
             ],
           },
         },
