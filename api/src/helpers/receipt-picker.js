@@ -1,0 +1,59 @@
+'use strict';
+
+const moment = require('moment-timezone');
+
+// Intersect receipt eligibility with the same session and branch constraints
+// as Sales history. Dates refer to the shop's day, even across DST changes.
+function criteria(query, branch, zone) {
+  const clauses = [
+    {
+      branch_id: branch,
+      is_deleted: { $ne: true },
+      sale_process: { $in: ['Add', 'Edit', 'PartialReturn', 'FullReturn'] },
+    },
+  ];
+  for (const field of ['sales_id', 'customer_name']) {
+    const value = query[field];
+    if (!value) continue;
+    if (typeof value !== 'string' || value.length > 128) return null;
+    clauses.push({
+      [field]: { $regex: value.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&'), $options: 'i' },
+    });
+  }
+  if (query.business_day) {
+    if (typeof query.business_day !== 'string') return null;
+    const start = moment.tz(query.business_day, 'YYYY-MM-DD', true, zone);
+    if (!start.isValid() || start.format('YYYY-MM-DD') !== query.business_day) return null;
+    clauses.push({
+      date: { $gte: start.toDate(), $lt: start.clone().add(1, 'day').startOf('day').toDate() },
+    });
+  }
+  return clauses;
+}
+
+function row({
+  _id,
+  sales_id,
+  customer_name,
+  date,
+  sales_total,
+  currencyCode,
+  currencyDigits,
+  currencySymbol,
+  updated_date,
+  created_date,
+}) {
+  return {
+    _id,
+    sales_id,
+    customer_name,
+    date,
+    sales_total,
+    currencyCode,
+    currencyDigits,
+    currencySymbol,
+    order_revision: updated_date || created_date || null,
+  };
+}
+
+module.exports = { criteria, row };

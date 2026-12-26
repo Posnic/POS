@@ -5,10 +5,14 @@ const { remainingSaleTotal } = require('../helpers/reportable-sales');
 
 // Stream only summary fields: pagination must never limit the totals, and a
 // large All time selection must not materialize whole sale/item documents.
-async function historySummary(Model, filter) {
+async function historySummary(Model, filter, { receipt = false } = {}) {
+  const receiptFields = receipt
+    ? ' currency_type currency_text items.pricing.version items.pricing.currency'
+    : ' paid_amount partial_check partial_balance multi_payment captain_payments payment_mode';
   const cursor = Model.find(filter)
     .select(
-      'sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol'
+      'sale_process status payment_status sales_total total items_total currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol' +
+        receiptFields
     )
     .lean()
     .maxTimeMS(15000)
@@ -34,7 +38,7 @@ async function historySummary(Model, filter) {
       )
         continue;
       count++;
-      const policy = Money.snapshot(sale);
+      const policy = receipt ? require('../helpers/receipt-currency')(sale) : Money.snapshot(sale);
       const key = JSON.stringify([
         policy.currencyCode || policy.currencySymbol,
         policy.currencyDigits,
@@ -45,6 +49,7 @@ async function historySummary(Model, filter) {
       group.totalMinor += Money.toMinor(total, policy);
       if (!Number.isSafeInteger(group.totalMinor))
         throw new Error('Sales summary exceeds supported amount');
+      if (receipt) continue;
       // The same tender precedence used by receipt details prevents counting
       // Captain journals and their projected multi_payment amounts twice.
       for (const row of payments.rows({ ...sale, items_total: total })) {
@@ -67,9 +72,13 @@ async function historySummary(Model, filter) {
       currencySymbol: g.currencySymbol,
       currencyDigits: g.currencyDigits,
       total: Money.fromMinor(g.totalMinor, g),
-      payments: [...g.methods.values()]
-        .sort((a, b) => a.method.localeCompare(b.method))
-        .map((p) => ({ method: p.method, amount: Money.fromMinor(p.minor, g) })),
+      ...(receipt
+        ? {}
+        : {
+            payments: [...g.methods.values()]
+              .sort((a, b) => a.method.localeCompare(b.method))
+              .map((p) => ({ method: p.method, amount: Money.fromMinor(p.minor, g) })),
+          }),
     })),
   };
 }

@@ -881,6 +881,104 @@ describe('SalesController', () => {
 
   // ── getAll ───────────────────────────────────────────────────────────────────
   describe('getAll', () => {
+    const pickerQuery = { receipt_picker: 'true', branch: VALID_BRANCH, include_summary: 'true' };
+    test('receipt picker intersects the branch day, escaped terms and visibility before count and list', async () => {
+      require('../../../src/services/sales-history-summary').mockResolvedValue({
+        count: 1,
+        currencies: [],
+      });
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'America/New_York' });
+      salesService.listSales.mockResolvedValue({
+        results: [
+          {
+            _id: VALID_ID,
+            sales_id: 'A.10',
+            customer_name: 'Ali',
+            customer_phone: 'private',
+            items: [],
+            updated_date: new Date('2026-03-08T14:00:00.345Z'),
+          },
+        ],
+      });
+      const res = mockRes();
+      await ctrl.getAll(
+        mockReq({
+          query: {
+            ...pickerQuery,
+            business_day: '2026-03-08',
+            customer_name: 'Ali',
+            sales_id: 'A.1',
+          },
+        }),
+        res,
+        mockNext()
+      );
+      const filter = salesService.listSales.mock.calls[0][0];
+      expect(filter.$and).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            branch_id: BaseModel.currentBranch,
+            is_deleted: { $ne: true },
+          }),
+          {
+            date: { $gte: new Date('2026-03-08T05:00:00Z'), $lt: new Date('2026-03-09T04:00:00Z') },
+          },
+          { customer_name: { $regex: 'Ali', $options: 'i' } },
+          { sales_id: { $regex: 'A\\.1', $options: 'i' } },
+        ])
+      );
+      expect(require('../../../src/services/sales-history-summary')).toHaveBeenCalledWith(
+        expect.anything(),
+        filter,
+        { receipt: true }
+      );
+      const data = res.json.mock.calls[0][0].data;
+      expect(data.receiptZone).toBe('America/New_York');
+      expect(data.list[0]).toMatchObject({ sales_id: 'A.10', customer_name: 'Ali' });
+      expect(new Date(data.list[0].order_revision).toISOString()).toBe('2026-03-08T14:00:00.345Z');
+      expect(data.list[0]).not.toHaveProperty('customer_phone');
+      expect(data.list[0]).not.toHaveProperty('items');
+    });
+
+    test('receipt picker rejects missing shift context and a reprint grant withdrawn during lookup', async () => {
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      const shift = mockRes();
+      const user = adminUser({ access: { sales: { read: true, session_filter: true } } });
+      await ctrl.getAll(mockReq({ user, query: pickerQuery }), shift, mockNext());
+      expect(shift.status).toHaveBeenCalledWith(403);
+      expect(salesService.listSales).not.toHaveBeenCalled();
+      salesService.listSales.mockResolvedValue({ results: [] });
+      require('../../../src/middleware/auth').revalidateOperator.mockResolvedValueOnce({
+        ...restrictedUser(),
+        access: { sales: { read: true }, pos: { reprint_receipt: false } },
+      });
+      const revoked = mockRes();
+      await ctrl.getAll(mockReq({ query: pickerQuery }), revoked, mockNext());
+      expect(salesService.listSales).toHaveBeenCalledTimes(1);
+      expect(revoked.status).toHaveBeenCalledWith(403);
+    });
+
+    test('receipt picker requires reprint access and a valid date before listing', async () => {
+      const user = {
+        ...restrictedUser(),
+        branch_id: VALID_BRANCH,
+        license: VALID_LICENSE,
+        access: { sales: { read: true }, pos: { reprint_receipt: false } },
+      };
+      const denied = mockRes();
+      await ctrl.getAll(mockReq({ user, query: pickerQuery }), denied, mockNext());
+      expect(denied.status).toHaveBeenCalledWith(403);
+      const invalid = mockRes();
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      await ctrl.getAll(
+        mockReq({ query: { ...pickerQuery, business_day: '2026-02-29' } }),
+        invalid,
+        mockNext()
+      );
+      expect(invalid.status).toHaveBeenCalledWith(400);
+      expect(salesService.listSales).not.toHaveBeenCalled();
+    });
+
     test('optional summary receives precisely the same scoped filters as the paginated history', async () => {
       const summary = require('../../../src/services/sales-history-summary');
       summary.mockResolvedValue({ count: 20, cancelled: 0, currencies: [] });

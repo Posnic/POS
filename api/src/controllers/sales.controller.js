@@ -383,7 +383,7 @@ async function receiptWindow(req) {
 
 // A view and a PDF can take several reads to prepare. Recheck the signed-in
 // operator before releasing either, including a shift closed during the read.
-async function receiptStillAllowed(req, initialWindow, controller) {
+async function receiptStillAllowed(req, initialWindow, controller, requireReprint = false) {
   const auth = require('../middleware/auth');
   // API principals are authenticated separately and have no interactive login.
   if (req.isApiKey || req.isScopedApiToken) return true;
@@ -396,7 +396,8 @@ async function receiptStillAllowed(req, initialWindow, controller) {
   }
   if (
     !require('../services/ai-assist-operator').activeOperator(current) ||
-    !controller.checkPermission('sales', 'read', current)
+    !controller.checkPermission('sales', 'read', current) ||
+    (requireReprint && !canPos(current, 'reprint_receipt'))
   )
     return false;
   if (current.access?.sales?.session_filter !== true) return true;
@@ -1594,12 +1595,45 @@ class SalesController extends BaseController {
         ...require('../helpers/sales-list-criteria')(req.query, req.user),
       ];
       if (!filter.$and.length) delete filter.$and;
+      const picker = req.query.receipt_picker === 'true';
+      let receiptZone, pickerWindow;
+      if (picker) {
+        res.set?.('Cache-Control', 'private, no-store');
+        if (
+          !canPos(req.user, 'reprint_receipt') ||
+          !BaseModel.license ||
+          !BaseModel.currentBranch ||
+          String(BaseModel.currentBranch) !== req.query.branch
+        )
+          return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
+        const branch = await salesService.getBranchById(BaseModel.currentBranch);
+        if (!branch) return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
+        const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
+        receiptZone = zone && require('moment-timezone').tz.zone(zone) ? zone : 'UTC';
+        const clauses = require('../helpers/receipt-picker').criteria(
+          req.query,
+          BaseModel.currentBranch,
+          receiptZone
+        );
+        if (!clauses || numericLimit > 50)
+          return this.error(res, 'Check the receipt filters.', 400);
+        pickerWindow = await receiptWindow(req);
+        if (pickerWindow === null)
+          return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
+        if (pickerWindow) clauses.push({ date: pickerWindow });
+        clauses.push({ status: { $ne: SALE_STATUS.CANCELLED } });
+        filter.$and = [...(filter.$and || []), ...clauses];
+      }
       const provenance = require('../helpers/sales-history-provenance')(req.query);
       if (provenance.length) filter.$and = [...(filter.$and || []), ...provenance];
       const result = await salesService.listSales(filter, options, { SaleModel });
 
       const docs = Array.isArray(result?.results) ? result.results : [];
-      const list = docs.map((doc) => formatSaleListEntry(doc)).filter(Boolean);
+      const list = docs
+        .map((doc) =>
+          picker ? formatSaleListEntry(doc, { receipt: true }) : formatSaleListEntry(doc)
+        )
+        .filter(Boolean);
 
       const total = typeof result?.totalResults === 'number' ? result.totalResults : list.length;
       const totalPages =
@@ -1615,13 +1649,19 @@ class SalesController extends BaseController {
         total,
       };
 
+      if (picker) {
+        payload.list = list.map(require('../helpers/receipt-picker').row);
+        payload.receiptZone = receiptZone;
+      }
       if (req.query.include_summary === 'true') {
         // Reuse the fully scoped and filtered history query, including session restrictions.
-        payload.summary = await require('../services/sales-history-summary')(
-          SaleModel,
-          filter
+        const summary = require('../services/sales-history-summary');
+        payload.summary = await (
+          picker ? summary(SaleModel, filter, { receipt: true }) : summary(SaleModel, filter)
         ).catch(() => null);
       }
+      if (picker && !(await receiptStillAllowed(req, pickerWindow, this, true)))
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
 
       return this.success(res, payload, SUCCESS_MESSAGES.SALES_RETRIEVED, 200);
     } catch (error) {
