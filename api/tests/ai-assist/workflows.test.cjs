@@ -36930,6 +36930,45 @@ test('localized on-hand widget refreshes a fractional stock count at '+width,asy
   fs.writeFileSync(path.join(dir,width+'-stock.json'),JSON.stringify({lang,question,follow,initial,refreshed}));
 });
 
+test('stock questions retain the product and requested count without starting a sale',async t=>{
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+ const coke=await item('COLA',{name:'Coke',available_quantity:3,reorder_point:5,selling_price:40,tax:18,tax_type:'exclusive'});
+ await item('DIET',{name:'Diet Coke',available_quantity:23,reorder_point:4});
+ await item('OTHER',{name:'Coke',available_quantity:98,branch_id:otherBranch});
+ const records=db.collection('items');
+ const sales=()=>Promise.all(['sales','transaction','stocklogs','purchase_orders'].map(k=>db.collection(k).find(scope).toArray()));
+ const before=await sales();
+ const {conversation_id}=await ask('we have coke already ?');
+ const follow=async question=>{
+  const result=await post('ask',{question,conversation_id});
+  assert.equal(result.intent,'item_availability',question+' '+result.answer);
+  assert.ok(!result.proposal&&!result.action&&!result.cash_review&&!result.purchase_review);
+  assert.ok(result.answer.split('\n').length<=2);
+  return result;
+ };
+ assert.match((await follow('How much stock is left?')).answer,/Coke · 3 on hand/);
+ assert.match((await follow('Is it low stock?')).answer,/Low stock.*\n2 below the alert level of 5/);
+ assert.deepEqual((await follow('Can I sell four of them?')).presentation.rows,[['Coke',4,3,'Short by 1']]);
+ await records.updateOne({_id:coke},{$set:{available_quantity:2}});
+ assert.deepEqual((await follow('How many more do I need?')).presentation.rows,[['Coke',4,2,'Short by 2']]);
+ assert.deepEqual((await follow('What about Diet Coke?')).presentation.rows,[['Diet Coke',4,23,'Available']]);
+ assert.match((await follow('What is its stock?')).answer,/Diet Coke · 23 on hand/);
+ assert.match((await follow('When should I reorder it?')).answer,/Above the alert level of 4/);
+ await records.updateOne({_id:coke},{$set:{available_quantity:5,reorder_point:null}});
+ await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:5}});
+ await follow('What about Coke?');
+ assert.match((await follow('Is this running low?')).answer,/At the alert level of 5/);
+ await records.updateOne({_id:coke},{$set:{track_inventory:false}});
+ assert.match((await follow('Do we have enough for 4?')).answer,/not tracked/);
+ await records.updateOne({_id:coke},{$set:{track_inventory:true,items_expiry_date:'2020-01-01'}});
+ assert.match((await follow('Can I sell 1 of them?')).answer,/Expired/);
+ await post('ask',{question:'how to find low stock ?',conversation_id});
+ const detached=await post('ask',{question:'Is it low stock?',conversation_id});
+ assert.ok(!detached.presentation&&!detached.action);
+ assert.match(detached.answer,/Which item/);
+ assert.deepEqual(await sales(),before);
+});
+
 test('stock on hand reports exact current quantities, units and expiry without quoting a sale',async()=>{
   await setMode('read');
   const entries=db.collection('items');
