@@ -49,8 +49,36 @@
     .register_details_data .table :is(th,td) { padding:9px 6px; }
     .register_details_data .cart-head :is(td,th):not(:first-child) { text-align:end; }
     .register_details_data .font_24 { font-size:1rem !important; }
-    .register_details_data .buttoncashed { display:flex; gap:8px; flex-wrap:wrap; }
-    .buttoncashed > button { flex:1 1 60px; min-block-size:44px; margin:0; }
+    .register_details_data .buttoncashed {
+        display:flex;
+        gap:8px;
+        flex-wrap:wrap;
+        padding:0;
+        margin-block-end:16px;
+    }
+    .card-body:has(> .buttoncashed) > h5,
+    .card-body > div:has(> table > :is(.cash_Intable,.cash_Outtable):empty) { display:none; }
+    .buttoncashed > button {
+        flex:1 1 max-content;
+        min-inline-size:min(6rem,100%);
+        max-inline-size:100%;
+        min-block-size:44px;
+        margin:0;
+        padding-inline:10px;
+        /* Override the legacy translucent success and danger button rules. */
+        color:var(--theme-text-primary) !important;
+        border:1px solid currentColor !important;
+        background:var(--theme-card-bg) !important;
+        white-space:normal;
+        overflow-wrap:anywhere;
+    }
+    .buttoncashed > button:is(:hover,:focus-visible,[aria-expanded=true]) {
+        box-shadow:inset 0 0 0 1px currentColor;
+        text-decoration:underline;
+    }
+    .buttoncashed > button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+    #hide_show_cashbutton .form-group { padding-inline:0; margin-block-end:10px; }
+    #hide_show_cashbutton :is(button,input,textarea) { min-height:44px; white-space:normal; }
     @media (min-width:992px) and (max-width:1199px) {
         .register_details_visibledata > :first-child { flex:0 0 61%; max-width:61%; }
         .register_details_visibledata > .register-sale-actions { flex:0 0 39%; max-width:39%; }

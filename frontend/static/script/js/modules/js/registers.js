@@ -635,6 +635,9 @@ PosnicPro.registers = {
                 // An invoice receipt, opening float or cash movement can leave
                 // cash to count on a shift with no new sales.
                 PosnicPro.registers.checkDenominationAccess(total_saleAmount, data.paymentTally.Cash);
+                // Reuse the translated movement names even before the first entry.
+                $('#cash_button_in').text(PosnicPro.i18n.t('lang_cash_in_title','Cash In'));
+                $('#cash_button_out').text(PosnicPro.i18n.t('lang_cash_out_title','Cash Out'));
                 PosnicPro.registers.bindPaymentNote(data, id, requestId, branch);
                 PosnicPro.registers.reportSession = data._id;
                 PosnicPro.registers.reportBranch = branch;
@@ -1069,6 +1072,7 @@ PosnicPro.registers = {
         const requestId = register.reportRequestId;
         if (!register.reportReady || register.movementPending || register.countPending || register.denomPending || !session ||
             branch !== PosnicPro.local.get('branch_id_set') || session !== PosnicPro.local.get('cash_register_id')) return false;
+        if (register.notePending || !$('#hide_show_cashbutton').is(':visible')) return false;
         const incoming = $('#cash_button_Incheck').is(':visible');
         const amount = Number($(incoming ? '#cash_button_amount' : '#cash_outbutton_amount').val());
         if (!Number.isFinite(amount) || amount <= 0) {
@@ -1095,6 +1099,7 @@ PosnicPro.registers = {
             if (requestId !== register.reportRequestId || branch !== PosnicPro.local.get('branch_id_set')) return;
             if (response && response.type === 'success') {
                 register.movementSignature = null;
+                $('#cash_button_in,#cash_button_out').attr('aria-expanded','false');
                 $('#cash_outbutton_amount,#cash_outbutton_note,#cash_button_amount,#cash_button_note').val('');
                 $('#hide_show_cashbutton').hide();
             }
@@ -1324,26 +1329,27 @@ PosnicPro.registers = {
     }
 };
 
-$("#cash_button_in").click(function () {
+$('#cash_button_in,#cash_button_out').on('click',function () {
+    const reg = PosnicPro.registers;
+    if (!reg.reportReady || reg.movementPending || reg.notePending) return;
+    const incoming = this.id === 'cash_button_in';
     $('#hide_show_cashbutton').show();
-    $('.cash_outbutton,.cash_button_Outcheck').hide();
-    $('.cash_inbutton,.cash_button_Incheck').show();
+    $('.cash_outbutton,.cash_button_Outcheck').toggle(!incoming);
+    $('.cash_inbutton,.cash_button_Incheck').toggle(incoming);
+    $('#cash_button_in,#cash_button_out').attr('aria-controls','hide_show_cashbutton').attr('aria-expanded','false');
+    $(this).attr('aria-expanded','true');
+    const title = $(this).text();
+    $(incoming ? '#cash_button_note' : '#cash_outbutton_note')
+        .attr('aria-label',title+' · '+PosnicPro.i18n.t('lang_note','Note'));
+    $(incoming ? '#cash_button_amount' : '#cash_outbutton_amount')
+        .attr({'aria-label':title+' · '+PosnicPro.i18n.t('lang_amount_title','Amount'),inputmode:'decimal'}).trigger('focus');
 });
 
-$("#cash_button_out").click(function () {
-    $('#hide_show_cashbutton').show();
-    $('.cash_outbutton,.cash_button_Outcheck').show();
-    $('.cash_inbutton,.cash_button_Incheck').hide();
-});
-
-$('#cash_button_Incheck').click(function () {
-    // Cash In/Out is now handled by registerInOutSubmit function
-    // which saves to database and reloads the page data
-});
-
-$('#cash_button_Outcheck').click(function () {
-    // Cash In/Out is now handled by registerInOutSubmit function
-    // which saves to database and reloads the page data
+$('#hide_show_cashbutton').on('keydown',function (event) {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    $(this).find('.close_cashinOutbutton').trigger('click');
 });
 
 jQuery('#open_register_log').click(function () {
@@ -1356,9 +1362,12 @@ jQuery('#register_cloeButton').click(function () {
 });
 
 jQuery('.close_cashinOutbutton').click(function () {
-    $('#cash_button_amount').val('');
-    $('#cash_outbutton_amount').val('');
+    if (PosnicPro.registers.movementPending) return;
+    const opener = $('#cash_button_Incheck').is(':visible') ? '#cash_button_in' : '#cash_button_out';
+    $('#cash_button_amount,#cash_outbutton_amount,#cash_button_note,#cash_outbutton_note').val('');
     $('#hide_show_cashbutton').hide();
+    $('#cash_button_in,#cash_button_out').attr('aria-expanded','false');
+    $(opener).trigger('focus');
 
 });
 

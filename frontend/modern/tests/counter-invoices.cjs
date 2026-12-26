@@ -627,6 +627,24 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                 };
             });
             console.log('STATE till dimensions',JSON.stringify(view));
+            const cashButtons=await page.$$eval('.buttoncashed > button',buttons=>buttons.map(button=>{
+                const text=document.createRange();
+                text.selectNodeContents(button);
+                return [button.textContent.trim(),text.getClientRects().length,button.offsetHeight>=44,
+                    button.scrollWidth<=button.clientWidth];
+            }));
+            assert.deepEqual(cashButtons,[['Cash In',1,true,true],['Cash Out',1,true,true]]);
+            const contrast=await page.$$eval('.buttoncashed > button',buttons=>buttons.map(button=>{
+                const light=rgb=>rgb.match(/\d+/g).slice(0,3).reduce((sum,channel,i)=>{
+                    const x=Number(channel)/255;
+                    return sum+[0.2126,0.7152,0.0722][i]*(x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4);
+                },0);
+                const style=getComputedStyle(button);
+                const a=light(style.color),b=light(style.backgroundColor);
+                return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+            }));
+            console.log('STATE cash action contrast',JSON.stringify(contrast));
+            assert.ok(contrast.every(value=>value>=4.5));
             await snap('till-first');
             const field='#register_add_payment_description';
             const notePanel='#register-note-dialog';
@@ -709,6 +727,38 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
             assert.ok(!(await page.$eval('#register-note-open',el=>el.textContent)).includes('unsaved'));
             assert.equal(await page.$eval(field,el=>el.value),handover);
             console.log('STATE note survived navigation and cancellation');
+            const movements=()=>page.evaluate(()=>['.cash_Intable','.cash_Outtable'].map(name=>
+                document.querySelector(name).closest('table').getBoundingClientRect().height>0));
+            assert.deepEqual(await movements(),[false,false]);
+            await page.focus('#cash_button_out');
+            await press('Enter');
+            await wait('#cash_outbutton_amount:focus');
+            await page.keyboard.type('9');
+            await press('Tab');
+            await wait('#cash_outbutton_note:focus');
+            await page.keyboard.type('discard');
+            await press('Escape');
+            await wait('#cash_button_out:focus');
+            assert.deepEqual(await page.$$eval('#cash_outbutton_amount,#cash_outbutton_note',els=>els.map(el=>el.value)),['','']);
+            console.log('STATE cash movement cancelled, cleared and focus restored');
+            if(process.argv.includes('--test-movements')){
+                for(const incoming of [true,false]){
+                    const amount=incoming?'#cash_button_amount':'#cash_outbutton_amount';
+                    await page.click(incoming?'#cash_button_in':'#cash_button_out');
+                    await wait(amount+':focus');
+                    await page.keyboard.type('5');
+                    await press('Tab');
+                    await page.keyboard.type(incoming?'Add change':'Return change');
+                    await page.click(incoming?'#cash_button_Incheck':'#cash_button_Outcheck');
+                    await page.waitForFunction(value=>PosnicPro.registers.reportReady &&
+                        Number(document.querySelector('#expected_cash_amount').textContent)===value,
+                        {timeout:30000},expected+(incoming?5:0));
+                    assert.deepEqual(await movements(),[true,!incoming]);
+                    await snap(incoming?'cash-in':'cash-both');
+                }
+                assert.equal(await page.$$eval('.cashinout-row',rows=>rows.length),2);
+                console.log('STATE two opposite cash movements balanced',expected);
+            }
             await page.click('#register-count-notes');
             await wait('#register_render_amount input:focus');
             console.log('STATE active tally first, sale focus and denomination focus passed');
