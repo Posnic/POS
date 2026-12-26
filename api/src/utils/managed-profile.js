@@ -39,7 +39,11 @@ async function assignmentFor(db) {
       binding.managed !== true ||
       !binding.deviceId ||
       policy?.version !== 1 ||
-      policy.deviceType !== 'connected_desktop' ||
+      !['connected_desktop', 'branch_server', 'business_server'].includes(policy.deviceType) ||
+      (policy.deviceType === 'branch_server' && policy.offline?.length !== 1) ||
+      (policy.deviceType !== 'connected_desktop' &&
+        (!require('node:util').isDeepStrictEqual(policy.offline, policy.operating) ||
+          !require('node:util').isDeepStrictEqual(policy.offline, ready?.branches))) ||
       policy.mode !== 'selected' ||
       !Number.isSafeInteger(policy.revision) ||
       policy.revision < 1 ||
@@ -53,6 +57,7 @@ async function assignmentFor(db) {
       Array.isArray(ready.branches)
       ? {
           deviceId: binding.deviceId,
+          deviceType: policy.deviceType,
           revision: policy.revision,
           registers: policy.registers,
           branches: ready.branches.filter(
@@ -94,7 +99,12 @@ async function branchRequest(db, user, label) {
   if (!process.env.POSNIC_MANAGED_PROFILE || !user?._id || !user.license || !user.branch_id)
     return null;
   const bound = await assignmentFor(db);
-  if (!bound || !bound.branches.includes(String(user.branch_id))) return null;
+  if (
+    !bound ||
+    bound.deviceType !== 'connected_desktop' ||
+    !bound.branches.includes(String(user.branch_id))
+  )
+    return null;
   const actor = await db.collection('users').findOne(
     {
       _id: new ObjectId(String(user._id)),
