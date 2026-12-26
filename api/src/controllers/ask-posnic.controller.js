@@ -1040,6 +1040,7 @@ class AskPosnicController {
         .json({ type: 'error', message: 'Open a stock planning report in the current outlet.' });
     const result = await reorder.read(model, { lookback_days, coverage_days }, new Date(), intent, {
       withinHorizon: within_horizon,
+      productId: req.body.planning_export?.planning_item,
       exportRows: true,
     });
     if (from !== result.plan.from || to !== result.plan.to)
@@ -2069,7 +2070,11 @@ class AskPosnicController {
           }),
           String(req.tenantContext.branchId)
         );
+      let requestedProduct = reorder.productRequest(question);
+      const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const contextNeeded =
+        changeProduct ||
+        requestedProduct?.relative ||
         !!totalPrompt ||
         !!stockChange ||
         /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(
@@ -2080,7 +2085,7 @@ class AskPosnicController {
       const priorAnswer = contextNeeded
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
-            requireLastMessage: !!totalPrompt,
+            requireLastMessage: !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
           }))
         : null;
       const followup =
@@ -2736,9 +2741,17 @@ class AskPosnicController {
           (contextNeeded || walletPrior.awaiting_name) &&
           loyaltyReport.follow(question, walletPrior)) ||
         loyaltyReport.parse(question);
-      const questionIntent = wallet
-        ? 'loyalty_points'
-        : selectedReport?.intent || assistant.intentFrom(question);
+      const changingProduct =
+        changeProduct &&
+        priorAnswer?.intent === 'reorder_suggestions' &&
+        priorAnswer.scope?.planning_item &&
+        priorAnswer.scope.branch_id === String(req.tenantContext.branchId);
+      if (changingProduct) requestedProduct = changeProduct;
+      const questionIntent = changingProduct
+        ? 'reorder_suggestions'
+        : wallet
+          ? 'loyalty_points'
+          : selectedReport?.intent || assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
       const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
       const manualCustomerPrice =
@@ -3077,7 +3090,7 @@ class AskPosnicController {
                     : 'recent_sales'
                   : correction
                     ? 'customer_revenue'
-                    : questionIntent === 'sales_forecast'
+                    : requestedProduct || questionIntent === 'sales_forecast'
                       ? questionIntent
                       : employee
                         ? 'employee_sales'
@@ -4337,7 +4350,38 @@ class AskPosnicController {
             (followup.planning && /\bnext\b/i.test(question))
           );
         if (window) planning.coverage_days = window.days;
+        if (changingProduct) Object.assign(planning, reorder.options(priorAnswer.scope));
+        let target;
+        if (intent === 'reorder_suggestions') {
+          const priorId =
+            previous?.intent === 'reorder_suggestions' &&
+            previous.scope?.branch_id === String(model.branchId)
+              ? previous.scope.planning_item
+              : undefined;
+          const keep = priorId && followup.planning && !requestedProduct;
+          if (requestedProduct || keep) {
+            const id = keep
+              ? priorId
+              : requestedProduct.relative
+                ? priorId ||
+                  require('../services/ai-assist-product-context').productForRead(req, previous)
+                : null;
+            target = await reorder.productTarget(model, requestedProduct || { relative: true }, id);
+            if (!target.id) {
+              const data = {
+                intent: 'clarification',
+                answer: target.answer,
+                mode: 'direct',
+                conversation_id: conversationId,
+              };
+              await platform.saveMessage(req, conversationId, 'assistant', data);
+              await platform.audit(req, 'question', { intent, report: 'Reorder item lookup' });
+              return res.json({ type: 'success', data });
+            }
+          }
+        }
         const result = await reorder.read(model, planning, new Date(), intent, {
+          productId: target?.id,
           withinHorizon,
           exportRows: intent !== 'clearance_review',
         });
@@ -4347,6 +4391,29 @@ class AskPosnicController {
           require('../services/ai-assist-operator').operatorScope(req)
         );
         const preview = reorder.answer({ ...result, rows: result.rows.slice(0, 500) }, intent);
+        if (target) {
+          const row = result.rows[0];
+          preview.answer = row
+            ? row.item_name +
+              ' · Order ' +
+              row.qty_ordered +
+              (row.unit ? ' ' + row.unit : '') +
+              ' for the next ' +
+              planning.coverage_days +
+              ' days.\nTarget ' +
+              row.target +
+              ' · ' +
+              row.current_quantity +
+              ' on hand · ' +
+              row.incoming +
+              ' incoming.'
+            : result.excluded
+              ? 'Check the item’s quantities before estimating an order.'
+              : target.name +
+                ' · No additional stock recommended for the next ' +
+                planning.coverage_days +
+                ' days.';
+        }
         if (result.count > 5000 && intent !== 'clearance_review')
           preview.presentation.note +=
             ' More than 5,000 products match. A full CSV is unavailable.';
