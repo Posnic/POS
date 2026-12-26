@@ -1781,6 +1781,50 @@ const processSale = async (
           message: `Payment total does not match the ${partialCheck ? 'payment amount' : 'bill total'} (${expectedTender.toFixed(currencyPolicy.currencyDigits)}). Review the payment amount before saving.`,
         };
       }
+
+      // A counter split posts net amounts. After validating the entire
+      // allocation, calculate change against its cash part alone. Never
+      // substitute the gross notes received into a register or stock entry.
+      if (
+        counter &&
+        paymentStatus === 'Paid' &&
+        !partialCheck &&
+        receivedMinor === undefined &&
+        data.cash_received != null &&
+        data.sale_method !== 'Table-Order' &&
+        !Array.isArray(data.multi_payment) &&
+        amounts.length > 1 &&
+        Object.hasOwn(data.multi_payment, 'Cash')
+      ) {
+        const cash = Number(data.multi_payment.Cash);
+        const cashMinor = Math.round(cash * currencyPolicy.factor);
+        const cashKeys = Object.keys(data.multi_payment).filter(
+          (method) => method.trim().toLowerCase() === 'cash'
+        );
+        const received = data.cash_received;
+        let grossMinor;
+        try {
+          grossMinor = currency.toMinor(received, currencyPolicy);
+        } catch {
+          grossMinor = null;
+        }
+        if (
+          cashKeys.length !== 1 ||
+          cashMinor <= 0 ||
+          cashMinor / currencyPolicy.factor !== cash ||
+          !['number', 'string'].includes(typeof received) ||
+          grossMinor === null ||
+          grossMinor / currencyPolicy.factor !== Number(received) ||
+          grossMinor < cashMinor
+        )
+          return {
+            status: false,
+            message: 'Check the cash received for this split payment.',
+            ...(amountReview && { data: amountReview }),
+          };
+        cashTender.cash_received = grossMinor / currencyPolicy.factor;
+        cashTender.change_due = (grossMinor - cashMinor) / currencyPolicy.factor;
+      }
     }
 
     // Customer

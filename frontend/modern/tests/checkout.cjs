@@ -206,6 +206,8 @@ module.exports=async function checkout(page,db){
     assert.equal(Number(sales[1].multi_payment.Card),15);
     assert.equal(Number(sales[1].multi_payment.Cash),upi?15:25);
     if(upi)assert.equal(Number(sales[1].multi_payment.Upi),10);
+    assert.deepEqual([sales[1].cash_received,sales[1].change_due],[100,upi?85:75]);
+    assert.equal(sales[1].cash_received-sales[1].change_due,Number(sales[1].multi_payment.Cash));
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     console.log('Customer creation, lookup, F7 preview and saved split passed');
 };

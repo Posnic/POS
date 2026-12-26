@@ -1822,6 +1822,71 @@ describe('SalesService', () => {
       }
     );
     test.each([
+      ['100', 24.75],
+      [75.25, 0],
+    ])('split cash received %s keeps register amounts net', async (received, change) => {
+      const multi_payment = { Cash: 75.25, Card: 100, Upi: 24.75 };
+      const result = await salesService.processSale(
+        makeSaleData({
+          register_id: 'reg001',
+          payment_mode: 'Cash, Card, Upi',
+          cash_received: received,
+          change_due: 999,
+          multi_payment,
+        }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result.status).toBe(true);
+      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+        sales_total: 200,
+        cash_received: Number(received),
+        change_due: change,
+        multi_payment,
+      });
+      expect(mockRegisterRepositoryInstance.reserveCheckout.mock.calls[0][0].entry).toMatchObject({
+        register_amount: 200,
+        multi_payment,
+      });
+    });
+
+    test.each([
+      [75.24, { Cash: 75.25, Card: 124.75 }],
+      ['75.251', { Cash: 75.25, Card: 124.75 }],
+      ['invalid', { Cash: 75.25, Card: 124.75 }],
+      [100, { Cash: 75, cash: 25, Card: 100 }],
+    ])('rejects invalid split cash %s before writes', async (received, multi_payment) => {
+      const result = await salesService.processSale(
+        makeSaleData({
+          register_id: 'reg001',
+          idempotencyKey: 'split-refusal',
+          payment_mode: 'Cash, Card',
+          cash_received: received,
+          multi_payment,
+        }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result.status).toBe(false);
+      expect(result.data).toEqual({
+        code: 'amount_review',
+        submission_outcome: 'not_saved',
+        request_id: 'split-refusal',
+      });
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+    });
+
+    test.each([
       [true, 230, 20],
       [false, 200, 50],
     ])(

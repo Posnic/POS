@@ -1692,9 +1692,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             }
             const quoteCustomer=quote.pricing.loyalty;
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
-            // Record what changed hands separately from the net sale. Keep
-            // split, wallet and credit tenders on their own allocation paths.
-            const handedOver=cashEdited && !changePanel.hidden && !allocation && !wallet && !credit
+            // Cash received is gross, even when only part of the bill is cash.
+            // The allocation stays net. The service computes the change.
+            const handedOver=cashEdited && !changePanel.hidden && (!allocation || allocation.Cash>0) && !wallet && !credit
                 ? {cash_received:amounts.parse(given.value)/scaleMoney} : {};
             const documented={...attributed,...(quote.fromQuotation?{}:notes.fields()),...handedOver};
             const forcePrint=quote.printRequested;
