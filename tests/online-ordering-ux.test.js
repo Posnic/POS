@@ -5097,3 +5097,16 @@ test('a localized cart refresh registers the fetched catalogue before coupon ent
   assert.strictEqual(registered, saved);
   assert.strictEqual(registered, validated);
 });
+
+test('cart offer text shows the percentage ceiling in shop money alongside minimum spend', () => {
+  const t = (text, args) => text.replace(/\{(\w+)\}/g, (_, key) => args[key]);
+  const words = vm.runInNewContext(lift(read('assets/cart/script.js'), 'offerWords') + '\nofferWords', { t });
+  const money = amount => '$' + amount.toFixed(2);
+  const offer = { type: 'percent', value: 25 };
+  assert.equal(words(offer, money), '25% off');
+  assert.equal(words({ ...offer, max_discount: 0 }, money), '25% off');
+  assert.equal(words({ ...offer, max_discount: '20' }, money), '25% off, up to $20.00');
+  assert.equal(words({ ...offer, max_discount: 20, min_bill: 50 }, money),
+    '25% off, up to $20.00 on orders over $50.00');
+  assert.equal(words({ type: 'fixed', value: 15, max_discount: 10 }, money), '$15.00 off');
+});
