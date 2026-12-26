@@ -647,7 +647,7 @@ async function run(){
             return;
         }
         if(process.argv.includes('--checkout')){
-            await require('./checkout.cjs')(page,fixture.db);
+            await require('./checkout.cjs')(page,fixture.db,session);
             assert.deepEqual(errors,[]);
             return;
         }
@@ -670,10 +670,11 @@ async function run(){
             await page.click('#barcode-mode');
             assert.equal(await page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed')),'true');
         }
-        let scans=0,reprices=0,searches=0;
+        let scans=0,reprices=0,searches=0,receiptReads=0;
         const track=request=>{
             if(barcodes){
                 const url=new URL(request.url());
+                if(url.pathname==='/sales/keyboard-receipt')receiptReads++;
                 if(url.pathname==='/sales/keyboard-preview'){
                     if(request.method()==='POST')reprices++;
                     if(url.searchParams.get('kind')==='search')searches++;
@@ -756,6 +757,7 @@ async function run(){
         if(barcodes){
             assert.equal(scans,count,'each fresh sale uses one live scan');
             if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
+            assert.equal(receiptReads,0,'ordinary sales do not fetch a receipt preview');
             assert.equal(reprices,0,'a simple first unit needs no extra pricing request');
         }
         const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
@@ -796,7 +798,7 @@ async function run(){
         }
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,
+        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,receiptReads,
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
         if(count===60)console.log(JSON.stringify({samples}));

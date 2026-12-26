@@ -954,8 +954,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     if(receipt && (refund || balance))receipt.connectActions(refund,balance);
     function showPaymentStatus(summary,saved) {
         const mobileStatus=get('#receipt-status');
+        const messages=[];
         for(const target of [status,mobileStatus]) {
             target.textContent=summary;
+            messages.push(target.firstChild);
             if(saved?.register_review_required) {
                 const warning=document.createElement('strong');
                 warning.className='register-warning';
@@ -963,6 +965,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                 target.prepend(warning);
             }
         }
+        return text=>{for(const node of messages)if(node?.isConnected)node.textContent=text;};
     }
     const holdControls=(hold || parked) && mountHolds(root,{t,notes,resumeClassic,
         recoverShift,
@@ -1713,9 +1716,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
             const mobileStatus=get('#receipt-status');
             const retryPoints=saved?.loyalty_pending && saved._id && saved.sale_number && recoverPoints;
-            const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,
-                points:quoteCustomer && !retryPoints ? outcome(saved,locale) : ''});
-            showPaymentStatus(summary,saved);
+            const points=quoteCustomer && !retryPoints ? outcome(saved,locale) : '';
+            const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,points});
+            const updateSummary=showPaymentStatus(summary,saved);
             if (saved?.sale_number) {
                 appendNumber(saved.sale_number,status,mobileStatus);
                 if(retryPoints){
@@ -1747,7 +1750,13 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                         }
                     });
                     const chargeTax=(documented.charges||[]).reduce((sum,charge)=>sum+charge.tax_amount,0);
-                    savedPreview({saved,basket,tax:priced.tax,chargeTax,shop,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
+                    savedPreview({saved,basket,tax:priced.tax,chargeTax,shop,status,mobileStatus,total,
+                        customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money,
+                        refreshed({payments,change}){
+                            const allocation=Object.fromEntries(payments.map(p=>[p.method,p.amount]));
+                            updateSummary(saleConfirmation(t,money,{total,allocation,change,points}));
+                        }
+                    });
                 } catch {
                     status.append(' · '+t('lang_sale_saved','Sale saved')+' · '+t('lang_print_unavailable','Print unavailable'));
                 }

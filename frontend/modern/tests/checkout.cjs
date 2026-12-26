@@ -1,6 +1,11 @@
 const assert=require('node:assert/strict');
 
-module.exports=async function checkout(page,db){
+module.exports=async function checkout(page,db,session){
+    const receiptStatus=(id,extra={})=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+        url:'sales/keyboard-receipt',data:JSON.stringify(data),quietStatuses:[400,403,404,409]
+    },()=>resolve(200),xhr=>resolve(xhr.status))),{
+        saleId:String(id),expectedBranch:session.branch,expectedUser:session.user,...extra
+    });
     const upi=process.argv.includes('--upi');
     const press=key=>page.keyboard.press(key);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
@@ -29,6 +34,7 @@ module.exports=async function checkout(page,db){
         assert.equal(await page.$('.sandbox-preview,.sandbox-receipt'),null);
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        assert.equal(await receiptStatus((await db.collection('sales').findOne())._id),403);
         console.log('Write-only cashier recovered one sale without access to preview');
         return;
     }
@@ -209,6 +215,66 @@ module.exports=async function checkout(page,db){
     assert.deepEqual([sales[1].cash_received,sales[1].change_due],[100,upi?85:75]);
     assert.equal(sales[1].cash_received-sales[1].change_due,Number(sales[1].multi_payment.Cash));
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
+    if(process.argv.includes('--correct-receipt')){
+        assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
+        const sale=sales[1];
+        const other='000000000000000000000000';
+        assert.equal(await receiptStatus(sale._id,{expectedUser:other}),409);
+        assert.equal(await receiptStatus(sale._id,{expectedBranch:other}),409);
+        assert.equal(await receiptStatus(sale._id,{amount:1}),400);
+        assert.equal(await receiptStatus(other),409);
+        await db.collection('branches').updateOne({_id:sale.branch_id},{$set:{allow_payment_correction:true}});
+        await tabTo('.sandbox-preview');await press('Enter');
+        await wait('.sandbox-receipt[open]');
+        await page.evaluate(async id=>{
+            const client=window.PosnicPro;
+            const url='sales/payment-correction/'+id;
+            const review=await new Promise((resolve,reject)=>client.get({url},resolve,()=>reject(Error('Correction review'))));
+            const data=JSON.stringify({revision:review.revision,requestId:crypto.randomUUID(),
+                payments:[{method:'Card',amount:40}],reason:'Wrong method selected'});
+            const result=await new Promise((resolve,reject)=>client.post({url,data,processData:false},resolve,
+                xhr=>reject(Error('Correction save '+xhr.status))));
+            if(!result.saved)throw Error('Correction refused');
+            window.print=()=>{window.printAttempts=(window.printAttempts||0)+1;};
+        },String(sale._id));
+        const print='.sandbox-receipt footer button:last-child';
+        await tabTo(print);await press('Enter');
+        await wait('.sandbox-receipt [role=status]:not([hidden])');
+        const checkCard=async()=>{
+            const text=await page.$eval('.sandbox-receipt dl:last-of-type',el=>el.innerText);
+            assert.match(text,/Card.*40[.]00/is);
+            assert.doesNotMatch(text,/cash|change|upi|85[.]00/i);
+        };
+        await checkCard();
+        assert.equal(await page.evaluate(()=>window.printAttempts||0),0);
+        for(const text of await page.$$eval('.sandbox-preview',buttons=>buttons.map(btn=>btn.parentElement.textContent))){
+            assert.match(text,/Card.*40[.]00/);
+            assert.doesNotMatch(text,/15[.]00|85[.]00|UPI/);
+        }
+        await shot('corrected');
+        await tabTo(print);await press('Enter');
+        await page.waitForFunction(()=>window.printAttempts===1,{timeout:5000});
+        await press('Escape');
+        await page.waitForFunction(()=>document.activeElement.id==='product-query');
+        await tabTo('.sandbox-preview');await press('Enter');
+        await wait('.sandbox-receipt[open]');
+        await checkCard();
+        assert.equal(await db.collection('sales').countDocuments(),2);
+        assert.equal(await db.collection('stocklogs').countDocuments(),2);
+        assert.equal((await db.collection('sales').findOne({_id:sale._id})).payment_corrections.length,1);
+        await db.collection('sales').updateOne({_id:sale._id},{$set:{payment_correction_pending:{id:'fixture'}}});
+        await tabTo(print);await press('Enter');
+        await wait('.sandbox-receipt section[hidden] + [role=status]');
+        assert.ok(await page.$eval('.sandbox-receipt section',el=>!el.checkVisibility()));
+        assert.equal(await page.evaluate(()=>window.printAttempts),1);
+        await db.collection('sales').updateOne({_id:sale._id},{$unset:{payment_correction_pending:''}});
+        await tabTo(print);await press('Enter');
+        await wait('.sandbox-receipt section:not([hidden])');
+        await checkCard();
+        assert.equal(await page.evaluate(()=>window.printAttempts),1);
+        console.log('STATE rechecked correction, one explicit print request, reopened Card only');
+        await press('Escape');
+    }
     console.log('Customer creation, lookup, F7 preview and saved split passed');
 };
 

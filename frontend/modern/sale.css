@@ -1847,6 +1847,7 @@
 .modern-sale .sandbox-receipt {
     inline-size:min(30rem,92vw); box-sizing:border-box; overflow-wrap:anywhere;
 }
+.modern-sale .sandbox-receipt > section[hidden] { display:none; }
 .modern-sale .sandbox-receipt > section { display:block; padding:0; overflow:visible; }
 @media screen {
     .modern-sale .sandbox-receipt[open] { display:flex; flex-direction:column; max-height:90dvh; }
@@ -1866,6 +1867,7 @@
     :is(html,body):has(.sandbox-receipt[open]) { background:white !important; height:auto; overflow:visible; }
     body:has(.sandbox-receipt[open]) > :not(.modern-sale),
     .modern-sale:has(.sandbox-receipt[open]) > :not(.sandbox-receipt),
+    .modern-sale .sandbox-receipt > [role=status],
     .modern-sale .sandbox-receipt footer { display:none !important; }
     .modern-sale:has(.sandbox-receipt[open]), .modern-sale .sandbox-receipt[open] {
         display:block; position:static; height:auto; max-height:none; overflow:visible;

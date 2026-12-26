@@ -148,9 +148,11 @@ async function keyboardSale(req, res, next, operation) {
       sales.checkPermission('sales', 'read', req.user) &&
       require('../services/loyalty-checkout').localCounterPoints();
     const listPoints = operation === 'pendingPoints';
-    if (listPoints || operation === 'recoverPoints') {
+    const receipt = operation === 'receipt';
+    if (receipt || listPoints || operation === 'recoverPoints') {
       res.set('Cache-Control', 'no-store');
-      if (!canUsePoints()) return res.sendStatus(403);
+      if (receipt ? !sales.checkPermission('sales', 'read', req.user) : !canUsePoints())
+        return res.sendStatus(403);
       const { expectedUser, expectedBranch, saleId } = req.body || {};
       if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
         return res.sendStatus(409);
@@ -170,12 +172,52 @@ async function keyboardSale(req, res, next, operation) {
         branch_id: branchId,
         created_by_id: new ObjectId(scope.userId),
         cashregister_id: { $in: register ? [register._id, String(register._id)] : [null, ''] },
-        loyalty_redeem_points: { $gt: 0 },
         is_deleted: { $ne: true },
         status: {
           $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED],
         },
       };
+      if (receipt) {
+        // Refresh tender only. A bill edit or return invalidates the local basket.
+        const sale = await db.collection('sales').findOne(
+          {
+            $and: [
+              eligible,
+              {
+                _id: new ObjectId(saleId),
+                payment_status: 'Paid',
+                payment_correction_pending: { $exists: false },
+                return_refund_lock: { $exists: false },
+                'return_refund_transactions.0': { $exists: false },
+                'paid_bill_corrections.0': { $exists: false },
+              },
+            ],
+          },
+          {
+            projection: {
+              sales_id: 1,
+              sales_total: 1,
+              payment_corrections: { $slice: -1 },
+              multi_payment: 1,
+              payment_mode: 1,
+              paid_amount: 1,
+              cash_received: 1,
+              change_due: 1,
+            },
+          }
+        );
+        if (!sale) return res.sendStatus(409);
+        const payments = require('../helpers/sale-payment-summary').rows(sale);
+        if (!payments.length && sale.sales_total !== 0) return res.sendStatus(409);
+        return res.json({
+          bill: sale.sales_id,
+          corrected: !!sale.payment_corrections?.length,
+          payments,
+          received: sale.cash_received,
+          change: sale.change_due,
+        });
+      }
+      eligible.loyalty_redeem_points = { $gt: 0 };
       if (listPoints) {
         // Start with outstanding local claims. Never scan the sale history on an item lookup.
         const pending = await db
@@ -532,5 +574,6 @@ async function keyboardSale(req, res, next, operation) {
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
 module.exports.pendingPoints = (req, res, next) => keyboardSale(req, res, next, 'pendingPoints');
 module.exports.recoverPoints = (req, res, next) => keyboardSale(req, res, next, 'recoverPoints');
+module.exports.receipt = (req, res, next) => keyboardSale(req, res, next, 'receipt');
 module.exports.review = (req, res, next) => keyboardSale(req, res, next, 'review');
 module.exports.record = (req, res, next) => keyboardSale(req, res, next, 'record');

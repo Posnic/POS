@@ -1,8 +1,18 @@
 import { tenderLabel } from './tender.mjs';
 // Keep previews ephemeral. Printing never resubmits an order or opens a drawer.
-export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,status,mobileStatus,total,allocation,change,customer,open,t,money}){
-    function show(){
-        if(!root.isConnected || root.querySelector('dialog[open]'))return;
+export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,status,mobileStatus,readPayment,refreshed,customer,open,t,money}){
+    const unavailable=t('lang_print_unavailable','Print unavailable');
+    let busy=false;
+    async function show(){
+        if(busy || !root.isConnected || root.querySelector('dialog[open]'))return;
+        busy=true;
+        const query=search.value;
+        const active=document.activeElement;
+        let current;
+        try{current=await readPayment();}catch{current=null;}
+        finally{busy=false;}
+        if(!root.isConnected || !status.contains(trigger) || root.querySelector('dialog[open]') ||
+            search.value!==query || document.activeElement!==active)return;
         const dialog=document.createElement('dialog');
         dialog.className='sandbox-receipt';
         dialog.setAttribute('aria-labelledby','sandbox-slip');
@@ -46,32 +56,67 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
             row(details,t('lang_items','Items')+' · '+taxLabel,money(tax-chargeTax));
         row(details,t('lang_sale_total','Sale total'),basket.total,true);
         const paid=append(body,'dl','');
-        const payments=allocation||{Cash:total};
-        for(const [name,value] of Object.entries(payments))row(paid,tenderLabel(t,name),value);
-        if(change>0 && payments.Cash>0){
-            row(paid,t('lang_cash_received','Cash received'),payments.Cash+change);
-            row(paid,t('lang_captain_change_to_return','Change to return'),change,true);
+        const notice=append(dialog,'p','');
+        notice.setAttribute('role','status');
+        function render(){
+            paid.replaceChildren();
+            body.hidden=!current;
+            if(current?.corrected)refreshed(current);
+            notice.hidden=!!current;
+            notice.textContent=current?'':unavailable+' · '+t('lang_desktop_retry','Try again');
+            if(!current)return;
+            for(const {method,amount} of current.payments)row(paid,tenderLabel(t,method),amount);
+            if(current.change>0){
+                row(paid,t('lang_cash_received','Cash received'),current.received);
+                row(paid,t('lang_captain_change_to_return','Change to return'),current.change,true);
+            }
         }
+        render();
         const footer=append(dialog,'footer','');
         const close=append(footer,'button',t('lang_close','Close'));
         const print=append(footer,'button',t('lang_print','Print'));
         print.className='primary';
         close.onclick=()=>dialog.close();
-        print.onclick=()=>{
+        const printLabel=print.textContent;
+        const retry=t('lang_desktop_retry','Try again');
+        if(!current)print.textContent=retry;
+        print.onclick=async()=>{
+            if(print.disabled)return;
             print.disabled=true;
-            try{window.print();}finally{print.disabled=false;}
+            try{
+                let next;
+                try{next=await readPayment();}catch{next=null;}
+                if(!dialog.open || !root.isConnected)return;
+                if(next && JSON.stringify(current)===JSON.stringify(next)){
+                    window.print();
+                    return;
+                }
+                current=next;
+                render();
+                print.textContent=current?printLabel:retry;
+                if(current){
+                    notice.hidden=false;
+                    notice.textContent=t('lang_retail_updated','Bill updated')+' · '+t('lang_retail_check','Check this bill');
+                    paid.scrollIntoView({block:'nearest'});
+                }
+            }finally{
+                print.disabled=false;
+                if(dialog.open && document.activeElement===document.body)print.focus();
+            }
         };
         dialog.onclose=()=>{dialog.remove();search.focus();};
         root.append(dialog);
         dialog.showModal();
         print.focus();
     }
+    let trigger;
     for(const target of [status,mobileStatus]){
         const button=document.createElement('button');
         button.type='button';
         button.className='sandbox-preview';
         button.setAttribute('aria-haspopup','dialog');
         button.textContent=t('lang_preview','Preview');
+        if(target===status)trigger=button;
         button.onclick=show;
         target.append(button);
     }
