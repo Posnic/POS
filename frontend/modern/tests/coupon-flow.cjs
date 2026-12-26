@@ -103,8 +103,8 @@ module.exports=async function couponFlow(page,{db,origin}){
     console.log('STATE revised coupon 36 to 38, retained line and no writes',
         await page.evaluate(()=>[document.activeElement.id,document.querySelector('#sale-cart > [role=status]').innerText]));
     // Expiry while the sale is open must never silently remove the saving.
-    const setExpiry=async end_date=>assert.equal((await db.collection('coupons').updateOne(
-        {_id:offer.insertedId},{$set:{end_date,calendar_zone:'Asia/Kolkata'}})).matchedCount,1);
+    const setExpiry=async (end_date,id=offer.insertedId)=>assert.equal((await db.collection('coupons').updateOne(
+        {_id:id},{$set:{end_date,calendar_zone:'Asia/Kolkata'}})).matchedCount,1);
     await setExpiry(new Date('2001-01-01T00:00:00Z'));
     await press('F2');
     await chord('Shift','F9');
@@ -123,9 +123,29 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#kb-save:disabled');
     await press('Enter');
     await wait('#coupon-code:focus');
+    const {_id,...terms}=await db.collection('coupons').findOne({_id:offer.insertedId});
+    const second=await db.collection('coupons').insertOne({...terms,code:'BAKE20',value:20,end_date:null});
+    await page.keyboard.sendCharacter('BAKE20');
+    await press('Enter');
+    await wait('#sale-coupon [type=submit]:focus:enabled');
+    assert.match(await page.$eval('#coupon-result',el=>el.innerText),/32[.]00/);
+    await press('Enter');
+    await wait('#kb-save:enabled');
+    assert.match(await page.$eval('#coupon',el=>el.innerText),/BAKE20/);
+    await page.select('.layout-choice','grid');
+    await setExpiry(new Date('2001-01-01T00:00:00Z'),second.insertedId);
+    await page.click('#review');
+    await wait('#confirm:enabled');
+    await page.click('#confirm');
+    await wait('#coupon-code:focus');
+    assert.equal(await page.$eval('#coupon-code',el=>el.value),'BAKE20');
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
     await press('Tab');
     await wait('#remove-coupon:focus');
     await press('Enter');
+    await wait('#review:enabled');
+    await page.select('.layout-choice','keyboard');
     await wait('#kb-save:enabled');
     await closed();
     assert.match(await page.$eval('.total output',el=>el.innerText),/40[.]00/);
