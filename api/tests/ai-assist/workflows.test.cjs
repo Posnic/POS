@@ -78664,3 +78664,17 @@ test('report preview clock ignores unrelated commands, multiple clocks and autom
   const watch={intent:'schedule_setup',schedule_request_id:'test-report-preview',schedule_setup:{frequency:'watch',report:'stockout_alert'}};
   assert.equal(await service.reviseClock('at noon',async()=>watch,{}),null);
 });
+
+test('report preview clock explains Community limits without proposing a delivery',async()=>{
+  cloud=false;subscriptionState='community';
+  const first=await ask("Every morning, send me yesterday's business summary.");
+  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+  for(const reply of [first,await follow('Make that 6 pm instead')]){
+    assert.equal(reply.intent,'help');
+    assert.match(reply.answer,/Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent./);
+    assert(!reply.schedule_setup&&!reply.schedule_request_id&&!reply.proposal&&!reply.action);
+  }
+  assert.match((await follow('how to find low stock ?')).answer,/Open Low Stock/);
+  assert.doesNotMatch((await follow('6 pm')).answer,/Scheduled reports require/);
+  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});

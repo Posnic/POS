@@ -1016,15 +1016,21 @@ function scheduleRequestId(doc, requestId) {
   );
 }
 
-// Only revise the latest unsaved preview. Keep the same create request so
-// submitting two versions cannot schedule duplicate deliveries.
-async function reviseClock(question, previous, context) {
+function clockReply(question) {
   const text = question.trim().replace(/\s+/g, ' ');
   const match =
     /^(?:please )?(?:(?:make|change|move|set) (?:it|that|the time)(?: to)? |instead )?(?:at )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)(?: instead)?(?: please)?[.!?]*$/i.exec(
       text
     );
   if (!match || (/^\d+$/.test(match[1]) && !/\bat\b/i.test(text))) return null;
+  return match[1].replace(/([ap])\.? ?m\.?$/i, '$1m');
+}
+
+// Only revise the latest unsaved preview. Keep the same create request so
+// submitting two versions cannot schedule duplicate deliveries.
+async function reviseClock(question, previous, context) {
+  const time = clockReply(question);
+  if (!time) return null;
   const last = await previous();
   const draft = last?.schedule_setup || last?.pending_schedule_clock;
   const requestId = last?.schedule_request_id;
@@ -1049,7 +1055,6 @@ async function reviseClock(question, previous, context) {
     )
   )
     return { saved: true };
-  const time = match[1].replace(/([ap])\.? ?m\.?$/i, '$1m');
   const clock = deliveryClock('at ' + time, draft.frequency, []);
   const revised = {};
   for (const key of [
@@ -1973,6 +1978,7 @@ module.exports = {
   managementSummary,
   setupFromQuestion,
   reviseClock,
+  clockReply,
   save,
   pause,
   requestRun,

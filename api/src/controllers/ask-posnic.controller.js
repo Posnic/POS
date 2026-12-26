@@ -1086,10 +1086,34 @@ class AskPosnicController {
       // Explicit schedule verbs or delivery details cannot match this closed grammar.
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
       // An exact page lookup needs help access, not a read of saved schedules.
-      const checkSchedules =
-        req.assistAccess.cloud &&
-        !requestedViews &&
-        !require('../services/assist-directory').pageDirections(question);
+      const directions = require('../services/assist-directory').pageDirections(question);
+      const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
+      if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
+        const requested =
+          /\b(?:schedule|send|email|notify|alert|monitor|remind|automatically)\b/i.test(question) &&
+          !schedules.managementRequest(question) &&
+          schedules.setupFromQuestion(question);
+        const previous =
+          !requested && req.body.conversation_id && schedules.clockReply(question)
+            ? await platform.previousAnswer(req, req.body.conversation_id, {
+                requireLastMessage: true,
+              })
+            : null;
+        if (requested?.report || previous?.schedule_help) {
+          const data = {
+            intent: 'help',
+            answer: 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
+          };
+          data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+            question,
+          });
+          await platform.saveMessage(req, data.conversation_id, 'assistant', {
+            ...data,
+            schedule_help: true,
+          });
+          return res.json({ type: 'success', data });
+        }
+      }
       if (checkSchedules && schedules.managementRequest(question)) {
         if (!isOwner(req))
           return res
