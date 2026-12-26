@@ -48,24 +48,35 @@ async function tableOrders(req, res, scope) {
     tests.push({ $or: [match('table_number', pattern), match('sales_id', pattern)] });
   }
   const db = await BaseModel.getDb();
-  const rows = await db
-    .collection('sales')
-    .find(
-      {
-        ...filter,
-        license: new ObjectId(scope.licenseId),
-        branch_id: new ObjectId(scope.branchId),
-        sale_process: 'KOT',
-        payment_status: { $nin: ['Paid', 'Cancelled'] },
-        dine_type: { $not: /^take[\s_-]*away$/i },
-        $and: [tableOccupancy(), { $expr: { $and: tests } }],
-      },
-      { projection: { table_number: 1, sales_id: 1 } }
-    )
-    .sort({ _id: -1 })
-    .skip(Number(start))
-    .limit(7)
-    .toArray();
+  const orders = db.collection('sales');
+  const query = {
+    ...filter,
+    license: new ObjectId(scope.licenseId),
+    branch_id: new ObjectId(scope.branchId),
+    sale_process: 'KOT',
+    payment_status: { $nin: ['Paid', 'Cancelled'] },
+    dine_type: { $not: /^take[\s_-]*away$/i },
+    $and: [tableOccupancy(), { $expr: { $and: tests } }],
+  };
+  const projection = { table_number: 1, sales_id: 1 };
+  // Rank before paging. A newer Table 12 must not displace Table 1.
+  const exact = '^' + searchPattern(term) + '$';
+  const rows = term.trim()
+    ? await orders
+        .aggregate([
+          { $match: query },
+          {
+            $project: {
+              ...projection,
+              exact: { $or: [match('table_number', exact), match('sales_id', exact)] },
+            },
+          },
+          { $sort: { exact: -1, _id: -1 } },
+          { $skip: Number(start) },
+          { $limit: 7 },
+        ])
+        .toArray()
+    : await orders.find(query, { projection }).sort({ _id: -1 }).skip(Number(start)).limit(7).toArray();
   res.set('Cache-Control', 'no-store');
   return res.json({
     branch: expectedBranch,
@@ -75,6 +86,7 @@ async function tableOrders(req, res, scope) {
       id: String(row._id),
       table: String(row.table_number),
       order: String(row.sales_id ?? ''),
+      exact: row.exact === true,
     })),
   });
 }

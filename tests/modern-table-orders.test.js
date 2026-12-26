@@ -24,8 +24,8 @@ async function setup(ctx){
     const pending=[];
     const client={get(options,done,fail){
         pending.push({offset:options.data.start,term:options.data.term,fail,
-            send(rows,more=false){done({branch:'a',user:'u',more,
-                rows:rows.map(id=>({id,table:id,order:'S-'+id}))});}});
+            send(rows,more=false,exact=[]){done({branch:'a',user:'u',more,
+                rows:rows.map(id=>({id,table:id,order:'S-'+id,exact:exact.includes(id)}))});}});
     }};
     tableOrders(query('main'),primary,client,()=>({branch,user:'u'}),(_,label)=>label);
     const next=async()=>{
@@ -111,4 +111,42 @@ test('a closed table never transfers selection to its replacement or another bra
     assert.equal(changed.offset,0);
     changed.send(['different']);
     assert.equal(query('nav a:focus'),null);
+});
+
+test('fast Enter waits for this search and never opens an ambiguous table',async ctx=>{
+    const {doc,next,query,key,primary}=await setup(ctx);
+    const input=query('input');
+    const opened=[];
+    query('nav').addEventListener('click',e=>{e.preventDefault();opened.push(e.target.hash);});
+    (await next()).send(['12','1']);
+    input.focus();
+    key('Enter');
+    assert.equal(doc.activeElement,query('nav a'));
+    const type=value=>{
+        input.focus();
+        input.value=value;
+        input.dispatchEvent(new doc.defaultView.Event('input'));
+    };
+    type('1');
+    key('Enter');
+    (await next()).send(['1','12'],true,['1']);
+    assert.deepEqual(opened,['#/kot_v2/1']);
+    type('Patio');
+    key('Enter');
+    (await next()).send(['a','b'],false,['a','b']);
+    assert.equal(doc.activeElement,query('nav a'));
+    type('3');
+    key('Enter');
+    const stale=await next();
+    type('34');
+    stale.send(['3']);
+    (await next()).send(['34']);
+    type('5');
+    key('Enter');
+    primary.focus();
+    input.focus();
+    (await next()).send(['5']);
+    assert.deepEqual(opened,['#/kot_v2/1']);
+    key('Enter');
+    assert.deepEqual(opened,['#/kot_v2/1','#/kot_v2/5']);
 });

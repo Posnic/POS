@@ -179,12 +179,23 @@ module.exports = async function diningEntry(page,{db,origin}) {
     console.log('STATE table arrows and page keys crossed 13 orders without opening a ticket');
     await page.keyboard.press('/');
     await page.waitForSelector('#table-query:focus');
+    await page.keyboard.type('1');
+    await checkPage('K-205','K-212','1–6');
+    await snap('exact-table');
+    await page.keyboard.press('Escape');
+    await page.keyboard.type('K-21');
+    await page.keyboard.press('Enter');
+    await focusOrder('K-216');
+    console.log('STATE exact Table 1 outranked 12 and ambiguous Enter focused without navigating');
+    await page.keyboard.press('/');
     await page.keyboard.type('No such table');
     await page.waitForFunction(()=>document.querySelector('.table-orders [role=status]').textContent==='No matches.');
     await page.keyboard.press('Escape');
     await page.keyboard.type('tIo [');
     await page.waitForFunction(()=>document.querySelector('.table-orders nav a')?.textContent.includes('Patio'));
     assert.equal(await page.$$eval(rows,els=>els.length),1);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
     await page.keyboard.press('Escape');
     await page.waitForSelector(rows);
     await page.click('.table-orders footer button:last-child');
@@ -194,9 +205,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await page.$$eval(rows,els=>els.length),1);
     await page.keyboard.press('/');
     await page.keyboard.type('k-204');
-    await page.waitForSelector(rows);
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
+    // Confirm before the debounced response reaches the input.
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
     const ticketTitle='.kv2-order header h2';

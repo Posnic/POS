@@ -38,10 +38,16 @@ export function tableOrders(main,primary,client,owner,t){
     prev.setAttribute('aria-keyshortcuts','PageUp');
     next.setAttribute('aria-keyshortcuts','PageDown');
     main.append(box);
-    let timer,serial=0,start=0;
+    let timer,serial=0,start=0,pending=false,enter=false,unique=false;
+    function choose(){
+        if(unique)list.firstChild?.click();
+        else list.firstChild?.focus();
+    }
+    input.addEventListener('blur',()=>{enter=false;});
     function reset(){
         clearTimeout(timer);
         serial++;
+        pending=enter=unique=false;
         list.replaceChildren();
         pager.hidden=true;
     }
@@ -50,11 +56,13 @@ export function tableOrders(main,primary,client,owner,t){
         if(focus)input.focus({preventScroll:true});
         reset();
         const token=serial;
+        pending=true;
         start=offset;
         status.textContent=t('lang_loading_3','Loading…');
         refresh.textContent=t('lang_refresh','Refresh');
         function failed(){
             if(token!==serial)return;
+            pending=enter=false;
             status.textContent=t('lang_unavailable','Unavailable');
             refresh.textContent=t('lang_retry','Retry');
             if(focus && document.activeElement===input)refresh.focus();
@@ -69,6 +77,11 @@ export function tableOrders(main,primary,client,owner,t){
                     !Array.isArray(data.rows))return failed();
                 // Another till may have settled the final order while paging.
                 if(offset && !data.rows.length)return load(0,0,document.activeElement===input && focus);
+                pending=false;
+                // Enter may arrive before the debounce or network reply. Only a
+                // unique match on the first page can open without confirmation.
+                unique=!offset && !!input.value.trim() && (data.rows.length===1 && !data.more ||
+                    data.rows[0]?.exact===true && !data.rows[1]?.exact);
                 let selected;
                 for(const row of data.rows){
                     const link=add('a',list);
@@ -88,7 +101,10 @@ export function tableOrders(main,primary,client,owner,t){
                 prev.disabled=!start;
                 next.disabled=!data.more;
                 range.textContent=data.rows.length?numbers.format(start+1)+(data.rows.length>1?'–'+numbers.format(start+data.rows.length):''):'';
-                if(focus && document.activeElement===input){
+                if(enter && document.activeElement===input){
+                    enter=false;
+                    choose();
+                }else if(focus && document.activeElement===input){
                     // A different order can occupy the same position after settlement.
                     if(focus.ticket)(selected || refresh).focus();
                     else (focus==='last'?list.lastChild:list.firstChild)?.focus();
@@ -117,6 +133,7 @@ export function tableOrders(main,primary,client,owner,t){
             if(input.value){input.value='';load(0);input.focus();}
             else primary.focus();
         }else if(target===input || target.parentNode===list){
+            if(e.key==='Enter' && e.repeat)return e.preventDefault();
             const forward=!pager.hidden && !next.disabled;
             const backward=!pager.hidden && !prev.disabled;
             if(e.key==='PageDown' && forward)next.click();
@@ -133,7 +150,10 @@ export function tableOrders(main,primary,client,owner,t){
                 else if(backward)load(start-size,0,'last');
                 else input.focus();
             }
-            else if(e.key==='Enter' && target===input)list.firstChild?.click();
+            else if(e.key==='Enter' && target===input){
+                if(pending)enter=true;
+                else choose();
+            }
             else return;
         }else return;
         e.preventDefault();
