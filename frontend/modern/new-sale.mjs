@@ -1717,7 +1717,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     }
     on(wide,'change',placeDocuments);
     placeDocuments();
-    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
+    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,coupon,
         showProducts(){
             if(catalogueDeferred && !search.value.trim())showCatalogue();
         },

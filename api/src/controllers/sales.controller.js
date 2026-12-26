@@ -1002,7 +1002,23 @@ class SalesController extends BaseController {
       // earns and spends nothing.
       if (processValue !== 'Hold') {
         await this.prepareLoyaltyRedemption(req, payload);
-        const coupon = await this.prepareCouponRedemption(req, payload);
+        // The reviewed till quotes against server-priced lines. The amount
+        // submitted by the cashier is a comparison only, never a discount.
+        const reviewed = payload.coupon_expected_discount !== undefined;
+        if (reviewed) {
+          if (context.branchSettings?.module_marketing_enable !== true)
+            return this.error(res, 'Coupons are unavailable for this branch.', 403);
+          if (typeof payload.coupon_code !== 'string' || !payload.coupon_code.trim() ||
+              !Number.isFinite(payload.coupon_expected_discount) || payload.coupon_expected_discount <= 0)
+            return this.error(res, 'Review the coupon before completing the sale.', 422);
+          context.counterCoupon = {
+            code: payload.coupon_code,
+            expected: payload.coupon_expected_discount,
+            total: Number(payload.sales_total),
+          };
+          payload.coupon_discount_value = 0;
+        }
+        const coupon = reviewed ? null : await this.prepareCouponRedemption(req, payload);
         if (coupon?.error) return this.error(res, coupon.error, 409);
         if (coupon?.quantityCoupon) context.quantityCoupon = coupon.quantityCoupon;
         if (coupon?.singleUseCoupon) context.singleUseCoupon = coupon.singleUseCoupon;

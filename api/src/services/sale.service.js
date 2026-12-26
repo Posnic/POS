@@ -838,7 +838,7 @@ const processSale = async (
       itemDiscountAmountMultiple = discountAmount > 0 ? discountAmount * itemQuantity : 0;
       itemDiscountPercentageMultiple =
         !(discountAmount > 0) && discountPercentage > 0 ? discountPercentage : 0;
-      if (context.quantityCoupon)
+      if (context.quantityCoupon || context.counterCoupon)
         couponLines.push({
           id: String(document._id),
           qty: itemQuantity,
@@ -1077,7 +1077,23 @@ const processSale = async (
 
     // Summing Totals (base on PHP-style item calculations)
     let sale_tot_amount = sumSaleLines(total_data, 'totalsales_Amount');
-    if (context.quantityCoupon) {
+    if (context.counterCoupon) {
+      const { code, expected } = context.counterCoupon;
+      const CouponService = require('./coupon.service');
+      const result = await new CouponService().validate(code, {
+        branchId,
+        customerId: data.customer_id,
+        billTotal: sale_tot_amount,
+        lines: couponLines,
+      }, licenseId);
+      if (!result.valid || !(result.data?.discount > 0))
+        return { status: false, message: result.message || 'Review the coupon before completing the sale.' };
+      data.coupon_code = result.data.code;
+      data.coupon_discount_value = result.data.discount;
+      if (result.data.singleUseCoupon) context.singleUseCoupon = result.data.singleUseCoupon;
+      if (!preview && result.data.discount !== expected)
+        return { status: false, message: 'The cart or offer changed. Apply the coupon again before payment.' };
+    } else if (context.quantityCoupon) {
       const { code, id: couponId, expected } = context.quantityCoupon;
       const CouponService = require('./coupon.service');
       const result = await new CouponService().validate(code, {
@@ -1221,6 +1237,12 @@ const processSale = async (
               'The outlet total differs from the displayed bill. Review prices and charges before saving.',
           };
       }
+    }
+    if (context.counterCoupon) {
+      const header = calculateSaleHeader(data, sale_tot_amount, context);
+      if (header.couponDiscountValue !== data.coupon_discount_value ||
+          (!preview && header.salesTotalForDoc !== context.counterCoupon.total))
+        return { status: false, message: 'The cart or offer changed. Apply the coupon again before payment.' };
     }
     const decisionPricing =
       preview || beforeCommit || beforeStockCommit || prepareAllocated

@@ -180,7 +180,8 @@ async function keyboardSale(req, res, next, operation) {
       ...(await demoData.filter(scope)),
       available_for_sale: { $ne: false },
     };
-    async function price({ items, customer_id, extra_discount, extra_discount_type }) {
+    const couponsEnabled = branch.module_marketing_enable === true;
+    async function price({ items, customer_id, extra_discount, extra_discount_type, coupon_code }) {
       const payload = {
         dine_type: '',
         customer_id: customer_id || '',
@@ -205,6 +206,7 @@ async function keyboardSale(req, res, next, operation) {
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
       const context = { ...scope };
+      if (coupon_code) context.counterCoupon = { code: coupon_code };
       if (
         Number(extra_discount) > 0 ||
         items.some(
@@ -227,7 +229,9 @@ async function keyboardSale(req, res, next, operation) {
         branch.enable_multi_payment === true
           ? methods.filter((method) => ['Card', 'Upi'].includes(method))
           : [];
-      return { status: true, data: { ...result.data, manualMethods, discountPolicy } };
+      const { couponCode, couponDiscountValue } = result.data.header;
+      const offer = coupon_code ? { coupon: { code: couponCode, discount: couponDiscountValue } } : {};
+      return { status: true, data: { ...result.data, ...offer, manualMethods, discountPolicy } };
     }
     if (req.method === 'GET') {
       // Older clients have no pager. Never let them mistake one page for the full shop.
@@ -316,6 +320,7 @@ async function keyboardSale(req, res, next, operation) {
           branch.sale_quick_edit_enable !== false &&
           canPos(req.user, 'price_override') &&
           canPos(req.user, 'discount_apply'),
+        couponsEnabled,
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
         canCreate,
@@ -380,7 +385,11 @@ async function keyboardSale(req, res, next, operation) {
       (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
     )
       return res.status(422).json({ message: 'Check item availability.' });
-    const result = await price({ items, customer_id, extra_discount, extra_discount_type });
+    const { coupon_code } = req.body;
+    if (coupon_code && !couponsEnabled) return res.sendStatus(403);
+    if (coupon_code && (typeof coupon_code !== 'string' || !coupon_code.trim()))
+      return res.sendStatus(422);
+    const result = await price({ items, customer_id, extra_discount, extra_discount_type, coupon_code });
     if (!result.status) return res.status(422).json({ message: result.message });
     return res.json(result.data);
   } catch (err) {

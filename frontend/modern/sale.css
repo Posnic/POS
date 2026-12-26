@@ -220,6 +220,12 @@
 .modern-sale .lines span { margin-inline-end: auto; }
 .modern-sale .discount { align-items: end; }
 .modern-sale .bill-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.modern-sale .bill-actions[hidden], .modern-sale .coupon-more[hidden] { display: none; }
+.modern-sale .coupon-more { flex: 1 1 auto; }
+.modern-sale .coupon-more summary { cursor: pointer; padding: 12px; min-height: 44px; }
+.modern-sale .coupon-more[open] button { width: 100%; min-height: 44px; }
+.modern-sale .kb-tools > #coupon { max-width: 18em; overflow-wrap: anywhere; font-weight: 600; }
+.modern-sale .kb-tools > #coupon bdi { display: inline; }
 .modern-sale .bill-actions button { flex: 1 1 115px; overflow-wrap: anywhere; }
 .modern-sale #sale-coupon { width: min(400px,95vw); }
 .modern-sale #sale-coupon form { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }

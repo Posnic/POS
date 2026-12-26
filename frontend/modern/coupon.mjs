@@ -7,6 +7,12 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     const charges=root.querySelector('#charges');
     if (charges) actions.append(charges);
     const launch=actions.firstElementChild;
+    const touchMore=document.createElement('details');
+    touchMore.className='coupon-more';
+    const summary=document.createElement('summary');
+    summary.textContent=t('lang_tab_more','More');
+    touchMore.append(summary);
+    actions.prepend(touchMore);
     const dialog=document.createElement('dialog');
     dialog.id='sale-coupon';
     dialog.setAttribute('aria-labelledby','coupon-title');
@@ -40,6 +46,28 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     }
     if (chooseCustomer) on(choose,'click',chooseCustomer);
     let current='', checked, request=0;
+    let workspace;
+    function place(next){
+        workspace=next;
+        touchMore.hidden=!!workspace || !!current;
+        actions.hidden=!!workspace && !charges;
+        const target=current ? workspace?.tools || actions : workspace?.menu || touchMore;
+        if(launch.parentElement!==target) {
+            if(current && workspace) target.insertBefore(launch,workspace.more);
+            else if(target===touchMore) touchMore.append(launch);
+            else target.prepend(launch);
+        }
+    }
+    on(summary,'keydown',event=>{
+        if(event.key==='Escape') touchMore.open=false;
+    });
+    on(dialog,'close',()=>{
+        if(signal.aborted || root.querySelector('dialog[open]'))return;
+        if(document.activeElement===document.body || document.activeElement===launch){
+            const target=current?launch:workspace?.more.querySelector('summary') || summary;
+            target.focus({preventScroll:true});
+        }
+    });
     function reset() {
         request++;
         checked=undefined;
@@ -55,6 +83,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         reset();
         input.value=current;
         remove.hidden=!current;
+        touchMore.open=false;
         dialog.showModal();
         input.select();
     });
@@ -112,6 +141,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     });
     function render(code,empty,offer) {
         current=code;
+        place(workspace);
         launch.disabled=empty;
         launch.textContent=title;
         if (code) launch.append(' ',isolate(code));
@@ -127,5 +157,5 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         input.focus();
         get('form').requestSubmit();
     }
-    return {render,customerChanged};
+    return {render,customerChanged,place};
 }
