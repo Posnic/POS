@@ -18,7 +18,8 @@ async function run(){
     try{
         const branches=fixture.db.collection('branches');
         const paymentEditor=process.argv.includes('--payment-editor');
-        if(paymentEditor){
+        const settingsTools=process.argv.includes('--settings-tools');
+        if(paymentEditor || settingsTools){
             const owner=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:'owner'},{$set:{'access.branch':{read:true,write:true}}});
             assert.equal(owner.matchedCount,1);
@@ -110,6 +111,11 @@ async function run(){
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
         if(headerBranches)return await headerBranches(page);
+        if(settingsTools){
+            process.env.DEMO_MODE='true';
+            await page.reload({waitUntil:'domcontentloaded'});
+            return await require('./settings-tools.cjs')(page);
+        }
         if(paymentEditor)return await require('./payment-editor.cjs')(page,fixture);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(process.argv.includes('--catalog-display'))return await require('./catalog-display.cjs')(page,fixture);

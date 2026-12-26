@@ -6,6 +6,8 @@
 .card:has(#core-tab-inventory.active #inv-sub-stock.active) > .card-footer,
 .card:has(#core-tab-inventory.active #inv-sub-expiry.active) > .card-footer,
 .card:has(#core-tab-inventory.active #inv-sub-mobile.active) > .card-footer,
+.card:has(#core-tab-payments.active #pay-sub-modes.active) > .card-footer,
+.card:has(#core-tab-payments.active #pay-sub-denom.active) > .card-footer,
 .card:has(#core-tab-payments.active #pay-sub-gateway.active) > .card-footer { display: none; }
 #receipt-designer button, #receipt-designer input, #receipt-designer select, #receipt-designer textarea { font: inherit; }
 #receipt-designer button:focus-visible, #receipt-designer input:focus-visible, #receipt-designer select:focus-visible, #receipt-designer textarea:focus-visible { outline: 3px solid #8bb6ff; outline-offset: 2px; }

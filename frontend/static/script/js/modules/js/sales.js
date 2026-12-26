@@ -14918,25 +14918,37 @@ $(function () {
     const ids = ['ai-assist-launch', 'posnic-desktop-fab'];
     const historyPage = document.getElementById('sales');
     const historyTools = historyPage?.querySelector('.sales-history-tools');
+    const settingsPage = document.getElementById('settings');
+    const general = settingsPage?.querySelector('#v-pills-general');
+    const heading = settingsPage?.querySelector('.settings-page-heading');
+    const settingsTools = heading && document.createElement('div');
+    if (settingsTools) {
+        settingsTools.className = 'settings-heading-tools';
+        heading.append(settingsTools);
+    }
     function alignTools() {
         const visible = !sale.hidden && sale.style.display !== 'none';
         if (!visible) rail?.classList.remove('sale-rail-resting');
         const target = visible ? header :
-            historyTools && !historyPage.hidden && historyPage.style.display !== 'none' ? historyTools : document.body;
+            historyTools && !historyPage.hidden && historyPage.style.display !== 'none' ? historyTools :
+            settingsTools && !settingsPage.hidden && settingsPage.style.display !== 'none' &&
+                general?.classList.contains('active') ? settingsTools : document.body;
         for (const id of ids) {
             const control = document.getElementById(id);
             if (!control || control.parentNode === target) continue;
             // Leave controls owned by other modules alone.
-            if (![document.body, header, historyTools].includes(control.parentNode)) continue;
+            if (![document.body, header, historyTools, settingsTools].includes(control.parentNode)) continue;
             if (target === document.body) target.append(control);
             else target.insertBefore(control, target.querySelector('#posnic-desktop-fab'));
         }
     }
     const observer = new window.MutationObserver(records => {
         if (records.some(record => record.target === sale || record.target === historyPage ||
+            record.target === settingsPage || record.target === general ||
             Array.from(record.addedNodes).some(node => ids.includes(node.id)))) alignTools();
     });
-    for (const view of [sale, historyPage]) {
+    if (general) observer.observe(general, {attributes:true, attributeFilter:['class']});
+    for (const view of [sale, historyPage, settingsPage]) {
         if (view) observer.observe(view, {attributes:true, attributeFilter:['style','hidden']});
     }
     observer.observe(document.body, {childList:true});

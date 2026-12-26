@@ -27,12 +27,15 @@ test('specialised Core Settings views hide only the duplicate outer footer', () 
   const dom = new JSDOM('<style>' + css + '</style>' + html);
   const { document, getComputedStyle } = dom.window;
   const footer = document.querySelector('#settings_edit_reset').parentElement;
-  for (const [tab, sub] of [['inventory', 'stock'], ['inventory', 'expiry'], ['inventory', 'mobile'], ['payments', 'gateway']]) {
+  for (const [tab, sub] of [['inventory', 'stock'], ['inventory', 'expiry'], ['inventory', 'mobile'], ['payments', 'gateway'], ['payments', 'modes'], ['payments', 'denom']]) {
     document.querySelectorAll('[id^="core-tab-"], [id^="inv-sub-"], [id^="pay-sub-"]').forEach(node => node.classList.remove('active'));
     document.querySelector('#core-tab-' + tab).classList.add('active');
     document.querySelector('#' + (tab === 'inventory' ? 'inv' : 'pay') + '-sub-' + sub).classList.add('active');
     assert.equal(getComputedStyle(footer).display, 'none', tab + '/' + sub);
   }
+  document.querySelector('#pay-sub-denom').classList.remove('active');
+  document.querySelector('#pay-sub-general').classList.add('active');
+  assert.notEqual(getComputedStyle(footer).display, 'none', 'Split Payment uses the general Save');
   assert.equal(document.querySelectorAll('#pay-sub-general button').length, 0);
   assert.equal(document.querySelectorAll('#tax-sub-general button').length, 1);
   assert.equal(document.querySelector('#sharing_save_btn'), null);

@@ -3340,6 +3340,51 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
 .settings-core-hint { display: none; font-size: 12px; }
 #settings:has(#v-pills-general.active) .settings-core-hint { display: inline; }
 
+/* Keep settings controls clear of the wrapped public demo disclosure. */
+#tax_discount_add .card-footer:has(#settings_edit_reset) button,
+#settings :is(#view_payment,#view_denom) :is(a,input,label) {
+    scroll-margin-block: 90px calc(var(--posnic-demo-height, 0px) + 14px);
+}
+#settings .settings-heading-tools { align-self:center; padding-inline-end:0; position:relative; z-index:1; }
+#settings .settings-page-heading .page-title { min-width:0; flex-shrink:1; overflow-wrap:anywhere; }
+#settings .settings-page-heading .settings-core-hint { flex:1 1 12rem; }
+@media (max-width: 767px) {
+    #settings .settings-page-heading { padding-inline:28px; }
+    #tax_discount_add > .card > .card-body { padding-inline:12px; }
+    #settings .settings-page-heading .settings-core-hint { order:1; flex-basis:100%; }
+    #settings .settings-page-heading .page-title { flex:1 1 6rem; }
+}
+#settings :is(#view_payment,#view_denom) tbody td:last-child :is(a,label) {
+    display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px;
+    margin:0 !important;
+}
+#settings :is(#view_payment,#view_denom) tbody td:last-child label { gap:6px; }
+#core-tab-payments :is(#pay-sub-modes,#pay-sub-denom) .table-responsive { container: payment-table / inline-size; }
+@media (max-width: 1100px) {
+    #core-tab-payments :is(#pay-sub-modes,#pay-sub-denom) .card-body { padding-inline:8px; }
+}
+@container payment-table (max-width: 420px) {
+    #settings :is(#view_payment,#view_denom) { display:block; width:100%; min-width:0; margin:0; }
+    #settings :is(#view_payment,#view_denom) thead {
+        position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+    }
+    #settings :is(#view_payment,#view_denom) tbody { display:block; }
+    #settings :is(#view_payment,#view_denom) tbody tr {
+        display:grid; grid-template-columns:minmax(0,1fr);
+        border-block-end:1px solid var(--theme-border-color); padding-block:8px;
+    }
+    #settings :is(#view_payment,#view_denom) tbody td {
+        width:auto; padding:4px; text-align:start !important; white-space:normal; overflow-wrap:anywhere;
+    }
+    #settings :is(#view_payment,#view_denom) tbody td:first-child { display:none; }
+    #settings :is(#view_payment,#view_denom) tbody td:nth-child(2) { font-weight:600; }
+    #settings :is(#view_payment,#view_denom) tbody td:last-child {
+        grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:4px;
+    }
+    #settings :is(#view_payment,#view_denom) tbody td:last-child label { margin-inline-end:auto !important; }
+    #settings :is(#view_payment,#view_denom) tbody td:last-child a { padding-inline:6px; }
+}
+
 /* Quotation preview: an A4 sheet on screen, edits in place. */
 #quotes_view_card { max-width: 900px; margin: 0 auto; }
 .q-sheet { background: #fff; padding: 34px 38px; border: 1px solid #e3e7ee; border-radius: 4px; color: #1a202c; }
@@ -8268,32 +8313,34 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sale_keys[open] { max-height:92vh; overflow:auto; }
 #sales_new .sale-header-time { margin-inline-start:auto; display:flex; align-items:center; gap:8px; max-width:100%; }
 #sales_new .sale-header-time input { min-width:0; flex:1 1 165px; }
+#settings .settings-heading-tools,
 #sales .sales-history-tools {
     display:flex; align-items:center; gap:6px; margin-inline-start:auto; padding-inline-end:10px;
 }
+#settings .settings-heading-tools:not(:has(> :not([hidden]))),
 #sales .sales-history-tools:empty { display:none; }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) :is(#ai-assist-launch,#posnic-desktop-fab) {
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) :is(#ai-assist-launch,#posnic-desktop-fab) {
     position:relative; inset:auto; z-index:30; flex:none; box-shadow:none;
 }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) #ai-assist-launch,
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) #posnic-desktop-fab .fab-btn {
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) #ai-assist-launch,
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) #posnic-desktop-fab .fab-btn {
     display:inline-flex; align-items:center; justify-content:center;
     width:44px; height:44px; min-width:44px; margin:0; padding:0;
     color:var(--theme-text-primary); background:var(--theme-card-bg);
     border:1px solid var(--theme-border-color); border-radius:8px; box-shadow:none;
 }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) #ai-assist-launch[hidden] { display:none; }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) #posnic-desktop-fab .fab-label {
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) #ai-assist-launch[hidden] { display:none; }
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) #posnic-desktop-fab .fab-label {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
 }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) #posnic-desktop-fab .fab-menu {
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) #posnic-desktop-fab .fab-menu {
     inset:auto; inset-block-start:calc(100% + 6px); inset-inline-end:0;
     min-width:min(250px,calc(100vw - 48px)); max-height:50vh;
 }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) :is(#ai-assist-launch,#posnic-desktop-fab .fab-btn):hover {
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) :is(#ai-assist-launch,#posnic-desktop-fab .fab-btn):hover {
     background:var(--theme-table-row-hover); border-color:var(--theme-primary-color);
 }
-:is(#sales_new .sale-header-time, #sales .sales-history-tools) :is(#ai-assist-launch,#posnic-desktop-fab .fab-btn):focus-visible {
+:is(#sales_new .sale-header-time, #sales .sales-history-tools, #settings .settings-heading-tools) :is(#ai-assist-launch,#posnic-desktop-fab .fab-btn):focus-visible {
     outline:2px solid var(--theme-text-primary); outline-offset:2px;
 }
 #sales_new .sale-drawer-icon {
