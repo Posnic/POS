@@ -2342,7 +2342,10 @@ PosnicPro.sales = {
         $("#save_submit").removeClass('disabled');
         
         // Taking payment must not silently reprice a bill already issued.
-        const savedPayable = Number(PosnicPro.sales.EditRecentSaleParams.sales_total);
+        const recorded = PosnicPro.sales.EditRecentSaleParams.recorded_bill;
+        const savedPayable = recorded && recorded.collectedTip
+            ? Number(recorded.sales_total) + recorded.collectedTip
+            : Number(PosnicPro.sales.EditRecentSaleParams.sales_total);
         const currentPayable = Number(PosnicPro.sales.extraDiscount.sale_new_tot);
         if (PosnicPro.sales.paymentOnlyMode === true &&
             (!Number.isFinite(savedPayable) || !Number.isFinite(currentPayable) ||
@@ -5471,6 +5474,19 @@ PosnicPro.sales.editSale = {
                 payment_mode_val = $('.payment_mode').val();
             }
 
+            // A single-method tender has radios but no split amount inputs.
+            // Persist the actual payment, since merchandise excludes the saved tip.
+            if (PosnicPro.sales.EditRecentSaleParams.recorded_bill?.collectedTip &&
+                !Object.keys(payments).length && $('#unpaid_payment_toggle').is(':checked') &&
+                !$('#wallet_balance').is(':checked') && !$('.payment-amount-input').length) {
+                const method = $('#payment_id .payment_mode:checked').attr('id');
+                const amount = PosnicPro.sales.payableCap();
+                if (method && amount > 0) {
+                    payment_mode_val = method;
+                    payments = { [method]: amount };
+                }
+            }
+
             var isKotPaymentOnlyFlow = (PosnicPro.sales.kotPaymentMode === true &&
                 PosnicPro.sales.paymentOnlyMode === true &&
                 PosnicPro.sales.EditRecentSaleParams &&
@@ -7878,6 +7894,15 @@ PosnicPro.sales.calculation = {
         outputVal = (PosnicPro.roundoff === true) ? Math.round(outputVal) : parseFloat(outputVal);
         var scale = 10 ** digits;
         outputVal = Math.round(outputVal * scale) / scale;
+        // Restore only an existing collection. It is outside merchandise,
+        // tax, discounts and branch rounding. Never add it to a return.
+        const recorded = PosnicPro.sales.EditRecentSaleParams?.recorded_bill;
+        const tip = recorded?.collectedTip || 0;
+        if (tip) { outputVal = Math.round((outputVal + tip) * scale) / scale; }
+        if (tip || PosnicPro.sales._recordedTipShown) {
+            PosnicPro.sales.showRecordedTip(tip, digits);
+            PosnicPro.sales._recordedTipShown = !!tip;
+        }
         $('#sales_new_grand_total').number(outputVal, digits);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
         // Update customer display with extra discount
@@ -7886,8 +7911,9 @@ PosnicPro.sales.calculation = {
         db.customerDisplay.get('3').then(function (data) {
             if (data && data.tender && data.tender.length > 0) {
                 var tender = data.tender[0];
-                if (extraDiscAmount > 0) {
-                    tender.extra_discount = extraDiscAmount.toFixed(digits);
+                if (extraDiscAmount > 0 || tip) {
+                    if (extraDiscAmount > 0) { tender.extra_discount = extraDiscAmount.toFixed(digits); }
+                    else { delete tender.extra_discount; }
                     tender.grand_total = outputVal.toFixed(digits);
                 } else {
                     delete tender.extra_discount;
@@ -9384,7 +9410,13 @@ PosnicPro.sales.recentMenu = {
         });
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
-            recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
+            recorded_bill: Object.freeze({
+                sales_total: result.sales_total,
+                updated_date: result.order_revision,
+                collectedTip: sale === 'edit' && String(result.tip_in_total) === 'true'
+                    && Number.isFinite(Number(result.tip_amount)) && Number(result.tip_amount) > 0
+                    ? Number(result.tip_amount) : 0
+            }),
             // Bind a return to the history the operator actually reviewed. Never
             // advance this snapshot on retry. Older responses keep legacy checks.
             expected_return_count: sale === 'return' && Array.isArray(result.items_return)
@@ -14463,6 +14495,17 @@ $(document).on('click', '#print_receipt_a4, #print_receipt_thermal', function ()
 /* The completed sale returns after the configured delay. Interaction pauses
  * a countdown; successful printing starts it again. Zero returns immediately. */
 /* Preview the configured print document with the current cart. */
+PosnicPro.sales.showRecordedTip = function (amount, digits) {
+    const note = $('.recorded-sale-tip');
+    if (!amount) { note.remove(); return; }
+    if (!note.length) {
+        $('<small class="recorded-sale-tip d-block"></small>').appendTo('#pay_hide');
+        $('<div class="recorded-sale-tip text-center"></div>').insertBefore('#tender_receipt_preview');
+    }
+    const label = $('.sale-tip-wrap .lang_tip_title').first().text().trim() || 'Tip';
+    $('.recorded-sale-tip').text(label + ' +' + amount.toFixed(digits));
+};
+
 PosnicPro.sales.renderTenderReceiptPreview = function () {
     PosnicPro.tenderReceipt.show();
 };

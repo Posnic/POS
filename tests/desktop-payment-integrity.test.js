@@ -219,11 +219,36 @@ function savedOrderSetup() {
   const barcode = source.indexOf('PosnicPro.sales.addByBarcode = function', mount);
   assert.ok(mount >= 0 && barcode > mount);
   win.eval(source.slice(mount, barcode));
+  win.eval(source.slice(source.indexOf('PosnicPro.sales.showRecordedTip = function'),
+    source.indexOf('PosnicPro.sales.renderTenderReceiptPreview = function')));
   load('PosnicPro.sales.recentMenu', 'editItems');
   load('PosnicPro.sales.calculation', 'salesTableRowCart');
   load('PosnicPro.sales.calculation', 'extraDiscoundCalculation');
   return { dom, $, sales, win };
 }
+
+test('editing keeps an included tip outside the item subtotal and clears it on the next bill', () => {
+  const { dom, $, sales } = savedOrderSetup();
+  $('body').append('<div id="pay_hide"></div><div id="tender_receipt_preview"></div>');
+  sales.openTenderModel = () => {};
+  const bill = {
+    sales_id: 'T-1', sales_total: 40, sales_sub_total: 40, tip_amount: 5.25, tip_in_total: true,
+    payment_status: 'Unpaid', sale_process: 'Add', extra_discount: 0, extra_discount_type: 'price',
+    items: [{ item_id: 'line1', item_name: 'Coffee', item_price: 40, item_quantity: 1,
+      item_discount: 0, item_discount_percentage: 0, tax: 0, tax_type: 'inclusive', company_price_total: 0 }]
+  };
+  sales.recentMenu.editItems('test-sale', bill, 'edit');
+  sales.calculation.extraDiscoundCalculation();
+  assert.equal(sales.extraDiscount.sale_new_tot, 45.25);
+  assert.equal(Number($('#grand_total').val()), 40);
+  assert.equal($('#pay_hide .recorded-sale-tip').text(), 'Tip +5.25');
+  assert.equal($('.recorded-sale-tip').length, 2);
+  sales.EditRecentSaleParams = [];
+  sales.calculation.extraDiscoundCalculation();
+  assert.equal(sales.extraDiscount.sale_new_tot, 40);
+  assert.equal($('.recorded-sale-tip').length, 0);
+  dom.window.close();
+});
 
 test('Azure saved Table 6 loads into payment at the printed total through real cart rows', () => {
   const { dom, $, sales, win } = savedOrderSetup();
