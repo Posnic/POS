@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "விருப்பத் தொகை",
+  "lang_record_sale": "விற்பனையைப் பதிவு செய்",
+  "lang_quick_default_name": "இயல்புநிலைப் பொருள் பெயர்",
+  "lang_quick_default_method": "இயல்புநிலைக் கட்டண முறை",
   "lang_lv_choose_each_field_once_and_name_every_attr": "ஒவ்வொரு புலத்தையும் ஒருமுறை மட்டும் தேர்ந்தெடுத்து ஒவ்வொரு பண்புக்கும் பெயரிடுங்கள்.",
   "lang_lv_apply_changes": "மாற்றங்களைப் பயன்படுத்து",
   "lang_lv_branch_changed_reopen_linked_variants": "கிளை மாறிவிட்டது. இணைக்கப்பட்ட வகைகளை மீண்டும் திறக்கவும்.",

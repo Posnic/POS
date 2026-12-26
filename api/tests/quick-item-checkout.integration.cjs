@@ -363,3 +363,98 @@ test('first register payment survives eight bill numbers already issued at a sib
   assert.equal(journal.register_sales[0].register_amount, 42);
   assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
 });
+
+test('counter open amount snapshots inclusive tax and tender, replays once and never writes Items', async () => {
+  const quick = require('../src/services/quick-sale');
+  const branch = await db.collection('branches').findOne({ _id: new ObjectId(context.branchId) });
+  const tax = { _id: new ObjectId(), branch_id: branch._id, license: branch.license, name: 'VAT', rate: 20 };
+  await db.collection('grouptax').insertOne(tax);
+  Object.assign(branch, { currencyCode: 'GBP', module_tax_enable: true, default_tax: tax._id,
+    quick_sale_name: 'Delivery', quick_sale_method: 'Cash', printall: true, sales_save_quick_items: true });
+  const config = await quick.configuration(db, branch);
+  const amount = 12.5;
+  const request = {
+    idempotencyKey: require('node:crypto').randomUUID(),
+    quick_sale: { branch: config.branch, currency: 'GBP', digits: 2, tax: config.tax.id,
+      method: 'Cash', name: 'Delivery' },
+    customer_name: 'Walk-in customer', sales_total: amount, payment_mode: 'Cash',
+    multi_payment: { Cash: amount }, cash_received: amount,
+    items: [{ item_id: config.id, item_name: 'Delivery', item_unit: 'qty', item_quantity: 1,
+      item_status: 'instant', sale_inline_item_price: amount, item_price_total: amount,
+      tax: 20, tax_type: 'inclusive' }],
+  };
+  const ctx = { ...context, counterCheckout: true, quickSaleAllowed: true, branchSettings: branch };
+  const submit = (changes = {}, policy = {}) => sales.processSale(structuredClone({ ...request, ...changes }),
+    '', 'Add', { ...ctx, ...policy });
+  const before = await db.collection('items').countDocuments();
+  const count = await db.collection('sales').countDocuments();
+  for (const invalid of [0, -1, 1.001, 1000001, Infinity]) {
+    assert.equal((await submit({ sales_total: invalid, multi_payment: { Cash: invalid } })).status, false);
+  }
+  assert.equal((await submit({}, { quickSaleAllowed: false })).status, false);
+  for (const change of [{ quick_sale_name: 'New' }, { quick_sale_enable: false }, { quick_sale_method: 'Card' }]) {
+    assert.equal((await submit({}, { branchSettings: { ...branch, ...change } })).status, false);
+  }
+  assert.equal((await submit({ items: [...request.items, ...request.items] })).status, false);
+  assert.equal((await submit({}, { branchSettings: { ...branch, register: [{}] } })).status, false);
+  assert.equal(await db.collection('sales').countDocuments(), count);
+  const result = await submit();
+  assert.equal(result.status, true, JSON.stringify(result));
+  assert.equal(result.data.print, true);
+  const saved = await db.collection('sales').findOne({ _id: new ObjectId(result.data.sales_id) });
+  assert.equal(saved.payment_status, 'Paid');
+  assert.equal(saved.sales_total, amount);
+  assert.equal(saved.cash_received, amount);
+  assert.equal(saved.items[0].item_status, 'instant');
+  assert.equal(saved.items[0].item_name, 'Delivery');
+  assert.equal(saved.items[0].tax, 20);
+  assert.equal(saved.items[0].track_inventory, false);
+  const report = require('../src/services/business-metrics').saleContribution(saved, {
+    id: branch._id, license: branch.license, currency: 'GBP', currencyDigits: 2, timezone: 'Europe/London',
+  });
+  assert.equal(report.entries[0].billedSalesMinor, 1250);
+  assert.equal(report.entries[0].completedSales, 1);
+  assert.equal((await submit({ idempotencyKey: require('node:crypto').randomUUID() })).status, true);
+  await db.collection('payment_method').insertOne({ branch_id: branch._id, license: branch.license,
+    payment_field: 'Cash', enabled: false });
+  assert.equal((await submit()).data.duplicate, true);
+  const rejected = await submit({ idempotencyKey: require('node:crypto').randomUUID() });
+  assert.equal(rejected.data.submission_outcome, 'not_saved');
+  assert.equal(await db.collection('sales').countDocuments(), count + 2);
+  const returned = await require('../src/repositories/sale.repository').returnSalesOrder({
+    sales_id: String(saved._id), items: [], items_return: saved.items, extra_discount: 0,
+    extra_discount_type: 'percent', round_off_check: false, print: false,
+  });
+  assert.equal(returned.status, true, JSON.stringify(returned));
+  const refunded = await db.collection('sales').findOne({ _id: saved._id });
+  assert.equal(refunded.sale_process, 'FullReturn');
+  assert.equal(Number(refunded.items_return_total), amount);
+  assert.equal(await db.collection('items').countDocuments(), before);
+});
+
+test('quick tender configuration follows outlet, region, approvals and shop identity', async () => {
+  const quick = require('../src/services/quick-sale');
+  const sales = { write: true };
+  assert.equal(quick.allowed({ access: { sales } }), true);
+  assert.equal(quick.allowed({ access: { sales: { write: false } } }), false);
+  assert.equal(quick.allowed({ access: { sales, pos: { quick_sale: false } } }), false);
+  assert.equal(quick.allowed({ access: { sales, pos_manager_approval: ['quick_sale'] } }), false);
+  const branch = { _id: new ObjectId(), license: new ObjectId(), country: 'IN' };
+  const first = await quick.configuration(db, branch);
+  assert.deepEqual(first.methods, ['Cash', 'Card', 'Upi']);
+  const other = await quick.configuration(db, { ...branch, _id: new ObjectId(), country: 'AU' });
+  assert.deepEqual(other.methods, ['Cash', 'Card']);
+  assert.equal(first.id, other.id);
+  assert.notEqual(first.id, quick.identity(new ObjectId()));
+  await db.collection('payment_method').insertMany([
+    { payment_field: 'Cash', enabled: false },
+    { payment_field: 'Card', terminal: true },
+    { payment_field: 'QR Pay' },
+    { payment_field: 'Bank', requires_reference: true },
+    { payment_field: 'Voucher' },
+  ].map(row => ({ ...row, license: branch.license, branch_id: branch._id })));
+  const configured = await quick.configuration(db, branch);
+  assert.deepEqual(configured.methods, ['Voucher']);
+  assert.equal(configured.method, '');
+  assert.equal(other.method, 'Cash');
+});
