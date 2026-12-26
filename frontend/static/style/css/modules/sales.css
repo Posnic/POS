@@ -866,3 +866,16 @@ body.customer-display .contentbar {
 .saleshist-split #sales_list_rows .sl-table { grid-area:dining; }
 .saleshist-split #sales_list_rows .sl-caption { display:inline; color:var(--theme-text-secondary); }
 .saleshist-split #sales_list_rows .rs-pill { max-width:100%; white-space:normal; }
+/* Carry the selection border on the entire bill, including the gaps between cells. */
+.saleshist-split #sales_list_rows tr.sales-row.is-active {
+    border-block:1px solid var(--theme-border-color);
+    border-inline-start:3px solid var(--theme-primary-color);
+    padding-inline-start:11px;
+}
+.saleshist-split #sales_list_rows tr.sales-row:is(.is-active, :hover) > td {
+    background:transparent !important;
+    border:0 !important;
+}
+.saleshist-split #sales_list_rows tr.sales-row:hover:not(.is-active) {
+    background:var(--theme-table-row-hover) !important;
+}

@@ -169,6 +169,9 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const layout=await page.evaluate(()=>{
     const rail=document.querySelector('#sales_list_rows').getBoundingClientRect();
     const amounts=[...document.querySelectorAll('#sales_list_rows .sl-amount bdi')];
+    const current=document.querySelector('#sales_list_rows tr.sales-row.is-active');
+    if(!current || parseFloat(getComputedStyle(current).borderInlineStartWidth)<3 ||
+        [...current.cells].some(cell=>parseFloat(getComputedStyle(cell).borderBottomWidth)>0)) return false;
     return amounts.length===3 && amounts.every(el=>{
         const box=el.getBoundingClientRect();
         return box.width>0 && box.left>=rail.left-1 && box.right<=rail.right+1;
