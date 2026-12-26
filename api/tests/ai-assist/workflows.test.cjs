@@ -4877,6 +4877,26 @@ test('removing a local chat only affects that operator and leaves feedback evide
   const feedback=await db.collection('ai_assist_feedback_receipts').findOne({_id:reply.exchange_id});
   assert.equal(feedback.vote.rating,'helpful');
 });
+test('concise approved help keeps the complete answer and its citation without pasting unrelated passages',async t=>{
+  await setMode('ask');
+  const ai=require('../../src/services/ai.service');
+  t.mock.method(ai,'available',async()=>false);
+  const docs=db.collection('ask_posnic_documents');
+  const group=new ObjectId();
+  t.after(()=>docs.deleteMany({group}));
+  const answer='A winter catalogue lists seasonal goods. Only managers can publish it.';
+  const text=['Sales history is sorted by date. '.repeat(10),answer,'Item labels are printed separately. '.repeat(10)].join('\n\n');
+  const source=(title,content)=>({group,license:String(license),status:'published',visibility:'customer',kind:'markdown',
+    title,content,chunks:[content],revision:'1'});
+  await docs.insertMany([source('Seasonal guide',text),source('Catalogue printing','Print a catalogue from the register.'),
+    {...source('Winter catalogue','A winter catalogue contains private details.'),visibility:'internal'}]);
+  const reply=await ask('What is a winter catalogue?');
+  assert.equal(reply.answer,answer);
+  assert.equal(reply.verified,true);
+  assert.deepEqual(reply.citations.map(c=>c.title),['Seasonal guide']);
+  assert.match(reply.citations[0].source_version,/^[a-f0-9]{64}$/);
+});
+
 test('grounded chat lists only verified sources and invalidates a retired passage',async t=>{
   const ai=require('../../src/services/ai.service');
   const docs=db.collection('ask_posnic_documents');
@@ -26806,7 +26826,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|support|(?:physical-stock\/[a-f0-9]{64}|transfers\/[a-f0-9]{24})\/(?:confirm|cancel)|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|support|documents\/[a-f0-9]{24}|(?:physical-stock\/[a-f0-9]{64}|transfers\/[a-f0-9]{24})\/(?:confirm|cancel)|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -57276,6 +57296,57 @@ test('physical stock replies keep damage, loss and counted totals distinct until
   const single=await ask('Record loss 3');
   assert.ok(single.stock_form&&!single.conversation_id);
   assert.equal(await balance(),10);assert.equal((await logs()).length,0);
+});
+
+test('physical stock quantity corrections stay with the reviewed product and recheck balances',async()=>{
+  await setMode('ask');
+  const items=db.collection('items');
+  const id=await item('TEA',{name:'Green tea',unit:'packs',available_quantity:10});
+  const next=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  for(const [prompt,correction,mode,after] of [
+    ['Record damage 12 SKU TEA','2','damage',8000],
+    ['Record loss 20 Green tea','Actually, 3 packs','loss',7000],
+    ['I counted 1 kg of SKU TEA','make that 0 packs','count',0],
+  ]){
+    const issue=await ask(prompt);
+    assert.ok(!issue.stock_review&&!issue.stock_input&&!issue.stock_form&&issue.conversation_id,issue.answer);
+    const review=await next(issue,correction);
+    assert.equal(review.stock_snapshot?.itemId,String(id),prompt+' / '+correction+' / '+review.answer);
+    assert.equal(review.stock_snapshot.mode,mode);
+    assert.equal(review.stock_snapshot.after,after);
+    await post('physical-stock/'+review.stock_review+'/cancel');
+  }
+  const wrong=await next(await ask('Record damage for SKU TEA'),'2 kg');
+  assert.match(wrong.answer,/stocked in packs/);
+  const high=await next(wrong,'15 packs');
+  assert.match(high.answer,/Only 10/);
+  await items.updateOne({_id:id},{$set:{available_quantity:4}});
+  const short=await next(high,'5');
+  assert.match(short.answer,/Only 4/);
+  assert.ok(!short.stock_review);
+  const ok=await next(short,'2 packs');
+  assert.equal(ok.stock_snapshot.before,4000);
+  assert.equal(ok.stock_snapshot.after,2000);
+  await post('physical-stock/'+ok.stock_review+'/cancel');
+  const start=()=>ask('Record damage 8 SKU TEA');
+  const stopped=await next(await start(),'cancel');
+  assert.match(stopped.answer,/cancelled/i);
+  assert.ok(!(await next(stopped,'2')).stock_review);
+  const expired=await start();
+  await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},{$set:{'messages.1.payload.stock_input.expires':1}});
+  assert.match((await next(expired,'2 packs')).answer,/expired/i);
+  const blocked=await start();
+  await setMode('read');
+  await post('ask',{question:'actually 1 pack',conversation_id:blocked.conversation_id},{status:403});
+  await setMode('ask');
+  const changed=await start();
+  await items.updateOne({_id:id},{$set:{itemid:'OTHER'}});
+  await item('TEA',{name:'Second tea',unit:'packs',available_quantity:9});
+  const retry=await next(changed,'1');
+  assert.ok(!retry.stock_review);
+  assert.match(retry.answer,/changed/i);
+  assert.equal((await items.findOne({_id:id})).available_quantity,4);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
 });
 
 test('Community stock changes explain access without preparing adjustments',async()=>{
