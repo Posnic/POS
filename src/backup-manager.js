@@ -578,19 +578,38 @@ class BackupManager {
         !c || typeof c.name !== 'string' || !c.name || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
       }
+      const names = new Set();
+      const hashes = [];
+      let checkedDocuments = 0;
       for (const c of manifest.collections) {
+        if (names.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
+        names.add(c.name);
         const file = path.join(backupFolder, `${c.name}.json.gz`);
         if (fs.existsSync(file) && !this._isInside(backupFolder, file)) throw new Error('Backup file escapes selected folder');
         // Validate every collection before any existing data can be replaced.
         if (c.error || !fs.existsSync(file)) throw new Error('Incomplete backup: ' + c.name);
         const json = zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
-        if (c.hash && crypto.createHash('sha256').update(json).digest('hex') !== c.hash) {
+        const actualHash = crypto.createHash('sha256').update(json).digest('hex');
+        hashes.push(`${c.name}:${actualHash}`);
+        if (c.hash && actualHash !== c.hash) {
           throw new Error('Backup checksum mismatch: ' + c.name);
         }
         const docs = require('bson').EJSON.parse(json, { relaxed: false });
         if (!Array.isArray(docs) || docs.some(d => !d || typeof d !== 'object' || Array.isArray(d)) ||
             (typeof c.documents === 'number' && docs.length !== c.documents)) {
           throw new Error('Invalid backup documents: ' + c.name);
+        }
+        checkedDocuments += docs.length;
+      }
+      // Recompute the export digest from actual contents before connecting.
+      // Older exports without an aggregate digest retain per-file validation.
+      if (manifest.version === '2.0' && manifest.format === 'ejson') {
+        if (manifest.dataHash !== undefined &&
+            crypto.createHash('sha256').update(hashes.sort().join('|')).digest('hex') !== manifest.dataHash) {
+          throw new Error('Backup collection set checksum mismatch');
+        }
+        if (manifest.totalDocuments !== undefined && manifest.totalDocuments !== checkedDocuments) {
+          throw new Error('Backup document total mismatch');
         }
       }
       const backupSize = this._getFolderSize(backupFolder);

@@ -77,3 +77,38 @@ for (const problem of ['deleted file', 'damaged data', 'missing manifest entry',
     assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(next.path, 'sales.json.gz'))).toString(), json);
   });
 }
+
+for (const change of ['omit empty collection', 'duplicate', 'wrong total', 'reordered', 'legacy']) {
+  test('restore checks the complete collection set before writes: ' + change, async t => {
+    const { manager, root } = setup(t);
+    const digest = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const folder = path.join(root, 'posnic-backup-verify');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => {
+      const json = name === 'sales' ? '[{"total":42}]' : '[]';
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(json));
+      return { name, hash: digest(json), documents: JSON.parse(json).length };
+    });
+    const manifest = {
+      version: '2.0', format: 'ejson', collections, totalDocuments: 1,
+      dataHash: digest(collections.map(c => c.name + ':' + c.hash).sort().join('|'))
+    };
+    if (change === 'omit empty collection') collections.pop();
+    if (change === 'duplicate') collections.push(collections[1]);
+    if (change === 'wrong total') manifest.totalDocuments++;
+    if (change === 'reordered') collections.reverse();
+    if (change === 'legacy') {
+      manifest.version = '1.0';
+      delete manifest.dataHash;
+      delete manifest.format;
+    }
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest));
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    if (change === 'reordered' || change === 'legacy') {
+      assert.match(result.error, /Database must not be touched/);
+    } else {
+      assert.match(result.error, /collection set checksum mismatch|Duplicate backup collection|document total mismatch/);
+    }
+  });
+}
