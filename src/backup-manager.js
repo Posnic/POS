@@ -112,6 +112,46 @@ class BackupManager {
     }
   }
 
+  // The previous copy may have been deleted, moved or damaged. Keep the
+  // fresh dump whenever the earlier copy cannot be checked against it.
+  _hasIntactCopy(root, dataHash, collections) {
+    try {
+      const previous = this.loadHistory().find(entry => entry.status === 'success' && entry.hash === dataHash);
+      if (!previous || !path.isAbsolute(previous.path) ||
+          !path.basename(previous.path).startsWith('posnic-backup-') ||
+          fs.lstatSync(previous.path).isSymbolicLink() ||
+          path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
+      const read = name => {
+        const file = path.join(previous.path, name);
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+        try {
+          const opened = fs.fstatSync(fd, { bigint: true });
+          const entry = fs.lstatSync(file, { bigint: true });
+          if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+              path.dirname(fs.realpathSync(file)) !== fs.realpathSync(previous.path) ||
+              !this._isInside(root, file)) throw new Error('Missing backup file');
+          return fs.readFileSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+      };
+      const manifest = JSON.parse(read('manifest.json').toString('utf8'));
+      if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
+          manifest.dataHash !== dataHash || !Array.isArray(manifest.collections) ||
+          manifest.collections.length !== collections.length) return false;
+      const saved = new Map(manifest.collections.map(c => [c.name, c]));
+      return collections.every(c => {
+        const old = saved.get(c.name);
+        if (!old || old.error || old.documents !== c.documents || old.hash !== c.hash ||
+            /[\\/\0]/.test(c.name)) return false;
+        const json = zlib.gunzipSync(read(c.name + '.json.gz'));
+        return crypto.createHash('sha256').update(json).digest('hex') === c.hash;
+      });
+    } catch {
+      return false;
+    }
+  }
+
   loadHistory() {
     try {
       if (fs.existsSync(this.historyPath)) {
@@ -172,7 +212,8 @@ class BackupManager {
       if (collections.some(c => c.error)) throw new Error('Backup incomplete: one or more collections could not be exported');
       
       // Deduplication: if hash matches last backup, skip
-      if (!options.force && config.lastBackupHash && config.lastBackupHash === dataHash) {
+      if (!options.force && config.lastBackupHash && config.lastBackupHash === dataHash &&
+          this._hasIntactCopy(config.path, dataHash, collections)) {
         console.log('[BackupManager] No data changes since last backup - skipping');
         // Remove the just-created folder since it's a duplicate
         try { this._deleteFolder(backupFolder); } catch (e) {}

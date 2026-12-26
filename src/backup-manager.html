@@ -672,10 +672,12 @@
             
             toast.innerHTML = `
                 <span class="toast-icon">${icon}</span>
-                <span class="toast-msg">${message}</span>
+                <span class="toast-msg"></span>
                 <span class="toast-close">✕</span>
             `;
             
+            toast.querySelector('.toast-msg').textContent = message;
+            toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
             toast.querySelector('.toast-close').addEventListener('click', () => toast.remove());
             container.appendChild(toast);
             
@@ -848,16 +850,16 @@
                 b.innerHTML = '<span class="spinner"></span> Running backup...';
             });
             
-            showToast('Backup started...', 'info');
+            // Both buttons show progress until the manual run completes.
             
             try {
                 const result = await api.runBackupNow(false);
                 
                 if (result.success) {
                     if (result.skipped) {
-                        showToast('No data changes - backup skipped (deduplication)', 'warning');
+                        showToast('No changes. Kept the existing backup.', 'info');
                     } else {
-                        showToast(`✅ Backup complete! ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
+                        showToast(`Backup complete. ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
                     }
                     // Refresh
                     loadOverview();
