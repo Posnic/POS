@@ -11,7 +11,7 @@ const money = require('../utils/currency');
 const { quantity } = require('./business-stock-facts');
 
 const { ObjectId } = require('mongodb');
-const { chatLines } = require('./ai-assist-order-lines');
+const { chatLines, startsWithQuantity } = require('./ai-assist-order-lines');
 const { parse } = require('./ask-posnic-sale-draft.service');
 
 // Parse the purchase target independently of the item list. Keep product
@@ -378,9 +378,10 @@ async function review(req, question, preferences, request) {
       intent: 'purchase_return_review',
       link: '#/receivings',
       answer:
-        'Which purchase are you returning to the supplier? ' +
-        (refs.length ? 'Choose a recent purchase or enter' : 'Enter') +
-        ' “purchase” followed by the receipt number. You can also specify the goods, for example “Return 2 tea from purchase PUR-123”.',
+        'Which purchase are you returning to the supplier?\n' +
+        (refs.length
+          ? 'Choose a purchase below or type its receipt number.'
+          : 'Enter the purchase receipt number.'),
       suggestions: [...new Set(refs)].map((ref) => 'Return purchase ' + ref),
       pending_supplier_receipt: String(branchId),
     };
@@ -388,7 +389,10 @@ async function review(req, question, preferences, request) {
       question,
     });
     if (data.conversation_id)
-      await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+      await platform.saveMessage(req, data.conversation_id, 'assistant', {
+        ...data,
+        ...(request.description && { pending_return_items: request.description }),
+      });
     return data;
   }
   let receipt;
@@ -447,7 +451,8 @@ async function review(req, question, preferences, request) {
           branch: String(branchId),
           revision: returns.reviewRevision(receipt),
         };
-        data.answer += ' Or tell me which items to return here, including quantities.';
+        data.answer =
+          'Purchase ' + name + ' · What are you returning?\nEnter the quantity and item name.';
         data.suggestions = ['Return all delivered items to supplier'];
       }
     } else if (receipt.stock_movement_pending) {
@@ -484,18 +489,43 @@ async function review(req, question, preferences, request) {
   return data;
 }
 
-async function resolveRequest(req, question) {
-  const text = purchasePhrase(question);
-  if (
+function intake(text) {
+  return (
     /^(?:(?:please|can you|could you|i want to|i need to) )*(?:(?:process|make|start|record|create|prepare|open|handle) )?(?:(?:a|the|my|our|new) )*(?:supplier|vendor|purchase) returns?$/i.test(
       text
     ) ||
     /^(?:please )?(?:return|send back) (?:goods|items|products|stock) to (?:the |a |my )?(?:supplier|vendor)$/i.test(
       text
     )
+  );
+}
+
+function guidance(question, community) {
+  const text = purchasePhrase(question);
+  const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
+  if (!community && !how.test(text)) return null;
+  const task = text.replace(how, '');
+  if (
+    !intake(task) &&
+    !/^return (?:a |the |my )?purchase$/i.test(task) &&
+    !requestDetails(task) &&
+    !/^(?:return|send back) .+ to (?:the |a |my )?(?:supplier|vendor)$/i.test(task)
   )
-    return { choosePurchase: true };
-  if (req.body.conversation_id && /^(?:purchase(?: receipt)? |supplier delivery |#)/i.test(text)) {
+    return null;
+  return 'In Purchases, open the receipt and choose More → Return items.\nCheck the quantities and credit before confirming.';
+}
+
+async function resolveRequest(req, question) {
+  const text = purchasePhrase(question);
+  if (intake(text)) return { choosePurchase: true };
+  const explicit = requestDetails(question);
+  const bare = /^[\w][\w./-]{0,79}$/.test(text) && /\d/.test(text);
+  if (
+    req.body.conversation_id &&
+    (bare ||
+      (explicit?.reference && !explicit.description && !explicit.all) ||
+      /^(?:purchase(?: receipt)? |supplier delivery |#)/i.test(text))
+  ) {
     const previous = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });
@@ -503,22 +533,28 @@ async function resolveRequest(req, question) {
       previous?.intent === 'purchase_return_review' &&
       previous.pending_supplier_receipt === String(req.tenantContext.branchId)
     ) {
-      const target = requestDetails((text.startsWith('#') ? 'Return purchase ' : 'Return ') + text);
-      if (target?.reference) return target;
+      const target =
+        explicit ||
+        requestDetails((bare || text.startsWith('#') ? 'Return purchase ' : 'Return ') + text);
+      if (target?.reference) return { ...target, description: previous.pending_return_items };
     }
   }
-  const explicit = requestDetails(question);
-  if (explicit || !req.body.conversation_id) return explicit;
+  if (explicit) return explicit;
+  const supplierItems =
+    /^(?:please )?(?:return|send back) (.+) to (?:the |my |a )?(?:supplier|vendor)$/i.exec(
+      text
+    )?.[1];
+  if (!supplierItems && !req.body.conversation_id) return null;
   const full =
     /^(?:return|send back) all(?: delivered)? (?:items|goods) to (?:the )?supplier$/i.test(text);
-  const partial = /^(?:return|send back) (\d+(?:\.\d{1,3})?\s+.+)$/i.exec(text);
-  if (
-    full ||
-    (partial &&
-      !/\b(?:from|on|sale|bill|invoice|customer|purchase|receipt|refund|instead|except)\b/i.test(
-        text
-      ))
-  ) {
+  const description =
+    supplierItems || text.replace(/^(?:(?:please )?(?:return|send back) )?(?:just |only )?/i, '');
+  const partial =
+    startsWithQuantity(description) &&
+    !/\b(?:from|on|sales?|bills?|invoices?|customers?|purchases?|receipts?|refunds?|instead|except|sell|buy|cash|payment|discount)\b/i.test(
+      text
+    );
+  if (req.body.conversation_id && (full || partial)) {
     const prior = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });
@@ -534,9 +570,10 @@ async function resolveRequest(req, question) {
         revision: source.revision,
         selectedPurchase: true,
         all: full,
-        description: partial?.[1],
+        description: partial ? description : undefined,
       };
   }
+  if (supplierItems && partial) return { choosePurchase: true, description };
   if (!/^choose /i.test(question)) return null;
   const previous = await platform.previousAnswer(req, req.body.conversation_id);
   const choice = previous?.purchase_return_choice;
@@ -552,4 +589,4 @@ async function resolveRequest(req, question) {
   };
 }
 
-module.exports = { resolveRequest, review, latestReturnCandidate };
+module.exports = { guidance, resolveRequest, review, latestReturnCandidate };
