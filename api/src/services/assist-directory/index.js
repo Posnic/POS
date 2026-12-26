@@ -59,11 +59,30 @@ function canNavigate(user, route) {
   const { moduleAccessAllowed } = require('../../utils/access-resolver');
   return rule[1].split('||').some((verb) => moduleAccessAllowed(user, rule[0], verb));
 }
-function permittedDirections(user, route, text, workflow) {
+const switches = new Map(
+  require('../search-providers')
+    .providers.filter((p) => p.feature)
+    .map((p) => [p.route, p.feature])
+);
+switches.set('cashregister', 'cash_register_enable');
+function permittedDirections(user, route, text, workflow, features) {
   if (!user) return text;
   const { moduleAccessAllowed } = require('../../utils/access-resolver');
   if (!canNavigate(user, route))
     return 'Ask your shop admin for access to ' + pageLabels.get(route) + '.';
+  const key = switches.get(route.replace(/^settings\//, '').replace(/\/new$/, ''));
+  if (
+    key &&
+    features?.[key] != null &&
+    !/^(?:true|1|enable|enabled|yes|on)$/i.test(String(features[key]).trim())
+  ) {
+    const label = pageLabels.get(route);
+    const next =
+      canNavigate(user, 'settings/modules') && moduleAccessAllowed(user, 'setting', 'write')
+        ? 'Open Settings → Features to turn it on.'
+        : 'Ask your shop admin to turn it on.';
+    return 'This outlet has ' + label + ' turned off.\n' + next;
+  }
   if (
     workflow?.readOnlyGuide &&
     !workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission))
@@ -103,11 +122,18 @@ function mobileReport(question, user) {
   if (!user || !access || !guide?.mobileReport) return null;
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
-function pageDirections(question, user) {
+function pageDirections(question, user, features) {
   const destination = directionDestination(question);
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
-    if (guide) return permittedDirections(user, guide.page, guide.directions || guide.guide, guide);
+    if (guide)
+      return permittedDirections(
+        user,
+        guide.page,
+        guide.directions || guide.guide,
+        guide,
+        features
+      );
     const lookup = {
       client: 'customers',
       vendor: 'suppliers',
@@ -125,7 +151,13 @@ function pageDirections(question, user) {
       );
       if (settings.length === 1) {
         const [route, name] = settings[0];
-        return permittedDirections(user, route, 'Open Settings → ' + name + '.');
+        return permittedDirections(
+          user,
+          route,
+          'Open Settings → ' + name + '.',
+          undefined,
+          features
+        );
       }
     }
     const noun = destination.replace(/ list$/, '').replace(/s$/, '');
@@ -139,7 +171,9 @@ function pageDirections(question, user) {
         route,
         route.startsWith('settings/')
           ? 'Open Settings → ' + name + '.'
-          : 'Open ' + name + ' from the POS menu.'
+          : 'Open ' + name + ' from the POS menu.',
+        undefined,
+        features
       );
     if (pages.length === 1) return describe(pages[0]);
     if (pages.length > 1) {
@@ -149,7 +183,7 @@ function pageDirections(question, user) {
         if (settingsPage?.[0] === 'settings/cashregister') return describe(settingsPage);
         if (settingsPage && !destination.endsWith(' list')) {
           const visible = [main[0], settingsPage].filter(([route]) => canNavigate(user, route));
-          if (visible.length) return visible.map(describe).join('\n');
+          if (visible.length) return [...new Set(visible.map(describe))].join('\n');
         }
         return describe(main[0]);
       }
@@ -172,7 +206,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /^(?:please\s+)?(?:why|what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
       question
     );
-  if (!asking) return pageDirections(question, req.user);
+  if (!asking) return pageDirections(question, req.user, req.assistFeatureValues);
   if (
     /\b(?:installed|enabled|available)?\s*extensions?\b/i.test(question) &&
     /\b(list|available|installed|enabled|pages|forms|routes)\b/i.test(question)
@@ -198,7 +232,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
   if (!fields && !filter) {
     const topic = words(question);
-    const directions = pageDirections(question, req.user);
+    const directions = pageDirections(question, req.user, req.assistFeatureValues);
     if (directions) return directions;
     const target = topic
       .replace(/^please /, '')
@@ -210,7 +244,14 @@ async function answer(req, question, extensions = visibleExtensions) {
     const workflow =
       workflows.find((w) => w.aliases.includes(topic)) ||
       workflows.find((w) => w.aliases.includes(target));
-    if (workflow) return permittedDirections(req.user, workflow.page, workflow.guide, workflow);
+    if (workflow)
+      return permittedDirections(
+        req.user,
+        workflow.page,
+        workflow.guide,
+        workflow,
+        req.assistFeatureValues
+      );
   }
   const report = /\breports?\b/i.test(question);
   const topic = ' ' + words(question) + ' ';

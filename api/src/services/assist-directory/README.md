@@ -22,7 +22,7 @@ only links a destination it can resolve in the signed-in operator's menu.
 When two sections share a label, ask for the invoice list or invoice
 settings to narrow the answer. A general request can show both destinations
 on separate lines. The register shortcut and the Cash Register tab are one
-destination. A label such as "New" needs the section name.
+destination. A disabled invoice, quote or register feature leads to setup guidance for authorized staff. A label such as "New" needs the section name.
 
 ## What the directory describes
 

@@ -13708,6 +13708,26 @@ test('short page directions never paste unrelated raw document chunks',async()=>
   assert.equal(directory.needsDirections('How can I view balances? Include sources.'),false);
 });
 
+test('scoped menu directions follow feature switches without changing them',async t=>{
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:false,quotes_enable:false,cash_register_enable:false}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':true,'access.branch.write':false,'access.setting.write':false}});
+  for(const name of ['invoices','quotes','cash register']){
+    const question='Where can I find '+name+' in my shop?';
+    const owner=await ask(question);
+    assert.match(owner.answer,/turned off\.\nOpen Settings → Features/,question+' '+owner.answer);
+    assert.equal(owner.answer.split('\n').length,2);
+    assert.ok(!owner.proposal&&!owner.action);
+    const staff=await post('ask',{question},{bearer:staffToken});
+    assert.match(staff.answer,/Ask your shop admin to turn it on/);
+    assert.doesNotMatch(staff.answer,/Open /);
+  }
+  assert.equal((await flags.findOne(scope)).invoices_enable,false);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  assert.match((await ask('Where are invoices in my shop?')).answer,/Open Invoices.*\nOpen Settings → Invoices/);
+});
+
 test('scoped menu directions recheck each visible section as permissions change',async()=>{
   const grant=access=>db.collection('users').updateOne({_id:cashier},{$set:access});
   const check=async question=>(await post('ask',{question},{bearer:staffToken})).answer;
