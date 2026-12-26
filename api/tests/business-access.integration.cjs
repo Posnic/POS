@@ -1928,6 +1928,195 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   await get(url, 403);
 });
 
+test('receipts opt-in, tied dates, branch restrictions, details and returned stock', async (t) => {
+  const prior = process.env.POSNIC_BUSINESS_RECEIPTS;
+  t.after(() => {
+    if (prior === undefined) delete process.env.POSNIC_BUSINESS_RECEIPTS;
+    else process.env.POSNIC_BUSINESS_RECEIPTS = prior;
+  });
+  delete process.env.POSNIC_BUSINESS_RECEIPTS;
+  const f = await fixture(),
+    branchId = String(f.branch._id);
+  await db.collection('users').updateOne({ _id: f.user._id }, { $set: { usertype: 'admin' } });
+  const value = await grant(f);
+  const headers = { 'x-forwarded-proto': 'https', authorization: 'Bearer ' + value.token };
+  async function get(path, status = 200) {
+    const response = await fetch(base + '/api/business/v1/' + path, { headers });
+    const body = await response.json();
+    assert.equal(response.status, status, body.error || path);
+    return body;
+  }
+  const url = 'sales?branchId=' + branchId + '&period=all',
+    discovery = 'discovery?insights=1&sales=1';
+  assert.equal((await get(discovery)).salesReporting, undefined);
+  await get(url, 404);
+  process.env.POSNIC_BUSINESS_RECEIPTS = '1';
+  assert.equal((await get(discovery)).salesReporting, 'receipt-history-v1');
+  const item = {
+    item_id: 'cccccccccccccccccccccccc',
+    item_name: 'Tea',
+    item_unit: 'plate',
+    item_quantity: 1,
+    total_amount: 500,
+  };
+  const sale = {
+    license: f.license,
+    branch_id: f.branch._id,
+    sale_process: 'Add',
+    sales_total: 500,
+    payment_status: 'Paid',
+    date: new Date('2026-10-05T06:00:00Z'),
+    payment_mode: 'Cash',
+    items: [item],
+    customer_name: 'DO-NOT-SEND',
+  };
+  const foreign = new ObjectId(),
+    rows = Array.from({ length: 53 }, (_, i) => ({
+      ...sale,
+      _id: new ObjectId(),
+      sales_id: 'S' + i,
+      date: i % 2 ? sale.date : sale.date.toISOString(),
+    }));
+  await db
+    .collection('sales')
+    .insertMany([
+      ...rows,
+      { ...sale, training: true },
+      { ...sale, sale_process: 'Hold' },
+      { ...sale, _id: foreign, branch_id: new ObjectId() },
+      { ...sale, license: new ObjectId() },
+    ]);
+  const first = await get(url);
+  assert.equal(first.rows.length, 20);
+  assert.doesNotMatch(JSON.stringify(first), /DO-NOT-SEND/);
+  await db.collection('sales').insertOne({ ...sale, sales_id: 'new' });
+  const second = await get(url + '&cursor=' + first.nextCursor);
+  const third = await get(url + '&cursor=' + second.nextCursor);
+  assert.equal(third.nextCursor, null);
+  assert.deepEqual(
+    [...first.rows, ...second.rows, ...third.rows].map((x) => x.id),
+    rows.map((x) => String(x._id)).reverse()
+  );
+  await get(url + '&cursor=bad', 400);
+  const range = '?branchId=' + branchId + '&from=2026-10-05&to=2026-10-05';
+  await get('sales' + range + '&cursor=' + first.nextCursor, 400);
+  await get('sales/' + foreign + range, 404);
+  await get('sales?period=all&branchId=' + new ObjectId(), 403);
+  const detail = await get('sales/' + rows[0]._id + range);
+  assert.equal(detail.items[0].name, 'Tea');
+  assert.equal(detail.payments.receivedMinor, 50000);
+  const original = require('../src/services/business-item-origin').originalItemFacts(
+    rows[0],
+    sale.date
+  );
+  await db
+    .collection('sales')
+    .updateOne(
+      { _id: rows[0]._id },
+      {
+        $set: {
+          business_item_origin: original,
+          items_return_total: 500,
+          items_return: [
+            {
+              returnArray: {
+                returnObjId: new ObjectId(),
+                returnDate: new Date('2026-10-06T06:00:00Z'),
+                itemsTotalAmount: 500,
+                returnValue: [item],
+              },
+            },
+          ],
+        },
+      }
+    );
+  const returned = await get('sales/' + rows[0]._id + range);
+  assert.equal(returned.receipt.refundsMinor, 50000);
+  assert.equal(returned.salesAfterReturnsMinor, 0);
+  assert.equal(returned.items[0].quantities[0].returnedMilli, 1000);
+  const large = await db
+    .collection('sales')
+    .insertOne({
+      ...sale,
+      sales_total: 10500,
+      items: Array.from({ length: 21 }, () => ({ ...item, item_id: String(new ObjectId()) })),
+    });
+  assert.equal((await get('sales/' + large.insertedId + range)).items.length, 21);
+  const orders = url + '&orders=only';
+  assert.equal((await get(discovery + '&orders=1')).onlineOrders, 'online-orders-v1');
+  assert.equal((await get(discovery)).onlineOrders, undefined);
+  const pending = {
+    ...sale,
+    channel: 'online',
+    fulfilment: 'delivery',
+    sale_process: 'KOT',
+    payment_status: 'Unpaid',
+    order_state: 'pending',
+    token_id: 'DO-NOT-SEND',
+    sales_id: 'O1',
+  };
+  const before = await get(url);
+  const placed = await db
+    .collection('sales')
+    .insertMany([
+      pending,
+      { ...pending, channel: null, sale_method: 'Self-Order', order_state: 'accepted' },
+      { ...pending, channel: 'marketplace', order_state: 'rejected' },
+      { ...pending, channel: 'ecommerce', sale_process: 'cancelled' },
+      { ...pending, channel: 'tableside', sale_method: 'Self-Order' },
+      { ...pending, branch_id: new ObjectId() },
+      { ...pending, license: new ObjectId() },
+      { ...pending, training: true },
+    ]);
+  const list = await get(orders);
+  assert.deepEqual(
+    list.rows.map((r) => r.online.state),
+    ['cancelled', 'rejected', 'accepted', 'pending']
+  );
+  assert.equal(list.rows.at(-1).orderTotalMinor, 50000);
+  assert.deepEqual((await get(url)).rows, before.rows);
+  const one = 'sales/' + placed.insertedIds[0] + range;
+  await get(one, 404);
+  const open = await get(one + '&orders=only');
+  assert.equal(open.order.online.payment, 'unpaid');
+  assert.equal(open.order.online.fulfilment, 'delivery');
+  assert.deepEqual(open.lines, [{ name: 'Tea', unit: 'plate', quantity: 1 }]);
+  assert.doesNotMatch(JSON.stringify([list, open]), /DO-NOT-SEND/);
+  await get(orders + '&cursor=' + first.nextCursor, 400);
+  await get('sales/' + placed.insertedIds[5] + range + '&orders=only', 404);
+  await get('sales/' + rows[0]._id + range + '&orders=only', 404);
+  await db
+    .collection('sales')
+    .updateOne(
+      { _id: placed.insertedIds[0] },
+      { $set: { payment_status: 'Paid', order_state: 'accepted' } }
+    );
+  assert.equal((await get(one)).receipt.online, undefined);
+  assert.equal((await get(one + '&orders=include')).receipt.online.channel, 'online');
+  assert.equal((await get(orders)).rows.length, 4);
+  assert.equal((await get(url + '&orders=include')).rows.filter((r) => r.online).length, 1);
+
+  await db.collection('sales').insertMany(
+    Array.from({ length: 21 }, (_, i) => ({
+      ...pending,
+      _id: new ObjectId(),
+      sales_id: 'O-' + i,
+    }))
+  );
+  const batch = await get(orders);
+  const rest = await get(orders + '&cursor=' + batch.nextCursor);
+  assert.equal(batch.rows.length, 20);
+  assert.equal(rest.rows.length, 5);
+  assert.equal(new Set([...batch.rows, ...rest.rows].map((r) => r.id)).size, 25);
+  await get(url + '&cursor=' + batch.nextCursor, 400);
+
+  await db.collection('users').updateOne({ _id: f.user._id }, { $set: { usertype: 'staff' } });
+  await get(url, 403);
+  await get(orders, 403);
+
+  assert.doesNotMatch(JSON.stringify(detail), /DO-NOT-SEND/);
+});
+
 test('disabled owner pilot hides discovery and rejects even authenticated reads and writes', async () => {
   const f = await fixture();
   const value = await grant(f);
