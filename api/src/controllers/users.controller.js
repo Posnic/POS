@@ -434,7 +434,13 @@ class UsersController extends BaseController {
       // store, relying only on the response-end hook can race the immediate
       // /users/userBranchSelection request and make it appear anonymous.
       if (req.session) {
+        req.webPosRegistration = await require('../utils/web-pos-registration').open(
+          req,
+          user,
+          branchId
+        );
         stampSession(req, user);
+        if (req.webPosRegistration) req.session.webPosRegistration = req.webPosRegistration;
         req.session.outstandingCustomersModal = false;
         req.session.userId = user._id.toString();
         req.session.selectedBranchId = String(branchId);
@@ -654,6 +660,13 @@ class UsersController extends BaseController {
       console.log('🔥 Request method:', req.method);
 
       try {
+        if (req.webPosRegistration)
+          await require('../utils/web-pos-registration').active(
+            req.webPosRegistration,
+            req.user,
+            null,
+            true
+          );
         await sessionFilterUtil.close(req);
       } catch (dbError) {
         console.error('❌ Error updating session record:', dbError.message);
