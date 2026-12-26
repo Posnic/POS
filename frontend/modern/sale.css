@@ -1904,8 +1904,12 @@
 .modern-sale .sandbox-receipt footer { display:flex; justify-content:flex-end; gap:.65rem; margin-block-start:1.2rem; }
 @media print {
     :is(html,body):has(.sandbox-receipt[open]) { background:white !important; height:auto; overflow:visible; }
+    .modern-sale .sandbox-receipt[open]:not([data-verified-print])::before {
+        content:attr(data-print-hint);
+    }
     body:has(.sandbox-receipt[open]) > :not(.modern-sale),
     .modern-sale:has(.sandbox-receipt[open]) > :not(.sandbox-receipt),
+    .modern-sale .sandbox-receipt[open]:not([data-verified-print]) > *,
     .modern-sale .sandbox-receipt > [role=status],
     .modern-sale .sandbox-receipt footer { display:none !important; }
     .modern-sale:has(.sandbox-receipt[open]), .modern-sale .sandbox-receipt[open] {

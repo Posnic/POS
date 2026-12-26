@@ -106,6 +106,15 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
             editor?.offer(saved,current?.canCorrect?{}:null);
         };
         updateEditor();
+        // Browser menu printing cannot wait for an asynchronous receipt check.
+        // Only the verified command may expose the sale to print media.
+        dialog.dataset.printHint=t('lang_preview','Preview')+' → '+t('lang_print_receipt','Print receipt');
+        dialog.addEventListener('keydown',event=>{
+            if(event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+                !(event.ctrlKey || event.metaKey) || event.key.toLowerCase()!=='p')return;
+            event.preventDefault();
+            if(!event.repeat)print.click();
+        });
         print.onclick=()=>refresh(true);
         async function refresh(printRequested){
             if(print.disabled)return;
@@ -116,7 +125,12 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
                 try{next=await readPayment();}catch{next=null;}
                 if(!dialog.open || !root.isConnected)return;
                 if(printRequested && next && JSON.stringify(current)===JSON.stringify(next)){
-                    window.print();
+                    dialog.setAttribute('data-verified-print','');
+                    try{await window.print();}
+                    catch{
+                        notice.hidden=false;
+                        notice.textContent=unavailable+' · '+retry;
+                    }finally{dialog.removeAttribute('data-verified-print');}
                     return;
                 }
                 current=next;

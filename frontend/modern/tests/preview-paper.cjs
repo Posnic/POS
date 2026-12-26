@@ -43,18 +43,54 @@ module.exports=async function previewPaper(page,{db}){
         const region=document.querySelector('.sandbox-receipt section');
         return region.scrollTop>0 && region.scrollTop+region.clientHeight>=region.scrollHeight-1;
     });
-    await page.emulateMediaType('print');
-    const metrics=await page.$eval('.sandbox-receipt',el=>({
-        clipped:[document.body,el,...el.querySelectorAll('*')].filter(n=>n.scrollHeight>n.clientHeight+1 &&
-            ['auto','scroll','hidden','clip'].includes(getComputedStyle(n).overflowY)).map(n=>n.tagName),
-        outline:getComputedStyle(el.querySelector('section')).outlineStyle,
-        showFooter:getComputedStyle(el.querySelector('footer')).display!=='none'
-    }));
-    console.log('STATE paper layout',JSON.stringify(metrics));
-    if(typeof page.pdf==='function')await page.pdf({path:folder+'/paper.pdf',format:'A5',printBackground:true});
-    await page.emulateMediaType('screen');
-    assert.deepEqual(metrics,{clipped:[],outline:'none',showFooter:false});
+    await printProof(page,folder+'/paper.pdf');
     await key('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     assert.equal(await sales.countDocuments(),1);
 };
+
+// Capture Chromium output during the actual verified Print command only.
+// No OS print dialog, drawer command or external printer is used in this test.
+async function printProof(page,file){
+    const hidden=async()=>{
+        await page.emulateMediaType('print');
+        const visible=await page.$eval('.sandbox-receipt',el=>el.innerText);
+        await page.emulateMediaType('screen');
+        assert.doesNotMatch(visible,/Croissant|Roll-01|Sandbox Till Sample|Sale saved/);
+    };
+    await hidden();
+    let calls=0;
+    await page.exposeFunction('captureVerifiedReceipt',async()=>{
+        calls++;
+        await page.emulateMediaType('print');
+        const metrics=await page.$eval('.sandbox-receipt',el=>({
+            clipped:[document.body,el,...el.querySelectorAll('*')].filter(n=>n.scrollHeight>n.clientHeight+1 &&
+                ['auto','scroll','hidden','clip'].includes(getComputedStyle(n).overflowY)).map(n=>n.tagName),
+            outline:getComputedStyle(el.querySelector('section')).outlineStyle,
+            showFooter:getComputedStyle(el.querySelector('footer')).display!=='none'
+        }));
+        console.log('STATE paper layout',JSON.stringify(metrics));
+        assert.match(await page.$eval('.sandbox-receipt',el=>el.innerText),/Croissant|Roll-01/);
+        if(file && typeof page.pdf==='function')await page.pdf({path:file,format:'A5',printBackground:true});
+        await page.emulateMediaType('screen');
+        assert.deepEqual(metrics,{clipped:[],outline:'none',showFooter:false});
+    });
+    await page.evaluate(()=>{
+        window.oldPrint=window.print;
+        window.print=async()=>{
+            try{await window.captureVerifiedReceipt();window.proof='printed';}
+            catch(e){window.proof=e.message;}
+        };
+    });
+    // Changing media hides the footer and can move focus out of the dialog.
+    await page.focus('.sandbox-receipt footer .primary');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('p');
+    await page.keyboard.up('Control');
+    await page.waitForFunction(()=>window.proof && !document.querySelector('.sandbox-receipt footer .primary').disabled,{timeout:12000});
+    assert.equal(await page.evaluate(()=>window.proof),'printed');
+    assert.equal(calls,1);
+    await hidden();
+    await page.evaluate(()=>{window.print=window.oldPrint;delete window.oldPrint;delete window.proof;});
+}
+module.exports.printProof=printProof;

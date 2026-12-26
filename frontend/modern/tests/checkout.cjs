@@ -201,10 +201,8 @@ module.exports=async function checkout(page,db,session){
     assert.doesNotMatch(text,/NaN/);
     assert.equal(await page.$('.sandbox-receipt #correct-payment'),null);
     await shot('preview');
-    if(process.env.BOARD)await page.pdf({path:require('node:path').join(process.env.BOARD,'buyer-preview.pdf'),format:'A5'});
-    await page.emulateMediaType('print');
-    assert.equal(await page.$eval('.sandbox-receipt footer',el=>getComputedStyle(el).display),'none');
-    await page.emulateMediaType('screen');
+    if(process.env.BOARD)await require('./preview-paper.cjs').printProof(page,
+        require('node:path').join(process.env.BOARD,'buyer-preview.pdf'));
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     await scan();
@@ -415,7 +413,11 @@ module.exports=async function checkout(page,db,session){
         },String(sale._id));
         const print='.sandbox-receipt footer button:last-child';
         if(!process.argv.includes('--edit-payment')){
-            await tabTo(print);await press('Enter');
+            await tabTo(print);
+            // The saved split just changed. A shortcut must stop for review,
+            // even if the key is held through the refresh.
+            assert.equal(await page.$eval(print,el=>[false,true].every(repeat=>
+                !el.dispatchEvent(new KeyboardEvent('keydown',{key:'p',metaKey:true,repeat,bubbles:true,cancelable:true})))),true);
         }
         await wait('.sandbox-receipt [role=status]:not([hidden])');
         const checkCard=async()=>{
