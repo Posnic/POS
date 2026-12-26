@@ -88,7 +88,13 @@ function connection(start, refreshCaptainDiscovery = async () => {}) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const helper = main.slice(main.indexOf('let cloudConnectionBusy ='), main.indexOf("ipcMain.handle('cloud:resume'"));
   const manager = { stop() {}, start };
-  const sandbox = { fs: { existsSync: () => false, readFileSync: () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }, writeFileSync() {}, chmodSync() {} }, validateActivation, path, app: { getPath: () => 'test' },
+  const files = new Map();
+  const sandbox = { fs: { existsSync: file => files.has(file), readFileSync: file => {
+    if (files.has(file)) return files.get(file);
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  }, writeFileSync: (file,data) => files.set(file,data),
+  lstatSync: file => ({isFile: () => files.has(file),size: files.get(file).length}),
+  chmodSync() {} }, validateActivation, path, app: { getPath: () => 'test' },
     __dirname: path.join(__dirname, '../src'), process: { env: {} }, console: { log() {}, warn() {} }, CLOUD_CONFIG_FILE: 'test.json', syncAgentManager: manager,
     WEBSITE_API: 'https://www.posnic.com', AbortSignal, profiles: { findConnection: () => null },
     fetch: async () => ({ ok: true, json: async () => ({ tenantDb: 'shop', branchIds: [] }) }),

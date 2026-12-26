@@ -1340,16 +1340,9 @@ async function connectVerifiedCloudDevice(activation, base) {
     await require(path.join(migrationRoot, 'api/src/database/migrations/supplier-email-index'))
       .migrateSupplierEmailIndex(db);
   } finally { await localClient.close(); }
-  const profileBinding = require('./replica-enrolment').profileBinding(verifiedIdentity.tenantDb, deviceId, devicePolicy);
-  // Create once, exclusively: do not follow or overwrite a file installed
-  // between verification and enrollment by another process.
-  try {
-    fs.writeFileSync(identityFile, JSON.stringify(profileBinding), { mode: 0o600, flag: 'wx' });
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    const binding = JSON.parse(fs.readFileSync(identityFile, 'utf8'));
-    if (binding.tenantDb !== profileBinding.tenantDb || ((binding.managed || devicePolicy) && !require('node:util').isDeepStrictEqual(binding, profileBinding))) throw new Error('The local shop connection changed. Restart Posnic and try again.');
-  }
+  require('./replica-enrolment').persistBinding(
+    fs, identityFile, verifiedIdentity.tenantDb, deviceId, devicePolicy
+  );
 
   fs.writeFileSync(CLOUD_CONFIG_FILE, JSON.stringify({
     gatewayUrl,
@@ -5509,12 +5502,7 @@ function startServer() {
    */
   process.env.POSNIC_DESKTOP = '1';
   const identityFile = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
-  try {
-    if (fs.existsSync(identityFile) && JSON.parse(fs.readFileSync(identityFile,'utf8')).managed) {
-      process.env.POSNIC_MANAGED_PROFILE = identityFile;
-    }
-  } catch {
-    // An unreadable binding cannot be treated as an unrestricted installation.
+  if (require('./replica-enrolment').managedAtStartup(identityFile, CLOUD_CONFIG_FILE)) {
     process.env.POSNIC_MANAGED_PROFILE = identityFile;
   }
   process.env.POSNIC_APP_VERSION = app.getVersion();

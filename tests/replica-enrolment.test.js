@@ -42,3 +42,74 @@ test('the profile stores only validated branch and register assignments',()=>{
   assert.throws(()=>profileBinding('bad/name','till-1',record),denied);
   assert.throws(()=>profileBinding('training','bad/name',record),denied);
 });
+
+test('startup keeps offline branch restrictions and sync requires a matching pair',t=>{
+  const fs=require('node:fs'), path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'paired-restart-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const {managedAtStartup,profileBinding}=require('../src/replica-enrolment');
+  const Manager=require('../src/sync-agent-manager');
+  const manager=new Manager({app:{getPath:()=>dir}});
+  const identity=path.join(dir,'cloud-shop-identity.json');
+  const cloud=path.join(dir,'posnic-cloud.json');
+  const managed=()=>managedAtStartup(identity,cloud);
+  const write=(file,value)=>fs.writeFileSync(file,JSON.stringify(value));
+  const legacy={gatewayUrl:'https://example.invalid',deviceId:'desktop-1',deviceToken:'synthetic'};
+  const paired={...legacy,devicePolicy};
+  assert.equal(managed(),false);
+  write(cloud,legacy);
+  assert.equal(managed(),false);
+  assert.deepEqual(manager._loadConfig(),legacy);
+  write(identity,{tenantDb:'shop'});
+  assert.equal(managed(),false);
+  assert.deepEqual(manager._loadConfig(),legacy);
+  write(cloud,paired);
+  assert.equal(managed(),true);
+  assert.equal(manager._loadConfig(),null);
+  fs.unlinkSync(identity);
+  assert.equal(managed(),true);
+  assert.equal(manager._loadConfig(),null);
+  write(identity,profileBinding('shop',legacy.deviceId,devicePolicy));
+  assert.deepEqual(manager._loadConfig(),paired);
+  fs.unlinkSync(cloud);
+  assert.equal(managed(),true);
+  assert.equal(manager._loadConfig(),null);
+  for(const changed of [legacy,{...paired,deviceId:'desktop-2'},
+    {...paired,devicePolicy:{...devicePolicy,offline:[b],operating:[b]}}]){
+    write(cloud,changed);
+    assert.equal(managed(),true);
+    assert.equal(manager._loadConfig(),null);
+  }
+  write(cloud,paired);
+  fs.writeFileSync(identity,'{');
+  assert.equal(managed(),true);
+  assert.equal(manager._loadConfig(),null);
+});
+
+test('enrolment reads back a durable binding before releasing the sync agent',t=>{
+  const fs=require('node:fs'), path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'profile-readback-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'cloud-shop-identity.json');
+  const {persistBinding,profileBinding}=require('../src/replica-enrolment');
+  const save=(id,policy=devicePolicy)=>persistBinding(fs,file,'training',id,policy);
+  const denied={code:'LOCAL_SHOP_CONFLICT'};
+  assert.throws(()=>save('desktop-1',{...devicePolicy,unknown:true}),denied);
+  assert.equal(fs.existsSync(file),false);
+  save('desktop-1');
+  const original=fs.readFileSync(file,'utf8');
+  assert.deepEqual(JSON.parse(original),profileBinding('training','desktop-1',devicePolicy));
+  save('desktop-1');
+  assert.throws(()=>save('desktop-2'),denied);
+  assert.throws(()=>save('desktop-1',null),denied);
+  assert.equal(fs.readFileSync(file,'utf8'),original);
+  fs.writeFileSync(file,' '.repeat(65537));
+  assert.throws(()=>save('desktop-1'),denied);
+  assert.equal(fs.statSync(file).size,65537);
+  const interrupted=path.join(dir,'partial.json');
+  const broken={...fs,writeFileSync:(name,data,options)=>{
+    assert.equal(options.flush,true);
+    fs.writeFileSync(name,JSON.stringify({tenantDb:'training'}),options);
+  }};
+  assert.throws(()=>persistBinding(broken,interrupted,'training','desktop-1',devicePolicy),denied);
+});
