@@ -244,7 +244,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         }
     });
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
-    let customerEntry, deferred, customerIssue, receiptPhone;
+    let openCustomerPicker, customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();
     const shortages=new Map();
     let charges=[];
@@ -273,7 +273,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     const coupon = couponsEnabled ? mountCoupon(root,{
         t,on,signal:life.signal,money,
         customerName:customerLabel,
-        chooseCustomer:findCustomers ? ()=>picker.showModal() : undefined,
+        chooseCustomer:findCustomers ? ()=>openCustomerPicker() : undefined,
         price:code=>preview({...saleDraft(),coupon_code:code}),
         apply:code=>{couponCode=code;update();}
     }) : undefined;
@@ -343,7 +343,12 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     for (const c of customers) customer.add(new Option(c.name, c.id));
     const picker = get('#customer-picker');
     if (findCustomers) {
-        const trigger = button(t('lang_choose_customer_2', 'Choose customer'), walkIn, () => picker.showModal());
+        openCustomerPicker=()=>{
+            input.value='';
+            picker.showModal();
+            lookup();
+        };
+        const trigger = button(t('lang_choose_customer_2', 'Choose customer'), walkIn, openCustomerPicker);
         trigger.id = 'choose-customer';
         customer.hidden = true;
         customer.after(trigger);
@@ -374,7 +379,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             lookupNow=undefined;
             pendingCustomer=acceptCustomer=false;
             generation++;
-            results.replaceChildren(button(walkIn, walkIn, () => select({name:walkIn, id:''})));
+            results.replaceChildren();
         }
         reset();
         on(get('#cancel-find'), 'click', () => picker.close());
@@ -396,7 +401,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 acceptCustomer=true;
                 clearTimeout(timer);
                 lookupNow?.();
-            } else if(event.target===input && event.key==='Enter' && options.length===1){
+            } else if(event.target===input && event.key==='Enter' && options.length===1 && input.value.trim() && !options[0].dataset.customerPage){
                 event.preventDefault();
                 options[0].click();
             } else if(['ArrowDown','ArrowUp'].includes(event.key) && options.length){
@@ -406,32 +411,51 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 else options[Math.min(options.length-1,index+(event.key==='ArrowDown'?1:-1))].focus();
             }
         });
-        on(input, 'input', () => {
+        on(input, 'input', () => lookup());
+        function lookup(page=1) {
             reset();
-            const token = generation, query = input.value.trim();
-            if (!query) return;
-            results.textContent = t('lang_searching','Searching…');
-            pendingCustomer=true;
-            lookupNow = async () => {
+            const token=generation, query=input.value.trim();
+            const status=document.createElement('span');
+            status.textContent=t('lang_searching','Searching…');
+            if (!query) results.append(button(walkIn,walkIn,()=>select({name:walkIn,id:''})));
+            results.append(status);
+            results.scrollTop=0;
+            // Enter can accept a unique typed match, never a browse or paging result.
+            pendingCustomer=Boolean(query) && page===1;
+            lookupNow=async()=>{
                 lookupNow=undefined;
                 try {
-                    const matches = await findCustomers(query);
-                    if (token !== generation || life.signal.aborted) return;
-                    results.replaceChildren(...matches.map(c => {
+                    const {matches,more}=await findCustomers(query,page);
+                    if(token!==generation || life.signal.aborted || !picker.open)return;
+                    status.remove();
+                    function pageButton(label,destination) {
+                        const control=button(label,label,()=>{
+                            input.focus();
+                            lookup(destination);
+                        });
+                        control.dataset.customerPage=destination;
+                        return control;
+                    }
+                    if(page>1)results.append(pageButton(t('lang_previous_page','Previous page'),page-1));
+                    for(const c of matches){
                         const label=[c.name,c.phone].filter(Boolean).join(' · ');
-                        return button(label,label,()=>select(c));
-                    }));
-                    if (!matches.length) results.textContent = t('lang_no_matching_customers','No matching customers');
-                    if(acceptCustomer && matches.length===1 && picker.open && document.activeElement===input &&
+                        results.append(button(label,label,()=>select(c)));
+                    }
+                    if(more)results.append(pageButton(t('lang_next_page','Next page'),page+1));
+                    if(!matches.length && (query || page>1))results.append(t('lang_no_matching_customers','No matching customers'));
+                    if(acceptCustomer && matches.length===1 && !more && document.activeElement===input &&
                         input.value.trim()===query)select(matches[0]);
-                } catch (error) {
-                    if (token === generation) results.textContent = error.message;
+                } catch {
+                    if(token===generation && !life.signal.aborted && picker.open){
+                        const retry=t('lang_desktop_retry','Try again');
+                        status.replaceWith(button(retry,retry,()=>{input.focus();lookup(page);}));
+                    }
                 } finally {
                     if(token===generation)pendingCustomer=acceptCustomer=false;
                 }
             };
-            timer = setTimeout(lookupNow, 180);
-        });
+            timer=setTimeout(lookupNow,180);
+        }
     } else picker.remove();
 
     function button(label, text, action) {

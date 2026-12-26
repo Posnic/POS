@@ -68,6 +68,14 @@ module.exports=async function couponFlow(page,{db,origin}){
     await snap('till-customer-needed');
     await press('Enter');
     await wait('#customer-picker input:focus');
+    await wait('#customer-picker [data-customer-page="2"]');
+    await snap('till-browse-members');
+    await press('ArrowDown');
+    for(let i=0;i<13;i++)await press('ArrowDown');
+    await wait('#customer-picker [data-customer-page="2"]:focus');
+    await press('Enter');
+    await wait('#customer-picker [data-customer-page="1"]');
+    assert.match(await page.$eval('#customer-picker div',e=>e.innerText),/Member 13/);
     await press('Escape');
     await wait('#coupon-customer:focus');
     assert.equal(await page.$eval('#coupon-code',el=>el.value),'BAKE10');

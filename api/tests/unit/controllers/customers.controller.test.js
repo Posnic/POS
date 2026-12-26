@@ -652,6 +652,47 @@ describe('CustomerController — searchCustomers', () => {
 
 // ─── getCustomersAjaxList ─────────────────────────────────────────────────────
 
+describe('Checkout customer picker', () => {
+  it('uses the current branch and returns only selectable fields', async () => {
+    jest.spyOn(ctrl, 'checkPermission').mockReturnValueOnce(true);
+    service.searchCustomers.mockResolvedValueOnce({
+      status: true,
+      data: { data: [{ _id: VALID_ID, name: 'Sam', phone: '123', address: 'Private' }], more: true },
+    });
+    const res = mockResponse();
+    await ctrl.getCustomersAjaxList(
+      mockRequest({ query: { picker: '1', page: '2', branch_id: 'ignored', limit: '95', expectedBranch: BRANCH_ID } }),
+      res
+    );
+    expect(service.searchCustomers).toHaveBeenCalledWith('', {
+      picker: true, branchId: BRANCH_ID, page: 2, limit: 12,
+    });
+    expect(res.json).toHaveBeenCalledWith({
+      suggestions: [{ id: VALID_ID, name: 'Sam', phone: '123' }], more: true,
+    });
+  });
+
+  it('rejects stale till context after changing branches', async () => {
+    jest.spyOn(ctrl, 'checkPermission').mockReturnValue(true);
+    const res = { ...mockResponse(), sendStatus: jest.fn() };
+    const req = mockRequest({
+      session: { selectedBranchId: CATEGORY_ID },
+      query: { picker: '1', expectedBranch: BRANCH_ID },
+    });
+    await ctrl.getCustomersAjaxList(req, res);
+    expect(res.sendStatus).toHaveBeenCalledWith(409);
+    expect(service.searchCustomers).not.toHaveBeenCalled();
+  });
+
+  it('requires customer read access before listing any names', async () => {
+    jest.spyOn(ctrl, 'checkPermission').mockReturnValue(false);
+    const res = { ...mockResponse(), sendStatus: jest.fn() };
+    await ctrl.getCustomersAjaxList(mockRequest({ query: { picker: '1' } }), res);
+    expect(res.sendStatus).toHaveBeenCalledWith(403);
+    expect(service.searchCustomers).not.toHaveBeenCalled();
+  });
+});
+
 describe('CustomerController — getCustomersAjaxList', () => {
   it('returns 400 when search term is missing', async () => {
     const req = mockRequest({ query: {} });

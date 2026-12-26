@@ -44,12 +44,13 @@ class CustomerController extends BaseController {
       BaseModel.loggedUserName = req.user.username || req.user.name;
       BaseModel.license = req.tenantContext?.licenseId || req.license || req.user.license;
 
-      // Determine branch context
+      // Checkout follows the signed-in till even when the lookup supplies a filter.
+      const filterBranch = req.query?.picker === '1'
+        ? undefined
+        : req.query?.branch_id || req.query?.branch || req.body?.branch_id;
       const branchId =
         req.tenantContext?.branchId ||
-        req.query?.branch_id ||
-        req.query?.branch ||
-        req.body?.branch_id ||
+        filterBranch ||
         req.session?.selectedBranchId ||
         req.user.branch_id ||
         req.user.branch?._id ||
@@ -503,6 +504,25 @@ class CustomerController extends BaseController {
 
     // Get branch_id from current user context (not from query to prevent cross-branch access)
     const branchId = BaseModel.currentBranch || this.user?.branch_id || this.user?.branch?._id;
+
+    // Checkout browsing needs only the fields used to choose a customer.
+    if (req.query.picker === '1') {
+      if (!this.checkPermission('customer', 'read', req.user)) return res.sendStatus(403);
+      if (req.query.expectedBranch !== String(branchId)) return res.sendStatus(409);
+      const term = searchTerm ?? '';
+      if (typeof term !== 'string' || !Number.isSafeInteger(page) || !branchId)
+        return this.sendError(res, 'Invalid customer lookup', 400, null);
+      const result = await this.service.searchCustomers(term.trim(), {
+        page, limit: 12, branchId, picker: true,
+      });
+      if (!result.status) return this.sendError(res, result.message, 400, null);
+      return res.json({
+        suggestions: result.data.data.map(({ _id, name, phone }) => ({
+          id: String(_id), name: name || '', phone: phone || '',
+        })),
+        more: result.data.more,
+      });
+    }
 
     if (!searchTerm) {
       return this.sendError(res, 'Search term is required', 400, null);

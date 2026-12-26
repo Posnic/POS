@@ -262,13 +262,13 @@ async function start(client) {
             }
         }:{}),
         ...(session.canFind?{
-            async findCustomers(query){
+            async findCustomers(query,page=1){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({
-                    url:'customers/getCustomersAjaxList',data:{query,limit:12},timeout:15000
+                    url:'customers/getCustomersAjaxList',data:{query,page,picker:'1',expectedBranch:session.branch,limit:12},timeout:15000
                 },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
                 check();
-                return response.suggestions.map(({id,name,phone})=>({id,name,phone}));
+                return {matches:response.suggestions,more:response.more===true};
             }
         }:{}),
         ...(session.canCreate?{

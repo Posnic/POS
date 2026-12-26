@@ -412,7 +412,7 @@ class CustomerService {
    */
   async searchCustomers(searchTerm, options = {}) {
     try {
-      if (!searchTerm) {
+      if (!searchTerm && !(options.picker === true && searchTerm === '')) {
         return {
           status: false,
           data: null,

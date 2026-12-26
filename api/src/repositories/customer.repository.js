@@ -123,12 +123,11 @@ class CustomerRepository extends BaseModel {
       license: BaseModel.license,
       is_deleted: { $ne: true },
       ...(await demoData.filterCurrent('customers')),
-      $or: [
-        { name: new RegExp(searchTerm, 'i') },
-        { email: new RegExp(searchTerm, 'i') },
-        { phone: new RegExp(searchTerm, 'i') },
-      ],
     };
+    if (searchTerm || !options.picker) {
+      const term = options.picker ? searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : searchTerm;
+      query.$or = ['name', 'email', 'phone'].map(field => ({ [field]: new RegExp(term, 'i') }));
+    }
 
     /* withBranchScope, not `query.branch_id = ...`: this query already owns a
        top-level $or for name/email/phone, and a second one would replace those
@@ -145,6 +144,16 @@ class CustomerRepository extends BaseModel {
     }
 
     const collection = await this.getCollection(this.collectionName);
+
+    if (options.picker) {
+      const rows = await collection
+        .find(query, { projection: { name: 1, phone: 1 } })
+        .sort({ name: 1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit + 1)
+        .toArray();
+      return { data: rows.slice(0, limit), more: rows.length > limit };
+    }
 
     const [customers, total] = await Promise.all([
       collection

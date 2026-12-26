@@ -385,6 +385,31 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
   // ── search ────────────────────────────────────────────────────────────────
 
   describe('search', () => {
+    test('picker uses stable pages without counting or fetching private fields', async () => {
+      const cursor = {
+        sort: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        toArray: jest.fn().mockResolvedValue([1, 2, 3]),
+      };
+      mockCollection.find.mockReturnValueOnce(cursor);
+      const result = await repository.search('', { picker: true, page: 2, limit: 2 });
+      expect(mockCollection.find).toHaveBeenCalledWith(
+        expect.objectContaining({ license: BaseModel.license, is_deleted: { $ne: true } }),
+        { projection: { name: 1, phone: 1 } }
+      );
+      expect(cursor.sort).toHaveBeenCalledWith({ name: 1, _id: 1 });
+      expect(cursor.skip).toHaveBeenCalledWith(2);
+      expect(cursor.limit).toHaveBeenCalledWith(3);
+      expect(result).toEqual({ data: [1, 2], more: true });
+      expect(mockCollection.countDocuments).not.toHaveBeenCalled();
+      mockCollection.find.mockReturnValueOnce(cursor);
+      await repository.search('a.b+', { picker: true });
+      const term = mockCollection.find.mock.calls[1][0].$or[0].name;
+      expect(term.test('One A.B+ Two')).toBe(true);
+      expect(term.test('One AABB Two')).toBe(false);
+    });
+
     test('calls collection.find with $or regex on name, email, phone', async () => {
       await repository.search('test');
       expect(mockCollection.find).toHaveBeenCalledWith(
