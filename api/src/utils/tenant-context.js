@@ -32,6 +32,18 @@ function sessionBranches(licenseId) {
   );
 }
 
+// Keep legacy installations unchanged. Missing optional branch flags predate
+// suspension support. Any explicit suspension takes precedence.
+function activeAssignment(licenseId) {
+  if (!sessionBranches(licenseId)) return {};
+  return {
+    disabled: { $ne: true },
+    activate: { $ne: false },
+    isActive: { $ne: false },
+    is_active: { $ne: false },
+  };
+}
+
 const firstBranchFromUser = (user) => {
   const access = Array.isArray(user?.branch_access) ? user.branch_access : [];
   return (
@@ -184,7 +196,7 @@ async function attachTenantContext(req, user) {
     db
       .collection('branches')
       .findOne(
-        { _id: branchId, license: licenseId },
+        { _id: branchId, license: licenseId, ...activeAssignment(licenseId) },
         { projection: { branch_name: 1, country: 1 } }
       ),
     userId
@@ -192,6 +204,7 @@ async function attachTenantContext(req, user) {
           {
             _id: userId,
             license: licenseId,
+            ...activeAssignment(licenseId),
             ...(require('./account-authority').installationOwner(user)
               ? { usertype: 'super_admin' }
               : { 'branch_access.branch_id': branchId }),
@@ -239,6 +252,7 @@ async function attachTenantContext(req, user) {
 
 module.exports = {
   sessionBranches,
+  activeAssignment,
   TenantContextError,
   attachTenantContext,
   idString,
