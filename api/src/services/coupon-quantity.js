@@ -32,7 +32,7 @@ function describe(rule) {
   return null;
 }
 
-function quote(rule, lines) {
+function quote(rule, lines, weights) {
   const refused = {
     valid: false,
     discount: 0,
@@ -57,6 +57,7 @@ function quote(rule, lines) {
       if (!selection.has(String(line.id))) continue;
       const cents = Math.round(line.total * 100);
       if (!Number.isSafeInteger(cents) || Math.abs(line.total - cents / 100) > 1e-8) return refused;
+      weights?.set(line, line.total);
       selectedCents += BigInt(cents);
       continue;
     }
@@ -79,6 +80,7 @@ function quote(rule, lines) {
     if (!Number.isSafeInteger(count)) return refused;
     if (count < rule.minimum) continue;
     if (rule.kind === 'percent') {
+      if (weights) for (const line of group) weights.set(line, line.total);
       discount += (group.reduce((n, line) => n + line.total, 0) * rule.percent) / 100;
     } else {
       let remaining = Math.floor(count / (rule.minimum + rule.free)) * rule.free;
@@ -86,7 +88,9 @@ function quote(rule, lines) {
       for (const line of group.sort((a, b) => a.total / a.qty - b.total / b.qty)) {
         if (!remaining) break;
         const used = Math.min(remaining, line.qty);
-        discount += (line.total * used) / line.qty;
+        const value = (line.total * used) / line.qty;
+        weights?.set(line, value);
+        discount += value;
         remaining -= used;
       }
     }
@@ -96,4 +100,11 @@ function quote(rule, lines) {
   return { valid: true, discount: cents / 100, freeUnits, capped: false };
 }
 
-module.exports = { describe, quote };
+// Reuse qualification and cheapest-unit selection from the server quote.
+// A line that did not earn a discount must never absorb one on return.
+function discountWeights(rule, lines) {
+  const weights = new Map();
+  if (!quote(rule, lines, weights).valid) throw new Error('Coupon must be reviewed');
+  return lines.map((line) => weights.get(line) || 0);
+}
+module.exports = { describe, quote, discountWeights };
