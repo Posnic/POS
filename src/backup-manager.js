@@ -112,6 +112,56 @@ class BackupManager {
     }
   }
 
+  // The previous copy may have been deleted, moved or damaged. Keep the
+  // fresh dump whenever the earlier copy cannot be checked against it.
+  _hasIntactCopy(root, dataHash, collections) {
+    try {
+      const previous = this.loadHistory().find(entry => entry.status === 'success' && entry.hash === dataHash);
+      return this._verifyCopy(root, previous, dataHash, collections);
+    } catch {
+      return false;
+    }
+  }
+
+  _verifyCopy(root, previous, dataHash, collections, expectedManifest) {
+    try {
+      if (!previous || !path.isAbsolute(previous.path) ||
+          !path.basename(previous.path).startsWith('posnic-backup-') ||
+          fs.lstatSync(previous.path).isSymbolicLink() ||
+          path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
+      const read = name => {
+        const file = path.join(previous.path, name);
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+        try {
+          const opened = fs.fstatSync(fd, { bigint: true });
+          const entry = fs.lstatSync(file, { bigint: true });
+          if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+              path.dirname(fs.realpathSync(file)) !== fs.realpathSync(previous.path) ||
+              !this._isInside(root, file)) throw new Error('Missing backup file');
+          return fs.readFileSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+      };
+      const raw = read('manifest.json');
+      if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
+      const manifest = JSON.parse(raw.toString('utf8'));
+      if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
+          manifest.dataHash !== dataHash || !Array.isArray(manifest.collections) ||
+          manifest.collections.length !== collections.length) return false;
+      const saved = new Map(manifest.collections.map(c => [c.name, c]));
+      return collections.every(c => {
+        const old = saved.get(c.name);
+        if (!old || old.error || old.documents !== c.documents || old.hash !== c.hash ||
+            /[\\/\0]/.test(c.name)) return false;
+        const json = zlib.gunzipSync(read(c.name + '.json.gz'));
+        return crypto.createHash('sha256').update(json).digest('hex') === c.hash;
+      });
+    } catch {
+      return false;
+    }
+  }
+
   loadHistory() {
     try {
       if (fs.existsSync(this.historyPath)) {
@@ -172,7 +222,8 @@ class BackupManager {
       if (collections.some(c => c.error)) throw new Error('Backup incomplete: one or more collections could not be exported');
       
       // Deduplication: if hash matches last backup, skip
-      if (!options.force && config.lastBackupHash && config.lastBackupHash === dataHash) {
+      if (!options.force && config.lastBackupHash && config.lastBackupHash === dataHash &&
+          this._hasIntactCopy(config.path, dataHash, collections)) {
         console.log('[BackupManager] No data changes since last backup - skipping');
         // Remove the just-created folder since it's a duplicate
         try { this._deleteFolder(backupFolder); } catch (e) {}
@@ -207,10 +258,14 @@ class BackupManager {
         durationMs: Date.now() - startTime
       };
       
-      fs.writeFileSync(
-        path.join(backupFolder, 'manifest.json'),
-        JSON.stringify(manifest, null, 2)
-      );
+      const manifestText = JSON.stringify(manifest, null, 2);
+      fs.writeFileSync(path.join(backupFolder, 'manifest.json'), manifestText);
+
+      // A remote acknowledgement must refer to this exact copy. Compare
+      // against the in-memory dump before recording success or pruning.
+      if (options._ownerCopy && !this._verifyCopy(
+        config.path, { path: backupFolder }, dataHash, collections, manifestText
+      )) throw new Error('Backup verification failed. The previous copies have been retained.');
       
       // Update config
       this._saveConfig({
@@ -233,7 +288,7 @@ class BackupManager {
       });
       
       // Clean up old backups based on retention
-      this._cleanupOldBackups(config.path, config.retentionDays);
+      if (!options._ownerCopy) this._cleanupOldBackups(config.path, config.retentionDays);
       
       console.log(`[BackupManager] ✅ Backup complete: ${collections.length} collections, ${totalDocs} docs, ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
       
@@ -523,19 +578,38 @@ class BackupManager {
         !c || typeof c.name !== 'string' || !c.name || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
       }
+      const names = new Set();
+      const hashes = [];
+      let checkedDocuments = 0;
       for (const c of manifest.collections) {
+        if (names.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
+        names.add(c.name);
         const file = path.join(backupFolder, `${c.name}.json.gz`);
         if (fs.existsSync(file) && !this._isInside(backupFolder, file)) throw new Error('Backup file escapes selected folder');
         // Validate every collection before any existing data can be replaced.
         if (c.error || !fs.existsSync(file)) throw new Error('Incomplete backup: ' + c.name);
         const json = zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
-        if (c.hash && crypto.createHash('sha256').update(json).digest('hex') !== c.hash) {
+        const actualHash = crypto.createHash('sha256').update(json).digest('hex');
+        hashes.push(`${c.name}:${actualHash}`);
+        if (c.hash && actualHash !== c.hash) {
           throw new Error('Backup checksum mismatch: ' + c.name);
         }
         const docs = require('bson').EJSON.parse(json, { relaxed: false });
         if (!Array.isArray(docs) || docs.some(d => !d || typeof d !== 'object' || Array.isArray(d)) ||
             (typeof c.documents === 'number' && docs.length !== c.documents)) {
           throw new Error('Invalid backup documents: ' + c.name);
+        }
+        checkedDocuments += docs.length;
+      }
+      // Recompute the export digest from actual contents before connecting.
+      // Older exports without an aggregate digest retain per-file validation.
+      if (manifest.version === '2.0' && manifest.format === 'ejson') {
+        if (manifest.dataHash !== undefined &&
+            crypto.createHash('sha256').update(hashes.sort().join('|')).digest('hex') !== manifest.dataHash) {
+          throw new Error('Backup collection set checksum mismatch');
+        }
+        if (manifest.totalDocuments !== undefined && manifest.totalDocuments !== checkedDocuments) {
+          throw new Error('Backup document total mismatch');
         }
       }
       const backupSize = this._getFolderSize(backupFolder);

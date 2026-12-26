@@ -4,7 +4,7 @@ const { ObjectId } = require('mongodb');
 const registerLinkId = require('./register-link');
 
 // Only the desktop shell supplies this binding. It contains no connection secret.
-async function permitted(db, branchId, registerId = null) {
+async function assignmentFor(db) {
   try {
     const binding = JSON.parse(await fs.readFile(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
     const status = await db
@@ -35,7 +35,6 @@ async function permitted(db, branchId, registerId = null) {
       )
         return false;
     }
-    const branch = String(branchId);
     if (
       binding.managed !== true ||
       !binding.deviceId ||
@@ -45,28 +44,116 @@ async function permitted(db, branchId, registerId = null) {
       !Number.isSafeInteger(policy.revision) ||
       policy.revision < 1 ||
       !Array.isArray(policy.offline) ||
-      !policy.offline.includes(branch) ||
-      !Array.isArray(policy.operating) ||
-      !policy.operating.includes(branch)
+      !Array.isArray(policy.operating)
     )
       return false;
-    if (
-      registerId !== null &&
-      !policy.registers.some(
-        (r) => r.branchId === branch && Array.isArray(r.ids) && r.ids.includes(String(registerId))
-      )
-    )
-      return false;
-    return (
-      status?.initialSyncComplete === true &&
+    return status?.initialSyncComplete === true &&
       ready?.deviceId === binding.deviceId &&
       ready.revision === policy.revision &&
-      Array.isArray(ready.branches) &&
-      ready.branches.includes(branch)
-    );
+      Array.isArray(ready.branches)
+      ? {
+          deviceId: binding.deviceId,
+          revision: policy.revision,
+          registers: policy.registers,
+          branches: ready.branches.filter(
+            (id) => policy.operating.includes(id) && policy.offline.includes(id)
+          ),
+        }
+      : false;
   } catch {
     return false;
   }
+}
+
+async function permitted(db, branchId, registerId = null) {
+  const bound = await assignmentFor(db);
+  if (!bound || !bound.branches.includes(String(branchId))) return false;
+  return (
+    registerId === null ||
+    (Array.isArray(bound.registers) &&
+      bound.registers.some(
+        (r) =>
+          r?.branchId === String(branchId) &&
+          Array.isArray(r.ids) &&
+          r.ids.includes(String(registerId))
+      ))
+  );
+}
+
+// A pulled user or branch can arrive before the last collection is ready.
+// Login and the chooser must continue to show the previous ready set.
+async function preparedEntries(db, entries) {
+  const bound = await assignmentFor(db);
+  if (!bound) return [];
+  return entries.filter((row) => bound.branches.includes(String(row?.branch_id)));
+}
+
+// Only the device can ask. The owner must select and approve the actual
+// branch and registers separately. This document never enters business sync.
+async function branchRequest(db, user, label) {
+  if (!process.env.POSNIC_MANAGED_PROFILE || !user?._id || !user.license || !user.branch_id)
+    return null;
+  const bound = await assignmentFor(db);
+  if (!bound || !bound.branches.includes(String(user.branch_id))) return null;
+  const actor = await db.collection('users').findOne(
+    {
+      _id: new ObjectId(String(user._id)),
+      license: new ObjectId(String(user.license)),
+      activate: true,
+      disabled: { $ne: true },
+      isActive: { $ne: false },
+      is_active: { $ne: false },
+      'branch_access.branch_id': {
+        $in: [String(user.branch_id), new ObjectId(String(user.branch_id))],
+      },
+    },
+    { projection: { _id: 1 } }
+  );
+  if (!actor) return null;
+  const { deviceId, revision, branches } = bound;
+  const queue = db.collection('_posnic_sync');
+  const now = new Date();
+  const key = { _id: '__branch_request', deviceId, revision };
+  if (label !== undefined) {
+    if (
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.length > 80 ||
+      /[\p{Cc}\p{Cf}<>]/u.test(label)
+    )
+      return null;
+    const pending = {
+      ...key,
+      status: 'queued',
+      label: label.trim(),
+      actor: actor._id,
+      id: require('node:crypto').randomBytes(16).toString('hex'),
+      expiresAt: new Date(+now + 86400000),
+    };
+    try {
+      await queue.replaceOne(
+        {
+          _id: key._id,
+          $or: [
+            { deviceId: { $ne: deviceId } },
+            { revision: { $ne: revision } },
+            { expiresAt: { $lte: now } },
+          ],
+        },
+        pending,
+        { upsert: true }
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      return null;
+    }
+  }
+  const row = await queue.findOne(
+    { ...key, expiresAt: { $gt: now } },
+    { projection: { status: 1 } }
+  );
+  if (row?.status === 'declined') return { branches, status: 'declined' };
+  return { branches, status: row?.status === 'sent' ? 'sent' : row ? 'queued' : 'available' };
 }
 
 async function register(model, branchId, registerId, userId, licenseId) {
@@ -105,4 +192,4 @@ async function register(model, branchId, registerId, userId, licenseId) {
     )
   );
 }
-module.exports = { permitted, register };
+module.exports = { permitted, register, branchRequest, preparedEntries };

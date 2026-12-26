@@ -579,6 +579,9 @@
   "Check the active register on this device before collecting payment.": [
     "src/services/invoice-register.js"
   ],
+  "Check the branch name and any pending request.": [
+    "src/routes/users.routes.js"
+  ],
   "Check the cash received amount.": [
     "src/services/sale.service.js"
   ],
@@ -1762,6 +1765,9 @@
   "Item ID and new item name are required": [
     "src/repositories/stock-log.repository.js"
   ],
+  "Item access denied.": [
+    "src/routes/items.routes.js"
+  ],
   "Item and outlet financial access are required for pricing advice.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2252,6 +2258,9 @@
   ],
   "Offline recovery is unavailable here.": [
     "src/routes/recovery.routes.js"
+  ],
+  "Offline requests are unavailable.": [
+    "src/routes/users.routes.js"
   ],
   "On the way": [
     "src/repositories/sale.repository.js"

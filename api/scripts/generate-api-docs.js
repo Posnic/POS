@@ -354,6 +354,15 @@ function buildSpec(groups, validators) {
           {in:'query',name:'type',schema:{type:'string',enum:['purchase_order','purchase_return','stock_count','sale_draft']}}
         ];
       }
+      if (r.method === 'POST' && full === '/users/offline-branch-request') {
+        op.summary='Request offline access to another branch from a managed till';
+        op.description='Queue a branch name for the owner to review. The request leaves current access unchanged. A successful response does not confirm that a branch exists or grant access.';
+        op.requestBody={required:true,content:{'application/json':{schema:{
+          type:'object',required:['label'],properties:{label:{type:'string',minLength:1,maxLength:80}}
+        }}}};
+        op.responses[403]={description:'Offline requests unavailable on this till or invalid JSON input'};
+        op.responses[409]={description:'Check the branch name, till readiness and outstanding requests'};
+      }
       if (salesExport) {
         op.summary='Read sales for export or recheck the latest receipts';
         op.description='Use the original report scope. For recent sales send recent_sales.latest to get scope and rows ordered by date and receipt ID descending. Check the outlet, dates, timezone, tender and every row against the displayed report before saving. Omit latest for a paginated export.';

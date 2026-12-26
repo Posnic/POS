@@ -1361,7 +1361,7 @@ async function connectVerifiedCloudDevice(activation, base) {
   fs.chmodSync(CLOUD_CONFIG_FILE, 0o600);
   if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
 
-  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app });
+  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
   syncAgentManager.stop();
   syncAgentManager.stopped = false;
   try {
@@ -1659,6 +1659,18 @@ ipcMain.handle('cloud:check-access', async () => {
   } catch { return null; }
 });
 ipcMain.handle('cloud:signup', () => shell.openExternal('https://www.posnic.com/cloud'));
+ipcMain.handle('cloud:open-web-pos', async event => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame) return false;
+  try {
+    const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+    const identity = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8'));
+    const url = await require('./cloud-login-recovery').onlineAddress({ config, identity });
+    if (!url) return false;
+    await shell.openExternal(url);
+    return true;
+  } catch { return false; }
+});
 ipcMain.handle('cloud:password-recovery', async () => {
   try {
     const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
@@ -3967,6 +3979,11 @@ const BackupManager = require('./backup-manager');
 
 let backupManager = null;
 
+function runOwnerBackup() {
+  if (!process.env.POSNIC_MANAGED_PROFILE) return { success: false };
+  return getBackupManager().runBackup({ force: true, _manual: true, _ownerCopy: true });
+}
+
 function getBackupManager() {
   if (!backupManager) {
     backupManager = new BackupManager({
@@ -3991,9 +4008,9 @@ function getBackupManager() {
         }
       }
 
-      // Broadcast to backup window if open (to refresh UI)
+      // A manual run already returns its result to the requesting window.
       try {
-        if (backupWindow && !backupWindow.isDestroyed()) {
+        if (!isManual && backupWindow && !backupWindow.isDestroyed()) {
           backupWindow.webContents.send('backup:result', result);
         }
       } catch (e) { }
@@ -5688,7 +5705,7 @@ function startServer() {
       // start() is async since the self-update apply step (U3.5); a rejection
       // must not become an unhandled one.
       try {
-        syncAgentManager = new SyncAgentManager({ app });
+        syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
         if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(syncAgentManager.start()).catch((e) =>
           console.warn('[SyncAgent] failed to start:', e.message)
         );

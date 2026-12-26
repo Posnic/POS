@@ -46,3 +46,109 @@ test('failed collection export cannot report a successful backup', async t => {
   assert.equal(result.success, false);
   assert.equal(manager.loadConfig().status, 'failed');
 });
+
+for (const problem of ['deleted file', 'damaged data', 'missing manifest entry', 'changed destination']) {
+  test('unchanged sales keep a fresh backup after ' + problem, async t => {
+    const { manager, root } = setup(t);
+    const json = '[{"total":42}]';
+    const hash = require('node:crypto').createHash('sha256').update(json).digest('hex');
+    manager._dumpDatabase = async folder => {
+      const bytes = zlib.gzipSync(json);
+      fs.writeFileSync(path.join(folder, 'sales.json.gz'), bytes);
+      return { collections: [{ name: 'sales', documents: 1, hash }], totalDocs: 1, totalSize: bytes.length, dataHash: hash };
+    };
+    const first = await manager.runBackup();
+    assert.equal((await manager.runBackup()).skipped, true);
+    const file = path.join(first.path, 'sales.json.gz');
+    if (problem === 'deleted file') fs.unlinkSync(file);
+    if (problem === 'damaged data') fs.writeFileSync(file, zlib.gzipSync('[]'));
+    if (problem === 'missing manifest entry') {
+      const manifest = path.join(first.path, 'manifest.json');
+      fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest)), collections: [] }));
+    }
+    if (problem === 'changed destination') {
+      const target = fs.mkdtempSync(path.join(root, 'destination-'));
+      manager.grantBackupPath(target);
+      manager.saveConfig({ path: target });
+    }
+    const next = await manager.runBackup();
+    assert.equal(next.success, true);
+    assert.notEqual(next.path, first.path);
+    assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(next.path, 'sales.json.gz'))).toString(), json);
+  });
+}
+
+for (const change of ['omit empty collection', 'duplicate', 'wrong total', 'reordered', 'legacy']) {
+  test('restore checks the complete collection set before writes: ' + change, async t => {
+    const { manager, root } = setup(t);
+    const digest = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const folder = path.join(root, 'posnic-backup-verify');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => {
+      const json = name === 'sales' ? '[{"total":42}]' : '[]';
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(json));
+      return { name, hash: digest(json), documents: JSON.parse(json).length };
+    });
+    const manifest = {
+      version: '2.0', format: 'ejson', collections, totalDocuments: 1,
+      dataHash: digest(collections.map(c => c.name + ':' + c.hash).sort().join('|'))
+    };
+    if (change === 'omit empty collection') collections.pop();
+    if (change === 'duplicate') collections.push(collections[1]);
+    if (change === 'wrong total') manifest.totalDocuments++;
+    if (change === 'reordered') collections.reverse();
+    if (change === 'legacy') {
+      manifest.version = '1.0';
+      delete manifest.dataHash;
+      delete manifest.format;
+    }
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest));
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    if (change === 'reordered' || change === 'legacy') {
+      assert.match(result.error, /Database must not be touched/);
+    } else {
+      assert.match(result.error, /collection set checksum mismatch|Duplicate backup collection|document total mismatch/);
+    }
+  });
+}
+
+test('restore retains the chosen copy on failure and disables duplicate requests while busy', async t => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.resolve(__dirname, '../src/backup-manager.html'), 'utf8');
+  const { window } = new JSDOM(html, { runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const calls = [];
+  let finish;
+  window.electron = {
+    getBackupConfig: async () => ({ success: true, config: {} }),
+    listBackups: async () => ({ success: true, backups: [] }),
+    restoreBackup: (folder, options) => {
+      calls.push([folder, options.dropExisting]);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  };
+  window.eval(window.document.querySelector('script:not([src])').textContent);
+  const el = id => window.document.getElementById(id);
+  window.openRestoreModal('copy-a', new Date().toISOString());
+  el('restoreConfirmBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(el('restoreCancelBtn').disabled, true);
+  assert.equal(el('restoreDropExisting').disabled, true);
+  assert.deepEqual(calls, [['copy-a', true]]);
+  finish({ success: false, error: 'Backup collection set checksum mismatch' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(el('restoreError').textContent, /No data was replaced/);
+  assert.equal(el('restoreError').hidden, false);
+  assert.equal(el('restoreCancelBtn').disabled, false);
+  el('restoreDropExisting').checked = false;
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls[1], ['copy-a', false]);
+  finish({ success: true, restored: [], size: 0, totalDocuments: 0, durationMs: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el('restoreModal').classList.contains('show'), false);
+  window.openRestoreModal('copy-b', new Date().toISOString());
+  el('restoreCancelBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(calls.length, 2);
+});

@@ -284,8 +284,8 @@
         }
 
         .backup-table th, .history-table th {
-            background: #506fe4;
-            color: white;
+            background: #e5f1ff;
+            color: #193653;
             padding: 12px;
             text-align: left;
             font-size: 13px;
@@ -386,6 +386,8 @@
         .modal-backdrop.show { display: flex; }
 
         .modal {
+            max-height: 94vh;
+            overflow-y: auto;
             background: white;
             border-radius: 10px;
             max-width: 500px;
@@ -632,14 +634,15 @@
             <p id="restoreModalText">Are you sure you want to restore this backup? This will replace existing data.</p>
             <div class="checkbox-row">
                 <input type="checkbox" id="restoreDropExisting" checked>
-                <label for="restoreDropExisting">Drop existing collections before restore (recommended)</label>
+                <label for="restoreDropExisting">Replace the data in each collection included in this backup</label>
             </div>
             <div class="alert alert-warning">
-                <strong>⚠️ Warning:</strong> Existing data will be replaced. We recommend running a fresh backup before restoring.
+                <strong>Back up current data first.</strong> Replacing a collection removes newer records. If you keep existing records, duplicates can cause an incomplete restore.
             </div>
             <div class="alert alert-info">
-                <strong>� Note:</strong> After restore, the application will automatically restart to ensure all data and sessions are refreshed cleanly. Please log in again afterwards.
+                Posnic will restart after a successful restore. Sign in again to continue.
             </div>
+            <div class="alert alert-danger" id="restoreError" role="alert" hidden></div>
             <div class="modal-actions">
                 <button class="btn btn-secondary" id="restoreCancelBtn">Cancel</button>
                 <button class="btn btn-danger" id="restoreConfirmBtn">🔄 Restore Now</button>
@@ -672,10 +675,12 @@
             
             toast.innerHTML = `
                 <span class="toast-icon">${icon}</span>
-                <span class="toast-msg">${message}</span>
+                <span class="toast-msg"></span>
                 <span class="toast-close">✕</span>
             `;
             
+            toast.querySelector('.toast-msg').textContent = message;
+            toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
             toast.querySelector('.toast-close').addEventListener('click', () => toast.remove());
             container.appendChild(toast);
             
@@ -848,16 +853,16 @@
                 b.innerHTML = '<span class="spinner"></span> Running backup...';
             });
             
-            showToast('Backup started...', 'info');
+            // Both buttons show progress until the manual run completes.
             
             try {
                 const result = await api.runBackupNow(false);
                 
                 if (result.success) {
                     if (result.skipped) {
-                        showToast('No data changes - backup skipped (deduplication)', 'warning');
+                        showToast('No changes. Kept the existing backup.', 'info');
                     } else {
-                        showToast(`✅ Backup complete! ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
+                        showToast(`Backup complete. ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
                     }
                     // Refresh
                     loadOverview();
@@ -1074,6 +1079,7 @@
 
         function openRestoreModal(path, timestamp) {
             currentRestorePath = path;
+            document.getElementById('restoreError').hidden = true;
             document.getElementById('restoreModalText').innerHTML = 
                 `Restore backup from <strong>${formatDate(timestamp)}</strong>?`;
             document.getElementById('restoreModal').classList.add('show');
@@ -1090,9 +1096,13 @@
             const confirmBtn = document.getElementById('restoreConfirmBtn');
             const dropExisting = document.getElementById('restoreDropExisting').checked;
             
-            confirmBtn.disabled = true;
-            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring...';
-            showToast('Restore started... do not close the app', 'info');
+            const cancelBtn = document.getElementById('restoreCancelBtn');
+            const error = document.getElementById('restoreError');
+            if (!currentRestorePath || confirmBtn.disabled) return;
+            error.hidden = true;
+            confirmBtn.disabled = cancelBtn.disabled = true;
+            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring… Keep Posnic open';
+            document.getElementById('restoreDropExisting').disabled = true;
             
             try {
                 const result = await api.restoreBackup(currentRestorePath, { dropExisting });
@@ -1102,16 +1112,20 @@
                     const sizeMB = (result.size / 1024 / 1024).toFixed(2);
                     const durationSec = (result.durationMs / 1000).toFixed(1);
                     showToast(`✅ Restored ${restoredCount} collections, ${result.totalDocuments} docs (${sizeMB} MB, ${durationSec}s)! App will restart in 2 seconds...`, 'success', 10000);
+                    currentRestorePath = null;
                     document.getElementById('restoreModal').classList.remove('show');
                 } else {
-                    showToast(`Restore failed: ${result.error}`, 'error', 6000);
+                    throw new Error(result.error || 'Could not read this backup.');
                 }
             } catch (err) {
-                showToast(`Error: ${err.message}`, 'error', 6000);
+                error.textContent = err.message === 'Backup collection set checksum mismatch'
+                    ? 'This backup is incomplete or has changed. No data was replaced. Choose another backup or recover the original files.'
+                    : 'Restore failed. ' + err.message;
+                error.hidden = false;
             } finally {
-                confirmBtn.disabled = false;
+                document.getElementById('restoreDropExisting').disabled = false;
+                confirmBtn.disabled = cancelBtn.disabled = false;
                 confirmBtn.innerHTML = '🔄 Restore Now';
-                currentRestorePath = null;
             }
         });
 

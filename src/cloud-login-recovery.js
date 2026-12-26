@@ -1,7 +1,7 @@
 'use strict';
 const { cloudServerUrl, deviceAuthorization } = require('./cloud-activation');
 
-async function recoveryAddress({ config, identity, fetch: request = globalThis.fetch }) {
+async function linkedShop({ config, identity, fetch: request = globalThis.fetch }) {
   if (!config?.deviceToken || !config.gatewayUrl || !identity?.tenantDb) return null;
   const base = cloudServerUrl(config.gatewayUrl);
   const response = await request(`${base}/v1/device/identity`, {
@@ -14,6 +14,20 @@ async function recoveryAddress({ config, identity, fetch: request = globalThis.f
   if (!result.connections?.cloud) throw new Error('Cloud recovery is unavailable for this shop.');
   const shop = new URL(cloudServerUrl(result.connections.cloud));
   if (shop.protocol !== 'https:') throw new Error('Cloud recovery requires a secure shop address.');
-  return new URL('/login.html#recover', shop.origin).href;
+  return shop.origin;
 }
-module.exports = { recoveryAddress };
+
+async function recoveryAddress(options) {
+  const origin = await linkedShop(options);
+  return origin && new URL('/login.html#recover', origin).href;
+}
+
+// Only an origin travels to the browser. Web POS authorizes the browser
+// independently and the desktop's active register and replica stay intact.
+async function onlineAddress(options) {
+  const { config, identity } = options;
+  if (identity?.managed !== true || !config?.deviceId || config.deviceId !== identity.deviceId) return null;
+  const origin = await linkedShop(options);
+  return origin && new URL('/login.html', origin).href;
+}
+module.exports = { recoveryAddress, onlineAddress };

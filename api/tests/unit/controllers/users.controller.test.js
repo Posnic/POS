@@ -641,6 +641,21 @@ describe('userBranchSelection', () => {
 // getUserAccessDetails
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('getUserAccessDetails', () => {
+  test.each([
+    [{ usertype: 'super_admin', access: {} }, true],
+    // An empty legacy matrix still permits reads. A configured cashier
+    // requires the category grant, even when item reads are allowed.
+    [{ usertype: 'cashier', access: {} }, true],
+    [{ usertype: 'cashier', access: { item: { read: true } } }, false],
+    [{ usertype: 'cashier', access: { category: { read: false } } }, false],
+    [{ usertype: 'cashier', access: { category: { read: true } } }, true],
+  ])('optional category tiles match the category read check for %j', async (user, expected) => {
+    mockUserModel.findById.mockReturnValue(lean(user));
+    const res = mockRes();
+    await ctrl.getUserAccessDetails(mockReq(), res);
+    expect(res.json.mock.calls[0][0].categoryTiles).toBe(expected);
+  });
+
   const lean = (v) => ({ lean: jest.fn().mockResolvedValue(v) });
 
   test.each([
