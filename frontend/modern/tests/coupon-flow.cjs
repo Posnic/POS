@@ -54,11 +54,22 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.doesNotMatch(await facts(),/lines|subtotal/i);
     const basketHeight=()=>page.$eval('.lines',el=>el.clientHeight);
     const originalHeight=await basketHeight();
+    // Receipt browsing can precede Coupon. Check every focus step, including
+    // wrapping from End, instead of assuming a fixed set of enabled modules.
+    const focusCoupon=async (menu,key)=>{
+        const order=await page.$eval(menu,el=>[...el.querySelectorAll('button:enabled')]
+            .filter(b=>b.getClientRects().length).map(b=>b.id));
+        assert.ok(order.includes('coupon'));
+        for(const id of order){
+            await press(key);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),id);
+            if(id==='coupon')return;
+        }
+    };
     await snap('till-before');
     await page.click('.kb-extra summary');
     await wait('.kb-menu #coupon');
-    await press('ArrowDown');
-    await wait('.kb-menu #coupon:focus');
+    await focusCoupon('.kb-menu','ArrowDown');
     await snap('till-more');
     const viewport=page.viewport();
     const direction=await page.evaluate(()=>document.documentElement.dir);
@@ -72,8 +83,7 @@ module.exports=async function couponFlow(page,{db,origin}){
             },dir);
             await press('Escape');
             await wait('.kb-extra summary:focus');
-            await press('ArrowDown');
-            await wait('.kb-menu #coupon:focus');
+            await focusCoupon('.kb-menu','ArrowDown');
             assert.ok(await page.$eval('.kb-menu',menu=>{
                 const r=menu.getBoundingClientRect();
                 return r.left>=0 && r.right<=innerWidth && r.top>=0 && menu.scrollWidth<=menu.clientWidth+1;
@@ -88,8 +98,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     }
     await press('End');
     assert.ok(await page.$eval('.kb-menu :focus',el=>!el.disabled && !el.hidden && el.id!=='coupon'));
-    await press('ArrowDown');
-    await wait('.kb-menu #coupon:focus');
+    await focusCoupon('.kb-menu','ArrowDown');
     await press('Enter');
     await wait('#coupon-code:focus');
     await press('Escape');
@@ -225,8 +234,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.ok(await page.evaluate(()=>Math.abs(document.querySelector('#sale-note').getBoundingClientRect().top-
         document.querySelector('.coupon-more summary').getBoundingClientRect().top)<5));
     await snap('till-touch-more');
-    await press('Tab');
-    await wait('#coupon:focus');
+    await focusCoupon('.coupon-more','Tab');
     await press('Escape');
     await wait('.coupon-more summary:focus');
     await closed();
@@ -371,11 +379,15 @@ module.exports=async function couponFlow(page,{db,origin}){
         await page.reload({waitUntil:'domcontentloaded'});
         await wait('#open-customer-display:focus');
         assert.equal(await page.$('#coupon, #sale-coupon'),null);
-        // Points can populate the shared More container after customer selection.
-        // An empty container must occupy no space or keyboard stops.
-        assert.equal(await page.$$eval('.coupon-more, .coupon-more summary',elements=>
-            elements.some(el=>el.getClientRects().length>0)),false);
-        assert.equal(await page.$('.coupon-more #open-customer-display'),null);
+        // Receipt browsing still needs More when Marketing is off.
+        if(await page.$('.coupon-more #browse-receipts')){
+            await wait('.coupon-more[open] #open-customer-display:focus');
+            await wait('.coupon-more #browse-receipts');
+        }else{
+            assert.equal(await page.$$eval('.coupon-more, .coupon-more summary',elements=>
+                elements.some(el=>el.getClientRects().length>0)),false);
+            assert.equal(await page.$('.coupon-more #open-customer-display'),null);
+        }
         await page.select('.layout-choice','keyboard');
         await wait('.keyboard-sale');
         await press('F2');
