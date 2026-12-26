@@ -1,0 +1,85 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+
+module.exports = function retirementGate(profile) {
+  const marker = path.join(profile, 'retired-v1.lock');
+  let locked;
+  try { locked = fs.readFileSync(marker, 'utf8') || 'invalid'; }
+  catch (e) { if (e.code !== 'ENOENT') locked = 'unreadable'; }
+  let active = 0, uncertain = false, hold;
+  function held() {
+    if (hold && hold.until <= Date.now()) hold = undefined;
+    return !!hold;
+  }
+  function admit(req, res) {
+    if (locked || held()) {
+      res.writeHead(423, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(locked ? 'Device retired. Local data retained. Contact the owner.' :
+        'Checking this device for retirement. Wait before retrying.');
+      return false;
+    }
+    if (process.env.POSNIC_RETIRE_LOCK_DB) {
+      active++;
+      res.once('close', () => {
+        active--;
+        if (!res.writableFinished && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) uncertain = true;
+      });
+    }
+    return true;
+  }
+
+  async function command(msg, current, backup, db) {
+    const tenant = process.env.POSNIC_RETIRE_LOCK_DB;
+    function valid() {
+      if (!tenant || tenant !== process.env.POSNIC_RETIREMENT_DB || !current() ||
+          !Number.isSafeInteger(msg.expiresAt) || msg.expiresAt <= Date.now() ||
+          !Number.isSafeInteger(msg.revision) || msg.revision < 1 || !msg.deviceId ||
+          typeof msg.id !== 'string' || !/^[a-f0-9-]{36}$/.test(msg.id)) return false;
+      const binding = JSON.parse(fs.readFileSync(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
+      return binding.managed && binding.tenantDb === tenant && binding.deviceId === msg.deviceId &&
+        binding.devicePolicy?.revision === msg.revision && binding.devicePolicy.mode === 'selected';
+    }
+    const key = createHash('sha256').update(JSON.stringify([tenant,msg.deviceId,msg.revision,msg.id])).digest('hex');
+    async function clean() {
+      for (const [name, filter] of [['sync_outbox', {}], ['cashregister', {register_status:'Opened'}],
+        ['_posnic_sync', {type:'counter-v1','responses.0':{$exists:true}}]]) {
+        if (await db.collection(name).findOne(filter, {projection:{_id:1}, maxTimeMS:3000}) !== null) return false;
+      }
+      return true;
+    }
+    let ticket;
+    try {
+      if (!valid()) return 'blocked';
+      if (locked) return locked === key ? 'locked' : 'blocked';
+      if (msg.phase === 'hold') {
+        if (active || uncertain || held()) return 'busy';
+        hold = {key, until:Math.min(msg.expiresAt, Date.now()+120000)};
+        return 'held';
+      }
+      if (!held() || hold.key !== key) return 'blocked';
+      ticket = hold;
+      if (msg.phase === 'backup') {
+        if (!(await clean()) || !held() || hold !== ticket || !valid()) return 'blocked';
+        const result = await backup();
+        if (!result?.success || result.skipped || result.verifiedAtCreation !== true) return 'backup_failed';
+        if (!held() || hold !== ticket || !valid()) return 'blocked';
+        ticket.verified = true;
+        ticket = undefined;
+        return 'verified';
+      }
+      if (msg.phase !== 'commit' || !ticket.verified || !(await clean()) ||
+          !held() || hold !== ticket || !valid()) return 'blocked';
+      const fd = fs.openSync(marker, 'wx', 0o600);
+      locked = 'incomplete';
+      try { fs.writeFileSync(fd,key); fs.fsyncSync(fd); }
+      finally { fs.closeSync(fd); }
+      if (fs.readFileSync(marker,'utf8') !== key) return 'blocked';
+      locked = key;
+      return 'locked';
+    } catch { return 'blocked'; }
+    finally { if (ticket && ticket === hold) hold = undefined; }
+  }
+  return {admit, command};
+};

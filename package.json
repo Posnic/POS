@@ -132,6 +132,7 @@
       "api/src/kitchen-board/locales/*.json",
       "src/handset-reachability.js",
       "src/sync-agent-manager.js",
+      "src/retirement-gate.js",
       "src/asset-updater.js",
       "src/asset-channel.js",
       "src/agent-update-apply.js",
