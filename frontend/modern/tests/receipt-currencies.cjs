@@ -351,22 +351,8 @@ async function inspectReturnHistory(page, {db, capture}) {
                 await page.$eval(summary,el=>window.scrollBy(0,el.getBoundingClientRect().top-250));
                 await new Promise(resolve=>setTimeout(resolve,300));
                 await capture('summary-'+code+'-'+width);
-                const controls = await page.evaluate(() => {
-                    const luminance = value => value.match(/[0-9.]+/g).slice(0,3).reduce((sum,n,i)=>{
-                        const v=Number(n)/255;
-                        return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-                    },0);
-                    return [...document.querySelectorAll('#return_button, #table_sale_page td > button[data-t-aria-label], #table_return_page td > button[data-t-aria-label]')]
-                        .filter(b=>b.getClientRects().length).map(b=>{
-                            const style=getComputedStyle(b);
-                            const rect=b.getBoundingClientRect();
-                            const ink=luminance(getComputedStyle(b.querySelector('i,lang') || b).color);
-                            const paper=luminance(style.backgroundColor);
-                            return {control:b.id || b.getAttribute('data-t-aria-label'),disabled:b.disabled,
-                                contrast:(Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05),
-                                size:Math.min(rect.width,rect.height),border:style.borderTopStyle};
-                        });
-                });
+                const controls = await refundControls(page);
+                if (code==='KWD' && width===320) await checkRefundPalettes(page,capture);
                 console.log('STATE refund controls',width,JSON.stringify(controls));
                 assert.ok(controls.some(b=>b.control==='return_button'));
                 assert.ok(controls.some(b=>b.control==='lang_move_back_to_sale'));
@@ -401,6 +387,7 @@ async function inspectReturnHistory(page, {db, capture}) {
         assert.equal(await amount('#refund_grand_total'),(0).toFixed(digits));
     }
     console.log('STATE prior return and two refund preview/cancel cycles',code,price.toFixed(digits));
+    if(code==='KWD') await checkRefundFocus(page,capture);
     // Return All is a preview. Verify the two remaining units, then undo.
     await page.focus('#return_button');
     await page.keyboard.press('Enter');
@@ -423,4 +410,80 @@ async function inspectReturnHistory(page, {db, capture}) {
     assert.equal(history.split(code+' '+price.toFixed(digits)).length-1,4);
     assert.ok(!history.includes('JPY 500.00'));
  }
+}
+
+async function refundControls(page,state) {
+    return page.evaluate(async state=>{
+        if(state){
+            PosnicPro.themeManager.applyTheme(state);
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+            const buttons=document.querySelectorAll('#paymentdisplay #return_button, #table_return_page button, #table_sale_page button');
+            await Promise.allSettled([...buttons].flatMap(b=>b.getAnimations({subtree:true}))
+                .filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+        }
+        const luminance = value => value.match(/[0-9.]+/g).slice(0,3).reduce((sum,n,i)=>{
+            const v=Number(n)/255;
+            return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+        },0);
+        return [...document.querySelectorAll('#return_button, #table_sale_page td > button[data-t-aria-label], #table_return_page td > button[data-t-aria-label]')]
+            .filter(b=>b.getClientRects().length).map(b=>{
+                const style=getComputedStyle(b);
+                const rect=b.getBoundingClientRect();
+                const ink=luminance(getComputedStyle(b.querySelector('i,lang') || b).color);
+                const paper=luminance(style.backgroundColor);
+                return {paper:style.backgroundColor,control:b.id || b.getAttribute('data-t-aria-label'),disabled:b.disabled,
+                    contrast:(Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05),
+                    size:Math.min(rect.width,rect.height),border:style.borderTopStyle};
+            });
+    },state);
+}
+
+async function checkRefundPalettes(page,capture) {
+    const original=await page.evaluate(()=>PosnicPro.themeManager.getCurrentSettings());
+    const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+    assert.ok(presets.length);
+    const custom={preset:'custom',overrides:{cardBg:'#fff9ed',textPrimary:'#22352b',primaryColor:'#285843'}};
+    const ratios={};
+    try {
+        for(const state of [...presets.map(preset=>({preset,overrides:{}})),custom]){
+            const result=await refundControls(page,state);
+            assert.ok(result.length>=3);
+            ratios[state.preset]=Math.min(...result.map(b=>b.contrast));
+            assert.ok(ratios[state.preset]>=4.5,JSON.stringify({state,result}));
+            if(state===custom) assert.ok(result.every(b=>b.paper==='rgb(255, 249, 237)'));
+            if(state===custom || state.preset==='dark') await capture('refund-'+state.preset);
+        }
+        console.log('STATE refund palettes',JSON.stringify(ratios));
+    } finally {
+        await page.evaluate(state=>PosnicPro.themeManager.applyTheme(state),original);
+    }
+}
+
+async function checkRefundFocus(page,capture) {
+    await page.setViewport({width:320,height:768});
+    const selector='#return_button';
+    await page.$eval(selector,el=>el.scrollIntoView({block:'center'}));
+    await page.focus(selector);
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Tab');
+    await page.keyboard.up('Shift');
+    const start=await page.$eval(selector,el=>{
+        const bar=document.querySelector('#posnic_demo_bar');
+        const edge=bar?.getBoundingClientRect().top ?? innerHeight;
+        window.scrollBy(0,el.getBoundingClientRect().top-edge+8);
+        return {previous:document.activeElement!==el,bar:innerHeight-edge};
+    });
+    assert.ok(start.previous);
+    await page.keyboard.press('Tab');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const state=await page.$eval(selector,el=>{
+        const r=el.getBoundingClientRect();
+        const edge=document.querySelector('#posnic_demo_bar')?.getBoundingClientRect().top ?? innerHeight;
+        return {focused:el===document.activeElement, clearance:edge-r.bottom,
+            hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
+    });
+    console.log('STATE narrow Return All',JSON.stringify({...start,...state}));
+    await capture('refund-focus-320');
+    assert.ok(state.focused && state.hit && state.clearance>=4);
+    await page.setViewport({width:1366,height:768});
 }

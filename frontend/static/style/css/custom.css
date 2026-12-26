@@ -8753,7 +8753,10 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new :is(#table_return_page, #table_sale_page) .table_cart_content { margin: 0; padding: 10px; white-space: normal; overflow-wrap: anywhere; }
     /* The ordinary sale's tax is distinct from the tax being refunded. */
     #sales_new #paymentdisplay .return_discount_hide { display: none !important; }
-    #sales_new #paymentdisplay #return_button { max-width: 16rem; }
+    #sales_new #paymentdisplay #return_button {
+        max-width: 16rem;
+        scroll-margin-block: 9rem calc(var(--posnic-demo-height, 0px) + 12px);
+    }
     /* Return actions must stay legible against the branch palette, including
        the arrow glyphs that inherit the button's foreground. */
     #sales_new :is(#paymentdisplay #return_button, :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label]) {
