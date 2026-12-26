@@ -3,7 +3,7 @@
   "lang_record_sale": "बिक्री दर्ता गर्नुहोस्",
   "lang_quick_default_name": "वस्तुको पूर्वनिर्धारित नाम",
   "lang_quick_default_method": "पूर्वनिर्धारित भुक्तानी विधि",
-  "lang_lv_subitems": "action र group_sku थप्नुहोस्। हरेक पङ्क्तिमा फरक SubItem_SKU राख्नुहोस्। मुख्य वस्तुको कोड र बारकोड बेवास्ता गरिन्छ। तौलका लागि unit मा kg वा g लेख्नुहोस्। खाली पङ्क्तिहरू हटाउनुहोस्।",
+  "lang_lv_subitems": "create → खाली SKU स्वतः बन्छन्. update → Item_SKU = मुख्य उत्पादन · Item_SKU + SubItem_SKU = विकल्प.",
   "lang_lv_1_change_n_unchanged": "परिवर्तनहरू 1 · परिवर्तन छैन {n}",
   "lang_lv_1_change_saved": "बचत गरिएको · परिवर्तनहरू 1",
   "lang_lv__count_changes_n_unchanged": "परिवर्तनहरू {count} · परिवर्तन छैन {n}",

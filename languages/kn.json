@@ -3,7 +3,7 @@
   "lang_record_sale": "ಮಾರಾಟ ದಾಖಲಿಸಿ",
   "lang_quick_default_name": "ಪೂರ್ವನಿಯೋಜಿತ ವಸ್ತುವಿನ ಹೆಸರು",
   "lang_quick_default_method": "ಪೂರ್ವನಿಯೋಜಿತ ಪಾವತಿ ವಿಧಾನ",
-  "lang_lv_subitems": "action ಮತ್ತು group_sku ಸೇರಿಸಿ. ಪ್ರತಿ ಸಾಲಿಗೆ ಪ್ರತ್ಯೇಕ SubItem_SKU ನೀಡಿ. ಮುಖ್ಯ ವಸ್ತುವಿನ ಕೋಡ್ ಮತ್ತು ಬಾರ್‌ಕೋಡ್ ಪರಿಗಣಿಸಲಾಗುವುದಿಲ್ಲ. ತೂಕಕ್ಕೆ unit ನಲ್ಲಿ kg ಅಥವಾ g ನಮೂದಿಸಿ. ಖಾಲಿ ಸಾಲುಗಳನ್ನು ತೆಗೆದುಹಾಕಿ.",
+  "lang_lv_subitems": "create → ಖಾಲಿ SKU ಸ್ವಯಂಚಾಲಿತವಾಗಿ ರಚನೆಯಾಗುತ್ತದೆ. update → Item_SKU = ಮುಖ್ಯ ಉತ್ಪನ್ನ · Item_SKU + SubItem_SKU = ಆಯ್ಕೆ.",
   "lang_lv_1_change_n_unchanged": "ಬದಲಾವಣೆಗಳು 1 · ಯಾವುದೇ ಬದಲಾವಣೆ ಇಲ್ಲ {n}",
   "lang_lv_1_change_saved": "ಉಳಿಸಲಾಗಿದೆ · ಬದಲಾವಣೆಗಳು 1",
   "lang_lv__count_changes_n_unchanged": "ಬದಲಾವಣೆಗಳು {count} · ಯಾವುದೇ ಬದಲಾವಣೆ ಇಲ್ಲ {n}",

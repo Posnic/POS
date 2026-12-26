@@ -3,7 +3,7 @@
   "lang_record_sale": "บันทึกการขาย",
   "lang_quick_default_name": "ชื่อสินค้าเริ่มต้น",
   "lang_quick_default_method": "วิธีชำระเงินเริ่มต้น",
-  "lang_lv_subitems": "เพิ่ม action และ group_sku ใช้ SubItem_SKU ที่ไม่ซ้ำกันในแต่ละแถว ระบบจะไม่ใช้รหัสและบาร์โค้ดของสินค้าหลัก หากขายตามน้ำหนักให้ระบุ kg หรือ g ใน unit ลบแถวว่างออก",
+  "lang_lv_subitems": "create → สร้าง SKU ที่ว่างโดยอัตโนมัติ. update → Item_SKU = สินค้าหลัก · Item_SKU + SubItem_SKU = ตัวเลือก.",
   "lang_lv_1_change_n_unchanged": "การเปลี่ยนแปลง 1 · ไม่มีการเปลี่ยนแปลง {n}",
   "lang_lv_1_change_saved": "บันทึกไว้ · การเปลี่ยนแปลง 1",
   "lang_lv__count_changes_n_unchanged": "การเปลี่ยนแปลง {count} · ไม่มีการเปลี่ยนแปลง {n}",

@@ -3,7 +3,7 @@
   "lang_record_sale": "Eladás rögzítése",
   "lang_quick_default_name": "Alapértelmezett terméknév",
   "lang_quick_default_method": "Alapértelmezett fizetési mód",
-  "lang_lv_subitems": "Adja hozzá az action és group_sku oszlopokat. Minden sorhoz egyedi SubItem_SKU kell. A főtermék kódja és vonalkódja kimarad. Súly szerinti eladáskor a unit mezőbe kg vagy g kerüljön. Törölje az üres sorokat.",
+  "lang_lv_subitems": "create → A hiányzó SKU-k automatikusan létrejönnek. update → Item_SKU = főtermék · Item_SKU + SubItem_SKU = változat.",
   "lang_lv_1_change_n_unchanged": "Változások 1 · Nincs változás {n}",
   "lang_lv_1_change_saved": "Mentett · Változások 1",
   "lang_lv__count_changes_n_unchanged": "Változások {count} · Nincs változás {n}",

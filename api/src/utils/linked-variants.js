@@ -200,12 +200,15 @@ function classify(input, existing, parent, categories) {
 
 // Read-only. All identifiers resolve within the caller's branch snapshot.
 // A new group's anchor SKU is written first so a retry can always find it.
-function plan(rows, items, scope, categories = new Map()) {
+function plan(rows, items, scope, categories = new Map(), seed = '') {
   requireValid(
     Array.isArray(rows) && rows.length && rows.length <= MAX_ROWS,
     'Supply 1 to 5000 rows'
   );
-  const { skus, barcodes, families } = indexItems(items);
+  const index = indexItems(items);
+  const { skus, barcodes, families } = index;
+  const resolve = require('./linked-parents')(rows, items, index, seed, attributesOf);
+  const parentSnapshots = [];
   const seen = new Map(),
     seenCodes = new Map(),
     groups = new Map(),
@@ -222,6 +225,16 @@ function plan(rows, items, scope, categories = new Map()) {
   rows.forEach((input, i) => {
     const row = i + 2;
     try {
+      const detail = resolve(input, row);
+      if (detail.parentOp) {
+        const op = detail.parentOp;
+        op.kind = Object.keys(op.patch).length ? 'update' : 'skip';
+        parentSnapshots.push([snapshot(op.existing), op.existing.variant_catalog_parent]);
+        operations.push(op);
+        return;
+      }
+      input = detail.input;
+      if (detail.parent) parentSnapshots.push(detail.parent);
       if (input?.subitems) {
         requireValid(
           text(input.sku),
@@ -252,6 +265,13 @@ function plan(rows, items, scope, categories = new Map()) {
       if (code) unique(seenCodes, code, row, 'Barcode');
       const existing = skus.get(key(sku));
       const parent = skus.get(anchor);
+      if (detail.parent) {
+        requireValid(
+          detail.owner || (!parent && !existing),
+          'Child SKU already belongs to another product'
+        );
+        requireValid(!detail.owner || detail.owner === parent, 'Parent and group do not match');
+      }
       requireValid(existing !== null && parent !== null, 'Ambiguous SKU in this branch');
       requireValid(
         !text(input.item_id) || String(existing?._id || '') === text(input.item_id),
@@ -382,6 +402,9 @@ function plan(rows, items, scope, categories = new Map()) {
         requireValid(action === 'create' || action === 'append', 'Missing item');
         kind = 'insert';
         group.adds++;
+        if (detail.parent && !detail.owner && key(sku) === anchor)
+          patch.variant_catalog_parent = detail.parent;
+        if (detail.generated) patch.variant_generated_sku = true;
         Object.assign(patch, identity, settings, {
           name: product + separator + value,
           sku_id: sku,
@@ -404,7 +427,17 @@ function plan(rows, items, scope, categories = new Map()) {
         for (const k of Object.keys(patch)) delete patch[k];
       }
       if (key(sku) === anchor) group.hasAnchor = true;
-      operations.push({ row, kind, anchor, sku, existing, patch, product, value });
+      operations.push({
+        row,
+        kind,
+        anchor,
+        sku,
+        existing,
+        patch,
+        product,
+        value,
+        parentSku: detail.parent?.sku,
+      });
     } catch (e) {
       if (typeof input?.group_sku === 'string' || typeof input?.group_sku === 'number')
         invalidGroups.add(key(input.group_sku));
@@ -425,6 +458,8 @@ function plan(rows, items, scope, categories = new Map()) {
     ? null
     : digest([
         scope,
+        seed,
+        parentSnapshots,
         rows,
         [...groups.values()].map((g) => [
           g.parent && snapshot(g.parent),

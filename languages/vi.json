@@ -3,7 +3,7 @@
   "lang_record_sale": "Ghi nhận bán hàng",
   "lang_quick_default_name": "Tên mặt hàng mặc định",
   "lang_quick_default_method": "Phương thức thanh toán mặc định",
-  "lang_lv_subitems": "Thêm action và group_sku. Dùng SubItem_SKU riêng cho mỗi dòng. Mã và mã vạch của sản phẩm chính sẽ bị bỏ qua. Nếu bán theo trọng lượng, nhập kg hoặc g vào unit. Xóa các dòng trống.",
+  "lang_lv_subitems": "create → Tự động tạo SKU còn thiếu. update → Item_SKU = sản phẩm gốc · Item_SKU + SubItem_SKU = biến thể.",
   "lang_lv_1_change_n_unchanged": "Thay đổi 1 · Không thay đổi {n}",
   "lang_lv_1_change_saved": "Đã lưu · Thay đổi 1",
   "lang_lv__count_changes_n_unchanged": "Thay đổi {count} · Không thay đổi {n}",

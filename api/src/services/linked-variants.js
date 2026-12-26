@@ -26,6 +26,8 @@ const fields = [
   'variant_axis',
   'variant_value',
   'variant_attributes',
+  'variant_catalog_parent',
+  'variant_generated_sku',
   'date',
   'updated_date',
 ];
@@ -57,9 +59,22 @@ function exportItems(items, itemId) {
   const rows = [];
   for (const members of families.values()) {
     if (selected && !members.includes(selected)) continue;
-    const anchor = selected || members.find((i) => key(i.itemid) && skus.get(key(i.itemid)) === i);
+    const owner = members.find((i) => i.variant_catalog_parent);
+    const anchor =
+      owner || selected || members.find((i) => key(i.itemid) && skus.get(key(i.itemid)) === i);
     if (!anchor) throw new Error('Resolve duplicate or missing SKUs before exporting variants.');
-    for (const member of members) rows.push(exportRow(member, anchor));
+    for (const member of members) {
+      const row = exportRow(member, anchor);
+      if (owner) {
+        const parent = owner.variant_catalog_parent;
+        Object.assign(row, {
+          item_sku: parent.sku,
+          item_barcode: parent.barcode,
+          parent_name: parent.name,
+        });
+      }
+      rows.push(row);
+    }
   }
   return { rows };
 }
@@ -68,10 +83,24 @@ function preview(op) {
   const { row, sku, product, value, kind, existing, patch } = op;
   const changes = Object.keys(patch)
     .filter((k) =>
-      [...prices, 'barcode_id', 'available_quantity', 'category_name', 'unit'].includes(k)
+      [
+        ...prices,
+        'barcode_id',
+        'available_quantity',
+        'category_name',
+        'unit',
+        'parent_name',
+        'item_barcode',
+      ].includes(k)
     )
-    .map((field) => ({ field, before: existing?.[field] ?? '', after: patch[field] }));
-  return { row, sku, product, value, kind, changes };
+    .map((field) => ({
+      field,
+      before: op.parentOnly
+        ? existing.variant_catalog_parent[field === 'parent_name' ? 'name' : 'barcode']
+        : (existing?.[field] ?? ''),
+      after: patch[field],
+    }));
+  return { row, sku, product, value, kind, changes, parentSku: op.parentSku };
 }
 
 // The pending record is part of the same single-document write as its stock
@@ -153,6 +182,27 @@ async function flushHistory(repo, collection, filter, context, id, event) {
 async function applyRow(repo, collection, filter, context, branch, op, groupId) {
   const { existing, kind, patch } = op;
   const now = new Date();
+  if (op.parentOnly) {
+    const prior = existing.variant_catalog_parent;
+    const updated = {
+      ...prior,
+      name: patch.parent_name || prior.name,
+      barcode: patch.item_barcode || prior.barcode,
+      updated_at: now,
+      updated_by: context.loggedUserId,
+    };
+    const result = await collection.updateOne(
+      {
+        ...filter,
+        _id: existing._id,
+        variant_group_id: existing.variant_group_id,
+        variant_catalog_parent: { $eq: prior },
+      },
+      { $set: { variant_catalog_parent: updated } }
+    );
+    if (result.matchedCount !== 1) throw Error('Parent changed. Preview again.');
+    return { id: existing._id };
+  }
   const event = historyFor(op, context, branch, now);
   if (kind === 'insert') {
     const saved = await repo._upsertItem({ ...patch, variant_group_id: groupId }, '', {
@@ -270,12 +320,26 @@ async function execute(repo, body, ctx) {
       categories.set(name, categories.has(name) ? null : category);
     }
   }
-  const { token, errors, operations, groups } = plan(
+  const seed =
+    body.mode === 'preview'
+      ? typeof body.allocationSeed === 'string' && /^[0-9a-f]{32}$/.test(body.allocationSeed)
+        ? body.allocationSeed
+        : require('node:crypto').randomBytes(16).toString('hex')
+      : String(body.token || '').split('.')[0];
+  if (!/^[0-9a-f]{32}$/.test(seed)) throw Error('Preview again.');
+  const {
+    token: checksum,
+    errors,
+    operations,
+    groups,
+  } = plan(
     body.rows,
     items,
     [String(licenseId), String(branchId), String(ctx.loggedUserId)],
-    categories
+    categories,
+    seed
   );
+  const token = checksum && seed + '.' + checksum;
   for (const op of operations) {
     const member = op.existing || groups.get(op.anchor).parent;
     if (
@@ -285,14 +349,23 @@ async function execute(repo, body, ctx) {
       errors.push({ row: op.row, message: 'Use an item owned only by this branch.' });
   }
   if (body.mode === 'preview')
-    return { token: errors.length ? null : token, errors, rows: operations.map(preview) };
+    return {
+      token: errors.length ? null : token,
+      allocationSeed: seed,
+      errors,
+      rows: operations.map(preview),
+    };
   if (errors.length || !token || token !== body.token)
     throw new Error('The file or catalogue changed. Preview again.');
   const ids = new Map();
   for (const group of groups.values())
     ids.set(group.anchor, group.gid ? new ObjectId(group.gid) : new ObjectId());
   const writes = operations.filter((o) => o.kind !== 'skip');
-  writes.sort((a, b) => Number(key(b.sku) === b.anchor) - Number(key(a.sku) === a.anchor));
+  writes.sort(
+    (a, b) =>
+      Number(!!a.parentOnly) - Number(!!b.parentOnly) ||
+      Number(key(b.sku) === b.anchor) - Number(key(a.sku) === a.anchor)
+  );
   const applied = [];
   try {
     for (const op of writes) {

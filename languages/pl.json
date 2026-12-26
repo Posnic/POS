@@ -3,7 +3,7 @@
   "lang_record_sale": "Zarejestruj sprzedaż",
   "lang_quick_default_name": "Domyślna nazwa towaru",
   "lang_quick_default_method": "Domyślna metoda płatności",
-  "lang_lv_subitems": "Dodaj action i group_sku. Każdy wiersz wymaga unikalnego SubItem_SKU. Kody i kody kreskowe produktu głównego są pomijane. Przy sprzedaży na wagę wpisz kg lub g w unit. Usuń puste wiersze.",
+  "lang_lv_subitems": "create → Brakujące SKU są generowane automatycznie. update → Item_SKU = produkt główny · Item_SKU + SubItem_SKU = wariant.",
   "lang_lv_1_change_n_unchanged": "Zmiany 1 · Bez zmian {n}",
   "lang_lv_1_change_saved": "Zapisane · Zmiany 1",
   "lang_lv__count_changes_n_unchanged": "Zmiany {count} · Bez zmian {n}",

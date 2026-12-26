@@ -3,7 +3,7 @@
   "lang_record_sale": "Itala ang benta",
   "lang_quick_default_name": "Default na pangalan ng item",
   "lang_quick_default_method": "Default na paraan ng pagbabayad",
-  "lang_lv_subitems": "Idagdag ang action at group_sku. Gumamit ng natatanging SubItem_SKU sa bawat hilera. Hindi isasama ang code at barcode ng pangunahing produkto. Para sa timbang, ilagay ang kg o g sa unit. Alisin ang mga blangkong hilera.",
+  "lang_lv_subitems": "create → Awtomatikong ginagawa ang mga nawawalang SKU. update → Item_SKU = pangunahing produkto · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Mga Pagbabago 1 · Walang pagbabago {n}",
   "lang_lv_1_change_saved": "Naka-save · Mga Pagbabago 1",
   "lang_lv__count_changes_n_unchanged": "Mga Pagbabago {count} · Walang pagbabago {n}",

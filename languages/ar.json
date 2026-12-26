@@ -22,7 +22,7 @@
   "lang_lv_remove_combination": "إزالة التركيبة",
   "lang_lv_add_another_combination": "إضافة تركيبة أخرى",
   "lang_lv_add_an_attribute_and_a_combination": "أضف سمة وتركيبة.",
-  "lang_lv_subitems": "أضف العمودين action وgroup_sku. استخدم SubItem_SKU مختلفًا لكل صف. يتجاهل النظام رمز المنتج الأساسي والباركود الخاص به. للبيع بالوزن أدخل kg أو g في عمود unit. احذف الصفوف الفارغة.",
+  "lang_lv_subitems": "create → إنشاء تلقائي للرموز المفقودة. update → Item_SKU = الأصل · Item_SKU + SubItem_SKU = الخيار.",
   "lang_lv_use_one_row_per_combination_for_create_rep": "استخدم صفًا لكل تركيبة. مع create كرر أول SKU في group_sku. مع append استخدم رمز SKU لصنف محفوظ في المجموعة. للتحديث عدّل ملفًا مصدّرًا. الخلايا الفارغة تُبقي القيم الحالية. أدخل 0 لتصفير القيمة.",
   "lang_lv_no_linked_variants_in_this_branch": "لا توجد متغيرات مرتبطة في هذا الفرع.",
   "lang_lv_choose_utf_8_csv_up_to_5_000_rows": "اختر ملف CSV بترميز UTF-8 حتى 5000 صف",

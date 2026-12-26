@@ -2929,7 +2929,7 @@
   "lang_lv_save_a_unique_sku_before_adding_combinatio": "Save a unique SKU before adding combinations.",
   "lang_lv_saved_value": "Saved value",
   "lang_lv_show_100_more": "Show 100 more",
-  "lang_lv_subitems": "Add action and group_sku columns. Use a distinct SubItem_SKU per row. Parent SKUs and barcodes are ignored. For fractional weight, confirm kg or g in a unit column. Remove blank rows.",
+  "lang_lv_subitems": "Set action to create or update. Item_SKU identifies the parent. Create generates missing SKUs. For update, leave SubItem_SKU blank for the parent only, or supply both SKUs for one option. Confirm kg or g for weighed items.",
   "lang_lv_use_1_5_000_rows_and_at_most_200_columns": "Use 1 to 5,000 rows and at most 200 columns.",
   "lang_lv_use_one_row_per_combination_for_create_rep": "Use one row per combination. For create, repeat the first SKU as group_sku. For append, use a saved group member’s SKU. To update, edit an export. Blank values keep existing data. Enter 0 to set zero.",
   "lang_m_r_p": "M.R.P",
