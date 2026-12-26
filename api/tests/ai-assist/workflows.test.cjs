@@ -20247,6 +20247,7 @@ for (const scenario of [
 }
 
 test('sales calendar preserves leap day, long periods, currency groups and scope without filling gaps',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=Date.parse('2024-01-30T18:30:00Z');
   const bill=(offset,sales_total,extra={})=>({...scope,date:new Date(start+offset*86400000),
     sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',currencyCode:'INR',sales_total,...extra});
@@ -46982,7 +46983,8 @@ test('sales investigations retain the breakdown on period changes and explain a 
   },null,2));
 });
 
-test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async()=>{
+test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
   const prior=start.clone().subtract(1,'month');
   const bill=(when,total,extra)=>({...scope,date:when.toDate(),sale_process:'Add',payment_status:'Paid',sales_total:total,...extra});
@@ -53881,6 +53883,7 @@ test('customer match review groups exact contacts without exposing contacts or m
 });
 
 test('cashier comparisons reconcile discounted bills and active outlet days by currency', async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales');
   await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true}});
   await users.updateOne({_id:cashier},{$set:{username:'Ravi'}});
@@ -54376,7 +54379,8 @@ test('open accounts align vendor credits and customer debt by local due day with
   if(process.env.ACCOUNTS_PROOF)fs.writeFileSync(process.env.ACCOUNTS_PROOF,JSON.stringify({scope,sales,purchases,runs,prior},null,2));
 });
 
-async function seedEarnings(){
+async function seedEarnings(t){
+  await useReportTestZone(t,'Asia/Kolkata');
   const date=require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(1,'month');
   const bill=(sales_total,total_companyprice,tax,extra={})=>({...scope,date:date.toDate(),sales_total,total_companyprice,tax,
     payment_status:'Paid',sale_process:'Add',currencyCode:'INR',...extra});
@@ -54444,8 +54448,8 @@ test('earnings statement arithmetic respects cost basis and scoped exclusions',(
     assert.equal(expenseBasis(question),undefined);
 });
 
-if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and currency reconciliation',async()=>{
-  await seedEarnings();
+if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and currency reconciliation',async t=>{
+  await seedEarnings(t);
   const ai=require('../../src/services/ai.service');
   // Synthetic regression prompts. Keep these distinct from unseen evaluation cases.
   const inputs=[
@@ -54576,7 +54580,7 @@ test('hourly gross profit reconciles tax returns costs and scoped statement down
 });
 
 test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
-  const {receipts,expenses,bill}=await seedEarnings();
+  const {receipts,expenses,bill}=await seedEarnings(t);
   const runs=[];
   for (const question of ['Calculate gross profit last month','Calculate net profit last month','Prepare a financial performance summary for the business owner last month']){
     const reply=await ask(question);
@@ -74902,8 +74906,8 @@ test('trading hours preserve day and metric until the operator confirms calendar
     assert.equal(confirmed.period,period);
   }
 });
-test('possessive sales periods retain financial scope without employee directory access',async()=>{
-  const {bill}=await seedEarnings();
+test('possessive sales periods retain financial scope without employee directory access',async t=>{
+  const {bill}=await seedEarnings(t);
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   await db.collection('sales').insertMany([
     bill(88,35,3,{date:start.toDate()}),
@@ -74921,8 +74925,8 @@ test('possessive sales periods retain financial scope without employee directory
   await post('ask',{question:"Show today's sales by admin"},{status:403});
 });
 
-test('earnings formulas preserve the direction of deductions, date and currency',async()=>{
-  await seedEarnings();
+test('earnings formulas preserve the direction of deductions, date and currency',async t=>{
+  await seedEarnings(t);
   const results=[];
   for(const [question,expected] of [
     ['Show sales minus cost of goods sold last month','gross_profit'],
@@ -74965,8 +74969,8 @@ test('earnings formulas preserve the direction of deductions, date and currency'
     assert.equal(expenseBasis(q),undefined,q);
 });
 
-test('gross profit basis survives a trailing request for the margin',async()=>{
-  await seedEarnings();
+test('gross profit basis survives a trailing request for the margin',async t=>{
+  await seedEarnings(t);
   const margin=await ask("What's last month's gross profit from all sales, not counting any operating costs, just the margin?");
   assert.equal(margin.intent,'gross_margin',margin.answer);
   assert.deepEqual(margin.metrics.map(m=>m.value),['43.85%','36.53%']);
