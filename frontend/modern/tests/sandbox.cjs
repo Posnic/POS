@@ -17,6 +17,8 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        const counterQuotes=process.argv.includes('--counter-quotes') && require('./counter-quotes.cjs');
+        const quotes=counterQuotes && await counterQuotes.seed(fixture.db);
         const paymentEditor=process.argv.includes('--payment-editor');
         const settingsTools=process.argv.includes('--settings-tools');
         if(paymentEditor || settingsTools){
@@ -254,6 +256,11 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(counterQuotes){
+            await counterQuotes.exercise(page,fixture,session,quotes);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--hold-permissions')){
             await page.waitForSelector('.keyboard-sale');
             const deniedRead=process.argv.includes('--write-only');

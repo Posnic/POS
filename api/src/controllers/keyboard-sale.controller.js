@@ -149,6 +149,17 @@ async function keyboardSale(req, res, next, operation) {
       require('../services/loyalty-checkout').localCounterPoints();
     const canReadSales = sales.checkPermission('sales', 'read', req.user);
     const canPreview = canReadSales && canPos(req.user, 'reprint_receipt');
+    const quoteAccess = () =>
+      branch.quotes_enable === true && canReadSales && req.user.access?.sale?.read !== false
+        ? require('../helpers/counter-quotes').access(
+            branch,
+            canFind && req.user.access?.customer?.read !== false &&
+              sales.checkPermission('customers', 'read', req.user)
+          )
+        : undefined;
+    if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'quotes') {
+      return await require('../helpers/counter-quotes').read(req.query, res, scope, quoteAccess());
+    }
     const listPoints = operation === 'pendingPoints';
     const receipt = operation === 'receipt';
     if (receipt || listPoints || operation === 'recoverPoints') {
@@ -466,6 +477,7 @@ async function keyboardSale(req, res, next, operation) {
         customerFields,
         canReturn,
         canHold: canReadSales,
+        ...(kind === 'tiles' && start === 0 ? { quoteAccess: quoteAccess() } : {}),
         canPreview,
         ...(kind === 'tiles' && start === 0 && canUsePoints() ? { pointsReview: true } : {}),
         digits: money.currencyDigits,

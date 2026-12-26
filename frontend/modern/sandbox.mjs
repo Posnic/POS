@@ -246,6 +246,19 @@ async function start(client) {
             review:input=>refundRequest(input),
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
+        // This installation can review its own quotes. No draft writer,
+        // conversion or sharing command is exposed by the counter API.
+        quotationClient:session.quoteAccess ? {
+            buyers:session.quoteAccess.buyers,
+            zone:session.quoteAccess.zone,
+            localOnly:true,
+            async read(query){
+                check();
+                const result=await catalogue({...query,kind:'quotes',expectedBranch:session.branch,expectedUser:session.user});
+                check();
+                return result;
+            }
+        } : undefined,
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id})=>{
             const verify=()=>{

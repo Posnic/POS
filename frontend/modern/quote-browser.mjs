@@ -110,7 +110,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     back.textContent=t('lang_back_title','Back');
     retry.textContent=t('lang_retry','Retry');
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
-    const date=new Intl.DateTimeFormat(locale,{dateStyle:'medium'});
+    const date=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:client.zone});
     const validity=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'});
     const when=(value,formatter=date)=>value && Number.isFinite(Date.parse(value)) ? formatter.format(new Date(value)):'—';
     const amount=n=>Number.isFinite(n)?money(n):'—';
@@ -130,7 +130,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             return labels[q.status]+' · '+t('lang_expired','Expired');
         return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
     }
-    const buyer=q=>!q.copy && client.buyers?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
+    const buyer=q=>!q.copy && client.buyers && (!client.localOnly || Object.hasOwn(q,'buyer'))?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
     const valid=t('lang_valid_till','Valid till');
     let generation=0,page=1,selected,scroll=0,again,timer;
     function begin(){
@@ -155,7 +155,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     function showList(){
         ++generation;
         parentQuote=undefined;
-        heading.textContent=open.textContent;
+        heading.textContent=client.localOnly?open.textContent+' · '+t('lang_desktop_installation','This installation'):open.textContent;
         detail.hidden=back.hidden=retry.hidden=true;
         detail.replaceChildren();
         detail.hidden=true;
@@ -471,7 +471,11 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             const row=(name,value,extra)=>{
                 const term=node('dt',name);
                 if(extra)term.append(node('small',extra));
-                lines.append(term,node('dd',amount(value)));
+                const figure=node('bdi',amount(value));
+                figure.dir='ltr';
+                const cell=node('dd','');
+                cell.append(figure);
+                lines.append(term,cell);
             };
             for(const item of q.items){
                 const notes=[number.format(item.qty)+' × '+amount(item.price),item.description];
@@ -727,8 +731,9 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         }
         try{
             const query={page:target,search:input.value.trim().replace(/^#/,''),status:fields.state.value,sort:fields.sort.value};
-            if(from)query.from=new Date(from+'T00:00:00').toISOString();
-            if(to)query.to=new Date(to+'T23:59:59.999').toISOString();
+            // The local counter resolves calendar days in the issuing branch.
+            if(from)query.from=client.zone?from:new Date(from+'T00:00:00').toISOString();
+            if(to)query.to=client.zone?to:new Date(to+'T23:59:59.999').toISOString();
             if(copies())query.copies=true;
             const {rows,meta}=await client.read(query);
             if(!live(request))return;

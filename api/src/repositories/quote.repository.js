@@ -314,6 +314,7 @@ class QuoteRepository extends BaseModel {
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       /* Sample quotes go with the sample sales when the switch goes off. */
       const filter = { ...wall, ...(await demoData.filterFor('quotes', context)) };
+      if (params.quoteId) filter._id = new ObjectId(params.quoteId);
       if (params.customerId) {
         if (!ObjectId.isValid(String(params.customerId))) throw new Error('Invalid customer');
         filter.customer_id = {
@@ -404,6 +405,7 @@ class QuoteRepository extends BaseModel {
        */
       const QUOTE_SORTS = {
         recent: { created_date: -1 },
+        counter_recent: { created_date: -1, _id: -1 },
         total_desc: { total: -1, _id: -1 },
         total_asc: { total: 1, _id: -1 },
         valid_asc: { valid_until: 1, _id: -1 },
