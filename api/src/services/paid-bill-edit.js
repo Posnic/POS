@@ -126,6 +126,11 @@ async function recover(db, c, id) {
         fail('This register is closed. The bill cannot be corrected.', 409);
       }
     }
+    // Also handle pending corrections from older versions.
+    const after = { ...job.after };
+    delete after.cash_received;
+    delete after.change_due;
+    const previousCash = require('./payment-correction').previousTender(sale, after);
     await sales.updateOne(
       {
         ...scope(c),
@@ -134,8 +139,11 @@ async function recover(db, c, id) {
         'paid_bill_corrections.id': { $ne: job.id },
       },
       {
-        $set: job.after,
-        $unset: { captain_payment_plan: '' },
+        $set: after,
+        $unset: {
+          captain_payment_plan: '',
+          ...(previousCash && { cash_received: '', change_due: '' }),
+        },
         $push: {
           paid_bill_corrections: {
             id: job.id,
@@ -145,7 +153,8 @@ async function recover(db, c, id) {
             actorId: job.actorId,
             reason: job.reason,
             before: job.before,
-            after: job.after,
+            ...(previousCash && { previousCash }),
+            after,
             paymentPlan: job.paymentPlan,
             money_movement: false,
           },
@@ -445,6 +454,8 @@ async function amend(req, payload, saleContext, options = {}) {
   if (old.cashregister_id === undefined) delete after.cashregister_id;
   else after.cashregister_id = old.cashregister_id;
   for (const key of ['user_id', 'user_name']) if (old[key] !== undefined) after[key] = old[key];
+  delete after.cash_received;
+  delete after.change_due;
   after.updated_date = new Date();
   if (after.payment_description === 'Collected in Captain')
     after.payment_description = 'Corrected recorded payment';

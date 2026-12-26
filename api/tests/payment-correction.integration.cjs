@@ -24,6 +24,32 @@ async function request(payments = [{method: 'UPI',amount:300},{method:'Cash',amo
   r.body = { requestId: new ObjectId().toString(), revision: options.revision, payments, reason: 'Mixed payment missed' };
   return r;
 }
+test('a later tender change requires reopening the correction', async () => {
+  const r = await request();
+  await db.collection('sales').updateOne({_id:saleId}, {$set:{cash_received:550,change_due:50}});
+  await assert.rejects(service.save(r), /sale changed/);
+  const sale = await db.collection('sales').findOne({_id:saleId});
+  assert.deepEqual([sale.cash_received,sale.change_due],[550,50]);
+  assert.equal(sale.payment_corrections, undefined);
+});
+test('a different cash share archives tender once and a card-only change keeps it', async () => {
+  const sales = db.collection('sales');
+  const tender = {cash_received:600, change_due:100};
+  await sales.updateOne({_id:saleId}, {$set:tender});
+  const r = await request();
+  await service.save(r);
+  await service.save(r);
+  const corrected = await sales.findOne({_id:saleId});
+  assert.equal(corrected.cash_received, undefined);
+  assert.equal(corrected.change_due, undefined);
+  assert.equal(corrected.payment_corrections.length, 1);
+  assert.deepEqual(corrected.payment_corrections[0].previousCash, tender);
+  await sales.updateOne({_id:saleId}, {$set:{cash_received:250,change_due:50}});
+  await service.save(await request([{method:'Card',amount:300},{method:'Cash',amount:200}]));
+  const changed = await sales.findOne({_id:saleId});
+  assert.deepEqual([changed.cash_received,changed.change_due],[250,50]);
+  assert.equal(changed.payment_corrections[1].previousCash, undefined);
+});
 test('mixed correction updates receipt and drawer, preserves totals/items, and records before/after', async () => {
   const r = await request(); await service.save(r);
   const sale = await db.collection('sales').findOne({_id:saleId});

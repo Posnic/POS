@@ -19,6 +19,8 @@ const scope = (c) => ({ branch_id: c.branchId, license: c.license });
 const fields = [
   'payment_mode',
   'multi_payment',
+  'cash_received',
+  'change_due',
   'paid_amount',
   'partial_balance',
   'payment_pending',
@@ -32,6 +34,18 @@ const fields = [
   'captain_edit_token',
   'captain_edit_until',
 ];
+// A correction records an allocation, never a new physical exchange of notes.
+function previousTender(sale, after) {
+  if (sale.cash_received == null && sale.change_due == null) return null;
+  const cash = (bill) => summary.rows(bill).find((row) => row.method === 'Cash')?.amount ?? 0;
+  const money = Money.snapshot(sale);
+  if (Money.toMinor(cash(sale), money) === Money.toMinor(cash(after), money)) return null;
+  return {
+    ...(sale.cash_received != null && { cash_received: sale.cash_received }),
+    ...(sale.change_due != null && { change_due: sale.change_due }),
+  };
+}
+
 function snapshot(sale) {
   return Object.fromEntries(fields.map((k) => [k, sale[k] ?? null]));
 }
@@ -175,6 +189,7 @@ async function recover(db, c, id) {
       }
     }
     const multi = Object.fromEntries(job.after.map((r) => [r.method, r.amount]));
+    const previousCash = previousTender(sale, { multi_payment: multi });
     const payment_mode = job.after.map((r) => r.method).join(',');
     await sales.updateOne(
       {
@@ -184,6 +199,7 @@ async function recover(db, c, id) {
         'payment_corrections.id': { $ne: job.id },
       },
       {
+        ...(previousCash && { $unset: { cash_received: '', change_due: '' } }),
         $set: {
           multi_payment: multi,
           payment_mode,
@@ -194,6 +210,7 @@ async function recover(db, c, id) {
           payment_corrections: {
             id: job.id,
             before: job.before,
+            ...(previousCash && { previousCash }),
             after: job.after,
             reason: job.reason,
             actor: job.actor,
@@ -355,4 +372,4 @@ async function save(req) {
   await recover(req.db, c, id);
   return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
 }
-module.exports = { read, save, recover, REASONS, normalize };
+module.exports = { read, save, recover, REASONS, normalize, previousTender };

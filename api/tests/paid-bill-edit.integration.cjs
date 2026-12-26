@@ -59,6 +59,17 @@ test('the same separately paid tip stays outside corrected register collections'
 });
 
 const apply=()=>service.amend(request,payload,{}, {quote:async()=>({status:true,data:structuredClone(afterBill)})});
+test('moving a split bill to UPI retains original tender only in history', async()=>{
+ const tender={cash_received:100,change_due:42.96};
+ await db.collection('sales').updateOne({_id:id},{$set:tender});
+ await apply();
+ await apply();
+ const sale=await db.collection('sales').findOne({_id:id});
+ assert.equal(sale.cash_received,undefined);
+ assert.equal(sale.change_due,undefined);
+ assert.equal(sale.paid_bill_corrections.length,1);
+ assert.deepEqual(sale.paid_bill_corrections[0].previousCash,tender);
+});
 test('corrects removed item and mixed payment to UPI 168 with audit and exactly-once stock restoration',async()=>{
  const plan=await db.collection('captain_payment_plans').findOne({_id:'plan'});
  assert.equal((await apply()).status,true);await apply();
