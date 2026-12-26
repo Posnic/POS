@@ -346,6 +346,29 @@ const processSale = async (
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
     const counterBranch = context.branchSettings;
+    let quickDocument;
+    if (data.quick_sale) {
+      const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
+      if (
+        !counter ||
+        !context.quickSaleAllowed ||
+        !counterBranch?._id ||
+        String(counterBranch._id) !== String(branchId) ||
+        String(counterBranch.license) !== String(licenseId)
+      )
+        return refuse('Quick sale is not permitted.');
+      const quick = require('./quick-sale');
+      const config = await quick.configuration(await BaseModel.getDb(), counterBranch);
+      const error = quick.validate(config, data);
+      if (error) return refuse(error);
+      quickDocument = quick.documentFor(counterBranch, data.items[0], config.tax);
+      if (
+        counterBranch.cash_register_enable !== false &&
+        counterBranch.register?.length &&
+        !data.register_id
+      )
+        return refuse('Open or resume a register at this outlet before taking payment.');
+    }
     if (counter && counterBranch?.cash_register_enable === false) {
       data = { ...data, register_id: '' };
     }
@@ -359,7 +382,7 @@ const processSale = async (
       if (!registerSession.status) {
         return {
           status: false,
-          data: null,
+          data: quickDocument ? missingItemOutcome : null,
           message:
             registerSession.message ||
             'This cash register session is locked by another user or device.',
@@ -595,7 +618,23 @@ const processSale = async (
       const itemId = item.item_id;
 
       // Fetch Item from DB via repository
-      const document = await itemRepository.findItemById(itemId);
+      // The saved receipt (never a submitted status flag) authorizes edits
+      // to a non-catalogue amount. Keep its original label, tax and price.
+      const savedQuick = existingSale?.items?.find(
+        (line) =>
+          String(line.item_id) === itemId &&
+          line.item_status === 'instant' &&
+          itemId === require('./quick-sale').identity(licenseId)
+      );
+      const document =
+        quickDocument ||
+        (savedQuick
+          ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
+              name: savedQuick.tax_name,
+              value: savedQuick.tax,
+              fields: savedQuick.tax_fields,
+            })
+          : await itemRepository.findItemById(itemId));
 
       if (!document) {
         return {
@@ -1300,6 +1339,13 @@ const processSale = async (
       if (validation.error) return { status: false, message: validation.error };
     }
 
+    if (quickDocument && salesTotalForDoc !== submittedPayload.sales_total)
+      return {
+        status: false,
+        data: missingItemOutcome,
+        message: 'Review the rounded bill total in checkout.',
+      };
+
     const currency = require('../utils/currency');
     const currencyPolicy = counter
       ? currency.counterPolicy(context.branchSettings)
@@ -1486,6 +1532,9 @@ const processSale = async (
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
     }
+
+    if (quickDocument && (paymentStatus !== 'Paid' || paidAmount !== submittedPayload.sales_total))
+      return { status: false, data: missingItemOutcome, message: 'Review payment in checkout.' };
 
     if (
       counter &&
@@ -1899,7 +1948,7 @@ const processSale = async (
     // Re-read after pricing, then check and group the same stock snapshot.
     // The conditional deduction below remains the authority for concurrent tills.
     const stockRequests = new Map();
-    if (id === '' && !extensionStock) {
+    if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
@@ -2412,6 +2461,7 @@ const processSale = async (
       // ADD
 
       for (const item of items) {
+        if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         if (!doc) {
           if (assistPosting) postingIncomplete = true;
@@ -2813,6 +2863,7 @@ const processSale = async (
     )
       answer.data.drawerSale = String(saleId);
     if (
+      !quickDocument &&
       pricingBranch.sales_save_quick_items === true &&
       paymentStatus === 'Paid' &&
       process !== 'Hold' &&

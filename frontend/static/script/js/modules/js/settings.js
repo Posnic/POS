@@ -919,6 +919,31 @@ PosnicPro.settings = {
         });
         section.data('checkoutPolicy', { editable: allowed === true, saved: JSON.stringify(this.checkoutChoices()) });
     },
+    loadQuickSaleDefaults: function (editable) {
+        const name = $('#quick_sale_name').prop('disabled', true);
+        const method = $('#quick_sale_method').prop('disabled', true);
+        if (!method.length || !editable) return;
+        const request = {};
+        method.data('request', request);
+        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+            if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success') return;
+            const config = response.data;
+            if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;
+            name.val(config.name).data('saved', config.name).prop('disabled', false);
+            PosnicPro.quickSaleMethods(method, config, method.parent());
+            method.data('saved', method.val());
+        }, function () {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
+        });
+    },
+    quickSaleChanges: function () {
+        const changes = {};
+        $('#quick_sale_name:enabled, #quick_sale_method:enabled').each(function () {
+            const value = $(this).val()?.trim();
+            if (value !== undefined && value !== $(this).data('saved')) changes[this.id] = value;
+        });
+        return changes;
+    },
     checkoutChanges: function (policy) {
         if (!policy?.editable) return undefined;
         const current = this.checkoutChoices();
@@ -1005,6 +1030,7 @@ PosnicPro.settings = {
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
                 $('#sales_ask_quantity').prop('checked', data.sales_ask_quantity === true);
                 $('#sales_save_quick_items').prop('checked', data.sales_save_quick_items === true);
+                PosnicPro.settings.loadQuickSaleDefaults(response.canConfigureCheckoutFields === true);
                 PosnicPro.settings.loadCheckoutFields(data.sales_customer_fields, response.canConfigureCheckoutFields);
                 var searchFields = data.sales_search_fields || ['name', 'sku', 'barcode', 'plu'];
                 var displayFields = data.sales_search_display_fields || ['sku', 'category', 'price', 'stock', 'image'];
@@ -2419,6 +2445,7 @@ if ($wrapper.length) {
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
                 sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
                 sales_save_quick_items: $('#sales_save_quick_items').is(':checked'),
+                ...PosnicPro.settings.quickSaleChanges(),
                 sales_customer_fields: checkoutChanges,
                 sales_search_fields: $('#sales_search_custom_fields').is(':checked')
                     ? $('[name="sales_search_fields"]:checked').map(function () { return this.value; }).get() : null,
