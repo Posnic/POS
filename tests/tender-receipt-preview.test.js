@@ -618,3 +618,26 @@ test('failed thermal preview keeps a labelled browser receipt and retries only o
         }
     } finally { dom.window.close(); }
 });
+for (const layout of ['80', '58', 'a4']) {
+    test(layout + ': three-decimal totals survive tender preview and reprint after a branch change', () => {
+        const { dom, win, $, branch, data, preview } = till();
+        try {
+            win.PosnicPro.sales.currencyDigits = 3;
+            const snapshot = preview.cartData(branch);
+            assert.equal(snapshot.currencyDigits, 3);
+            const bill = { ...data, currencyDigits: snapshot.currencyDigits, items_total: 40.125,
+                items_subtotal: 40.125, tax: 0, charges: [], sale_extra_discount: 0 };
+            const html = $('<div>').html(preview.documentFor(branch, bill, layout));
+            assert.match(html.find('.print-total').text(), /40\.125/);
+            win.PosnicPro.sales.currencyDigits = 2;
+            for (const precision of [{currencyDigits: 3}, {currencyDigits: undefined, receipt_currency_digits: 3}]) {
+                const root = $('<div>').html('<div class="print-modal-body print-modal-a4-body">' +
+                    (layout === 'a4' ? a4 : thermal) + '</div>');
+                win.PosnicPro.sales.view.renderSaleDocument({ ...bill, ...precision, sales_id: 'S-2',
+                    payment_status: 'Paid', multi_payment: { Cash: 40.125 } }, 'sale', false, root, layout);
+                assert.match(root.find('.print-total').text(), /40\.125/);
+                assert.match(root.find('.print-invoice-payment-mode').text(), /40\.125/);
+            }
+        } finally { dom.window.close(); }
+    });
+}
