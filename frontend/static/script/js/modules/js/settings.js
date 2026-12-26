@@ -568,7 +568,11 @@ PosnicPro.settings = {
         /* Core Settings is the tab that is already active, so a click handler
            alone never fires on the way in - the switches would sit at their
            markup default and disagree with what is stored. */
-        PosnicPro.settings.loadSharing();
+        // The first-run tour opens Features for cashiers too. Account-wide
+        // sharing belongs to General, whose click handler loads it on entry.
+        if (window.location.hash.split('?')[0] !== '#/settings/modules') {
+            PosnicPro.settings.loadSharing();
+        }
         /* Which tills may print this shop's bills. Guarded because the module
            is only on the pages that carry the card, and a settings page that
            throws here would stop drawing everything after it. */

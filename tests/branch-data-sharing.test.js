@@ -282,3 +282,23 @@ test('the removals left an explanation, not a hole', () => {
   assert.match(dashboardJs, /REMOVED 2026-08-21: getDashboardCurrentWish/, 'no note for the second');
   assert.match(dashboardJs, /server endpoint/i, 'it must say the API side was left alone');
 });
+
+test('a cashier welcome loads Features without requesting account sharing', () => {
+  const vm = require('node:vm');
+  const entry = blockAt(settingsJs, 'showDataTablePage: function () {');
+  const fn = entry.slice(entry.indexOf('function ()'));
+  let reads = 0;
+  const noop = () => {};
+  const el = { hide: noop, show: noop, removeClass: noop, addClass: noop, hasClass: () => false };
+  const settings = { coreTabsOverflow: noop, restoreCoreTab: noop, initPrintEditors: noop, viewSettings: noop,
+    loadSharing: () => { reads++; } };
+  const PosnicPro = { settings, local: { get: () => 'free' }, HideSideBarModal: noop, dashboard: { datePicker: noop } };
+  const window = { location: { hash: '#/settings/modules' } };
+  const enter = vm.runInNewContext('(' + fn + ')', { window, PosnicPro, $: () => el });
+  enter();
+  assert.equal(reads, 0);
+  window.location.hash = '#/settings';
+  enter();
+  assert.equal(reads, 1);
+  assert.match(settingsJs, /on\('click', '#v-pills-general-tab', function \(\) \{\s*PosnicPro\.settings\.loadSharing\(\)/);
+});
