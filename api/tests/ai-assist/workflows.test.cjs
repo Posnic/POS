@@ -77351,6 +77351,90 @@ test('sales comparisons require financial visibility for direct requests and sav
   await post('ask',{question,conversation_id:response.conversation_id},{...auth,status:403});
 });
 
+test('collected tax questions follow the requested period and distinguish all taxes from named rates',async()=>{
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',tax_amount:39};
+  await db.collection('sales').insertMany([sale,{...sale,date:new Date(Date.now()-86400000),tax_amount:17},
+    {...sale,branch_id:otherBranch,tax_amount:800},{...sale,training:true,tax_amount:400}]);
+  for(const question of ['How much tax did we collect today?', 'What did we collect in taxes today?',
+    'How much tax have we collected today?', 'Today, how much tax did I collect?', 'How much sales tax did we collect today?',
+    'How much GST did we collect today?', 'How much VAT did we collect today?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'tax',question);
+    assert.equal(result.metrics[0].value,'INR 39.00');
+    if(/GST|VAT/.test(question))assert.match(result.answer,/all sales taxes.*isolate (GST|VAT)/);
+    assert.equal(result.link,'#/taxreport');
+  }
+  const prior=await ask('How much tax was collected yesterday?');
+  assert.equal(prior.period,'yesterday');
+  assert.equal(prior.metrics[0].value,'INR 17.00');
+  const service=require('../../src/services/ask-posnic.service');
+  for(const question of ['How much tax did we collect today on chips?','How much tax did we collect in cash?',
+    'How much tax did we collect today and yesterday?', 'How much GST was collected on Pepsi?',
+    'How much tax did we collect at the other outlet?', 'How much sales tax did we collect on coffee?'])
+    assert.notEqual(service.intentFrom(question),'tax',question);
+  cloud=false;
+  const guide=await ask('How much tax did we collect today?');
+  assert.equal(guide.intent,'help');
+  assert.match(guide.answer,/Reports.*Tax/);
+  assert.ok(!guide.metrics&&!guide.presentation&&!guide.action);
+});
+
+test('mixed tax split checkout reconciles the bill discount, payment retry and partial refund',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false,
+    currency:'INR',country:'India',register:[],roundOff:false,stock_management:true}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+  const pepsi=await item('P5',{name:'Pepsi',tax:18,tax_type:'exclusive',selling_price:40,company_price:25,unit:'bottle'});
+  const chips=await item('C3',{name:'Chips',tax:5,tax_type:'exclusive',selling_price:20,company_price:10,unit:'packet'});
+  const sales=db.collection('sales');
+  const stock=async()=>Promise.all([pepsi,chips].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  const start=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
+  const cart=await post('checkout/preview',{lines_text:start.action.lines_text});
+  assert.equal(cart.payload.total,299);
+  const review=await post('ask',{question:'Apply a 10% discount and complete the sale.',conversation_id:start.conversation_id,
+    checkout_draft:{branch_id:String(branch),lines_text:cart.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')}});
+  assert.match(review.answer,/10% after tax/);
+  assert.equal(review.receipt_summary.tax,39);
+  assert.equal(review.receipt_summary.total,269.1);
+  const divide=question=>post('ask',{question,conversation_id:review.conversation_id,cart_review:review.cash_review+':'+review.revision});
+  const form=await divide('Split payment between cash, card and UPI.');
+  assert.deepEqual(form.split_amounts.methods,['Cash','Card','Upi']);
+  const next=await divide('Split cash 100, card 100 and UPI 69.10');
+  const allocation={Cash:100,Card:100,Upi:69.1};
+  assert.deepEqual(next.receipt_summary.allocation,allocation);
+  assert.equal(await sales.countDocuments(scope),0);
+  assert.deepEqual(await stock(),[10,10]);
+  const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:next.revision});
+  await pay();
+  assert.equal((await pay()).duplicate,true);
+  const bill=await sales.findOne(scope);
+  assert.equal(await sales.countDocuments(scope),1);
+  assert.deepEqual(bill.multi_payment,allocation);
+  assert.deepEqual([bill.tax,bill.sales_total,bill.sale_extra_discount,bill.total_companyprice],[39,269.1,29.9,155]);
+  assert.deepEqual(await stock(),[5,7]);
+  const tax=async()=>(await ask('How much tax did we collect today?')).metrics[0].value;
+  assert.equal(await tax(),'INR 39.00');
+  const reply=await ask('Return 1 Pepsi from the last receipt');
+  const route='receipts/'+bill._id+'/refund-';
+  const preview=await post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+  assert.equal(preview.return_amount,42.48);
+  assert.deepEqual(await stock(),[5,7]);
+  const confirm=()=>post(route+'confirm',{review_id:preview.review_id});
+  await confirm();
+  await confirm();
+  const saved=await sales.findOne(scope);
+  assert.deepEqual(saved.return_refund_transactions.map(x=>x.amount),[42.48]);
+  assert.deepEqual(saved.multi_payment,allocation);
+  assert.deepEqual(await stock(),[6,7]);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),3);
+  assert.deepEqual([saved.items_total,saved.tax,saved.total_companyprice],[226.62,31.8,130]);
+  assert.equal(await tax(),'INR 31.80');
+  assert.match((await ask('Gross profit today')).answer,/64\.82/);
+});
+
 test('collected tax shows an empty period as zero and rejects an unreadable receipt',async()=>{
   const question='Show tax collected today';
   const empty=await ask(question);
