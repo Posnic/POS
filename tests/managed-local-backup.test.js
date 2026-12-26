@@ -101,3 +101,26 @@ test('owner acknowledgement requires a readable copy matching the original dump'
   fault = null;
   assert.equal((await run()).success, true);
 });
+
+test('managed copies detect stock changes, new sales and added collections between reads', async () => {
+  const BackupManager = require('../src/backup-manager');
+  const manager = new BackupManager();
+  const { EJSON } = require('bson');
+  const rows = [{ quantity: 8 }];
+  const collections = [{ name: 'stock', type: 'collection' }, { name: 'branch_admin_grants', type: 'collection' }];
+  const db = {
+    collection: () => ({ find: () => ({ toArray: async () => rows }) }),
+    listCollections: () => ({ toArray: async () => collections })
+  };
+  const hash = require('node:crypto').createHash('sha256').update(EJSON.stringify(rows, { relaxed: false }, 2)).digest('hex');
+  const before = [{ name: 'stock', documents: 1, hash }];
+  await manager._checkCopySource(db, before);
+  rows[0].quantity = 6;
+  await assert.rejects(manager._checkCopySource(db, before), /Data changed/);
+  rows[0].quantity = 8;
+  rows.push({ quantity: 4 });
+  await assert.rejects(manager._checkCopySource(db, before), /Data changed/);
+  rows.pop();
+  collections.push({ name: 'sales', type: 'collection' });
+  await assert.rejects(manager._checkCopySource(db, before), /Data changed/);
+});

@@ -220,7 +220,7 @@ class BackupManager {
       console.log(`[BackupManager] Starting backup → ${backupFolder}`);
       
       // Connect to MongoDB and dump all collections
-      const { collections, totalDocs, totalSize, dataHash } = await this._dumpDatabase(backupFolder);
+      const { collections, totalDocs, totalSize, dataHash } = await this._dumpDatabase(backupFolder, options._ownerCopy === true);
       if (collections.some(c => c.error)) throw new Error('Backup incomplete: one or more collections could not be exported');
       
       // Deduplication: if hash matches last backup, skip
@@ -323,11 +323,33 @@ class BackupManager {
     }
   }
 
+  // Standalone Mongo has no cross-collection snapshot. Before acknowledging
+  // a managed copy, reject observable drift without blocking till writes.
+  async _checkCopySource(db, collections) {
+    const { EJSON } = require('bson');
+    const changed = () => {
+      throw new Error('Data changed during the backup. Try again when tills are quiet.');
+    };
+    for (const item of collections) {
+      const docs = await db.collection(item.name).find({}).toArray();
+      if (docs.length !== item.documents) changed();
+      const bytes = EJSON.stringify(docs, { relaxed: false }, 2);
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== item.hash) changed();
+    }
+    const names = (await db.listCollections().toArray())
+      .filter(c => this._includedCollection(c)).map(c => c.name);
+    if (names.length !== collections.length || collections.some(c => !names.includes(c.name))) changed();
+  }
+
+  _includedCollection(c) {
+    return !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection';
+  }
+
   /**
    * Dump all MongoDB collections to backup folder
    * @returns {Promise<{collections, totalDocs, totalSize, dataHash}>}
    */
-  async _dumpDatabase(backupFolder) {
+  async _dumpDatabase(backupFolder, checkSource = false) {
     const { MongoClient } = require('mongodb');
     const uri = this.getMongoUri();
     
@@ -348,10 +370,8 @@ class BackupManager {
       const collectionsList = await db.listCollections().toArray();
       
       // Filter out system collections
-      const userCollections = collectionsList.filter(c => 
-        !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection'
-      );
-      
+      const userCollections = collectionsList.filter(c => this._includedCollection(c));
+
       const collectionsInfo = [];
       let totalDocs = 0;
       let totalSize = 0;
@@ -402,6 +422,10 @@ class BackupManager {
         }
       }
       
+      if (checkSource && !collectionsInfo.some(c => c.error)) {
+        await this._checkCopySource(db, collectionsInfo);
+      }
+
       // Combined hash for whole database (for dedup check)
       const dataHash = crypto
         .createHash('sha256')
@@ -775,10 +799,10 @@ class BackupManager {
         const stat = fs.statSync(folderPath);
         if (!stat.isDirectory()) continue;
         
-        let manifest = null;
-        if (fs.existsSync(manifestPath)) {
-          manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-        }
+        // An interrupted export without a manifest cannot be restored.
+        if (!fs.existsSync(manifestPath)) continue;
+        const manifest = JSON.parse(this._readBackupFile(folderPath, 'manifest.json', backupRoot).toString('utf8'));
+        if (!Array.isArray(manifest?.collections)) continue;
         
         // Calculate folder size
         const size = this._getFolderSize(folderPath);
@@ -786,10 +810,10 @@ class BackupManager {
         backups.push({
           path: folderPath,
           name: folder,
-          timestamp: manifest ? manifest.timestamp : stat.mtime.toISOString(),
+          timestamp: manifest.timestamp,
           size: size,
-          collections: manifest ? manifest.collections.length : 0,
-          totalDocuments: manifest ? manifest.totalDocuments : 0,
+          collections: manifest.collections.length,
+          totalDocuments: manifest.totalDocuments,
           manifest: manifest
         });
       } catch (err) {
