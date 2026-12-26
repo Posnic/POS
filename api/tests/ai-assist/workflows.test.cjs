@@ -6413,6 +6413,65 @@ test('named price edits separate the product, outlet currency and requested fiel
   assert.deepEqual(await read(),[65,31.5,10]);
 });
 
+test('stock product context in Community gives manual steps without claiming a live balance',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const question of ['How many do we have left?', 'How much Coke is in stock?', 'How many are left?', 'How much do I have on hand?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help');
+    assert.match(reply.answer,/Inventory → Items.*\nCheck the quantity.*branch/);
+    assert.ok(!reply.action&&!reply.presentation&&!reply.proposal&&!reply.cloud_offer);
+  }
+});
+test('stock product context refreshes quantity between item edits without changing inventory',async()=>{
+  const {read,items}=await taxCorrectionFixture();
+  const made=await ask('add coke to the items price 40rs plus tax');
+  const follow=question=>post('ask',{question,conversation_id:made.conversation_id});
+  const first=await follow('How many do we have left?');
+  assert.equal(first.intent,'item_availability');
+  assert.match(first.answer,/coke.*Quantity not tracked/i);
+  const id=new ObjectId(made.itemId);
+  await items.updateOne({_id:id},{$set:{track_inventory:true,available_quantity:7}});
+  await item('REMOTE',{name:'coke',available_quantity:88,branch_id:otherBranch});
+  for(const [question,edit,kind,quantity] of [
+    ['How many do we still have in stock?','change its price to 50rs','price',7],
+    ['How much do I have on hand?','set its purchase cost to 22','cost',4],
+    ['How many are left?','change its tax to 5%','item_tax',3]
+  ]){
+    await items.updateOne({_id:id},{$set:{available_quantity:quantity}});
+    const before=await read();
+    const snapshot=await follow(question);
+    assert.equal(snapshot.intent,'item_availability',snapshot.answer);
+    assert.equal(snapshot.presentation.rows.length,1);
+    assert.equal(snapshot.presentation.rows[0][0],'coke');
+    assert.equal(parseFloat(snapshot.presentation.rows[0][1]),quantity);
+    const review=await follow(edit);
+    assert.equal(review.catalog_kind,kind,review.answer);
+    assert.ok(review.proposal,review.answer);
+    assert.deepEqual(await read(),before);
+    assert.equal((await post('reviews/'+review.proposal+'/confirm')).itemId,made.itemId);
+    assert.equal((await read()).available_quantity,quantity);
+  }
+  const after=await read();
+  assert.deepEqual([after.selling_price,after.company_price,after.tax],[50,22,5]);
+  assert.match((await follow('How much is it with tax?')).answer,/52[.]50/);
+});
+test('stock product context cannot select an alternative or a line from a mixed basket for an edit',async()=>{
+  await setMode('ask');
+  await item('F1',{name:'Orange fizz 1 litre',variant_parent_name:'Orange fizz',available_quantity:1});
+  await item('F2',{name:'Orange fizz 500 ml',variant_parent_name:'Orange fizz',available_quantity:6});
+  const missing=await ask('How many do we have left?');
+  assert.match(missing.answer,/Which product/);
+  for(const q of ['Recommend alternatives for 2 Orange fizz 1 litre','Check availability for 1 Orange fizz 1 litre and 2 Orange fizz 500 ml']){
+    const list=await ask(q);
+    assert.equal(list.intent,'item_availability',list.answer);
+    if(q.startsWith('Recommend'))assert.ok(list.presentations.length>1);
+    else assert.equal(list.presentation.rows.length,2);
+    const edit=await post('ask',{question:'change its price to 50rs',conversation_id:list.conversation_id});
+    assert.equal(edit.intent,'catalog_price_input');
+    assert.equal(edit.proposal,undefined);
+  }
+});
+
 test('quoted product edits in Community explain the manual field without implying a save',async()=>{
   cloud=false;subscriptionState='community';
   for(const [question,field] of [
