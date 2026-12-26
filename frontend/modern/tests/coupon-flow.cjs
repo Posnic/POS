@@ -40,8 +40,40 @@ module.exports=async function couponFlow(page,{db,origin}){
     await snap('till-before');
     await page.click('.kb-extra summary');
     await wait('.kb-menu #coupon');
+    await press('ArrowDown');
+    await wait('.kb-menu #coupon:focus');
     await snap('till-more');
-    await page.click('#coupon');
+    const viewport=page.viewport();
+    const direction=await page.evaluate(()=>document.documentElement.dir);
+    try {
+        await page.setViewport({...viewport,width:1024});
+        for(const dir of ['ltr','rtl']){
+            await page.evaluate(dir=>{
+                document.documentElement.dir=dir;
+                // Simulate long operator terms forcing More to a new row.
+                for(const b of document.querySelectorAll('.kb-tools>button'))b.style.minWidth='280px';
+            },dir);
+            await press('Escape');
+            await wait('.kb-extra summary:focus');
+            await press('ArrowDown');
+            await wait('.kb-menu #coupon:focus');
+            assert.ok(await page.$eval('.kb-menu',menu=>{
+                const r=menu.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth && r.top>=0 && menu.scrollWidth<=menu.clientWidth+1;
+            }));
+        }
+    } finally {
+        await page.evaluate(dir=>{
+            document.documentElement.dir=dir;
+            for(const b of document.querySelectorAll('.kb-tools>button'))b.style.removeProperty('min-width');
+        },direction);
+        await page.setViewport(viewport);
+    }
+    await press('End');
+    assert.ok(await page.$eval('.kb-menu :focus',el=>!el.disabled && !el.hidden && el.id!=='coupon'));
+    await press('ArrowDown');
+    await wait('.kb-menu #coupon:focus');
+    await press('Enter');
     await wait('#coupon-code:focus');
     await press('Escape');
     await wait('.kb-extra summary:focus');

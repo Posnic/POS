@@ -117,8 +117,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const list = get('.guide-list');
         list.replaceChildren();
         for (const [id, label, selector] of actions) {
-            if (!map.has(id)) continue;
             const target = get(selector);
+            if (!map.has(id)) {
+                target?.removeAttribute('aria-keyshortcuts');
+                continue;
+            }
             const row = document.createElement('div');
             const key = document.createElement('kbd');
             key.dir = 'ltr';

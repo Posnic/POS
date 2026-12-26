@@ -73,7 +73,23 @@
 .keyboard-sale .kb-tools,.keyboard-sale .kb-foot,.keyboard-sale .kb-facts{display:flex;align-items:center;gap:16px}
 .keyboard-sale .kb-tools{border-top:var(--edge);padding-block:7px}
 .keyboard-sale .kb-extra{position:relative}
-.keyboard-sale .kb-menu{position:absolute;bottom:100%;background:var(--paper);padding:12px;box-shadow:0 6px 30px #0002;display:grid;gap:6px;min-width:200px;z-index:3;max-height:45vh;overflow:auto}
+.keyboard-sale .kb-menu {
+    position:absolute;
+    bottom:100%;
+    left:0;
+    background:var(--paper);
+    border:var(--edge);
+    border-radius:12px;
+    padding:6px;
+    box-shadow:0 6px 30px #0002;
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    width:min(17rem,90vw);
+    z-index:3;
+    max-height:45dvh;
+    overflow:auto;
+    overscroll-behavior:contain;
+}
 .modern-sale:not(.keyboard-sale) #sale-note kbd{display:none}
 .keyboard-sale :is(.kb-action,#sale-note) kbd:not(:empty){font:500 .82em var(--theme-font-family);border:1px solid;border-radius:4px;padding:2px 6px;margin-inline-start:10px}
 /* Key chords stay LTR, but the gap follows the button label. */
@@ -123,7 +139,40 @@
 .keyboard-sale #sale-cart .kb-tools>button:focus-visible{outline-offset:-2px}
 .keyboard-sale #sale-cart .kb-menu :is(button,summary){text-align:start}
 .keyboard-sale #sale-cart .kb-menu button svg{max-width:20px}
-.keyboard-sale #sale-cart .kb-menu button{white-space:normal;max-width:240px}
+.keyboard-sale #sale-cart .kb-menu button:not([hidden]) {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    min-height:42px;
+    padding:8px 12px;
+    border-color:transparent;
+}
+.keyboard-sale #sale-cart .kb-menu button:enabled:is(:hover,:focus-visible) {
+    background:var(--soft);
+    border-color:var(--accent);
+    outline-offset:-3px;
+}
+.keyboard-sale #sale-cart .kb-menu :is(#shelf-photos,#barcode-mode):not(:hover,:focus-visible) {
+    background:var(--paper);
+    color:var(--ink);
+    border-color:transparent;
+}
+.keyboard-sale #sale-cart .kb-menu #barcode-mode { max-inline-size:none; color:var(--ink); }
+.keyboard-sale #sale-cart .kb-menu #about-design { border-block-start:var(--edge); border-radius:0; }
+.keyboard-sale #sale-cart .kb-menu :is(#shelf-photos,#about-design) svg { display:none; }
+.keyboard-sale #sale-cart .kb-menu #scan-camera::after { content:attr(aria-label); }
+.keyboard-sale #sale-cart .kb-menu button[aria-pressed=true] { box-shadow:none; }
+.keyboard-sale #sale-cart .kb-menu button[aria-pressed=true]::after { content:'✓'; margin-inline-start:auto; }
+.keyboard-sale #sale-cart .kb-menu #coupon[aria-keyshortcuts]::after {
+    content:attr(aria-keyshortcuts);
+    margin-inline-start:auto;
+    direction:ltr;
+    unicode-bidi:isolate;
+    font-size:.875em;
+    font-weight:400;
+}
 .keyboard-sale .kb-line,.keyboard-sale .kb-code{direction:ltr;unicode-bidi:isolate}
 /* Align isolated identifiers and mixed-script names with the surrounding column. */
 .keyboard-sale:dir(rtl) .kb-code,.keyboard-sale:dir(rtl) .kb-last bdi{text-align:right}

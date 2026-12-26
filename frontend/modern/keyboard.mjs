@@ -192,11 +192,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             move(get('#hold-sale'),heading);
             move(get('.total'),foot,save);
             move(get('#open-customer-display'),menu);
-            move(get('#about-design'),menu);
-            move(get('#classic'),menu);
+            move(get('#scan-camera'),menu);
             move(get('#shelf-photos'),menu);
             move(get('#barcode-mode'),menu);
-            move(get('#scan-camera'),menu);
+            move(get('#about-design'),menu);
+            move(get('#classic'),menu);
             if(registerName)info.textContent=get('header span').textContent;
             header.querySelector('strong').after(info);
         }else if(!active()){
@@ -225,7 +225,40 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         layout();
     });
     on(wide,'change',layout);
-    on(root,'focusin',e=>{ if(!more.contains(e.target))more.open=false; });
+    // More can wrap to either edge with long labels or a custom font.
+    function fitMenu(){
+        if(!more.open || !active())return;
+        const rect=more.getBoundingClientRect();
+        const width=menu.offsetWidth;
+        const anchor=more.matches(':dir(rtl)')?rect.left:rect.right-width;
+        const left=Math.max(8,Math.min(anchor,document.documentElement.clientWidth-width-8));
+        menu.style.left=(left-rect.left)+'px';
+    }
+    on(more,'toggle',fitMenu);
+    on(window,'resize',fitMenu);
+    function dismissOutside(event){
+        if(more.open && !more.contains(event.target))more.open=false;
+    }
+    on(root,'focusin',dismissOutside);
+    on(root,'pointerdown',dismissOutside);
+    on(more,'keydown',event=>{
+        if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !active())return;
+        const key=event.key;
+        if(!['ArrowUp','ArrowDown','Home','End'].includes(key) ||
+            [...bindings.mapping().values()].includes(bindings.chord(event)))return;
+        if(!more.open && (key==='Home' || key==='End'))return;
+        event.preventDefault();
+        more.open=true;
+        fitMenu();
+        const items=[...menu.querySelectorAll('button:enabled')].filter(b=>b.getClientRects().length);
+        if(!items.length)return;
+        const start=items.indexOf(event.target);
+        const last=items.length-1;
+        const index=key==='Home'?0:key==='End'?last:key==='ArrowDown'?
+            (start===last?0:start+1):(start<=0?last:start-1);
+        items[index].focus();
+    });
     let pendingResult=0;
     on(search,'input',()=>{pendingResult=0;});
     on(search,'blur',()=>{pendingResult=0;});
