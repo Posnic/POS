@@ -62,7 +62,15 @@ exports.exercise=async(page,{db},session,docs)=>{
     await page.keyboard.sendCharacter('Croissant');
     await press('Enter');
     await wait('#kb-save:enabled');
-    await page.click('.kb-extra summary');
+    await press('F2');
+    await page.keyboard.down('Alt');
+    try{await press('a');}finally{await page.keyboard.up('Alt');}
+    await wait('.kb-extra[open] .kb-menu button:focus');
+    assert.equal(await page.$eval('.kb-menu',menu=>document.activeElement===
+        [...menu.querySelectorAll('button:enabled')].find(button=>button.getClientRects().length)),true);
+    await press('Escape');
+    await wait('.kb-extra:not([open]) summary:focus');
+    await press('Enter');
     await page.click('#saved-quotes');
     const list='#quote-browser .qb-rows';
     await wait(list+' button');

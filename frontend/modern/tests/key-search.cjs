@@ -64,6 +64,27 @@ module.exports=async(page,db)=>{
     await click('#key-reset');
     await click('#close-guide');
     assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Alt+9');
+    const chooseMore=async()=>{
+        await click('#open-guide');
+        await click('#edit-keys');
+        await click('#key-action');
+        await page.type(input,'mOrE');
+        await press('Enter');
+        assert.equal(await current(),await page.$eval('.kb-extra summary',el=>el.textContent));
+    };
+    await chooseMore();
+    await page.focus('#key-choice');
+    await custom();
+    await click('#key-save');
+    await click('#close-guide');
+    await press('F2');
+    await custom();
+    await page.waitForSelector('.kb-extra[open] button:focus',{timeout:4000});
+    await press('Escape');
+    await chooseMore();
+    await click('#key-reset');
+    await click('#close-guide');
+    assert.equal(await page.$eval('.kb-extra summary',el=>el.getAttribute('aria-keyshortcuts')),'Alt+A');
     assert.equal(await db.collection('sales').countDocuments(),0);
     console.log('Browse 11+, Escape, substring, keyboard, click, remap and restore passed');
 };

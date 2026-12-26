@@ -287,6 +287,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         e.preventDefault();
         if (keyboard?.paymentKey?.(id,key)) return;
         if (!target || target.disabled) return;
+        if(id==='page:keyboard-sale.more'){ keyboard.openMore(); return; }
         if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
         if(id===parkedId || id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
         if (compact.matches) {

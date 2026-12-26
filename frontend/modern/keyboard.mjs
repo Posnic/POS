@@ -97,6 +97,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const print=canPrint && action(foot,'print',previewOnly?t('lang_save_title','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
+    const moreId='page:keyboard-sale.more';
+    actions.push([moreId,more.firstElementChild.textContent,'.kb-extra > summary']);
+    defaults.set(moreId,'Alt+A');
     const acceptsBadge=!!get('#seller-selection .seller-trigger');
     const sellerText=acceptsBadge && badgeLabels(t);
     if(acceptsBadge){
@@ -408,6 +411,13 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     layout();
     return {
         active,actions,defaults,quantity,sync,paymentKey,unfinishedSearch,
+        openMore(){
+            if(!active())return;
+            more.open=true;
+            fitMenu();
+            const first=[...menu.querySelectorAll('button:enabled')].find(button=>button.getClientRects().length);
+            (first || more.firstElementChild).focus();
+        },
         resultsReady(){
             const step=pendingResult;
             pendingResult=0;
