@@ -97,9 +97,6 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const print=canPrint && action(foot,'print',previewOnly?t('lang_save_title','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
-    const moreId='page:keyboard-sale.more';
-    actions.push([moreId,more.firstElementChild.textContent,'.kb-extra > summary']);
-    defaults.set(moreId,'Alt+A');
     const acceptsBadge=!!get('#seller-selection .seller-trigger');
     const sellerText=acceptsBadge && badgeLabels(t);
     if(acceptsBadge){
@@ -220,8 +217,15 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             if(document.activeElement===document.body && focused.isConnected)
                 focused.focus({preventScroll:true});
             const current=document.activeElement;
-            if(current===document.body || (root.contains(current) && !current.getClientRects().length))
-                search.focus({preventScroll:true});
+            if(current===document.body || (root.contains(current) && !current.getClientRects().length)){
+                // Compact mode may keep the cart open and hide the scanner.
+                // Transfer menu focus to the visible layout before falling back.
+                const menuFocus=focused.closest('.kb-extra,.coupon-more');
+                const summary=active()?more.firstElementChild:get('.coupon-more > summary');
+                const target=menuFocus && summary?.getClientRects().length ? summary :
+                    search.getClientRects().length ? search : get('#back-products');
+                target?.focus({preventScroll:true});
+            }
         }
     }
     on(toggle,'change',()=>{
@@ -411,12 +415,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     layout();
     return {
         active,actions,defaults,quantity,sync,paymentKey,unfinishedSearch,
-        openMore(){
-            if(!active())return;
-            more.open=true;
-            fitMenu();
-            const first=[...menu.querySelectorAll('button:enabled')].find(button=>button.getClientRects().length);
-            (first || more.firstElementChild).focus();
+        openMore(summary){
+            const panel=summary.parentElement;
+            panel.open=true;
+            if(panel===more)fitMenu();
+            const first=[...panel.querySelectorAll('button:enabled')].find(button=>button.getClientRects().length);
+            (first || summary).focus();
         },
         resultsReady(){
             const step=pendingResult;

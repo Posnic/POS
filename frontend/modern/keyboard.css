@@ -31,8 +31,9 @@
 .keyboard-sale .search>div:first-child{grid-column:2;grid-row:1;justify-content:end;z-index:1;align-self:start}
 .keyboard-sale .search>div:first-child label{position:absolute;clip-path:inset(100%);width:1px}
 .keyboard-sale .search>div:nth-child(2){grid-area:1/1;display:flex;position:relative;align-items:center}
-.keyboard-sale #product-query{font-size:1.4em;padding:16px 22px;padding-inline-start:var(--scan-inset,64px);min-width:0;border-radius:11px;min-height:64px;flex:1}
-.keyboard-sale #product-query:focus{border:2px solid var(--kb-mark);outline:4px solid var(--kb-active);outline-offset:0}
+/* Keep the basket still when focus moves between scanning and cart actions. */
+.keyboard-sale #product-query{border-width:2px;font-size:1.4em;padding:16px 22px;padding-inline-start:var(--scan-inset,64px);min-width:0;border-radius:11px;min-height:64px;flex:1}
+.keyboard-sale #product-query:focus{border-color:var(--kb-mark);outline:4px solid var(--kb-active);outline-offset:0}
 .keyboard-sale .kb-last{grid-area:1/2;border-inline-start:3px solid var(--kb-mark);padding-inline-start:20px;display:grid;align-content:center;min-height:54px}
 .keyboard-sale .kb-last bdi{font-weight:700;font-size:1.22em;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .keyboard-sale :is(.kb-last,.kb-facts) small,.keyboard-sale .kb-cols{text-transform:uppercase;font-weight:650;font-size:.78em;letter-spacing:.075em}

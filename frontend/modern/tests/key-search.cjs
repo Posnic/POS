@@ -81,6 +81,28 @@ module.exports=async(page,db)=>{
     await custom();
     await page.waitForSelector('.kb-extra[open] button:focus',{timeout:4000});
     await press('Escape');
+    for(const [layout,menu] of [['grid','.coupon-more'],['modern','.kb-extra']]){
+        await page.select('.layout-choice',layout);
+        await press('F2');
+        await custom();
+        await page.waitForSelector(menu+'[open] button:focus',{timeout:4000});
+        await press('Escape');
+        assert.ok(await page.$(menu+' summary:focus'));
+    }
+    const viewport=page.viewport();
+    await page.setViewport({...viewport,width:390,height:740});
+    await page.waitForSelector('.coupon-more:not([hidden]) summary:focus',{timeout:4000});
+    await press('F2');
+    await page.waitForSelector('#product-query:focus',{timeout:4000});
+    await custom();
+    await page.waitForSelector('.show-cart .coupon-more[open] button:focus',{timeout:4000});
+    assert.equal(await page.$('.kb-extra summary[aria-keyshortcuts]'),null);
+    await press('Escape');
+    await press('F2');
+    await page.waitForSelector('#product-query:focus');
+    await page.setViewport(viewport);
+    await page.waitForSelector('.keyboard-sale');
+    await page.select('.layout-choice','keyboard');
     await chooseMore();
     await click('#key-reset');
     await click('#close-guide');

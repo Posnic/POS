@@ -70,6 +70,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.click('.kb-extra summary');
     await wait('.kb-menu #coupon');
     await focusCoupon('.kb-menu','ArrowDown');
+    assert.equal(await basketHeight(),originalHeight,'moving focus to More must not shift the basket');
     await snap('till-more');
     const viewport=page.viewport();
     const direction=await page.evaluate(()=>document.documentElement.dir);

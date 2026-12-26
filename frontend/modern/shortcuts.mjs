@@ -16,6 +16,13 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     const parkedId='page:keyboard-sale.parked';
     const parked=get('#parked');
     const optionalDefaults=new Map();
+    const moreId='page:keyboard-sale.more';
+    // Touch can share a physical keyboard, even when the product grid is open.
+    const moreSelector='.keyboard-sale .kb-extra > summary, .coupon-more:not([hidden]):has(button:not([hidden])) > summary';
+    if(keyboard){
+        actions.push([moreId,t('lang_more_actions',t('lang_tab_more','More actions')),moreSelector]);
+        optionalDefaults.set(moreId,'Alt+A');
+    }
     if(parked){
         actions.push([parkedId,parked.textContent,'#parked']);
         optionalDefaults.set(parkedId,'Alt+P');
@@ -107,6 +114,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         }
         else if(keyboard)for(const id of keyboard.defaults.keys())map.delete(id);
         for(const [id,key] of optionalDefaults){
+            if(id===moreId && !keyboard.active() && !get(moreSelector)){
+                map.delete(id);
+                continue;
+            }
             if(!map.has(id) && ![...map.values()].includes(key))map.set(id,key);
         }
         return map;
@@ -114,6 +125,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     function refresh() {
         const map = keys();
         keyboard?.hints(map);
+        // A layout switch changes which summary owns the assignment.
+        for(const summary of root.querySelectorAll('.kb-extra > summary, .coupon-more > summary')){
+            summary.removeAttribute('aria-keyshortcuts');
+        }
         for(const [button,id] of [[parked,parkedId],[get('#hold-sale'),'F4']]){
             if(!button)continue;
             button.querySelector('kbd')?.remove();
@@ -187,7 +202,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         refresh();
         edit(false);
         const map=keys();
-        select.set(actions.filter(([id])=>map.has(id) || optionalDefaults.has(id) || (keyboard?.active() && keyboard.defaults.has(id))));
+        select.set(actions.filter(([id])=>{
+            if(id===moreId && !get(moreSelector))return false;
+            return map.has(id) || optionalDefaults.has(id) || (keyboard?.active() && keyboard.defaults.has(id));
+        }));
         guide.showModal();
     }
     function describe(label) {
@@ -287,7 +305,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         e.preventDefault();
         if (keyboard?.paymentKey?.(id,key)) return;
         if (!target || target.disabled) return;
-        if(id==='page:keyboard-sale.more'){ keyboard.openMore(); return; }
+        if(id===moreId){
+            if(compact.matches)showCart(true);
+            keyboard.openMore(target);
+            return;
+        }
         if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
         if(id===parkedId || id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
         if (compact.matches) {
