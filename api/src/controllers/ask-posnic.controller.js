@@ -3381,7 +3381,13 @@ class AskPosnicController {
           if (clarification.tool.intent === 'supplier_balances')
             return res.json({
               type: 'success',
-              data: await supplierBalances.fromChat(req, question, preferences),
+              data: await supplierBalances.fromChat(
+                req,
+                question,
+                preferences,
+                undefined,
+                clarification.tool.supplier ? { name: clarification.tool.supplier } : undefined
+              ),
             });
           if (orderCheck.intents.includes(clarification.tool.intent))
             return res.json({

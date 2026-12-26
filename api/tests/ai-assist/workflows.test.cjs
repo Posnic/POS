@@ -49700,6 +49700,49 @@ test('supplier price comparison orders require a current unambiguous offer and e
  assert.deepEqual(await stock(),initial);
 });
 
+test('supplier report discovery binds operator filters to provider plans and outlet receipts',async t=>{
+ const catalog=await call(assistant+'capabilities?version=3&ids=report.supplierPrices,report.cheapestSupplier,report.supplierBalances');
+ assert.equal(catalog.reports.length,3);
+ for(const {name,parameters:{properties}} of catalog.reports){
+   if(name==='supplierBalances'){
+     assert.equal(properties.supplier.type,'string');
+     assert.ok(!properties.product&&!properties.period);
+   }else{
+     assert.equal(properties.product.type,'string');
+     assert.ok(properties.period.enum.includes('last six months'));
+     assert.ok(!properties.supplier);
+   }
+ }
+ const tea=await item('OLO48',{name:'Oolong'}),coffee=await item('COCO48',{name:'Cocoa Powder'});
+ const receipts=db.collection('receivings');
+ const line=(id,name,sku,price)=>({item_id:String(id),item_name:name,item_sku:sku,item_quantity:2,item_price:price,tax_type:'exclusive'});
+ const bill=(supplier_name,c,p)=>({...scope,total_amount:10,items_total:10,paid_amount:2,balance:8,payment_status:"partial",supplier_name,supplier_id:new ObjectId(),date:new Date(),currencyCode:'INR',receiving_status:'Received',items:[line(coffee,'Cocoa Powder','COCO48',c),line(tea,'Oolong','OLO48',p)]});
+ await receipts.insertMany([bill('Brook Scope',18,7),bill('Atlas Scope',15,9),{...bill('Outside',1,1),branch_id:otherBranch}]);
+const records=[];
+let plan;
+const fake=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:plan}})}}));
+for(const [question,input] of [
+ ['What have the vendors been charging us for Cocoa Powder?',{report:'supplierPrices'}],
+ ['What have the vendors been charging us for Cocoa Powder?',{report:'supplierPrices',product:'Cocoa Powder'}],
+ ['Who gave us the best buying price for Oolong?',{report:'cheapestSupplier',product:'Oolong'}],
+ ['What have the vendors been charging us for Diet Cocoa Powder?',{report:'supplierPrices',product:'Cocoa Powder'}],
+ ['How much is outstanding with Atlas Scope?',{report:'supplierBalances',supplier:'Atlas Scope'}],
+ ['Which unpaid bills are still open for Brook Scope?',{report:'supplierBalances',supplier:'Brook Scope'}],
+ ['What have the vendors been charging us for Cocoa Powder over the last six months?',{report:'supplierPrices',product:'Cocoa Powder'}],
+ ['Which unpaid bills are still open for Brook Scope?',{report:'supplierBalances'}]
+]){
+ plan=input;const calls=fake.mock.callCount();const r=await ask(question);
+ records.push({label:question,plan,intent:r.intent,answer:r.answer,calls:fake.mock.callCount()-calls,rows:r.presentation?.rows});
+ }
+ assert.deepEqual(records.map(r=>r.intent),['clarification','supplier_prices','cheapest_supplier','clarification','supplier_balances','supplier_balances','supplier_prices','clarification']);
+ for(const i of [1,6])assert.deepEqual(records[i].rows.map(r=>r.slice(0,2)),[['Cocoa Powder · COCO48','Atlas Scope'],['Cocoa Powder · COCO48','Brook Scope']]);
+ assert.match(records[2].answer,/Oolong .*Brook Scope .*INR 7/);
+ assert.equal(records[4].calls,0);
+ assert.equal(records[4].answer,'Atlas Scope · Due INR 8.00');
+ assert.equal(records[5].answer,'Brook Scope · Due INR 8.00');
+ assert.match(records[6].answer,/last six months/);
+});
+
 test('supplier price comparisons retain one item and period through follow-ups and exports',async t=>{
  const tea=await item('LEAF',{name:'Tea'}),coffee=await item('BEAN',{name:'Coffee'});
  const receipts=db.collection('receivings');

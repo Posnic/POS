@@ -402,40 +402,46 @@ const reportCapabilities = {
       'Show BOTH sides together, what customers owe the outlet and what the outlet owes vendors. Compare incoming and outgoing open balances by due date and currency. Current snapshot only.',
   },
   supplierBalances: {
+    purchaseFilter: 'supplier',
     intent: 'supplier_balances',
     permission: 'supplierPricesAllowed',
     description:
-      'List outstanding amounts owed to suppliers across all purchase invoices in this outlet, after payments and returns. Current balances only. No named vendor, overdue filter, period, or payment recording.',
+      'List outstanding amounts owed to suppliers across all purchase invoices in this outlet, after payments and returns. Current balances only. Use supplier for one exact vendor. No overdue filter, period or payment recording.',
   },
   supplierTerms: {
+    purchaseFilter: 'product',
     intent: 'supplier_terms',
     permission: 'supplierTermsAllowed',
     description:
-      'Identify suppliers offering the best buying terms. Compare recorded prices and days of trade credit per product. No named supplier or product filters.',
+      'Identify suppliers offering the best buying terms. Compare recorded prices and days of trade credit per product. Use product for one exact item or SKU. No vendor filter.',
   },
   alternativeSuppliers: {
+    purchaseFilter: 'product',
     intent: 'alternative_suppliers',
     permission: 'supplierTermsAllowed',
     description:
-      'Recommend other vendors per product based on past receipts compared to the most recent supplier. No item or vendor filters.',
+      'Recommend other vendors per product based on past receipts compared to the most recent supplier. Use product for one exact item or SKU. No vendor filter.',
   },
   supplierPrices: {
+    purchaseFilter: 'product',
     intent: 'supplier_prices',
     permission: 'supplierPricesAllowed',
     description:
-      'Compare last two received unit prices per product and vendor. No item or vendor filters.',
+      'Compare last two received unit prices per product and vendor. Use product for one exact item or SKU. No vendor filter.',
   },
   cheapestSupplier: {
+    purchaseFilter: 'product',
     intent: 'cheapest_supplier',
     permission: 'supplierPricesAllowed',
     description:
-      'Find suppliers with the lowest latest recorded purchase price per product including ties. No item or vendor filters.',
+      'Find suppliers with the lowest latest recorded purchase price per product including ties. Use product for one exact item or SKU. No vendor filter.',
   },
   purchaseIncreases: {
+    purchaseFilter: 'product',
     intent: 'purchase_increases',
     permission: 'supplierPricesAllowed',
     description:
-      'Identify unit cost increases between the last two purchases per supplier and product. No item or vendor filters.',
+      'Identify unit cost increases between the last two purchases per supplier and product. Use product for one exact item or SKU. No vendor filter.',
   },
   supplierPerformance: {
     intent: 'supplier_performance',
@@ -957,6 +963,18 @@ function reportParameters(key) {
   const entry = reportCapabilities[key];
   const properties = { report: { type: 'string', enum: [key] } };
   const required = ['report'];
+  if (entry.purchaseFilter) {
+    const item = entry.purchaseFilter === 'product';
+    properties[entry.purchaseFilter] = {
+      type: 'string',
+      minLength: 1,
+      maxLength: item ? 150 : 120,
+      pattern: '\\S',
+      description: item
+        ? 'Copy the complete product name or SKU from the purchase question.'
+        : 'Copy the complete supplier name from the balance question.',
+    };
+  }
   if (entry.person) {
     properties[entry.person] = {
       type: 'string',
@@ -981,7 +999,10 @@ function reportParameters(key) {
         : ['stockAgeing', 'stockValuation'].includes(key)
           ? ['today']
           : periods;
-    properties.period = { type: 'string', enum: [...values] };
+    properties.period = {
+      type: 'string',
+      enum: entry.purchaseFilter === 'product' ? [...values, 'last six months'] : [...values],
+    };
   }
   return { type: 'object', additionalProperties: false, properties, required };
 }

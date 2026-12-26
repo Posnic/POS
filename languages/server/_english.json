@@ -4243,6 +4243,12 @@
   "Which product should I add?": [
     "src/services/ai-assist-cash-sales.js"
   ],
+  "Which product should I compare? Give its full name or SKU.": [
+    "src/services/ask-posnic-routing.js"
+  ],
+  "Which supplier balance should I check? Give the full supplier name.": [
+    "src/services/ask-posnic-routing.js"
+  ],
   "Wish and quotes retrieved successfully": [
     "src/models/dashboard.model.js"
   ],
