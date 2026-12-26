@@ -3,7 +3,11 @@
 const moment = require('moment-timezone');
 const QuoteRepository = require('../repositories/quote.repository');
 
-// Counter reads only. The quote ledger is local to the issuing installation.
+const { ObjectId } = require('mongodb');
+const fingerprint = require('../utils/order-request-fingerprint');
+const math = require('../services/document-math');
+
+// The quote ledger is local to the issuing installation.
 // Never forward a raw document, contact details, markup costs or edit capabilities.
 function access(branch, buyers) {
   const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
@@ -54,27 +58,57 @@ function present(doc, options, today, detail) {
 async function read(query, res, scope, options) {
   res.set('Cache-Control', 'no-store');
   if (!options) return res.sendStatus(403);
-  const { expectedBranch, expectedUser, id, search = '', page = '1', status = '', sort = 'recent' } = query;
+  const {
+    expectedBranch,
+    expectedUser,
+    id,
+    search = '',
+    page = '1',
+    status = '',
+    sort = 'recent',
+  } = query;
   if (expectedBranch !== String(scope.branchId) || expectedUser !== String(scope.userId))
     return res.sendStatus(409);
   const from = query.from === undefined ? undefined : boundary(query.from, options.zone, false);
   const to = query.to === undefined ? undefined : boundary(query.to, options.zone, true);
   if (
     (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id))) ||
-    typeof search !== 'string' || search.length > 80 ||
-    typeof page !== 'string' || !/^[1-9]\d{0,5}$/.test(page) ||
-    !['', 'open', 'draft', 'sent', 'accepted', 'declined', 'invoiced', 'converted', 'cancelled'].includes(status) ||
+    typeof search !== 'string' ||
+    search.length > 80 ||
+    typeof page !== 'string' ||
+    !/^[1-9]\d{0,5}$/.test(page) ||
+    ![
+      '',
+      'open',
+      'draft',
+      'sent',
+      'accepted',
+      'declined',
+      'invoiced',
+      'converted',
+      'cancelled',
+    ].includes(status) ||
     !['recent', 'valid_asc', 'valid_desc', 'total_asc', 'total_desc'].includes(sort) ||
-    from === null || to === null || (from && to && from > to)
-  ) return res.sendStatus(400);
+    from === null ||
+    to === null ||
+    (from && to && from > to)
+  )
+    return res.sendStatus(400);
 
   // Detail uses the list filters too, including demo-data visibility.
   const result = await new QuoteRepository().listQuotes(
-    id ? { quoteId: id, limit: 1 } : {
-      page: Number(page), limit: 10, search, status, from, to,
-      sort: sort === 'recent' ? 'counter_recent' : sort,
-      field: options.buyers ? undefined : 'quote_id',
-    },
+    id
+      ? { quoteId: id, limit: 1 }
+      : {
+          page: Number(page),
+          limit: 10,
+          search,
+          status,
+          from,
+          to,
+          sort: sort === 'recent' ? 'counter_recent' : sort,
+          field: options.buyers ? undefined : 'quote_id',
+        },
     scope
   );
   if (!result.status) return res.sendStatus(503);
@@ -89,4 +123,128 @@ async function read(query, res, scope, options) {
   });
 }
 
-module.exports = { access, read };
+function documentItems(pricing, inputs) {
+  const items = pricing.items.map((line) => ({
+    item_id: line.itemId,
+    item_name: line.name,
+    qty: line.quantity,
+    unit_price: line.unitPrice,
+    tax_value: line.taxRate,
+    tax_type: line.taxType,
+    discount:
+      line.discountPercent > 0
+        ? { type: 'percent', value: line.discountPercent }
+        : { type: 'amount', value: math.round2((line.discountAmount || 0) * line.quantity) },
+  }));
+  const { lines } = math.normalizeLines(items);
+  if (
+    !lines ||
+    lines.length !== items.length ||
+    lines.some(
+      (line, i) =>
+        !line.item_id ||
+        String(line.item_id) !== inputs[i].item_id ||
+        line.line_total !== pricing.items[i].total ||
+        line.tax_amount !== (pricing.items[i].taxAmount || 0)
+    )
+  )
+    return null;
+  return { items, lines };
+}
+
+function buyerSnapshot(buyer) {
+  return {
+    customer_name: buyer?.name || '',
+    customer_phone: buyer?.phone || '',
+    customer_email: buyer?.email || '',
+    customer_address: buyer?.address || '',
+    customer_gstin: buyer?.gst_number || buyer?.gstin || '',
+  };
+}
+
+// A quote is a document, never a held sale. Use only the authorized price
+// decision, and decline a lossy conversion before clearing the operator's cart.
+function prepare(pricing, buyer, inputs, policy, draft) {
+  if (policy?.needsApproval) return { issue: 'approval' };
+  if (draft.create_customer_on_save) return { issue: 'customer' };
+  if (draft.redeem_points !== undefined || draft.coupon_code || draft.tip_amount)
+    return { issue: 'sale' };
+  if (inputs.some((line) => line.item_unit)) return { issue: 'unit' };
+  if (draft.charges?.some((charge) => charge.taxed)) return { issue: 'tax' };
+  const converted = documentItems(pricing, inputs);
+  if (!converted) return { issue: 'amount' };
+  const { items, lines } = converted;
+  const header = pricing.header;
+  const discount = { type: 'amount', value: header.salesExtraDiscount || 0 };
+  const charges = (draft.charges || []).map(({ name, amount }) => ({
+    name,
+    type: 'amount',
+    value: Math.abs(amount),
+    sign: amount < 0 ? -1 : 1,
+  }));
+  const rounding = header.roundOffForDoc || 0;
+  if (rounding)
+    charges.push({
+      name: 'Rounding',
+      type: 'amount',
+      value: Math.abs(rounding),
+      sign: Math.sign(rounding),
+    });
+  const money = math.computeTotals({ lines, discount, charges: math.normalizeCharges(charges) });
+  if (
+    money.total !== header.salesTotalForDoc ||
+    money.charges.length !== charges.length ||
+    money.tax_total !== math.round2(pricing.tax || 0)
+  )
+    return { issue: 'amount' };
+  const data = {
+    items,
+    charges,
+    discount,
+    customer_id: draft.customer_id,
+    ...buyerSnapshot(buyer),
+  };
+  return { data, revision: fingerprint(data), total: money.total };
+}
+
+// A request key belongs to exactly one cashier, outlet and reviewed cart.
+// Do not accept document ids, prices or customer details from the browser.
+function identity(scope, key) {
+  if (typeof key !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(key))
+    return null;
+  return new ObjectId(
+    fingerprint({
+      type: 'cart-quotation',
+      shop: String(scope.licenseId),
+      branch: String(scope.branchId),
+      cashier: String(scope.userId),
+      key,
+    }).slice(0, 24)
+  );
+}
+
+async function existing(db, scope, id) {
+  return db.collection('quotes').findOne(
+    {
+      _id: id,
+      branch_id: new ObjectId(scope.branchId),
+      license: new ObjectId(scope.licenseId),
+    },
+    { projection: { quote_id: 1, counter_revision: 1 } }
+  );
+}
+
+async function save(db, scope, id, proposal, res) {
+  const result = await new QuoteRepository().upsertQuote(proposal.data, '', {
+    ...scope,
+    counterQuote: { id, revision: proposal.revision },
+  });
+  if (result.status) return res.json({ number: result.data.quote_id });
+  // A concurrent retry can lose the insert race but observe its own document.
+  const prior = await existing(db, scope, id);
+  if (!prior) return res.sendStatus(503);
+  if (prior.counter_revision !== proposal.revision) return res.sendStatus(409);
+  return res.json({ number: prior.quote_id });
+}
+
+module.exports = { access, read, prepare, identity, existing, save };

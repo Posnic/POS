@@ -57,6 +57,49 @@ const mkFindChain = (rows, calls = {}) => ({
   toArray: async () => rows,
 });
 
+describe('counter quotation review', () => {
+  const quotes = require('../../../src/helpers/counter-quotes');
+  const inputs = [{ item_id: ITEM }];
+  const pricing = {
+    header: { salesTotalForDoc: 94, salesExtraDiscount: 2, roundOffForDoc: -0.5 },
+    tax: 4.5,
+    items: [{
+      itemId: ITEM, name: 'Tea', quantity: 2, unitPrice: 50, discountPercent: 10,
+      taxRate: 5, taxType: 'exclusive', taxAmount: 4.5, total: 94.5,
+    }],
+  };
+  const draft = { customer_name: 'Untrusted', charges: [{ name: 'Box', amount: 2 }] };
+
+  test('preserves tax, line and order discounts, signed rounding and authorized customer', () => {
+    const buyer = { name: 'Willow' };
+    const result = quotes.prepare(pricing, buyer, inputs, {}, draft);
+    expect(result.total).toBe(94);
+    expect(result.data.customer_name).toBe('Willow');
+    expect(result.data.charges.map((c) => c.sign)).toEqual([1, -1]);
+    expect(result.data.discount.value).toBe(2);
+    expect(result.data.items[0].discount).toEqual({ type: 'percent', value: 10 });
+    expect(quotes.prepare(pricing, null, inputs, {}, draft).revision).not.toBe(result.revision);
+  });
+
+  test('never drops an approval, unit, sale adjustment or a tax mismatch', () => {
+    expect(quotes.prepare(pricing, null, inputs, { needsApproval: true }, draft).issue).toBe('approval');
+    expect(quotes.prepare(pricing, null, [{ item_unit: 'case' }], {}, draft).issue).toBe('unit');
+    expect(quotes.prepare(pricing, null, inputs, {}, { coupon_code: 'ONE' }).issue).toBe('sale');
+    expect(quotes.prepare(pricing, null, inputs, {}, { charges: [{ taxed: true }] }).issue).toBe('tax');
+    expect(quotes.prepare({ ...pricing, tax: 0 }, null, inputs, {}, draft).issue).toBe('amount');
+  });
+
+  test('recovery ids are scoped to shop, branch and operator', () => {
+    const key = '11111111-1111-4111-8111-111111111111';
+    const scope = { ...ctx, userId: 'one' };
+    const id = String(quotes.identity(scope, key));
+    expect(String(quotes.identity(scope, key))).toBe(id);
+    for (const field of ['licenseId', 'branchId', 'userId'])
+      expect(String(quotes.identity({ ...scope, [field]: 'other' }, key))).not.toBe(id);
+    expect(quotes.identity(scope, 'bad')).toBeNull();
+  });
+});
+
 describe('QuoteRepository', () => {
   let repo;
 

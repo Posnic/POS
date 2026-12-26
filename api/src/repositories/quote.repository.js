@@ -243,6 +243,10 @@ class QuoteRepository extends BaseModel {
         }
       }
 
+      if (context.counterQuote) {
+        doc._id = context.counterQuote.id;
+        doc.counter_revision = context.counterQuote.revision;
+      }
       doc.quote_id = await this._nextQuoteId(collection, wall);
       doc.status = context.askPosnicAction ? 'draft' : 'open';
       doc.converted_sale_id = null;
@@ -259,6 +263,14 @@ class QuoteRepository extends BaseModel {
         message: 'Quote saved',
       };
     } catch (error) {
+      // Concurrent retries use the same scoped id. Let the counter verify
+      // the winning revision before reporting success to either caller.
+      if (
+        context.counterQuote &&
+        error.code === 11000 &&
+        error.keyValue?._id?.equals?.(context.counterQuote.id)
+      )
+        return { status: false, data: null, message: 'Check the original quotation.' };
       console.error('Error in QuoteRepository.upsertQuote:', error);
       return { status: false, data: null, message: error.message };
     }

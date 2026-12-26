@@ -169,6 +169,18 @@ async function start(client) {
         sellerClient=client;
     }
     const shift=session.registerId?{register_id:session.registerId}:{};
+    async function quoteRequest(action,draft,identity){
+        const verify=()=>{
+            try{check();}catch(error){throw Object.assign(error,{status:409,sessionChanged:true});}
+        };
+        verify();
+        const result=await post('sales/keyboard-quotation',{
+            ...draft,...shift,...identity,action,expectedUser:session.user,expectedBranch:session.branch,
+            currency:session.currency,digits:session.digits
+        });
+        verify();
+        return result;
+    }
     const root=document.querySelector('main');
     const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5',...(session.couponsEnabled?['Alt+7']:[]),'Alt+8','F6','F9'],local);
     const preference='posnic.sale.layout.v1.'+bindings.profile();
@@ -246,12 +258,39 @@ async function start(client) {
             review:input=>refundRequest(input),
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
-        // This installation can review its own quotes. No draft writer,
-        // conversion or sharing command is exposed by the counter API.
+        // Only opening More → Save quotation asks for a document price.
+        // Item scans stay on the ordinary retail path.
         quotationClient:session.quoteAccess ? {
             buyers:session.quoteAccess.buyers,
             zone:session.quoteAccess.zone,
             localOnly:true,
+            ...(session.quoteAccess.write ? {
+                storageKey:['posnic.counter.quote.v1',session.branch,session.user,session.registerId||'-'].join('.'),
+                async review(attempt){
+                    const result=await quoteRequest('review',attempt.draft);
+                    if(result.issue)return result;
+                    const priced=attempt.pricing;
+                    const fields=['itemId','name','quantity','unitPrice','discountAmount','discountPercent',
+                        'taxRate','taxType','taxAmount','total'];
+                    if(result.items.length!==priced.items.length ||
+                        result.items.some((line,i)=>fields.some(k=>line[k]!==priced.items[i][k])) ||
+                        ['salesExtraDiscount','roundOffForDoc'].some(k=>result.header[k]!==priced.header[k]))
+                        return {issue:'amount'};
+                    return result;
+                },
+                async submit(identity,draft,uncertain){
+                    let result;
+                    if(!draft || uncertain){
+                        try{result=await quoteRequest('recover',undefined,identity);}
+                        catch(error){
+                            if(!draft || error.status!==404)throw error;
+                        }
+                    }
+                    if(!result && draft)result=await quoteRequest('save',draft,identity);
+                    if(!result?.number)throw Error();
+                    return result.number;
+                }
+            } : {}),
             async read(query){
                 check();
                 const result=await catalogue({...query,kind:'quotes',expectedBranch:session.branch,expectedUser:session.user});

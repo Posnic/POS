@@ -476,6 +476,7 @@ router.post(
 router.use(protect);
 router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
+router.post('/keyboard-quotation', require('../controllers/keyboard-sale.controller').quotation);
 router.post(
   '/keyboard-points-pending',
   require('../controllers/keyboard-sale.controller').pendingPoints

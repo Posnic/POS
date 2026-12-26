@@ -40,6 +40,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     const row=(label,amount)=>{
         const left=document.createElement('dt'),right=document.createElement('dd');
         left.textContent=label;
+        right.dir='ltr';
         right.textContent=money(amount);
         list.append(left,right);
     };
@@ -80,11 +81,13 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         alert.textContent='';
         info.textContent=t('lang_loading_3','Loading…');
         try{
-            const result=await client.submit(identity,active?.draft);
+            // A disconnected confirmation may already have committed. Check the
+            // original reference before attempting another write.
+            const result=await client.submit(identity,active?.draft,uncertain);
             if(!root.contains(panel))return;
             uncertain=false;
             clearMarker();
-            if(active)saved();
+            if(active && current()===active)saved();
             active=null;
             title.textContent=invoice?t('lang_invoice_draft_saved','Draft invoice saved'):t('lang_modern_quote_saved','Quotation saved');
             const reference=document.createElement('bdi');
@@ -98,6 +101,16 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
             retry.hidden=true;
         }catch(error){
             info.textContent='';
+            if(client.review && (error.sessionChanged ||
+                ((uncertain || !active) && [401,403,409].includes(error.status)))){
+                // A different session cannot verify a previous request. Keep
+                // its marker for the original till and let the operator exit.
+                uncertain=false;
+                alert.textContent=check;
+                retry.hidden=true;
+                requiresReopen=button.disabled=true;
+                return;
+            }
             uncertain=!!error.uncertain || (uncertain && !!active) || !error.status;
             if(uncertain){
                 alert.textContent=invoice?t('lang_invoice_draft_unknown','Could not confirm the invoice. Retry the same request.'):t('lang_modern_quote_unknown','Could not confirm the quotation. Retry to check the same request.');
@@ -123,10 +136,12 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         else if(!active)ready();
     });
     on(retry,'click',submit);
-    on(button,'click',()=>{
+    let reviewRequest=0,requiresReopen=false;
+    on(button,'click',async()=>{
         const attempt=current();
         if(!attempt || pending || panel.open)return;
-        const result=attempt.pricing[kind];
+        let result=attempt.pricing[kind];
+        const request=++reviewRequest;
         open();
         active=attempt;
         const conflict=notes?.conflict();
@@ -134,6 +149,23 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
             alert.textContent=conflict;
             back.focus();
             return;
+        }
+        if(client.review){
+            info.textContent=t('lang_loading_3','Loading…');
+            back.focus();
+            try{result=await client.review(attempt);}
+            catch{
+                if(request!==reviewRequest || !panel.open)return;
+                info.textContent='';
+                alert.textContent=t('lang_unavailable','Unavailable');
+                return;
+            }
+            if(request!==reviewRequest || !panel.open || !root.contains(panel))return;
+            info.textContent='';
+            if(current()!==attempt){
+                alert.textContent=t('lang_modern_quote_changed','Check the cart and current prices before saving again.');
+                return;
+            }
         }
         if(!result?.revision || result.total!==attempt.total){
             const messages={
@@ -184,5 +216,5 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
         open();
         alert.textContent=check;
     }
-    return disabled=>{button.disabled=disabled;};
+    return disabled=>{button.disabled=requiresReopen || disabled;};
 }

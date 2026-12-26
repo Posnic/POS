@@ -31,11 +31,16 @@ exports.exercise=async(page,{db},session,docs)=>{
     },body=>resolve({status:200,body}),xhr=>resolve({status:xhr.status}))),{
         kind:'quotes',expectedUser:session.user,expectedBranch:session.branch,...query
     });
+    let quoteRequests=0;
+    page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/keyboard-quotation')quoteRequests++;});
     await wait('.keyboard-sale');
-    assert.equal(await page.$('#save-quotation'),null);
     if(process.argv.includes('--write-only')){
+        assert.equal(await page.$('#save-quotation'),null);
         assert.equal(await page.$('#saved-quotes'),null);
         assert.equal((await api({})).status,403);
+        assert.equal(await page.evaluate(register_id=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-quotation',data:JSON.stringify({register_id,action:'review'}),quietStatuses:[403]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),session.registerId),403);
         console.log('STATE write-only quotation access denied');
         return;
     }
@@ -114,10 +119,75 @@ exports.exercise=async(page,{db},session,docs)=>{
         assert.equal(await db.collection('quotes').countDocuments({quote_id:{$in:refs}}),8);
         console.log('STATE independent simultaneous quotes',refs);
     }
+    await page.evaluate(()=>document.documentElement.dir='ltr');
+    await page.setViewport({width:1366,height:768});
+    await page.select('.layout-choice','keyboard');
+    await wait('.kb-extra summary');
+    assert.equal(quoteRequests,0);
+    const review=async()=>{
+        await page.click('.kb-extra summary');
+        await page.click('#save-quotation');
+        await wait('#cart-quotation .primary:enabled');
+        await wait('#cart-quotation footer button:first-child:focus');
+    };
+    await review();
+    await snap('review-before-saving');
+    await press('Escape');
+    assert.equal(await db.collection('quotes').countDocuments(),buyers?22:14);
+    await review();
+    const request=()=>page.waitForRequest(r=>new URL(r.url()).pathname==='/sales/keyboard-quotation');
+    // Drop only the first success callback after the API has committed.
+    await page.evaluate(()=>{
+        const client=window.PosnicPro;
+        const original=client.post;
+        client.post=function(options,done,fail){
+            if(options.url!=='sales/keyboard-quotation')return original.apply(this,arguments);
+            client.post=original;
+            return original.call(this,options,()=>fail({status:0}),fail);
+        };
+    });
+    const capture=request();
+    await page.click('#cart-quotation .primary');
+    const payload=JSON.parse((await capture).postData());
+    await wait('#cart-quotation [role=alert]:not(:empty)');
+    await wait('#cart-quotation .primary:focus');
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
+    await snap('uncertain-quote');
+    const recovery=request();
+    await press('Enter');
+    const lookup=JSON.parse((await recovery).postData());
+    assert.equal(lookup.action,'recover');
+    assert.equal(lookup.key,payload.key);
+    assert.equal(lookup.items,undefined);
+    await page.waitForFunction(()=>document.querySelector('#cart-quotation h2').innerText==='Quotation saved');
+    const doc=await db.collection('quotes').findOne({counter_revision:payload.revision});
+    assert.equal(doc.total,40);
+    assert.equal(doc.items[0].qty,1);
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),0);
+    await snap('saved-real-quote');
+    const send=changes=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+        url:'sales/keyboard-quotation',data:JSON.stringify(data),quietStatuses:[400,403,404,409,422]
+    },body=>resolve(body.number),xhr=>resolve(xhr.status))),{...payload,...changes});
+    assert.equal(await send({}),doc.quote_id);
+    const uuid=()=>require('node:crypto').randomUUID();
+    const otherKey=uuid();
+    const pair=await Promise.all([send({key:otherKey}),send({key:otherKey})]);
+    assert.ok(/^QUO-/.test(pair[0]));
+    assert.equal(pair[0],pair[1]);
+    assert.notEqual(pair[0],doc.quote_id);
+    assert.equal(await db.collection('quotes').countDocuments({counter_revision:payload.revision}),2);
+    if(!buyers)assert.equal(await send({action:'review',customer_id:String(docs[0]._id)}),403);
+    assert.equal(await send({action:'recover',items:[]}),doc.quote_id);
+    assert.equal(await send({revision:'0'.repeat(64)}),409);
+    assert.equal(await send({key:require('node:crypto').randomUUID(),items:[{...payload.items[0],item_quantity:3}]}),409);
+    assert.equal(await send({action:'recover',key:require('node:crypto').randomUUID()}),404);
+    assert.equal(await send({expectedUser:'000000000000000000000000'}),409);
+    console.log('STATE confirmed quote, replay and recovery',doc.quote_id);
     await db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{quotes_enable:false}});
     assert.equal((await api({id:String(docs[0]._id)})).status,403);
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
-    assert.equal(await db.collection('quotes').countDocuments(),buyers?22:14);
+    assert.equal(await send({}),403);
+    assert.equal(await db.collection('quotes').countDocuments(),buyers?24:16);
     console.log('STATE quotes read, paging, search, DST, isolation, focus, removal, buyers',buyers);
 };

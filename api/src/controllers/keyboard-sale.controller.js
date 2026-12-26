@@ -153,7 +153,8 @@ async function keyboardSale(req, res, next, operation) {
       branch.quotes_enable === true && canReadSales && req.user.access?.sale?.read !== false
         ? require('../helpers/counter-quotes').access(
             branch,
-            canFind && req.user.access?.customer?.read !== false &&
+            canFind &&
+              req.user.access?.customer?.read !== false &&
               sales.checkPermission('customers', 'read', req.user)
           )
         : undefined;
@@ -287,7 +288,34 @@ async function keyboardSale(req, res, next, operation) {
       req.user.access?.sales?.write === true &&
       canPos(req.user, 'refund') &&
       !(Number(req.user.access?.pos?.refund_max_amount) > 0);
-    if (operation !== 'sale') {
+    const quotation = operation === 'quotation';
+    let quoteId;
+    if (quotation) {
+      const access = quoteAccess();
+      if (!access || req.user.access?.sale?.write === false) return res.sendStatus(403);
+      const { action, expectedBranch, expectedUser, currency, digits, key, revision } = req.body;
+      if (
+        expectedBranch !== String(branchId) ||
+        expectedUser !== String(scope.userId) ||
+        currency !== currencyCode ||
+        digits !== money.currencyDigits
+      )
+        return res.sendStatus(409);
+      if (!['review', 'save', 'recover'].includes(action)) return res.sendStatus(400);
+      if (req.body.customer_id && !access.buyers) return res.sendStatus(403);
+      if (action !== 'review') {
+        const quotes = require('../helpers/counter-quotes');
+        quoteId = quotes.identity(scope, key);
+        if (!quoteId || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision))
+          return res.sendStatus(400);
+        const prior = await quotes.existing(db, scope, quoteId);
+        if (prior) {
+          if (prior.counter_revision !== revision) return res.sendStatus(409);
+          return res.json({ number: prior.quote_id });
+        }
+        if (action === 'recover') return res.sendStatus(404);
+      }
+    } else if (operation !== 'sale') {
       if (!canReturn) return res.sendStatus(403);
       const input = req.body || {};
       if (
@@ -456,6 +484,7 @@ async function keyboardSale(req, res, next, operation) {
         });
         if (preview.status) firstPricing = preview.data;
       }
+      const quotes = kind === 'tiles' && start === 0 ? quoteAccess() : undefined;
       return res.json({
         ...(firstPricing ? { firstPricing } : {}),
         branch: String(branchId),
@@ -477,7 +506,9 @@ async function keyboardSale(req, res, next, operation) {
         customerFields,
         canReturn,
         canHold: canReadSales,
-        ...(kind === 'tiles' && start === 0 ? { quoteAccess: quoteAccess() } : {}),
+        ...(quotes
+          ? { quoteAccess: { ...quotes, write: req.user.access?.sale?.write !== false } }
+          : {}),
         canPreview,
         ...(kind === 'tiles' && start === 0 && canUsePoints() ? { pointsReview: true } : {}),
         digits: money.currencyDigits,
@@ -585,6 +616,31 @@ async function keyboardSale(req, res, next, operation) {
         ...(result.couponIssue === 'expired' ? { couponIssue: 'expired' } : {}),
         ...(canFind && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });
+    if (quotation) {
+      const quotes = require('../helpers/counter-quotes');
+      const Customer = require('../repositories/customer.repository');
+      const buyer = customer_id ? await new Customer().findById(customer_id) : null;
+      if (customer_id && !buyer) return res.sendStatus(409);
+      const proposal = quotes.prepare(
+        result.data,
+        buyer,
+        items,
+        result.data.discountPolicy,
+        req.body
+      );
+      if (req.body.action === 'review') {
+        const { revision, issue, total } = proposal;
+        return res.json({
+          revision,
+          issue,
+          total,
+          items: result.data.items,
+          header: result.data.header,
+        });
+      }
+      if (!proposal.revision || proposal.revision !== req.body.revision) return res.sendStatus(409);
+      return await quotes.save(db, scope, quoteId, proposal, res);
+    }
     return res.json(result.data);
   } catch (err) {
     return next(err);
@@ -592,6 +648,7 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.quotation = (req, res, next) => keyboardSale(req, res, next, 'quotation');
 module.exports.pendingPoints = (req, res, next) => keyboardSale(req, res, next, 'pendingPoints');
 module.exports.recoverPoints = (req, res, next) => keyboardSale(req, res, next, 'recoverPoints');
 module.exports.receipt = (req, res, next) => keyboardSale(req, res, next, 'receipt');
