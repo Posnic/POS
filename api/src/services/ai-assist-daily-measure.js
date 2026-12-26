@@ -417,6 +417,55 @@ function totalLocale(question) {
   return parsed?.contextual ? parsed.locale : null;
 }
 
+// Resolve only a complete choice immediately after the daily-total prompt.
+// Regenerate the two read-only requests locally, never execute a stored label.
+function totalChoice(text) {
+  const choice = text
+    .normalize('NFC')
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?]+$/u, '')
+    .trim();
+  if (
+    /^(?:1|first|the first one|primera|la primera|primeira|a primeira|sales|total sales|ventas|las ventas|total de ventas|vendas|as vendas|total de vendas)$/u.test(
+      choice
+    )
+  )
+    return 1;
+  if (
+    /^(?:2|second|the second one|segunda|la segunda|a segunda|gross profit|ganancia bruta|utilidad bruta|beneficio bruto|lucro bruto)$/u.test(
+      choice
+    )
+  )
+    return 2;
+  return null;
+}
+
+function resolveTotalChoice(choice, previous, branch) {
+  const pending = previous?.pending_daily_total;
+  if (
+    previous?.intent !== 'clarification' ||
+    !pending ||
+    pending.branch !== branch ||
+    !['es', 'pt', 'en'].includes(pending.locale) ||
+    !['today', 'yesterday'].includes(pending.period) ||
+    ![1, 2].includes(choice)
+  )
+    return null;
+  const { suggestions } = totalFollowup(pending.locale, null, pending.period);
+  if (
+    previous.suggestions?.length !== 2 ||
+    !suggestions.every((label, i) => previous.suggestions[i] === label)
+  )
+    return null;
+  return {
+    intent: choice === 1 ? 'recorded_total' : 'gross_profit',
+    label: suggestions[choice - 1],
+    period: pending.period,
+    receiptBranch: branch,
+  };
+}
+
 function totalFollowup(language, previous, period, preference) {
   const scope = previous?.scope;
   if (
@@ -437,6 +486,7 @@ function totalFollowup(language, previous, period, preference) {
   if (locale === 'es') {
     const day = yesterday ? 'ayer' : 'hoy';
     return {
+      totalSelection: { locale, period },
       clarification: `¿Qué total quieres consultar para ${day}?`,
       suggestions: [`Total de ventas ${day}`, `Ganancia bruta ${day}`],
     };
@@ -444,11 +494,13 @@ function totalFollowup(language, previous, period, preference) {
   if (locale === 'pt') {
     const day = yesterday ? 'ontem' : 'hoje';
     return {
+      totalSelection: { locale, period },
       clarification: `Qual total você quer consultar para ${day}?`,
       suggestions: [`Total de vendas de ${day}`, `Lucro bruto de ${day}`],
     };
   }
   return {
+    totalSelection: { locale: 'en', period },
     clarification: `Which total do you want for ${period}?`,
     suggestions: [`Total sales ${period}`, `Gross profit ${period}`],
   };
@@ -612,5 +664,7 @@ module.exports = {
   manualMeasure,
   responseLocale,
   totalLocale,
+  totalChoice,
+  resolveTotalChoice,
   totalFollowup,
 };

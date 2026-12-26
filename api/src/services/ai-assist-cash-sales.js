@@ -1181,7 +1181,9 @@ async function prepareReview(
         bill.customerName +
         (bill.split_draft ? '\n' : '?\n') +
         items +
-        (discountPercent ? '\nBill discount: ' + discountPercent + '%' : '') +
+        (discountPercent
+          ? '\nBill discount: ' + discountPercent + '%' + (bill.tax ? ' after tax' : '')
+          : '') +
         (summary.line_adjustment
           ? '\nLine rounding: ' + summary.line_adjustment.toFixed(summary.currencyDigits)
           : '') +
