@@ -233,7 +233,7 @@ class BackupManager {
       });
       
       // Clean up old backups based on retention
-      this._cleanupOldBackups(config.path, config.retentionDays);
+      if (!options._ownerCopy) this._cleanupOldBackups(config.path, config.retentionDays);
       
       console.log(`[BackupManager] ✅ Backup complete: ${collections.length} collections, ${totalDocs} docs, ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
       
