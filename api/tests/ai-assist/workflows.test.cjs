@@ -5838,6 +5838,50 @@ test('item tax correction binds the recent product, rate and component fields wi
  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
  assert.match((await follow('change its tax to 5%')).answer,/already uses/);
 });
+test('item tax correction follows a single quote and recalculates only after confirmation',async()=>{
+ const {standard,reduced,read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ await follow('we have coke already ?');
+ const before=await read();
+ const quote=await follow('How much is it with tax?');
+ assert.equal(quote.intent,'price_estimate');
+ assert.match(quote.answer,/47[.]20/);
+ const review=await follow('change its tax to 5%');
+ assert.match(review.answer,/coke .*18%.*Reduced GST.*5%/);
+ assert.ok(review.proposal);
+ assert.deepEqual(await read(),before);
+ const saved=await post('reviews/'+review.proposal+'/confirm');
+ assert.equal(saved.itemId,created.itemId);
+ const after=await read();
+ assert.deepEqual([String(after.tax_id),after.tax,after.selling_price,after.available_quantity],[String(reduced),5,40,before.available_quantity]);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.match((await follow('How much is it with tax?')).answer,/42[.]00/);
+});
+test('item tax correction does not guess a product from a mixed quote',async()=>{
+ const {read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ await item('TEA',{name:'Tea',selling_price:10,available_quantity:5});
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ const quote=await follow('Calculate the total for 2 Coke and 3 Tea');
+ assert.equal(quote.intent,'price_estimate');
+ assert.equal(quote.presentation.rows.length,2);
+ const review=await follow('change its tax to 5%');
+ assert.equal(review.proposal,undefined);
+ assert.match(review.answer,/Which product/);
+ assert.equal((await read()).tax,18);
+});
+test('item tax correction never takes a checkout draft as the catalog target',async()=>{
+ await setMode('ask');
+ const id=await item('OATS',{selling_price:80,available_quantity:10});
+ const {conversation_id}=await ask('Create a bill for 2 OATS.');
+ const checkout_draft={branch_id:String(branch),lines_text:'2 x '+id};
+ const quote=await post('ask',{question:'Calculate the total including applicable taxes.',conversation_id,checkout_draft});
+ assert.equal(quote.checkout_draft_active,true,quote.answer);
+ const reply=await post('ask',{question:'change its tax to 5%',conversation_id});
+ assert.equal(reply.proposal,undefined);
+ assert.match(reply.answer,/Which product/);
+});
 test('item tax correction rejects changed prices, changed component rates, duplicate rates and cancelled reviews',async()=>{
  const {items,read,taxes,reduced}=await taxCorrectionFixture();
  await ask('add coke to the items price 40rs plus tax');

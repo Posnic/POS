@@ -41,16 +41,31 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     !op.target && req.body.conversation_id
       ? await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true })
       : null;
-  const id =
-    last?.intent === 'item_availability'
-      ? last.catalogTargetId
-      : ['catalog_saved', 'catalog_existing'].includes(last?.intent) &&
-          ['create', 'price', 'item_tax'].includes(last.catalog_kind)
-        ? last.itemId
-        : null;
+  const branchId = String(scope.branch_id);
+  let id;
+  if (last?.intent === 'price_estimate') {
+    // Bind only the last single-product quote, never a checkout draft or a
+    // row selected by position from a multi-product basket.
+    const lines = last.basket_context;
+    if (
+      last.scope?.branch_id === branchId &&
+      !last.checkout_draft_active &&
+      !req.body.checkout_draft &&
+      Array.isArray(lines) &&
+      lines.length === 1
+    )
+      id = lines[0]?.id;
+  } else if (last?.catalog_branch === branchId) {
+    if (last.intent === 'item_availability') id = last.catalogTargetId;
+    else if (
+      ['catalog_saved', 'catalog_existing'].includes(last.intent) &&
+      ['create', 'price', 'item_tax'].includes(last.catalog_kind)
+    )
+      id = last.itemId;
+  }
   const selector = op.target
     ? { name: op.target }
-    : last?.catalog_branch === String(scope.branch_id) && /^[a-f0-9]{24}$/i.test(id)
+    : typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)
       ? { _id: new ObjectId(id) }
       : null;
   const items = selector
