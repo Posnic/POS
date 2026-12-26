@@ -46,7 +46,7 @@ test('history and reprint use the currency saved at close after an outlet change
   response.data.details.currencyCode = 'KWD';
   view();
   requests.shift().ok(response);
-  assert.match($('#view_payment_tally_tbody').text(), /KWD140\.125KWD138\.625KWD-1\.500/);
+  assert.match($('#view_payment_tally_tbody').text(), /KWD 140\.125KWD 138\.625KWD -1\.500/);
   button.trigger('click');
   requests.shift().ok({type:'success',data});
   assert.equal(prints[0].find('.print_register_currency').text(), 'KWD');

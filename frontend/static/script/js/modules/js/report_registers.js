@@ -245,7 +245,8 @@ PosnicPro.registerreport = {
                 var offset = count ? (response.data.current_page - 1) * response.data.per_page : 0;
                 $('#view_registerdetails_page_total').text(count ? offset + 1 : 0);
                 $('#view_registerdetails_page_perpage_total').text(offset + count);
-                var currency = response.data.details.currencyCode || PosnicPro.local.get('currencySign');
+                var currency = response.data.details.currencyCode
+                    ? response.data.details.currencyCode + ' ' : PosnicPro.local.get('currencySign');
                 $('.register_view_user').text(response.data.details.current_user);
                 $('.register_view_name').text(response.data.details.register_name);
                 $('.register_view_branch').text(response.data.details.branch_name);
