@@ -7973,7 +7973,8 @@ PosnicPro.sales.setSaleDefaults = function () {
     // Coupons belong to Marketing - feature off, box gone (owner report).
     var _marketingOn = !!(PosnicPro.shiftWidget
         && PosnicPro.shiftWidget._setting('module_marketing_enable', true));
-    $('#sales_coupon_panel').toggle(_marketingOn);
+    $('#sales_coupon_panel, #sales_coupon_more').toggle(_marketingOn);
+    $('#sales_coupon_more').attr('aria-expanded', 'false');
 
 
     // Check if register is required and open before allowing sales.

@@ -356,7 +356,7 @@
                                         <div class="sales-coupon-box">
                                             <i class="feather icon-tag sales-coupon-icon"></i>
                                             <input type="text" id="sales_coupon_code"
-                                                class="text-uppercase sales-coupon-input" placeholder="Coupon code" data-t-placeholder="lang_coupon_code">
+                                                aria-label="Coupon code" data-t-aria-label="lang_coupon_code" class="text-uppercase sales-coupon-input" placeholder="Coupon code" data-t-placeholder="lang_coupon_code">
                                             <span class="sales-coupon-applied" id="sales_coupon_applied"
                                                 style="display:none;"></span>
                                             <button type="button" class="sales-coupon-apply"
@@ -413,7 +413,12 @@
                                                         <a href="javascript:void(0)" class="sale-chip" id="click_payment_description" data-label="Payment note"><i class="feather icon-edit-1"></i> <lang class="lang_paymentnote_title">Payment note</lang></a>
                                                         <a href="javascript:void(0)" class="sale-chip" id="click_sales_description" data-label="Sale note"><i class="feather icon-edit-1"></i> <lang class="lang_saledescription_title">Sale note</lang></a>
                                                         <a href="javascript:void(0)" class="sale-chip" id="click_discount_description" data-label="Add discount note" style="display:none;"><i class="feather icon-edit-1"></i> <lang class="lang_discountnote_title">Discount note</lang></a>
-                                                        <span class="sale-actionbar-sep"></span>
+                                                        <button type="button" class="sale-chip" id="sales_coupon_more" style="display:none"
+                                                        aria-controls="sales_coupon_panel" aria-expanded="false"
+                                                        title="Coupon code" data-t-title="lang_coupon_code">
+                                                        <i class="feather icon-tag" aria-hidden="true"></i><lang class="lang_tab_more">More</lang>
+                                                    </button>
+                                                    <span class="sale-actionbar-sep"></span>
                                                         <a href="javascript:void(0)" class="sale-chip sale-chip-do" id="sale_add_discount">+ <lang class="lang_add_discount">Add discount</lang></a>
                                                         <a href="javascript:void(0)" class="sale-chip sale-chip-do" id="sale_add_charge" style="display:none;">+ <lang class="lang_add_charge">Add charge</lang></a>
                                                     </div>

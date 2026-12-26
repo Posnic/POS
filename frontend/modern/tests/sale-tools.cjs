@@ -41,7 +41,18 @@ module.exports=async function saleTools(page,{origin,db}){
     }
     // Coupon entry belongs on a new sale. Exercise the real field there.
     const input='#sales_coupon_code';
-    await page.focus(input);
+    const more='#sales_coupon_more';
+    const focused=selector=>page.waitForFunction(sel=>document.activeElement===document.querySelector(sel),{timeout:5000},selector);
+    assert.ok(await page.$eval(input,el=>!el.offsetWidth));
+    await page.click(more);
+    await focused(input);
+    await page.keyboard.press('Escape');
+    await focused(more);
+    assert.ok(await page.$eval(input,el=>!el.offsetWidth));
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('Digit7');
+    await page.keyboard.up('Alt');
+    await focused(input);
     await page.keyboard.type('QA42');
     assert.ok(await page.$eval(input,el=>el.value==='QA42' &&
         parseFloat(getComputedStyle(el.closest('.sales-coupon-box')).outlineWidth)>=2));
@@ -77,9 +88,38 @@ module.exports=async function saleTools(page,{origin,db}){
         } finally { manager.applyTheme(original); }
     });
     console.log('STATE sale coupon palettes',palettes);
+    await page.keyboard.press('Escape');
+    await focused(more);
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
     await tile.asElement().click();
     await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]',{visible:true});
+    const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    assert.ok(branch?.license);
+    const coupon=await db.collection('coupons').insertOne({
+        code:'QA42',branch_id:branch._id,license:branch.license,active:true,type:'percent',value:10,
+        usage_limit:1,per_customer_limit:0,times_used:0,min_spend:0,max_discount:0
+    });
+    await page.$eval(more,el=>el.scrollIntoView({block:'center'}));
+    await snap('coupon-closed');
+    await page.click(more);
+    await focused(input);
+    await page.keyboard.type('QA42');
+    await snap('coupon-open');
+    const total=()=>page.$eval('#sales_new_grand_total',el=>el.textContent.trim());
+    const beforeCoupon=await total();
+    await page.click('#sales_coupon_apply');
+    await page.waitForSelector('#sales_coupon_clear',{visible:true,timeout:8000});
+    assert.ok(await page.$eval('#sales_coupon_applied',el=>el.innerText.includes('QA42')));
+    assert.notEqual(await total(),beforeCoupon);
+    assert.ok(await page.$eval(more,el=>!el.offsetWidth));
+    await snap('coupon-applied');
+    await page.click('#sales_coupon_clear');
+    await focused(more);
+    assert.equal(await total(),beforeCoupon);
+    assert.ok(await page.$eval(input,el=>!el.offsetWidth));
+    assert.equal(await db.collection('coupon_redemptions').countDocuments({coupon_id:coupon.insertedId}),0);
+    console.log('STATE More and Alt+7, preview, removal and no redemption');
+    await page.click(more);
     for(const width of desktop?[1366]:[1366,1024,768,390,320]){
         if(!desktop)await page.setViewport({width,height:768});
         await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});

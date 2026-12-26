@@ -191,6 +191,7 @@ PosnicPro.coupons = {
   // one line. The × only exists once a coupon is on; removing it returns to the
   // entry state. Errors keep the entry state and show below in red.
   setApplied: function (applied, html) {
+    $('#sales_coupon_panel').toggleClass('has-coupon', applied);
     if (applied) {
       $('#sales_coupon_applied').html(html || '').show();
       $('#sales_coupon_clear').show();
@@ -204,6 +205,7 @@ PosnicPro.coupons = {
 
   tillClear: function () {
     PosnicPro.coupons.tillState = { code: null, discount: 0 };
+    $('#sales_coupon_more').attr('aria-expanded', 'false');
     $('#sales_coupon_code').val('');
     $('#sales_coupon_status').empty();
     PosnicPro.coupons.setApplied(false);
@@ -252,11 +254,23 @@ PosnicPro.coupons = {
   },
 };
 
+$(document).on('click', '#sales_coupon_more', function () {
+  var open = this.getAttribute('aria-expanded') !== 'true';
+  this.setAttribute('aria-expanded', String(open));
+  if (open) $('#sales_coupon_code').trigger('focus');
+});
+$(document).on('keydown', '#sales_coupon_panel', function (event) {
+  if (event.key !== 'Escape' || PosnicPro.coupons.codeForPayload()) return;
+  event.preventDefault();
+  event.stopPropagation();
+  $('#sales_coupon_more').attr('aria-expanded', 'false').trigger('focus');
+});
 $(document).on('click', '#sales_coupon_apply', function () {
   PosnicPro.coupons.tillApply();
 });
 $(document).on('click', '#sales_coupon_clear', function () {
   PosnicPro.coupons.tillClear();
+  $('#sales_coupon_more').trigger('focus');
 });
 
 // Form/list event wiring (delegated so it survives tab loads).

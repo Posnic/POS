@@ -3284,6 +3284,24 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
 }
 #sales_coupon_row .sale-tip-wrap { margin-top: 0 !important; }
 
+/* Keep the regular till clear until the operator asks for a coupon.
+   Applied discounts stay visible even after the field closes. */
+#sales_new:has(#sales_coupon_more[aria-expanded="false"]) #sales_coupon_panel:not(.has-coupon),
+#sales_new:has(#sales_coupon_panel.has-coupon) #sales_coupon_more,
+#sales_new:has(#sales-text-change .lang_return_sale) #sales_coupon_more {
+    display: none !important;
+}
+#sales_new #sales_coupon_more {
+    min-height: 36px;
+    cursor: pointer;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+}
+#sales_new #sales_coupon_more:focus-visible,
+#sales_new #sales_coupon_more[aria-expanded="true"] {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
 /* Keep the field, typed code and hint on the same theme palette. */
 #sales_coupon_row .sales-coupon-box {
     background: var(--theme-card-bg) !important;
