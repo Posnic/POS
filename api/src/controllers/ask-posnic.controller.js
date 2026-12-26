@@ -1430,6 +1430,30 @@ class AskPosnicController {
           data: await expenses.propose(req, question, preferences),
         });
       const deliveryService = require('../services/ai-assist-delivery');
+      const purchaseHelp =
+        !req.body.checkout_draft &&
+        deliveryService.guidance(
+          question,
+          !req.assistAccess.cloud && req.assistAccess.state === 'community'
+        );
+      if (purchaseHelp) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = {
+          intent: 'help',
+          mode: 'purchase_guide',
+          answer: purchaseHelp,
+          link: '#/purchaseorders',
+          conversation_id,
+        };
+        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       if (req.assistAccess.cloud) {
         const supplier = await deliveryService.continuation(req, question);
         if (supplier || deliveryService.matches(question))
