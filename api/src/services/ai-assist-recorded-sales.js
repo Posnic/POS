@@ -164,6 +164,7 @@ async function receiptSessionDates(req, db) {
       license: licenseId,
       branch_id: branchId,
       user_id: req.user._id,
+      session_id: req.sessionID || { $exists: false },
       is_active: true,
       logout_time: null,
     },
