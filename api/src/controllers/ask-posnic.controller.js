@@ -1437,6 +1437,7 @@ class AskPosnicController {
         preferences.store_conversations &&
         req.body?.conversation_id &&
         transfers.productReply(question);
+      const physicalStock = require('../services/ai-assist-physical-stock');
       const previousTurn =
         !namedOrder &&
         req.body?.conversation_id &&
@@ -1445,6 +1446,9 @@ class AskPosnicController {
           quantityReply ||
           replyName ||
           transferReply ||
+          (req.assistAccess.cloud &&
+            preferences.store_conversations &&
+            physicalStock.quantityCorrection(question)) ||
           /^\+?[\d ()-]{5,24}$/.test(question))
           ? await platform.previousAnswer(req, req.body.conversation_id, {
               requireLastMessage: true,
@@ -2198,12 +2202,7 @@ class AskPosnicController {
           },
         });
       }
-      const physical = await require('../services/ai-assist-physical-stock').conversation(
-        req,
-        question,
-        preferences,
-        previousTurn
-      );
+      const physical = await physicalStock.conversation(req, question, preferences, previousTurn);
       if (physical) return res.json({ type: 'success', data: physical });
       const transfer = await transfers.fromChat(req, question, preferences);
       if (transfer) return res.json({ type: 'success', data: transfer });

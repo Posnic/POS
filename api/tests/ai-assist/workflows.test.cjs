@@ -57270,6 +57270,57 @@ test('physical stock replies keep damage, loss and counted totals distinct until
   assert.equal(await balance(),10);assert.equal((await logs()).length,0);
 });
 
+test('physical stock quantity corrections stay with the reviewed product and recheck balances',async()=>{
+  await setMode('ask');
+  const items=db.collection('items');
+  const id=await item('TEA',{name:'Green tea',unit:'packs',available_quantity:10});
+  const next=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  for(const [prompt,correction,mode,after] of [
+    ['Record damage 12 SKU TEA','2','damage',8000],
+    ['Record loss 20 Green tea','Actually, 3 packs','loss',7000],
+    ['I counted 1 kg of SKU TEA','make that 0 packs','count',0],
+  ]){
+    const issue=await ask(prompt);
+    assert.ok(!issue.stock_review&&!issue.stock_input&&!issue.stock_form&&issue.conversation_id,issue.answer);
+    const review=await next(issue,correction);
+    assert.equal(review.stock_snapshot?.itemId,String(id),prompt+' / '+correction+' / '+review.answer);
+    assert.equal(review.stock_snapshot.mode,mode);
+    assert.equal(review.stock_snapshot.after,after);
+    await post('physical-stock/'+review.stock_review+'/cancel');
+  }
+  const wrong=await next(await ask('Record damage for SKU TEA'),'2 kg');
+  assert.match(wrong.answer,/stocked in packs/);
+  const high=await next(wrong,'15 packs');
+  assert.match(high.answer,/Only 10/);
+  await items.updateOne({_id:id},{$set:{available_quantity:4}});
+  const short=await next(high,'5');
+  assert.match(short.answer,/Only 4/);
+  assert.ok(!short.stock_review);
+  const ok=await next(short,'2 packs');
+  assert.equal(ok.stock_snapshot.before,4000);
+  assert.equal(ok.stock_snapshot.after,2000);
+  await post('physical-stock/'+ok.stock_review+'/cancel');
+  const start=()=>ask('Record damage 8 SKU TEA');
+  const stopped=await next(await start(),'cancel');
+  assert.match(stopped.answer,/cancelled/i);
+  assert.ok(!(await next(stopped,'2')).stock_review);
+  const expired=await start();
+  await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},{$set:{'messages.1.payload.stock_input.expires':1}});
+  assert.match((await next(expired,'2 packs')).answer,/expired/i);
+  const blocked=await start();
+  await setMode('read');
+  await post('ask',{question:'actually 1 pack',conversation_id:blocked.conversation_id},{status:403});
+  await setMode('ask');
+  const changed=await start();
+  await items.updateOne({_id:id},{$set:{itemid:'OTHER'}});
+  await item('TEA',{name:'Second tea',unit:'packs',available_quantity:9});
+  const retry=await next(changed,'1');
+  assert.ok(!retry.stock_review);
+  assert.match(retry.answer,/changed/i);
+  assert.equal((await items.findOne({_id:id})).available_quantity,4);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+});
+
 test('Community stock changes explain access without preparing adjustments',async()=>{
   cloud=false;
   const operations=db.collection('inventory_operations'),before=await operations.countDocuments({});
