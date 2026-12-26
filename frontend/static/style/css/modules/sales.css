@@ -886,6 +886,19 @@ body.customer-display .contentbar {
     background:var(--theme-table-row-hover) !important;
 }
 
+#sales_doc .sale-read-state { background:var(--theme-card-bg); }
+#sales_doc .sale-read-state .sale-read-error {
+    border-inline-start:3px solid var(--theme-danger-color);
+    padding-inline-start:10px;
+    font-weight:600;
+    color:var(--theme-text-primary);
+}
+#sales_doc .sale-read-state [data-receipt-close] {
+    background:var(--theme-card-bg) !important;
+    color:var(--theme-text-primary) !important;
+    border:1px solid currentColor !important;
+}
+#sales_doc .sale-read-state [data-receipt-close]:hover { text-decoration:underline; }
 #sales_doc .sale-read-state .d-flex { gap:8px; }
 #sales_doc .sale-read-state button { min-height:44px; white-space:normal; overflow-wrap:anywhere; }
 #sales_doc .sale-read-state button:focus-visible {

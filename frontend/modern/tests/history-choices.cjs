@@ -267,6 +267,20 @@ module.exports = async function historyChoices(page,{origin,db}) {
  await failNext(503);
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>document.activeElement.matches('[data-receipt-retry]'),{timeout:5000});
+ const contrast=await page.$eval('#sales_doc .sale-read-state',state=>{
+    const luminance=color=>color.match(/[0-9.]+/g).slice(0,3).reduce((sum,value,i)=>{
+        const x=Number(value)/255;
+        return sum+[0.2126,0.7152,0.0722][i]*(x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4);
+    },0);
+    return [...state.querySelectorAll('p,button')].map(node=>{
+        const css=getComputedStyle(node);
+        const fg=luminance(css.color);
+        const bg=luminance(node.tagName==='P'?getComputedStyle(state).backgroundColor:css.backgroundColor);
+        return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+    });
+ });
+ console.log('STATE receipt recovery contrast',contrast.map(n=>n.toFixed(2)));
+ assert.ok(contrast.length===3 && contrast.every(n=>n>=4.5));
  await capture('history-recovery');
  const retryRead=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/'+before.find(b=>b.sales_id===secondBill)._id) &&
     r.request().method()==='GET',{timeout:15000});

@@ -1274,7 +1274,7 @@ PosnicPro.sales = {
         if (moveFocus) close.trigger('focus');
         function unavailable(retryable) {
             if (!isCurrent()) return;
-            message.addClass('text-danger').text(PosnicPro.i18n.t('lang_could_not_open_this_sale', 'Could not open this sale.'));
+            message.addClass('sale-read-error').text(PosnicPro.i18n.t('lang_could_not_open_this_sale', 'Could not open this sale.'));
             if (!retryable) return;
             var retry = $('<button type="button" class="btn btn-primary" data-receipt-retry>')
                 .text(PosnicPro.i18n.t('lang_retry', 'Retry')).one('click', function () {
