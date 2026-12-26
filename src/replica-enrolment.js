@@ -70,18 +70,35 @@ function verifyResume(saved, deviceId, policy) {
 // binding before activating the agent and never replace an existing profile.
 function persistBinding(fs,file,tenantDb,deviceId,policy) {
   const expected=profileBinding(tenantDb,deviceId,policy);
-  const data=JSON.stringify(expected);
-  if (Buffer.byteLength(data)>65536) conflict();
+  const data=Buffer.from(JSON.stringify(expected),'utf8');
+  if (data.length>65536) conflict();
+  const flags=require('node:fs').constants;
+  let fd,created=false;
   try {
-    fs.writeFileSync(file,data,{mode:0o600,flag:'wx',flush:true});
-  } catch (error) {
-    if (error.code!=='EEXIST') throw error;
+    try {
+      fd=fs.openSync(file,'wx+',0o600);
+      created=true;
+    } catch (error) {
+      if (error.code!=='EEXIST') throw error;
+      fd=fs.openSync(file,flags.O_RDONLY | (flags.O_NOFOLLOW || 0) | (flags.O_NONBLOCK || 0));
+    }
+    if (created) {
+      fs.writeFileSync(fd,data);
+      fs.fsyncSync(fd);
+    }
+    const stat=fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size<1 || stat.size>65536) conflict();
+    const bytes=Buffer.alloc(stat.size);
+    if (fs.readSync(fd,bytes,0,bytes.length,0)!==bytes.length) conflict();
+    const saved=JSON.parse(bytes.toString('utf8'));
+    if (saved?.tenantDb!==expected.tenantDb ||
+        ((hasAssignment(saved) || policy) && !isDeepStrictEqual(saved,expected))) conflict();
+    const current=fs.lstatSync(file);
+    if (!current.isFile() || current.dev!==stat.dev || current.ino!==stat.ino ||
+        current.size!==stat.size) conflict();
+  } finally {
+    if (fd!==undefined) fs.closeSync(fd);
   }
-  const stat=fs.lstatSync(file);
-  if (!stat.isFile() || stat.size>65536) conflict();
-  const saved=JSON.parse(fs.readFileSync(file,'utf8'));
-  if (saved?.tenantDb!==expected.tenantDb ||
-      ((hasAssignment(saved) || policy) && !isDeepStrictEqual(saved,expected))) conflict();
 }
 
 function readOptional(file) {

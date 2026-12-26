@@ -95,7 +95,7 @@ test('enrolment reads back a durable binding before releasing the sync agent',t=
   const save=(id,policy=devicePolicy)=>persistBinding(fs,file,'training',id,policy);
   const denied={code:'LOCAL_SHOP_CONFLICT'};
   assert.throws(()=>save('desktop-1',{...devicePolicy,unknown:true}),denied);
-  assert.equal(fs.existsSync(file),false);
+  assert.deepEqual(fs.readdirSync(dir),[]);
   save('desktop-1');
   const original=fs.readFileSync(file,'utf8');
   assert.deepEqual(JSON.parse(original),profileBinding('training','desktop-1',devicePolicy));
@@ -103,13 +103,19 @@ test('enrolment reads back a durable binding before releasing the sync agent',t=
   assert.throws(()=>save('desktop-2'),denied);
   assert.throws(()=>save('desktop-1',null),denied);
   assert.equal(fs.readFileSync(file,'utf8'),original);
+  const replaced={...fs,lstatSync:name=>{
+    const stat=fs.lstatSync(name);
+    stat.ino+=1;
+    return stat;
+  }};
+  assert.throws(()=>persistBinding(replaced,file,'training','desktop-1',devicePolicy),denied);
+  assert.equal(fs.readFileSync(file,'utf8'),original);
   fs.writeFileSync(file,' '.repeat(65537));
   assert.throws(()=>save('desktop-1'),denied);
-  assert.equal(fs.statSync(file).size,65537);
+  assert.equal(fs.readFileSync(file).length,65537);
   const interrupted=path.join(dir,'partial.json');
-  const broken={...fs,writeFileSync:(name,data,options)=>{
-    assert.equal(options.flush,true);
-    fs.writeFileSync(name,JSON.stringify({tenantDb:'training'}),options);
+  const broken={...fs,writeFileSync:fd=>{
+    fs.writeFileSync(fd,JSON.stringify({tenantDb:'training'}));
   }};
   assert.throws(()=>persistBinding(broken,interrupted,'training','desktop-1',devicePolicy),denied);
 });
