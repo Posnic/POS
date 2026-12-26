@@ -667,6 +667,44 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   dom.window.close();
 });
 
+test('register and general share the heading tools without duplicating or stealing controls', async t => {
+  const s = screen();
+  const w = s.dom.window;
+  t.after(() => w.close());
+  const $ = s.$;
+  $('body').append('<div id="sales_new" style="display:none"><div class="sale-header-time"></div></div>' +
+    '<div id="sales" style="display:none"><div class="sales-history-tools"></div></div>' +
+    '<button id="ai-assist-launch"></button><div id="elsewhere"></div>');
+  const sales = read('frontend/static/script/js/modules/js/sales.js');
+  const start = sales.indexOf('// The bottom corner belongs');
+  assert.ok(start > 0);
+  const settle = () => new Promise(resolve => w.setTimeout(resolve, 10));
+  $('#settings').show();
+  w.eval(sales.slice(start));
+  await settle();
+  const tools = '#settings .settings-heading-tools';
+  const ai = $('#ai-assist-launch')[0];
+  assert.equal($(tools).find('#ai-assist-launch')[0],ai);
+  $('#v-pills-general').removeClass('active');
+  $('#v-pills-cashregister').addClass('active');
+  const desktop = $('<button id="posnic-desktop-fab"></button>').appendTo('body')[0];
+  await settle();
+  assert.deepEqual(Array.from($(tools).children()),[ai,desktop]);
+  $('#v-pills-cashregister').removeClass('active');
+  await settle();
+  assert.equal(desktop.parentNode,w.document.body);
+  $('#elsewhere').append(ai);
+  $('#v-pills-cashregister').addClass('active');
+  await settle();
+  assert.equal(ai.parentNode.id,'elsewhere');
+  assert.equal(desktop.parentNode,$(tools)[0]);
+  $('#settings').hide();
+  $('#sales_new').show();
+  await settle();
+  assert.equal(desktop.parentNode,$('.sale-header-time')[0]);
+  assert.equal($('#posnic-desktop-fab').length,1);
+});
+
 test('cash permissions leave history readable and discard an inaccessible draft', t => {
   const s = screen(true);
   const w = s.dom.window;

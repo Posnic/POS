@@ -776,6 +776,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
                     assert.equal(Number(await page.$eval('#expected_cash_amount',el=>el.textContent)),expected);
                     assert.equal(await page.$eval('.cash_Intable',el=>
                         el.closest('table').querySelector('th:last-child').getBoundingClientRect().width),0);
+                    const dock=await page.evaluate(()=>{
+                        const header=document.querySelector('#settings .settings-page-heading');
+                        const amount=document.querySelector('.cash_Outtable td:nth-child(2)');
+                        const amountBox=amount.getBoundingClientRect();
+                        return Array.from(document.querySelectorAll('#ai-assist-launch,#posnic-desktop-fab'))
+                            .filter(el=>el.getClientRects().length)
+                            .map(el=>{
+                                const rect=el.getBoundingClientRect();
+                                return {id:el.id,docked:header.contains(el),beforeAmount:rect.bottom<=amountBox.top,
+                                    fits:rect.left>=0 && rect.right<=innerWidth};
+                            });
+                    });
+                    console.log('STATE register tools',JSON.stringify(dock));
+                    assert.ok(dock.length && dock.every(tool=>tool.docked && tool.beforeAmount && tool.fits));
                     await snap('cash-read-only');
                 }finally{
                     await page.evaluate(()=>{

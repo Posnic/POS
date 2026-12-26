@@ -14919,7 +14919,9 @@ $(function () {
     const historyPage = document.getElementById('sales');
     const historyTools = historyPage?.querySelector('.sales-history-tools');
     const settingsPage = document.getElementById('settings');
-    const general = settingsPage?.querySelector('#v-pills-general');
+    // Both pages use the Settings heading. Keep the bottom of the cash
+    // history clear for amounts and reversal controls.
+    const dockedPanes = Array.from(settingsPage?.querySelectorAll('#v-pills-general, #v-pills-cashregister') || []);
     const heading = settingsPage?.querySelector('.settings-page-heading');
     const settingsTools = heading && document.createElement('div');
     if (settingsTools) {
@@ -14932,7 +14934,7 @@ $(function () {
         const target = visible ? header :
             historyTools && !historyPage.hidden && historyPage.style.display !== 'none' ? historyTools :
             settingsTools && !settingsPage.hidden && settingsPage.style.display !== 'none' &&
-                general?.classList.contains('active') ? settingsTools : document.body;
+                dockedPanes.some(pane => pane.classList.contains('active')) ? settingsTools : document.body;
         for (const id of ids) {
             const control = document.getElementById(id);
             if (!control || control.parentNode === target) continue;
@@ -14944,10 +14946,10 @@ $(function () {
     }
     const observer = new window.MutationObserver(records => {
         if (records.some(record => record.target === sale || record.target === historyPage ||
-            record.target === settingsPage || record.target === general ||
+            record.target === settingsPage || dockedPanes.includes(record.target) ||
             Array.from(record.addedNodes).some(node => ids.includes(node.id)))) alignTools();
     });
-    if (general) observer.observe(general, {attributes:true, attributeFilter:['class']});
+    for (const pane of dockedPanes) observer.observe(pane, {attributes:true, attributeFilter:['class']});
     for (const view of [sale, historyPage, settingsPage]) {
         if (view) observer.observe(view, {attributes:true, attributeFilter:['style','hidden']});
     }
