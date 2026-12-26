@@ -129,11 +129,43 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
                     assert.equal(faults,2);
                 }finally{proto.insertOne=insert;}
             }
-            await press('Enter');
-            if(repair)await wait('[role=status] strong.points-recovery');
+            if(repair==='reopen'){
+                const number=await page.$eval('[role=status] .receipt-number',el=>el.textContent);
+                assert.match(number,/^#[^# ]+$/);
+                assert.ok(!number.includes('undefined'));
+                await page.reload({waitUntil:'domcontentloaded'});
+                await wait('.keyboard-sale');
+                await press('F2');
+                await page.keyboard.sendCharacter('Croissant');
+                await press('Enter');
+                await due('40.00');
+                await page.waitForSelector('.kb-menu #pending-points:not([hidden])',{timeout:7000});
+                await page.focus('.kb-extra summary');
+                for(let i=0;i<10 && !await page.$('#pending-points:focus');i++)await press('ArrowDown');
+                await wait('#pending-points:focus');
+                await press('Enter');
+                await wait('#points-receipts[open]');
+                const receipt=await db.collection('sales').findOne({customer_id:member});
+                assert.equal(number,'#'+receipt.sales_id);
+                assert.equal(await page.$eval('#points-receipts bdi',el=>el.textContent),number);
+                await snap('points-reopened');
+                await page.keyboard.down('Shift');
+                try{await press('Tab');}finally{await page.keyboard.up('Shift');}
+                await wait('#points-receipts button.points-recovery:focus');
+                await press('Enter');
+                await wait('#points-receipts strong.points-recovery');
+                await press('Escape');
+                await wait('.kb-extra summary:focus');
+                assert.ok(await page.$eval('#pending-points',el=>el.hidden));
+                await press('F2');
+                await due('40.00');
+            }else{
+                await press('Enter');
+                if(repair)await wait('[role=status] strong.points-recovery');
+            }
             await wait('#product-query:focus');
             await snap('points-paid');
-            assert.equal(await page.$$eval('.lines>div',rows=>rows.length),0);
+            assert.equal(await page.$$eval('.lines>div',rows=>rows.length),repair==='reopen'?1:0);
             assert.ok(await page.$eval('#points',button=>button.hidden));
             const sale=await db.collection('sales').findOne({customer_id:member});
             assert.deepEqual([sale.sales_total,sale.multi_payment.Cash,sale.loyalty_redeem_points,sale.loyalty_redeem_value],[39,39,2,1]);
@@ -158,6 +190,10 @@ module.exports=async function reviewPoints(page,{db,origin},settle=false,repair=
             assert.equal((await members.findOne({_id:member})).loyalty.points,3+entries.reduce((sum,row)=>sum+row.points,0));
             assert.equal(await db.collection('sales').countDocuments(),1);
             assert.equal(await db.collection('stocklogs').countDocuments(),1);
+            if(repair==='reopen'){
+                console.log('STATE reopened pending receipt, repaired with second basket preserved');
+                return;
+            }
             for(let index=0;index<30 && !await page.$('.sandbox-preview:focus');index++)await press('Tab');
             assert.ok(await page.$('.sandbox-preview:focus'));
             await press('Enter');

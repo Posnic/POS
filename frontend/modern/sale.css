@@ -690,6 +690,10 @@
     .modern-sale #sale-tip :is(form,footer) { gap:8px; }
 }
 
+.modern-sale #points-receipts { width:min(440px,95vw); overflow-wrap:anywhere; }
+.modern-sale #points-receipts h2 { margin:0 0 12px; }
+.modern-sale #points-receipts > div > div { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-block-end:12px; }
+.modern-sale #points-receipts button { min-height:44px; }
 .modern-sale #sale-points { width: min(400px,95vw); }
 .modern-sale #sale-points form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
 .modern-sale #sale-points h2 { margin:0; }

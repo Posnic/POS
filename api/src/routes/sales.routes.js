@@ -477,6 +477,10 @@ router.use(protect);
 router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post(
+  '/keyboard-points-pending',
+  require('../controllers/keyboard-sale.controller').pendingPoints
+);
+router.post(
   '/keyboard-points-recovery',
   require('../controllers/keyboard-sale.controller').recoverPoints
 );

@@ -121,35 +121,111 @@ export function mountLoyalty(root,{actions,t,on,signal,money,locale,price,apply,
 
 // Keep this action with its receipt. A late result must never overwrite a
 // new basket, take focus from the scanner or submit a second payment.
-export function offerPointsRecovery(targets,{retry,search,t,signal}) {
+export function mountPendingPoints(root,{actions,t,on,signal,pendingPoints,recoverPoints}){
+    const launch=document.createElement('button');
+    launch.id='pending-points';
+    launch.type='button';
+    launch.hidden=true;
+    launch.setAttribute('aria-haspopup','dialog');
+    launch.textContent=t('lang_exchange_points_heading','Points update pending');
+    const dialog=document.createElement('dialog');
+    dialog.id='points-receipts';
+    dialog.setAttribute('aria-labelledby','pending-title');
+    dialog.innerHTML='<h2 id="pending-title"></h2><div aria-live="polite"></div><button type="button" autofocus></button>';
+    root.append(dialog);
+    dialog.querySelector('h2').textContent=launch.textContent;
+    const list=dialog.querySelector('div');
+    const close=dialog.querySelector('button');
+    close.textContent=t('lang_close','Close');
+    actions.register(launch,dialog);
+    const bills=new Map(), inflight=new Map();
+    let restored=false, restoring=false;
+    function add({_id,sale_number}){
+        if(!_id || !sale_number)return;
+        bills.set(_id,sale_number);
+        launch.hidden=false;
+    }
+    function retry(id){
+        if(inflight.has(id))return inflight.get(id);
+        const work=recoverPoints(id).then(done=>{
+            if(done && !signal.aborted){
+                if(restoring)stale.add(id);
+                bills.delete(id);
+                launch.hidden=!bills.size;
+            }
+            return done;
+        }).finally(()=>inflight.delete(id));
+        inflight.set(id,work);
+        return work;
+    }
+    on(close,'click',()=>dialog.close());
+    on(launch,'click',()=>{
+        list.replaceChildren();
+        for(const [saleId,number] of bills){
+            const row=document.createElement('div');
+            const code=document.createElement('bdi');
+            code.dir='ltr';
+            code.textContent='#'+number;
+            row.append(code);
+            list.append(row);
+            offerPointsRecovery([row],{saleId,t,signal,search:close,receipt:number,retry:()=>retry(saleId)});
+        }
+        dialog.showModal();
+    });
+    // One background read at mount, never on product lookup or checkout.
+    const stale=new Set();
+    async function restore(){
+        if(restoring || restored || signal.aborted)return;
+        restoring=true;
+        try{
+            const rows=await pendingPoints();
+            if(signal.aborted)return;
+            for(const row of rows)if(!stale.has(row._id))add(row);
+            restored=true;
+        }catch{/* Leave checkout available and retry on the next menu opening. */}
+        finally{restoring=false;stale.clear();}
+    }
+    on(root,'click',event=>{
+        if(!restored && event.target.closest('.kb-extra summary,.coupon-more summary'))restore();
+    });
+    restore();
+    return {add,retry};
+}
+
+export function offerPointsRecovery(targets,{saleId,retry,search,t,signal,receipt}) {
     let busy=false;
-    const points=t('lang_points','Points');
+    const prefix=receipt?'':t('lang_points','Points')+' · ';
+    const root=targets[0].closest('.modern-sale');
     const actions=targets.map(target=>{
         const button=document.createElement('button');
         button.type='button';
         button.className='points-recovery';
-        button.textContent=points+' · '+t('lang_retry','Retry');
+        button.dataset.pointsSale=saleId;
+        button.textContent=prefix+t('lang_retry','Retry');
+        if(receipt)button.setAttribute('aria-description','#'+receipt);
         button.onclick=async()=>{
             if(busy || signal.aborted || !button.isConnected)return;
             busy=true;
             for(const action of actions){
                 action.setAttribute('aria-disabled','true');
-                action.textContent=points+' · '+t('lang_loading_2','Loading...');
+                action.textContent=prefix+t('lang_loading_2','Loading...');
             }
             let done=false;
             try{done=await retry();}catch{/* Keep the original receipt available. */}
             if(signal.aborted)return;
             const focused=document.activeElement===button && button.isConnected;
-            for(const action of actions){
+            const related=done && root ? [...root.querySelectorAll('button.points-recovery')]
+                .filter(el=>el.dataset.pointsSale===String(saleId)) : actions;
+            for(const action of new Set([...actions,...related])){
                 if(!action.isConnected)continue;
                 if(done){
                     const note=document.createElement('strong');
                     note.className='points-recovery';
-                    note.textContent=points+' · '+t('lang_completed','Completed');
+                    note.textContent=(action.closest('#points-receipts')?'':t('lang_points','Points')+' · ')+t('lang_completed','Completed');
                     action.replaceWith(note);
                 }else{
                     action.removeAttribute('aria-disabled');
-                    action.textContent=points+' · '+t('lang_desktop_retry','Try again');
+                    action.textContent=prefix+t('lang_desktop_retry','Try again');
                 }
             }
             busy=false;

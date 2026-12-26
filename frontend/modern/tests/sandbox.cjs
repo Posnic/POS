@@ -258,7 +258,7 @@ async function run(){
             await require('./points-save.cjs')(page,fixture,process.argv.includes('--points-recovery'));
             return;
         }
-        const repair=process.argv.includes('--points-repair');
+        const repair=process.argv.includes('--points-reopen')?'reopen':process.argv.includes('--points-repair');
         if(repair || process.argv.includes('--loyalty-hold') || process.argv.includes('--points-payment')){
             // Exercise read-only review before final redemption is enabled.
             // Request the actual offer from the isolated API, never fake it.
@@ -578,7 +578,7 @@ async function run(){
             return;
         }
         if(process.argv.includes('--no-customers')){
-            assert.equal(await page.$('#choose-customer,#new-customer'),null);
+            assert.equal(await page.$('#choose-customer,#new-customer,#pending-points'),null);
             // Startup may already have provisioned the branch's walk-in customer.
             const snapshot=()=>fixture.db.collection('customers').find().sort({_id:1}).toArray();
             const before=await snapshot();
@@ -588,9 +588,11 @@ async function run(){
                     url,data,quietStatuses:[403]
                 },()=>resolve(200),xhr=>resolve(xhr.status)));
                 return [await status('get','customers/getCustomersAjaxList',{query:'Test'}),
-                    await status('post','customers',JSON.stringify({name:'Denied fixture'}))];
+                    await status('post','customers',JSON.stringify({name:'Denied fixture'})),
+                    await status('post','sales/keyboard-points-pending','{}'),
+                    await status('post','sales/keyboard-points-recovery','{}')];
             });
-            assert.deepEqual(results,[403,403]);
+            assert.deepEqual(results,[403,403,403,403]);
             assert.deepEqual(await snapshot(),before);
             console.log('Restricted customer actions hidden and denied');
             return;

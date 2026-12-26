@@ -141,7 +141,8 @@ async function keyboardSale(req, res, next, operation) {
         });
     }
     const canFind = sales.checkPermission('customer', 'read', req.user);
-    if (operation === 'recoverPoints') {
+    const listPoints = operation === 'pendingPoints';
+    if (listPoints || operation === 'recoverPoints') {
       res.set('Cache-Control', 'no-store');
       if (
         !canFind ||
@@ -154,7 +155,7 @@ async function keyboardSale(req, res, next, operation) {
       if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
         return res.sendStatus(409);
       if (
-        !validId(saleId) ||
+        (listPoints ? saleId !== undefined : !validId(saleId)) ||
         Object.keys(req.body).some(
           (key) => !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
         )
@@ -162,17 +163,49 @@ async function keyboardSale(req, res, next, operation) {
         return res.sendStatus(400);
       const sessions = require('../utils/session-filter.util');
       const filter = await sessions.applySessionFilterToSalesFilters(req, {});
-      const sale = await db.collection('sales').findOne({
+      const { SALE_STATUS } = require('../constants');
+      const eligible = {
         ...filter,
         license,
         branch_id: branchId,
-        _id: new ObjectId(saleId),
         created_by_id: new ObjectId(scope.userId),
+        cashregister_id: { $in: register ? [register._id, String(register._id)] : [null, ''] },
         loyalty_redeem_points: { $gt: 0 },
         is_deleted: { $ne: true },
-      });
-      if (!sale || String(sale.cashregister_id || '') !== String(register?._id || ''))
-        return res.sendStatus(404);
+        status: {
+          $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED],
+        },
+      };
+      if (listPoints) {
+        // Start with outstanding local claims. Never scan the sale history on an item lookup.
+        const pending = await db
+          .collection('loyalty_checkouts')
+          .aggregate([
+            {
+              $match: {
+                license,
+                branch_id: branchId,
+                sale_id: { $type: 'objectId' },
+                posting: { $exists: true },
+              },
+            },
+            {
+              $lookup: { from: 'sales', localField: 'sale_id', foreignField: '_id', as: 'receipt' },
+            },
+            { $unwind: '$receipt' },
+            { $match: { $expr: { $eq: ['$receipt.customer_id', '$_id'] } } },
+            { $replaceRoot: { newRoot: '$receipt' } },
+            { $match: eligible },
+            { $sort: { _id: 1 } },
+            { $project: { _id: 1, sale_number: '$sales_id' } },
+          ])
+          .toArray();
+        return res.json({ pending });
+      }
+      const sale = await db
+        .collection('sales')
+        .findOne({ $and: [eligible, { _id: new ObjectId(saleId) }] });
+      if (!sale) return res.sendStatus(404);
       const { recoverPoints } = require('../services/loyalty-checkout');
       try {
         if (await recoverPoints(db, sale, license)) return res.json({ completed: true });
@@ -499,6 +532,7 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.pendingPoints = (req, res, next) => keyboardSale(req, res, next, 'pendingPoints');
 module.exports.recoverPoints = (req, res, next) => keyboardSale(req, res, next, 'recoverPoints');
 module.exports.review = (req, res, next) => keyboardSale(req, res, next, 'review');
 module.exports.record = (req, res, next) => keyboardSale(req, res, next, 'record');
