@@ -695,6 +695,50 @@ test('a pending refund prevents close and a same-shift split preserves the origi
   assert.equal((await f.repository.registercloseUpdate(close)).data.closing_expected, 124);
 });
 
+test('history lists upgraded and legacy shifts without adding different currencies', async () => {
+  const f = await fixture();
+  const shifts = db.collection('cashregister');
+  const stored = await shifts.findOne({ _id: new ObjectId(f.sessionId) });
+  const start = new Date('2026-01-02T10:00:00Z');
+  const rows = [
+    { currencyCode: 'KWD', currencyDigits: 3, closing_expected: 140.125 },
+    { currencyCode: 'JPY', currencyDigits: 0, closing_expected: 140 },
+    { closing_expected: 140.12 },
+  ].map((fields, i) => ({
+    _id: new ObjectId(),
+    branch_id: stored.branch_id,
+    license: stored.license,
+    current_user_id: stored.current_user_id,
+    register_id: stored.register_id,
+    register_status: 'Closed',
+    register_opendate: new Date(+start + i * 60000),
+    register_closedate: new Date(+start + i * 60000 + 1000),
+    opening_float: 100,
+    register_sales: [],
+    ...fields,
+  }));
+  await shifts.insertMany(rows);
+  const range = {
+    register_id: stored.register_id,
+    starting_date: start,
+    ending_date: new Date(+start + 180000),
+  };
+  const report = await f.repository.registerReportPage(range);
+  assert.equal(report.status, true);
+  assert.deepEqual(
+    report.list.map((r) => [r.currencyCode, r.digits, r.register_amount]),
+    [
+      ['', 2, 140.12],
+      ['JPY', 0, 140],
+      ['KWD', 3, 140.125],
+    ]
+  );
+  assert.deepEqual(report.data, []);
+  const history = await f.repository.registerSaleDetailsPage({ id: String(rows[0]._id) }, {});
+  assert.equal(history.details.currencyCode, 'KWD');
+  assert.equal(history.reconciliation.digits, 3);
+});
+
 test('overnight close belongs once to the closing day in list, export and totals', async () => {
   const f = await fixture();
   const rows = db.collection('cashregister');
