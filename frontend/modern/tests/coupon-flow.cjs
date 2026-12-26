@@ -361,7 +361,12 @@ module.exports=async function couponFlow(page,{db,origin}){
     try{
         await page.reload({waitUntil:'domcontentloaded'});
         await wait('#open-customer-display:focus');
-        assert.equal(await page.$('#coupon, #sale-coupon, .coupon-more'),null);
+        assert.equal(await page.$('#coupon, #sale-coupon'),null);
+        // Points can populate the shared More container after customer selection.
+        // An empty container must occupy no space or keyboard stops.
+        assert.equal(await page.$$eval('.coupon-more, .coupon-more summary',elements=>
+            elements.some(el=>el.getClientRects().length>0)),false);
+        assert.equal(await page.$('.coupon-more #open-customer-display'),null);
         await page.select('.layout-choice','keyboard');
         await wait('.keyboard-sale');
         await press('F2');

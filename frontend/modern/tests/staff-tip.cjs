@@ -150,6 +150,33 @@ module.exports=async function staffTip(page,{db,origin}){
     await page.click('#sale-tip .primary');
     await due('41.00');
     await snap('staff-tip-coupon');
+    // Simulate an older preview service that omitted the collected tip.
+    // Do not offer to apply a coupon at the merchandise-only amount.
+    await page.click('#coupon');
+    await wait('#coupon-code:focus');
+    const session=await page.createCDPSession();
+    try {
+        await session.send('Fetch.enable',{patterns:[{urlPattern:origin+'/sales/keyboard-preview',requestStage:'Request'}]});
+        const [[{requestId}]]=await Promise.all([
+            require('node:events').once(session,'Fetch.requestPaused',{signal:AbortSignal.timeout(10000)}),
+            press('Enter')
+        ]);
+        await session.send('Fetch.fulfillRequest',{requestId,responseCode:200,
+            responseHeaders:[{name:'Content-Type',value:'application/json'}],
+            body:Buffer.from(JSON.stringify({header:{salesTotalForDoc:36},coupon:{code:'TIP10',discount:4}})).toString('base64')
+        });
+        await wait('#sale-coupon [type=submit]:enabled');
+        await snap('incomplete-tip');
+        assert.doesNotMatch(await page.$eval('#coupon-result',el=>el.innerText),/36[.]00/);
+        assert.equal(await page.$eval('#coupon-code',input=>input===document.activeElement),true);
+    } finally {
+        await session.detach();
+    }
+    await press('Enter');
+    await wait('#sale-coupon [type=submit]:focus:enabled');
+    assert.match(await page.$eval('#coupon-result',el=>el.innerText),/41[.]00/);
+    await press('Escape');
+    await due('41.00');
     const feeName='Long distance delivery service';
     await page.click('.kb-extra summary');
     await page.click('#charges');

@@ -79,7 +79,7 @@ export function mountLineDiscount(root,{on,t,money,currency,locale,digits,signal
             try {
                 const pricing=await current.price(candidate);
                 if (id!==version) return;
-                const due=pricing.tip?.due ?? pricing.header.salesTotalForDoc;
+                const {due}=pricing;
                 if (!Number.isFinite(due) || due<0) throw Error(t('lang_invoice_money_invalid','Check the discount and amount due.'));
                 result.textContent=(catalog?catalogLabel+' · ':'')+totalLabel+' '+money(due)+
                     (pricing.discountPolicy?.needsApproval?' · '+t('lang_needs_manager_approval','Manager approval required'):'');

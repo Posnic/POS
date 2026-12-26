@@ -133,7 +133,7 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
             entries=pricing.charges || [];
             ready=true;
             render(true);
-            result.replaceChildren(t('lang_sale_total','Sale total')+' ',isolated(money(pricing.tip?.due ?? pricing.header.salesTotalForDoc)));
+            result.replaceChildren(t('lang_sale_total','Sale total')+' ',isolated(money(pricing.due)));
             if (entries.length===20) result.append(' · '+title+' '+editAmount(20)+'/'+editAmount(20));
             controls();
         } catch(error) {

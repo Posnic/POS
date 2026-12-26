@@ -89,10 +89,9 @@ export function mountCoupon(root,{actions,on,signal,money,price,apply,chooseCust
         result.textContent=t('lang_loading_3','Loading…');
         try {
             if (!code) throw Error(t('lang_a_coupon_code_is_required','A coupon code is required.'));
-            const {coupon,header,tip}=await price(code);
+            const {coupon,due}=await price(code);
             if (signal.aborted || !dialog.open || id!==request) return;
             if (!coupon?.code || !(coupon.discount>0)) throw Error(t('lang_request_failed','Request failed'));
-            const due=tip?.due ?? header.salesTotalForDoc;
             if (!Number.isFinite(due) || due<0) throw Error(t('lang_enter_a_valid_amount','Enter a valid amount.'));
             checked={input:code,code:coupon.code};
             result.replaceChildren(t('lang_discount_title','Discount')+' ',isolate(money(coupon.discount)),document.createElement('br'));

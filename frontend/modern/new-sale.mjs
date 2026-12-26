@@ -256,17 +256,21 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     },t,options=>sellerSearch({...options,locale}));
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+    // Editors must show the same amount as payment, even when a service
+    // returns a partial quote. Validate against the exact draft sent.
+    async function priceAdjustment(draft) {
+        const pricing=await preview(draft);
+        const due=quotedDue(pricing,draft,t);
+        if(!Number.isFinite(due) || due<0)throw Error(t('lang_enter_a_valid_amount','Enter a valid amount.'));
+        return {...pricing,due};
+    }
     let points, memberOffer;
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled)});
     const renderPoints=mountLoyalty(root,{
         actions:billActions,t,
         on,signal:life.signal,money,locale,customerName:customerLabel,
-        async price(used) {
-            const draft={...saleDraft(),redeem_points:used};
-            const pricing=await preview(draft);
-            return {loyalty:pricing.loyalty,due:quotedDue(pricing,draft,t)};
-        },
+        price:used=>priceAdjustment({...saleDraft(),redeem_points:used}),
         apply:offer=>{
             points=offer;
             if(!offer)memberOffer=undefined;
@@ -281,7 +285,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         t,on,signal:life.signal,money,
         customerName:customerLabel,
         chooseCustomer:findCustomers ? ()=>openCustomerPicker() : undefined,
-        price:code=>preview({...saleDraft(),coupon_code:code}),
+        price:code=>priceAdjustment({...saleDraft(),coupon_code:code}),
         apply:code=>{couponCode=code;update();}
     }) : undefined;
     let tip;
@@ -296,7 +300,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             const draft=saleDraft();
             if(!entries.length && charges.length)delete draft.charges;
             else draft.charges=entries;
-            return preview(draft);
+            return priceAdjustment(draft);
         },
         apply:entries=>{charges=entries;update();}
     }) : undefined;
@@ -806,7 +810,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                     summary:label+' · '+new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count)+
                         ' × '+money(line.price??item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
                     value:line.adjustment,approvalAvailable:!!requestApproval,
-                    price:value=>preview(saleDraft(line,value)),
+                    price:value=>priceAdjustment(saleDraft(line,value)),
                     apply:value=>{
                         if (cart.get(lineKey(item))!==line) return;
                         line.adjustment=value;
