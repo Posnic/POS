@@ -490,7 +490,12 @@ function collectedTaxRequest(question) {
   );
   if (!words) return false;
   const suffix = words[1];
-  return !suffix || (!first && day.exec(suffix)?.[0] === suffix);
+  if (!suffix) return true;
+  if (first) return false;
+  return (
+    day.exec(suffix)?.[0] === suffix ||
+    require('./ask-posnic-conversation').explicitReportPeriod(suffix)
+  );
 }
 
 function intentFrom(question) {
@@ -1255,8 +1260,11 @@ function answerOverview(intent, overview, period, currency) {
     const value = overview?.kpis?.total_tax;
     if (!Number.isFinite(value)) throw new Error('The tax summary is incomplete.');
     const amount = withCurrency(value);
+    const rolling = /^the past (\d+) calendar days including today$/.exec(period);
     return {
-      answer: `Tax collected for ${period} is ${amount}.`,
+      answer: rolling
+        ? 'Tax · ' + rolling[1] + ' days through today · ' + amount
+        : `Tax collected for ${period} is ${amount}.`,
       metrics: [{ label: 'Tax collected', value: amount }],
       link: '#/taxreport',
       source: 'Dashboard tax summary',

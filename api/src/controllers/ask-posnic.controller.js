@@ -1947,7 +1947,9 @@ class AskPosnicController {
         require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
           ? { intent: 'no_sale_items', period: 'all_time' }
           : contextNeeded
-            ? conversation.resolve(question, priorAnswer)
+            ? conversation.resolve(question, priorAnswer, {
+                community: req.assistAccess.cloud === false,
+              })
             : {});
       const movement =
         stockMovements.query(question) ||
@@ -3390,9 +3392,10 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
-        if (data.cloud_offer === 'signup' && intent === 'tax')
-          data.answer =
-            'Open Reports → Tax and select the date range.\nCheck Sales Tax Collected for this outlet.';
+        if (data.cloud_offer === 'signup' && intent === 'tax') {
+          data.report_guide = 'tax';
+          data.answer = conversation.taxGuide(question);
+        }
         if (data.cloud_offer === 'signup' && intent === 'customer_average')
           data.answer =
             'In Sales History, exclude bills without a customer.\nDivide the remaining sales total by the number of distinct customers.';
@@ -5574,13 +5577,13 @@ class AskPosnicController {
           dates,
           sessionWindow ? 'the current session' : period
         );
-        const taxType = question.match(/\b(gst|vat)\b/i);
-        if (taxType)
+        const taxType =
+          question.match(/\b(gst|vat)\b/i)?.[1].toUpperCase() || followup.taxTypeRequested;
+        if (taxType) {
+          answer.tax_type_requested = taxType;
           answer.answer =
-            'This total includes all sales taxes. I can’t isolate ' +
-            taxType[1].toUpperCase() +
-            ' here.\n' +
-            answer.answer;
+            'Includes all sales taxes. I can’t isolate ' + taxType + '.\n' + answer.answer;
+        }
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
       } else {
