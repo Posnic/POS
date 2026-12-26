@@ -107,6 +107,7 @@ test.each([null, { login_time: new Date(100) }])(
 );
 
 test('status reads only the outlet sale and the paired job, never the receipt payload', async () => {
+  req.sessionID = 'training-till';
   await receipts.printStatus(req, res);
   const { branchId, licenseId } = req.tenantContext;
   expect(sales.mock.calls[0][0]).toMatchObject({
@@ -119,6 +120,7 @@ test('status reads only the outlet sale and the paired job, never the receipt pa
     license: licenseId,
     branch_id: branchId,
     user_id: req.user._id,
+    session_id: 'training-till',
     is_active: true,
     logout_time: null,
   });
@@ -239,4 +241,9 @@ test('a missing job returns no sale data', async () => {
   await receipts.printStatus(req, res);
   expect(res.status).toHaveBeenCalledWith(404);
   expect(res.json.mock.calls[0][0].data).toBeUndefined();
+});
+
+test('status without a browser session excludes other tills on the account', async () => {
+  await receipts.printStatus(req, res);
+  expect(shifts.mock.calls[0][0].session_id).toEqual({ $exists: false });
 });
