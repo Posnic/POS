@@ -93,6 +93,7 @@ async function run(){
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(returnLayout)return await returnLayout.exercise(page,fixture);
+        if(process.argv.includes('--recovered-register'))return await require('./recovered-register.cjs')(page,fixture);
         if(process.argv.includes('--receipt-currencies'))return await require('./receipt-currencies.cjs')(page,fixture);
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
