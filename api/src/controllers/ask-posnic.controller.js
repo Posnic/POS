@@ -1086,10 +1086,34 @@ class AskPosnicController {
       // Explicit schedule verbs or delivery details cannot match this closed grammar.
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
       // An exact page lookup needs help access, not a read of saved schedules.
-      const checkSchedules =
-        req.assistAccess.cloud &&
-        !requestedViews &&
-        !require('../services/assist-directory').pageDirections(question);
+      const directions = require('../services/assist-directory').pageDirections(question);
+      const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
+      if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
+        const requested =
+          /\b(?:schedule|send|email|notify|alert|monitor|remind|automatically)\b/i.test(question) &&
+          !schedules.managementRequest(question) &&
+          schedules.setupFromQuestion(question);
+        const previous =
+          !requested && req.body.conversation_id && schedules.clockReply(question)
+            ? await platform.previousAnswer(req, req.body.conversation_id, {
+                requireLastMessage: true,
+              })
+            : null;
+        if (requested?.report || previous?.schedule_help) {
+          const data = {
+            intent: 'help',
+            answer: 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
+          };
+          data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+            question,
+          });
+          await platform.saveMessage(req, data.conversation_id, 'assistant', {
+            ...data,
+            schedule_help: true,
+          });
+          return res.json({ type: 'success', data });
+        }
+      }
       if (checkSchedules && schedules.managementRequest(question)) {
         if (!isOwner(req))
           return res
@@ -1101,7 +1125,25 @@ class AskPosnicController {
           data: await schedules.managementSummary(await scheduleDisplayContext(req), question),
         });
       }
-      const scheduleDraft = checkSchedules && schedules.setupFromQuestion(question);
+      const revised =
+        checkSchedules &&
+        isOwner(req) &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        (await schedules.reviseClock(
+          question,
+          () =>
+            platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }),
+          scheduleContext(req)
+        ));
+      if (revised?.saved) {
+        await require('../services/ai-assist-access').requireMode(req, 'settings');
+        const data = await schedules.managementSummary(await scheduleDisplayContext(req), question);
+        data.answer = 'This report is already saved. Open Scheduled Reports to change its time.';
+        return res.json({ type: 'success', data });
+      }
+      const scheduleDraft =
+        checkSchedules && (revised?.draft || schedules.setupFromQuestion(question));
       if (scheduleDraft) {
         if (['replenishment', 'stockout_alert'].includes(scheduleDraft.report) && isOwner(req)) {
           const { branch } = await require('../utils/branch-access').context(req);
@@ -1146,6 +1188,9 @@ class AskPosnicController {
                             ? 'Check your account email and customer invoice access before scheduling.'
                             : null);
         const monitor = schedules.monitors.get(scheduleDraft.report);
+        const period = { daily: 'day', weekly: 'seven days', monthly: 'month' }[
+          scheduleDraft.frequency
+        ];
         const description = monitor
           ? (scheduleDraft.report === 'stale_registers'
               ? monitor.summary.replace(
@@ -1188,7 +1233,7 @@ class AskPosnicController {
                   ? 'Profit and loss · Review revenue, cost of goods and recorded expenses.'
                   : 'Sales summary · Review sales, transaction count and payments by method.') +
                 ' Covers the previous complete ' +
-                { daily: 'day', weekly: 'seven days', monthly: 'month' }[scheduleDraft.frequency] +
+                period +
                 '. Choose a recipient and save to start delivery.';
         const review = monitor
           ? monitor.label +
@@ -1204,7 +1249,7 @@ class AskPosnicController {
         if (!denied) {
           data.link = '#/settings/ai';
           const { timezone } = await scheduleDisplayContext(req);
-          data.schedule_request_id = require('node:crypto').randomUUID();
+          data.schedule_request_id = revised?.requestId || require('node:crypto').randomUUID();
           data.schedule_setup = {
             ...scheduleDraft,
             ...platform.scope(req),
@@ -1222,7 +1267,14 @@ class AskPosnicController {
               }[scheduleDraft.report] ||
               'Scheduled report',
             cadence: 'About once a minute',
-            description,
+            description:
+              scheduleDraft.report === 'sales'
+                ? 'Sales, transaction count and payments by method for the previous complete ' +
+                  period +
+                  '.'
+                : scheduleDraft.report === 'profit'
+                  ? 'Revenue, cost of goods and expenses for the previous complete ' + period + '.'
+                  : description,
           };
           if (scheduleDraft.frequency !== 'watch') {
             const day = [
@@ -1250,7 +1302,14 @@ class AskPosnicController {
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        const message = revised?.pending
+          ? {
+              ...data,
+              pending_schedule_clock: revised.pending,
+              schedule_request_id: revised.requestId,
+            }
+          : data;
+        await platform.saveMessage(req, data.conversation_id, 'assistant', message);
         return res.json({ type: 'success', data });
       }
       if (req.assistAccess.cloud && req.body.conversation_id) {
