@@ -1,6 +1,6 @@
 'use strict';
 
-const { permitted } = require('../../../src/utils/managed-profile');
+const { permitted, preparedEntries } = require('../../../src/utils/managed-profile');
 const fs = require('node:fs/promises');
 
 test('only a complete additive assignment unlocks a new branch on this desktop', async () => {
@@ -39,6 +39,12 @@ test('only a complete additive assignment unlocks a new branch on this desktop',
   });
   try {
     expect(await permitted(db({}), b, register)).toBe(true);
+    const entries = [{ branch_id: b }, { branch_id: a }];
+    expect(await preparedEntries(db({ revision: 1, branches: [a] }), entries)).toEqual([
+      { branch_id: a },
+    ]);
+    expect(await preparedEntries(db({}), entries)).toEqual(entries);
+    expect(await preparedEntries(db({ deviceId: 'different' }), entries)).toEqual([]);
     expect(await permitted(db({}), b, a)).toBe(false);
     for (const patch of [
       { deviceId: 'other' },

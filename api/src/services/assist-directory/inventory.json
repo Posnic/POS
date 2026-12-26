@@ -1388,6 +1388,7 @@
 ["put","/users/updateNewPassword","put_users_updateNewPassword"],
 ["get","/users/verify-token","get_users_verify_token"],
 ["get","/users/userBranchSelection","get_users_userBranchSelection"],
+["post","/users/offline-branch-request","post_users_offline_branch_request"],
 ["get","/users/userDefaultBranchSet","get_users_userDefaultBranchSet"],
 ["get","/users/getUserRegisterList","get_users_getUserRegisterList"],
 ["get","/users/me","get_users_me"],

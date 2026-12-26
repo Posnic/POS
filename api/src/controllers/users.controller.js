@@ -388,7 +388,13 @@ class UsersController extends BaseController {
         }
       }
 
-      const branchAccess = Array.isArray(user.branch_access) ? user.branch_access : [];
+      const assigned = Array.isArray(user.branch_access) ? user.branch_access : [];
+      const branchAccess = process.env.POSNIC_MANAGED_PROFILE
+        ? await require('../utils/managed-profile').preparedEntries(
+            currentConnection(require('mongoose').connection).db,
+            assigned
+          )
+        : assigned;
       if (branchAccess.length === 0) {
         // Match legacy PHP behaviour for users without any branch:
         return res.status(404).json({
@@ -890,7 +896,13 @@ class UsersController extends BaseController {
         });
       }
 
-      const branchAccess = Array.isArray(user.branch_access) ? user.branch_access : [];
+      const assigned = Array.isArray(user.branch_access) ? user.branch_access : [];
+      const branchAccess = process.env.POSNIC_MANAGED_PROFILE
+        ? await require('../utils/managed-profile').preparedEntries(
+            currentConnection(require('mongoose').connection).db,
+            assigned
+          )
+        : assigned;
       const printingDesign = Array.isArray(user.printing_design) ? user.printing_design : [];
 
       if (!branchAccess.length) {

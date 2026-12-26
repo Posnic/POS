@@ -32079,6 +32079,56 @@
         }
       }
     },
+    "/users/offline-branch-request": {
+      "post": {
+        "summary": "Request offline access to another branch from a managed till",
+        "operationId": "post_users_offline_branch_request",
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Offline requests unavailable on this till or invalid JSON input"
+          },
+          "409": {
+            "description": "Check the branch name, till readiness and outstanding requests"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Queue a branch name for the owner to review. The request leaves current access unchanged. A successful response does not confirm that a branch exists or grant access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "label"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/users/userDefaultBranchSet": {
       "get": {
         "summary": "userDefaultBranchSet",

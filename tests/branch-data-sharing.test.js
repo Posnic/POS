@@ -162,7 +162,7 @@ test('the panel loads on the way in, not only when the tab is clicked', () => {
   /* Core Settings is the tab that is ALREADY active, so a click handler alone
      never fires on first open and the switches sit at their markup default -
      disagreeing with what is stored. */
-  const entry = blockAt(settingsJs, 'showDataTablePage: function () {');
+  const entry = blockAt(settingsJs, 'showDataTablePage: function (section) {');
   assert.match(entry, /PosnicPro\.settings\.loadSharing\(\)/, 'first open would show stale switches');
 });
 
@@ -281,4 +281,26 @@ test('the removals left an explanation, not a hole', () => {
   assert.match(dashboardJs, /REMOVED 2026-08-21: getDashboardTotalAmounts/, 'no note for the first removal');
   assert.match(dashboardJs, /REMOVED 2026-08-21: getDashboardCurrentWish/, 'no note for the second');
   assert.match(dashboardJs, /server endpoint/i, 'it must say the API side was left alone');
+});
+
+test('a cashier welcome loads Features without requesting account sharing', () => {
+  const vm = require('node:vm');
+  const entry = blockAt(settingsJs, 'showDataTablePage: function (section) {');
+  const fn = entry.slice(entry.indexOf('function (section)'));
+  let reads = 0;
+  const noop = () => {};
+  const el = { hide: noop, show: noop, removeClass: noop, addClass: noop, hasClass: () => false };
+  const settings = { coreTabsOverflow: noop, restoreCoreTab: noop, initPrintEditors: noop, viewSettings: noop,
+    loadSharing: () => { reads++; } };
+  const PosnicPro = { settings, local: { get: () => 'free' }, HideSideBarModal: noop, dashboard: { datePicker: noop } };
+  const enter = vm.runInNewContext('(' + fn + ')', { PosnicPro, $: () => el });
+  const section = blockAt(settingsJs, 'openSection: function (key) {');
+  assert.match(section, /PosnicPro\.settings\.showDataTablePage\(key\)/);
+  enter('modules');
+  assert.equal(reads, 0);
+  enter('settings');
+  assert.equal(reads, 1);
+  enter();
+  assert.equal(reads, 2);
+  assert.match(settingsJs, /on\('click', '#v-pills-general-tab', function \(\) \{\s*PosnicPro\.settings\.loadSharing\(\)/);
 });

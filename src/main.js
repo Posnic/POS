@@ -1653,6 +1653,18 @@ ipcMain.handle('cloud:check-access', async () => {
   } catch { return null; }
 });
 ipcMain.handle('cloud:signup', () => shell.openExternal('https://www.posnic.com/cloud'));
+ipcMain.handle('cloud:open-web-pos', async event => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame) return false;
+  try {
+    const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+    const identity = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8'));
+    const url = await require('./cloud-login-recovery').onlineAddress({ config, identity });
+    if (!url) return false;
+    await shell.openExternal(url);
+    return true;
+  } catch { return false; }
+});
 ipcMain.handle('cloud:password-recovery', async () => {
   try {
     const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));

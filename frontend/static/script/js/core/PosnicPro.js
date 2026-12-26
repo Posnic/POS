@@ -587,9 +587,101 @@ PosnicPro = {
             if (response.type === 'success') {
                 var data = response.data;
                 PosnicPro.setBranchDropdownOption(data);
+                PosnicPro.offlineBranchRequest(response.offlineRequest);
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
+        });
+    },
+    offlineBranchRequest: function (status) {
+        var row = $('#offline_branch_request');
+        row.remove();
+        if (['available', 'queued', 'sent', 'declined'].indexOf(status) < 0) return;
+        row = $('<li id="offline_branch_request" class="media dropdown-item">').insertBefore($('#logout').closest('li'));
+        var launch = $('<button type="button" class="btn btn-link text-left">').appendTo(row);
+        var cloud = document.defaultView.electronAPI && document.defaultView.electronAPI.cloud;
+        var online = cloud && typeof cloud.openWebPOS === 'function';
+        launch.text(online ? PosnicPro.i18n.t('lang_more_branches', 'More branches') : status === 'available' ? PosnicPro.i18n.t('lang_request_offline_branch', 'Request offline branch') : PosnicPro.i18n.t('lang_offline_branch_request', 'Offline branch request'));
+        launch.on('click', function () {
+            var dialog = $('<dialog aria-labelledby="offline-request-title">').appendTo(document.body);
+            dialog.css({width: 'min(430px, 92vw)', padding: '24px', border: '1px solid #bad4ec', borderRadius: '12px', background: '#f6faff', color: '#153452'});
+            $('<h4 id="offline-request-title">').text(online ? PosnicPro.i18n.t('lang_more_branches', 'More branches') : PosnicPro.i18n.t('lang_offline_branch_access', 'Offline branch access')).appendTo(dialog);
+            if (online) {
+                $('<p>').text(PosnicPro.i18n.t('lang_online_branch_help', 'Use another branch online without downloading it to this till. Check which account is signed in before choosing a branch.')).appendTo(dialog);
+                var web = $('<button type="button" class="btn btn-outline-primary">').text(PosnicPro.i18n.t('lang_online_branch_launch', 'Open Web POS ↗')).appendTo(dialog);
+                var message = $('<p role="status" class="mt-2">').appendTo(dialog);
+                web.on('click', async function () {
+                    if (web.prop('disabled')) return;
+                    web.prop('disabled', true);
+                    message.text(PosnicPro.i18n.t('lang_online_branch_check', 'Checking the linked shop…'));
+                    var opened = false;
+                    try { opened = await cloud.openWebPOS(); } catch (_) { /* Keep local billing available. */ }
+                    message.text(opened ? PosnicPro.i18n.t('lang_continue_in_your_browser_sign_out_when_fin', 'Continue in your browser. Sign out when finished.') : PosnicPro.i18n.t('lang_could_not_open_web_pos_check_your_internet', 'Could not open Web POS. Check your internet connection and shop link.'));
+                    web.prop('disabled', false);
+                });
+                $('<hr>').appendTo(dialog);
+                $('<h5>').text(PosnicPro.i18n.t('lang_request_offline_access', 'Request offline access')).appendTo(dialog);
+            }
+            var form = $('<form>').appendTo(dialog);
+            var info = $('<p role="status">').appendTo(form);
+            var close = $('<button type="button" class="btn btn-light">').text(PosnicPro.i18n.t('lang_close_title', 'Close')).appendTo(form);
+            close.on('click', function () { dialog[0].close(); });
+            dialog.on('close', function () { dialog.remove(); });
+            var refresh = $('<button type="button" class="btn btn-primary ml-2" hidden>').text(PosnicPro.i18n.t('lang_check_status', 'Check status')).appendTo(form);
+            refresh.on('click', function () {
+                refresh.prop('disabled', true);
+                function failed() {
+                    info.text(PosnicPro.i18n.t('lang_the_till_could_not_check_this_request_try', 'The till could not check this request. Try again.'));
+                    refresh.prop('disabled', false);
+                }
+                PosnicPro.get('branches/getBranchList', function (r) {
+                    refresh.prop('disabled', false);
+                    if (!dialog[0].open) return;
+                    if (r.offlineRequest === 'available') {
+                        info.text(PosnicPro.i18n.t('lang_no_request_is_pending_reopen_this_menu_to', 'No request is pending. Reopen this menu to request another branch.'));
+                        status = 'available';
+                        if (!online) launch.text(PosnicPro.i18n.t('lang_request_offline_branch', 'Request offline branch'));
+                        refresh.prop('hidden', true);
+                        close.trigger('focus');
+                    } else if (['queued', 'sent', 'declined'].indexOf(r.offlineRequest) >= 0) {
+                        describe(r.offlineRequest);
+                    } else failed();
+                }, failed);
+            });
+            function describe(state) {
+                refresh.prop('hidden', false);
+                status = state;
+                info.text(state === 'declined' ? PosnicPro.i18n.t('lang_branch_request_declined', 'The owner declined this request. Your current branches and registers are unchanged. You can request again when the 24-hour request period ends.') :
+                    state === 'sent' ? PosnicPro.i18n.t('lang_branch_request_sent', 'Sent to the owner. Restart POS after approval to prepare the branch.') :
+                    PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.'));
+                if (!online) launch.text(PosnicPro.i18n.t('lang_offline_branch_request', 'Offline branch request'));
+            }
+            if (status !== 'available') {
+                describe(status);
+            } else {
+                info.text(PosnicPro.i18n.t('lang_branch_request_help', 'The owner must approve the branch and registers before any records download. Requests expire after 24 hours.'));
+                var label = $('<label for="offline-request-name">').text(PosnicPro.i18n.t('lang_branch_name', 'Branch name')).insertBefore(close);
+                var input = $('<input required maxlength="80" autocomplete="off" id="offline-request-name" class="form-control mb-3">').insertBefore(close);
+                var submit = $('<button type="submit" class="btn btn-primary ml-2">').text(PosnicPro.i18n.t('lang_business_send_request', 'Send request')).appendTo(form);
+                form.on('submit', function (event) {
+                    event.preventDefault();
+                    var name = input.val().trim();
+                    if (!name || /[<>]/.test(name)) { info.text(PosnicPro.i18n.t('lang_enter_a_branch_name_without_angle_brackets', 'Enter a branch name without angle brackets.')); input.trigger('focus'); return; }
+                    if (submit.prop('disabled')) return;
+                    submit.prop('disabled', true);
+                    function failed() {
+                        info.text(PosnicPro.i18n.t('lang_could_not_confirm_this_request_reopen_pos', 'Could not confirm this request. Reopen POS to check for a pending request.'));
+                        submit.prop('disabled', false);
+                    }
+                    PosnicPro.post({url:'users/offline-branch-request',data:JSON.stringify({label:name})}, function (r) {
+                        if (r.type !== 'success' || !r.data) return failed();
+                        label.remove(); input.remove(); submit.remove();
+                        describe(r.data.status);
+                        close.trigger('focus');
+                    }, failed);
+                });
+            }
+            dialog[0].showModal();
         });
     },
     // Select2 4.0.6 measures the whole dashboard twice per search box on

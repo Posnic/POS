@@ -116,6 +116,30 @@ router.use(protect);
 
 // Legacy branch selection endpoints (require auth but not admin)
 router.get('/userBranchSelection', bindController(userController.userBranchSelection));
+async function requestOfflineBranch(req, res, next) {
+  try {
+    if (
+      !process.env.POSNIC_MANAGED_PROFILE ||
+      !req.is('application/json') ||
+      typeof req.body?.label !== 'string'
+    )
+      return res.status(403).json({ type: 'error', message: 'Offline requests are unavailable.' });
+    const db = require('../db/tenant-context').currentConnection(require('mongoose').connection).db;
+    const result = await require('../utils/managed-profile').branchRequest(
+      db,
+      req.user,
+      req.body.label
+    );
+    if (!result)
+      return res
+        .status(409)
+        .json({ type: 'error', message: 'Check the branch name and any pending request.' });
+    return res.status(200).json({ type: 'success', data: { status: result.status } });
+  } catch (error) {
+    return next(error);
+  }
+}
+router.post('/offline-branch-request', demoGuard, requestOfflineBranch);
 router.get('/userDefaultBranchSet', bindController(userController.userDefaultBranchSet));
 router.get('/getUserRegisterList', bindController(userController.getUserRegisterList));
 router

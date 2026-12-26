@@ -71,7 +71,7 @@ PosnicPro.settings = {
         var openPrinterSettings = key === 'printers';
         if (openReceiptDesign || openPrinterSettings) key = 'general';
         if (!$('#settings').is(':visible')) {
-            PosnicPro.settings.showDataTablePage();
+            PosnicPro.settings.showDataTablePage(key);
         }
         // Pill ids are v-pills-<key>-tab, with a few legacy ones missing the
         // suffix (v-pills-unit). Clicking (not tab('show')) runs the pill's
@@ -535,7 +535,7 @@ PosnicPro.settings = {
             $('.display-current-branch').select2('val', [branch_id]);
         }
     },
-    showDataTablePage: function () {
+    showDataTablePage: function (section) {
         $('.print_url').hide();
         if (PosnicPro.local.get('userplan') !== 'free') {
             $('.print_url').show();
@@ -568,7 +568,11 @@ PosnicPro.settings = {
         /* Core Settings is the tab that is already active, so a click handler
            alone never fires on the way in - the switches would sit at their
            markup default and disagree with what is stored. */
-        PosnicPro.settings.loadSharing();
+        // The first-run tour opens Features for cashiers too. Account-wide
+        // sharing belongs to General, whose click handler loads it on entry.
+        if (section !== 'modules') {
+            PosnicPro.settings.loadSharing();
+        }
         /* Which tills may print this shop's bills. Guarded because the module
            is only on the pages that carry the card, and a settings page that
            throws here would stop drawing everything after it. */

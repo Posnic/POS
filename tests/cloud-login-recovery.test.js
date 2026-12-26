@@ -72,3 +72,29 @@ test('startup refresh awaits cloud credentials before saved-session validation a
   assert.equal(completed, true);
   assert.equal(await refreshUsersBeforeLogin('http://localhost:42590', async () => { throw Error('offline'); }), 'unavailable');
 });
+
+test('Web POS opens a fresh login at the verified origin without device or session data', async () => {
+  const { onlineAddress } = require('../src/cloud-login-recovery');
+  const bound = { ...identity, managed: true, deviceId: 'counter-1' };
+  const options = { config: { ...config, deviceId: bound.deviceId }, identity: bound };
+  let checks = 0;
+  const verify = (tenantDb, cloud) => async (url, opts) => {
+    checks++;
+    assert.equal(url, config.gatewayUrl + '/v1/device/identity');
+    assert.equal(opts.redirect, 'error');
+    return { ok: true, json: async () => ({ tenantDb, connections: { cloud } }) };
+  };
+  const fetch = verify(identity.tenantDb, 'https://shop.example.test/api');
+  assert.equal(await onlineAddress({ ...options, identity, fetch }), null);
+  assert.equal(await onlineAddress({ ...options, config: { ...config, deviceId: 'other' }, fetch }), null);
+  assert.equal(checks, 0);
+  assert.equal(await onlineAddress({ ...options, fetch }), 'https://shop.example.test/login.html');
+  for (const other of [
+    verify('unrelated', 'https://other.example.test/api'),
+    verify(identity.tenantDb, 'http://localhost/api'),
+    verify(identity.tenantDb, 'https://shop.example.test/api?branch=other'),
+    verify(identity.tenantDb, null),
+    async () => ({ ok: false }),
+    async () => { throw Error('offline'); },
+  ]) await assert.rejects(onlineAddress({ ...options, fetch: other }));
+});
