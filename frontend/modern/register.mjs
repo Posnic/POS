@@ -55,3 +55,120 @@ export function registerRecovery(root,{on,resumeRegister,registerName,signal}){
         return true;
     };
 }
+
+// Read a fresh snapshot only on demand. Never reuse figures across openings.
+export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal}){
+    const trigger=document.createElement('button');
+    trigger.type='button';
+    trigger.id='review-shift';
+    trigger.setAttribute('aria-haspopup','dialog');
+    trigger.innerHTML='<bdi></bdi>';
+    trigger.firstChild.textContent=registerName;
+    const title=t('lang_register_summary','Register Summary');
+    trigger.setAttribute('aria-label',registerName+' · '+title);
+    root.querySelector('header strong').replaceChildren(trigger);
+
+    const panel=document.createElement('dialog');
+    panel.id='shift-summary';
+    panel.setAttribute('aria-labelledby','shift-heading');
+    panel.innerHTML=`
+        <h2 id="shift-heading"></h2>
+        <p><bdi></bdi> · <bdi></bdi></p>
+        <div role="status"></div>
+        <dl hidden></dl>
+        <footer><button type="button"></button><button type="button" autofocus></button></footer>`;
+    const [name,branch]=panel.querySelectorAll('bdi');
+    name.textContent=registerName;
+    branch.textContent=shop;
+    panel.querySelector('h2').textContent=title;
+    const status=panel.querySelector('[role=status]');
+    const rows=panel.querySelector('dl');
+    const [refresh,close]=panel.querySelectorAll('button');
+    close.textContent=t('lang_close','Close');
+    root.append(panel);
+
+    let generation=0;
+    function clear(){
+        rows.hidden=true;
+        rows.replaceChildren();
+    }
+    function row(key,label,amount){
+        if(!Number.isFinite(amount))throw Error('Invalid register amount');
+        const term=document.createElement('dt');
+        const value=document.createElement('dd');
+        term.textContent=label;
+        value.dataset.shift=key;
+        const figure=document.createElement('bdi');
+        figure.textContent=money(amount);
+        value.append(figure);
+        rows.append(term,value);
+    }
+    async function load(){
+        if(refresh.disabled)return;
+        const restore=document.activeElement===refresh;
+        const request=++generation;
+        const current=()=>!signal.aborted && panel.open && request===generation;
+        clear();
+        refresh.disabled=true;
+        refresh.textContent=t('lang_refresh','Refresh');
+        status.textContent=t('lang_loading','Loading…');
+        rows.setAttribute('aria-busy','true');
+        try{
+            const data=await readShift();
+            if(!current())return;
+            row('expected',t('lang_expected_cash','Expected cash'),data.expected);
+            row('opening',t('lang_opening_float','Opening Float'),data.opening);
+            // Collapse only a verified invoice-only shift. Equal figures alone
+            // do not imply that payments and sales are the same activity.
+            const invoices=data.invoiceOnly && data.collections===data.received && !data.refunds;
+            const cashOnly=invoices && data.cashNet===data.received;
+            if(!cashOnly && (data.cashNet || data.received || data.refunds))
+                row('cash',t('lang_netrecpt','Net Receipts')+' · '+t('lang_cash','Cash'),data.cashNet);
+            if(data.cashIn)row('in',t('lang_cash_in_title','Cash In'),data.cashIn);
+            if(data.cashOut)row('out',t('lang_cash_out_title','Cash Out'),data.cashOut);
+            const received=t('lang_paymentreceive','Payment Received');
+            const invoiceLabel=t('lang_invoices_title','Invoices');
+            if(invoices){
+                const label=cashOnly?t('lang_cash_received','Cash received'):received;
+                row('invoice-payments',invoiceLabel+' · '+label,data.collections);
+            }else{
+                row('received',received,data.received);
+                if(data.collections)row('collections',invoiceLabel,data.collections);
+            }
+            if(data.refunds){
+                row('refunds',t('lang_refund','Refunds'),data.refunds);
+                row('net',t('lang_netrecpt','Net Receipts'),data.net);
+            }
+            row('sales',t('lang_total_sales','Total sales'),data.total);
+            rows.hidden=false;
+            status.textContent=rows.firstChild.textContent+' '+rows.children[1].textContent;
+        }catch{
+            if(!current())return;
+            clear();
+            status.textContent=t('lang_register_load_failed','Unable to load this register.');
+            refresh.textContent=t('lang_retry','Retry');
+        }finally{
+            if(current()){
+                refresh.disabled=false;
+                rows.removeAttribute('aria-busy');
+                if(restore && document.activeElement===document.body)refresh.focus();
+            }
+        }
+    }
+    on(trigger,'click',()=>{
+        if(trigger.disabled || root.querySelector('dialog[open]'))return;
+        refresh.disabled=false;
+        panel.showModal();
+        load();
+    });
+    on(refresh,'click',load);
+    on(close,'click',()=>panel.close());
+    on(panel,'close',()=>{
+        if(panel.open)return;
+        generation++;
+        clear();
+        refresh.disabled=false;
+        status.textContent='';
+    });
+    return trigger;
+}

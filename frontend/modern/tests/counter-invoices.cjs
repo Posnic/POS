@@ -304,6 +304,20 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         await snap('adjusted-basket');
     }
     await press('F2');
+    const inspectShift=process.argv.includes('--shift-roundtrip')&&process.argv.includes('--invoice-payment');
+    const shiftAmount=key=>page.$eval('#shift-summary [data-shift='+key+']',e=>Number(e.textContent.replace(/[^0-9.-]/g,'')));
+    if(inspectShift){
+        await page.keyboard.down('Alt');
+        try{await press('g');}finally{await page.keyboard.up('Alt');}
+        await wait('#shift-summary [data-shift=expected]');
+        assert.equal(await shiftAmount('expected'),100);
+        assert.equal(await page.$('#shift-summary [data-shift=collections]'),null);
+        assert.equal((await api({kind:'register-summary',expectedBranch:'different'})).status,409);
+        assert.equal((await api({kind:'register-summary',register_id:'000000000000000000000000'})).status,409);
+        await snap('shift-basket');
+        await press('Escape');
+        await wait('#product-query:focus');
+    }
     await open();
     if(seller)assert.match(await page.$eval('#cart-invoice [role=status]',e=>e.innerText),/Meena/);
     if(discounted)assert.ok(await page.$eval('#cart-invoice [role=status]',(e,s)=>e.textContent.includes(s),reason));
@@ -543,6 +557,33 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         await wait('#product-query:focus');
         console.log('STATE named invoice cancel, credit refusal, retry, unpaid, seller, stock, focus passed');
         if(process.argv.includes('--shift-roundtrip')&&process.argv.includes('--invoice-payment')){
+            await page.click('#review-shift');
+            await wait('#shift-summary [data-shift=expected]');
+            assert.equal(await shiftAmount('expected'),100+due-10);
+            assert.equal(await shiftAmount('cash'),due-10);
+            assert.equal(await shiftAmount('invoice-payments'),due);
+            assert.equal(await page.$('#shift-summary [data-shift=received]'),null);
+            assert.equal(await shiftAmount('sales'),0);
+            await snap('shift-detail');
+            await page.evaluate(()=>{
+                const client=window.PosnicPro;
+                const get=client.get;
+                client.get=function(options,done,fail){
+                    if(options.data?.kind!=='register-summary')return get.call(this,options,done,fail);
+                    client.get=get;
+                    fail({status:409});
+                };
+            });
+            await page.click('#shift-summary footer button');
+            await wait('#shift-summary dl[hidden] + footer button:enabled');
+            await snap('shift-retry');
+            assert.equal(await page.$('#shift-summary dd'),null);
+            await page.click('#shift-summary footer button');
+            await wait('#shift-summary [data-shift=expected]');
+            assert.equal(await shiftAmount('expected'),100+due-10);
+            await press('Escape');
+            await wait('#review-shift:focus');
+            console.log('STATE shift summary, collections, failure, retry, focus passed');
             const expected=100+due-10;
             const origin=new URL(page.url()).origin;
             assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));

@@ -117,6 +117,19 @@ async function keyboardSale(req, res, next, operation) {
     const license = new ObjectId(scope.licenseId);
     const branchId = new ObjectId(scope.branchId);
     const { register_id, items } = (req.method === 'GET' ? req.query : req.body) || {};
+    const reviewShift =
+      operation === 'sale' && req.method === 'GET' && req.query.kind === 'register-summary';
+    const canReadSales = sales.checkPermission('sales', 'read', req.user);
+    const canReviewShift = canReadSales && req.user.access?.sale?.read !== false;
+    if (reviewShift) {
+      res.set('Cache-Control', 'no-store');
+      if (!canReviewShift) return res.sendStatus(403);
+      if (
+        req.query.expectedBranch !== String(scope.branchId) ||
+        req.query.expectedUser !== String(scope.userId)
+      )
+        return res.sendStatus(409);
+    }
     let register;
     if (branch.cash_register_enable !== false) {
       register =
@@ -132,13 +145,74 @@ async function keyboardSale(req, res, next, operation) {
             current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
             lock_device_id: scope.deviceId,
           },
-          { projection: { register_name: 1 } }
+          {
+            projection: reviewShift
+              ? {
+                  register_name: 1,
+                  currencyCode: 1,
+                  currencyDigits: 1,
+                  currency_digits: 1,
+                  opening_float: 1,
+                  register_sales: 1,
+                  invoice_collections: 1,
+                  cashInOutDetail: 1,
+                  cashin_amount: 1,
+                  cashout_amount: 1,
+                  invoice_payment_locks: 1,
+                  refund_locks: 1,
+                  captain_payment_locks: 1,
+                  checkout_locks: 1,
+                  parked_checkout_locks: 1,
+                  payment_correction_locks: 1,
+                }
+              : { register_name: 1 },
+          }
         ));
       if (!register)
         return res.status(409).json({
           code: 'REGISTER_REQUIRED',
           message: 'Open your register in Classic first.',
         });
+    }
+    if (reviewShift) {
+      // Never present an intermediate payment or use the branch's current
+      // precision to reinterpret a shift opened with another currency.
+      if (
+        !register ||
+        (register.currencyCode && register.currencyCode !== currencyCode) ||
+        (register.currencyDigits ?? register.currency_digits ?? 2) !== money.currencyDigits ||
+        Object.entries(register).some(([key, value]) => key.endsWith('_locks') && value?.length)
+      )
+        return res.sendStatus(409);
+      const summary = require('../helpers/register-tally').reconciliation(register);
+      const cash = summary.rows.find((row) => row.method === 'cash');
+      if (!cash || !Number.isFinite(cash.expected)) return res.sendStatus(409);
+      const { toMinor, fromMinor } = require('../utils/currency');
+      const opening = Number(register.opening_float ?? 0);
+      const cashNet =
+        toMinor(cash.expected, money) -
+        toMinor(opening, money) -
+        toMinor(summary.cashIn, money) +
+        toMinor(summary.cashOut, money);
+      return res.json({
+        registerId: register._id,
+        registerName: register.register_name,
+        branch: String(branchId),
+        user: String(scope.userId),
+        currency: currencyCode,
+        digits: summary.digits,
+        opening,
+        cashNet: fromMinor(cashNet, money),
+        expected: cash.expected,
+        cashIn: summary.cashIn,
+        cashOut: summary.cashOut,
+        received: summary.received,
+        refunds: summary.refunds,
+        net: summary.net,
+        collections: summary.collections || 0,
+        invoiceOnly: !summary.transactions && summary.collections > 0,
+        total: summary.total,
+      });
     }
     const canFind = sales.checkPermission('customer', 'read', req.user);
     const canUsePoints = () =>
@@ -147,7 +221,6 @@ async function keyboardSale(req, res, next, operation) {
       sales.checkPermission('customers', 'read', req.user) &&
       sales.checkPermission('sales', 'read', req.user) &&
       require('../services/loyalty-checkout').localCounterPoints();
-    const canReadSales = sales.checkPermission('sales', 'read', req.user);
     const canPreview = canReadSales && canPos(req.user, 'reprint_receipt');
     const documentAccess = (enabled) =>
       enabled === true && canReadSales && req.user.access?.sale?.read !== false
@@ -586,6 +659,7 @@ async function keyboardSale(req, res, next, operation) {
         canPreview,
         ...(kind === 'tiles' && start === 0 && canUsePoints() ? { pointsReview: true } : {}),
         digits: money.currencyDigits,
+        ...(register && canReviewShift ? { canReviewShift: true } : {}),
         registerName: register?.register_name,
         registerId: register?._id,
         ...(paged

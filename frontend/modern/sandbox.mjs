@@ -425,6 +425,17 @@ async function start(client) {
                 return {id,name:result.data.name};
             }
         }:{}),
+        ...(session.canReviewShift && session.registerId ? {
+            async readShift(){
+                check();
+                const view=await catalogue({kind:'register-summary',expectedUser:session.user,expectedBranch:session.branch});
+                check();
+                if(view.registerId!==session.registerId || view.registerName!==session.registerName ||
+                    view.user!==session.user || view.branch!==session.branch ||
+                    view.currency!==session.currency || view.digits!==session.digits)throw Error('Session changed');
+                return view;
+            }
+        }:{}),
         async loadDenominations(){
             check();
             const result=await new Promise((resolve,reject)=>client.get({

@@ -16,6 +16,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     const parkedId='page:keyboard-sale.parked';
     const parked=get('#parked');
     const optionalDefaults=new Map();
+    const shiftId='page:keyboard-sale.shift';
+    if(get('#review-shift')){
+        actions.push([shiftId,t('lang_register_summary','Register Summary'),'#review-shift']);
+        optionalDefaults.set(shiftId,'Alt+G');
+    }
     const moreId='page:keyboard-sale.more';
     // Touch can share a physical keyboard, even when the product grid is open.
     const moreSelector='.keyboard-sale .kb-extra > summary, .coupon-more:not([hidden]):has(button:not([hidden])) > summary';
@@ -313,7 +318,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             return;
         }
         if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
-        if(id===parkedId || id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
+        if(id===shiftId || id===parkedId || id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
         if (compact.matches) {
             showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F4' || id === 'F9' || id === 'Alt+C' || id === 'F3' || id === 'Alt+7') get('#back-products').focus();

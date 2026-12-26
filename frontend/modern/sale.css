@@ -2100,3 +2100,48 @@
     .modern-sale:where(:not(.keyboard-sale)) #sale-cart { padding-block:6px; gap:4px; }
     .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines { min-height:80px; }
 }
+
+.modern-sale > header > strong:has(#review-shift) {
+    display:flex;
+    align-items:center;
+}
+.modern-sale #review-shift {
+    min-inline-size:0;
+    max-inline-size:100%;
+    display:inline-flex;
+    align-items:center;
+    gap:.65em;
+    padding-inline:9px;
+    font:inherit;
+    color:inherit;
+    background:transparent;
+    border:var(--edge);
+}
+.modern-sale #review-shift bdi { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.modern-sale #review-shift::after {
+    content:'';
+    flex:none;
+    width:.35em;
+    height:.35em;
+    border:solid currentColor;
+    border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg);
+}
+.modern-sale #review-shift:enabled:hover { background:var(--theme-card-bg); border-color:currentColor; }
+.modern-sale #review-shift:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
+.modern-sale #shift-summary { overflow-wrap:anywhere; }
+.modern-sale #shift-summary dl { grid-template-columns:minmax(0,1fr) minmax(0,auto); font-variant-numeric:tabular-nums; }
+.modern-sale #shift-summary dl > :nth-child(-n+2) {
+    font-size:1.18em;
+    font-weight:700;
+    padding-block:.6em;
+    border-block:var(--edge);
+}
+.modern-sale #shift-summary dl > :is(dt:has(+ [data-shift=collections]),[data-shift=collections]) {
+    padding-inline-start:1em;
+    font-size:.92em;
+}
+.modern-sale #shift-summary dl > :nth-last-child(-n+2) { font-weight:700; border-block-start:var(--edge); padding-block-start:.65em; }
+.modern-sale #shift-summary:has(dl:not([hidden])) [role=status] { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.modern-sale #shift-summary footer { margin-block-start:1em; justify-content:space-between; }
+.modern-sale #shift-summary button { min-height:44px; }
