@@ -399,7 +399,31 @@ async function bookSellerDraft(page,db,doc){
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
     assert.deepEqual(await ledger.findOne({_id:doc._id}),pending);
     await ledger.replaceOne({_id:doc._id},doc);
+    const customers=db.collection('customers'), buyerKey={...scope,_id:buyer.insertedId};
+    const claims=db.collection('credit_checkout_claims');
+    await customers.updateOne(buyerKey,{$set:{creditLimit:39}});
+    assert.equal(await issue(review),400);
+    assert.equal(await claims.countDocuments(),0);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    assert.deepEqual(await ledger.findOne({_id:doc._id}),doc);
+    await customers.updateOne(buyerKey,{$set:{creditLimit:40}});
+    // The saved document and the submitted review agree, but the sale lines
+    // still add to 40. Recalculate before assigning a sale number or stock.
+    const counter=()=>db.collection('counters').findOne({kind:'sales_id'});
+    const beforeCounter=await counter();
+    await ledger.updateOne({_id:doc._id},{$set:{total:38}});
+    assert.equal(await issue({...review,reviewedTotal:38}),400);
+    assert.equal(await claims.countDocuments(),0);
+    assert.deepEqual(await counter(),beforeCounter);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    await ledger.updateOne({_id:doc._id},{$set:{total:doc.total}});
+    assert.deepEqual(await ledger.findOne({_id:doc._id}),doc);
+    console.log('STATE inconsistent invoice declined before sale number, stock or debt');
     assert.equal(await issue(review),'success');
+    assert.equal(await claims.countDocuments(),0);
+    console.log('STATE unpaid invoice declined over limit and allowed at exact credit limit');
     // Simulate loss of the invoice mirror after the authoritative sale was saved.
     await ledger.replaceOne({_id:doc._id},pending);
     await page.keyboard.press('Enter');

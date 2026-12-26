@@ -1465,6 +1465,14 @@ const processSale = async (
     if (preview && loyalty) decisionPricing.loyalty = loyalty;
     if (preview) return { status: true, data: decisionPricing };
 
+    // Do not post a different debt than the one authorized under the customer claim.
+    const invoiceHeader =
+      context.invoiceBookingId && context.invoiceCreditTotal !== undefined
+        ? calculateSaleHeader(data, sale_tot_amount, context)
+        : null;
+    if (invoiceHeader && invoiceHeader.salesTotalForDoc !== context.invoiceCreditTotal)
+      return { status: false, code: 'INVOICE_TOTAL', message: 'Review the invoice total.' };
+
     // Generate Sales ID if New.
     //
     // Allocated from the atomic per-branch counter rather than by reading the
@@ -1502,7 +1510,7 @@ const processSale = async (
       salesTotalForDoc,
       roundOffForDoc,
       itemsTotalForDoc,
-    } = calculateSaleHeader(data, sale_tot_amount, context);
+    } = invoiceHeader || calculateSaleHeader(data, sale_tot_amount, context);
     if (
       context.singleUseCoupon?.includes(':') &&
       (couponDiscountValue !== data.coupon_discount_value || !couponCode)

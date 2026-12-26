@@ -13,6 +13,22 @@
  *   - replay-safe: an issued invoice books nothing twice.
  */
 
+const mockClaim = jest.fn();
+const mockLimit = jest.fn();
+const mockPosting = jest.fn();
+const mockRelease = jest.fn();
+jest.mock(
+  '../../../src/services/credit.service',
+  () =>
+    class MockCreditService {
+      claimCheckout(...args) {
+        return mockClaim(...args);
+      }
+      checkCreditLimit(...args) {
+        return mockLimit(...args);
+      }
+    }
+);
 const mockProcessSale = jest.fn();
 const mockEnrich = jest.fn();
 jest.mock('../../../src/services/sale.service', () => ({
@@ -121,6 +137,9 @@ const invoice = (extra = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPosting.mockResolvedValue(true);
+  mockClaim.mockResolvedValue({ beginPosting: mockPosting, release: mockRelease });
+  mockLimit.mockResolvedValue({ allowed: true });
   collections.sales = {
     findOne: async () => null,
     find: () => ({ limit: () => ({ toArray: async () => [] }) }),
@@ -319,6 +338,45 @@ test('an issued invoice books nothing twice', async () => {
   expect(r.data.already).toBe(true);
   expect(mockProcessSale).not.toHaveBeenCalled();
   expect(mockSync).toHaveBeenCalled();
+});
+
+test.each(['busy', 'declined', 'unknown', 'displaced', 'unavailable'])(
+  'an unpaid issue with %s credit creates no instant items or sale',
+  async (reason) => {
+    if (reason === 'busy') mockClaim.mockResolvedValue(null);
+    if (reason === 'declined') mockLimit.mockResolvedValue({ allowed: false });
+    if (reason === 'unknown') mockLimit.mockResolvedValue(null);
+    if (reason === 'displaced') mockPosting.mockResolvedValue(false);
+    if (reason === 'unavailable') mockLimit.mockRejectedValue(new Error('offline'));
+    const result = await booking.issueInvoice(INVOICE, ctx);
+    expect(result.status).toBe(false);
+    if (reason === 'declined') expect(result.code).toBe('CREDIT_LIMIT');
+    expect(mockClaim).toHaveBeenCalledWith(CUSTOMER, BRANCH);
+    expect(mockRelease).toHaveBeenCalledTimes(reason === 'busy' ? 0 : 1);
+    expect(mockCreateInstant).not.toHaveBeenCalled();
+    expect(mockProcessSale).not.toHaveBeenCalled();
+  }
+);
+
+test('a reviewed total cannot silently change with branch rounding', async () => {
+  const at = '2026-01-01T00:00:00Z';
+  mockEnrich.mockImplementation(async (c) => ({ ...c, roundOff: true }));
+  mockGetInvoice.mockResolvedValue({
+    status: true,
+    data: invoice({ total: 700.45, updated_date: new Date(at) }),
+  });
+  const result = await booking.issueInvoice(INVOICE, ctx, { review: { at, total: 700.45 } });
+  expect(result.code).toBe('INVOICE_TOTAL');
+  expect(mockClaim).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
+});
+
+test('a failed sale releases the customer credit claim', async () => {
+  mockProcessSale.mockRejectedValueOnce(new Error('interrupted'));
+  await expect(booking.issueInvoice(INVOICE, ctx)).rejects.toThrow('interrupted');
+  expect(mockLimit).toHaveBeenCalledWith(CUSTOMER, 700, BRANCH);
+  expect(mockPosting).toHaveBeenCalledTimes(1);
+  expect(mockRelease).toHaveBeenCalledTimes(1);
 });
 
 test('only a draft can be issued', async () => {

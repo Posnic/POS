@@ -147,7 +147,7 @@ async function resolveCustomer(invoice, context) {
   };
 }
 
-async function buildSalePayload(invoice, context, itemRepository) {
+async function buildSalePayload(invoice, context, itemRepository, beforeItems) {
   const customer = await resolveCustomer(invoice, context);
   if (!customer) {
     if (invoice.customer_id)
@@ -155,6 +155,8 @@ async function buildSalePayload(invoice, context, itemRepository) {
     throw new Error('Add a customer to the invoice, or set a default customer in Settings');
   }
 
+  // Credit must be available before even a custom catalogue line is created.
+  if (beforeItems) await beforeItems(customer.customer_id);
   const items = [];
   for (const line of invoice.items || []) {
     if (!line || !(Number(line.qty) > 0)) continue;
@@ -321,13 +323,18 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
   };
   saleContext = await salesService.enrichSaleContext(saleContext);
   saleContext.invoiceBookingId = invoice._id;
+  const { roundSaleTotal } = require('./sale-header');
+  const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);
+  const estimate = roundSaleTotal(invoice.total, saleContext.roundOff, currencyDigits).total;
+  if (!Number.isFinite(estimate) || estimate < 0 || (review && estimate !== review.total)) {
+    return { status: false, code: 'INVOICE_TOTAL', message: 'Review the rounded invoice total.' };
+  }
   if (payment) {
-    const { roundSaleTotal } = require('./sale-header');
-    const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);
-    const estimate = roundSaleTotal(invoice.total, saleContext.roundOff, currencyDigits).total;
     const validation = invoiceSync.paymentAmount(payment.amount, estimate);
     if (validation.error) return { status: false, data: null, message: validation.error };
     saleContext.invoicePayment = { amount: payment.amount };
+  } else {
+    saleContext.invoiceCreditTotal = estimate;
   }
 
   const attempt = await repo.beginIssue(invoice, context);
@@ -341,6 +348,36 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
       message: 'This draft changed. Refresh the invoice before issuing it.',
     };
   }
+  // Use the same customer claim as a till credit checkout. A payment request
+  // has its own validation and collection flow and is not an unpaid issue.
+  let claim;
+  const reserveCredit = async (customerId) => {
+    const CreditService = require('./credit.service');
+    const credit = new CreditService();
+    let limit;
+    try {
+      claim = await credit.claimCheckout(customerId, context.branchId);
+      if (claim) {
+        limit = await credit.checkCreditLimit(customerId, estimate, context.branchId);
+        if (limit?.allowed === true && (await claim.beginPosting())) return;
+      }
+    } catch {
+      throw new Error('Customer credit could not be verified. Retry the invoice.');
+    }
+    if (limit?.allowed === false)
+      throw Object.assign(new Error('Credit limit exceeded. Review the customer account.'), {
+        code: 'CREDIT_LIMIT',
+      });
+    throw new Error('Customer credit is unavailable. Check Sales History before retrying.');
+  };
+  const releaseCredit = async () => {
+    if (!claim) return;
+    try {
+      await claim.release();
+    } catch {
+      console.error('[credit] Verify the invoice checkout claim before retrying.');
+    }
+  };
   let payload;
   try {
     // A draft has no earnings. Assign credit only when this invoice actually
@@ -364,13 +401,29 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
         via: selected.via,
       };
     }
-    payload = await buildSalePayload(invoice, saleContext, itemRepository);
+    payload = await buildSalePayload(
+      invoice,
+      saleContext,
+      itemRepository,
+      !payment && estimate > 0 ? reserveCredit : undefined
+    );
   } catch (e) {
+    await releaseCredit();
     await repo.releaseIssue(invoice, attempt, context);
-    return { status: false, data: null, message: e.message };
+    return {
+      status: false,
+      ...(e.code === 'CREDIT_LIMIT' ? { code: e.code } : {}),
+      data: null,
+      message: e.message,
+    };
   }
 
-  const result = await salesService.processSale(payload, '', 'Add', saleContext);
+  let result;
+  try {
+    result = await salesService.processSale(payload, '', 'Add', saleContext);
+  } finally {
+    await releaseCredit();
+  }
   if (!result || result.status !== true) {
     const db = await BaseModel.getDb();
     const saved = await db.collection('sales').findOne(
@@ -385,6 +438,7 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     if (!saved) await repo.releaseIssue(invoice, attempt, context);
     return {
       status: false,
+      ...(result?.code === 'INVOICE_TOTAL' ? { code: result.code } : {}),
       data: (result && result.data) || null,
       message: (result && result.message) || 'The sale could not be booked',
     };
