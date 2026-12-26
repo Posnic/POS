@@ -310,6 +310,12 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const transactions = db.collection('transaction');
   const saleKey = { sale_id: sale._id, ...scope };
   let entry = sale.invoice_payment_receipts?.find((row) => row.requestId === requestId);
+  // A counter status request may only finish its original claim, never start one.
+  if (
+    !entry &&
+    (context.checkExistingOnly || (context.explicitRecovery && sale.invoice_payment_pending))
+  )
+    return { status: false, message: 'Review the original payment before continuing.' };
   if (entry) {
     if (context.beforePayment) await context.beforePayment();
     if (

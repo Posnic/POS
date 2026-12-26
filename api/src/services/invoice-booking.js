@@ -325,6 +325,20 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     branchState: '',
   };
   saleContext = await salesService.enrichSaleContext(saleContext);
+  // A reviewed counter invoice and its new sale must use the same denomination,
+  // including older branches that store only the rupee symbol.
+  if (review && invoice.currencyCode) {
+    const money = require('../utils/currency').counterPolicy(saleContext.branchSettings);
+    if (
+      money.currencyCode !== invoice.currencyCode ||
+      money.currencyDigits !== invoice.currencyDigits
+    )
+      return { status: false, code: 'INVOICE_TOTAL', message: 'Review the invoice currency.' };
+    saleContext.branchSettings = {
+      ...saleContext.branchSettings,
+      currencyCode: money.currencyCode,
+    };
+  }
   saleContext.invoiceBookingId = invoice._id;
   const { roundSaleTotal } = require('./sale-header');
   const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);

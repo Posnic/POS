@@ -328,6 +328,18 @@ async function keyboardSale(req, res, next, operation) {
         digits !== money.currencyDigits
       )
         return res.sendStatus(409);
+      if (invoice && ['payment', 'check-payment'].includes(action)) {
+        if (!access.buyers) return res.sendStatus(403);
+        if (!validId(req.body.id)) return res.sendStatus(400);
+        return await require('../helpers/counter-invoice-payments').record(
+          req.body,
+          res,
+          access,
+          scope,
+          methods,
+          register?._id?.toString() || ''
+        );
+      }
       if (invoice && action === 'check-issue') {
         // Never forward a payment, review or caller-controlled booking flag.
         const { id } = req.body;

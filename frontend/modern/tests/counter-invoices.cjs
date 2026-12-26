@@ -429,6 +429,81 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         if(discounted)assert.equal(sale.discount_description,storedReason);
         console.log('STATE invoice confirmed',layout,doc.total,saved.balance,sale.payment_pending);
         assert.equal(sale.salesperson_credit.id,doc.counter_seller.id);
+        if(process.argv.includes('--invoice-payment')){
+            assert.equal(sale.currencyCode,saved.currencyCode);
+            assert.equal(sale.currencyDigits,saved.currencyDigits);
+            const startPayment=async()=>{
+                await wait('#invoice-receive');
+                await page.focus('#invoice-receive');
+                await activate('#invoice-receive');
+                await wait('#invoice-received:focus');
+            };
+            const confirmPayment=async()=>{
+                await press('Enter');
+                await wait('#invoice-revise:focus');
+                await snap('verify-payment');
+                await press('Tab');
+                await wait('#invoice-confirm:focus');
+                const sent=request();
+                await activate('#invoice-confirm');
+                return JSON.parse((await sent).postData());
+            };
+            await startPayment();
+            assert.ok(await page.$eval('#invoice-method',el=>Array.from(el.options).every(o=>['Cash','Card','UPI'].includes(o.value))));
+            await snap('payment');
+            await page.keyboard.type(String(due+1));
+            await press('Enter');
+            await wait('#invoice-received[aria-invalid=true]');
+            await page.focus('#invoice-cancel-payment');
+            await activate('#invoice-cancel-payment');
+            await wait('#invoice-receive:focus');
+            await startPayment();
+            await page.keyboard.type('10');
+            const payment=await confirmPayment();
+            assert.equal(payment.action,'payment');
+            assert.equal(payment.amount,10);
+            await wait('#invoice-receive');
+            await snap('partial');
+            assert.equal((await ledger.findOne({_id:doc._id})).balance,due-10);
+            assert.equal(await postIssue({...payment,request_id:'stale-review'}),409);
+            assert.equal(await postIssue({action:'check-payment',request_id:'missing'}),409);
+            // Recreate interruption after the mirror write, before clearing
+            // the claim. Recovery must use the stored amount exactly once.
+            const sales=db.collection('sales');
+            await sales.updateOne({_id:doc._id},{$set:{invoice_payment_pending:payment.request_id}});
+            assert.equal(await postIssue({action:'check-payment',request_id:payment.request_id,amount:99}),200);
+            assert.equal((await sales.findOne({_id:doc._id})).invoice_payment_pending,undefined);
+            await startPayment();
+            assert.equal(await page.$eval('#invoice-browser [role=status]',el=>el.textContent),'');
+            await page.evaluate(()=>{
+                const client=window.PosnicPro,post=client.post;
+                client.post=function(options,done,fail){
+                    if(options.url!=='sales/keyboard-invoice')return post.apply(this,arguments);
+                    client.post=post;
+                    return post.call(this,options,()=>fail({status:0}),fail);
+                };
+            });
+            const final=await confirmPayment();
+            await wait('#invoice-retry:focus');
+            const retry=request();
+            await activate('#invoice-retry');
+            const check=JSON.parse((await retry).postData());
+            assert.equal(check.action,'check-payment');
+            assert.equal(check.request_id,final.request_id);
+            assert.equal(check.amount,undefined);
+            await wait('#invoice-browser h2:focus');
+            assert.equal(await page.$('#invoice-receive'),null);
+            await snap('paid');
+            const paid=await ledger.findOne({_id:doc._id});
+            assert.equal(paid.status,'paid');
+            assert.equal(paid.balance,0);
+            assert.equal(paid.payment_revision,2);
+            const settled=await db.collection('sales').findOne({_id:doc._id});
+            assert.equal(settled.payment_pending,0);
+            assert.deepEqual(settled.invoice_payment_receipts.map(row=>row.amount),[10,due-10]);
+            assert.equal(await db.collection('transaction').countDocuments({customer_id:doc.customer_id,type:'in'}),2);
+            console.log('STATE partial, stale, missing, lost response, status only, ledger passed');
+        }
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
         await press('Escape');

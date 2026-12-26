@@ -166,6 +166,33 @@ describe('recordPayment', () => {
     sale_id: new ObjectId(SALE),
   });
 
+  test.each([
+    [{ checkExistingOnly: true }, {}],
+    [
+      { explicitRecovery: true },
+      {
+        invoice_payment_pending: 'other',
+        invoice_payment_receipts: [
+          { requestId: 'other', input: { amount: 20, method: 'Cash', reference: '', note: '' } },
+        ],
+      },
+    ],
+  ])(
+    'a counter check cannot start a receipt or resume a different claim %j',
+    async (guard, existing) => {
+      collections.sales.findOne.mockResolvedValue(sale(existing));
+      const result = await sync.recordPayment(
+        invoice(),
+        { request_id: 'unknown', amount: 10, method: 'Cash' },
+        { ...scope, ...guard }
+      );
+      expect(result.status).toBe(false);
+      expect(collections.sales.updateOne).not.toHaveBeenCalled();
+      expect(collections.transaction.updateOne).not.toHaveBeenCalled();
+      expect(mockRecordPayment).not.toHaveBeenCalled();
+    }
+  );
+
   test('full payment with a customer: the money-in row, the sale row, the sale itself, the balance', async () => {
     collections.sales.findOne.mockResolvedValue(
       sale({ customer_id: new ObjectId(CUSTOMER), customer_name: 'Acme' })

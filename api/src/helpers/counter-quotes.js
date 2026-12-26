@@ -160,7 +160,14 @@ async function read(query, res, scope, options, invoices = false) {
   const today = moment.tz(options.zone).format('YYYY-MM-DD');
   if (id) {
     if (!result.data.length) return res.sendStatus(404);
-    return res.json(present(result.data[0], options, today, true, invoices));
+    const doc = result.data[0];
+    const detail = present(doc, options, today, true, invoices);
+    if (invoices)
+      Object.assign(
+        detail,
+        await require('./counter-invoice-payments').review(doc, options, scope)
+      );
+    return res.json(detail);
   }
   return res.json({
     rows: result.data.map((doc) => present(doc, options, today, false, invoices)),

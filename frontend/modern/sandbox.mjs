@@ -180,6 +180,11 @@ async function start(client) {
                 async issue(id,{reviewedAt,reviewedTotal}){
                     return documentRequest(true,'issue',{id,reviewedAt,reviewedTotal,confirm:true});
                 },
+                async record(id,payment){
+                    return payment.checkOnly
+                        ? documentRequest(true,'check-payment',{id,request_id:payment.request_id})
+                        : documentRequest(true,'payment',{...payment,id,confirm:true});
+                },
                 async checkIssue(id){
                     return documentRequest(true,'check-issue',{id});
                 }

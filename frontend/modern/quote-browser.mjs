@@ -401,7 +401,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             cancel.focus();
         };
     }
-    async function recordInvoice(id,payment,issuing=false){
+    async function recordInvoice(id,payment,issuing=false,format=amount){
         if(back.disabled || !panel.open)return;
         back.disabled=close.disabled=true;
         const request=begin();
@@ -414,7 +414,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             await showDocument(id);
             if(panel.open && !detail.hidden && retry.hidden){
                 status.textContent=issuing?(result.pending?'':t('lang_issued','Issued')):
-                    t('lang_invoice_recorded','Payment recorded')+' · '+amount(result.received);
+                    t('lang_captain_payment_recorded','Payment recorded')+' · '+format(result.received);
                 heading.focus();
             }
         }catch(error){
@@ -432,8 +432,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             }else{
                 alert.textContent=uncertain?t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.'):
                 t('lang_invoice_review_again','Payment not confirmed. Reload and check the invoice before continuing.');
-                retry.textContent=uncertain && !payment.checkOnly?t('lang_invoice_check_payment','Check payment status'):t('lang_reload','Reload');
-                again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true}):()=>showDocument(id);
+                retry.textContent=uncertain && !payment.checkOnly?t('lang_check_status','Check payment status'):t('lang_reload','Reload');
+                again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true},false,format):()=>showDocument(id);
             }
             retry.hidden=false;
             retry.focus();
@@ -768,7 +768,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 detail.append(node('strong',t('lang_invoice_cancel_reason','Cancellation reason')),reason);
             }
             if(invoices && (q.collectible || q.check))offerInvoicePayment({
-                q,detail,branchCountry,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
+                q,detail,branchCountry,t,amount,amounts,node,onEdit:()=>{status.textContent='';},
+                record:payment=>recordInvoice(id,payment,false,amount)
             });
             status.textContent='';
             detail.hidden=false;
