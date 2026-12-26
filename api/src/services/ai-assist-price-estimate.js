@@ -442,7 +442,13 @@ async function followUp(req, text, subject, local) {
       shortagesOnly: subject === 'alternatives' && /\b(?:when|if)\b/.test(input),
     };
   }
-  if (!req.body.conversation_id && !price && !unit) return null;
+  // A quantity follow-up can otherwise look like a literal product named
+  // "do we have". Keep explicit product, location and date qualifiers intact.
+  const remaining =
+    /^how (?:many|much)(?: of (?:it|them|those))? do (?:we|i) (?:still )?have (?:left|in stock|on hand|remaining)$/.test(
+      input
+    );
+  if (!req.body.conversation_id && !price && !unit && !remaining) return null;
   if (
     /^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(
       input
@@ -461,6 +467,7 @@ async function followUp(req, text, subject, local) {
   if (named) return replacement(req, { kind: 'named', text: named[1] });
   const sale = /^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
   const stock =
+    remaining ||
     local?.position !== undefined ||
     local?.again ||
     /^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(
@@ -486,8 +493,9 @@ async function followUp(req, text, subject, local) {
     !/^(?:it|that|this|these|those|them|the same|the same items?)$/.test(target)
   )
     return null;
-  const missingItem =
-    unit || (price && !subject && quantityOnly?.name !== 'them' && !ordinal)
+  const missingItem = remaining
+    ? { kind: 'stock', clarify: 'Which product should I check? Give the item name or SKU.' }
+    : unit || (price && !subject && quantityOnly?.name !== 'them' && !ordinal)
       ? { kind: 'price', clarify: 'Which item do you mean? Give the item name or SKU.' }
       : null;
   if (!req.body.conversation_id) return missingItem;
@@ -501,7 +509,7 @@ async function followUp(req, text, subject, local) {
   const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
   const fromCatalog =
     ((prior?.intent === 'item_availability' && prior.catalogItemName) ||
-      (savedProduct && (price || unit))) &&
+      (savedProduct && (price || unit || stock || available))) &&
     !sale &&
     !subject &&
     !revision &&
