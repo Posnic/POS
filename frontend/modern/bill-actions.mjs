@@ -19,7 +19,7 @@ export function navigateMore(event,more,menu,bindings,fitMenu) {
 }
 
 // Optional commands live in More until they affect this sale.
-export function mountBillActions(root,{on,signal,t,bindings}) {
+export function mountBillActions(root,{on,signal,t,bindings,groupDisplay=true}) {
     const actions=document.createElement('div');
     actions.className='bill-actions';
     root.querySelector('.total').before(actions);
@@ -28,7 +28,7 @@ export function mountBillActions(root,{on,signal,t,bindings}) {
     const summary=document.createElement('summary');
     summary.textContent=t('lang_tab_more','More');
     const touchMenu=document.createElement('div');
-    touchMenu.append(root.querySelector('#open-customer-display'));
+    if(groupDisplay)touchMenu.append(root.querySelector('#open-customer-display'));
     touchMore.append(summary,touchMenu);
     root.querySelector('#sale-note').before(touchMore);
     on(root,'focusin',event=>{

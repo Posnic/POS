@@ -9,14 +9,13 @@ export function pointInput(locale) {
 }
 
 // Only the customer's selected points travel with the draft. The server quotes their value.
-export function mountLoyalty(root,{on,signal,money,locale,price,apply,customerName}) {
+export function mountLoyalty(root,{actions,on,signal,money,locale,price,apply,customerName}) {
     const count=new Intl.NumberFormat(locale).format;
     const parse=pointInput(locale);
     const launch=document.createElement('button');
     launch.id='points';
     launch.hidden=true;
     launch.setAttribute('aria-haspopup','dialog');
-    root.querySelector('aside label').after(launch);
     const dialog=document.createElement('dialog');
     dialog.id='sale-points';
     dialog.setAttribute('aria-labelledby','points-title');
@@ -30,6 +29,7 @@ export function mountLoyalty(root,{on,signal,money,locale,price,apply,customerNa
         <button type="button" id="cancel-points">Cancel</button>
     </form>`;
     root.append(dialog);
+    const place=actions.register(launch,dialog);
     const get=s=>dialog.querySelector(s);
     const input=get('input'), submit=get('button'), remove=get('#clear-points'), result=get('#points-result');
     let used, balance, checked, generation=0;
@@ -90,7 +90,8 @@ export function mountLoyalty(root,{on,signal,money,locale,price,apply,customerNa
     return (selected,offer)=>{
         used=selected?.used;
         balance=offer?.balance;
-        launch.hidden=!used && balance===undefined;
+        launch.hidden=!used && !balance;
+        place(!!used);
         launch.disabled=!used && !balance;
         launch.textContent=used ? (offer?.discount===selected.discount
             ? count(used)+' points · '+money(-selected.discount) : 'Check '+count(used)+' points') :

@@ -257,16 +257,24 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
     let points;
+    const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
+        groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled)});
     const renderPoints=mountLoyalty(root,{
+        actions:billActions,
         on,signal:life.signal,money,locale,customerName:customerLabel,
         async price(used) {
             const draft={...saleDraft(),redeem_points:used};
             const pricing=await preview(draft);
             return {loyalty:pricing.loyalty,due:quotedDue(pricing,draft,t)};
         },
-        apply:offer=>{points=offer;update();}
+        apply:offer=>{
+            points=offer;
+            update();
+            // An empty redemption hides the trigger during repricing. Keep
+            // the next shortcut on the till instead of losing focus to body.
+            if(!offer)(compact.matches?get('#choose-customer'):search)?.focus();
+        }
     });
-    const billActions=couponsEnabled || tipsEnabled || chargesEnabled ? mountBillActions(root,{on,signal:life.signal,t,bindings}) : null;
     const coupon = couponsEnabled ? mountCoupon(root,{
         actions:billActions,
         t,on,signal:life.signal,money,

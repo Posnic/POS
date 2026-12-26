@@ -190,6 +190,7 @@ async function keyboardSale(req, res, next, operation) {
       coupon_code,
       charges,
       tip,
+      pointsPreview,
     }) {
       const payload = {
         dine_type: '',
@@ -233,7 +234,7 @@ async function keyboardSale(req, res, next, operation) {
           };
         };
       }
-      const result = await service.previewSale(payload, context);
+      const result = await service.previewSale(payload, context, pointsPreview);
       if (!result.status) return result;
       // Record only manual tenders, never initiate a provider charge.
       const manualMethods =
@@ -396,6 +397,18 @@ async function keyboardSale(req, res, next, operation) {
       return res.status(403).json({ unavailableAdjustment: 'coupon' });
     if (coupon_code && (typeof coupon_code !== 'string' || !coupon_code.trim()))
       return res.sendStatus(422);
+    // Only an explicit points review reads the balance. No extra lookup on scans.
+    let pointsPreview;
+    if (req.body.review_points === true || req.body.redeem_points !== undefined) {
+      if (
+        !canFind ||
+        req.user.access?.customer?.read === false ||
+        !sales.checkPermission('customers', 'read', req.user)
+      )
+        return res.sendStatus(403);
+      if (!customer_id) return res.sendStatus(422);
+      pointsPreview = { canReadCustomer: true, points: req.body.redeem_points };
+    }
     const { charges, tip_amount, tip_in_total } = req.body;
     if (charges !== undefined && !chargesEnabled)
       return res.status(403).json({ unavailableAdjustment: 'charges' });
@@ -426,6 +439,7 @@ async function keyboardSale(req, res, next, operation) {
       coupon_code,
       charges,
       tip: hasTip ? { tip_amount, tip_in_total } : undefined,
+      pointsPreview,
     });
     if (!result.status)
       return res.status(422).json({

@@ -206,6 +206,7 @@ const processSale = async (
   context = {},
   {
     preview = false,
+    pointsPreview,
     beforeCommit,
     stockGrant,
     beforeStockCommit,
@@ -1259,6 +1260,25 @@ const processSale = async (
         itemsale
       ),
     };
+    let loyalty;
+    if (preview && pointsPreview) {
+      if (counter && pointsPreview.canReadCustomer === true) {
+        loyalty = await require('./loyalty-checkout').quotePoints(
+          data,
+          context,
+          pricingCustomer,
+          sale_tot_amount,
+          pointsPreview.points
+        );
+      }
+      if (!loyalty)
+        return {
+          status: false,
+          message: 'Check the customer balance and points before continuing.',
+        };
+      data.loyalty_redeem_points = loyalty.used ?? 0;
+      data.loyalty_redeem_value = loyalty.discount ?? 0;
+    }
     if (outlet) {
       const base = calculateSaleHeader(data, sale_tot_amount, {
         ...context,
@@ -1344,6 +1364,7 @@ const processSale = async (
         require('../utils/currency').counterPolicy(counterBranch).currencyDigits
       );
     }
+    if (loyalty) decisionPricing.loyalty = loyalty;
     if (preview) return { status: true, data: decisionPricing };
 
     // Generate Sales ID if New.
@@ -4159,7 +4180,8 @@ function formatSummary(summary) {
 
 module.exports = {
   processSale,
-  previewSale: (data, context) => processSale(data, '', 'Add', context, { preview: true }),
+  previewSale: (data, context, pointsPreview) =>
+    processSale(data, '', 'Add', context, { preview: true, pointsPreview }),
   getTablesWithActiveOrders,
   enrichSaleContext,
   getSaleById,

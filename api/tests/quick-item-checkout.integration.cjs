@@ -434,6 +434,78 @@ test('first register payment survives eight bill numbers already issued at a sib
   assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
 });
 
+test('till points preview keeps the selected amount exact without spending or reserving it', async () => {
+  const branch_id = new ObjectId(context.branchId);
+  const license = new ObjectId(context.licenseId);
+  const buyer = { _id: new ObjectId(), branch_id, license, name: 'Test member', loyalty: { points: 20 } };
+  const rules = { _id: new ObjectId(), branch_id, license, enabled: true,
+    earn_points: 1, earn_amount: 10, redeem_points: 2, redeem_value: 1, max_redeem_percent: 25 };
+  await db.collection('customers').insertOne(buyer);
+  await db.collection('loyalty_config').insertOne(rules);
+  try {
+    const created = await items.createInstantItem({ items_name: 'Points pastry', items_quantity: 3,
+      items_selling_price: '40', items_tax: '0', items_tax_type: 'inclusive' }, context);
+    assert.equal(created.status, true, created.message);
+    const item = await db.collection('items').findOne({ name: 'Points pastry' });
+    const counter = { ...context, counterCheckout: true, branchSettings: { currency_type: 'INR' } };
+    const draft = { customer_id: String(buyer._id), extra_discount: 8, extra_discount_type: 'price',
+      items: [{ item_id: String(item._id), item_quantity: 1 }] };
+    const quote = (request, overrides = {}, options = {}) =>
+      sales.previewSale(structuredClone({ ...draft, ...overrides }), counter,
+        { canReadCustomer: true, points: request, ...options });
+    const normal = await sales.previewSale(structuredClone(draft), counter);
+    assert.equal(normal.status, true, normal.message);
+    assert.equal(normal.data.loyalty, undefined);
+    const offer = await quote(undefined);
+    assert.deepEqual(offer.data.loyalty, { balance: 20 });
+    assert.equal(offer.data.header.salesTotalForDoc, 32);
+    const checked = await quote(10);
+    assert.equal(checked.status, true, checked.message);
+    assert.deepEqual(checked.data.loyalty, { balance: 20, used: 10, discount: 5 });
+    assert.equal(checked.data.header.salesTotalForDoc, 27);
+    assert.equal((await quote(16)).data.header.salesTotalForDoc, 24);
+    // The 25% limit applies after the 8 discount. Do not silently cap to 16 points.
+    for (const amount of [17, 21, 0, -1, 2.5, '2', true, null]) {
+      assert.equal((await quote(amount)).status, false, String(amount));
+    }
+    assert.equal((await quote(10, {}, { canReadCustomer: false })).status, false);
+    assert.equal((await quote(10, { customer_id: '' })).status, false);
+    assert.equal((await quote(10, { loyalty_expected_value: 8 })).status, false);
+    const foreign = await db.collection('customers').insertMany([
+      { ...buyer, _id: new ObjectId(), branch_id: new ObjectId() },
+      { ...buyer, _id: new ObjectId(), license: new ObjectId() },
+      { ...buyer, _id: new ObjectId(), is_deleted: true },
+    ]);
+    for (const id of Object.values(foreign.insertedIds)) {
+      const denied = await quote(10, { customer_id: String(id) });
+      assert.equal(denied.status, false);
+      assert.equal(denied.data?.loyalty, undefined);
+    }
+    const withCoupon = { ...counter, counterCoupon: { code: 'QA-OFF' } };
+    await db.collection('coupons').insertOne({ license, branch_id, code: 'QA-OFF',
+      active: true, type: 'percent', value: 10, usage_limit: 1, per_customer_limit: 0,
+      times_used: 0, min_spend: 0, max_discount: 0 });
+    const discounted = amount => sales.previewSale(structuredClone(draft), withCoupon,
+      { canReadCustomer: true, points: amount });
+    const together = await discounted(14);
+    assert.equal(together.status, true, together.message);
+    assert.equal(together.data.header.salesTotalForDoc, 21);
+    assert.equal((await discounted(15)).status, false);
+    assert.equal((await db.collection('coupons').findOne({code:'QA-OFF'})).times_used, 0);
+    await db.collection('customers').updateOne({ _id: buyer._id }, { $set: { 'loyalty.points': 9 } });
+    assert.equal((await quote(10)).status, false);
+    await db.collection('loyalty_config').updateOne({ _id: rules._id }, { $set: { enabled: false } });
+    assert.equal((await quote(2)).status, false);
+    assert.equal((await db.collection('customers').findOne({ _id: buyer._id })).loyalty.points, 9);
+    assert.equal(await db.collection('sales').countDocuments({ customer_id: buyer._id }), 0);
+    assert.equal(await db.collection('loyalty_ledger').countDocuments({ customer_id: buyer._id }), 0);
+    assert.equal(await db.collection('loyalty_checkouts').countDocuments(), 0);
+    assert.deepEqual(await db.collection('items').findOne({ _id: item._id }), item);
+  } finally {
+    await db.collection('loyalty_config').deleteOne({ _id: rules._id });
+  }
+});
+
 test('summary does not deduct the same checkout line discount twice', async () => {
   const created = await items.createInstantItem({ items_name: 'Summary item',
     items_quantity: 1, items_selling_price: '100', items_tax: '0', items_tax_type: 'inclusive' }, context);

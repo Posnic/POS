@@ -1,0 +1,71 @@
+'use strict';
+const assert=require('node:assert/strict');
+
+// Isolated, read-only review. The fixture requests review_points for the
+// selected member only. Never submit payment or emulate a loyalty response.
+module.exports=async function reviewPoints(page,{db,origin}){
+    assert.equal(new URL(page.url()).origin,origin);
+    assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
+    const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    const scope={branch_id:branch._id,license:branch.license};
+    const members=db.collection('customers');
+    const member=(await members.insertOne({...scope,name:'Test Points Member',is_deleted:false,loyalty:{points:20}})).insertedId;
+    await db.collection('loyalty_config').insertOne({...scope,enabled:true,redeem_points:2,redeem_value:1,max_redeem_percent:25});
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
+    const press=key=>page.keyboard.press(key);
+    const due=value=>page.waitForFunction(amount=>document.querySelector('.total output').innerText.includes(amount)
+        && !document.querySelector('#kb-save').disabled,{timeout:12000},value);
+    const snap=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    await wait('.keyboard-sale');
+    await press('F2');
+    await page.keyboard.sendCharacter('Croissant');
+    await press('Enter');
+    await due('40.00');
+    assert.ok(await page.$eval('#points',el=>el.hidden));
+    await page.click('#choose-customer');
+    await wait('#customer-picker input:focus');
+    await page.keyboard.sendCharacter('Points Member');
+    await wait('#customer-picker .customer-result');
+    await press('ArrowDown');
+    await wait('#customer-picker .customer-result:focus');
+    await press('Enter');
+    await page.waitForSelector('.kb-menu #points:enabled:not([hidden])');
+    await page.focus('.kb-extra summary');
+    await press('ArrowDown');
+    await wait('#points:focus');
+    await press('Enter');
+    await wait('#sale-points input:focus');
+    await page.keyboard.sendCharacter('10');
+    await press('Enter');
+    await wait('#sale-points button.primary:enabled:focus');
+    await press('Enter');
+    await due('35.00');
+    await press('F4');
+    await wait('#hold-adjustments button:focus');
+    assert.equal(await page.$$eval('#hold-adjustments button',rows=>rows.length),1);
+    assert.match(await page.$eval('#hold-adjustments',el=>el.innerText),/10.*5[.]00/s);
+    assert.ok(await page.$eval('#park-confirm',el=>el.hidden));
+    await snap('points-hold');
+    await press('Enter');
+    await wait('#sale-points input:focus');
+    assert.equal(await page.$eval('#sale-points input',el=>el.value),'10');
+    await press('Escape');
+    await due('35.00');
+    await page.focus('#points');
+    await press('Enter');
+    await wait('#clear-points');
+    await page.focus('#clear-points');
+    await press('Enter');
+    await due('40.00');
+    await wait('#product-query:focus');
+    await press('F4');
+    await wait('#park-confirm:focus');
+    await press('Escape');
+    assert.equal((await members.findOne({_id:member})).loyalty.points,20);
+    assert.equal(await db.collection('loyalty_ledger').countDocuments(),0);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    console.log('STATE points 20, selected 10 worth 5, Escape retained 35, removal restored 40, no postings');
+};

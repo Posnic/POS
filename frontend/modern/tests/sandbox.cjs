@@ -254,6 +254,21 @@ async function run(){
             console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
             return;
         }
+        if(process.argv.includes('--loyalty-hold')){
+            // Exercise read-only review before final redemption is enabled.
+            // Request the actual offer from the isolated API, never fake it.
+            await page.setRequestInterception(true);
+            page.on('request',request=>{
+                const url=new URL(request.url());
+                if(url.origin===fixture.origin && url.pathname==='/sales/keyboard-preview' && request.method()==='POST'){
+                    const draft=JSON.parse(request.postData());
+                    if(draft.customer_id)return request.continue({postData:JSON.stringify({...draft,review_points:true})});
+                }
+                return request.continue();
+            });
+            await require('./loyalty-hold.cjs')(page,fixture);
+            return;
+        }
         if(tipTest){
             await require('./staff-tip.cjs')(page,fixture);
             return;
