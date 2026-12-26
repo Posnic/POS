@@ -4,13 +4,12 @@ import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
 // A historical quote number can identify multiple documents.
-export function mountDocumentBrowser(root,{invoices=false,branchCountry,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
+export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
     const open=document.createElement('button');
     const kind=invoices?'invoice':'quote';
     open.id='saved-'+kind+'s';
     open.textContent=invoices?t('lang_invoices_title','Invoices'):t('lang_quotes_title','Quotes');
     open.setAttribute('aria-haspopup','dialog');
-    root.querySelector('.cart-heading').append(open);
     const panel=document.createElement('dialog');
     panel.id=kind+'-browser';
     panel.setAttribute('aria-labelledby',kind+'s-heading');
@@ -33,6 +32,7 @@ export function mountDocumentBrowser(root,{invoices=false,branchCountry,client,o
         <div class="qb-rows"></div><div class="qb-detail" hidden></div>
         <footer hidden><button></button><span dir="ltr"></span><button></button></footer>`;
     root.append(panel);
+    actions.register(open,panel);
     const get=s=>panel.querySelector(s);
     const [back,close]=panel.querySelectorAll('.qb-head button');
     const [prev,next]=panel.querySelectorAll('footer button');
@@ -788,7 +788,6 @@ export function mountDocumentBrowser(root,{invoices=false,branchCountry,client,o
         list.replaceChildren();
         detail.replaceChildren();
         selected=again=undefined;
-        open.focus();
     });
     on(retry,'click',()=>again?.());
     on(form,'submit',e=>{

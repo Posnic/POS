@@ -15,15 +15,24 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     const actions = standardActions.slice();
     const parkedId='page:keyboard-sale.parked';
     const parked=get('#parked');
-    if(parked)actions.push([parkedId,parked.textContent,'#parked']);
+    const optionalDefaults=new Map();
+    if(parked){
+        actions.push([parkedId,parked.textContent,'#parked']);
+        optionalDefaults.set(parkedId,'Alt+P');
+    }
     if(keyboard)actions.push(...keyboard.actions,['Alt+8',t('lang_saledescription_title','Sale note'),'#sale-note']);
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
     if (get('#coupon')) actions.splice(-1,0,['Alt+7','Coupon code','#coupon']);
     if (get('#hold-sale')) actions.splice(-1,0,['F4','Hold sale','#hold-sale']);
-    for(const [id,selector] of [['Alt+S','#save-quotation'],['Alt+I','#save-invoice']]){
+    for(const [key,selector] of [['Alt+S','#save-quotation'],['Alt+I','#save-invoice']]){
         const button=get(selector);
-        if(button)actions.splice(-1,0,[id,button.textContent,selector]);
+        if(!button)continue;
+        // Preserve installations that already registered these keys. New
+        // assignments use the same scoped page storage as parked sales.
+        const id=bindings.mapping().has(key)?key:'page:keyboard-sale.'+button.id;
+        optionalDefaults.set(id,key);
+        actions.splice(-1,0,[id,button.textContent,selector]);
     }
     const labels={
         F2:'lang_search_products', 'Alt+C':'lang_choose_customer_2',
@@ -97,7 +106,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             if(key && !map.has(id) && ![...map.values()].includes(key))map.set(id,key);
         }
         else if(keyboard)for(const id of keyboard.defaults.keys())map.delete(id);
-        if(parked && !map.has(parkedId) && ![...map.values()].includes('Alt+P'))map.set(parkedId,'Alt+P');
+        for(const [id,key] of optionalDefaults){
+            if(!map.has(id) && ![...map.values()].includes(key))map.set(id,key);
+        }
         return map;
     }
     function refresh() {
@@ -176,7 +187,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         refresh();
         edit(false);
         const map=keys();
-        select.set(actions.filter(([id])=>map.has(id) || id===parkedId || (keyboard?.active() && keyboard.defaults.has(id))));
+        select.set(actions.filter(([id])=>map.has(id) || optionalDefaults.has(id) || (keyboard?.active() && keyboard.defaults.has(id))));
         guide.showModal();
     }
     function describe(label) {

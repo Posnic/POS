@@ -269,7 +269,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     }
     let points, memberOffer;
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
-        groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts)});
+        groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts || quotationClient || invoiceClient)});
     if(browseReceipts && !readReceipt){
         const canStartReturn=()=>refund && !refund.find.disabled && !refund.pending &&
             !pending && !uncertain && !cart.size && !life.signal.aborted;
@@ -1015,13 +1015,13 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
     }
     const browseInvoices=invoiceClient && mountDocumentBrowser(root,{
-        invoices:true,branchCountry,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt
+        actions:billActions,invoices:true,branchCountry,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt
     });
     const browseQuotes=quotationClient && mountDocumentBrowser(root,{
-        client:quotationClient,on,t,money,locale,signal:life.signal,startSale:reviewQuotation
+        actions:billActions,client:quotationClient,on,t,money,locale,signal:life.signal,startSale:reviewQuotation
     });
     const cartDocument=(client,invoice=false)=>mountQuotation(root,{
-        client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
+        actions:billActions,client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
         view:id=>{
             showCart(true);
             browseInvoices.show(id);
@@ -1033,7 +1033,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             shelf();
         }
     });
-    const quotationControl=quotationClient && cartDocument(quotationClient);
+    const quotationControl=quotationClient?.submit && cartDocument(quotationClient);
     const invoiceControl=invoiceClient?.submit && cartDocument(invoiceClient,true);
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;

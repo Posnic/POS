@@ -1,13 +1,12 @@
 // Never send a quote through the sale journal. Only opaque recovery IDs
 // survive a reload. Recovery checks the original document without selling.
-export function mountQuotation(root,{notes,client,invoice=false,on,t,money,locale,current,customerLabel,ready,refresh,saved,view}) {
+export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,ready,refresh,saved,view}) {
     const button=document.createElement('button');
     const kind=invoice?'invoice':'quotation';
     button.id='save-'+kind;
     button.disabled=true;
     button.setAttribute('aria-haspopup','dialog');
     button.textContent=invoice?t('lang_save_invoice','Save invoice'):t('lang_save_quotation','Save quotation');
-    root.querySelector('#review').before(button);
     const panel=document.createElement('dialog');
     panel.id='cart-'+kind;
     panel.setAttribute('aria-labelledby',kind+'-heading');
@@ -15,6 +14,7 @@ export function mountQuotation(root,{notes,client,invoice=false,on,t,money,local
         <dl></dl><p role="alert"></p><footer>
         <button type="button"></button><button type="button" class="primary"></button></footer>`;
     root.append(panel);
+    actions.register(button,panel);
     const title=panel.querySelector('h2'), info=panel.querySelector('[role=status]');
     const alert=panel.querySelector('[role=alert]'), list=panel.querySelector('dl');
     const [back,retry]=panel.querySelectorAll('button');
@@ -67,7 +67,8 @@ export function mountQuotation(root,{notes,client,invoice=false,on,t,money,local
             }
             try{sessionStorage.setItem(client.storageKey,JSON.stringify(identity));}
             catch{
-                alert.textContent=t('lang_invoice_draft_storage','Allow session storage to save an invoice safely.');
+                alert.textContent=invoice?t('lang_invoice_draft_storage','Allow session storage to save an invoice safely.'):
+                    t('lang_modern_quote_storage','Allow session storage to save a quotation safely.');
                 return;
             }
             reviewing=false;
@@ -119,8 +120,7 @@ export function mountQuotation(root,{notes,client,invoice=false,on,t,money,local
     on(back,'click',()=>panel.close());
     on(panel,'close',()=>{
         if(viewId && panel.returnValue==='view')view(viewId);
-        else if(active)button.focus();
-        else ready();
+        else if(!active)ready();
     });
     on(retry,'click',submit);
     on(button,'click',()=>{
@@ -156,27 +156,19 @@ export function mountQuotation(root,{notes,client,invoice=false,on,t,money,local
             return;
         }
         identity={key:crypto.randomUUID(),revision:result.revision};
-        if(!invoice){
-            try{sessionStorage.setItem(client.storageKey,JSON.stringify(identity));}
-            catch{
-                alert.textContent=t('lang_modern_quote_storage','Allow session storage to save a quotation safely.');
-                return;
-            }
-        }
         for(const line of attempt.pricing.items)row(quantity.format(line.quantity)+' × '+line.name,line.total);
         const {salesExtraDiscount,roundOffForDoc}=attempt.pricing.header;
         if(salesExtraDiscount)row(t('lang_discount_title','Discount'),-salesExtraDiscount);
         for(const charge of attempt.draft.charges || [])row(charge.name,charge.amount);
         if(roundOffForDoc)row(t('lang_round_off','Round Off'),roundOffForDoc);
         row(t('lang_total_title','Total')+' · '+customerLabel(),attempt.total);
-        if(invoice){
-            reviewing=true;
-            info.textContent=t('lang_invoice_draft_notice','Saving moves these items to a draft and clears the cart. Stock and payments stay unchanged.');
-            back.textContent=t('lang_cancel','Cancel');
-            retry.textContent=t('lang_save_draft','Save draft');
-            retry.hidden=false;
-            back.focus();
-        }else submit();
+        reviewing=true;
+        info.textContent=invoice?t('lang_invoice_draft_notice','Saving moves these items to a draft and clears the cart. Stock and payments stay unchanged.'):
+            t('lang_modern_quote_review','Saving creates a quotation and clears the cart. Stock and payments stay unchanged.');
+        back.textContent=t('lang_cancel','Cancel');
+        retry.textContent=invoice?t('lang_save_draft','Save draft'):button.textContent;
+        retry.hidden=false;
+        back.focus();
     });
     try{
         const prior=sessionStorage.getItem(client.storageKey);
