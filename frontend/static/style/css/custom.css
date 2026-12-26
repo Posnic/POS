@@ -8795,6 +8795,27 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     }
     #sales_new #paymentdisplay #payment_note { width: auto; }
     #sales_new #edit_style_button { flex-wrap: wrap; }
+    #sales_new #edit_style_button :is(button, a.btn) {
+        min-height: 44px;
+        scroll-margin-block: 12rem calc(var(--posnic-demo-height, 0px) + 12px);
+        color: var(--theme-text-primary) !important;
+        background: var(--theme-card-bg) !important;
+        border: 1px solid currentColor !important;
+    }
+    #sales_new #edit_style_button #check_button {
+        background: var(--theme-text-primary) !important;
+        color: var(--theme-card-bg) !important;
+        border-color: var(--theme-text-primary) !important;
+        font-weight: 600;
+    }
+    #sales_new #edit_style_button :is(button, a.btn) :is(lang, span, i) { color: inherit !important; }
+    #sales_new #edit_style_button :is(button:enabled, a.btn):hover {
+        box-shadow: inset 0 0 0 2px currentColor;
+    }
+    #sales_new #edit_style_button :is(button, a.btn):focus-visible {
+        outline: 2px solid var(--theme-text-primary) !important;
+        outline-offset: 2px;
+    }
     #sales_new #edit_style_button > span { flex: 0 0 auto; }
     #sales_new #edit_style_button > span > button { min-width: 44px; }
     #sales_new #edit_style_button > :is(#closeSaleButton, #check_button) {

@@ -398,6 +398,17 @@ async function inspectReturnHistory(page, {db, capture}) {
     assert.equal(await amount('#refund_grand_total'),expectedAll);
     assert.ok(await page.$eval('#return_button',el=>el.disabled &&
         getComputedStyle(el).borderTopStyle==='dashed'));
+    if(code==='KWD'){
+        for(const width of [1366,390,320]){
+            const info=await inspectReturnAction(page,capture,width);
+            assert.equal(info.focus,'check_button');
+            assert.ok(info.names.every(name=>name?.trim()) && new Set(info.names).size===2);
+            assert.ok(info.clear>=4 && info.amountClear>=0 && info.height>=44 && parseFloat(info.outline)>=2);
+            assert.ok(info.hit && info.readable);
+            assert.equal(info.amount,expectedAll);
+        }
+        await page.setViewport({width:1366,height:768});
+    }
     const undo = pending+' button[data-t-aria-label="lang_move_back_to_sale"]';
     await page.focus(undo);
     await page.keyboard.press('Space');
@@ -417,7 +428,7 @@ async function refundControls(page,state) {
         if(state){
             PosnicPro.themeManager.applyTheme(state);
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
-            const buttons=document.querySelectorAll('#paymentdisplay #return_button, #table_return_page button, #table_sale_page button');
+            const buttons=document.querySelectorAll('#edit_style_button .btn, #paymentdisplay #return_button, #table_return_page button, #table_sale_page button');
             await Promise.allSettled([...buttons].flatMap(b=>b.getAnimations({subtree:true}))
                 .filter(a=>a instanceof CSSTransition).map(a=>a.finished));
         }
@@ -435,7 +446,7 @@ async function refundControls(page,state) {
         }));
         if(!field.offsetWidth || !field.placeholder || Number(hint.opacity)!==1 || couponContrast<4.5)
             throw Error('Coupon contrast '+couponContrast+' on '+fill+' for '+state?.preset);
-        return [...document.querySelectorAll('#return_button, #table_sale_page td > button[data-t-aria-label], #table_return_page td > button[data-t-aria-label]')]
+        return [...document.querySelectorAll('#edit_style_button .btn, #return_button, #table_sale_page td > button[data-t-aria-label], #table_return_page td > button[data-t-aria-label]')]
             .filter(b=>b.getClientRects().length).map(b=>{
                 const style=getComputedStyle(b);
                 const rect=b.getBoundingClientRect();
@@ -460,7 +471,7 @@ async function checkRefundPalettes(page,capture) {
             assert.ok(result.length>=3);
             ratios[state.preset]=Math.min(...result.map(b=>b.contrast));
             assert.ok(ratios[state.preset]>=4.5,JSON.stringify({state,result}));
-            if(state===custom) assert.ok(result.every(b=>b.paper==='rgb(255, 249, 237)'));
+            if(state===custom) assert.ok(result.every(b=>b.paper===(b.control==='check_button'?'rgb(34, 53, 43)':'rgb(255, 249, 237)')));
             if(state===custom || state.preset==='dark') await capture('refund-'+state.preset);
         }
         console.log('STATE refund palettes',JSON.stringify(ratios));
@@ -503,4 +514,30 @@ async function checkRefundFocus(page,capture) {
     await capture('refund-focus-320');
     assert.ok(state.focused && state.hit && state.clearance>=4);
     await page.setViewport({width:1366,height:768});
+}
+
+async function inspectReturnAction(page,capture,width){
+    await page.setViewport({width,height:768});
+    await page.focus('#closeSaleButton');
+    await page.$eval('#check_button',el=>{
+        const edge=document.querySelector('#posnic_demo_bar')?.getBoundingClientRect().top ?? innerHeight;
+        window.scrollBy(0,el.getBoundingClientRect().top-edge+8);
+    });
+    await page.keyboard.press('Tab');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const info=await page.evaluate(()=>{
+        const bar=document.querySelector('#posnic_demo_bar')?.getBoundingClientRect().top ?? innerHeight;
+        const button=document.querySelector('#check_button');
+        const r=button.getBoundingClientRect();
+        const total=document.querySelector('#refund_grand_total');
+        const t=total.getBoundingClientRect();
+        const hit=(el,rect)=>el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+        const names=['saveQuoteButton','saveInvoiceButton'].map(id=>document.getElementById(id).getAttribute('aria-label'));
+        return {focus:document.activeElement.id,names,clear:bar-r.bottom,amountClear:bar-t.bottom,
+            hit:hit(button,r),readable:hit(total,t),outline:getComputedStyle(button).outlineWidth,
+            height:r.height,amount:total.textContent.trim()};
+    });
+    console.log('STATE return action',width,JSON.stringify(info));
+    await capture('return-action-'+width);
+    return info;
 }
