@@ -2142,6 +2142,48 @@ test('four tenders preserve two card payments, replay, history and printed amoun
       assert.equal(payload.receiptDocument.received_amount, 23);
       assert.equal(payload.receiptDocument.change_amount, 2);
     }
+    const actor = { ...req, user: { ...req.user, access: { sales: { write: true, read: true } } } };
+    const receipts = async (q, cashRows = '1') =>
+      (await mobile.receipts({ ...actor, query: { q, multiple: '1', digital: '1', cashRows } }))
+        .receipts[0];
+    assert.equal((await receipts(changeSale.receipt)).returnJournal, undefined);
+    const cashSale = sale({
+      receipt: 'cash-two-rows',
+      snapshotVersion: shop.snapshotVersion,
+      payment: {
+        method: 'multiple',
+        rows: [
+          rows[0],
+          { ...rows[0], id: crypto.randomUUID(), received: 2000, applied: 1800, change: 200 },
+        ],
+      },
+    });
+    const cashAck = await send(cashSale);
+    assert.equal((await receipts(cashSale.receipt, '0')).returnJournal, undefined);
+    const returns = require('../src/services/mobile-returns');
+    for (let count = 0; count < 2; count++) {
+      const original = await receipts(cashSale.receipt);
+      assert.equal(original.cashRows, true);
+      const body = {
+        journal: original.returnJournal,
+        count,
+        reason: 'Wrong size',
+        selection: [{ key: original.lines[0].returnKey, quantity: 1, damaged: false }],
+      };
+      const review = await returns.preview({ ...actor, body });
+      assert.equal(review.amount, 1050);
+      const confirm = () => returns.confirm({ ...actor, body: { review: review.review } });
+      const outcome = await confirm();
+      assert.equal(outcome.amount, 1050);
+      assert.deepEqual(await confirm(), outcome);
+    }
+    assert.equal((await receipts(cashSale.receipt)).lines[0].returnableQuantity, 0);
+    const returned = await db.collection('sales').findOne({ _id: new ObjectId(cashAck.serverId) });
+    assert.equal(returned.sale_process, 'FullReturn');
+    assert.deepEqual(
+      returned.mobile_tenders.map((r) => r.applied),
+      [300, 1800]
+    );
     await methods.updateOne({ _id: ids[2] }, { $set: { enabled: false } });
     assert.equal((await send(paid)).serverId, ack.serverId);
     await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
@@ -2276,14 +2318,18 @@ test(
         });
       await page.getByTestId('take-payment').click();
       await click(/^Split/);
-      for (const [index, method] of ['Cash', 'Card', 'Bank Transfer', 'Card'].entries()) {
+      const cashRows = process.env.MOBILE_CASH_ROWS === '1';
+      const entries = cashRows
+        ? ['Cash', 'Cash', 'Cash', 'Cash']
+        : ['Cash', 'Card', 'Bank Transfer', 'Card'];
+      for (const [index, method] of entries.entries()) {
         await click('Add payment');
         await click(method);
         const input = page.getByRole('textbox', { name: 'Amount', exact: true });
         await expect(input).toHaveValue(['10.50', '7.50', '3.50', '1.50'][index]);
         await input.fill(['3', '4', '2', '1.50'][index]);
         await click('Save');
-        if (!index) await click(/^Cash received/);
+        if (method === 'Cash') await click(/^Cash received/);
         else {
           await page.getByRole('textbox', { name: 'Payment reference' }).fill('synthetic-' + index);
           await page.getByRole('switch', { name: 'I checked the merchant account' }).click();
@@ -2303,6 +2349,7 @@ test(
       await click(/^Record sale/);
       await expect.poll(() => replies.length).toBe(1);
       assert.equal(replies[0].status, 200);
+      const number = await page.getByTestId('receipt-number').innerText();
       await capture('queued');
       await click('Connection & sync');
       await click('Sync now');
@@ -2312,11 +2359,36 @@ test(
       const sale = await db
         .collection('sales')
         .findOne({ _id: new ObjectId(replies[0].id), branch_id: branch._id });
-      assert.deepEqual(sale.multi_payment, { Cash: 3, Card: 5.5, 'Bank Transfer': 2 });
+      assert.deepEqual(
+        sale.multi_payment,
+        cashRows ? { Cash: 10.5 } : { Cash: 3, Card: 5.5, 'Bank Transfer': 2 }
+      );
       assert.deepEqual(
         sale.mobile_tenders.map((r) => r.applied),
         [300, 400, 200, 150]
       );
+      if (cashRows) {
+        await page.getByRole('tab', { name: 'Receipts', exact: true }).click();
+        await click('Find an older receipt');
+        await page.getByRole('textbox').fill(number);
+        await click('Find an older receipt');
+        await click(number);
+        await page.getByTestId('return-open').click({ timeout: 6000 });
+        await page.getByTestId('return-qty-0').fill('1');
+        await page.getByTestId('return-reason').fill('Wrong size');
+        await page.getByTestId('return-preview').click();
+        await expect(page.getByTestId('return-confirm')).toContainText('10.50');
+        await capture('cash-rows-review');
+        await page.getByTestId('return-confirm').click();
+        await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
+        await capture('cash-rows-return');
+        assert.equal(await stock(), before);
+        assert.equal(
+          (await db.collection('sales').findOne({ _id: sale._id })).sale_process,
+          'FullReturn'
+        );
+        return;
+      }
       const { reportPaymentEntries } = require('../src/helpers/reportable-sales');
       const reported = await db
         .collection('sales')

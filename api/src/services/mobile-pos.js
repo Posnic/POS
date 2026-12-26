@@ -1359,7 +1359,11 @@ async function receipts(req) {
   const page = rows.slice(0, 50);
   const canReturn = (row) =>
     row.sale.payment.method === 'cash' ||
+    (row.sale.payment.method === 'multiple' &&
+      req.query?.cashRows === '1' &&
+      require('./mobile-digital-refunds').cashOnly(row.sale.payment)) ||
     (req.query?.digital === '1' &&
+      ['upi', 'split'].includes(row.sale.payment.method) &&
       require('./mobile-digital-refunds').refundable(row.sale.payment) &&
       row.sale.payment.gatewayId === c.config.gateway?.id);
   const refunds =
@@ -1424,6 +1428,7 @@ async function receipts(req) {
         : {}),
       ...(row.sale.payment.method === 'multiple'
         ? {
+            ...(req.query?.cashRows === '1' && canReturn(row) ? { cashRows: true } : {}),
             tenders: row.sale.payment.rows.map(({ label, applied, change }) => ({
               label,
               applied,
