@@ -928,7 +928,9 @@ function planningExport(result, intent, operator) {
     !!plan.within_horizon,
     result.excluded,
     ...(plan.planning_item ? [plan.planning_item] : []),
-    rows.map((row) => row.item_id),
+    // A supplier or cost change matters to the purchase review even when
+    // the public quantity table looks identical. Keep costs off the CSV.
+    rows.map((row) => (intent === 'reorder_suggestions' ? row.planning_fingerprint : row.item_id)),
     digest,
   ]);
   return {

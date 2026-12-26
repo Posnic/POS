@@ -43855,7 +43855,7 @@ test('named reorder forecasts keep product scope through windows, export, review
  const query=await ask('Is Coke low on stock?');
  const scoped=await follow(query,'How much should I order for it?');
  assert.deepEqual(scoped.presentation.rows,[row]);
- const review=await follow(scoped,'Order these');
+ const review=await follow(scoped,'Prepare purchase orders for these recommendations');
  assert.deepEqual(review.presentation.rows,[['Valley','Coke',7,10]]);
  assert.equal(await orders.countDocuments({}),initial);
  const body={token:review.purchase_review};
@@ -52458,6 +52458,41 @@ async function forecastOrderFixture(t){
  const follow=(r,q='Order those items')=>post('ask',{question:q,conversation_id:r.conversation_id,client:{surface:'mobile'}});
  return {orders,items,report,follow};
 }
+test('purchase recommendations retain the report, require an exact scope and reject changed suppliers or costs',async t=>{
+ const {orders,items,report,follow}=await forecastOrderFixture(t);
+ const count=await orders.countDocuments({});
+ const single=()=>ask('How much should I order for Coffee?');
+ for(const question of ['Prepare purchase orders for these recommendations','Create a PO from this recommendation','Order the recommended quantity','Turn these suggestions into a purchase order']){
+   const review=await follow(await single(),question);
+   assert.ok(review.purchase_review,question+' '+review.answer);
+   assert.deepEqual(review.presentation.rows,[['Test Mill','Coffee',7,3.25]]);
+   assert.match(review.answer,/7 × Coffee.*Test Mill/);
+ }
+ const plural=await follow(await report(),'Please draft purchase orders for the recommended quantities');
+ assert.deepEqual(plural.presentation.rows.map(row=>row.slice(1,3)),[['Bread',14],['Coffee',7],['Rice',0.25]]);
+ for(const q of ['Create an order from that recommendation','Order these recommendations except Coffee','Prepare purchase orders for the first two suggestions','Order the recommended quantities at half price']){
+   const reply=await follow(await report(),q);
+   assert.ok(!reply.purchase_review&&!reply.action&&!reply.budget_review,q);
+   assert.match(reply.answer,/Which product|specify/);
+ }
+ const request='Prepare purchase orders for these recommendations';
+ for(const prior of [await ask('How to find low stock?'),await ask('Show low stock')]){
+   const reply=await follow(prior,request);
+   assert.ok(!reply.purchase_review&&!reply.action);
+   assert.match(reply.answer,/reorder quantities/);
+ }
+ for(const change of [{company_price:7},{supplier_id:new ObjectId(),supplier_name:'Other Mill'}]){
+   const forecast=await single();
+   await items.updateOne({...scope,name:'Coffee'},{$set:change});
+   const stale=await follow(forecast,request);
+   assert.ok(!stale.purchase_review&&!stale.action);
+   assert.match(stale.answer,/recommendations changed/i);
+ }
+ const fresh=await follow(await single(),request);
+ assert.deepEqual(fresh.presentation.rows,[['Other Mill','Coffee',7,7]]);
+ assert.equal(await orders.countDocuments({}),count);
+});
+
 test('forecast purchase follow-ups keep an empty plan empty even if a new product needs stock',async()=>{
  const empty=await ask('Recommend reorder quantities');
  assert.equal(empty.scope.product_count,0);
@@ -61911,6 +61946,10 @@ test('restocking from low stock keeps the budget, shows gaps and requires a fres
   assert.equal(gaps.action,undefined);
   const smaller=await follow('What about ₹250?');
   assert.equal(smaller.presentation.stats[1][1],'240.00');
+  const recommended=await follow('Create purchase orders for these recommendations');
+  assert.equal(recommended.scope.budget.limit,25000);
+  assert.deepEqual(recommended.presentation.rows,smaller.presentation.rows);
+  assert.ok(recommended.budget_review&&!recommended.purchase_review);
   const review=await follow('Can you make a purchase order for these?');
   assert.match(review.answer,/Review orders/);
   assert.equal(review.scope.budget.limit,25000);
