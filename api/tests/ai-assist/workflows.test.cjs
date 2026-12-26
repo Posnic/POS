@@ -77351,6 +77351,63 @@ test('sales comparisons require financial visibility for direct requests and sav
   await post('ask',{question,conversation_id:response.conversation_id},{...auth,status:403});
 });
 
+test('collected tax retains its combined basis on date changes, resets on a new subject and rechecks access',async t=>{
+  await useDailyReportClock(t);
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sale=(days,tax_amount,extra={})=>({...scope,date:day.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',tax_amount,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([sale(0,39),sale(1,17),sale(7,10),sale(1,800,{branch_id:otherBranch}),sale(1,900,{training:true})]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  for(const type of ['GST','VAT']){
+    const start=await ask('How much '+type+' did we collect in the last seven days?');
+    assert.equal(start.intent,'tax',start.answer);
+    assert.equal(start.metrics[0].value,'INR 56.00');
+    const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+    for(const [q,n] of [['What about yesterday?',17],['The last 7 days?',56],['Last 2 weeks?',66],
+      ['What about '+day.clone().subtract(1,'day').format('YYYY-MM-DD')+'?',17],['And today?',39]]){
+      const reply=await follow(q);
+      assert.equal(reply.intent,'tax',reply.answer);
+      assert.ok(reply.answer.includes('isolate '+type),reply.answer);
+      assert.equal(reply.metrics[0].value,'INR '+n+'.00');
+      if (n===66)assert.match(reply.answer,/14 days through today .*INR 66[.]00/);
+      assert.ok(!reply.action&&!reply.proposal);
+    }
+    const all=await follow('How much sales tax did we collect yesterday?');
+    assert.equal(all.intent,'tax');
+    assert.doesNotMatch(all.answer,/GST|VAT/);
+    assert.doesNotMatch((await follow('Today?')).answer,/GST|VAT/);
+    await follow('How to find low stock?');
+    assert.notEqual((await follow('Yesterday?')).intent,'tax');
+  }
+  const users=db.collection('users');
+  const first=await users.findOne({_id:cashier});
+  t.after(()=>users.updateOne({_id:cashier},{$set:{access:first.access}}));
+  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true,'access.dashboard.read':true,
+    'access.sales.session_filter':false,'access.report.read':true}});
+  const staff=await post('ask',{question:'How much VAT did we collect today?'},{bearer:staffToken});
+  assert.equal(staff.intent,'tax');
+  await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
+  const denied=await post('ask',{question:'Last 7 days?',conversation_id:staff.conversation_id},
+    {bearer:staffToken,status:403,envelope:true});
+  assert.equal(denied.data,null);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
+test('Community collected tax guidance keeps the period without revealing amounts',async()=>{
+  cloud=false;
+  const start=await ask('How much tax did we collect today?');
+  assert.equal(start.intent,'help');
+  for(const [question,range] of [['And yesterday?','yesterday'],['The last seven days?','last 7 days'],
+    ['Last month?','last month'],['Last 2 weeks?','last 14 days']]){
+    const reply=await post('ask',{question,conversation_id:start.conversation_id});
+    assert.equal(reply.intent,'help');
+    assert.ok(reply.answer.includes(range),reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.ok(!reply.metrics&&!reply.action&&!reply.presentation);
+  }
+});
+
 test('collected tax questions follow the requested period and distinguish all taxes from named rates',async()=>{
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',tax_amount:39};
   await db.collection('sales').insertMany([sale,{...sale,date:new Date(Date.now()-86400000),tax_amount:17},
