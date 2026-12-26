@@ -310,3 +310,54 @@ test('both register links respect the switch, preserve close-out and initialize 
     assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
   }
 });
+
+for (const salesPicker of [false, true]) {
+  test((salesPicker ? 'Checkout' : 'Login') + ' distinguishes a refused opening from a lost reply', () => {
+    const { JSDOM } = require('jsdom');
+    const selectId = salesPicker ? 'sales_choose_register_model' : 'choose_register_model';
+    const openId = salesPicker ? 'sales_open_register' : 'open_register_log';
+    const amountId = salesPicker ? 'sales_opening_float' : 'opening_float';
+    const dom = new JSDOM('<div><select id="' + selectId + '">' +
+      '<option value="one" data-name="Front">Front</option></select>' +
+      '<div class="register-inuse-note" role="status"></div></div>' +
+      '<input id="' + amountId + '" value="100.125">' +
+      '<button id="' + openId + '"></button><button class="register-refresh"></button>',
+      { runScripts: 'outside-only' });
+    const w = dom.window;
+    try {
+      const $ = w.$ = w.jQuery = require('jquery')(w);
+      const field = $('#' + selectId);
+      let reject;
+      let branch = 'branch-a';
+      w.PosnicPro = {
+        local: { get: () => branch },
+        i18n: { t: (key, fallback) => key === 'lang_you_do_not_have_permission_for_that' ? 'Permission refused' : fallback },
+        request: (params, ok, fail) => { reject = fail; },
+      };
+      const method = (name, next) => users.slice(users.indexOf('    ' + name + ': function'),
+        users.indexOf('    ' + next + ': function'));
+      w.eval('PosnicPro.users = {' + method('openingFloatError', 'fillRegisterSelect') +
+        method('canOpenRegister', 'restoreRegisterSession') +
+        method('submitSelectedRegister', 'registerMenuDetails') + '};');
+      const note = $('.register-inuse-note');
+      for (const [status, message, expected] of [
+        [403, 'Unauthorized', 'Permission refused'],
+        [403, 'Select your current outlet.', 'Select your current outlet.'],
+        [409, 'Already open', 'Already open'],
+        [0, '', 'Check the register status before trying again.'],
+        [503, 'Proxy failed', 'Check the register status before trying again.'],
+      ]) {
+        field.data('registerBranch', branch).data('registerPicker', () => {}).prop('disabled', false);
+        w.PosnicPro.users.submitSelectedRegister(field, () => assert.fail('failed opening marked successful'));
+        reject({ status, responseJSON: { message } });
+        assert.equal(note.text(), expected);
+        assert.equal($('#' + amountId).val(), '100.125');
+        assert.equal($('#' + openId).prop('disabled'), true);
+        assert.equal(w.document.activeElement, $('.register-refresh')[0]);
+      }
+      branch = 'branch-b';
+      reject({ status: 403, responseJSON: { message: 'Unauthorized' } });
+      assert.equal(note.text(), 'Check the register status before trying again.');
+    } finally { w.close(); }
+  });
+}

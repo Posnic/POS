@@ -130,8 +130,45 @@ async function inspectSummary(page, capture) {
         }
         if (width === 320) {
             const tabs = '#salereport_new .report-group-tabs a.nav-link';
-            const count = await page.$$eval(tabs, links => links.length);
-            assert.ok(count > 2);
+            // Every eligible destination must be reachable. An arbitrary minimum
+            // would miss a tab silently disappearing on a narrow till.
+            const navigation = await page.$$eval(tabs, links => {
+                const settings = JSON.parse(PosnicPro.local.get('general_settings') || '{}');
+                const expected = ['quickreport', 'salereport', 'returnreport', 'pendingreport'];
+                if (settings.cash_register_enable !== false) expected.push('registerreport');
+                if (PosnicPro.local.get('table_options') === 'enable') expected.push('kotreport');
+                if (settings.module_channels_enable !== false) expected.push('kioskreport');
+                return {expected, shown:links.map(link => link.hash.slice(2))};
+            });
+            console.log('STATE report routes', navigation.shown.join(','));
+            assert.deepEqual(navigation.shown, navigation.expected);
+            const count = navigation.shown.length;
+            // Replay a late branch-settings refresh without writing to the shop.
+            const refreshed = await page.evaluate(() => {
+                const raw = PosnicPro.local.get('general_settings');
+                const settings = JSON.parse(raw || '{}');
+                const header = document.querySelector('#salereport_new .breadcrumbbar');
+                const active = () => header.querySelector('.report-group-tabs a.active');
+                const register = () => !!header.querySelector('a[href="#/registerreport"]');
+                const apply = enabled => {
+                    PosnicPro.local.set('general_settings', JSON.stringify({...settings,cash_register_enable:enabled}));
+                    PosnicPro.settings.applyModuleNav();
+                };
+                try {
+                    active().focus();
+                    apply(true);
+                    const added = register() && document.activeElement === active();
+                    const original = active();
+                    apply(true);
+                    const retained = original === active();
+                    apply(false);
+                    return added && retained && !register() && document.activeElement === active();
+                } finally {
+                    PosnicPro.local.set('general_settings',raw);
+                    PosnicPro.settings.applyModuleNav();
+                }
+            });
+            assert.ok(refreshed, 'Late register settings must update navigation without losing focus');
             await page.focus(tabs);
             for (const step of [1, -1]) {
                 if (step < 0) await page.keyboard.down('Shift');

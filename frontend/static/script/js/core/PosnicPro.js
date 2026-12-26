@@ -3154,8 +3154,18 @@ PosnicPro = {
                 '<lang class="' + (i.t || '') + '">' + i.label + '</lang></a></li>';
         });
         html += '</ul></nav>';
-        header.children('.report-group-tabs').remove();
-        header.append($(html).on('focusin', '.nav-link', PosnicPro.revealReportTab));
+        var previous = header.children('.report-group-tabs');
+        // Keep translated labels, keyboard focus and scroll on unchanged settings.
+        if (previous.length === 1 && previous.data('reportMarkup') === html) return;
+        var focused = previous.find('.nav-link:focus').attr('href');
+        var tabs = $(html).data('reportMarkup', html).on('focusin', '.nav-link', PosnicPro.revealReportTab);
+        previous.remove();
+        header.append(tabs);
+        if (focused) {
+            var same = tabs.find('.nav-link').filter(function () { return this.getAttribute('href') === focused; });
+            var active = tabs.find('.nav-link.active');
+            (same.length ? same : active.length ? active : tabs.find('.nav-link').first()).trigger('focus');
+        }
     },
     revealReportTab: function () {
         // Native Tab can leave a partially visible link clipped. Move only
