@@ -2626,6 +2626,12 @@ class AskPosnicController {
             ' with ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax.';
+        if (state === 'community' && ['price', 'cost'].includes(op?.kind))
+          answer =
+            'Nothing changed. Open Inventory → Items and edit the product.\n' +
+            (op.kind === 'cost'
+              ? 'Under Price & Stock, update Cost and save.'
+              : 'Update the selling price and save.');
         if (state === 'community' && op?.kind === 'item_tax')
           answer =
             'Nothing changed. Open Inventory → Items.\nEdit the product, choose its tax and save.';
