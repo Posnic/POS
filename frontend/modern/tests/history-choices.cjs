@@ -206,12 +206,20 @@ module.exports = async function historyChoices(page,{origin,db}) {
     await page.waitForSelector('#posnic-desktop-fab.open',{hidden:true,timeout:3000});
  }
  const close='#sales_doc [data-t-title="lang_close_and_show_the_full_list"]';
+ const focusVisible=async()=>assert.ok(await page.evaluate(()=>{
+    const button=document.activeElement;
+    const style=getComputedStyle(button);
+    const rect=button.getBoundingClientRect();
+    return style.outlineStyle==='solid' && parseFloat(style.outlineWidth)>=2 &&
+        rect.left>=4 && rect.right<=innerWidth-4 && rect.top>=4 && rect.bottom<=innerHeight-4;
+ }), 'Returned bill needs a visible focus ring');
  const backAtBill=async action=>{
     await page.waitForFunction(()=>location.hash==='#/sales' &&
         !document.querySelector('#sales_detail_card').getClientRects().length &&
         document.activeElement.matches('#sales_list_rows .sl-bill button') &&
         document.activeElement.textContent==='QA-17-12' && PosnicPro.sales._lastHistoryQuery,
         {timeout:8000});
+    await focusVisible();
     console.log('STATE history focus returned',action);
  };
  await page.click(close);
@@ -237,6 +245,7 @@ module.exports = async function historyChoices(page,{origin,db}) {
  await page.waitForFunction(bill=>location.hash==='#/sales' &&
     PosnicPro.sales._lastHistoryQuery?.page===2 && document.activeElement.textContent===bill &&
     document.activeElement.matches('#sales_list_rows .sl-bill button'),{timeout:10000},secondBill);
+ await focusVisible();
  console.log('STATE page two focus',secondBill);
  await capture('history-return');
  await page.evaluate(()=>{location.hash='#/dashboard';});

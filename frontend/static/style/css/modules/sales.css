@@ -842,7 +842,13 @@ body.customer-display .contentbar {
     padding:0; max-width:100%; min-height:24px; overflow-wrap:anywhere;
 }
 #sales_list_rows .sl-bill button:hover { text-decoration:underline; }
-#sales_list_rows .sl-bill button:focus-visible { outline:2px solid var(--theme-primary-color); outline-offset:2px; }
+/* Scripted return from Close can follow pointer input. Keep the destination visible. */
+#sales #sales_list_rows .sl-bill button:focus {
+    outline:2px solid currentColor !important;
+    outline-offset:2px;
+    border-radius:3px;
+    box-shadow:none !important;
+}
 .saleshist-split #sales_list_rows :is(table, tbody) { display:block; width:100%; }
 .saleshist-split #sales_list_rows thead {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
