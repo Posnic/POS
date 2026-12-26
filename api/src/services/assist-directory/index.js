@@ -64,13 +64,25 @@ function permittedDirections(user, route, text, workflow) {
     return workflow.readOnlyGuide;
   return text;
 }
-function pageDirections(question, user) {
+function directionDestination(question) {
   const topic = directionQuestion(question);
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
-  const destination = topic.match(
+  return topic.match(
     /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
   )?.[1];
+}
+function mobileReport(question, user) {
+  const destination = directionDestination(question);
+  if (!destination) return null;
+  const guide = workflows.find((w) => w.aliases.includes(destination));
+  const access = pageAccess.get(guide?.page);
+  if (!user || !access || !guide?.mobileReport) return null;
+  const { moduleAccessAllowed } = require('../../utils/access-resolver');
+  return moduleAccessAllowed(user, ...access) ? guide.mobileReport : null;
+}
+function pageDirections(question, user) {
+  const destination = directionDestination(question);
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
     if (guide) return permittedDirections(user, guide.page, guide.directions || guide.guide, guide);
@@ -222,4 +234,4 @@ function needsDirections(question) {
     ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
   );
 }
-module.exports = { answer, supportGuide, needsDirections, pageDirections };
+module.exports = { answer, supportGuide, needsDirections, pageDirections, mobileReport };
