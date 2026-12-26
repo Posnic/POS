@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "කවුන්ටරයේ පණිවිඩ",
+  "lang_counter_acknowledge": "ලැබුණු බව තහවුරු කරන්න",
+  "lang_counter_acknowledged": "ලැබුණු බව තහවුරු කළා",
   "lang_more_branches": "වෙනත් ශාඛා",
   "lang_request_offline_branch": "නොබැඳි ශාඛාවක් ඉල්ලන්න",
   "lang_offline_branch_request": "නොබැඳි ශාඛා ඉල්ලීම",

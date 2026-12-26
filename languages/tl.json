@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Mga mensahe sa kaha",
+  "lang_counter_acknowledge": "Kumpirmahin ang pagtanggap",
+  "lang_counter_acknowledged": "Nakumpirma ang pagtanggap",
   "lang_more_branches": "Iba pang sangay",
   "lang_request_offline_branch": "Humiling ng offline na sangay",
   "lang_offline_branch_request": "Kahilingan sa offline na sangay",

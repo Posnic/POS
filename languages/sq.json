@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Mesazhe për arkën",
+  "lang_counter_acknowledge": "Konfirmo marrjen",
+  "lang_counter_acknowledged": "Marrja u konfirmua",
   "lang_more_branches": "Degë të tjera",
   "lang_request_offline_branch": "Kërko degë pa internet",
   "lang_offline_branch_request": "Kërkesë për degë pa internet",

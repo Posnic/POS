@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Kassaberichten",
+  "lang_counter_acknowledge": "Ontvangst bevestigen",
+  "lang_counter_acknowledged": "Ontvangst bevestigd",
   "lang_more_branches": "Meer vestigingen",
   "lang_request_offline_branch": "Offline vestiging aanvragen",
   "lang_offline_branch_request": "Aanvraag offline vestiging",

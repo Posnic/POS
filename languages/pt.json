@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Mensagens do caixa",
+  "lang_counter_acknowledge": "Confirmar recebimento",
+  "lang_counter_acknowledged": "Recebimento confirmado",
   "lang_more_branches": "Mais filiais",
   "lang_request_offline_branch": "Solicitar filial offline",
   "lang_offline_branch_request": "Pedido de filial offline",

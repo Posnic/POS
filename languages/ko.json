@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "계산대 메시지",
+  "lang_counter_acknowledge": "수신 확인",
+  "lang_counter_acknowledged": "수신 확인됨",
   "lang_more_branches": "다른 지점",
   "lang_request_offline_branch": "오프라인 지점 요청",
   "lang_offline_branch_request": "오프라인 지점 요청 내역",

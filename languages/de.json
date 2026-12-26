@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Kassennachrichten",
+  "lang_counter_acknowledge": "Empfang bestätigen",
+  "lang_counter_acknowledged": "Empfang bestätigt",
   "lang_more_branches": "Weitere Filialen",
   "lang_request_offline_branch": "Filiale für Offlinebetrieb anfordern",
   "lang_offline_branch_request": "Anfrage für Offlinebetrieb",

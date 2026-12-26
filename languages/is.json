@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Skilaboð til kassa",
+  "lang_counter_acknowledge": "Staðfesta móttöku",
+  "lang_counter_acknowledged": "Móttaka staðfest",
   "lang_more_branches": "Fleiri útibú",
   "lang_request_offline_branch": "Sækja um útibú án nettengingar",
   "lang_offline_branch_request": "Beiðni um útibú án nettengingar",

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Meddelanden till kassan",
+  "lang_counter_acknowledge": "Bekräfta mottagande",
+  "lang_counter_acknowledged": "Mottagande bekräftat",
   "lang_more_branches": "Fler filialer",
   "lang_request_offline_branch": "Begär offlinefilial",
   "lang_offline_branch_request": "Begäran om offlinefilial",

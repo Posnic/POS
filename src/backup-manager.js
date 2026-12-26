@@ -297,6 +297,7 @@ class BackupManager {
       return {
         success: true,
         path: backupFolder,
+        ...(options._ownerCopy === true ? { verifiedAtCreation: true } : {}),
         collections: collections.length,
         totalDocuments: totalDocs,
         size: totalSize,
@@ -561,6 +562,25 @@ class BackupManager {
 
   // ============== RESTORE OPERATIONS ==============
 
+  static _restoreSyncState(docs) {
+    // Never transfer the previous terminal's approvals, readiness or inbox.
+    // Keep unsent replies bound to the original tenant, register and device.
+    return docs.flatMap(doc => {
+      if (doc._id === '__lan_authority') return [];
+      if (doc.type === 'counter-v1') {
+        if (!doc.responses?.length) return [];
+        const { _id, type, tenantDb, deviceId, revision, key, responses } = doc;
+        return [{ _id, type, tenantDb, deviceId, revision, key, responses }];
+      }
+      if (doc._id === '__status' && doc.replicaReady) {
+        const copy = { ...doc, initialSyncComplete: false };
+        delete copy.replicaReady;
+        return [copy];
+      }
+      return [doc];
+    });
+  }
+
   /**
    * Restore database from a backup folder
    * @param {string} backupFolder - Absolute path to backup folder
@@ -659,8 +679,9 @@ class BackupManager {
         // A detached replica can still contain the only copy of a sale.
         // Standalone tills also record markers, but have no sync history.
         const projection = { projection: { _id: 1 } };
-        if (await db.collection('_posnic_sync').findOne({}, projection) &&
-            await db.collection('sync_outbox').findOne({}, projection)) {
+        const sync = db.collection('_posnic_sync');
+        if (await sync.findOne({ type: 'counter-v1', 'responses.0': { $exists: true } }, projection) ||
+            (await sync.findOne({}, projection) && await db.collection('sync_outbox').findOne({}, projection))) {
           throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
         }
         const restored = [];
@@ -689,16 +710,7 @@ class BackupManager {
               docs = docs.map(d => BackupManager._repairLegacyDoc(d));
             }
             
-            // A restored machine must receive its own current terminal approvals and readiness checks.
-            if (collInfo.name === '_posnic_sync') {
-              docs = docs.filter(doc => doc._id !== '__lan_authority');
-              for (const doc of docs) {
-                if (doc._id === '__status' && doc.replicaReady) {
-                  delete doc.replicaReady;
-                  doc.initialSyncComplete = false;
-                }
-              }
-            }
+            if (collInfo.name === '_posnic_sync') docs = BackupManager._restoreSyncState(docs);
             const collection = db.collection(collInfo.name);
             
             // Drop existing if requested

@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Messaggi per la cassa",
+  "lang_counter_acknowledge": "Conferma ricezione",
+  "lang_counter_acknowledged": "Ricezione confermata",
   "lang_more_branches": "Altre sedi",
   "lang_request_offline_branch": "Richiedi sede offline",
   "lang_offline_branch_request": "Richiesta sede offline",

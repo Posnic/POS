@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Mensajes de caja",
+  "lang_counter_acknowledge": "Confirmar recepción",
+  "lang_counter_acknowledged": "Recepción confirmada",
   "lang_more_branches": "Más sucursales",
   "lang_request_offline_branch": "Solicitar sucursal sin conexión",
   "lang_offline_branch_request": "Solicitud de sucursal sin conexión",

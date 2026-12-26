@@ -98,3 +98,25 @@ test('a server serves only its exact prepared scope and never self-expands', asy
     read.mockRestore();
   }
 });
+
+test('counter message reads recheck both the cashier and the live register directory', async () => {
+  const { registeredUser } = require('../../../src/utils/managed-profile');
+  const branch = '1'.repeat(24);
+  const register = '2'.repeat(24);
+  const actor = '3'.repeat(24);
+  const license = '4'.repeat(24);
+  const records = {
+    users: { registers: [register] },
+    branches: { register: [{ register_id: register }] },
+  };
+  const model = { getCollection: (name) => ({ findOne: async () => records[name] }) };
+  const check = () => registeredUser(model, branch, register, actor, license);
+  expect(await check()).toBe(true);
+  records.users.registers = ['5'.repeat(24)];
+  expect(await check()).toBe(false);
+  records.users.registers = [register];
+  records.branches.register = [];
+  expect(await check()).toBe(false);
+  records.users = null;
+  expect(await check()).toBe(false);
+});

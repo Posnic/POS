@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Sporočila za blagajno",
+  "lang_counter_acknowledge": "Potrdi prejem",
+  "lang_counter_acknowledged": "Prejem potrjen",
   "lang_more_branches": "Več poslovalnic",
   "lang_request_offline_branch": "Zahtevaj poslovalnico brez povezave",
   "lang_offline_branch_request": "Zahteva za poslovalnico brez povezave",

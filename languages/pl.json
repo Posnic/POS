@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Wiadomości dla kasy",
+  "lang_counter_acknowledge": "Potwierdź odbiór",
+  "lang_counter_acknowledged": "Odbiór potwierdzony",
   "lang_more_branches": "Więcej oddziałów",
   "lang_request_offline_branch": "Poproś o oddział offline",
   "lang_offline_branch_request": "Wniosek o oddział offline",

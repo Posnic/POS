@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Pénztári üzenetek",
+  "lang_counter_acknowledge": "Átvétel igazolása",
+  "lang_counter_acknowledged": "Átvétel igazolva",
   "lang_more_branches": "További üzletek",
   "lang_request_offline_branch": "Offline üzlet igénylése",
   "lang_offline_branch_request": "Offline üzletkérelem",

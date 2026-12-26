@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "ಕೌಂಟರ್ ಸಂದೇಶಗಳು",
+  "lang_counter_acknowledge": "ಸ್ವೀಕೃತಿಯನ್ನು ದೃಢೀಕರಿಸಿ",
+  "lang_counter_acknowledged": "ಸ್ವೀಕೃತಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ",
   "lang_more_branches": "ಇತರ ಶಾಖೆಗಳು",
   "lang_request_offline_branch": "ಆಫ್‌ಲೈನ್ ಶಾಖೆ ಕೇಳಿ",
   "lang_offline_branch_request": "ಆಫ್‌ಲೈನ್ ಶಾಖೆಯ ವಿನಂತಿ",

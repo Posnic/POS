@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Poruke za kasu",
+  "lang_counter_acknowledge": "Potvrdi prijem",
+  "lang_counter_acknowledged": "Prijem potvrđen",
   "lang_more_branches": "Više poslovnica",
   "lang_request_offline_branch": "Zatraži poslovnicu bez mreže",
   "lang_offline_branch_request": "Zahtjev za poslovnicu bez mreže",

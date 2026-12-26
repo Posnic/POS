@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "Kases ziņojumi",
+  "lang_counter_acknowledge": "Apstiprināt saņemšanu",
+  "lang_counter_acknowledged": "Saņemšana apstiprināta",
   "lang_more_branches": "Citas filiāles",
   "lang_request_offline_branch": "Pieprasīt filiāli bezsaistei",
   "lang_offline_branch_request": "Bezsaites filiāles pieprasījums",

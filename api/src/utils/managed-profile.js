@@ -58,6 +58,7 @@ async function assignmentFor(db) {
       Array.isArray(ready.branches)
         ? {
             deviceId: binding.deviceId,
+            tenantDb: binding.tenantDb,
             deviceType: policy.deviceType,
             revision: policy.revision,
             registers: policy.registers,
@@ -184,6 +185,10 @@ async function register(model, branchId, registerId, userId, licenseId) {
   if (!registerId || !branchId || !userId || !licenseId) return false;
   const sync = await model.getCollection('_posnic_sync');
   if (!(await permitted({ collection: () => sync }, branchId, registerId))) return false;
+  return registeredUser(model, branchId, registerId, userId, licenseId);
+}
+
+async function registeredUser(model, branchId, registerId, userId, licenseId) {
   const license = new ObjectId(String(licenseId));
   const branch = new ObjectId(String(branchId));
   const actor = await (
@@ -216,4 +221,12 @@ async function register(model, branchId, registerId, userId, licenseId) {
     )
   );
 }
-module.exports = { permitted, register, branchRequest, preparedEntries, assignedRegisters };
+module.exports = {
+  assignmentFor,
+  permitted,
+  register,
+  registeredUser,
+  branchRequest,
+  preparedEntries,
+  assignedRegisters,
+};

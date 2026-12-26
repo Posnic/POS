@@ -1,4 +1,7 @@
 {
+  "lang_counter_messages": "கவுண்டருக்கான செய்திகள்",
+  "lang_counter_acknowledge": "பெற்றதை உறுதிசெய்",
+  "lang_counter_acknowledged": "பெற்றது உறுதிசெய்யப்பட்டது",
   "lang_more_branches": "மற்ற கிளைகள்",
   "lang_request_offline_branch": "இணையமில்லா கிளையைக் கோரவும்",
   "lang_offline_branch_request": "இணையமில்லா கிளைக் கோரிக்கை",

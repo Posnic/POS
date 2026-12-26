@@ -3046,6 +3046,37 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     color: #ffb224;
 }
 
+/* The till bell opens over checkout. Keep actions distinct from disabled controls. */
+#dropdown-notification section:has(+ #bell_feed_list) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--theme-card-bg, #fff);
+}
+#dropdown-notification section:has(+ #bell_feed_list) small {
+    color: var(--theme-text-muted, #46566c);
+    margin-bottom: 8px;
+}
+#dropdown-notification section:has(+ #bell_feed_list) button {
+    min-height: 36px;
+    margin-bottom: 4px;
+    border: 1px solid #aebed1;
+    border-radius: 6px;
+    background: #fff;
+    color: #203a53;
+    font-weight: 600;
+}
+#dropdown-notification section:has(+ #bell_feed_list) .border-bottom button:first-of-type {
+    background: #126552;
+    border-color: #126552;
+    color: #fff;
+}
+#dropdown-notification section:has(+ #bell_feed_list) button:hover { filter: brightness(.93); }
+#dropdown-notification section:has(+ #bell_feed_list) button:focus-visible {
+    outline: 3px solid #2977bf;
+    outline-offset: 2px;
+}
+#dropdown-notification #bell_feed_push:empty { display: none !important; }
+
 #bell_feed_foot {
     border-top: 1px solid rgba(127, 127, 127, 0.18);
     padding: 10px 16px;

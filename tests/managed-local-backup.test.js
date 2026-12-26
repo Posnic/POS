@@ -29,10 +29,17 @@ test('only the running agent can request a fixed local copy and see its result',
   child.emit('message', failed);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(replies[1], { type: 'local-backup-result-v1', id: failed.id, outcome: 'failed' });
+  manager.backup = async () => ({ success: true, verifiedAtCreation: true, path: 'private' });
+  const checked = { ...job, id: randomUUID() };
+  child.emit('message', checked);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies[2], {
+    type: 'local-backup-result-v1', id: checked.id, outcome: 'completed', verifiedAtCreation: true
+  });
   manager._generation++;
   child.emit('message', { ...job, id: randomUUID() });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(replies.length, 2);
+  assert.equal(replies.length, 3);
 });
 
 test('an owner copy preserves existing local backups even when retention is enabled', async t => {
