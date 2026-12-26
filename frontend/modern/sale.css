@@ -236,6 +236,7 @@
     .modern-sale .coupon-more[open] > div { position: static; }
 }
 .modern-sale .kb-tools > :is(#coupon,#staff-tip,#charges) { max-width: 18em; overflow-wrap: anywhere; font-weight: 600; }
+.modern-sale #charges bdi:first-child { display: inline-block; max-inline-size: 12em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
 .modern-sale .bill-actions button { flex: 1 1 115px; overflow-wrap: anywhere; }
 .modern-sale #sale-coupon { width: min(400px,95vw); }
 .modern-sale #sale-coupon form { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }

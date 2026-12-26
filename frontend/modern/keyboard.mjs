@@ -450,14 +450,14 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             for(const el of lines.querySelectorAll('.kb-amount'))el.textContent='…';
             sync();
         },
-        price(cart,{items,header}){
+        price(cart,{items,header,tax}){
             pricing=false;
             resetHelp();
             let i=0;
             for(const {row} of cart.values())row.querySelector('.kb-amount').textContent=money(items[i++].total);
             facts.replaceChildren();
             for(const [label,value] of [[t('lang_lines','Lines'),cart.size],
-                [t('lang_tax','Tax'),money(items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
+                [t('lang_tax','Tax'),money(tax ?? items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
                 [t('lang_modern_order_discount',t('lang_discount_title','Order discount')),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
                 if(value===null)continue;
                 const part=make('div','');

@@ -178,6 +178,15 @@ export function mountCharges(root,{actions,t=(_,text)=>text,on,signal,money,loca
         accepted=charges;
         launch.hidden=empty;
         place(!empty && charges.length>0);
-        launch.textContent=charges.length?title+' ('+editAmount(charges.length)+')':t('lang_add_charge','Add charge');
+        if(!charges.length){
+            launch.textContent=t('lang_add_charge','Add charge');
+            launch.removeAttribute('aria-label');
+            return;
+        }
+        const label=charges.length===1?charges[0].name:title+' ('+editAmount(charges.length)+')';
+        const total=charges.reduce((sum,fee)=>sum+fee.amount+(fee.tax_amount||0),0);
+        const formatted=money(total);
+        launch.replaceChildren(isolated(label),' · ',isolated(formatted));
+        launch.setAttribute('aria-label',t('lang_action_edit','Edit')+' '+title+' · '+label+' '+formatted);
     };
 }

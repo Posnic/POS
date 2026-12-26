@@ -61,6 +61,8 @@ module.exports=async function chargeFlow(page,{db,origin}){
     await page.click('#sale-charges .primary');
     await due('45.25');
     await wait('.kb-tools > #charges');
+    assert.match(await page.$eval('.kb-facts',el=>el.innerText),/0[.]25/);
+    assert.match(await page.$eval('#charges',el=>el.innerText),/Delivery.*5[.]25/s);
     for(const layout of ['modern','grid','keyboard']){
         await page.select('.layout-choice',layout);
         await wait('#charges');
