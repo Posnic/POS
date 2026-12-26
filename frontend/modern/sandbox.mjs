@@ -247,19 +247,45 @@ async function start(client) {
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
-        savedPreview:session.canPreview?options=>savedPreview({...options,async readPayment(){
-            check();
-            const result=await post('sales/keyboard-receipt',{
-                saleId:options.saved._id,...shift,expectedBranch:session.branch,expectedUser:session.user
-            });
-            check();
-            const minor=n=>Math.round(n*10**session.digits);
-            if(result.bill!==options.saved.sale_number || !Array.isArray(result.payments) ||
-                result.payments.reduce((sum,p)=>sum+minor(p.amount),0)!==minor(options.total))throw Error();
-            const cash=result.payments.find(p=>p.method==='Cash')?.amount;
-            if(result.change>0 && (!cash || minor(result.received)-minor(result.change)!==minor(cash)))throw Error();
-            return result;
-        }}):undefined,
+        savedPreview:session.canPreview?options=>savedPreview({...options,locale,
+            async reviewCorrection(id){
+                check();
+                const data=await new Promise((resolve,reject)=>client.get({
+                    url:'sales/payment-correction/'+id,timeout:15000,quietStatuses:[403,404,409,422]
+                },resolve,()=>reject(Error())));
+                check();
+                if(!data.enabled || data.saleId!==id || data.bill!==options.saved.sale_number ||
+                    !data.methods?.length || !data.revision || !data.payments?.length)throw Error();
+                const scale=10**data.money.currencyDigits;
+                const total=data.payments.reduce((n,row)=>n+Math.round(row.amount*scale),0)/scale;
+                if(total!==options.total)throw Error();
+                return {...data,total};
+            },
+            async saveCorrection(id,request){
+                check();
+                try{
+                    const result=await post('sales/payment-correction/'+id,request);
+                    check();
+                    return result;
+                }catch(error){
+                    error.uncertain=!error.status || error.status>=500;
+                    throw error;
+                }
+            },
+            async readPayment(){
+                check();
+                const result=await post('sales/keyboard-receipt',{
+                    saleId:options.saved._id,...shift,expectedBranch:session.branch,expectedUser:session.user
+                });
+                check();
+                const minor=n=>Math.round(n*10**session.digits);
+                if(result.bill!==options.saved.sale_number || !Array.isArray(result.payments) ||
+                    result.payments.reduce((sum,p)=>sum+minor(p.amount),0)!==minor(options.total))throw Error();
+                const cash=result.payments.find(p=>p.method==='Cash')?.amount;
+                if(result.change>0 && (!cash || minor(result.received)-minor(result.change)!==minor(cash)))throw Error();
+                return result;
+            }
+        }):undefined,
         pendingPoints:session.pointsReview ? async ()=>{
             check();
             const result=await post('sales/keyboard-points-pending',{

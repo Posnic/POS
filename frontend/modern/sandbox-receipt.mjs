@@ -1,6 +1,7 @@
+import { mountPaymentCorrection } from './payment-correction.mjs';
 import { tenderLabel } from './tender.mjs';
 // Keep previews ephemeral. Printing never resubmits an order or opens a drawer.
-export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,status,mobileStatus,readPayment,refreshed,customer,open,t,money}){
+export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,status,mobileStatus,readPayment,refreshed,customer,open,t,money,locale,reviewCorrection,saveCorrection}){
     const unavailable=t('lang_print_unavailable','Print unavailable');
     let busy=false;
     async function show(){
@@ -58,6 +59,7 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
         const paid=append(body,'dl','');
         const notice=append(dialog,'p','');
         notice.setAttribute('role','status');
+        let editor;
         function render(){
             paid.replaceChildren();
             body.hidden=!current;
@@ -80,19 +82,46 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
         const printLabel=print.textContent;
         const retry=t('lang_desktop_retry','Try again');
         if(!current)print.textContent=retry;
-        print.onclick=async()=>{
+        const updateEditor=()=>{
+            if(!editor && current?.canCorrect){
+                editor=mountPaymentCorrection(root,dialog,{
+                    on:(el,event,handler)=>el.addEventListener(event,handler),t,locale,
+                    save:saveCorrection,
+                    onBusy(){
+                        print.disabled=editor.pending;
+                        editor.trigger.setAttribute('aria-busy',String(editor.pending));
+                    },
+                    async prepare(id){
+                        try{return await reviewCorrection(id);}
+                        catch{
+                            notice.hidden=false;
+                            notice.textContent=t('lang_retail_reopen','Reopen the receipt and check the bill and cash before trying again.');
+                            return null;
+                        }
+                    },
+                    changed:()=>refresh(false)
+                });
+                footer.prepend(editor.trigger);
+            }
+            editor?.offer(saved,current?.canCorrect?{}:null);
+        };
+        updateEditor();
+        print.onclick=()=>refresh(true);
+        async function refresh(printRequested){
             if(print.disabled)return;
             print.disabled=true;
+            if(editor)editor.trigger.disabled=true;
             try{
                 let next;
                 try{next=await readPayment();}catch{next=null;}
                 if(!dialog.open || !root.isConnected)return;
-                if(next && JSON.stringify(current)===JSON.stringify(next)){
+                if(printRequested && next && JSON.stringify(current)===JSON.stringify(next)){
                     window.print();
                     return;
                 }
                 current=next;
                 render();
+                updateEditor();
                 print.textContent=current?printLabel:retry;
                 if(current){
                     notice.hidden=false;
@@ -101,10 +130,11 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
                 }
             }finally{
                 print.disabled=false;
-                if(dialog.open && document.activeElement===document.body)print.focus();
+                if(editor)editor.trigger.disabled=false;
+                if(dialog.open && (!printRequested || document.activeElement===document.body))print.focus();
             }
-        };
-        dialog.onclose=()=>{dialog.remove();search.focus();};
+        }
+        dialog.onclose=()=>{editor?.dispose();dialog.remove();search.focus();};
         root.append(dialog);
         dialog.showModal();
         print.focus();

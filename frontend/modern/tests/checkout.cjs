@@ -56,6 +56,7 @@ module.exports=async function checkout(page,db,session){
     assert.match(text,/Croissant/);
     assert.match(text,/Sandbox Till Sample/);
     assert.doesNotMatch(text,/NaN/);
+    assert.equal(await page.$('.sandbox-receipt #correct-payment'),null);
     await shot('preview');
     if(process.env.BOARD)await page.pdf({path:require('node:path').join(process.env.BOARD,'buyer-preview.pdf'),format:'A5'});
     await page.emulateMediaType('print');
@@ -224,9 +225,41 @@ module.exports=async function checkout(page,db,session){
         assert.equal(await receiptStatus(sale._id,{amount:1}),400);
         assert.equal(await receiptStatus(other),409);
         await db.collection('branches').updateOne({_id:sale.branch_id},{$set:{allow_payment_correction:true}});
+        if(process.argv.includes('--receipt-layouts')){
+            const sales=db.collection('sales');
+            assert.equal(sale._syncMeta?.src,undefined);
+            await sales.updateOne({_id:sale._id},{$set:{'_syncMeta.src':'remote'}});
+            await tabTo('.sandbox-preview');await press('Enter');
+            await wait('.sandbox-receipt dl');
+            assert.equal(await page.$('#correct-payment'),null);
+            await press('Escape');
+            await wait('#product-query:focus');
+            await sales.updateOne({_id:sale._id},{$unset:{'_syncMeta.src':''}});
+            for(const layout of ['modern','grid']){
+                await page.select('.layout-choice',layout);
+                await shot('saved-'+layout);
+                const preview=await page.evaluateHandle(()=>[...document.querySelectorAll('.sandbox-preview')]
+                    .find(button=>button.checkVisibility() && button.offsetWidth>0));
+                assert.ok(preview.asElement(),'Visible preview in '+layout);
+                await preview.asElement().click();
+                await wait('#correct-payment');
+                await page.click('#correct-payment');
+                await wait('#payment-review[open] input:focus');
+                await shot('correction-'+layout);
+                await page.click('#payment-review footer button:first-child');
+                await wait('#correct-payment:focus');
+                await press('Escape');
+                await page.waitForFunction(()=>!document.querySelector('#payment-review,.sandbox-receipt'));
+            }
+            await page.select('.layout-choice','keyboard');
+            await press('F2');
+            console.log('STATE imported sale read-only, Modern and Touch correction cancel and cleanup');
+        }
         await tabTo('.sandbox-preview');await press('Enter');
         await wait('.sandbox-receipt[open]');
-        await page.evaluate(async id=>{
+        if(process.argv.includes('--edit-payment')){
+            await editPayment(page,shot);
+        }else await page.evaluate(async id=>{
             const client=window.PosnicPro;
             const url='sales/payment-correction/'+id;
             const review=await new Promise((resolve,reject)=>client.get({url},resolve,()=>reject(Error('Correction review'))));
@@ -238,7 +271,9 @@ module.exports=async function checkout(page,db,session){
             window.print=()=>{window.printAttempts=(window.printAttempts||0)+1;};
         },String(sale._id));
         const print='.sandbox-receipt footer button:last-child';
-        await tabTo(print);await press('Enter');
+        if(!process.argv.includes('--edit-payment')){
+            await tabTo(print);await press('Enter');
+        }
         await wait('.sandbox-receipt [role=status]:not([hidden])');
         const checkCard=async()=>{
             const text=await page.$eval('.sandbox-receipt dl:last-of-type',el=>el.innerText);
@@ -277,6 +312,83 @@ module.exports=async function checkout(page,db,session){
     }
     console.log('Customer creation, lookup, F7 preview and saved split passed');
 };
+
+async function editPayment(page,shot){
+    const press=k=>page.keyboard.press(k);
+    const wait=s=>page.waitForSelector(s,{visible:true,timeout:6000});
+    const tab=async selector=>{
+        for(let n=0;n<25;n++){
+            if(await page.evaluate(s=>document.activeElement.matches(s),selector))return;
+            await press('Tab');
+        }
+        throw Error('Cannot reach '+selector);
+    };
+    await page.evaluate(()=>{window.print=()=>{window.printAttempts=(window.printAttempts||0)+1;};});
+    await wait('#correct-payment');
+    await shot('payment-entry');
+    await tab('#correct-payment');await press('Enter');
+    await wait('#payment-review[open] input:focus');
+    await shot('payment-editor');
+    const viewport=page.viewport();
+    try{
+        await page.setViewport({width:360,height:640});
+        assert.ok(await page.$eval('#payment-review',el=>el.scrollWidth<=el.clientWidth+1 &&
+            [...el.querySelectorAll('.pc-rows button')].every(b=>b.offsetHeight>=44 && b.offsetWidth>=44)));
+        await shot('payment-small');
+        assert.ok(await page.$eval('#payment-review',el=>{
+            const rect=el.getBoundingClientRect();
+            return [...el.querySelectorAll('footer button:not([hidden]),select,.pc-rows input')].every(field=>{
+                const r=field.getBoundingClientRect();
+                return r.top>=rect.top && r.bottom<=rect.bottom &&
+                    field.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+            });
+        }));
+    }finally{await page.setViewport(viewport);}
+    await press('Escape');
+    await wait('#correct-payment:focus');
+    await press('Enter');await wait('#payment-review[open] input:focus');
+    if(process.argv.includes('--full-method')){
+        await tab('.pc-rows input[name="Card"]');
+        await press('Tab');await press('Enter');
+        await wait('#payment-review select:focus');
+        assert.deepEqual(await page.$$eval('.pc-rows input',els=>els.filter(e=>e.value).map(e=>[e.name,e.value])),[['Card','40.00']]);
+    }else for(const method of await page.$$eval('.pc-rows input',els=>els.map(e=>e.name))){
+        await tab('.pc-rows input[name="'+method+'"]');
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await press('Backspace');
+        if(method==='Card')await page.keyboard.type('40');
+    }
+    await tab('#payment-review select');await press('ArrowDown');
+    await tab('#payment-review button[type=submit]');await press('Enter');
+    await wait('#payment-review .pc-decision:not([hidden])');
+    await shot('payment-confirm');
+    const closed=()=>page.waitForFunction(()=>!document.querySelector('#payment-review[open]'),{timeout:6000});
+    if(!process.argv.includes('--lost-correction')){
+        await press('Enter');
+        await closed();
+        return;
+    }
+    const session=await page.createCDPSession(),attempts=[];
+    await session.send('Fetch.enable',{patterns:[{urlPattern:'*/sales/payment-correction/*',requestStage:'Response'}]});
+    session.on('Fetch.requestPaused',async({requestId,request,responseStatusCode})=>{
+        if(request.method==='POST' && responseStatusCode===200){
+            attempts.push(JSON.parse(request.postData));
+            if(attempts.length===1)return session.send('Fetch.failRequest',{requestId,errorReason:'ConnectionClosed'});
+        }
+        await session.send('Fetch.continueRequest',{requestId});
+    });
+    try{
+        await press('Enter');
+        await wait('#payment-review [role=alert]:not(:empty)');
+        await wait('#payment-review footer button:last-child:focus');
+        await shot('correction-retry');
+        await press('Enter');
+        await closed();
+        assert.equal(attempts.length,2);
+        assert.deepEqual(attempts[0],attempts[1]);
+        console.log('STATE interrupted correction reused the same request and amounts');
+    }finally{await session.detach();}
+}
 
 // Lose only the first response, after the real server has committed the order.
 async function recoverSplit(page,db,shot,expected=2){

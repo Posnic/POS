@@ -197,6 +197,7 @@ async function keyboardSale(req, res, next, operation) {
             projection: {
               sales_id: 1,
               sales_total: 1,
+              '_syncMeta.src': 1,
               payment_corrections: { $slice: -1 },
               multi_payment: 1,
               payment_mode: 1,
@@ -212,6 +213,11 @@ async function keyboardSale(req, res, next, operation) {
         return res.json({
           bill: sale.sales_id,
           corrected: !!sale.payment_corrections?.length,
+          canCorrect:
+            payments.length > 0 &&
+            [true, 'true'].includes(branch.allow_payment_correction) &&
+            !require('../utils/register-authority').isReplica(sale) &&
+            require('../utils/branch-access').allowed(req.user, 'sales'),
           payments,
           received: sale.cash_received,
           change: sale.change_due,

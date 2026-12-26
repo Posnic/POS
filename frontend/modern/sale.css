@@ -1633,12 +1633,29 @@
 .modern-sale #payment-review :is(.pc-original,.pc-decision)>div,.modern-sale #payment-review .pc-rows label {
     display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-variant-numeric:tabular-nums;
 }
+.modern-sale #payment-review .pc-rows>div { display:flex; align-items:center; gap:8px; }
+.modern-sale #payment-review .pc-rows label { flex:1; min-width:0; }
+.modern-sale #payment-review .pc-rows button { min-height:44px; min-width:44px; padding-inline:10px; }
 .modern-sale #payment-review .pc-rows input { width:9em; max-width:100%; text-align:end; }
 .modern-sale #payment-review :is(label,select,bdi,button) { max-width:100%; overflow-wrap:anywhere; }
 .modern-sale #payment-review :is(select,label>span+input) { width:100%; margin-top:5px; }
 .modern-sale #payment-review [role=status] { text-align:end; font-weight:600; }
 .modern-sale #payment-review [role=alert]:empty { display:none; }
 .modern-sale #payment-review p { margin:0; }
+.modern-sale #payment-review footer {
+    position:sticky; inset-block-end:0; background:var(--paper); padding-block:5px;
+}
+.modern-sale #payment-review :is(select,input,button) { scroll-margin-block-end:80px; }
+@media (max-height:720px), (max-width:480px) {
+    .modern-sale #payment-review { padding:12px; }
+    .modern-sale #payment-review :is(form,.pc-edit,.pc-rows,.pc-decision) { gap:6px; }
+    .modern-sale #payment-review .pc-original { display:flex; flex-wrap:wrap; padding:8px; gap:4px 10px; }
+    .modern-sale #payment-review .pc-original strong { flex-basis:100%; }
+    .modern-sale #payment-review .pc-original>div { display:grid; gap:0; }
+    .modern-sale #payment-review .pc-original>div bdi:last-child { font-weight:600; }
+    .modern-sale #payment-review h2 { font-size:1.25em; }
+    .modern-sale #payment-review footer { padding-block:3px; gap:8px; }
+}
 .modern-sale #payment-review [hidden] { display:none!important; }
 .modern-sale #correct-payment,.modern-sale #correct-bill { grid-column:1/-1; }
 .modern-sale #saved-receipt :is(#receipt-heading,.receipt-exchanges) bdi {
@@ -1847,6 +1864,8 @@
 .modern-sale .sandbox-receipt {
     inline-size:min(30rem,92vw); box-sizing:border-box; overflow-wrap:anywhere;
 }
+.modern-sale .sandbox-receipt > footer:has(#correct-payment) { flex-wrap:wrap; }
+.modern-sale .sandbox-receipt #correct-payment { margin-inline-end:auto; white-space:normal; min-height:44px; }
 .modern-sale .sandbox-receipt > section[hidden] { display:none; }
 .modern-sale .sandbox-receipt > section { display:block; padding:0; overflow:visible; }
 @media screen {

@@ -2,7 +2,7 @@ import { correctionLabels } from './receipt-audit.mjs';
 import { tenderAmounts } from './tender.mjs';
 import { receiptAmount } from './receipt-picker.mjs';
 
-export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,changed}){
+export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,changed,prepare}){
     const trigger=document.createElement('button');
     trigger.id='correct-payment';
     trigger.type='button';
@@ -89,8 +89,20 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         confirm.textContent=apply;
         update();
     }
-    on(trigger,'click',()=>{
+    on(trigger,'click',async()=>{
         if(!info||busy||dialog.open)return;
+        if(prepare){
+            busy=true;
+            onBusy();
+            try{
+                const review=await prepare(sale._id);
+                if(!receipt.open || !review)return;
+                info=review;
+            }finally{
+                busy=false;
+                onBusy();
+            }
+        }
         scale=10**info.money.currencyDigits;
         amounts=tenderAmounts(locale,info.money.currencyDigits);
         get('form>bdi').textContent='#'+sale.sale_number;
@@ -114,7 +126,22 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
             input.value=saved?amounts.format(saved.amount):'';
             input.placeholder=amounts.format(0);
             line.append(name,input);
-            rows.append(line);
+            const group=document.createElement('div');
+            group.append(line);
+            if(info.methods.length>1){
+                const full=document.createElement('button');
+                full.type='button';
+                full.textContent=new Intl.NumberFormat(locale,{style:'percent'}).format(1);
+                full.setAttribute('aria-label',name.textContent+' · '+full.textContent+' · '+money(info.total));
+                full.onclick=()=>{
+                    for(const field of rows.querySelectorAll('input'))field.value=field===input?amounts.format(info.total):'';
+                    clearErrors();
+                    update();
+                    reason.focus();
+                };
+                group.append(full);
+            }
+            rows.append(group);
         }
         reason.replaceChildren(new Option('—',''));
         for(const value of info.reasons)reason.add(new Option(labels.reason(value),value));
@@ -212,8 +239,9 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         other.value='';
         request=null;
         if(outcome)changed(sale,outcome);
+        else if(receipt.open)trigger.focus();
     });
-    return {trigger,get pending(){return busy;},offer(selected,details){
+    return {trigger,dispose(){dialog.remove();},get pending(){return busy;},offer(selected,details){
         sale=selected;
         info=details;
         get('h2').textContent=trigger.textContent=info?.resume?review.textContent:title;
