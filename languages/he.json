@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "רישום החזרה אינו מעביר כסף. יש לבדוק את ההחזר הכספי בנפרד.",
+  "lang_counter_messages": "הודעות לקופה",
+  "lang_counter_acknowledge": "אישור קבלה",
+  "lang_counter_acknowledged": "הקבלה אושרה",
   "lang_more_branches": "סניפים נוספים",
   "lang_request_offline_branch": "בקשת סניף לשימוש לא מקוון",
   "lang_offline_branch_request": "בקשה לסניף לא מקוון",

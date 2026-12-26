@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "பொருள் திரும்பப் பெறப்பட்டதைப் பதிவு செய்தால் பணம் அனுப்பப்படாது. பணம் திருப்பிக் கொடுக்கப்பட்டதா என்பதைத் தனியாகச் சரிபார்க்கவும்.",
+  "lang_counter_messages": "கவுண்டருக்கான செய்திகள்",
+  "lang_counter_acknowledge": "பெற்றதை உறுதிசெய்",
+  "lang_counter_acknowledged": "பெற்றது உறுதிசெய்யப்பட்டது",
   "lang_more_branches": "மற்ற கிளைகள்",
   "lang_request_offline_branch": "இணையமில்லா கிளையைக் கோரவும்",
   "lang_offline_branch_request": "இணையமில்லா கிளைக் கோரிக்கை",

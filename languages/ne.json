@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "सामान फिर्ता भएको अभिलेख राख्दा रकम पठाइँदैन। रकम फिर्ता भए नभएको छुट्टै जाँच गर्नुहोस्।",
+  "lang_counter_messages": "काउन्टरका सन्देशहरू",
+  "lang_counter_acknowledge": "प्राप्ति पुष्टि गर्नुहोस्",
+  "lang_counter_acknowledged": "प्राप्ति पुष्टि भयो",
   "lang_more_branches": "थप शाखाहरू",
   "lang_request_offline_branch": "अफलाइन शाखा माग्नुहोस्",
   "lang_offline_branch_request": "अफलाइन शाखाको अनुरोध",

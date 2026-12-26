@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "登記退貨不會轉帳。請另外確認退款情況。",
+  "lang_counter_messages": "收銀台訊息",
+  "lang_counter_acknowledge": "確認收到",
+  "lang_counter_acknowledged": "已確認收到",
   "lang_more_branches": "更多分店",
   "lang_request_offline_branch": "申請離線分店",
   "lang_offline_branch_request": "離線分店申請",

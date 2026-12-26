@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "Ní aistrítear airgead nuair a chláraítear earra a cuireadh ar ais. Seiceáil an aisíocaíocht ar leithligh.",
+  "lang_counter_messages": "Teachtaireachtaí don chuntar",
+  "lang_counter_acknowledge": "Deimhnigh go bhfuarthas é",
+  "lang_counter_acknowledged": "Deimhnithe",
   "lang_more_branches": "Tuilleadh brainsí",
   "lang_request_offline_branch": "Iarr brainse as líne",
   "lang_offline_branch_request": "Iarratas ar bhrainse as líne",

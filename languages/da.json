@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "Registrering af en returvare overfører ikke penge. Kontrollér tilbagebetalingen særskilt.",
+  "lang_counter_messages": "Beskeder til kassen",
+  "lang_counter_acknowledge": "Bekræft modtagelse",
+  "lang_counter_acknowledged": "Modtagelse bekræftet",
   "lang_more_branches": "Flere filialer",
   "lang_request_offline_branch": "Anmod om offlinefilial",
   "lang_offline_branch_request": "Anmodning om offlinefilial",

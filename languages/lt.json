@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "Užregistravus prekių grąžinimą pinigai nepervedami. Pinigų grąžinimą patikrinkite atskirai.",
+  "lang_counter_messages": "Kasos pranešimai",
+  "lang_counter_acknowledge": "Patvirtinti gavimą",
+  "lang_counter_acknowledged": "Gavimas patvirtintas",
   "lang_more_branches": "Kiti filialai",
   "lang_request_offline_branch": "Prašyti filialo darbui neprisijungus",
   "lang_offline_branch_request": "Darbo neprisijungus prašymas",

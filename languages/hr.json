@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "Evidentiranjem povrata robe ne prenosi se novac. Zasebno provjerite povrat novca.",
+  "lang_counter_messages": "Poruke za blagajnu",
+  "lang_counter_acknowledge": "Potvrdi primitak",
+  "lang_counter_acknowledged": "Primitak potvrđen",
   "lang_more_branches": "Više poslovnica",
   "lang_request_offline_branch": "Zatraži izvanmrežnu poslovnicu",
   "lang_offline_branch_request": "Zahtjev za izvanmrežnu poslovnicu",

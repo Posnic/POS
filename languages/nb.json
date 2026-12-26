@@ -1,5 +1,8 @@
 {
   "lang_assist_return_funds": "Registrering av en retur overfører ikke penger. Kontroller tilbakebetalingen separat.",
+  "lang_counter_messages": "Meldinger til kassen",
+  "lang_counter_acknowledge": "Bekreft mottak",
+  "lang_counter_acknowledged": "Mottak bekreftet",
   "lang_more_branches": "Flere filialer",
   "lang_request_offline_branch": "Be om frakoblet filial",
   "lang_offline_branch_request": "Forespørsel om frakoblet filial",
