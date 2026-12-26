@@ -40,6 +40,22 @@ module.exports=async function staffTip(page,{db,origin}){
         await press('Enter');
         await due('40.00');
     }
+    async function receipt(expected,change,name){
+        // Opening a saved receipt must not submit another payment or print.
+        for(let i=0;i<60 && !await page.evaluate(()=>document.activeElement.matches('.sandbox-preview'));i++)await press('Tab');
+        await wait('.sandbox-preview:focus');
+        await press('Enter');
+        await wait('.sandbox-receipt[open]');
+        const rows=await page.$$eval('.sandbox-receipt dl',lists=>lists.map(list=>
+            [...list.querySelectorAll('dt')].map(el=>[el.innerText,Number(el.nextElementSibling.innerText.replace(/[^0-9.-]/g,''))])));
+        assert.deepEqual(rows[1].filter(([label])=>/tip/i.test(label)).map(row=>row[1]),[expected.tip]);
+        assert.deepEqual(rows[1].filter(([label])=>/coupon/i.test(label)).map(row=>row[1]),expected.coupon?[-expected.coupon]:[]);
+        assert.equal(rows[1].at(-1)[1],expected.total);
+        assert.deepEqual(rows[2].map(row=>row[1]),change?[expected.total,50,change]:[expected.total]);
+        await snap(name);
+        await press('Escape');
+        await wait('#product-query:focus');
+    }
     await scan();
     assert.ok(await page.$eval('#staff-tip',b=>!!b.closest('details:not([open])')));
     await page.focus('.kb-extra summary');
@@ -101,6 +117,7 @@ module.exports=async function staffTip(page,{db,origin}){
     await wait('#confirm:focus:enabled');
     await press('Enter');
     await wait('#product-query:focus');
+    await receipt({tip:5.25,total:45.25},4.75,'staff-tip-receipt');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     const sale=sales[0];
@@ -139,6 +156,7 @@ module.exports=async function staffTip(page,{db,origin}){
     await wait('#confirm:focus:enabled');
     await press('Enter');
     await wait('#product-query:focus');
+    await receipt({tip:5,total:41,coupon:4},0,'staff-tip-coupon-receipt');
     const combined=await db.collection('sales').findOne({coupon_code:'TIP10'});
     assert.ok(combined);
     assert.deepEqual([combined.sales_total,combined.coupon_discount_value,combined.tip_amount,combined.multi_payment.Cash],[36,4,5,41]);
