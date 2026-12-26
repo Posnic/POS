@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/hardware-manager.js'
 const method = source.slice(source.indexOf('  async printHTML('), source.indexOf('  async getDefaultPrinter('));
 
 function setup(defaultPrinter = 'Microsoft Print to PDF') {
-  const windows = [], saved = [], jobs = [];
+  const fits = [], windows = [], saved = [], jobs = [];
   const bytes = Buffer.from('%PDF-rendered-purchase');
   let finish;
   const dialog = new Promise(resolve => { finish = resolve; });
@@ -18,7 +18,7 @@ function setup(defaultPrinter = 'Microsoft Print to PDF') {
       constructor() {
         windows.push(this);
         this.webContents = {
-          executeJavaScript: async () => {},
+          executeJavaScript: async script => vm.runInNewContext(script, { document: {}, fits }),
           printToPDF: async () => bytes,
         };
       }
@@ -26,7 +26,11 @@ function setup(defaultPrinter = 'Microsoft Print to PDF') {
       isDestroyed() { return !!this.destroyed; }
       destroy() { this.destroyed = true; }
     },
-    hardenPrintWindow() {}, prepareDocument() {},
+    hardenPrintWindow() {}, prepareDocument: function () {},
+    fitDocument: function (_doc, options) {
+      fits.push(options);
+      return { width: 72000, height: 86000 };
+    },
     require: name => {
       assert.equal(name, './print-pdf');
       return { printPdfDocument: async (pdf, options) => { saved.push({ pdf, options }); return dialog; } };
@@ -40,7 +44,7 @@ function setup(defaultPrinter = 'Microsoft Print to PDF') {
     _waitForPrintPage: async () => {},
     _sendPrintJob: async (_window, options) => { jobs.push(options); return { success: true }; },
   });
-  return { manager, windows, saved, jobs, bytes, finish };
+  return { manager, fits, windows, saved, jobs, bytes, finish };
 }
 
 for (const explicit of [true, false]) {
@@ -72,3 +76,22 @@ test('physical printers retain Windows spooler verification', async () => {
   assert.equal(s.jobs.length, 1);
   assert.equal(s.saved.length, 0);
 });
+
+for (const [name, defaultPrinter, destination, file] of [
+  ['default PDF', 'Microsoft Print to PDF', {}, true],
+  ['selected PDF', 'Counter', { printerName: 'Microsoft Print to PDF' }, true],
+  ['save as PDF', 'Counter', { outputMethod: 'save-pdf' }, true],
+  ['default thermal', 'Counter', {}, false],
+  ['selected thermal', 'Microsoft Print to PDF', { printerName: 'Counter' }, false],
+]) {
+  test('80 mm layout follows the actual output for ' + name, async () => {
+    const s = setup(defaultPrinter);
+    s.finish({ success: true, saved: true });
+    const result = await s.manager.printHTML('<p>Sale</p>', { pageSize: '80mm', fitReceipt: true, ...destination });
+    assert.equal(result.success, true);
+    assert.equal(s.fits.length, 1);
+    assert.equal(s.fits[0].savePdf, file);
+    assert.equal(s.saved.length, file ? 1 : 0);
+    assert.equal(s.jobs.length, file ? 0 : 1);
+  });
+}

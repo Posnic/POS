@@ -31,6 +31,11 @@
       headLimit.textContent = fourInch
         ? '.rd-document[data-receipt-design]{box-sizing:border-box!important;width:99.5mm!important;max-width:99.5mm!important;margin:0!important}'
         : '.rd-document[data-receipt-design="80"]{max-width:' + (receipt.getAttribute('data-roll-insets') != null ? width : width - 0.5) + 'mm!important;}';
+      // File output has no physical right-edge restriction. Redistribute the
+      // same four millimetres so line wrapping and paper length stay unchanged.
+      if (!fourInch && options && options.savePdf === true && receipt.hasAttribute('data-roll-insets')) {
+        headLimit.textContent += '.rd-document[data-receipt-design="80"][data-roll-insets]{padding-inline:2mm!important;}';
+      }
       (doc.body || doc.head).appendChild(headLimit);
     }
     // Plain HTML slips have no designer marker. Constrain their containing

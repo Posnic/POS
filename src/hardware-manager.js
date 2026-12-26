@@ -611,6 +611,13 @@ class HardwareManager {
           `(${applyOutput.toString()})(document, ${JSON.stringify(output)})`
         );
       }
+      // Resolve once so the fitted margins and final destination agree.
+      // The Windows PDF driver can acknowledge a job while its filename dialog
+      // is still open. Spooler reconciliation then closes this source window
+      // before the file is rendered. Save the rendered PDF directly instead.
+      const outputPrinter = deviceName || (!options.outputMethod && (await this.getDefaultPrinter())?.name);
+      let outputMethod = options.outputMethod ||
+        (/^Microsoft Print to PDF$/i.test(String(outputPrinter || '')) ? 'save-pdf' : undefined);
       // Designed thermal receipts end at their content instead of feeding a
       // metre of paper (the fallback page size used by older HTML templates).
       const roll = options.fitReceipt === true && ['58mm', '80mm', '100mm', '112mm'].includes(sizeKey);
@@ -621,8 +628,9 @@ class HardwareManager {
         );
         Object.assign(pageSize, fitted);
       } else if (roll) {
+        const savePdf = outputMethod === 'save-pdf';
         const fitted = await printWindow.webContents.executeJavaScript(
-          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
+          `(${fitDocument.toString()})(document, { savePdf: ${savePdf ? 'true' : 'false'}, roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
         );
         if (fitted) Object.assign(pageSize, fitted);
       }
@@ -662,12 +670,6 @@ class HardwareManager {
         diagnostics.record('print.result', { trace, diagnosticOnly: true, submitted: false, stage: 'captured' });
         return { success: false, diagnosticOnly: true, error: 'Receipt captured for diagnostics. Nothing was sent to the printer.' };
       }
-      // The Windows PDF driver can acknowledge a job while its filename dialog
-      // is still open. Spooler reconciliation then closes this source window
-      // before the file is rendered. Save the rendered PDF directly instead.
-      const outputPrinter = deviceName || (!options.outputMethod && (await this.getDefaultPrinter())?.name);
-      let outputMethod = options.outputMethod ||
-        (/^Microsoft Print to PDF$/i.test(String(outputPrinter || '')) ? 'save-pdf' : undefined);
       // The Windows PDF helper uses the queue form at actual size. A
       // shorter form cuts off the bottom. Route the original HTML with
       // measured dimensions before any submission, never retry a PDF.
