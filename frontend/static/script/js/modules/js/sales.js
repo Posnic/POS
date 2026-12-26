@@ -12111,7 +12111,7 @@ PosnicPro.sales.quickSale = (function () {
         const add = modal.find('#quick_sale_add');
         const error = modal.find('#quick_sale_error');
         const tender = modal.find('#quick_sale_tender');
-        let config, busy = false, waiting = false, mixed = occupied();
+        let config, busy = false, waiting = false, unresolved = false, mixed = occupied();
         const current = () => owner === scope() && modal[0].isConnected;
         const focus = () => { if (current() && modal.is(':visible') && !otherDialog()) amount.trigger('focus'); };
         const otherDialog = () => $('.modal.show:visible,dialog[open],#posnic-lock.is-open,.swal-overlay--show-modal').not(modal).length > 0;
@@ -12144,6 +12144,7 @@ PosnicPro.sales.quickSale = (function () {
             return sales.submissionJournal().pending(true).find(entry => entry.payload.quick_sale);
         }
         function uncertain() {
+            unresolved = true;
             lock(false);
             error.text(prompt);
             record.add(add).prop('disabled', true);
@@ -12151,7 +12152,7 @@ PosnicPro.sales.quickSale = (function () {
                 .on('click', function () { modal.modal('hide'); PosnicPro.orderRecovery.show(); }).appendTo(error);
         }
         function submit(toCart) {
-            if (!current() || busy || sales.submissionInProgress || otherDialog()) return;
+            if (!current() || busy || unresolved || sales.submissionInProgress || otherDialog()) return;
             if (!config) { waiting = toCart ? 'add' : 'pay'; return; }
             if (!config.enabled || String(PosnicPro.local.get('branch_id_set')) !== config.branch) return error.text(failed);
             const total = parseAmount(amount.val(), config.money.currencyDigits);
@@ -12280,6 +12281,7 @@ PosnicPro.sales.quickSale = (function () {
             amount.attr('placeholder', (0).toFixed(config.money.currencyDigits));
             note.attr('placeholder', config.name || t('lang_custom_amount', 'Custom amount'));
             PosnicPro.quickSaleMethods(method, config, tender);
+            try { if (pending()) return uncertain(); } catch (failure) { error.text(failure.message); return; }
             if (waiting) submit(waiting === 'add');
         }, function () { if (current()) error.text(failed); });
     }

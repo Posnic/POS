@@ -920,18 +920,27 @@ PosnicPro.settings = {
     loadQuickSaleDefaults: function (editable) {
         const name = $('#quick_sale_name').prop('disabled', true);
         const method = $('#quick_sale_method').prop('disabled', true);
-        if (!method.length) return;
+        if (!method.length || !editable) return;
         const request = {};
         method.data('request', request);
         PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
             if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success') return;
             const config = response.data;
-            name.val(config.name).prop('disabled', !editable);
+            if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;
+            name.val(config.name).data('saved', config.name).prop('disabled', false);
             PosnicPro.quickSaleMethods(method, config, method.parent());
-            method.prop('disabled', !editable || !config.methods.length);
+            method.data('saved', method.val());
         }, function () {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
         });
+    },
+    quickSaleChanges: function () {
+        const changes = {};
+        $('#quick_sale_name:enabled, #quick_sale_method:enabled').each(function () {
+            const value = $(this).val()?.trim();
+            if (value !== undefined && value !== $(this).data('saved')) changes[this.id] = value;
+        });
+        return changes;
     },
     checkoutChanges: function (policy) {
         if (!policy?.editable) return undefined;
@@ -2434,8 +2443,7 @@ if ($wrapper.length) {
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
                 sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
                 sales_save_quick_items: $('#sales_save_quick_items').is(':checked'),
-                quick_sale_name: $('#quick_sale_name:enabled').val()?.trim(),
-                quick_sale_method: $('#quick_sale_method:enabled').val() || undefined,
+                ...PosnicPro.settings.quickSaleChanges(),
                 sales_customer_fields: checkoutChanges,
                 sales_search_fields: $('#sales_search_custom_fields').is(':checked')
                     ? $('[name="sales_search_fields"]:checked').map(function () { return this.value; }).get() : null,
