@@ -27,7 +27,9 @@ async function run(){
             assert.equal(result.matchedCount,1);
         }
         if(process.argv.includes('--dining-entry') || process.argv.includes('--history-choices')){
-            await branches.updateOne({branch_name:'Test Bakery'},{$set:{table_options:true}});
+            const settings={table_options:true};
+            if(process.argv.includes('--history-choices')) settings.time_zone='Pacific/Kiritimati';
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:settings});
         }
         if(process.argv.includes('--shift-roundtrip')){
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,currency_code:'INR',currency:'\u20b9',

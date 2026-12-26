@@ -1306,10 +1306,12 @@ PosnicPro.sales = {
         if (ph || em) { seller += '<div class="q-muted">' + esc(ph) + (ph && em ? ' &middot; ' : '') + esc(em) + '</div>'; }
         if (gst) { seller += '<div class="q-muted">' + taxLabel + ': ' + esc(gst) + '</div>'; }
         seller += '</div>';
+        // Match the list's branch clock, including instants on a different UTC day.
+        var saleDate = d.date || d.string_date;
         var title = '<div class="q-title-block">'
             + '<div class="q-doc-title">' + (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_tax_invoice', 'TAX INVOICE') : PosnicPro.i18n.t('lang_sales_receipt', 'SALES RECEIPT')) + '</div>'
             + '<div class="q-num">' + esc(d.sales_id) + '</div>'
-            + '<div class="q-muted">Date: ' + esc(d.string_date ? String(d.string_date).slice(0, 10) : (d.date ? String(d.date).slice(0, 10) : '-')) + '</div>'
+            + '<div class="q-muted">' + esc(PosnicPro.i18n.t('lang_date_title', 'Date')) + ': ' + esc(saleDate ? PosnicPro.convertDate(saleDate) : '-') + '</div>'
             + '<div class="q-status" data-status="' + (cancelled ? 'cancelled' : /return/i.test(proc) ? 'returned' : unpaid ? 'unpaid' : 'paid') + '">' + esc(stamp) + '</div>'
             + '</div>';
         var billto = '<div class="q-billto"><div class="q-label"><lang class="lang_bill_to_2">Bill To</lang></div>'

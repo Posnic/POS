@@ -11,7 +11,9 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const scope={license:branch.license,branch_id:branch._id};
  const sales=db.collection('sales');
  assert.equal(await sales.countDocuments(),0);
- await db.collection('branches').updateOne({_id:branch._id},{$set:{time_zone:'UTC'}});
+ // Seed before login so the client and restaurant query see the same branch.
+ assert.equal(branch.time_zone,'Pacific/Kiritimati');
+ const branchDay=new Date(Date.now()+14*3600000).toISOString().slice(0,10);
  const list=Array.from({length:18},(_,i)=>String(i+1).padStart(2,'0'));
  const hours=Object.fromEntries(['sun','mon','tue','wed','thu','fri','sat'].map(day=>[day,[{open:'11:00',close:'14:00'}]]));
  await db.collection('tableorder').insertMany(list.map(n=>({...scope,tableorder_value:'Patio '+n})));
@@ -19,8 +21,7 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const amounts = [['KWD',3,2.125],['JPY',0,500],['EUR',2,21]];
  await sales.insertMany([['17',12],['17',17],['16',12]].map(([n,h],i)=>{
     const [currencyCode,currencyDigits,total] = amounts[i];
-    const date=new Date();
-    date.setUTCHours(h,0,0,0);
+    const date=new Date(branchDay+'T'+h+':00:00+14:00');
     return {...scope,user_id:user._id,user_name:'Till',date,updated_date:date,created_date:date,
         sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',table_number:'Patio '+n,
         sales_id:'QA-'+n+'-'+h,customer_name:'Walk-in',currencyCode,currencyDigits,sales_total:total,items_total:total,items_subtotal:total,
@@ -43,6 +44,7 @@ module.exports = async function historyChoices(page,{origin,db}) {
  const nextList=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales')&&r.request().method()==='GET',{timeout:60000});
  assert.equal(branch.table_options,true);
  await page.waitForFunction(()=>PosnicPro.local.get('table_options')==='enable',{timeout:60000});
+ assert.equal(await page.evaluate(()=>PosnicPro.timeZone()),branch.time_zone);
  await page.evaluate(()=>document.querySelector('#view_sales_page').click());
  await page.waitForSelector('#sales_filter_btn',{visible:true,timeout:60000});
 
@@ -166,6 +168,13 @@ module.exports = async function historyChoices(page,{origin,db}) {
  assert.equal(grand,'KWD 2.125');
  const subtotal=await page.$eval('#sales_doc .lang_subtotal',el=>el.closest('tr').lastElementChild.textContent.replace(/\s+/g,' ').trim());
  assert.equal(subtotal,grand);
+ const clock=await page.evaluate(()=>({
+    list:document.querySelector('#sales_list_rows tr.is-active .sl-col-date').textContent.trim(),
+    sheet:document.querySelector('#sales_doc .q-title-block .q-muted').textContent.trim()
+ }));
+ console.log('STATE branch noon',branchDay,clock);
+ assert.equal(clock.sheet,'Date: '+clock.list);
+ assert.match(clock.list,/12:00\s*PM/i);
  const layout=await page.evaluate(()=>{
     const rail=document.querySelector('#sales_list_rows').getBoundingClientRect();
     const amounts=[...document.querySelectorAll('#sales_list_rows .sl-amount bdi')];
