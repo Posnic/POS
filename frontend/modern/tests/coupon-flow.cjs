@@ -49,6 +49,20 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#coupon-code:focus');
     await page.keyboard.sendCharacter('BAKE10');
     await press('Enter');
+    if(process.argv.includes('--no-customers')){
+        await wait('#coupon-code[aria-invalid=true]:focus');
+        assert.equal(await page.$('#customer-picker,#choose-customer,#new-customer'),null);
+        assert.equal(await page.$eval('#coupon-customer',el=>el.hidden),true);
+        assert.doesNotMatch(await page.$eval('#sale-coupon',el=>el.innerText),/Member 14/);
+        await press('Escape');
+        await wait('#kb-save:enabled');
+        await closed();
+        assert.match(await page.$eval('.total output',el=>el.innerText),/40[.]00/);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
+        console.log('STATE restricted customer lookup stays hidden and coupon remains unapplied');
+        return;
+    }
     await wait('#coupon-customer:focus');
     assert.doesNotMatch(await page.$eval('#sale-coupon',el=>el.innerText),/Member 14/);
     await snap('till-customer-needed');
