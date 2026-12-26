@@ -63,6 +63,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     };
     const localInvoices=invoices && client.localOnly;
     if(localInvoices){
+        panel.classList.add('invoice-lookup');
         delete labels.collecting;
         delete labels.pending;
         // Comparing amounts across saved currencies would be misleading.
@@ -475,9 +476,11 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 return;
             }
             if(q.id!==id || Boolean(q.linked)!==linked || !Array.isArray(q.items))throw Error();
-            heading.textContent=q.number;
-            if(localInvoices && !q.currencyCode && !q.currencySymbol)
-                detail.append(node('small',t('lang_receipt_unspecified_currency','* Currency unavailable')));
+            if(localInvoices){
+                const reference=node('bdi',q.number);
+                reference.dir='ltr';
+                heading.replaceChildren(reference);
+            }else heading.textContent=q.number;
             const current=state(q);
             const info=node('strong',[linked||invoices?t('lang_invoice','INVOICE'):'',current,buyer(q)].filter(Boolean).join(' · '));
             const dates=node('p',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):''));
@@ -486,7 +489,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 const term=node('dt',name);
                 if(extra)term.append(node('small',extra));
                 const figure=node('bdi',amount(value));
-                figure.dir='ltr';
+                figure.dir=localInvoices?'auto':'ltr';
                 const cell=node('dd','');
                 cell.append(figure);
                 lines.append(term,cell);
@@ -503,6 +506,9 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             for(const c of q.charges || [])row(c.name,c.amount);
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
+            if(localInvoices && !q.currencyCode && !q.currencySymbol)
+                dates.after(node('small',t('lang_receipt_unspecified_currency',
+                    '* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'))));
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
                 if(q.saleRevision && startSale){

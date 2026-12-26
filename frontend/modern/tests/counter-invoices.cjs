@@ -117,5 +117,78 @@ exports.exercise=async(page,{db},session,docs)=>{
     await wait('.kb-extra summary:focus');
     assert.match(text,/KWD\s*21[.]000/);
     assert.equal(await db.collection('invoices').countDocuments(),14);
+    // A legacy document must never silently inherit the current till currency.
+    await db.collection('invoices').updateOne({_id:docs[1]._id},{$unset:{currencyCode:'',currencyDigits:''}});
+    await press('Enter');
+    await page.click('#saved-invoices');
+    await wait('#invoice-query:focus');
+    await page.keyboard.sendCharacter('1001');
+    await page.waitForFunction(list=>document.querySelector(list+' button')?.innerText.includes('INV-1001'),{},list);
+    await press('ArrowDown');
+    await wait(list+' button:focus');
+    await press('Enter');
+    await wait(content+' dl');
+    assert.match(await page.$eval(content+' > small',e=>e.textContent),/currency/i);
+    assert.match(await page.$eval(content+' dd',e=>e.textContent),/40[.]00[*]/);
+    await snap('invoice-legacy');
+    await press('Escape');
+    await wait(list+' button:focus');
+    await press('Escape');
+    await wait('.kb-extra summary:focus');
+    if(process.argv.includes('--invoice-widths'))await widths(page,db,docs[0],snap,wait,press);
     console.log('STATE invoice lookup passed', {buyers});
 };
+
+// Browser viewports, with the same signed-in installation and real language packs.
+async function widths(page,db,doc,snap,wait,press){
+    const ref='INV-2026-CENTRAL-00000000123456';
+    const total=1234567890.125;
+    await db.collection('invoices').updateOne({_id:doc._id},{$set:{
+        invoice_id:ref,customer_name:'مخبز الورد · Marktstraße',subtotal:total,total,
+        paid_amount:20,balance:total-20,charges:[],discount:{computed:0},
+        items:[{item_name:'شاي · Frühstücksgebäck · 茶',qty:1,unit_price:total,line_total:total}]
+    }});
+    const errors=[];
+    // Leave only the synthetic draft when switching language for these checks.
+    page.on('dialog',dialog=>dialog.type()==='beforeunload'?dialog.accept():dialog.dismiss());
+    for(const [lang,width,height] of [['ar',390,844],['de',320,640],['ar',1024,768]]){
+        await page.setViewport({width,height});
+        await page.evaluate(code=>localStorage.setItem('language_code',code),lang);
+        await page.reload({waitUntil:'domcontentloaded'});
+        await wait('#product-query');
+        assert.equal(await page.evaluate(()=>document.documentElement.lang),lang);
+        assert.equal(await page.evaluate(()=>document.documentElement.dir),lang==='ar'?'rtl':'ltr');
+        await page.keyboard.down('Alt');
+        try{await press('a');}finally{await page.keyboard.up('Alt');}
+        await wait('#saved-invoices');
+        await page.click('#saved-invoices');
+        await wait('#invoice-query:focus');
+        await page.keyboard.sendCharacter('123456');
+        const row='#invoice-browser .qb-rows button';
+        await page.waitForFunction((selector,ref)=>document.querySelector(selector+' bdi')?.textContent===ref,{},row,ref);
+        const check=async stage=>{
+            const name=[lang,width,stage].join('-');
+            await page.evaluate(()=>document.fonts.ready.then(()=>true));
+            const overflow=await page.$$eval('#invoice-browser, #invoice-browser *',nodes=>nodes
+                .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2 && !el.matches('input,select'))
+                .map(el=>[el.className||el.tagName,el.clientWidth,el.scrollWidth]));
+            console.log('WIDTH',name,JSON.stringify(overflow));
+            if(overflow.length)errors.push(name);
+            await snap(name);
+        };
+        await check('list');
+        assert.ok(await page.$eval(row+' bdi',e=>e.clientHeight<=3*parseFloat(getComputedStyle(e).fontSize)*1.5));
+        await press('ArrowDown');
+        await wait(row+':focus');
+        await press('Enter');
+        await wait('#invoice-browser .qb-detail dl');
+        await check('detail');
+        if(width<=520)assert.ok(await page.$eval('#invoice-browser dt small',e=>e.clientHeight<=2*parseFloat(getComputedStyle(e).fontSize)));
+        await press('Escape');
+        await wait(row+':focus');
+        await page.click('#invoice-browser summary');
+        await check('filters');
+        await press('Escape');
+    }
+    assert.deepEqual(errors,[]);
+}

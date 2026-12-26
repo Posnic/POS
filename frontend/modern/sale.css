@@ -1373,6 +1373,57 @@
 .modern-sale #invoice-browser .qb-rows b { grid-column:1/-1; }
 .modern-sale #invoice-browser .qb-rows small:empty { display:none; }
 
+/* Invoice references and values can both be long. Group related facts
+   across the row, then allow the amount to wrap below on small tills. */
+@media (min-width:650px) {
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button {
+        grid-template-columns:minmax(0,1fr) minmax(0,45%);
+        align-items:start;
+        overflow-wrap:anywhere;
+    }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button span { grid-area:2 / 1; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button small:first-of-type { grid-area:3 / 1; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button strong { grid-area:1 / 2; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button :is(strong,b),
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button:has(b) small:last-child {
+        text-align:end;
+        font-variant-numeric:tabular-nums;
+    }
+}
+@media (max-width:649px) {
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button {
+        display:flex;
+        flex-wrap:wrap;
+        justify-content:space-between;
+        align-items:baseline;
+    }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows :is(bdi,strong) {
+        max-width:100%;
+        overflow-wrap:anywhere;
+        font-variant-numeric:tabular-nums;
+    }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows :is(b,span,small) { flex-basis:100%; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-head h2 { flex:1; min-width:0; font-size:1.1em; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-head:has(button:first-child:not([hidden])) h2 {
+        order:1;
+        flex-basis:100%;
+    }
+}
+@media (max-width:520px) {
+    .modern-sale #invoice-browser.invoice-lookup .qb-detail dl {
+        grid-template-columns:minmax(0,1fr);
+        row-gap:4px;
+    }
+    .modern-sale #invoice-browser.invoice-lookup .qb-detail dd {
+        padding:0 0 8px;
+        overflow-wrap:anywhere;
+        font-variant-numeric:tabular-nums;
+        border-top:0;
+    }
+    .modern-sale #invoice-browser.invoice-lookup .qb-detail dt:last-of-type { padding-block:10px 0; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-detail dt small { margin-top:3px; }
+}
+
 .modern-sale #invoice-browser .invoice-payment {
     display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:flex-end;
     padding-block:12px; border-block-start:var(--edge); overflow-wrap:anywhere;
