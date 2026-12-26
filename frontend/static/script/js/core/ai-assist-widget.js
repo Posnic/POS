@@ -2843,7 +2843,7 @@ $(function () {
                             load.attr({'aria-busy':'true','aria-disabled':'true'});
                             status.text('Checking purchase prices…');
                             try{
-                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,
+                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,product:scope.product,
                                     intent,period:report.period,signature:scope.signature,monthly:view.monthly===true});
                                 if(!current())return;
                                 if(!Array.isArray(data?.rows) || data.rows.length!==view.totalRows ||
@@ -5263,7 +5263,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id){
                 const download=monthly=>async current=>{
-                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,
+                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,product:report.scope.product,
                         intent:report.intent,period:report.period,signature:report.scope.signature,monthly});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],monthly?'monthly-prices':'supplier-prices');
