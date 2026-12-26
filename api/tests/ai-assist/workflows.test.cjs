@@ -64721,6 +64721,7 @@ test('quantity coupon edits replace only the current pending review and retain u
  const rows=r=>Object.fromEntries(r.presentation.rows);
  const first=await ask(question);
  const qty=await follow(first,'Make it buy 3 get 1 free');
+ assert.equal(qty.supersedes,first.proposal);
  assert.deepEqual(rows(qty),{...rows(first),Offer:'Buy 3, get 1 free'});
  await post(confirm(first),{},{status:409});
  const code=await follow(qty,'Change the code to SODA');

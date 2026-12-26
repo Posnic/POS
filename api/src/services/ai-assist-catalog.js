@@ -1377,6 +1377,7 @@ async function propose(req, question, op) {
       intent: 'catalog_review',
       catalog_kind: op.kind,
       catalog_branch: String(req.tenantContext.branchId),
+      ...(revision ? { supersedes: revision } : {}),
       proposal: String(insertedId),
       conversation_id,
       ...batch.preview(op, plan),
