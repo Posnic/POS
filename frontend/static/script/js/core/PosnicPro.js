@@ -4095,22 +4095,11 @@ PosnicPro = {
             autoClose: false,
             dateTimeSeparator: ' ',
             todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            toggleSelected: false,
-            onShow: function () {
-                var currentDate = currentDate = new Date();
-                var jsDate = $('#time-format').val();
-                if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                    $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-                }
-            }
+            toggleSelected: false
         });
+        // Opening the calendar must not replace the outlet date with the PC clock.
         $('.commonDate').click(function () {
             $(".datepicker").show();
-            var currentDate = new Date();
-            var jsDate = $('#time-format').val();
-            if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-            }
         });
 
         $('.field:last-child').remove();
