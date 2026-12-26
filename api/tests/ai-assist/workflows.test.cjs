@@ -13525,6 +13525,28 @@ test('short page directions follow the current operator grants on every turn',as
   assert.doesNotMatch((await askStaff('Where is low stock?')).answer,/Open |Restock/);
   assert.match((await ask('how to find low stock ?')).answer,/Restock/);
 });
+test('informal stock directions preserve product, branch and time qualifiers',async()=>{
+  const directory=require('../../src/services/assist-directory');
+  const client={surface:'mobile',platform:'android'};
+  await setMode('ask');
+  for(const question of ["Where do I go to see what's running low?",
+    'How do I know which products are running low?', 'How do I check if stock is low?',
+    'How to get low stock?', 'How to find low stocks?', 'How to find low stock in my shop?',
+    'How do I find low stock on mobile?', 'How to check low stock in POS?',
+    'How do I see which items need reordering?']){
+    const reply=await post('ask',{question,client});
+    assert.equal(reply.mode,'directory',question);
+    assert.deepEqual(reply.suggestions,['Show low stock'],question);
+    assert.ok(!reply.action&&!reply.proposal&&!reply.citations&&reply.answer.length<70);
+    assert.match((await ask(question)).answer,/Open Low Stock/,question);
+  }
+  for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
+    'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
+    'How do I know which items are running low and order them?', 'How to get stock for Coke?'])
+    assert.equal(directory.pageDirections(question),null,question);
+  assert.equal((await post('ask',{question:'Which items need reordering?',client})).intent,'low_stock');
+});
+
 test('conversational directions preserve the entire destination and any qualifiers',async()=>{
   const directory=require('../../src/services/assist-directory');
   for(const edition of [false,true]){
