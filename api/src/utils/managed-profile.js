@@ -58,6 +58,7 @@ async function assignmentFor(db) {
       Array.isArray(ready.branches)
         ? {
             deviceId: binding.deviceId,
+            tenantDb: binding.tenantDb,
             deviceType: policy.deviceType,
             revision: policy.revision,
             registers: policy.registers,
@@ -221,6 +222,7 @@ async function registeredUser(model, branchId, registerId, userId, licenseId) {
   );
 }
 module.exports = {
+  assignmentFor,
   permitted,
   register,
   registeredUser,
