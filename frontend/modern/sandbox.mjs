@@ -258,6 +258,15 @@ async function start(client) {
             review:input=>refundRequest(input),
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
+        invoiceClient:session.invoiceAccess ? {
+            ...session.invoiceAccess,localOnly:true,
+            async read(query){
+                check();
+                const result=await catalogue({...query,kind:'invoices',expectedBranch:session.branch,expectedUser:session.user});
+                check();
+                return result;
+            }
+        } : undefined,
         // Only opening More → Save quotation asks for a document price.
         // Item scans stay on the ordinary retail path.
         quotationClient:session.quoteAccess ? {

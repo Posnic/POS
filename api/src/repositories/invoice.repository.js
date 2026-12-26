@@ -583,6 +583,7 @@ class InvoiceRepository extends BaseModel {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       const filter = { ...wall };
+      if (params.invoiceId) filter._id = new ObjectId(params.invoiceId);
       const now = new Date();
       if (params.customerId) {
         if (!ObjectId.isValid(String(params.customerId))) throw new Error('Invalid customer');
@@ -640,6 +641,7 @@ class InvoiceRepository extends BaseModel {
       await this._ensureListIndex(collection);
 
       const SORTS = {
+        counter_recent: { created_date: -1, _id: -1 },
         cancelled_recent: { cancelled_date: -1, _id: -1 },
         recent: { created_date: -1 },
         total_desc: { total: -1, _id: -1 },

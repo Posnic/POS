@@ -1,0 +1,121 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+
+// Run only in the synthetic shop created by sandbox.cjs.
+exports.seed=async db=>{
+    const branches=db.collection('branches');
+    const branch=await branches.findOne({branch_name:'Test Bakery'});
+    assert.equal(await db.collection('invoices').countDocuments(),0);
+    await branches.updateOne({_id:branch._id},{$set:{invoices_enable:true,time_zone:'America/New_York'}});
+    const ObjectId=branch._id.constructor;
+    const docs=Array.from({length:14},(_,i)=>({
+        _id:new ObjectId(),branch_id:i===12?new ObjectId():branch._id,license:i===13?new ObjectId():branch.license,
+        invoice_id:'INV-'+(1000+i),status:i?'draft':'partial',
+        balance:i?41:21,paid_amount:i?0:20,currencyCode:i?'JPY':'KWD',currencyDigits:i?0:3,customer_name:i?'Guest':'Orchid Bakery',
+        created_date:new Date(Date.parse('2026-03-09T03:30:00Z')+i*3600000),
+        due_date:new Date('2026-04-01T00:00:00Z'),
+        items:[{item_name:'Tea · 茶',qty:2,unit_price:20,line_total:40}],
+        charges:[{name:'Delivery',sign:1,computed:5}],discount:{computed:4},subtotal:40,total:41,
+        notes:'private fixture field',customer_phone:'private fixture field',
+    }));
+    await db.collection('invoices').insertMany(docs);
+    return docs;
+};
+
+exports.exercise=async(page,{db},session,docs)=>{
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
+    const press=key=>page.keyboard.press(key);
+    const snap=name=>process.env.BOARD && page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    const api=query=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.get({
+        url:'sales/keyboard-preview',data,quietStatuses:[400,403,404,409]
+    },body=>resolve({status:200,body}),xhr=>resolve({status:xhr.status}))),{
+        kind:'invoices',expectedUser:session.user,expectedBranch:session.branch,...query
+    });
+
+    await wait('.keyboard-sale');
+    assert.equal(await page.$('#save-invoice'),null);
+    if(process.argv.includes('--write-only')){
+        assert.equal(await page.$('#saved-invoices'),null);
+        assert.equal((await api({})).status,403);
+        console.log('STATE write-only invoice access denied');
+        return;
+    }
+    assert.equal(session.invoiceAccess.zone,'America/New_York');
+    assert.equal((await api({expectedBranch:'000000000000000000000000'})).status,409);
+    assert.equal((await api({expectedUser:'000000000000000000000000'})).status,409);
+    for(const doc of docs.slice(12))assert.equal((await api({id:String(doc._id)})).status,404);
+    assert.equal((await api({from:'2026-02-30'})).status,400);
+    const filtered=await api({from:'2026-03-08',to:'2026-03-08'});
+    assert.deepEqual(filtered.body.rows.map(q=>q.number),['INV-1000']);
+    assert.equal((await api({status:'owed'})).body.rows.length,1);
+    const detail=(await api({id:String(docs[0]._id)})).body;
+    assert.equal(JSON.stringify(detail).includes('private fixture field'),false);
+    const buyers=!process.argv.includes('--no-customers');
+    assert.equal(session.invoiceAccess.buyers,buyers);
+    assert.equal(detail.buyer,buyers?'Orchid Bakery':undefined);
+    assert.equal((await api({search:'orchid'})).body.rows.length,buyers?1:0);
+    assert.equal(detail.balance,21);
+    assert.equal(detail.paid,20);
+    assert.equal((await api({status:'overdue'})).body.rows.length,1);
+    const draft=(await api({id:String(docs[1]._id)})).body;
+    assert.equal(draft.balance,undefined);
+    assert.equal(draft.paid,undefined);
+    assert.equal((await api({status:'sent'})).status,400);
+    await press('F2');
+    await page.keyboard.sendCharacter('Croissant');
+    await press('Enter');
+    await wait('#kb-save:enabled');
+    await press('F2');
+    await page.keyboard.down('Alt');
+    try{await press('a');}finally{await page.keyboard.up('Alt');}
+    await wait('.kb-extra[open] .kb-menu button:focus');
+    assert.equal(await page.$eval('.kb-menu',menu=>document.activeElement===
+        [...menu.querySelectorAll('button:enabled')].find(button=>button.getClientRects().length)),true);
+    await press('Escape');
+    await wait('.kb-extra:not([open]) summary:focus');
+    await press('Enter');
+    await page.click('#saved-invoices');
+    const list='#invoice-browser .qb-rows';
+    await wait(list+' button');
+    assert.equal(await page.$eval(list,e=>e.childElementCount),10);
+    assert.match(await page.$eval(list,e=>e.innerText),/JPY\s*41(?![.])/);
+    await snap('invoices-first-page');
+    await page.click('#invoice-browser footer button:last-child');
+    await page.waitForFunction(list=>document.querySelector(list).childElementCount===2,{},list);
+    await snap('invoices-second-page');
+    await page.focus('#invoice-query');
+    await page.keyboard.sendCharacter('1000');
+    await page.waitForFunction(list=>document.querySelector(list).childElementCount===1,{},list);
+    await press('ArrowDown');
+    await wait(list+' button:focus');
+    await press('Enter');
+    const content='#invoice-browser .qb-detail';
+    await wait(content+' dl');
+    const text=await page.$eval(content,e=>e.innerText);
+    assert.match(text,/Tea · 茶/);
+    assert.match(text,/KWD\s*41[.]000/);
+    assert.equal(text.includes('Orchid Bakery'),buyers);
+    assert.equal(await page.$(content+' button'),null);
+    await snap('invoice-read');
+    await press('Escape');
+    await wait(list+' button:focus');
+    await press('Escape');
+    await wait('.kb-extra summary:focus');
+
+    assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
+    await press('Enter');
+    await page.click('#saved-invoices');
+    await wait('#invoice-query:focus');
+    assert.deepEqual(await page.$eval('#invoice-query',e=>[e.value,e.selectionStart,e.selectionEnd]),['1000',0,4]);
+    await page.keyboard.sendCharacter('1011');
+    await page.waitForFunction(list=>document.querySelector(list+' button')?.innerText.includes('INV-1011'),{},list);
+    // Native search fields consume the first Escape to clear the query.
+    await press('Escape');
+    assert.equal(await page.$eval('#invoice-query',e=>e.value),'');
+    await press('Escape');
+    await wait('.kb-extra summary:focus');
+    assert.match(text,/KWD\s*21[.]000/);
+    assert.equal(await db.collection('invoices').countDocuments(),14);
+    console.log('STATE invoice lookup passed', {buyers});
+};

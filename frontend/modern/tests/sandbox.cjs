@@ -17,6 +17,8 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        const counterInvoices=process.argv.includes('--counter-invoices') && require('./counter-invoices.cjs');
+        const invoices=counterInvoices && await counterInvoices.seed(fixture.db);
         const counterQuotes=process.argv.includes('--counter-quotes') && require('./counter-quotes.cjs');
         const quotes=counterQuotes && await counterQuotes.seed(fixture.db);
         const paymentEditor=process.argv.includes('--payment-editor');
@@ -256,6 +258,11 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(counterInvoices){
+            await counterInvoices.exercise(page,fixture,session,invoices);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(counterQuotes){
             await counterQuotes.exercise(page,fixture,session,quotes);
             assert.deepEqual(errors,[]);

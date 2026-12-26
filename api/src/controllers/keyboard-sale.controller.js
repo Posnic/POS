@@ -149,8 +149,8 @@ async function keyboardSale(req, res, next, operation) {
       require('../services/loyalty-checkout').localCounterPoints();
     const canReadSales = sales.checkPermission('sales', 'read', req.user);
     const canPreview = canReadSales && canPos(req.user, 'reprint_receipt');
-    const quoteAccess = () =>
-      branch.quotes_enable === true && canReadSales && req.user.access?.sale?.read !== false
+    const documentAccess = (enabled) =>
+      enabled === true && canReadSales && req.user.access?.sale?.read !== false
         ? require('../helpers/counter-quotes').access(
             branch,
             canFind &&
@@ -158,6 +158,16 @@ async function keyboardSale(req, res, next, operation) {
               sales.checkPermission('customers', 'read', req.user)
           )
         : undefined;
+    const quoteAccess = () => documentAccess(branch.quotes_enable);
+    if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'invoices') {
+      return await require('../helpers/counter-quotes').read(
+        req.query,
+        res,
+        scope,
+        documentAccess(branch.invoices_enable),
+        true
+      );
+    }
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'quotes') {
       return await require('../helpers/counter-quotes').read(req.query, res, scope, quoteAccess());
     }
@@ -507,6 +517,9 @@ async function keyboardSale(req, res, next, operation) {
         customerFields,
         canReturn,
         canHold: canReadSales,
+        ...(kind === 'tiles' && start === 0 && branch.invoices_enable === true
+          ? { invoiceAccess: documentAccess(branch.invoices_enable) }
+          : {}),
         ...(quotes
           ? { quoteAccess: { ...quotes, write: req.user.access?.sale?.write !== false } }
           : {}),

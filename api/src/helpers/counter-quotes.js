@@ -7,7 +7,7 @@ const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const math = require('../services/document-math');
 
-// The quote ledger is local to the issuing installation.
+// Each document ledger is local to the issuing installation.
 // Never forward a raw document, contact details, markup costs or edit capabilities.
 function access(branch, buyers) {
   const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
@@ -21,18 +21,27 @@ function boundary(value, zone, end) {
   return (end ? date.endOf('day') : date).toISOString();
 }
 
-function present(doc, options, today, detail) {
+function present(doc, options, today, detail, invoices) {
   const valid = doc.valid_until && moment.utc(doc.valid_until).format('YYYY-MM-DD');
   const row = {
     id: String(doc._id),
-    number: doc.quote_id,
-    status: doc.status,
+    number: invoices ? doc.invoice_id : doc.quote_id,
+    status: invoices && doc.issue_pending ? 'pending' : doc.status,
     created: doc.created_date,
-    valid,
-    elapsed: !!valid && valid < today,
+    ...(!invoices
+      ? { valid, elapsed: !!valid && valid < today }
+      : require('./receipt-currency')(doc)),
     total: doc.total,
     ...(options.buyers ? { buyer: doc.customer_name || null } : {}),
   };
+  // Drafts can store the entire document total as a provisional balance.
+  if (invoices && ['unpaid', 'partial', 'paid'].includes(doc.status)) {
+    row.paid = doc.paid_amount;
+    row.balance = doc.balance;
+    row.overdue = doc.is_overdue;
+    row.due = doc.due_date && moment.utc(doc.due_date).format('YYYY-MM-DD');
+    row.saleTotal = doc.sale_total;
+  }
   if (!detail) return row;
   return {
     ...row,
@@ -55,7 +64,7 @@ function present(doc, options, today, detail) {
   };
 }
 
-async function read(query, res, scope, options) {
+async function read(query, res, scope, options, invoices = false) {
   res.set('Cache-Control', 'no-store');
   if (!options) return res.sendStatus(403);
   const {
@@ -69,6 +78,13 @@ async function read(query, res, scope, options) {
   } = query;
   if (expectedBranch !== String(scope.branchId) || expectedUser !== String(scope.userId))
     return res.sendStatus(409);
+  const InvoiceRepository = invoices && require('../repositories/invoice.repository');
+  const statuses = invoices
+    ? ['', ...InvoiceRepository.STATUSES, 'owed', 'overdue']
+    : ['', 'open', 'draft', 'sent', 'accepted', 'declined', 'invoiced', 'converted', 'cancelled'];
+  const sorts = invoices
+    ? ['recent', 'due_asc', 'due_desc']
+    : ['recent', 'valid_asc', 'valid_desc', 'total_asc', 'total_desc'];
   const from = query.from === undefined ? undefined : boundary(query.from, options.zone, false);
   const to = query.to === undefined ? undefined : boundary(query.to, options.zone, true);
   if (
@@ -77,18 +93,8 @@ async function read(query, res, scope, options) {
     search.length > 80 ||
     typeof page !== 'string' ||
     !/^[1-9]\d{0,5}$/.test(page) ||
-    ![
-      '',
-      'open',
-      'draft',
-      'sent',
-      'accepted',
-      'declined',
-      'invoiced',
-      'converted',
-      'cancelled',
-    ].includes(status) ||
-    !['recent', 'valid_asc', 'valid_desc', 'total_asc', 'total_desc'].includes(sort) ||
+    !statuses.includes(status) ||
+    !sorts.includes(sort) ||
     from === null ||
     to === null ||
     (from && to && from > to)
@@ -96,29 +102,29 @@ async function read(query, res, scope, options) {
     return res.sendStatus(400);
 
   // Detail uses the list filters too, including demo-data visibility.
-  const result = await new QuoteRepository().listQuotes(
-    id
-      ? { quoteId: id, limit: 1 }
-      : {
-          page: Number(page),
-          limit: 10,
-          search,
-          status,
-          from,
-          to,
-          sort: sort === 'recent' ? 'counter_recent' : sort,
-          field: options.buyers ? undefined : 'quote_id',
-        },
-    scope
-  );
+  const params = id
+    ? { [invoices ? 'invoiceId' : 'quoteId']: id, limit: 1 }
+    : {
+        page: Number(page),
+        limit: 10,
+        search,
+        status,
+        from,
+        to,
+        sort: sort === 'recent' ? 'counter_recent' : sort,
+        field: options.buyers ? undefined : invoices ? 'invoice_id' : 'quote_id',
+      };
+  const result = invoices
+    ? await new InvoiceRepository().listInvoices(params, scope)
+    : await new QuoteRepository().listQuotes(params, scope);
   if (!result.status) return res.sendStatus(503);
   const today = moment.tz(options.zone).format('YYYY-MM-DD');
   if (id) {
     if (!result.data.length) return res.sendStatus(404);
-    return res.json(present(result.data[0], options, today, true));
+    return res.json(present(result.data[0], options, today, true, invoices));
   }
   return res.json({
-    rows: result.data.map((doc) => present(doc, options, today, false)),
+    rows: result.data.map((doc) => present(doc, options, today, false, invoices)),
     meta: result.meta,
   });
 }

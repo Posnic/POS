@@ -1,3 +1,4 @@
+import { receiptAmount } from './receipt-picker.mjs';
 import { previewMessage } from './invoice-message.mjs';
 import { offerDecision } from './quote-decision.mjs';
 import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
@@ -60,6 +61,15 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         }:{valid_asc:t('lang_valid_till_soonest','Valid till: soonest'),
         valid_desc:t('lang_valid_till_latest','Valid till: latest')})
     };
+    const localInvoices=invoices && client.localOnly;
+    if(localInvoices){
+        delete labels.collecting;
+        delete labels.pending;
+        // Comparing amounts across saved currencies would be misleading.
+        delete sorts.total_desc;
+        delete sorts.total_asc;
+        delete sorts.balance_desc;
+    }
     const addOptions=(el,choices)=>Object.entries(choices).forEach(([v,label])=>el.add(new Option(label,v)));
     addOptions(fields.state,{'':t('lang_all_statuses','All statuses'),...labels});
     addOptions(fields.sort,sorts);
@@ -114,6 +124,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const validity=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'});
     const when=(value,formatter=date)=>value && Number.isFinite(Date.parse(value)) ? formatter.format(new Date(value)):'—';
     const amount=n=>Number.isFinite(n)?money(n):'—';
+    const formatFor=q=>localInvoices ? n=>Number.isFinite(n)?receiptAmount(locale,q,n):'—' : amount;
     function node(tag,text){
         const el=document.createElement(tag);
         el.textContent=text;
@@ -161,7 +172,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         detail.hidden=true;
         form.hidden=list.hidden=false;
         source.hidden=!hasCopies;
-        totals.hidden=copies() || !invoices || !list.childElementCount;
+        totals.hidden=copies() || !invoices || !list.childElementCount || !totals.childElementCount;
         footer.hidden=!list.childElementCount;
         alert.textContent=status.textContent='';
     }
@@ -448,6 +459,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         const request=begin();
         try{
             const q=await client.read(remote?{id,copies:true}:linked?{id,linked:true}:{id});
+            const amount=formatFor(q);
             if(!live(request))return;
             if(remote){
                 if(!q.copy || q.id!==id)throw Error();
@@ -464,6 +476,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             }
             if(q.id!==id || Boolean(q.linked)!==linked || !Array.isArray(q.items))throw Error();
             heading.textContent=q.number;
+            if(localInvoices && !q.currencyCode && !q.currencySymbol)
+                detail.append(node('small',t('lang_receipt_unspecified_currency','* Currency unavailable')));
             const current=state(q);
             const info=node('strong',[linked||invoices?t('lang_invoice','INVOICE'):'',current,buyer(q)].filter(Boolean).join(' · '));
             const dates=node('p',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):''));
@@ -701,6 +715,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     }
     const stamp=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'});
     function result(q){
+        const amount=formatFor(q);
         const button=node('button','');
         const ref=node('bdi',q.number);
         ref.dir='ltr';
@@ -741,7 +756,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             source.hidden=!hasCopies;
             page=meta.page;
             list.replaceChildren(...rows.map(result));
-            if(!copies() && invoices && rows.length){
+            totals.replaceChildren();
+            if(!copies() && invoices && rows.length && meta.totals){
                 const summary=meta.totals;
                 totals.replaceChildren(...['owed','overdue'].map(key=>{
                     const group=node('button',labels[key]+' ('+number.format(summary[key+'_count'])+')');
@@ -772,6 +788,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         showList();
         panel.showModal();
         input.focus();
+        if(localInvoices && input.value)input.select();
         load(page);
     });
     on(close,'click',()=>panel.close());
