@@ -5916,6 +5916,55 @@ test('item tax correction requires the cancelled review to belong to the current
  assert.match(reply.answer,/Which product/);
  assert.equal((await read()).tax,18);
 });
+test('item tax retry keeps one product through a missing rate and accepts a short correction',async()=>{
+ const {standard,read,taxes}=await taxCorrectionFixture();
+ await taxes.insertOne({...scope,branch_id:otherBranch,name:'Other outlet',rate:12});
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ const original=await read();
+ const prompt=await follow('change its tax to 12%');
+ assert.equal(prompt.proposal,undefined);
+ assert.equal(prompt.taxRetry,undefined);
+ assert.match(prompt.answer,/coke still uses 18% tax.*\n.*5%/);
+ assert.doesNotMatch(prompt.answer,/12%|Other outlet/);
+ const retry=await follow('use 7 percent instead');
+ assert.match(retry.answer,/coke still uses 18%/);
+ assert.equal(retry.proposal,undefined);
+ const review=await follow('5%');
+ assert.match(review.answer,/coke.*18%.*Reduced GST.*5%/);
+ assert.ok(review.proposal);
+ assert.deepEqual(await read(),original);
+ await post('reviews/'+review.proposal+'/confirm');
+ assert.equal((await read()).tax,5);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.match((await follow('How much is it with tax?')).answer,/42[.]00/);
+});
+test('item tax retry distinguishes identical rates by name and rechecks the rate on approval',async()=>{
+ const {read,taxes,reduced}=await taxCorrectionFixture();
+ await taxes.insertOne({...scope,name:'Local GST',rate:5});
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ const prompt=await follow('change its tax to 5%');
+ assert.match(prompt.answer,/Tax Local GST.*Tax Reduced GST/);
+ assert.equal(prompt.proposal,undefined);
+ const review=await follow('Tax Reduced GST');
+ assert.ok(review.proposal,review.answer);
+ assert.match(review.answer,/Reduced GST.*5%/);
+ await taxes.updateOne({_id:reduced},{$set:{rate:6}});
+ await post('reviews/'+review.proposal+'/confirm',{},{status:409});
+ assert.equal((await read()).tax,18);
+});
+test('item tax retry expires after an intervening topic and never guesses another product',async()=>{
+ const {read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ await follow('change its tax to 12%');
+ await follow('how to find low stock ?');
+ const unrelated=await follow('5%');
+ assert.equal(unrelated.proposal,undefined);
+ assert.notEqual(unrelated.catalog_kind,'item_tax');
+ assert.equal((await read()).tax,18);
+});
 test('item tax correction rejects changed prices, changed component rates, duplicate rates and cancelled reviews',async()=>{
  const {items,read,taxes,reduced}=await taxCorrectionFixture();
  await ask('add coke to the items price 40rs plus tax');
