@@ -1755,8 +1755,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     ready();
     if(!displayButton.hidden && location.hash==='#customer-display'){
         const menu=displayButton.closest('details');
+        if(compact.matches)showCart(true);
         if(menu)menu.open=true;
-        else if(compact.matches)showCart(true);
         displayButton.focus();
     }
     return () => {

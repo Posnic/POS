@@ -223,14 +223,19 @@
 .modern-sale .bill-actions[hidden], .modern-sale .coupon-more[hidden] { display: none; }
 .modern-sale .coupon-more { position: relative; }
 .modern-sale .coupon-more summary { background: var(--soft); border-radius: 10px; cursor: pointer; padding: 12px; min-height: 44px; }
-.modern-sale .coupon-more[open] #coupon {
+.modern-sale .coupon-more:not(:has(button:not([hidden]))) { display: none; }
+.modern-sale .coupon-more[open] > div {
+    display: grid; gap: 4px; padding: 6px; border-radius: 12px;
     position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-end: 0;
     min-height: 48px; min-width: 100%; width: max-content; max-width: min(12em, 55vw);
     background: var(--paper); border: var(--edge); overflow-wrap: anywhere;
 }
-.modern-sale .coupon-more[open] #coupon:is(:hover,:focus-visible) { background: var(--soft); }
+.modern-sale .coupon-more[open] button { min-height: 44px; text-align: start; }
+.modern-sale .coupon-more[open] button:is(:hover,:focus-visible) { background: var(--soft); }
 @media (max-width: 760px) {
-    .modern-sale .coupon-more[open] #coupon { position: static; }
+    .modern-sale .coupon-more:not(:has(button:not([hidden]))) { display: none; }
+.modern-sale .coupon-more[open] > div {
+    display: grid; gap: 4px; padding: 6px; border-radius: 12px; position: static; }
 }
 .modern-sale .kb-tools > #coupon { max-width: 18em; overflow-wrap: anywhere; font-weight: 600; }
 .modern-sale .bill-actions button { flex: 1 1 115px; overflow-wrap: anywhere; }

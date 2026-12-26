@@ -57,6 +57,9 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.select('.layout-choice','grid');
     await page.click('.coupon-more summary');
     await wait('.coupon-more #coupon');
+    await wait('.coupon-more #open-customer-display');
+    assert.ok(await page.evaluate(()=>Math.abs(document.querySelector('#sale-note').getBoundingClientRect().top-
+        document.querySelector('.coupon-more summary').getBoundingClientRect().top)<5));
     await snap('till-touch-more');
     await press('Tab');
     await wait('#coupon:focus');
@@ -74,9 +77,17 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.select('.layout-choice','keyboard');
     await wait('#kb-save:enabled');
     await press('F2');
+    await wait('#product-query:focus');
     await chord('Shift','F9');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
-        document.activeElement.id==='product-query',{timeout:15000});
+        document.activeElement.id==='product-query',{timeout:15000}).catch(async error=>{
+        console.log('STATE checkout',await page.evaluate(()=>JSON.stringify({
+            focus:document.activeElement.id,dialog:document.querySelector('dialog[open]')?.id,
+            lines:document.querySelector('.lines').childElementCount,disabled:document.querySelector('#kb-save').disabled,
+            statuses:[...document.querySelectorAll('[role=status]')].map(el=>el.innerText).filter(Boolean).slice(0,3)
+        })),await db.collection('sales').countDocuments());
+        throw error;
+    });
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     assert.equal(Number(sales[0].sales_total),36);
@@ -85,5 +96,8 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal(await db.collection('coupon_redemptions').countDocuments({coupon_id:offer.insertedId}),1);
     await closed();
+    await page.select('.layout-choice','grid');
+    await page.goto(origin+'/public/keyboard-sale.html#customer-display',{waitUntil:'domcontentloaded'});
+    await wait('.coupon-more[open] #open-customer-display:focus');
     console.log('STATE coupon preview, switch, remove, reapply and save 40 to 36, one redemption');
 };

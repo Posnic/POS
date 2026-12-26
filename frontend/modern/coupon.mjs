@@ -11,7 +11,9 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     touchMore.className='coupon-more';
     const summary=document.createElement('summary');
     summary.textContent=t('lang_tab_more','More');
-    touchMore.append(summary);
+    const touchMenu=document.createElement('div');
+    touchMenu.append(root.querySelector('#open-customer-display'));
+    touchMore.append(summary,touchMenu);
     root.querySelector('#sale-note').before(touchMore);
     const dialog=document.createElement('dialog');
     dialog.id='sale-coupon';
@@ -49,13 +51,12 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     let workspace;
     function place(next){
         workspace=next;
-        touchMore.hidden=!!workspace || !!current;
+        touchMore.hidden=!!workspace;
         actions.hidden=!charges && (!!workspace || !current);
         if(touchMore.hidden) touchMore.open=false;
-        const target=current ? workspace?.tools || actions : workspace?.menu || touchMore;
+        const target=current ? workspace?.tools || actions : workspace?.menu || touchMenu;
         if(launch.parentElement!==target) {
             if(current && workspace) target.insertBefore(launch,workspace.more);
-            else if(target===touchMore) touchMore.append(launch);
             else target.prepend(launch);
         }
     }
