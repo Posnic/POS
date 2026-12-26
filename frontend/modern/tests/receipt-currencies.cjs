@@ -128,8 +128,19 @@ async function inspectSummary(page, capture) {
         }
         if (width === 320) {
             const tabs = '#salereport_new .report-group-tabs a.nav-link';
-            const count = await page.$$eval(tabs, links => links.length);
-            assert.ok(count > 2);
+            // Every eligible destination must be reachable. An arbitrary minimum
+            // would miss a tab silently disappearing on a narrow till.
+            const navigation = await page.$$eval(tabs, links => {
+                const settings = JSON.parse(PosnicPro.local.get('general_settings') || '{}');
+                const expected = ['quickreport', 'salereport', 'returnreport', 'pendingreport'];
+                if (settings.cash_register_enable !== false) expected.push('registerreport');
+                if (PosnicPro.local.get('table_options') === 'enable') expected.push('kotreport');
+                if (settings.module_channels_enable !== false) expected.push('kioskreport');
+                return {expected, shown:links.map(link => link.hash.slice(2))};
+            });
+            console.log('STATE report routes', navigation.shown.join(','));
+            assert.deepEqual(navigation.shown, navigation.expected);
+            const count = navigation.shown.length;
             await page.focus(tabs);
             for (const step of [1, -1]) {
                 if (step < 0) await page.keyboard.down('Shift');
