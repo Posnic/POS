@@ -1027,12 +1027,14 @@ test('supplier comparison capabilities require explicit financial and receiving 
       ['cheapestSupplier', 'cheapest_supplier'],
       ['purchaseIncreases', 'purchase_increases'],
     ]) {
-      let offered;
+      let offered, fields;
       const result = await clarify(
         'What have the vendors been charging us?',
         'interpret',
         { supplierPricesAllowed: permitted, receivingReportAllowed: true },
         async (request) => {
+          fields = request.tools.find((t) => t.toolSpec.name === 'report')?.toolSpec.inputSchema
+            .json.properties;
           offered = Object.hasOwn(JSON.parse(request.prompt).reports, report);
           return {
             status: true,
@@ -1044,10 +1046,49 @@ test('supplier comparison capabilities require explicit financial and receiving 
           };
         }
       );
+      expect(Boolean(fields?.product)).toBe(permitted);
+      expect(Boolean(fields?.supplier)).toBe(permitted);
       expect(offered).toBe(permitted);
       expect(result.tool?.intent).toBe(permitted ? intent : undefined);
       if (permitted) expect(result.tool.period).toBe('last month');
     }
+  }
+});
+
+test('supplier discovery keeps full names and time windows and exposes only granted fields', async () => {
+  for (const [question, input, expected] of [
+    ['Compare buying prices for Dark Tea last month', { product: 'Dark Tea' }, 'dark tea'],
+    ['Compare buying prices for Dark Tea', { product: 'Tea' }],
+    ['Compare buying prices for Dark Tea', { product: 'Coffee' }],
+    ['Compare buying prices for Dark Tea', { supplier: 'Dark Tea' }],
+    ['Compare buying prices for Tea last month', { product: 'Tea', period: 'today' }],
+    ['Compare Dark Tea purchase prices', {}],
+    ['Which Lake Foods bills remain unpaid?', { report: 'supplierBalances' }],
+    [
+      'Which bills remain unpaid for Lake Foods?',
+      { report: 'supplierBalances', supplier: 'Lake Foods' },
+      'Lake Foods',
+    ],
+    [
+      'Which bills remain unpaid for Lake Foods yesterday?',
+      { report: 'supplierBalances', supplier: 'Lake Foods' },
+    ],
+  ]) {
+    const result = await clarify(
+      question,
+      'interpret',
+      { supplierPricesAllowed: true, receivingReportAllowed: true },
+      async () => ({
+        status: true,
+        data: {
+          text: JSON.stringify({
+            toolUse: { name: 'report', input: { report: 'supplierPrices', ...input } },
+          }),
+        },
+      })
+    );
+    if (expected) expect(result.tool?.product ?? result.tool?.supplier).toBe(expected);
+    else expect(result.tool).toBeUndefined();
   }
 });
 
