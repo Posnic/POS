@@ -9,7 +9,7 @@ import { mountQuotation } from './quotation.mjs';
 import { mountHolds } from './holds.mjs';
 import { mountSaleNotes } from './sale-notes.mjs';
 import { mountTip, quotedDue, tipLabel } from './tips.mjs';
-import { mountLoyalty, outcome } from './loyalty.mjs';
+import { mountLoyalty, outcome, offerPointsRecovery } from './loyalty.mjs';
 import { mountBillActions } from './bill-actions.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
@@ -30,7 +30,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { displayCheck, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { displayCheck, branchCountry, savedPreview, recoverPoints, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -1677,11 +1677,15 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             display?.saved(money(total));
             if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
             const mobileStatus=get('#receipt-status');
+            const retryPoints=saved?.loyalty_pending && saved._id && saved.sale_number && recoverPoints;
             const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,
-                points:quoteCustomer ? outcome(saved,locale) : ''});
+                points:quoteCustomer && !retryPoints ? outcome(saved,locale) : ''});
             showPaymentStatus(summary,saved);
             if (saved?.sale_number) {
                 appendNumber(saved.sale_number,status,mobileStatus);
+                if(retryPoints)offerPointsRecovery([status,mobileStatus],{
+                    retry:()=>recoverPoints(saved._id),search,t,signal:life.signal
+                });
                 if (receipt && saved._id) receipt.offer(forcePrint ? {...saved,print:true} : saved,status,mobileStatus);
                 if (refund && saved._id && !credit && !(wallet && allocation) &&
                     (!refundClient.cashOnly || (!wallet && !allocation && !quoteCustomer)) &&

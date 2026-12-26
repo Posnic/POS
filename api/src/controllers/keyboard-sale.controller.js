@@ -140,8 +140,49 @@ async function keyboardSale(req, res, next, operation) {
           message: 'Open your register in Classic first.',
         });
     }
-    const methods = await paymentMethods.read(db, branch);
     const canFind = sales.checkPermission('customer', 'read', req.user);
+    if (operation === 'recoverPoints') {
+      res.set('Cache-Control', 'no-store');
+      if (
+        !canFind ||
+        req.user.access?.customer?.read === false ||
+        !sales.checkPermission('customers', 'read', req.user) ||
+        !sales.checkPermission('sales', 'read', req.user)
+      )
+        return res.sendStatus(403);
+      const { expectedUser, expectedBranch, saleId } = req.body || {};
+      if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
+        return res.sendStatus(409);
+      if (
+        !validId(saleId) ||
+        Object.keys(req.body).some(
+          (key) => !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
+        )
+      )
+        return res.sendStatus(400);
+      const sessions = require('../utils/session-filter.util');
+      const filter = await sessions.applySessionFilterToSalesFilters(req, {});
+      const sale = await db.collection('sales').findOne({
+        ...filter,
+        license,
+        branch_id: branchId,
+        _id: new ObjectId(saleId),
+        created_by_id: new ObjectId(scope.userId),
+        loyalty_redeem_points: { $gt: 0 },
+        is_deleted: { $ne: true },
+      });
+      if (!sale || String(sale.cashregister_id || '') !== String(register?._id || ''))
+        return res.sendStatus(404);
+      const { recoverPoints } = require('../services/loyalty-checkout');
+      try {
+        if (await recoverPoints(db, sale, license)) return res.json({ completed: true });
+      } catch {
+        // No sale submission, printing or other benefits on this path.
+        return res.sendStatus(409);
+      }
+      return res.sendStatus(409);
+    }
+    const methods = await paymentMethods.read(db, branch);
     if (!methods.includes('Cash'))
       return res.status(409).json({
         code: 'CASH_UNAVAILABLE',
@@ -458,5 +499,6 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.recoverPoints = (req, res, next) => keyboardSale(req, res, next, 'recoverPoints');
 module.exports.review = (req, res, next) => keyboardSale(req, res, next, 'review');
 module.exports.record = (req, res, next) => keyboardSale(req, res, next, 'record');

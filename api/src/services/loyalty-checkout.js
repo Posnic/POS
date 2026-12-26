@@ -278,4 +278,44 @@ async function settlePoints(db, service, sale, licenseId) {
   return { redeemed: claim.points, earned: plan.earned, balance, tier: plan.nextTier };
 }
 
-module.exports = { quotePoints, claimPoints, settlePoints };
+// A lost response can leave the cashier looking at an already repaired bill.
+// A missing claim alone is not evidence of a completed posting.
+async function recoverPoints(db, sale, license) {
+  if (
+    [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED].includes(
+      sale.status
+    )
+  )
+    return false;
+  if (await settlePoints(db, new LoyaltyService(), sale, license)) return true;
+  const customer = new ObjectId(sale.customer_id);
+  const branch_id = new ObjectId(sale.branch_id);
+  const scope = await scopeBranch('customers', branch_id, { licenseId: license });
+  const marked = await db.collection('customers').findOne(
+    withBranchScope(
+      {
+        _id: customer,
+        license,
+        is_deleted: { $ne: true },
+        'loyalty.lastRedemptionSale': sale._id,
+      },
+      scope
+    ),
+    { projection: { _id: 1 } }
+  );
+  if (!marked) return false;
+  return !!(await db.collection('loyalty_ledger').findOne(
+    {
+      customer_id: customer,
+      branch_id,
+      license,
+      sale_id: sale._id,
+      type: 'redeem',
+      points: -sale.loyalty_redeem_points,
+      value: sale.loyalty_redeem_value,
+    },
+    { projection: { _id: 1 } }
+  ));
+}
+
+module.exports = { quotePoints, claimPoints, settlePoints, recoverPoints };

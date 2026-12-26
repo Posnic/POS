@@ -258,7 +258,8 @@ async function run(){
             await require('./points-save.cjs')(page,fixture,process.argv.includes('--points-recovery'));
             return;
         }
-        if(process.argv.includes('--loyalty-hold') || process.argv.includes('--points-payment')){
+        const repair=process.argv.includes('--points-repair');
+        if(repair || process.argv.includes('--loyalty-hold') || process.argv.includes('--points-payment')){
             // Exercise read-only review before final redemption is enabled.
             // Request the actual offer from the isolated API, never fake it.
             await page.setRequestInterception(true);
@@ -270,7 +271,7 @@ async function run(){
                 }
                 return request.continue();
             });
-            await require('./loyalty-hold.cjs')(page,fixture,process.argv.includes('--points-payment'));
+            await require('./loyalty-hold.cjs')(page,fixture,repair || process.argv.includes('--points-payment'),repair);
             return;
         }
         if(tipTest){

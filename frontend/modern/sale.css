@@ -1823,7 +1823,7 @@
     }
 }
 
-.modern-sale :is([role=status],#receipt-status):has(.sandbox-preview) :is(.return-items,.sandbox-preview) {
+.modern-sale :is([role=status],#receipt-status):has(.sandbox-preview) :is(.return-items,.sandbox-preview,.points-recovery) {
     display:inline-flex; align-items:center; vertical-align:middle; margin:0;
     margin-block-start:8px; margin-inline-end:.65rem; min-height:44px;
 }

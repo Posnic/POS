@@ -119,6 +119,47 @@ export function mountLoyalty(root,{actions,t,on,signal,money,locale,price,apply,
     };
 }
 
+// Keep this action with its receipt. A late result must never overwrite a
+// new basket, take focus from the scanner or submit a second payment.
+export function offerPointsRecovery(targets,{retry,search,t,signal}) {
+    let busy=false;
+    const points=t('lang_points','Points');
+    const actions=targets.map(target=>{
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='points-recovery';
+        button.textContent=points+' · '+t('lang_retry','Retry');
+        button.onclick=async()=>{
+            if(busy || signal.aborted || !button.isConnected)return;
+            busy=true;
+            for(const action of actions){
+                action.setAttribute('aria-disabled','true');
+                action.textContent=points+' · '+t('lang_loading_2','Loading...');
+            }
+            let done=false;
+            try{done=await retry();}catch{/* Keep the original receipt available. */}
+            if(signal.aborted)return;
+            const focused=document.activeElement===button && button.isConnected;
+            for(const action of actions){
+                if(!action.isConnected)continue;
+                if(done){
+                    const note=document.createElement('strong');
+                    note.className='points-recovery';
+                    note.textContent=points+' · '+t('lang_completed','Completed');
+                    action.replaceWith(note);
+                }else{
+                    action.removeAttribute('aria-disabled');
+                    action.textContent=points+' · '+t('lang_desktop_retry','Try again');
+                }
+            }
+            busy=false;
+            if(done && focused)search.focus();
+        };
+        target.append(button);
+        return button;
+    });
+}
+
 export function outcome(data,locale) {
     if (data?.loyalty_pending) return ' · Check pending points before redeeming again';
     const posted=data?.loyalty_result, earned=data?.loyalty_earned;
