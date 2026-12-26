@@ -923,12 +923,13 @@ PosnicPro.sales.view = {
                             return '<bdi>' + historyText(line.item_name) + ' × ' + historyText(line.item_quantity) + '</bdi>';
                         }).join(', ');
                         app += '<details class="prior-refund"><summary><span class="refund-facts">' +
-                            '<b><lang class="lang_already_returned">' + historyText(PosnicPro.i18n.t('lang_already_returned', 'Already Returned')) + '</lang></b>' +
+                            '<b><lang class="lang_already_returned">Already Returned</lang></b>' +
                             '<bdi class="refund-id">' + receiptId + '</bdi><bdi>' + historyText(updateDate) + '</bdi>' +
                             '<span>' + description + '</span><strong><bdi>' + currency + '&nbsp;' + returnViewTotal.toFixed(returnDigits) + '</bdi></strong>' +
                             '</span></summary>' + breakdown + foot + '</table></div></details>';
                     }
                     $('#sale_return_view_list').html(app).insertAfter('#table_return_page');
+                    PosnicPro.i18n.apply(document.getElementById('sale_return_view_list'));
                     $('#sale_return_view_list .return-history-amount').number(true, returnDigits);
 
                     $('.sales-inline-hide').hide();

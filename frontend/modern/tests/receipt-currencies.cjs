@@ -319,6 +319,8 @@ async function inspectReturnHistory(page, {db, capture}) {
     await page.evaluate(id=>{location.hash='#/sales/'+id+'/return'},String(sale._id));
     const summary = '#sale_return_view_list summary';
     await page.waitForFunction(code=>document.querySelector('#sale_return_view_list summary')?.innerText.includes('R-'+code),{timeout:15000},code);
+    assert.ok(await page.$eval(summary,el=>el.querySelector('.lang_already_returned')?.textContent.trim()===
+        PosnicPro.i18n.t('lang_already_returned','Already Returned')));
     await page.focus(summary);
     await page.keyboard.press('Enter');
     await page.waitForSelector('#table_return_item_length',{visible:true});
