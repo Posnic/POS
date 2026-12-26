@@ -254,7 +254,7 @@ async function existingIssue(invoiceId, bookedId, bookedNumber, context) {
  * Issue: draft -> the sale exists -> unpaid. Replay-safe: an invoice that
  * already has a sale answers with its current state and books nothing.
  */
-async function issueInvoice(invoiceId, context = {}, { payment } = {}) {
+async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, review } = {}) {
   const InvoiceRepository = require('../repositories/invoice.repository');
   const invoiceSync = require('./invoice-sync');
   const repo = new InvoiceRepository();
@@ -283,6 +283,17 @@ async function issueInvoice(invoiceId, context = {}, { payment } = {}) {
   }
   if (bookedId) {
     return existingIssue(invoice._id, bookedId, bookedNumber, context);
+  }
+
+  // Recovery above may repair a mirror. A status check must never start a booking.
+  if (checkOnly || (review && invoice.issue_pending)) {
+    return { status: false, data: null, message: 'No confirmed sale found. Reload the invoice.' };
+  }
+  if (
+    review &&
+    (invoice.updated_date?.getTime() !== Date.parse(review.at) || invoice.total !== review.total)
+  ) {
+    return { status: false, data: null, message: 'The invoice changed. Review it again.' };
   }
 
   const salesService = require('./sale.service');

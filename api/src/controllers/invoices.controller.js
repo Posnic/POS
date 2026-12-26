@@ -236,7 +236,24 @@ module.exports = {
   async issue(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await invoiceBooking.issueInvoice(req.params.id, contextOf(req));
+      // Classic sends an empty body. A review request must be explicit and complete.
+      const { checkOnly, reviewedAt, reviewedTotal } = req.body || {};
+      const reviewed = checkOnly !== undefined || reviewedAt !== undefined || reviewedTotal !== undefined;
+      if (
+        reviewed &&
+        checkOnly !== true &&
+        (checkOnly !== false ||
+          typeof reviewedAt !== 'string' ||
+          !Number.isFinite(Date.parse(reviewedAt)) ||
+          !Number.isFinite(reviewedTotal) ||
+          reviewedTotal < 0)
+      ) {
+        return fail(res, 'Check the invoice before continuing.', 400);
+      }
+      const r = await invoiceBooking.issueInvoice(req.params.id, contextOf(req), {
+        checkOnly,
+        review: reviewed && !checkOnly ? { at: reviewedAt, total: reviewedTotal } : undefined,
+      });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices issue:', error);

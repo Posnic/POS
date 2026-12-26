@@ -292,6 +292,23 @@ test('no customer anywhere is refused before the engine is touched', async () =>
   expect(mockProcessSale).not.toHaveBeenCalled();
 });
 
+test.each([
+  ['status check', { checkOnly: true }, false],
+  ['pending claim', { review: { at: '2026-01-01T00:00:00Z', total: 700 } }, true],
+  ['changed time', { review: { at: '2025-01-01T00:00:00Z', total: 700 } }, false],
+  ['changed total', { review: { at: '2026-01-01T00:00:00Z', total: 699 } }, false],
+])('%s never begins a booking', async (_, options, pending) => {
+  mockGetInvoice.mockResolvedValue({
+    status: true,
+    data: invoice({ updated_date: new Date('2026-01-01T00:00:00Z'), issue_pending: pending }),
+  });
+  expect((await booking.issueInvoice(INVOICE, ctx, options)).status).toBe(false);
+  expect(mockEnrich).not.toHaveBeenCalled();
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
+  expect(mockSync).not.toHaveBeenCalled();
+});
+
 test('an issued invoice books nothing twice', async () => {
   mockGetInvoice.mockResolvedValue({
     status: true,

@@ -345,9 +345,17 @@ async function bookSellerDraft(page,db,doc){
     const buyer=await db.collection('customers').insertOne({...scope,name:'Invoice Buyer',status:'active'});
     await db.collection('branches').updateOne(branch,{$set:{default_customer:buyer.insertedId}});
     const team=db.collection('settings'),filter={...scope,kind:'sales_team'};
-    const issue=()=>page.evaluate(id=>new Promise(resolve=>window.PosnicPro.post({
-        url:'invoices/'+id+'/issue',data:'{}',quietStatuses:[400,409]
-    },body=>resolve(body.type),xhr=>resolve(xhr.status))),String(doc._id));
+    const issue=(data={})=>page.evaluate(([id,data])=>new Promise(resolve=>window.PosnicPro.post({
+        url:'invoices/'+id+'/issue',data:JSON.stringify(data),quietStatuses:[400,409]
+    },body=>resolve(body.type),xhr=>resolve(xhr.status))),[String(doc._id),data]);
+    const review={checkOnly:false,reviewedAt:doc.updated_date.toISOString(),reviewedTotal:doc.total};
+    assert.equal(await issue({checkOnly:true}),400);
+    assert.equal(await issue({checkOnly:'true'}),400);
+    assert.equal(await issue({checkOnly:false}),400);
+    assert.equal(await issue({...review,reviewedAt:new Date(0).toISOString()}),400);
+    assert.equal(await issue({...review,reviewedTotal:doc.total+1}),400);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal((await db.collection('invoices').findOne({_id:doc._id})).issue_attempts,undefined);
     // Never give a replacement operator the original seller's credit.
     await team.updateOne(filter,{$set:{'people.0.active':false,'people.1.code':'S014'}});
     assert.equal(await issue(),400);
@@ -357,7 +365,8 @@ async function bookSellerDraft(page,db,doc){
     await db.collection('branches').updateOne(branch,{$set:{sales_team_enable:false}});
     assert.equal(await issue(),400);
     await db.collection('branches').updateOne(branch,{$set:{sales_team_enable:true}});
-    assert.equal(await issue(),'success');
+    assert.equal(await issue(review),'success');
+    assert.equal(await issue({checkOnly:true}),'success');
     assert.equal(await issue(),'success');
     const sales=await db.collection('sales').find(scope).toArray();
     assert.equal(sales.length,1);
