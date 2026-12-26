@@ -375,10 +375,16 @@ module.exports = async function startServer(options = {}) {
     // Start Express server
     let PORT = process.env.PORT || 5555;
     const server = require('http').createServer(app);
+    const terminalAccess = require(path.join(apiPath, 'src/utils/lan-terminal'));
     // Track mobile device requests via http.Server event interception
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
       if (event === 'request' && req && res) {
+        if (!terminalAccess.approved() && !terminalAccess.allowPlain(req.socket)) {
+          res.writeHead(403, { 'Cache-Control': 'no-store' });
+          res.end();
+          return true;
+        }
         const requestStartedAt = Date.now();
         const responseChunks = [];
         let capturedResponseBytes = 0;
@@ -553,6 +559,14 @@ module.exports = async function startServer(options = {}) {
       port: PORT,
       userDataPath: electronApp.getPath('userData'),
     });
+    let terminalListener;
+    server.startTerminalListener = () => {
+      if (terminalListener) return;
+      try {
+        terminalListener = terminalAccess.start(mongoose.connection.db, server);
+      } catch { console.warn('The encrypted terminal listener could not start.'); }
+    };
+    server.startTerminalListener();
     if (process.env.POSNIC_BUSINESS_LOCAL_REPORTING === '1') {
       try {
         const stopNotifications = require(path.join(apiPath, 'src/services/business-notification-worker')).startNotifications({

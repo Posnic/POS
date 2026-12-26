@@ -59,3 +59,42 @@ test('only a complete additive assignment unlocks a new branch on this desktop',
     read.mockRestore();
   }
 });
+
+test('a server serves only its exact prepared scope and never self-expands', async () => {
+  const a = 'a'.repeat(24);
+  const b = 'b'.repeat(24);
+  const register = 'c'.repeat(24);
+  const policy = {
+    version: 1,
+    revision: 1,
+    deviceType: 'branch_server',
+    mode: 'selected',
+    operating: [a],
+    offline: [a],
+    registers: [{ branchId: a, ids: [register] }],
+  };
+  const binding = { managed: true, deviceId: 'server', devicePolicy: policy };
+  const ready = { revision: 1, deviceId: 'server', branches: [a] };
+  const read = jest.spyOn(fs, 'readFile').mockImplementation(async () => JSON.stringify(binding));
+  const db = {
+    collection: () => ({
+      findOne: async () => ({ initialSyncComplete: true, replicaReady: ready }),
+    }),
+  };
+  try {
+    expect(await permitted(db, a, register)).toBe(true);
+    expect(await permitted(db, b)).toBe(false);
+    expect(await permitted(db, a, b)).toBe(false);
+    ready.branches = [a, b];
+    expect(await permitted(db, a)).toBe(false);
+    policy.operating = policy.offline = [a, b];
+    expect(await permitted(db, b)).toBe(false);
+    policy.deviceType = 'business_server';
+    expect(await permitted(db, b)).toBe(true);
+    expect(await permitted(db, b, register)).toBe(false);
+    ready.revision = 2;
+    expect(await permitted(db, b)).toBe(false);
+  } finally {
+    read.mockRestore();
+  }
+});

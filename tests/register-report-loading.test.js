@@ -451,6 +451,38 @@ test('an old count callback cannot unlock a different report, and saved zero is 
   s.dom.window.close();
 });
 
+test('register report Today follows the outlet day across midnight, DST and branch changes', t => {
+  const { dom, $ } = screen();
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  for (const script of ['moment.js', 'moment-timezone-with-data.min.js', 'daterangepicker.min.js']) {
+    w.eval(read('frontend/static/script/js/' + script));
+  }
+  $('body').html(read('frontend/modules/registerReport.html'));
+  const period = $('.view_register_report_daterange');
+  const dashboard = read('frontend/static/script/js/modules/js/dashboard.js');
+  const init = dashboard.slice(dashboard.indexOf('    datePicker: function'), dashboard.indexOf('    /*', dashboard.indexOf("        $('.report-period').each")));
+  w.eval('PosnicPro.dashboard = {' + init + '};');
+  let zone = 'America/New_York';
+  w.PosnicPro.timeZone = () => zone;
+  const check = (utc, date) => {
+    w.moment.now = () => Date.parse(utc);
+    w.PosnicPro.dashboard.datePicker();
+    assert.equal(period.val(), date + ' 12:00 AM - ' + date + ' 11:59 PM');
+    const picker = period.data('daterangepicker');
+    assert.equal(picker.maxDate.format('YYYY/MM/DD'), date);
+    return picker;
+  };
+  check('2026-12-26T02:16:06Z', '2026/12/25');
+  check('2026-12-26T05:00:00Z', '2026/12/26');
+  check('2026-11-01T06:30:00Z', '2026/11/01');
+  check('2026-03-08T07:30:00Z', '2026/03/08');
+  const picker = check('2026-03-09T03:59:00Z', '2026/03/08');
+  assert.equal(picker.ranges.Yesterday[0].format('YYYY/MM/DD'), '2026/03/07');
+  zone = 'Asia/Kolkata';
+  check('2026-03-09T03:59:00Z', '2026/03/09');
+});
+
 test('visible report CSV includes signed cash variance, distinct card and unknown counts', async () => {
   const s = screen();
   const { $, dom } = s;
@@ -478,13 +510,15 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   app.registerreport.registerreportTable();
   const row = {id:'one', register_name:'Test', opening_float:100, register_amount:138,
     counted_cash:136.5, difference:-1.5, digits:2, tenders:[{method:'card',expected:30}]};
-  respond(s, { list:[row, {...row, id:'two', counted_cash:null, difference:null, tenders:[]}],
-    total:2, total_pages:1, current_page:1, per_page:5, data:[] });
+  respond(s, { list:[row, {...row, id:'two', counted_cash:null, difference:null, tenders:[]},
+    {...row, id:'three', currencyCode:'KWD', digits:3, register_amount:140.125, counted_cash:138.625}],
+    total:3, total_pages:1, current_page:1, per_page:5, data:[] });
   app.reportExport.csv('#registerreport_new', {filename:'test'});
   const lines = (await file.text()).split(/\r?\n/).filter(line => line.includes(','));
   assert.match(lines[0], /Counted,Difference,Card/i);
   assert.match(lines[1], /INR 138\.00,INR 136\.50,INR -1\.50,INR 30\.00$/);
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
+  assert.match(lines[3], /KWD 140\.125,KWD 138\.625,KWD -1\.500,KWD 30\.000$/);
   dom.window.close();
 });
 
