@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "任意の金額",
+  "lang_record_sale": "売上を記録",
+  "lang_quick_default_name": "既定の商品名",
+  "lang_quick_default_method": "既定の支払い方法",
   "lang_lv_subitems": "action と group_sku を追加し、各行に固有の SubItem_SKU を入力してください。親商品の商品コードとバーコードは無視されます。量り売りの場合は unit に kg または g を入力し、空行を削除してください。",
   "lang_lv_1_change_n_unchanged": "変更 1 · 変更なし {n}",
   "lang_lv_1_change_saved": "保存しました · 変更 1",

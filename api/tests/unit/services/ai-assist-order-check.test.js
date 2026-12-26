@@ -125,7 +125,15 @@ test('split quantities include returns that reduced the received balance', async
   ];
   order.links.push({ ...receipt, _id: new ObjectId(), receiving_id: 'R2', items_return: [] });
   const result = await ask();
-  expect(result.presentation.rows).toEqual([['PO1', 'Hill Farm', 'R1, R2', 'Matched', '—']]);
+  expect(result.presentation.rows).toEqual([
+    [
+      'PO1',
+      'Hill Farm',
+      'R1, R2',
+      'Matched',
+      'R1 recorded 21.25, invoiced 21.25; R2 recorded 21.25, invoiced 21.25',
+    ],
+  ]);
   expect((await ask('', 'order_exceptions')).presentation).toBeUndefined();
   expect(order.links).toHaveLength(2);
 });
@@ -136,6 +144,15 @@ test.each([
   receipt.invoice_total_declared += delta;
   expect((await ask()).presentation.rows[0][3]).toBe(status);
 });
+test('shows the receipt behind a missing invoice total without certifying a match', async () => {
+  delete receipt.invoice_total_declared;
+  const result = await ask();
+  expect(result.presentation.rows[0].slice(3)).toEqual([
+    'Receipts agree · Invoice unchecked',
+    'R1 invoice total missing',
+  ]);
+  expect(result.answer).toContain('0 matched.');
+});
 test('distinguishes short delivery, changed supplier and changed cost without saving a correction', async () => {
   receipt.items[0].item_quantity = 1.125;
   receipt.items[0].item_price = 12;
@@ -144,7 +161,7 @@ test('distinguishes short delivery, changed supplier and changed cost without sa
   const result = await ask('', 'order_exceptions');
   expect(result.presentation.rows[0].slice(3)).toEqual([
     'Supplier differs · Unit cost differs · Closed short',
-    'Tea cost 10 → 12; Tea 2.125 → 1.125',
+    'R1 recorded 21.25, invoiced 21.25; Tea cost 10 → 12; Tea 2.125 → 1.125',
   ]);
   expect(order.items[0].unit_cost).toBe(10);
 });

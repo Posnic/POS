@@ -3015,3 +3015,55 @@ test('remote unpaid dish edits preserve seating and cannot reopen closed sales',
     });
   expect(await db.collection('table_seating').countDocuments()).toBe(0);
 });
+test('three captains can reserve different tables from the same branch snapshot', async () => {
+  // Hold the first writes until all three requests have checked the same revision.
+  const store = db.collection('table_seating');
+  let ready = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const concurrentDb = {
+    collection(name) {
+      const collection = db.collection(name);
+      if (name !== store.collectionName) return collection;
+      const wrapped = Object.create(collection);
+      wrapped.updateOne = async (filter, update, ...rest) => {
+        if (update.$push?.claims && ready < ids.length) {
+          if (++ready === ids.length) release();
+          await gate;
+        }
+        return collection.updateOne(filter, update, ...rest);
+      };
+      return wrapped;
+    },
+  };
+  const claims = await Promise.all(
+    ids.map((id, index) =>
+      seating.reserve(
+        concurrentDb,
+        scope,
+        request({
+          request_id: 'independent-staff-' + index,
+          table_ids: [id],
+          primary_id: id,
+          actor: 'staff-' + index,
+          guests: 2,
+        })
+      )
+    )
+  );
+  expect(ready).toBe(ids.length);
+  expect(claims.map((row) => row.primary)).toEqual(ids);
+  await Promise.all(
+    claims.map(async (claim) => {
+      const sale = { branch_id: scope.branchId, license: scope.license };
+      await seating.prepareOrder(db, scope, claim, sale);
+      await db.collection('sales').insertOne(sale);
+      const retry = await seating.prepareOrder(db, scope, claim, {});
+      expect(retry.table_id).toBe(claim.primary);
+    })
+  );
+  expect(await seating.read(db, scope)).toHaveLength(ids.length);
+  expect(await db.collection('sales').countDocuments()).toBe(3);
+});

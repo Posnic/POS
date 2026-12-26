@@ -46,3 +46,34 @@ test('failed collection export cannot report a successful backup', async t => {
   assert.equal(result.success, false);
   assert.equal(manager.loadConfig().status, 'failed');
 });
+
+for (const problem of ['deleted file', 'damaged data', 'missing manifest entry', 'changed destination']) {
+  test('unchanged sales keep a fresh backup after ' + problem, async t => {
+    const { manager, root } = setup(t);
+    const json = '[{"total":42}]';
+    const hash = require('node:crypto').createHash('sha256').update(json).digest('hex');
+    manager._dumpDatabase = async folder => {
+      const bytes = zlib.gzipSync(json);
+      fs.writeFileSync(path.join(folder, 'sales.json.gz'), bytes);
+      return { collections: [{ name: 'sales', documents: 1, hash }], totalDocs: 1, totalSize: bytes.length, dataHash: hash };
+    };
+    const first = await manager.runBackup();
+    assert.equal((await manager.runBackup()).skipped, true);
+    const file = path.join(first.path, 'sales.json.gz');
+    if (problem === 'deleted file') fs.unlinkSync(file);
+    if (problem === 'damaged data') fs.writeFileSync(file, zlib.gzipSync('[]'));
+    if (problem === 'missing manifest entry') {
+      const manifest = path.join(first.path, 'manifest.json');
+      fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest)), collections: [] }));
+    }
+    if (problem === 'changed destination') {
+      const target = fs.mkdtempSync(path.join(root, 'destination-'));
+      manager.grantBackupPath(target);
+      manager.saveConfig({ path: target });
+    }
+    const next = await manager.runBackup();
+    assert.equal(next.success, true);
+    assert.notEqual(next.path, first.path);
+    assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(next.path, 'sales.json.gz'))).toString(), json);
+  });
+}

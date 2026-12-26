@@ -245,3 +245,22 @@ test('Cash Book actions use the visible recording page and never fall back to th
     assert.deepEqual(links(),['#/paymentreport']);
   } finally {dom.window.close();}
 });
+
+test('Assist keeps matching menu and settings labels separate on permission changes',()=>{
+  const dom=new JSDOM('<nav class="vertical-menu"><a href="#/invoices" data-module="sales" data-access="read||write">Invoices</a><a href="#/settings/invoices" data-module="branch" data-access="write">Invoices</a></nav>',{runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
+  try {
+    const w=dom.window;
+    w.PosnicPro={authority:{installationOwner:()=>false},userACL:{sales:{read:true},branch:{write:true}},local:{get:()=>null}};
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
+    const answer=w.document.createElement('div');
+    const text='Open Invoices from the POS menu.\nOpen Settings → Invoices.';
+    for(const [sales,settings,urls] of [[true,true,['#/invoices','#/settings/invoices']],[true,false,['#/invoices']],[false,true,['#/settings/invoices']],[false,false,[]]]){
+      w.PosnicPro.userACL.sales.read=sales;
+      w.PosnicPro.userACL.branch.write=settings;
+      answer.textContent=text;
+      w.PosnicPro.palette.linkPageMentions(answer);
+      assert.equal(answer.textContent,text);
+      assert.deepEqual([...answer.querySelectorAll('a')].map(a=>a.hash),urls);
+    }
+  }finally{dom.window.close();}
+});
