@@ -6,6 +6,13 @@ PosnicPro.registerreport = {
         PosnicPro.registerreport.registerdetailsTable();
     },
     showDataTablePage: function () {
+        // A sales selector may already be visible or still fading in when
+        // history is opened. Viewing closed shifts never requires a new float.
+        if (PosnicPro.sales) PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
+        var selector = $('#salesRegisterModal');
+        selector.off('shown.bs.modal.history').one('shown.bs.modal.history', function () {
+            if (/^#\/registerreport(\/|$)/.test(window.location.hash)) selector.modal('hide');
+        }).modal('hide');
         var loader = $(".loader-register-report");
         loader.find(".loadingSpinner:first").remove();
         PosnicPro.dashboard.datePicker();
@@ -151,7 +158,7 @@ PosnicPro.registerreport = {
                                 .forEach(function (amount) {
                                     var cell = $('<td class="text-right text-nowrap">').appendTo(line);
                                     if (amount == null) cell.text('—');
-                                    else cell.text(currency + ' ' + Number(amount).toFixed(row.digits ?? 2));
+                                    else cell.text((row.currencyCode || currency) + ' ' + Number(amount).toFixed(row.digits ?? 2));
                                 });
                             table.children('tbody').append(line);
                         }
@@ -238,7 +245,8 @@ PosnicPro.registerreport = {
                 var offset = count ? (response.data.current_page - 1) * response.data.per_page : 0;
                 $('#view_registerdetails_page_total').text(count ? offset + 1 : 0);
                 $('#view_registerdetails_page_perpage_total').text(offset + count);
-                var currency = PosnicPro.local.get('currencySign');
+                var currency = response.data.details.currencyCode
+                    ? response.data.details.currencyCode + ' ' : PosnicPro.local.get('currencySign');
                 $('.register_view_user').text(response.data.details.current_user);
                 $('.register_view_name').text(response.data.details.register_name);
                 $('.register_view_branch').text(response.data.details.branch_name);

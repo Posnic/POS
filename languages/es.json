@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Importe personalizado",
+  "lang_record_sale": "Registrar venta",
+  "lang_quick_default_name": "Nombre predeterminado del artículo",
+  "lang_quick_default_method": "Método de pago predeterminado",
   "lang_lv_choose_each_field_once_and_name_every_attr": "Elige cada campo una sola vez y asigna un nombre a cada atributo.",
   "lang_lv_apply_changes": "Aplicar cambios",
   "lang_lv_branch_changed_reopen_linked_variants": "La sucursal cambió. Vuelve a abrir Variantes vinculadas.",

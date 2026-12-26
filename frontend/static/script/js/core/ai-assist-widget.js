@@ -3179,15 +3179,38 @@ $(function () {
             typeof d.signature==='string' && /^[a-f0-9]{64}$/.test(d.signature) &&
             typeof d.reference==='string' && d.reference.trim() && typeof d.supplier==='string' && d.supplier.trim()) &&
             new Set(reply.deliveries.map(d=>d.id)).size===reply.deliveries.length;
+        let selected=0;
         function choose(){
             card.empty();
             $('<div>').text(validChoices?instruction:'Check the open purchases in Purchases before receiving.').appendTo(card);
             if(validChoices && reply.deliveries.length && current()){
                 const select=$('<select aria-label="Open purchase" data-t-aria-label="lang_open_purchase">').appendTo(card);
                 reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
+                select.val(String(selected)).on('change',()=>{selected=Number(select.val());});
+                if($.fn.select2){
+                    const picker=select.wrap('<div class="assist-open-purchase">').parent();
+                    select.select2({width:'100%',minimumResultsForSearch:0,dropdownParent:picker});
+                    const trigger=picker.find('[role=combobox]').attr('aria-label',select.attr('aria-label'));
+                    // Select2 can refocus the closed trigger after a quick Escape and reopen.
+                    trigger.on('focus',()=>{
+                        if(trigger.attr('aria-expanded')==='true')picker.find('.select2-search__field').trigger('focus');
+                    });
+                    // The dropdown is inline. Select2's overlay scroll lock can survive
+                    // closing when a filter shrinks the feed below its scroll height.
+                    const unlock=()=>feed.off('scroll.select2.'+select.data('select2').id);
+                    select.on('select2:close',unlock).on('select2:open',()=>{
+                        unlock();
+                        const field=picker.find('.select2-search__field');
+                        field.attr('aria-label',i18n.t('lang_search','Search')+' · '+select.attr('aria-label'));
+                        field.off('keydown.delivery').on('keydown.delivery',event=>{
+                            if(event.key==='Escape')event.stopPropagation();
+                        }).trigger('focus');
+                    });
+                }
                 button(actions(card),'Enter received quantities',async function(){
                     if(!current())return;
-                    const choice=reply.deliveries[Number(select.val())];
+                    const choice=reply.deliveries[selected];
+                    if(select.data('select2'))select.select2('destroy');
                     select.prop('disabled',true);
                     this.disabled=true;
                     try{
@@ -3222,6 +3245,7 @@ $(function () {
             const review=$('<button type="submit">').text(i18n.t('lang_review_delivery', 'Review delivery')).appendTo(row);
             button(row,'Cancel',choose);
             fields[0].trigger('focus');
+            fields.forEach(field=>field.on('input',()=>status.empty()));
             form.on('submit',async e=>{
                 e.preventDefault();
                 if(!current()||review.prop('disabled'))return;
@@ -3277,7 +3301,13 @@ $(function () {
                     });
                     button(controls,'Edit',()=>edit(choice,data,entered));
                     button(controls,'Cancel',choose);
-                }catch(err){review.prop('disabled',false);status.text(err.message);}
+                }catch(err){
+                    if(!current()||!form[0].isConnected)return;
+                    review.prop('disabled',false);
+                    status.text(err.message);
+                    review.trigger('focus');
+                    row[0].scrollIntoView({block:'nearest'});
+                }
             });
         }
         choose();
@@ -5037,7 +5067,8 @@ $(function () {
                 $('<dd>').text(value).appendTo(list);
             }
         }
-        const status=$('<p role="status">').text(i18n.t('lang_review_and_save_in_settings_to_start_deliv', 'Review and save in settings to start delivery.')).appendTo(card);
+        const status=$('<p role="status">').appendTo(card);
+        if(!hasSchedulePreview(report)) status.text(i18n.t('lang_review_and_save_in_settings_to_start_deliv', 'Review and save in settings to start delivery.'));
         recordLink(card,report.link,i18n.t('lang_review_schedule','Review schedule')).on('click',event=>{
             if(generation!==scopeRevision || !draft.branch_id || String(PosnicPro.local.get('branch_id_set'))!==String(draft.branch_id)){
                 event.preventDefault();
@@ -5299,6 +5330,10 @@ $(function () {
         }
         if(report.intent==='purchase_return_review'){
             const form = /^#\/receivings\/[0-9a-f]{24}\/return$/i.test(report.link);
+            if(form && !saved){
+                // A typed follow-up can replace the earlier form link for this receipt.
+                feed.find('a.assist-inline-action').filter(function(){return this.getAttribute('href')===report.link;}).remove();
+            }
             if(form || report.link==='#/receivings')
                 recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,form ? (report.purchase_return_token ? i18n.t('lang_change_return_quantities','Change return quantities') : i18n.t('lang_review_purchase_return','Review purchase return')) : i18n.t('lang_purchases','Purchases'));
             return;
@@ -11005,6 +11040,7 @@ $(function () {
                     actions.remove();
                 });
             }
+            feed.find('[data-return-selection]').remove();
             reportActions(r);
             if(r.intent==='loyalty_points' && /^[a-f0-9]{24}$/i.test(r.customer_id)){
                 const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance" data-t-aria-label="lang_loyalty_balance">').appendTo(feed);
@@ -11269,6 +11305,7 @@ $(function () {
                 if(cashierPicker)choices.attr({role:'group','aria-label':'Choose a cashier'});
                 const receiptDay=r.intent==='receipt_help' && r.mode==='clarification' && r.pending_receipt_window;
                 if(receiptDay)choices.addClass('assist-receipt-day');
+                if(r.intent==='purchase_return_review')choices.attr('data-return-selection','');
                 const profileSwitch=['recommend','history'].includes(r.customer_profile);
                 if(profileSwitch)choices.addClass('assist-profile-switch assist-sales-downloads');
                 const contactFilters=r.intent==='customer_matches' && r.matchField ? new Map([

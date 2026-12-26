@@ -77,7 +77,7 @@ function observeDenials(req, res, user) {
   });
 }
 
-const continueWithTenant = async (req, res, next, currentUser) => {
+const continueWithTenant = async (req, res, next, currentUser, registration) => {
   if (currentUser.activate === false || currentUser.isActive === false) {
     return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
   }
@@ -123,6 +123,18 @@ const continueWithTenant = async (req, res, next, currentUser) => {
       }
     }
 
+    if (registration !== undefined) {
+      if (
+        !(await require('../utils/web-pos-registration').active(
+          registration,
+          currentUser,
+          req.tenantContext?.branchId
+        ))
+      ) {
+        return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
+      }
+      req.webPosRegistration = registration;
+    }
     const tenant = req.tenantContext || {};
     observeDenials(req, res, currentUser);
     return runWithRequestContext(
@@ -230,6 +242,7 @@ const signLegacyToken = (user, req, branchId, expiresIn) => {
     email: user.email || '',
     usertype: user.usertype || user.role || '',
     session_id: encryptedSessionId,
+    ...(req.webPosRegistration ? { webPosRegistration: req.webPosRegistration } : {}),
     // Branch context (PHP: $_SESSION['PosnicPro']['settings']['_id'])
     branch_id: branchId
       ? String(branchId)
@@ -326,7 +339,7 @@ const auth = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser);
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     /*
      * Only a BAD TOKEN is a 401 here. This catch used to stamp every
@@ -491,6 +504,11 @@ async function revalidateOperator(req) {
   )
     deny();
   if (
+    credential.webPosRegistration !== undefined &&
+    !(await require('../utils/web-pos-registration').active(credential.webPosRegistration, fresh))
+  )
+    deny();
+  if (
     req.handsetDevice &&
     (await handsets.revoked(
       currentConnection(require('mongoose').connection).db,
@@ -549,7 +567,7 @@ const protect = async (req, res, next) => {
             startedAt: Date.now(),
             restored: req.session.restoredLogin && { ...req.session.restoredLogin },
           });
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
         // If session userId is invalid, fall through to JWT-based restore
       } catch (e) {
@@ -630,7 +648,7 @@ const protect = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser);
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     next(error);
   }
@@ -657,6 +675,14 @@ const isLoggedIn = async (req, res, next) => {
         return next();
       }
 
+      if (
+        decoded.webPosRegistration !== undefined &&
+        !(await require('../utils/web-pos-registration').active(
+          decoded.webPosRegistration,
+          currentUser
+        ))
+      )
+        return next();
       // THERE IS A LOGGED IN USER
       res.locals.user = currentUser;
       return next();
@@ -691,7 +717,7 @@ const optionalProtect = async (req, res, next) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
       } catch (_) {
         /* fall through */
@@ -719,7 +745,7 @@ const optionalProtect = async (req, res, next) => {
             req.session.userId = currentUser.id || currentUser._id?.toString();
             authVersion.stampSession(req, currentUser, token, decoded);
           }
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
         }
       } catch (_) {
         /* fall through */

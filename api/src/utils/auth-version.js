@@ -10,6 +10,10 @@ const current = (user, credential) => version(user) === version(credential);
 function stampSession(req, user, token, claims) {
   if (!req?.session) return;
   req.session.authVersion = version(user);
+  const verified = token ? claims || require('jsonwebtoken').decode(token) : null;
+  if (verified?.webPosRegistration !== undefined)
+    req.session.webPosRegistration = verified.webPosRegistration;
+  else delete req.session.webPosRegistration;
   if (!token) {
     delete req.session.restoredLogin;
     return;
@@ -17,7 +21,7 @@ function stampSession(req, user, token, claims) {
   req.session.restoredLogin = {
     user: String(user._id || user.id),
     digest: require('crypto').createHash('sha256').update(token).digest('hex'),
-    expires: (claims || require('jsonwebtoken').decode(token))?.exp,
+    expires: verified?.exp,
   };
 }
 module.exports = { version, current, stampSession };
