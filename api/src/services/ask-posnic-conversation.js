@@ -193,6 +193,9 @@ function needsContext(question) {
   if (require('./ai-assist-staff-sales').follow.test(question.trim())) return true;
   const purchasing = require('./ai-assist-purchase-budget');
   if (
+    purchasing.stockList.test(question.trim()) ||
+    purchasing.spendingReply(question) ||
+    purchasing.shortfallRequest(question) ||
     purchasing.follow.test(question.trim()) ||
     purchasing.supplierFollow.test(question.trim()) ||
     purchasing.lotFollow.test(question.trim())
@@ -630,18 +633,37 @@ function resolve(question, previous, { community = false } = {}) {
     ['lapsed_customers', 'returning_customers'].includes(previous?.intent)
   )
     return { intent: previous.intent };
+  const purchasing = require('./ai-assist-purchase-budget');
+  const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
+  if (
+    community &&
+    previous?.intent === 'help' &&
+    previous.report_guide === 'purchase_budget' &&
+    (purchasing.spendingReply(question) ||
+      purchasing.follow.test(question.trim()) ||
+      purchasing.shortfallRequest(question))
+  )
+    return { intent: 'purchase_budget' };
+  if (lowGuide && purchasing.stockList.test(question.trim())) return { intent: 'low_stock' };
+  if (
+    (lowGuide || (previous?.intent === 'low_stock' && previous.scope?.restock_all)) &&
+    purchasing.spendingReply(question)
+  )
+    return { intent: 'purchase_budget' };
   if (
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&
-    require('./ai-assist-purchase-budget').follow.test(question.trim())
+    (purchasing.follow.test(question.trim()) || purchasing.spendingReply(question))
   )
     return { intent: 'purchase_budget', planning: previous.scope };
   if (
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
-    (require('./ai-assist-purchase-budget').follow.test(question.trim()) ||
-      require('./ai-assist-purchase-budget').supplierFollow.test(question.trim()) ||
-      require('./ai-assist-purchase-budget').lotFollow.test(question.trim()))
+    (purchasing.follow.test(question.trim()) ||
+      purchasing.spendingReply(question) ||
+      purchasing.shortfallRequest(question) ||
+      purchasing.supplierFollow.test(question.trim()) ||
+      purchasing.lotFollow.test(question.trim()))
   )
     return { intent: previous.intent, planning: previous.scope };
   if (
