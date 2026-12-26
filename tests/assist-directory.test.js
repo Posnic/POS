@@ -37,3 +37,20 @@ test('Cash Book guidance keeps recording separate from report requests and mutat
     assert.equal(await answer({},question),null);
   }
 });
+
+test('menu directions preserve whole labels across shop qualifiers without reading business data',()=>{
+  const {pageDirections}=require('../api/src/services/assist-directory');
+  const {pages}=require('../api/src/services/assist-directory/inventory.json');
+  for(const [,label] of pages){
+    const plain=pageDirections('Where is the '+label+'?');
+    assert.ok(plain && plain.length<180,label);
+    for(const scope of ['in my shop','in our outlet','in my store','in the POS','in my branch']){
+      const question='How do I get to the '+label+' screen '+scope+'?';
+      assert.equal(pageDirections(question),plain,question);
+    }
+  }
+  for(const question of ['Where are customers in Pune?','Where are invoices for July in my shop?',
+    'How to find low stock for Coke in my shop?', 'Show items in my store','Where is my receipt from Tuesday?',
+    'How do I check the stock for milk in our outlet?', 'Where are sales in my second branch?'])
+    assert.equal(pageDirections(question),null,question);
+});

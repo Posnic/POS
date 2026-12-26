@@ -51,11 +51,18 @@ function directionQuestion(question) {
 }
 const pageAccess = new Map(inventory.pageAccess);
 const pageLabels = new Map(inventory.pages);
+function canNavigate(user, route) {
+  if (!user) return true;
+  // The command palette folds the old register shortcut into the settings tab.
+  const rule = pageAccess.get(route === 'settings/cashregister' ? 'registers' : route);
+  if (!rule) return true;
+  const { moduleAccessAllowed } = require('../../utils/access-resolver');
+  return rule[1].split('||').some((verb) => moduleAccessAllowed(user, rule[0], verb));
+}
 function permittedDirections(user, route, text, workflow) {
   if (!user) return text;
   const { moduleAccessAllowed } = require('../../utils/access-resolver');
-  const rule = pageAccess.get(route);
-  if (rule && !moduleAccessAllowed(user, ...rule))
+  if (!canNavigate(user, route))
     return 'Ask your shop admin for access to ' + pageLabels.get(route) + '.';
   if (
     workflow?.readOnlyGuide &&
@@ -76,10 +83,9 @@ function directionDestination(question) {
   const condition =
     destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
   if (!condition) return null;
-  const subject = condition.replace(
-    / (?:in my (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/,
-    ''
-  );
+  const subject = condition
+    .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
+    .replace(/ (?:page|screen)$/, '');
   if (
     /^(?:low stocks?|(?:if |whether )?stock is low|what(?: s| is) running low)$/.test(subject) ||
     /^(?:which )?(?:products|items) (?:are running low|are low on stock|need reordering)$/.test(
@@ -87,7 +93,7 @@ function directionDestination(question) {
     )
   )
     return 'low stock';
-  return destination;
+  return destination ? subject : null;
 }
 function mobileReport(question, user) {
   const destination = directionDestination(question);
@@ -95,8 +101,7 @@ function mobileReport(question, user) {
   const guide = workflows.find((w) => w.aliases.includes(destination));
   const access = pageAccess.get(guide?.page);
   if (!user || !access || !guide?.mobileReport) return null;
-  const { moduleAccessAllowed } = require('../../utils/access-resolver');
-  return moduleAccessAllowed(user, ...access) ? guide.mobileReport : null;
+  return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
 function pageDirections(question, user) {
   const destination = directionDestination(question);
@@ -110,11 +115,46 @@ function pageDirections(question, user) {
       sale: 'sales history',
       bill: 'sales history',
     };
+    // Menu labels can be reused under Settings. An explicit list or
+    // settings qualifier selects the section. Never guess a create form.
+    const setting = destination.match(/^(.+?) (?:in settings|settings)$/)?.[1];
+    if (setting) {
+      const settings = inventory.pages.filter(
+        ([route, name]) =>
+          route.startsWith('settings/') && [setting, setting + 's'].includes(words(name))
+      );
+      if (settings.length === 1) {
+        const [route, name] = settings[0];
+        return permittedDirections(user, route, 'Open Settings → ' + name + '.');
+      }
+    }
     const noun = destination.replace(/ list$/, '').replace(/s$/, '');
-    const labels = Object.hasOwn(lookup, noun) ? [lookup[noun]] : [destination, noun + 's'];
+    const labels = Object.hasOwn(lookup, noun)
+      ? [lookup[noun]]
+      : [destination, destination.replace(/ list$/, ''), noun + 's'];
     const pages = inventory.pages.filter(([, name]) => labels.includes(words(name)));
-    if (pages.length === 1)
-      return permittedDirections(user, pages[0][0], 'Open ' + pages[0][1] + ' from the POS menu.');
+    const describe = ([route, name]) =>
+      permittedDirections(
+        user,
+        route,
+        route.startsWith('settings/')
+          ? 'Open Settings → ' + name + '.'
+          : 'Open ' + name + ' from the POS menu.'
+      );
+    if (pages.length === 1) return describe(pages[0]);
+    if (pages.length > 1) {
+      const main = pages.filter(([route]) => !route.includes('/'));
+      if (main.length === 1) {
+        const settingsPage = pages.find(([path]) => path.startsWith('settings/'));
+        if (settingsPage?.[0] === 'settings/cashregister') return describe(settingsPage);
+        if (settingsPage && !destination.endsWith(' list')) {
+          const visible = [main[0], settingsPage].filter(([route]) => canNavigate(user, route));
+          if (visible.length) return visible.map(describe).join('\n');
+        }
+        return describe(main[0]);
+      }
+      return 'Which page do you need? Include the section name as well as the page label.';
+    }
   }
   return null;
 }
