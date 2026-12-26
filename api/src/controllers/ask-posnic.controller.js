@@ -2087,13 +2087,20 @@ class AskPosnicController {
             'user',
             { question }
           );
+          const mobileReport =
+            answer &&
+            req.body?.client?.surface === 'mobile' &&
+            conversation_id &&
+            req.assistAccess.cloud &&
+            platform.capabilityAllowed(preferences, 'insights', req.user) &&
+            directory.mobileReport(question, req.user);
           const localized =
             guide?.answer ||
             (await require('../services/ai-assist-feature-guides').localized(
               req,
               question,
               preferences,
-              answer
+              mobileReport?.guide || answer
             ));
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
           if (guide) data.cloud_offer = 'signup';
@@ -2104,6 +2111,11 @@ class AskPosnicController {
             'assistant',
             guide ? { ...data, stock_guide: guide.topic } : data
           );
+          // A report shortcut belongs to the current outlet and live turn only.
+          if (mobileReport) {
+            data.scope = { branch_id: platform.scope(req).branch_id };
+            data.suggestions = [mobileReport.prompt];
+          }
           return res.json({ type: 'success', data });
         }
       }

@@ -13455,6 +13455,45 @@ test('short page directions distinguish how to find stock from a live stock requ
   for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
     assert.equal(await directory.answer({},question),null);
 });
+test('mobile report directions offer live stock only in the active authorized outlet',async()=>{
+  const question='how to find low stock ?';
+  const client={surface:'mobile',platform:'android'};
+  const mobile=(prompt,bearer=token)=>post('ask',{question:prompt,client},{bearer});
+  assert.equal((await ask(question)).suggestions,undefined);
+  cloud=false;
+  assert.equal((await mobile(question)).suggestions,undefined);
+  cloud=true;
+  await setMode('ask');
+  const id=await item('MINT',{name:'Mint bars',available_quantity:2,reorder_point:4});
+  await item('OTHER',{branch_id:otherBranch,name:'Hidden bars',available_quantity:1,reorder_point:4});
+  const before=await db.collection('items').findOne({_id:id});
+  for(const q of [question,'Where can I see low-stock items?','How do I check the low stock report?']){
+    const guide=await mobile(q);
+    assert.equal(guide.mode,'directory');
+    assert.deepEqual(guide.suggestions,['Show low stock']);
+    assert.equal(guide.scope.branch_id,String(branch));
+    assert.match(guide.answer,/Show low stock.*branch/);
+    assert.ok(guide.answer.length<70);
+    assert.ok(!guide.action&&!guide.proposal&&!guide.presentation);
+    const data=await post('ask',{question:guide.suggestions[0],client,conversation_id:guide.conversation_id});
+    assert.equal(data.intent,'low_stock');
+    assert.deepEqual(data.presentation.rows,[['Mint bars',2,4]]);
+    assert.equal(data.scope.branch_id,String(branch));
+  }
+  assert.deepEqual(await db.collection('items').findOne({_id:id}),before);
+  const users=db.collection('users');
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  const prefs=db.collection('ask_posnic_preferences');
+  await prefs.updateOne({license:String(license)},{$set:{insights_enabled:false}},{upsert:true});
+  assert.equal((await mobile(question)).suggestions,undefined);
+  await prefs.updateOne({license:String(license)},{$set:{insights_enabled:true}});
+  const denied=await mobile(question,staffToken);
+  assert.equal(denied.suggestions,undefined);
+  assert.match(denied.answer,/access/);
+  await post('ask',{question:'Show low stock',client},{bearer:staffToken,status:403});
+  assert.equal((await mobile('What are my sales today?')).intent,'sales');
+});
+
 test('short page directions follow the current operator grants on every turn',async()=>{
   const staff={bearer:staffToken};
   const askStaff=question=>post('ask',{question},staff);
