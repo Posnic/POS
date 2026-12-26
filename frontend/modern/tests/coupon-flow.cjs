@@ -106,5 +106,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     await page.select('.layout-choice','grid');
     await page.goto(origin+'/public/keyboard-sale.html#customer-display',{waitUntil:'domcontentloaded'});
     await wait('.coupon-more[open] #open-customer-display:focus');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await wait('.coupon-more[open] #open-customer-display:focus');
     console.log('STATE coupon preview, switch, remove, reapply and save 40 to 36, one redemption');
 };

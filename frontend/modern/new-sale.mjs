@@ -1753,12 +1753,15 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     shelf();
     update();
     ready();
-    if(!displayButton.hidden && location.hash==='#customer-display'){
+    function focusDisplay(){
+        if(displayButton.hidden || location.hash!=='#customer-display' || get('dialog[open]'))return;
         const menu=displayButton.closest('details');
         if(compact.matches)showCart(true);
         if(menu)menu.open=true;
         displayButton.focus();
     }
+    on(window,'hashchange',focusDisplay);
+    focusDisplay();
     return () => {
         if (quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
