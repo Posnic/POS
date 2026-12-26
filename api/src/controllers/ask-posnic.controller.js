@@ -2198,10 +2198,11 @@ class AskPosnicController {
           },
         });
       }
-      const physical = await require('../services/ai-assist-physical-stock').fromChat(
+      const physical = await require('../services/ai-assist-physical-stock').conversation(
         req,
         question,
-        preferences
+        preferences,
+        previousTurn
       );
       if (physical) return res.json({ type: 'success', data: physical });
       const transfer = await transfers.fromChat(req, question, preferences);
