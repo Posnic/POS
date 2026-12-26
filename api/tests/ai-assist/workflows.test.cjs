@@ -5882,6 +5882,27 @@ test('item tax correction never takes a checkout draft as the catalog target',as
  assert.equal(reply.proposal,undefined);
  assert.match(reply.answer,/Which product/);
 });
+test('item tax correction edits issue a new review for the same item without reviving cancelled approvals',async()=>{
+ const {read,taxes}=await taxCorrectionFixture();
+ await taxes.insertOne({...scope,name:'Other GST',rate:12});
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ const first=await follow('change its tax to 5%');
+ assert.ok(first.proposal);
+ await post('reviews/'+first.proposal+'/cancel');
+ const edit=await follow('change its tax to 12%');
+ assert.match(edit.answer,/coke.*18%.*Other GST.*12%/);
+ assert.ok(edit.proposal && edit.proposal!==first.proposal);
+ await post('reviews/'+first.proposal+'/confirm',{},{status:409});
+ assert.equal((await read()).tax,18);
+ await post('reviews/'+edit.proposal+'/confirm');
+ assert.equal((await read()).tax,12);
+ const next=await follow('change its tax to 5%');
+ await post('reviews/'+next.proposal+'/cancel');
+ await db.collection('assist_proposals').updateOne({_id:new ObjectId(next.proposal)},{$set:{expires:new Date(0)}});
+ assert.equal((await follow('change its tax to 18%')).proposal,undefined);
+ assert.equal((await read()).tax,12);
+});
 test('item tax correction rejects changed prices, changed component rates, duplicate rates and cancelled reviews',async()=>{
  const {items,read,taxes,reduced}=await taxCorrectionFixture();
  await ask('add coke to the items price 40rs plus tax');

@@ -56,7 +56,26 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     )
       id = lines[0]?.id;
   } else if (last?.catalog_branch === branchId) {
-    if (last.intent === 'item_availability') id = last.catalogTargetId;
+    // Edit cancels the old approval before sending the revised request.
+    // Only recover the product. Re-read its live fields and issue a new review.
+    if (
+      last.intent === 'catalog_review' &&
+      last.catalog_kind === 'item_tax' &&
+      /^[a-f0-9]{24}$/i.test(last.proposal)
+    ) {
+      const cancelled = await db.collection('assist_proposals').findOne(
+        {
+          _id: new ObjectId(last.proposal),
+          session: access.session(req),
+          conversation_id: req.body.conversation_id,
+          'op.kind': 'item_tax',
+          state: 'cancelled',
+          expires: { $gt: new Date() },
+        },
+        { projection: { itemId: 1 } }
+      );
+      if (cancelled) id = String(cancelled.itemId);
+    } else if (last.intent === 'item_availability') id = last.catalogTargetId;
     else if (
       ['catalog_saved', 'catalog_existing'].includes(last.intent) &&
       ['create', 'price', 'item_tax'].includes(last.catalog_kind)
