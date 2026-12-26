@@ -35895,7 +35895,7 @@ test((catalog?'catalog cash handoff widget':'inventory conversation widget')+' c
     await send('Sell it for cash');
     await waitText('.assist-feed','How many should I sell for cash?');
     await capture('quantity');
-    await send('two please');
+    await send(({320:'just two',390:'two of them',768:'2 of those please',1440:'make it two'})[width]);
   }else{
     await waitText('.assist-feed','In stock');
     await send('How much for two of those?');
@@ -78732,7 +78732,7 @@ test('catalog cash handoff asks for a count and accepts the next quantity withou
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
   const id=await item('COLA',{name:'Coke',selling_price:40,available_quantity:7});
-  for(const q of ['2','two please','Sell two of them for cash']){
+  for(const q of ['2','two please','just two','two of them','2 of those please','make it two','Sell two of them for cash']){
     const first=await ask('we have coke already ?');
     const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
     const missing=await follow('Sell it for cash');
@@ -78780,6 +78780,11 @@ test('catalog cash handoff drops the pending quantity after a different question
     return follow;
   };
   const pending=await db.collection('assist_cash_reviews').countDocuments();
+  for(const reply of ['two or three','two boxes','not two','make it two tomorrow','just two more']){
+    const fresh=await start();
+    const result=await fresh(reply);
+    assert.ok(!result.cash_review&&!result.proposal,reply);
+  }
   const old=await start();
   await old('How to find low stock?');
   assert.ok(!(await old('2')).cash_review);
