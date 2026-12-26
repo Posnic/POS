@@ -33739,6 +33739,21 @@ if(process.env.ASSIST_TILL_DIR){
   });
 }
 
+test('Community checkout requests keep quantity guidance local to the previous sale instructions',async()=>{
+  cloud=false;
+  const start=await ask('Sell it for cash');
+  assert.match(start.answer,/No sale was saved/);
+  const reply=q=>post('ask',{question:q,conversation_id:start.conversation_id});
+  const count=await reply('just two');
+  const history=await call(assistant+'history/'+start.conversation_id);
+  assert.doesNotMatch(JSON.stringify(history),/manual_cash_branch/);
+  assert.match(count.answer,/New Sale.*quantity to 2\.\n.*No sale was saved/);
+  assert.ok(!count.cash_review&&!count.proposal&&!count.action);
+  await reply('how to find low stock ?');
+  assert.doesNotMatch((await reply('just two')).answer,/quantity to 2/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('Community checkout requests give short manual steps without starting a sale',async()=>{
   cloud=false;
   for(const [question,expected] of [
@@ -78743,7 +78758,7 @@ test('catalog cash handoff asks for a count and accepts the next quantity withou
     assert.equal(review.receipt_summary.total,80);
     assert.equal(review.receipt_summary.lines[0].item_id,String(id));
     const history=await call(assistant+'history/'+first.conversation_id);
-    assert.doesNotMatch(JSON.stringify(history),/basket_context/);
+    assert.doesNotMatch(JSON.stringify(history),/basket_context|awaiting_cash_quantity/);
   }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,7);
