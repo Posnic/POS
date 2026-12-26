@@ -44001,6 +44001,26 @@ test('stock report orders never substitute a full outlet or trust a caller selec
   assert.equal(await orders.countDocuments({}),initial);
 });
 
+test('delivery directions explain partial receipt without starting a transaction',async()=>{
+  const snapshot=async()=>Promise.all(['items','stocklogs','purchase_orders','receivings','transaction'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const check=async(question,expected)=>{
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help',reply.answer);
+    assert.equal(reply.mode,'purchase_guide');
+    assert.equal(reply.link,'#/purchaseorders');
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.match(reply.answer,expected);
+    assert(!reply.deliveries&&!reply.action&&!reply.presentation&&!reply.cloud_offer);
+  };
+  await check('How do I receive part of a purchase?',/Receive.*\nEnter only what arrived/);
+  cloud=false;subscriptionState='community';
+  await check('Record goods received from a supplier.',/Purchases.*Receive\.\nNo stock changed/);
+  await check('How do I receive part of a purchase?',/Leave the rest open/);
+  await check('Show outstanding purchase orders.',/Ordered and Partially received/);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('Community directs report reorders to manual review without a live purchase',async()=>{
   cloud=false;subscriptionState='community';
   const reply=await ask('Reorder those items');

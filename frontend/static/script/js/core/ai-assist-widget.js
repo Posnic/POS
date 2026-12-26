@@ -11371,6 +11371,9 @@ $(function () {
                     });
                 }
             }
+            if(r.intent==='help' && r.mode==='purchase_guide' && r.link==='#/purchaseorders'){
+                recordLink($('<div class="assist-record-actions">').appendTo(feed),r.link,i18n.t('lang_po_title','Purchases')).addClass('assist-page-link');
+            }
             if(r.restaurant_enable && r.intent==='help' && r.feature==='restaurant' && r.mode==='feature_guide' &&
                 r.restaurant_enable===String(PosnicPro.local.get('branch_id_set')) &&
                 typeof r.restaurant_review==='string' && /^[a-f0-9]{64}$/.test(r.restaurant_review)){
