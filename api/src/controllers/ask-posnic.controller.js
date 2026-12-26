@@ -3381,9 +3381,14 @@ class AskPosnicController {
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
         if (
           data.cloud_offer === 'signup' &&
-          ['gross_profit', 'receipt_average', 'payment_mix', 'top_items', 'no_sale_items'].includes(
-            intent
-          )
+          [
+            'profit',
+            'gross_profit',
+            'receipt_average',
+            'payment_mix',
+            'top_items',
+            'no_sale_items',
+          ].includes(intent)
         )
           data.answer =
             require('../services/ai-assist-daily-measure').manualMeasure(
@@ -5505,7 +5510,7 @@ class AskPosnicController {
           dates,
           undefined,
           false,
-          intent === 'gross_profit' && !sessionWindow && !measureRange
+          ['profit', 'gross_profit'].includes(intent) && !sessionWindow && !measureRange
             ? require('../services/ai-assist-daily-report').dailyReport(
                 question,
                 intent,

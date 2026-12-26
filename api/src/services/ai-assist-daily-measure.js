@@ -467,6 +467,15 @@ function receiptLanguage(question) {
 }
 
 function responseLocale(question, intent, preference) {
+  if (
+    (intent === 'profit' || intent === 'gross_profit') &&
+    require('./ai-assist-income-language').tamilProfitBasis(question) === intent
+  )
+    return !preference || preference === 'auto'
+      ? 'ta'
+      : Object.hasOwn(directions, preference)
+        ? preference
+        : 'en';
   const parsed =
     parseMeasure(question) || (intent === 'receipt_average' && receiptLanguage(question));
   if (!parsed || (parsed.contextual ? intent !== 'recorded_total' : parsed.intent !== intent))
@@ -585,6 +594,8 @@ function manualMeasure(question, intent, preference) {
   }
   if (intent === 'recorded_total' && sameClock(question))
     return 'Filter Sales History to yesterday.\nSum sales from midnight up to the current outlet time.';
+  if (intent === 'profit' && responseLocale(question, intent, preference) === 'ta')
+    return directions.ta[0] + '\nமொத்த லாபத்திலிருந்து இயக்கச் செலவுகளைக் கழிக்கவும்.';
   const index = ['recorded_total', 'receipt_average', 'gross_profit'].indexOf(intent) + 1;
   const locale = responseLocale(question, intent, preference);
   if (!index || !locale) return null;
