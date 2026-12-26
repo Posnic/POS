@@ -159,6 +159,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
                     submit.hidden=true;
                     submit.disabled=true;
                     choose.hidden=false;
+                    choose.setAttribute('aria-describedby','coupon-result');
                     choose.focus();
                 } else input.focus();
                 return;

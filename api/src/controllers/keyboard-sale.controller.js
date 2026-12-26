@@ -394,6 +394,7 @@ async function keyboardSale(req, res, next, operation) {
       return res.status(422).json({
         message: result.message,
         ...(result.couponIssue === 'expired' ? { couponIssue: 'expired' } : {}),
+        ...(canFind && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
       });
     return res.json(result.data);
   } catch (err) {

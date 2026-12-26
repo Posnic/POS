@@ -13,7 +13,14 @@ module.exports=async function couponFlow(page,{db,origin}){
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
     };
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    const customers=await db.collection('customers').insertMany(
+        Array.from({length:14},(_,i)=>({
+            name:'Bakery Member '+String(i+1).padStart(2,'0'),branch_id:branch._id,
+            license:branch.license,is_deleted:false,phone:'555010'+String(i+1).padStart(2,'0')
+        })));
+    const member=customers.insertedIds[13];
     const offer=await db.collection('coupons').insertOne({
+        customer_id:member,
         code:'BAKE10',branch_id:branch._id,license:branch.license,active:true,type:'percent',value:10,
         usage_limit:1,per_customer_limit:0,times_used:0,min_spend:0,max_discount:0
     });
@@ -42,7 +49,28 @@ module.exports=async function couponFlow(page,{db,origin}){
     await wait('#coupon-code:focus');
     await page.keyboard.sendCharacter('BAKE10');
     await press('Enter');
+    await wait('#coupon-customer:focus');
+    assert.doesNotMatch(await page.$eval('#sale-coupon',el=>el.innerText),/Member 14/);
+    await snap('till-customer-needed');
+    await press('Enter');
+    await wait('#customer-picker input:focus');
+    await press('Escape');
+    await wait('#coupon-customer:focus');
+    assert.equal(await page.$eval('#coupon-code',el=>el.value),'BAKE10');
+    const chooseMember=async text=>{
+        await press('Enter');
+        await wait('#customer-picker input:focus');
+        await page.keyboard.sendCharacter(text);
+        await press('Enter');
+    };
+    await chooseMember('bEr 13');
+    await wait('#coupon-customer:focus');
+    await page.waitForFunction(()=>document.querySelector('#coupon-name').textContent.includes('Member 13'));
+    assert.doesNotMatch(await page.$eval('#sale-coupon',el=>el.innerText),/Member 14/);
+    await snap('till-other-member');
+    await chooseMember('bEr 14');
     await wait('#sale-coupon [type=submit]:focus:enabled');
+    assert.match(await page.$eval('#coupon-name',el=>el.textContent),/Member 14/);
     assert.match(await page.$eval('#coupon-result',el=>el.textContent),/36[.]00/);
     await snap('till-offer');
     assert.equal(await db.collection('coupon_redemptions').countDocuments(),0);
@@ -175,6 +203,7 @@ module.exports=async function couponFlow(page,{db,origin}){
     assert.equal(sales.length,1);
     if(branch.sales_team_enable)assert.equal(sales[0].salesperson_credit.code,'S014');
     assert.equal(Number(sales[0].sales_total),36);
+    assert.equal(String(sales[0].customer_id),String(member));
     assert.equal(sales[0].coupon_code,'BAKE10');
     assert.equal(Number(sales[0].coupon_discount_value),4);
     assert.equal(await db.collection('stocklogs').countDocuments(),1);

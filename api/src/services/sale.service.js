@@ -1092,6 +1092,9 @@ const processSale = async (
           status: false,
           message: result.message || 'Review the coupon before completing the sale.',
           ...(result.message === MESSAGES.EXPIRED ? { couponIssue: 'expired' } : {}),
+          ...([MESSAGES.NO_CUSTOMER, MESSAGES.WRONG_CUSTOMER].includes(result.message)
+            ? { couponIssue: 'customer' }
+            : {}),
         };
       }
       data.coupon_code = result.data.code;
