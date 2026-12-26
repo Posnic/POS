@@ -153,13 +153,17 @@ class SyncAgentManager {
           !Number.isSafeInteger(message.expiresAt) || message.expiresAt <= Date.now()) return;
       busy = true;
       let outcome = 'failed';
+      let verifiedAtCreation = false;
       try {
         const result = await this.backup();
-        if (result?.success && !result.skipped) outcome = 'completed';
+        if (result?.success && !result.skipped) {
+          outcome = 'completed';
+          verifiedAtCreation = result.verifiedAtCreation === true;
+        }
       } catch { /* Local Backup Manager keeps failure details on the computer. */ }
       finally { busy = false; }
       if (active()) {
-        try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome }, () => {}); }
+        try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome, ...(verifiedAtCreation ? { verifiedAtCreation } : {}) }, () => {}); }
         catch { /* No acknowledgement means the owner must check this till. */ }
       }
     });

@@ -295,6 +295,7 @@ class BackupManager {
       return {
         success: true,
         path: backupFolder,
+        ...(options._ownerCopy === true ? { verifiedAtCreation: true } : {}),
         collections: collections.length,
         totalDocuments: totalDocs,
         size: totalSize,
