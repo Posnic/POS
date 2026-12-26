@@ -1,17 +1,18 @@
 'use strict';
 
+const clarification = require('./ai-assist-quote-clarification');
 const money = require('../utils/currency');
 const { priceBasket } = require('./ai-assist-cash-sales');
 
 // Only explicit questions are simulations. Imperative edits must still use
 // the catalog approval flow. Never pass an override into a checkout draft.
-function parse(input) {
+function parse(input, allowChoice = false) {
   const text = input
     .replace(/\s+/g, ' ')
     .replace(/^please /i, '')
     .replace(/ instead$/i, '');
   if (
-    /\b(?:sales?|bills?|orders?|receipts?|invoices?|purchases?|revenue|profit|collected|refunds?|yesterday|today|week|month|year|branch(?:es)?|outlets?|customers?|payments?|discount|supplier|expenses?|transactions?)\b/i.test(
+    /\b(?:sales?|bills?|orders?|receipts?|invoices?|purchases?|revenue|profit|collected|refunds?|yesterday|today|week|month|year|branch(?:es)?|outlets?|customers?|payments?|supplier|expenses?|transactions?)\b/i.test(
       text
     )
   )
@@ -40,9 +41,15 @@ function parse(input) {
   } else if (condition && /^included$/i.test(term)) {
     scenario = { mode: 'inclusive' };
   } else {
-    const rate = /^(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)(?: (?:gst|tax|vat))?$/i.exec(term);
-    if (!rate || Number(rate[1]) > 100 || (!condition && !/ (?:gst|tax|vat)$/i.test(term))) return;
-    scenario = { mode: 'rate', rate: Number(rate[1]) };
+    const rate = /^(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)(?: (gst|tax|vat|discount|off))?$/i.exec(
+      term
+    );
+    if (!rate || Number(rate[1]) > 100) return;
+    const discount = /^(?:discount|off)$/i.test(rate[2]);
+    if (discount && condition) return;
+    const mode = discount ? 'discount' : condition || rate[2] ? 'rate' : 'percent';
+    if (!allowChoice && mode !== 'rate') return;
+    scenario = { mode, rate: Number(rate[1]) };
   }
   let target = price?.slice(1, 5).find(Boolean) || 'it';
   if (/^(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)$/i.test(target))
@@ -51,6 +58,9 @@ function parse(input) {
 }
 
 function suggestion(scenario, target) {
+  if (scenario.mode === 'percent') return 'How much for ' + target + ' at ' + scenario.rate + '%?';
+  if (scenario.mode === 'discount')
+    return 'How much for ' + target + ' with ' + scenario.rate + '% off?';
   if (scenario.mode === 'inclusive') return 'What if the price of ' + target + ' includes tax?';
   return (
     'How much for ' +
@@ -67,6 +77,9 @@ function report(branch, lines, scenario, format, current) {
       answer: 'Which product should I compare? Give one name or SKU.',
     };
 
+  if (scenario.mode === 'gross') return clarification.split(branch, scenario, line);
+  if (['percent', 'discount'].includes(scenario.mode))
+    return clarification.percentage(branch, line, scenario, current, format);
   const item = line.qty + ' × ' + line.item_name;
   const net = ({ tax, amount, currency }) =>
     format(

@@ -5838,6 +5838,109 @@ test('item tax correction binds the recent product, rate and component fields wi
  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
  assert.match((await follow('change its tax to 5%')).answer,/already uses/);
 });
+if(process.env.ASSIST_REVISION_DIR)test('quote choices submit once with keyboard and pointer without writing a sale',async t=>{
+ const {openTill}=require('./responsive-checkout.cjs');
+ const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ await item('C-500',{name:'Coke',selling_price:40,tax_type:'exclusive',tax:18});
+ const page=await browser.newPage();
+ const errors=await openTill(page,url,{width:320,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+ const input='#ai-assist-chat textarea', buttons='[data-quote-percentage] button';
+ let calls=0;
+ const asks=r=>new URL(r.url()).pathname.endsWith('/ask-posnic/ask');
+ page.on('request',r=>{if(asks(r))calls++;});
+ for(const [index,total] of [[0,'126.00'],[1,'134.52']]){
+   await page.focus(input);
+   await page.keyboard.sendCharacter('How much for 3 Coke at 5%?');
+   await page.keyboard.press('Enter');
+   await page.waitForSelector(buttons,{visible:true,timeout:7000});
+   const choices=await page.$$(buttons);
+   assert.equal(choices.length,2);
+   const pending=page.waitForResponse(asks,{timeout:7000});
+   if(index)await choices[index].click();
+   else{await choices[index].focus();await page.keyboard.press('Enter');}
+   const {data}=await (await pending).json();
+   assert.equal(data.presentation.rows[1][3],'INR '+total);
+   await page.waitForFunction(value=>document.querySelector('#ai-assist-chat').innerText.includes(value)&&
+      document.activeElement===document.querySelector('#ai-assist-chat textarea'),{timeout:6000},'INR '+total);
+   assert.equal((await page.$$(buttons)).length,0);
+ }
+ assert.equal(calls,4);
+ assert.deepEqual(errors,[]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('quote clarification splits one gross amount using the current item or an explicit rate',async()=>{
+ const {read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const before=await read();
+ const chat=question=>post('ask',{question,conversation_id:created.conversation_id});
+ await chat('How much do I collect for 3?');
+ // 40 × 18 / 118 rounds to 6.10. The amount is not a quantity or SKU.
+ await item('40',{name:'Forty',selling_price:500,tax:5});
+ const result=await chat('How much tax is included in 40?');
+ assert.deepEqual(result.presentation.rows,[['18%','INR 33.90','INR 6.10','INR 40.00']]);
+ assert.deepEqual((await chat('How much GST is in ₹47.20?')).presentation.rows,[['18%','INR 40.00','INR 7.20','INR 47.20']]);
+ const prompt=await ask('How much tax is in 141.60?');
+ assert.match(prompt.answer,/What tax rate/);
+ const rate=await post('ask',{question:'18%',conversation_id:prompt.conversation_id});
+ assert.deepEqual(rate.presentation.rows,[['18%','INR 120.00','INR 21.60','INR 141.60']]);
+ assert.match((await post('ask',{question:'What tax did you apply?',conversation_id:prompt.conversation_id})).answer,/Which item/);
+ for(const [question,expected] of [
+  ['How much tax is included in 118 at 18%?',['18%','INR 100.00','INR 18.00','INR 118.00']],
+  ['How much VAT is in 0.01 at 100%?',['100%','INR 0.00','INR 0.01','INR 0.01']],
+  ['How much tax is in 1.25 at 0%?',['0%','INR 1.25','INR 0.00','INR 1.25']]
+ ]){
+   const r=await ask(question);
+   assert.deepEqual(r.presentation.rows,[expected]);
+   assert(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ assert.match((await ask('How much tax is in 100.001 at 18%?')).answer,/decimal places/);
+ assert.match((await ask('How much tax is in 40 at 101%?')).answer,/between 0% and 100%/);
+ assert.deepEqual(await read(),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('quote clarification distinguishes bill discount from item tax and refreshes price before selection',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const before=await read();
+ const count=await db.collection('assist_proposals').countDocuments({});
+ const start=async()=>{
+   const {conversation_id}=await ask('How much for 3 Coke including tax?');
+   const chat=question=>post('ask',{question,conversation_id});
+   const choice=await chat('How much is it at 5%?');
+   assert.deepEqual(choice.suggestions,['Compare 5% as tax','Compare 5% as discount']);
+   assert.equal(choice.intent,'price_estimate_help');
+   assert(!choice.proposal&&!choice.action&&!choice.presentation);
+   return chat;
+ };
+ for(const prompt of ['Compare 5% as discount','discount','5% discount']){
+   const r=await (await start())(prompt);
+   assert.deepEqual(r.presentation.rows[1],['5% off','INR 7.08','INR 0.00','INR 134.52']);
+   assert(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ const taxed=await (await start())('Compare 5% as tax');
+ assert.deepEqual(taxed.presentation.rows[1],['5% added','INR 120.00','INR 6.00','INR 126.00']);
+ const stale=await start();
+ await stale('How to find low stock?');
+ assert.equal((await stale('Compare 5% as discount')).presentation,undefined);
+ assert.deepEqual(await read(),before);
+ const refresh=await start();
+ await items.updateOne({_id:before._id},{$set:{selling_price:50}});
+ const fresh=await refresh('discount');
+ assert.equal(fresh.presentation.rows[1][3],'INR 168.15');
+ assert.equal((await read()).tax,18);
+ assert.equal(await db.collection('assist_proposals').countDocuments({}),count);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':true,'access.sales.read':true}});
+ const staff={bearer:staffToken};
+ const choice=await post('ask',{question:'How much for Coke at 5%?'},staff);
+ assert.equal(choice.suggestions.length,2);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:choice.suggestions[0],conversation_id:choice.conversation_id},{...staff,status:403});
+});
+
 test('tax comparisons preserve the basket and require a separate review to change the rate',async()=>{
  const {standard,reduced,read}=await taxCorrectionFixture();
  const other=await item('DIET',{name:'Diet Coke',selling_price:60,tax:18,tax_type:'exclusive'});

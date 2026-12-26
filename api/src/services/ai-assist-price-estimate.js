@@ -17,6 +17,7 @@ const {
 const drafts = require('./ask-posnic-sale-draft.service');
 const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
+const clarification = require('./ai-assist-quote-clarification');
 const taxComparison = require('./ai-assist-tax-comparison');
 const productPrice = require('./ai-assist-product-price-question');
 const inventoryLanguage = require('./ai-assist-on-hand');
@@ -730,7 +731,7 @@ async function followUp(req, text, subject, local) {
     selected.length > 30 ||
     selected.some((row) => !row || !/^[a-f0-9]{24}$/.test(row.id))
   )
-    return null;
+    return missingItem;
   const kind = quantityReply
     ? 'sale'
     : local?.quantity !== undefined
@@ -1079,7 +1080,8 @@ async function fromChat(req, question, prefs, selected) {
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
-  const simulation = readPrice && taxComparison.parse(text);
+  const simulation =
+    readPrice && (taxComparison.parse(text, true) || (await clarification.request(req, text)));
   const comparison = simulation?.scenario || selected?.comparison;
   const detail = readPrice && (simulation?.prompt || productPrice.productPriceQuestion(text));
   if (detail) text = detail;
@@ -1114,7 +1116,13 @@ async function fromChat(req, question, prefs, selected) {
         : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
-    if (check?.threshold) {
+    if (comparison?.mode === 'gross') {
+      data.answer =
+        'For a tax-inclusive amount, divide the total by 1 plus the tax rate as a decimal.\nSubtract that result from the total to get the tax.';
+    } else if (comparison?.mode === 'percent' || comparison?.mode === 'discount') {
+      data.answer =
+        'Check the item tax in New Sale. A bill discount reduces the total after item tax.\nRemove the item when you finish checking.';
+    } else if (check?.threshold) {
       const gap = check.gap;
       const guide = {
         answer: gap
@@ -1139,11 +1147,12 @@ async function fromChat(req, question, prefs, selected) {
       inventoryLanguage.parse(text));
   const follow = selected
     ? null
-    : check
-      ? check.name
-        ? { ...check, lines: '1 x ' + check.name }
-        : await stockReference(req, prefs, check)
-      : (await followUp(req, text, subject, local)) || (await switchStockItem(req, prefs, text));
+    : simulation?.resume ||
+      (check
+        ? check.name
+          ? { ...check, lines: '1 x ' + check.name }
+          : await stockReference(req, prefs, check)
+        : (await followUp(req, text, subject, local)) || (await switchStockItem(req, prefs, text)));
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
     const messages = inventoryLanguage.labels(req, prefs, local.language);
@@ -1247,7 +1256,10 @@ async function fromChat(req, question, prefs, selected) {
     });
     return data;
   }
-  if (follow?.clarify)
+  const standalone =
+    comparison?.mode === 'gross' &&
+    (comparison.rate !== undefined || follow?.clarify || follow?.chooseQuantity);
+  if (follow?.clarify && !standalone)
     return {
       intent: 'price_estimate_help',
       answer: follow.clarify,
@@ -1271,6 +1283,26 @@ async function fromChat(req, question, prefs, selected) {
     }
   );
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  if (standalone) {
+    const { awaitRate, ...result } = clarification.split(branch, comparison);
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = {
+      ...result,
+      scope: { outlet: branch.branch_name, branch_id: String(branch._id) },
+      conversation_id,
+    };
+    await platform.saveMessage(
+      req,
+      conversation_id,
+      'assistant',
+      awaitRate
+        ? { ...data, basket_context: { branch: String(branch._id), gross: comparison } }
+        : data
+    );
+    return data;
+  }
   const lines = selected?.resolved
     ? selected.items
     : follow
@@ -1459,6 +1491,13 @@ async function fromChat(req, question, prefs, selected) {
       const total = format(header.salesTotalForDoc);
       if (comparison) {
         response = taxComparison.report(branch, draft.lines, comparison, format, quote);
+        if (comparison.mode === 'percent' && response.suggestions) {
+          context = {
+            branch: String(branch._id),
+            percentage: { ...context[0], rate: comparison.rate },
+          };
+          if (!prefs.store_conversations) delete response.suggestions;
+        }
         response.scope = { outlet: branch.branch_name, branch_id: String(branch._id) };
       } else {
         const answer =
