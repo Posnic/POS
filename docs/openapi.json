@@ -20536,10 +20536,33 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/mobile/v1/print-jobs": {
+    "/mobile/v1/receipt-counters": {
+      "get": {
+        "summary": "c",
+        "operationId": "get_mobile_v1_receipt_counters",
+        "tags": [
+          "Mobile pos"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/mobile/v1/receipt-counters/check": {
       "post": {
-        "summary": "queued",
-        "operationId": "post_mobile_v1_print_jobs",
+        "summary": "id",
+        "operationId": "post_mobile_v1_receipt_counters_check",
         "tags": [
           "Mobile pos"
         ],
@@ -20560,9 +20583,75 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/mobile/v1/receipt-counters/{counter}/{id}": {
+      "get": {
+        "summary": "id",
+        "operationId": "get_mobile_v1_receipt_counters_counter_id",
+        "tags": [
+          "Mobile pos"
+        ],
+        "parameters": [
+          {
+            "name": "counter",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/mobile/v1/print-jobs": {
+      "post": {
+        "summary": "queued",
+        "operationId": "post_mobile_v1_receipt_counters_counter_print_jobs",
+        "tags": [
+          "Mobile pos"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/mobile/v1/receipt-counters/{counter}/print-jobs"
+      }
+    },
     "/mobile/v1/print-jobs/{saleId}": {
       "get": {
-        "summary": "not_found",
+        "summary": "counter_id",
         "operationId": "get_mobile_v1_print_jobs_saleId",
         "tags": [
           "Mobile pos"
@@ -20591,6 +20680,48 @@
             "description": "Server error"
           }
         }
+      }
+    },
+    "/mobile/v1/receipt-counters/{counter}/reprint/{saleId}": {
+      "post": {
+        "summary": "queued",
+        "operationId": "post_mobile_v1_receipt_counters_counter_reprint_saleId",
+        "tags": [
+          "Mobile pos"
+        ],
+        "parameters": [
+          {
+            "name": "counter",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "saleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/online-ordering": {
@@ -24413,6 +24544,30 @@
       "post": {
         "summary": "markBillPrinted",
         "operationId": "post_sales_markBillPrinted",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales/receiptCounterReply": {
+      "post": {
+        "summary": "error",
+        "operationId": "post_sales_receiptCounterReply",
         "tags": [
           "Sales"
         ],

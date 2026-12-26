@@ -8090,10 +8090,17 @@ class SalesController extends BaseController {
 
       const jobs = this.mongoDateFilter(this.mongoIDFilter(out.data || []));
       // A directory failure must not withhold jobs that were already claimed.
-      const probe = ask.counterId && ask.kind === 'bill'
-        ? await require('../services/mobile-receipt-counters').poll(req).catch(() => null)
-        : null;
-      return this.success(res, { jobs, poll: pacingFor(ask.branchId, jobs.length), ...(probe ? { probe } : {}) }, 'success');
+      const probe =
+        ask.counterId && ask.kind === 'bill'
+          ? await require('../services/mobile-receipt-counters')
+              .poll(req)
+              .catch(() => null)
+          : null;
+      return this.success(
+        res,
+        { jobs, poll: pacingFor(ask.branchId, jobs.length), ...(probe ? { probe } : {}) },
+        'success'
+      );
     } catch (error) {
       console.error('Error in claimPrintJobs:', error);
       return this.error(res, ERROR_MESSAGES.SOMETHING_WENT_WRONG, 500);
