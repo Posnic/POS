@@ -467,6 +467,7 @@ class BillManager {
       body: JSON.stringify({
         branchId: this.branchId,
         tillId: this.tillId,
+        counterProtocol: 1,
         kind: 'bill',
         wait,
       }),
@@ -511,6 +512,9 @@ class BillManager {
     const jobs = Array.isArray(said) ? said : (said && Array.isArray(said.jobs) ? said.jobs : []);
     const told = said && said.poll ? Number(said.poll.nextMs) : NaN;
 
+    if (typeof said?.probe === 'string' && this.branchId) {
+      void this._answerPrinterCheck(base, key, this.branchId, said.probe).catch(() => {});
+    }
     if (jobs.length) console.log(`[BILL] ${jobs.length} bill(s) to print`);
 
     for (const job of jobs) {
@@ -525,7 +529,7 @@ class BillManager {
         this.lastPrintError = printed.error || 'the printer refused the job';
       }
       /* eslint-disable-next-line no-await-in-loop -- see above */
-      await this._finish(base, key, this._idOf(job), printed.ok, printed.error);
+      await this._finish(base, key, this._idOf(job), printed.ok, printed.error, job.counter_id ? job.attempts : undefined);
     }
 
     /*
@@ -676,6 +680,25 @@ class BillManager {
    * printing it in the wrong room. It is logged, so the wrong room has a
    * reason next to it in the log.
    */
+  async _answerPrinterCheck(base, key, branchId, probe) {
+    let ready = false;
+    try {
+      const name = await this._receiptPrinterName();
+      const queues = await this.hardware.listPrinters({ fresh: true });
+      const printer = queues.find((p) => name && p.name === name);
+      // An idle OS queue is the strongest assurance available without printing.
+      ready = !!printer && printer.status === 0;
+    } catch {
+      ready = false;
+    }
+    await fetch(base + '/sales/receiptCounterReply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', kioskkey: key },
+      body: JSON.stringify({ branchId, probe, ready }),
+      signal: AbortSignal.timeout(8000),
+    });
+  }
+
   async _receiptPrinterName() {
     try {
       const chosen = this.findReceiptPrinter ? await this.findReceiptPrinter() : null;
@@ -866,7 +889,7 @@ class BillManager {
    * was already counted when it was claimed, so a printer that is off cannot
    * spin for ever, and a printer that was merely busy gets another go.
    */
-  async _finish(base, key, id, ok, error = '') {
+  async _finish(base, key, id, ok, error = '', attempt) {
     if (!id) return;
     try {
       await fetch(`${base}/sales/finishPrintJob`, {
@@ -876,7 +899,7 @@ class BillManager {
           Accept: 'application/json',
           kioskkey: key,
         },
-        body: JSON.stringify({ id, ok, error: ok ? '' : String(error || '') }),
+        body: JSON.stringify({ id, ok, attempt, error: ok ? '' : String(error || '') }),
       });
     } catch (error) {
       /*

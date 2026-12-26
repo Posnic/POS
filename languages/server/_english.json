@@ -172,6 +172,9 @@
   "Already issued": [
     "src/services/cashback.service.js"
   ],
+  "Already printed": [
+    "src/repositories/print-job.repository.js"
+  ],
   "Already redeemed": [
     "src/services/loyalty.service.js"
   ],
@@ -617,6 +620,12 @@
   ],
   "Check the saved refund before continuing.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Check the selected counter and print attempt.": [
+    "src/repositories/print-job.repository.js"
+  ],
+  "Check the selected counter.": [
+    "src/repositories/print-job.repository.js"
   ],
   "Check the selected customer.": [
     "src/models/setting.model.js"

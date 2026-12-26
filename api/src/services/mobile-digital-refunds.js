@@ -2,9 +2,27 @@
 const { gateway } = require('./mobile-razorpay');
 const { fail } = require('../utils/branch-access');
 
-function refundable(payment) {
+// Only the stored, validated method kinds determine the return destination.
+// A card or bank reference is not an authorization to refund it in cash.
+function cashOnly(payment) {
   return (
     payment.method === 'cash' ||
+    (payment.method === 'multiple' &&
+      Array.isArray(payment.rows) &&
+      payment.rows.length >= 2 &&
+      payment.rows.every(
+        (r) =>
+          r?.kind === 'cash' &&
+          r.methodId === 'cash' &&
+          r.label === 'Cash' &&
+          Number.isSafeInteger(r.applied) &&
+          r.applied > 0
+      ))
+  );
+}
+function refundable(payment) {
+  return (
+    cashOnly(payment) ||
     (['upi', 'split'].includes(payment.method) &&
       payment.status === 'verified' &&
       /^pay_[a-zA-Z0-9]+$/.test(payment.reference))
@@ -12,7 +30,7 @@ function refundable(payment) {
 }
 async function plan(req, entry, sale, minor) {
   const p = entry.sale.payment;
-  if (p.method === 'cash') return null;
+  if (cashOnly(p)) return null;
   const c = await require('./mobile-pos').context(req);
   if (!refundable(p) || c.config.gateway?.id !== p.gatewayId || entry.sale.currency !== 'INR')
     fail('Check the original payment account at the till.', 409);
@@ -99,4 +117,4 @@ async function settle(req, row, deps = {}) {
     await db.updateOne({ _id: row._id }, { $unset: { lease: '' } });
   }
 }
-module.exports = { plan, settle, refundable };
+module.exports = { plan, settle, refundable, cashOnly };
