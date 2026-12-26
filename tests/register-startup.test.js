@@ -172,6 +172,19 @@ test('Cash Register offers Resume even when the browser still remembers Open', (
   assert.doesNotMatch(rendered, /Resume/);
 });
 
+test('a late checkout response cannot cover register history or its detail view', () => {
+  for (const hash of ['#/registerreport', '#/registerreport/previous/details']) {
+    const screen = registerScreen();
+    screen.context.window.location = { hash: '#/sales/new' };
+    screen.context.PosnicPro.sales.setSaleDefaults();
+    screen.context.window.location.hash = hash;
+    screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+    screen.context.PosnicPro.sales.setSaleDefaults();
+    assert.equal(screen.requests.length, 1);
+    assert.equal(screen.shown.length, 0);
+  }
+});
+
 test('background sales startup cannot cover Cash Register or replace its new session', () => {
   const screen = registerScreen();
   screen.context.window.location = { hash: '#/sales/new' };
@@ -182,6 +195,31 @@ test('background sales startup cannot cover Cash Register or replace its new ses
   assert.equal(screen.requests.length, 1);
   assert.equal(screen.shown.length, 0);
   assert.equal(screen.indexed.length, 0);
+});
+
+test('history dismisses the checkout picker even while Bootstrap is opening it', async t => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.invalid/#/registerreport' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.eval(read('jquery.min.js'));
+  w.eval(read('bootstrap.min.js'));
+  const $ = w.jQuery;
+  w.PosnicPro = {
+    local: { get: () => 'branch' }, sales: {}, registerroot: { loadedBranch: 'branch' },
+    dashboard: { datePicker() {} }, registerproductreport: { registerProductTabClick() {} },
+    HideSideBarModal() {}
+  };
+  const source = read('modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('PosnicPro.registerproductreport =')));
+  const picker = $('#salesRegisterModal');
+  const hidden = new Promise(resolve => picker.one('hidden.bs.modal', () => resolve(true)));
+  picker.modal('show');
+  w.PosnicPro.registerreport.showDataTablePage();
+  assert.equal(await Promise.race([hidden, new Promise(resolve => w.setTimeout(() => resolve(false), 1500))]), true);
+  assert.equal($('.modal-backdrop').length, 0);
+  assert.equal($('body').hasClass('modal-open'), false);
 });
 
 test('an immediate open response dismisses the real Bootstrap dialog and backdrop', async () => {

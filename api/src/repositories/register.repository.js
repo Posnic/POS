@@ -286,14 +286,21 @@ class RegisterRepository {
           register_amount: cash.expected,
           counted_cash: cash.counted,
           difference: cash.difference,
+          currencyCode: snapshot(register).currencyCode,
           digits: summary.digits,
           tenders: summary.rows,
           countedAmount: register.countedAmount || [],
         };
       });
 
-      const paymentData = rangeSummary(registers).sale_details;
+      // A history page can span a change of currency or contain pre-upgrade
+      // shifts with no stored currency. Keep each row, never sum unlike units.
+      const mixed = list.some(
+        (row) => row.currencyCode !== list[0].currencyCode || row.digits !== list[0].digits
+      );
+      const paymentData = mixed ? [] : rangeSummary(registers).sale_details;
       if (
+        !mixed &&
         list.length &&
         !registers.some(
           (register) => register.register_sales?.length || register.invoice_collections?.length
@@ -1329,7 +1336,7 @@ class RegisterRepository {
         ])
       );
 
-      const simplifiedDoc = BaseModel.simplifyFields(document);
+      const simplifiedDoc = BaseModel.simplifyFields(document, { timeZone: this.model.timeZone });
       simplifiedDoc.paymentTally = paymentTally;
       if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
 
@@ -1374,7 +1381,10 @@ class RegisterRepository {
 
       return {
         status: true,
-        data: { ...BaseModel.simplifyFields(document), reconciliation: reconciliation(document) },
+        data: {
+          ...BaseModel.simplifyFields(document, { timeZone: this.model.timeZone }),
+          reconciliation: reconciliation(document),
+        },
         message: SUCCESS_MESSAGES.REGISTER_FETCHED,
       };
     } catch (error) {
@@ -1536,6 +1546,7 @@ class RegisterRepository {
       const closeDate = formatDate(register.register_closedate, { timeZone });
 
       const details = {
+        currencyCode: snapshot(register).currencyCode,
         current_user: register.current_user || '',
         register_name: register.register_name || '',
         branch_name: register.branch_name || '',

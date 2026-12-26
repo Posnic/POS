@@ -51,12 +51,38 @@ function directionQuestion(question) {
 }
 const pageAccess = new Map(inventory.pageAccess);
 const pageLabels = new Map(inventory.pages);
-function permittedDirections(user, route, text, workflow) {
+function canNavigate(user, route) {
+  if (!user) return true;
+  // The command palette folds the old register shortcut into the settings tab.
+  const rule = pageAccess.get(route === 'settings/cashregister' ? 'registers' : route);
+  if (!rule) return true;
+  const { moduleAccessAllowed } = require('../../utils/access-resolver');
+  return rule[1].split('||').some((verb) => moduleAccessAllowed(user, rule[0], verb));
+}
+const switches = new Map(
+  require('../search-providers')
+    .providers.filter((p) => p.feature)
+    .map((p) => [p.route, p.feature])
+);
+switches.set('cashregister', 'cash_register_enable');
+function permittedDirections(user, route, text, workflow, features) {
   if (!user) return text;
   const { moduleAccessAllowed } = require('../../utils/access-resolver');
-  const rule = pageAccess.get(route);
-  if (rule && !moduleAccessAllowed(user, ...rule))
+  if (!canNavigate(user, route))
     return 'Ask your shop admin for access to ' + pageLabels.get(route) + '.';
+  const key = switches.get(route.replace(/^settings\//, '').replace(/\/new$/, ''));
+  if (
+    key &&
+    features?.[key] != null &&
+    !/^(?:true|1|enable|enabled|yes|on)$/i.test(String(features[key]).trim())
+  ) {
+    const label = pageLabels.get(route);
+    const next =
+      canNavigate(user, 'settings/modules') && moduleAccessAllowed(user, 'setting', 'write')
+        ? 'Open Settings → Features to turn it on.'
+        : 'Ask your shop admin to turn it on.';
+    return 'This outlet has ' + label + ' turned off.\n' + next;
+  }
   if (
     workflow?.readOnlyGuide &&
     !workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission))
@@ -64,16 +90,50 @@ function permittedDirections(user, route, text, workflow) {
     return workflow.readOnlyGuide;
   return text;
 }
-function pageDirections(question, user) {
+function directionDestination(question) {
   const topic = directionQuestion(question);
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
   const destination = topic.match(
     /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
   )?.[1];
+  // Informal questions can name a stock condition instead of the page.
+  // Only accept an unqualified condition after a request for directions.
+  const condition =
+    destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
+  if (!condition) return null;
+  const subject = condition
+    .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
+    .replace(/ (?:page|screen)$/, '');
+  if (
+    /^(?:low stocks?|(?:if |whether )?stock is low|what(?: s| is) running low)$/.test(subject) ||
+    /^(?:which )?(?:products|items) (?:are running low|are low on stock|need reordering)$/.test(
+      subject
+    )
+  )
+    return 'low stock';
+  return destination ? subject : null;
+}
+function mobileReport(question, user) {
+  const destination = directionDestination(question);
+  if (!destination) return null;
+  const guide = workflows.find((w) => w.aliases.includes(destination));
+  const access = pageAccess.get(guide?.page);
+  if (!user || !access || !guide?.mobileReport) return null;
+  return canNavigate(user, guide.page) ? guide.mobileReport : null;
+}
+function pageDirections(question, user, features) {
+  const destination = directionDestination(question);
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
-    if (guide) return permittedDirections(user, guide.page, guide.directions || guide.guide, guide);
+    if (guide)
+      return permittedDirections(
+        user,
+        guide.page,
+        guide.directions || guide.guide,
+        guide,
+        features
+      );
     const lookup = {
       client: 'customers',
       vendor: 'suppliers',
@@ -81,11 +141,54 @@ function pageDirections(question, user) {
       sale: 'sales history',
       bill: 'sales history',
     };
+    // Menu labels can be reused under Settings. An explicit list or
+    // settings qualifier selects the section. Never guess a create form.
+    const setting = destination.match(/^(.+?) (?:in settings|settings)$/)?.[1];
+    if (setting) {
+      const settings = inventory.pages.filter(
+        ([route, name]) =>
+          route.startsWith('settings/') && [setting, setting + 's'].includes(words(name))
+      );
+      if (settings.length === 1) {
+        const [route, name] = settings[0];
+        return permittedDirections(
+          user,
+          route,
+          'Open Settings → ' + name + '.',
+          undefined,
+          features
+        );
+      }
+    }
     const noun = destination.replace(/ list$/, '').replace(/s$/, '');
-    const labels = Object.hasOwn(lookup, noun) ? [lookup[noun]] : [destination, noun + 's'];
+    const labels = Object.hasOwn(lookup, noun)
+      ? [lookup[noun]]
+      : [destination, destination.replace(/ list$/, ''), noun + 's'];
     const pages = inventory.pages.filter(([, name]) => labels.includes(words(name)));
-    if (pages.length === 1)
-      return permittedDirections(user, pages[0][0], 'Open ' + pages[0][1] + ' from the POS menu.');
+    const describe = ([route, name]) =>
+      permittedDirections(
+        user,
+        route,
+        route.startsWith('settings/')
+          ? 'Open Settings → ' + name + '.'
+          : 'Open ' + name + ' from the POS menu.',
+        undefined,
+        features
+      );
+    if (pages.length === 1) return describe(pages[0]);
+    if (pages.length > 1) {
+      const main = pages.filter(([route]) => !route.includes('/'));
+      if (main.length === 1) {
+        const settingsPage = pages.find(([path]) => path.startsWith('settings/'));
+        if (settingsPage?.[0] === 'settings/cashregister') return describe(settingsPage);
+        if (settingsPage && !destination.endsWith(' list')) {
+          const visible = [main[0], settingsPage].filter(([route]) => canNavigate(user, route));
+          if (visible.length) return [...new Set(visible.map(describe))].join('\n');
+        }
+        return describe(main[0]);
+      }
+      return 'Which page do you need? Include the section name as well as the page label.';
+    }
   }
   return null;
 }
@@ -103,7 +206,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /^(?:please\s+)?(?:why|what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
       question
     );
-  if (!asking) return pageDirections(question, req.user);
+  if (!asking) return pageDirections(question, req.user, req.assistFeatureValues);
   if (
     /\b(?:installed|enabled|available)?\s*extensions?\b/i.test(question) &&
     /\b(list|available|installed|enabled|pages|forms|routes)\b/i.test(question)
@@ -129,7 +232,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
   if (!fields && !filter) {
     const topic = words(question);
-    const directions = pageDirections(question, req.user);
+    const directions = pageDirections(question, req.user, req.assistFeatureValues);
     if (directions) return directions;
     const target = topic
       .replace(/^please /, '')
@@ -141,7 +244,14 @@ async function answer(req, question, extensions = visibleExtensions) {
     const workflow =
       workflows.find((w) => w.aliases.includes(topic)) ||
       workflows.find((w) => w.aliases.includes(target));
-    if (workflow) return permittedDirections(req.user, workflow.page, workflow.guide, workflow);
+    if (workflow)
+      return permittedDirections(
+        req.user,
+        workflow.page,
+        workflow.guide,
+        workflow,
+        req.assistFeatureValues
+      );
   }
   const report = /\breports?\b/i.test(question);
   const topic = ' ' + words(question) + ' ';
@@ -222,4 +332,4 @@ function needsDirections(question) {
     ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
   );
 }
-module.exports = { answer, supportGuide, needsDirections, pageDirections };
+module.exports = { answer, supportGuide, needsDirections, pageDirections, mobileReport };

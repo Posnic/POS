@@ -169,6 +169,13 @@ describe('SalesService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // Use a known outlet without Captain or tills unless the case configures them.
+    branchesRepository.findById.mockResolvedValue({
+      _id: BRANCH_ID,
+      license: LICENSE_ID,
+      module_captain_enable: false,
+      register: [],
+    });
     kotNotifications = [];
     onKotReady = (event) => kotNotifications.push(event);
     process.on(KOT_EVENT, onKotReady);
@@ -1790,6 +1797,43 @@ describe('SalesService', () => {
       expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
       expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
     });
+    test.each([
+      ['Add', true],
+      ['Add', false],
+      ['Hold', true],
+      ['Hold', false],
+    ])(
+      'managed counter %s requires an assigned register (registers enabled: %s)',
+      async (operation, enabled) => {
+        const previous = process.env.POSNIC_MANAGED_PROFILE;
+        process.env.POSNIC_MANAGED_PROFILE = 'training';
+        try {
+          const result = await salesService.processSale(
+            makeSaleData({ register_id: enabled ? '' : 'reg001', quick_sale: operation === 'Add' }),
+            '',
+            operation,
+            makeContext({
+              counterCheckout: true,
+              quickSaleAllowed: true,
+              branchSettings: {
+                cash_register_enable: enabled,
+                register: [{ register_id: 'reg001' }],
+              },
+            })
+          );
+          expect(result).toMatchObject({
+            status: false,
+            message: expect.stringContaining('assigned register'),
+          });
+          expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+          expect(salesRepository.create).not.toHaveBeenCalled();
+        } finally {
+          if (previous === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+          else process.env.POSNIC_MANAGED_PROFILE = previous;
+        }
+      }
+    );
+
     test('skips register update when register_id not provided', async () => {
       await salesService.processSale(
         makeSaleData({ register_id: undefined }),
