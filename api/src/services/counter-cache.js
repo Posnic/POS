@@ -3,8 +3,11 @@
 // Local-only, scoped to a prepared device revision. Do not upload this queue as business data.
 module.exports = async function cached(sync, req, bound, key, session, actor) {
   const { deviceId, tenantDb, revision } = bound;
+  // A recovered reply from the previous computer can have the same
+  // register and revision. Reuse a legacy row only if its full scope matches.
+  const legacy = '__counter:' + revision + ':' + key;
+  const id = '__counter:' + JSON.stringify([tenantDb, deviceId, revision, key]);
   const scope = {
-    _id: '__counter:' + revision + ':' + key,
     type: 'counter-v1',
     tenantDb,
     deviceId,
@@ -12,8 +15,9 @@ module.exports = async function cached(sync, req, bound, key, session, actor) {
     key,
   };
   const now = Date.now();
-  const row = await sync.findOne(scope);
-  if (!row || row.activeUntil?.getTime() < now + 60000) {
+  const row = await sync.findOne({ ...scope, _id: { $in: [id, legacy] } });
+  scope._id = row?._id ?? id;
+  if (!(row?.activeUntil instanceof Date) || row.activeUntil.getTime() < now + 60000) {
     await sync.updateOne(
       scope,
       { $set: { activeUntil: new Date(now + 120000) }, $setOnInsert: { responses: [] } },
