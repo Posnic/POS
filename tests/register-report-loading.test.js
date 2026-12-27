@@ -681,6 +681,9 @@ test('register and general share the heading tools without duplicating or steali
   const settle = () => new Promise(resolve => w.setTimeout(resolve, 10));
   $('#settings').show();
   w.eval(sales.slice(start));
+  // The tools are installed by a jQuery ready handler. Wait behind that
+  // handler instead of racing DOMContentLoaded on a busy test machine.
+  await new Promise(resolve => $(() => resolve()));
   await settle();
   const tools = '#settings .settings-heading-tools';
   const ai = $('#ai-assist-launch')[0];

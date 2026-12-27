@@ -209,6 +209,46 @@ test('main POS settings and print paths work with no installed extension', async
     await page.evaluate(()=>PosnicPro.printSettings.features({invoices_enable:false,quotes_enable:false}));
     assert.equal(await page.locator('[data-print-tab=invoice]').isVisible(),false);
     assert.equal(await page.locator('[data-print-tab=quotation]').isVisible(),false);
+    // Use the same local Select2 assets as the dashboard, including after a remount.
+    await page.addStyleTag({path:path.resolve('frontend/static/style/plugins/select2/select2.min.css')});
+    await page.addScriptTag({path:path.resolve('frontend/static/script/js/plugins/select2/select2.min.js')});
+    await page.evaluate(async()=>{
+      window.electronAPI={preferences:{},printer:{
+        getDocumentSettings:async()=>({sales:[{name:'Counter 01',pageSize:'80mm',copies:1}],invoice:{paperSize:'a4',copies:1},quotation:{paperSize:'a4',copies:1}}),
+        list:async()=>Array.from({length:15},(_,i)=>({name:'Counter '+String(i+1).padStart(2,'0')}))
+      }};
+      await PosnicPro.printSettings.mount({});
+    });
+    const pick=field=>page.locator('[data-profile=sales] [data-setting='+field+'] + .select2 [role=combobox]');
+    const search=page.locator('.select2-container--open .select2-search--dropdown input');
+    await pick('printer').click();
+    assert.ok(await page.locator('.select2-results__option').count()>10);
+    await search.fill('TER 1');
+    await search.press('ArrowDown');
+    await search.press('Enter');
+    assert.equal(await salesPrinter.inputValue(),'Counter 11');
+    await pick('printer').press('Enter');
+    await search.fill('ter 03');
+    await search.press('Escape');
+    assert.equal(await salesPrinter.inputValue(),'Counter 11');
+    assert.equal(await pick('printer').evaluate(el=>el===document.activeElement),true);
+    await pick('paper').click();
+    assert.ok(await page.locator('.select2-results__option').count()>10);
+    await search.fill('mm roll · FULL');
+    await page.getByRole('treeitem',{name:/80 mm roll/}).click();
+    assert.equal(await paper.inputValue(),'custom');
+    assert.match(await pick('paper').innerText(),/Custom size/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const compactPicker=page.locator('[data-document-picker] + .select2');
+    assert.ok(await compactPicker.isVisible());
+    await page.setViewportSize({width:1100,height:850});
+    await compactPicker.waitFor({state:'hidden'});
+    assert.ok(await page.locator('[data-print-tab=sales]').isVisible());
+    await pick('printer').click();
+    await page.evaluate(()=>PosnicPro.printSettings.mount({}));
+    await pick('printer').waitFor();
+    assert.equal(await search.count(),0);
+    assert.equal(await pick('printer').count(),1);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

@@ -76,7 +76,7 @@
         $('#document-print-settings [data-print-tab]:not([hidden])').each(function(){
             picker.append($('<option>').val(this.dataset.printTab).text($(this).text()));
         });
-        picker.val(activeProfile);
+        picker.val(activeProfile).trigger('change.select2');
     }
     function select(options, selected, attr) {
         return '<select class="form-control form-control-sm" ' + attr + '>' + Object.keys(options).map(function (key) {
@@ -211,7 +211,9 @@
         var src = row.find('[data-media="source"]').val();
         if (!src) return;
         row.find('[data-media]').not('[data-media="source"]').prop('disabled',src === 'design');
-        var paper = row.find('[data-setting="paper"]').val();
+        const paperField = row.find('[data-setting="paper"]');
+        if (paperField.data('select2')) paperField.trigger('change.select2');
+        var paper = paperField.val();
         var sheet = src === 'sheet' || (src === 'design' && !!sheets[paper]);
         row.find('[data-media="height"]').prop('disabled',src !== 'sheet').closest('label').prop('hidden',src !== 'sheet');
         row.find('[data-media="orientation"]').prop('disabled',!sheet);
@@ -429,9 +431,56 @@
             '</div><p class="small text-muted mt-3">An unavailable printer stops the job. It will never switch to another printer automatically. PDF output keeps the document layout.</p></details>' +
             '<button type="button" class="btn btn-outline-primary mt-3" data-document-test="' + esc(def.id) + '">Preview & test</button></section>';
     }
+    // Defer widget setup until a field is shown. The dashboard also mounts
+    // printer settings when the cashier is working on another page.
+    var printChoices;
+    function releaseChoices(scope) {
+        scope.find('select[data-print-search]').each(function () {
+            printChoices?.unobserve(this);
+            const field = $(this).off('.printSearch');
+            if (field.data('select2')) field.select2('destroy');
+        });
+    }
+    function watchChoices(host) {
+        if (!$.fn.select2) return;
+        function attach(field) {
+            if (!field.isConnected || $(field).data('select2')) return;
+            const focused = document.activeElement === field;
+            const input = $(field);
+            const label = field.getAttribute('aria-label') || field.labels?.[0]?.firstChild?.textContent.trim() || '';
+            input.select2({ width: '100%', minimumResultsForSearch: 0, dir: getComputedStyle(field).direction });
+            const widget = input.data('select2');
+            widget.$dropdown.addClass('print-choice-popup');
+            const combo = widget.$container.find('[role="combobox"]');
+            if (label) {
+                combo.removeAttr('aria-labelledby').attr('aria-label', label);
+                widget.$dropdown.find('input').attr('aria-label', label).attr('placeholder', PosnicPro.i18n.t('lang_search', 'Search'));
+            }
+            input.on('select2:open.printSearch', function () {
+                widget.$dropdown.find('.select2-search__field').trigger('focus');
+            });
+            if (focused) combo.trigger('focus');
+        }
+        if (window.IntersectionObserver) {
+            printChoices = new IntersectionObserver(function (entries, observer) {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting || observer !== printChoices) continue;
+                    observer.unobserve(entry.target);
+                    attach(entry.target);
+                }
+            });
+        }
+        host.find('select').each(function () {
+            if (this.multiple || this.hidden || $(this).data('select2')) return;
+            if (this.options.length <= 10 && !this.matches('[data-setting="printer"],[data-purchase="printerName"],[data-doc-setting="printerName"],[data-document-picker]')) return;
+            this.setAttribute('data-print-search', '');
+            if (printChoices) printChoices.observe(this);
+            else attach(this);
+        });
+    }
     function selectPanel(id) {
         activeProfile = id;
-        $('#document-print-settings [data-document-picker]').val(id);
+        $('#document-print-settings [data-document-picker]').val(id).trigger('change.select2');
         var host = $('#document-print-settings');
         var actions=host.find('.receipt-actions');
         var destination=['purchase','invoice','quotation'].includes(id) ? host.find('[data-print-panel="'+id+'"] .purchase-actions') :
@@ -443,6 +492,8 @@
     }
     function render() {
         var host = $('#document-print-settings');
+        printChoices?.disconnect();
+        releaseChoices(host);
         // Keep existing receipt and invoice contracts; organize their controls by document.
         var rows = $('<tbody>').html(state.sales.map(function (v, i) { return row('sales',v,i); }).join('') + row('invoice',state.invoice) + row('quotation',state.quotation)).children();
         var groups = ['sales','invoice','quotation'], labels = { sales: 'Sales receipts', purchase:'Purchases', invoice: 'Invoices', quotation: 'Quotations' };
@@ -704,6 +755,17 @@
 #document-print-settings .receipt-live>div>strong:after{content:"●  Live preview";color:#06755c;float:right;font-size:13px;line-height:27px}
 #document-print-settings .receipt-stage{border-radius:0;margin:0;padding:12px;min-height:280px;grid-template-columns:minmax(0,1fr);align-content:center}
 #document-print-settings .receipt-header,#document-print-settings .receipt-actions{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+#document-print-settings [data-print-search]+.select2-container{min-width:0;max-width:100%;display:block}
+#document-print-settings [data-print-search]+.select2-container .select2-selection--single{height:42px;display:flex;align-items:center;border-radius:7px;border-color:var(--theme-border-color,currentColor)}
+#document-print-settings [data-print-search]+.select2-container .select2-selection__arrow{display:none}
+#document-print-settings [data-print-search]+.select2-container .select2-selection__rendered{min-width:0;flex:1}
+#document-print-settings [data-print-search]+.select2-container .select2-selection--single::after{content:"";flex:none;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-block-end:4px;margin-inline-end:15px}
+#document-print-settings [data-print-search]+.select2-container--open .select2-selection--single::after{transform:rotate(225deg);margin-block:4px 0}
+.print-choice-popup .select2-results__option--highlighted{box-shadow:inset 4px 0 currentColor;font-weight:600}
+.print-choice-popup[dir=rtl] .select2-results__option--highlighted,[dir=rtl] .print-choice-popup .select2-results__option--highlighted{box-shadow:inset -4px 0 currentColor}
+@media(pointer:coarse){.print-choice-popup .select2-results__option{min-height:44px}}
+#document-print-settings [data-print-search]+.select2-container .select2-selection--single:focus-visible{outline:2px solid var(--theme-primary-color,currentColor);outline-offset:2px}
+#document-print-settings .print-settings-nav [data-document-picker]+.select2-container{display:none}
 #document-print-settings .receipt-live [data-geometry]{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;padding:0 19px;font-size:15px}
 #document-print-settings .receipt-live [data-geometry] small{display:block;color:#536985;font-size:13px}
 #document-print-settings .receipt-live p{padding:0 19px 16px;margin:0;color:#536985}
@@ -713,6 +775,7 @@
 #document-print-settings .receipt-setup .mb-2:empty,#document-print-settings [data-driver-info]:empty,#document-print-settings .receipt-setup .print-fields:empty{display:none}
 @container(max-width:695px){
 #document-print-settings .print-settings-nav [data-print-tab]{display:none}
+#document-print-settings .print-settings-nav [data-document-picker]+.select2-container{display:block;flex:1}
 #document-print-settings .print-settings-nav [data-document-picker]{display:block;flex:1;min-width:0;width:100%;height:40px;border-radius:7px;font-weight:600;font-size:14px}
 #document-print-settings .print-settings-nav [data-edit-receipt]{padding:7px;font-size:13px!important}
 #document-print-settings .print-document-card tr[data-profile="sales"]>.receipt-setup{grid-row:1}
@@ -739,6 +802,7 @@
 #document-print-settings [data-print-status]{grid-column:1/-1}
 #document-print-settings .receipt-setup [data-print-save]{min-width:66px}
 }`));
+        watchChoices(host);
         selectPanel(host.find('[data-print-tab]').filter(function(){return this.dataset.printTab===activeProfile && !this.hidden;}).length ? activeProfile : 'sales');
     }
     function collect() {
@@ -1026,7 +1090,7 @@
                 try { state = collect(); if (state.sales.length >= 10) return; state.sales.push({ name: 'default', pageSize: '80mm', copies: 1, printMode:'driver' }); render(); }
                 catch (error) { host.find('[data-print-status]').text(error.message); }
             })
-            .on('click.documentPrint', '[data-print-remove]', function () { $(this).closest('tr').remove(); selectPanel(activeProfile); });
+            .on('click.documentPrint', '[data-print-remove]', function () { const row = $(this).closest('tr'); releaseChoices(row); row.remove(); selectPanel(activeProfile); });
     }
     function printSample(target) {
         var format = target.pageSize.replace('mm', '');
