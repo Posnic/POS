@@ -39802,6 +39802,22 @@ test('invoice page navigation keeps the cancellation window and refreshes totals
   }
 });
 
+test('community order and cancellation guidance leaves sales and invoices unchanged', async () => {
+  cloud = false;
+  for (const [question, expected] of [
+    ['Convert a sales order into an invoice.', /Do not enter the sale again/],
+    ['Show all cancelled invoices.', /select Cancelled/],
+  ]) {
+    const r = await ask(question);
+    assert.equal(r.intent, 'help');
+    assert.match(r.answer, expected);
+    assert.equal(r.answer.split('\n').length, 2);
+    assert.ok(!r.invoice_list && !r.invoice_review && !r.conversion);
+  }
+  for (const name of ['sales', 'invoices', 'transaction', 'stocklogs'])
+    assert.equal(await db.collection(name).countDocuments(scope), 0);
+});
+
 test('cancelled invoices list all scoped cancellations in stable pages with document links',async()=>{
   const docs=db.collection('invoices'),now=new Date();
   const fixture={...scope,created_date:new Date(now-86400000),customer_name:'Cancelled orders',total:60};

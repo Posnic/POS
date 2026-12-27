@@ -2607,12 +2607,13 @@ class AskPosnicController {
           conversion = invoice.request('Convert sales order #' + reference[1] + ' to invoice');
       }
       if (conversion) {
-        const manualQuote = req.assistAccess.state === 'community' && !conversion.orderMatch;
-        const data = manualQuote
+        const manualConversion = req.assistAccess.state === 'community';
+        const data = manualConversion
           ? {
               intent: 'help',
-              answer:
-                'Open the quotation and choose More → Create invoice.\nCheck the draft before issuing it. No invoice was created here.',
+              answer: conversion.orderMatch
+                ? 'Find the order in Sales History and check for an existing invoice.\nChat conversion requires Posnic Cloud. Do not enter the sale again.'
+                : 'Open the quotation and choose More → Create invoice.\nCheck the draft before issuing it. No invoice was created here.',
             }
           : await invoice.prepare(req, conversion);
         const conversationId = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -2620,9 +2621,11 @@ class AskPosnicController {
         });
         await platform.saveMessage(req, conversationId, 'assistant', {
           intent:
-            manualQuote || data.intent === 'order_number_input' ? data.intent : 'receipt_help',
+            manualConversion || data.intent === 'order_number_input' ? data.intent : 'receipt_help',
           answer:
-            manualQuote || conversion.orderMatch ? data.answer : 'Requested quotation conversion.',
+            manualConversion || conversion.orderMatch
+              ? data.answer
+              : 'Requested quotation conversion.',
           quote_conversion_context: data.quote_conversion_context,
         });
         return res.json({
@@ -3700,6 +3703,9 @@ class AskPosnicController {
               ? 'Sales History-ல் கடைசி பில்லின் ரிட்டர்ன் பதிவைப் பார்க்கவும்.\nபணம் திருப்பிச் செலுத்தப்பட்டதைத் தனியாகச் சரிபார்க்கவும்.'
               : 'Open the latest bill in Sales History and check its returns.\nVerify repayment separately before issuing a refund.';
         }
+        if (data.cloud_offer === 'signup' && intent === 'cancelled_invoices')
+          data.answer =
+            'Open Invoices and select Cancelled in the status filter.\nWiden the date range to include older invoices.';
         if (data.cloud_offer === 'signup' && namedQuote)
           data.answer =
             'Open Quotations and choose New quotation.\nSelect the customer, add the items and check the total before saving.';
