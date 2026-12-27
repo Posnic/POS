@@ -129,6 +129,35 @@ test('off-menu entry checks a saved send before collecting fields or creating a 
  try{h.w.document.querySelector('dialog[open] [type=submit]').click();await flush();assert.equal(h.app.state.draft.intent,undefined);setup.failure=false;await h.click('offmenu');h.w.document.querySelector('dialog[open] [name=name]').value='Soup';h.w.document.querySelector('dialog[open] [name=price]').value='25';h.w.document.querySelector('dialog[open] form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.app.state.draft.items.length,2);assert.equal(h.calls.filter(c=>c.url==='items/instanceItemInsert').length,1);assert.equal(h.w.document.querySelector('dialog[open]'),null);}finally{setup.failure=false;setup.failureResponse=null;h.close();}
 });
 
+test('floor Actions transfers only the selected ticket and never treats an unknown choice as cancellation',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    h.app.showDataTablePage();
+    await flush();
+    await h.click('table');
+    const doc=h.w.document;
+    const calls=[];
+    h.w.PosnicPro.kotWorkspace.transfer=async id=>calls.push(id);
+    await h.click('actions');
+    const oldChoice=doc.querySelector('#kv2-actions-menu [data-action=transfer]');
+    const selected=h.app.state.sale;
+    h.app.state.sale={...selected,_id:'another-ticket'};
+    oldChoice.click();
+    h.app.state.sale=selected;
+    await flush();
+    assert.deepEqual(calls,[]);
+    assert.equal(doc.querySelector('dialog'),null);
+    for(const action of ['transfer','unknown','cancel']){
+        await h.click('actions');
+        const choice=doc.querySelector('#kv2-actions-menu [data-action=transfer]');
+        choice.dataset.action=action;
+        choice.click();
+        await flush();
+        assert.equal(!!doc.querySelector('dialog'),action==='cancel',action);
+        assert.deepEqual(calls,[h.sale._id]);
+    }
+});
+
 test('actions opens an anchored icon list and Escape restores trigger focus',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();await h.click('table');await h.click('actions');const menu=h.w.document.querySelector('#kv2-actions-menu');assert.ok(menu);assert.equal(h.w.document.querySelector('dialog'),null);assert.equal(menu.querySelectorAll('button svg').length,5);assert.ok(menu.querySelector('[data-action=cancel].kv2-danger'));menu.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));assert.equal(h.w.document.activeElement.dataset.action,'guests');menu.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(h.w.document.querySelector('#kv2-actions-menu'),null);assert.equal(h.w.document.activeElement.dataset.action,'actions');h.close();
 });

@@ -2029,6 +2029,7 @@ default: return text; } };
                 const existing = document.getElementById('kv2-actions-menu');
                 if (existing) { existing.close(); return; }
                 const d = document.createElement('div');
+                const actionScope = scopeKey(), actionRoute = location.hash;
                 d.id = 'kv2-actions-menu';
                 d.className = 'kv2-actions-menu';
                 d.setAttribute('popover', 'auto');
@@ -2054,14 +2055,18 @@ default: return text; } };
                 d.querySelector('button').focus();
                 d.querySelector('section').onclick = (ev) => {
                     const v = ev.target.closest('button');
-                    if (!v) return;
+                    if (!v || !d.isConnected) return;
                     d.close();
+                    if (!b.isConnected || state.sale !== s || scopeKey() !== actionScope ||
+                        location.hash !== actionRoute) return;
+                    b.focus({preventScroll:true});
                     run(async () => {
                         if (v.dataset.action === 'details') await P.kotWorkspace.notes(s._id);
                         else if (v.dataset.action === 'guests') await P.kotWorkspace.covers(s._id);
                         else if (v.dataset.action === 'handover') await P.kotWorkspace.handover(s._id);
                         else if (v.dataset.action === 'split') await P.kotWorkspace.split(paymentTable(s));
-                        else
+                        else if (v.dataset.action === 'transfer') await P.kotWorkspace.transfer(s._id);
+                        else if (v.dataset.action === 'cancel')
                             dialog(
                                 'Cancel order',
                                 '<label>Reason<textarea name="reason" maxlength="200" required></textarea></label>' +

@@ -850,6 +850,26 @@ module.exports = async function diningEntry(page,{db,origin}) {
             [rect.top+6,rect.bottom-6].every(y=>el.contains(document.elementFromPoint(rect.left+rect.width/2,y)));
     }),'Selected bill should be visible in the floor grid');
     await snap('chosen');
+    // Two open tickets share this table. Transferring dishes must never open
+    // a whole-order cancellation or change either ticket on Escape.
+    const actions='.kv2-order [data-action=actions]';
+    const moveDialog='.kot-transfer-dialog[open]';
+    const beforeTransfer=await tickets.findOne({_id:target.insertedId});
+    await page.focus(actions);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#kv2-actions-menu [data-action=details]:focus');
+    for(let step=0;step<3;step++)await page.keyboard.press('ArrowDown');
+    assert.ok(await page.$('#kv2-actions-menu [data-action=transfer]:focus'));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(moveDialog,{visible:true,timeout:10000});
+    assert.ok(await page.$(moveDialog+' [data-transfer-row]'));
+    await snap('transfer-review');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(actions+':focus',{timeout:5000});
+    assert.deepEqual(await tickets.findOne({_id:target.insertedId}),beforeTransfer);
+    await page.focus(ticketTitle);
+    console.log('STATE Transfer items opened dish selection, Escape restored Actions and preserved the order');
+
     const geometry=await page.evaluate(()=>{
         const row=document.querySelector('.kv2-line');
         const pane=row.closest('.kv2-lines');
