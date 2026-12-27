@@ -215,13 +215,27 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         if(refresh){
             refresh=false;
             const id=selected?.dataset.id;
-            await load(page);
-            if(!panel.open || form.hidden || !retry.hidden)return;
-            selected=Array.from(list.children).find(el=>el.dataset.id===id);
+            const index=Array.from(list.children).indexOf(selected);
+            const previousPage=page;
+            const request=await load(page);
+            if(!live(request) || form.hidden || !retry.hidden)return;
+            // The operator may already be refining the search during a slow refresh.
+            if(form.contains(document.activeElement) || list.contains(document.activeElement))return;
+            const rows=Array.from(list.children);
+            selected=rows.find(el=>el.dataset.id===id);
+            if(!selected && index>=0 && rows.length){
+                // Completing a bill can remove it from the filtered set. Leave
+                // the nearest outstanding row focused, never open it on return.
+                selected=rows[page<previousPage?rows.length-1:Math.min(index,rows.length-1)];
+                selected.focus();
+                selected.scrollIntoView({block:'nearest'});
+                return;
+            }
             if(!selected){input.focus();return;}
         }
         list.scrollTop=scroll;
         selected?.focus({preventScroll:true});
+        selected?.scrollIntoView({block:'nearest'});
     }
     function invoiceLink(id,reference){
         const button=node('button',t('lang_modern_linked_invoice','Linked invoice')+' · ');
@@ -849,7 +863,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 t('lang_balance_due_2','Balance due')+' · '+amount(q.balance);
             const deadline=q.dueToday?labels.due_today:t('lang_due_date','Due date');
             const due=q.dueToday?deadline:q.due?deadline+' · '+when(q.due,validity):'';
-            button.append(node('b',secondary),node('small',due));
+            if(!outstanding || q.balance!==q.total)button.append(node('b',secondary));
+            button.append(node('small',due));
         }
         button.dataset.id=q.id;
         return button;
@@ -915,8 +930,19 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             if(copies())query.copies=true;
             loadingPage=request;
             steps=position;
-            const {rows,meta}=await client.read(query);
+            let {rows,meta}=await client.read(query);
             if(!live(request))return;
+            // Search results may have no total. Try the preceding page once,
+            // then the first if multiple pages disappeared during the review.
+            if(!rows.length && target>1){
+                const nearest=meta.pages>0?Math.min(meta.pages,target-1):target-1;
+                ({rows,meta}=await client.read({...query,page:nearest}));
+                if(!live(request))return;
+                if(!rows.length && nearest>1){
+                    ({rows,meta}=await client.read({...query,page:1}));
+                    if(!live(request))return;
+                }
+            }
             hasCopies=copies() || meta.hasCopies===true;
             source.hidden=!hasCopies;
             page=meta.page;
@@ -943,6 +969,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             if(steps && document.activeElement===input && rows.length)
                 list.children[Math.min(steps,rows.length)-1].focus();
             else if(focus)(list.firstElementChild || input).focus();
+            return request;
         }catch(error){if(live(request))failed(error,()=>load(target,true));}
         finally{if(loadingPage===request){loadingPage=undefined;steps=0;}}
     }

@@ -1726,6 +1726,10 @@
         overflow-wrap:anywhere;
     }
     .modern-sale #invoice-browser.invoice-lookup .qb-rows button span { grid-area:2 / 1; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button.invoice-outstanding:not(:has(b)) > small:last-child {
+        grid-area:2 / 2;
+        text-align:end;
+    }
     .modern-sale #invoice-browser.invoice-lookup .qb-rows button small:first-of-type { grid-area:3 / 1; }
     .modern-sale #invoice-browser.invoice-lookup .qb-rows button strong { grid-area:1 / 2; }
     .modern-sale #invoice-browser.invoice-lookup .qb-rows button :is(strong,b),
@@ -1819,6 +1823,27 @@
         text-align:end;
         font-variant-numeric:tabular-nums;
     }
+}
+
+@media (min-width:960px) {
+    /* Keep the due date and balance in the same columns on unpaid and partial bills. */
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding {
+        grid-template-columns:minmax(0,22fr) minmax(0,29fr) minmax(0,25fr) minmax(0,24fr);
+        align-items:center;
+        padding-block:9px;
+        margin-bottom:4px;
+        border-radius:8px;
+    }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding > bdi { grid-area:1 / 1; }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding > small:first-of-type { grid-area:2 / 1; }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding > span { grid-area:1 / 2 / 3; }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding > small:last-child {
+        grid-area:1 / 3 / 3;
+        text-align:start;
+    }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding > strong { grid-area:1 / 4; }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding:not(:has(b)) > strong { grid-row:1 / 3; }
+    .modern-sale #invoice-browser.invoice-lookup[open] .qb-rows button.invoice-outstanding > b { grid-area:2 / 4; }
 }
 
 .modern-sale #invoice-browser .invoice-receipts summary {

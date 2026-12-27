@@ -4,7 +4,13 @@ const assert = require('node:assert/strict');
 // Isolated Test Bakery only. No card or provider charge.
 exports.exercise = async (
   page,
-  { db, capture, invoice = false, productName = 'Croissant' },
+  {
+    db,
+    capture,
+    invoice = false,
+    queue = process.argv.includes('--invoice-queue'),
+    productName = 'Croissant',
+  },
   session
 ) => {
   const branch = await db.collection('branches').findOne({ branch_name: 'Test Bakery' });
@@ -287,6 +293,74 @@ exports.exercise = async (
           );
           assert.ok(await page.$eval(row, (el) => el.scrollWidth <= el.clientWidth + 1));
           await snap('due-filter');
+          if (queue) {
+            // Only the original invoice is payable. Additional synthetic rows
+            // exercise paging without issuing ten sales or changing stock.
+            assert.match(partial.customer_name, /^Rounding QA /);
+            const others = Array.from({ length: 10 }, (_, i) => ({
+              ...scope,
+              invoice_id: 'QA-QUEUE-' + partial.customer_name.slice(-8) + '-' + i,
+              customer_name: partial.customer_name,
+              currencyCode: partial.currencyCode,
+              currencyDigits: partial.currencyDigits,
+              status: 'unpaid',
+              due_date: partial.due_date,
+              created_date: new Date(+partial.created_date + 1000 + i),
+              balance: 10 + i,
+              total: 10 + i,
+              paid_amount: 0,
+              items: [],
+            }));
+            await ledger.insertMany(others);
+            await page.focus('#invoice-query');
+            await change(partial.customer_name);
+            await page.waitForFunction((s) => document.querySelectorAll(s).length === 10, {}, row);
+            // Delay an actual page response until after a new search. It must
+            // not steal focus or replace the new results with the old page.
+            await page.evaluate(() => {
+              const client = window.PosnicPro,
+                get = client.get;
+              client.get = function (options, done, fail) {
+                if (options.data?.kind !== 'invoices' || options.data.page !== 2)
+                  return get.apply(this, arguments);
+                client.get = get;
+                return get.call(
+                  this,
+                  options,
+                  (result) => {
+                    window.releaseInvoicePage = () => done(result);
+                  },
+                  fail
+                );
+              };
+            });
+            await press('PageDown');
+            await page.waitForFunction(() => typeof window.releaseInvoicePage === 'function', {
+              timeout: 8000,
+            });
+            const first = others[9].invoice_id;
+            await change(first);
+            await page.waitForFunction(
+              (s, ref) => document.querySelector(s + ' bdi')?.textContent === ref,
+              {},
+              row,
+              first
+            );
+            await page.evaluate(async () => {
+              window.releaseInvoicePage();
+              delete window.releaseInvoicePage;
+              await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+            assert.equal(await page.$eval(row + ' bdi', (el) => el.textContent), first);
+            assert.ok(await page.$('#invoice-query:focus'));
+            assert.equal(await page.$(row + ' b'), null);
+            await change(partial.customer_name);
+            await page.waitForFunction((s) => document.querySelectorAll(s).length === 10, {}, row);
+            await press('PageDown');
+            await wait(row + ':focus');
+            assert.equal(await page.$eval(row + ' bdi', (el) => el.textContent), issued.number);
+            await snap('last-bill');
+          }
           await press('Enter');
           await wait('#invoice-receive');
           await start();
@@ -332,8 +406,46 @@ exports.exercise = async (
           assert.equal(postedSale.payment_pending, 0);
           assert.equal((await items.findOne({ _id: product._id })).available_quantity, stock);
           await press('Escape');
-          await wait('#invoice-query:focus');
-          assert.equal(await page.$(row), null);
+          if (queue) {
+            await wait(row + ':last-child:focus');
+            assert.equal(await page.$$eval(row, (els) => els.length), 10);
+            assert.equal(
+              await page.$eval(row + ':focus bdi', (el) => el.textContent),
+              'QA-QUEUE-' + partial.customer_name.slice(-8) + '-0'
+            );
+            assert.equal(
+              await page.$eval('#invoice-query', (el) => el.value),
+              partial.customer_name
+            );
+            assert.equal(
+              await page.$eval('#invoice-browser select[name=state]', (el) => el.value),
+              'due_today'
+            );
+            assert.ok(
+              await page.$eval(row + ':focus', (el) => {
+                const area = el.parentElement.getBoundingClientRect(),
+                  box = el.getBoundingClientRect();
+                return box.top >= area.top - 1 && box.bottom <= area.bottom + 1;
+              })
+            );
+            if (capture) {
+              const columns = await page.$eval(row + ':focus', (el) =>
+                ['bdi', 'span', 'small:last-child', 'strong'].map(
+                  (s) => el.querySelector(':scope > ' + s).getBoundingClientRect().left
+                )
+              );
+              assert.ok(
+                columns.every((x, i) => i === 0 || x > columns[i - 1]),
+                JSON.stringify(columns)
+              );
+            }
+            await snap('queue-return');
+            await page.focus('#invoice-query');
+            await change(issued.number);
+          } else {
+            await wait('#invoice-query:focus');
+            assert.equal(await page.$(row), null);
+          }
           await page.focus(chip);
           await press('Enter');
           await wait(row);
