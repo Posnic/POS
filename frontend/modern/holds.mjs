@@ -33,7 +33,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
     const more=get('#more-parked');
     more.textContent=t('lang_load_more','Load more');
-    let sequence=0,cursor;
+    const ordinaryHint=list.querySelector('p').textContent;
+    const finish=t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.');
+    let sequence=0,cursor,activeBasket=false,inspectOnly=false;
     const clearing=reviewClear && clearParked && mountClearParked(root,list,{
         t,on,reviewClear,clearParked,busy,locale,
         invalidate:()=>++sequence,
@@ -77,11 +79,14 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
                 detail.textContent=[entry.sales_id,entry.parked_at && Number.isFinite(+time)?date.format(time):''].filter(Boolean).join(' · ');
                 button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
                 button.dir='auto';
-                button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
+                if(inspectOnly){
+                    button.setAttribute('aria-haspopup','dialog');
+                    button.onclick=()=>inspectHold(entry.sales_document_id,button);
+                }else button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
                 const row=document.createElement('div');
                 row.className='parked-entry';
                 row.append(button);
-                if(hold && previewHold && !reviewHold && entry.number_of_items>0){
+                if(!inspectOnly && hold && previewHold && !reviewHold && entry.number_of_items>0){
                     const inspect=document.createElement('button');
                     inspect.type='button';
                     inspect.textContent=t('lang_items','Items');
@@ -107,8 +112,24 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             }
         }
     }
-    on(open,'click',()=>{search.value='';list.showModal();search.focus();load();});
-    on(list,'close',()=>{if(!list.open)clearTimeout(timer);});
+    on(open,'click',()=>{
+        if(open.disabled || list.open)return;
+        // A list opened to check another order stays read-only for its lifetime.
+        inspectOnly=activeBasket;
+        list.querySelector('p').textContent=inspectOnly?t('lang_read_only','Read only')+' · '+finish:ordinaryHint;
+        search.value='';
+        list.showModal();
+        search.focus();
+        load();
+    });
+    on(list,'close',()=>{
+        if(list.open)return;
+        clearTimeout(timer);
+        // A collapsed More menu cannot receive focus after a lookup.
+        if(inspectOnly && !root.querySelector('dialog[open]') && open.closest('details:not([open])')){
+            get('#product-query')?.focus({preventScroll:true});
+        }
+    });
     on(search,'input',()=>{
         list.querySelector('p').hidden=true;
         ++sequence;
@@ -501,7 +522,8 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             get('#resume-title').textContent=t('lang_item_details','Item Details');
             detail.querySelector('dt').textContent=t('lang_total','Total');
             edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
-            get('#resume-help').textContent='';
+            edit.hidden=inspectOnly || activeBasket;
+            get('#resume-help').textContent=edit.hidden?finish:'';
             detail.showModal();
             detail.scrollTop=0;
             const lines=detail.querySelector('ul');
@@ -515,7 +537,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     }
     function classic(id){location.assign('dashboard.html#/sales/'+id+'/hold');}
     async function resume(id){
-        if(open.disabled || !list.open)return;
+        if(open.disabled || !list.open || inspectOnly || activeBasket)return;
         if(!reviewHold){
             try{return resumeClassic?resumeClassic(id):classic(id);}
             catch{message.textContent=t('lang_hold_unavailable','Hold unavailable. Refresh Parked and try again.');return;}
@@ -561,7 +583,11 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             adjust.focus();
         }else{detail.close();if(!list.open)open.focus();}
     });
-    on(edit,'click',()=>resumeClassic?resumeClassic(chosen.info.id):classic(chosen.info.id));
+    on(edit,'click',()=>{
+        if(edit.hidden || !detail.open || activeBasket || inspectOnly)return;
+        if(resumeClassic)resumeClassic(chosen.info.id);
+        else classic(chosen.info.id);
+    });
     on(collect,'click',async()=>{
         if(!chosen || saving || collect.hidden || !detail.open)return;
         const {info,key}=chosen;
@@ -613,8 +639,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             if(detail.open && form.hidden)(alert.querySelector('button') || (collect.hidden?leave:collect)).focus();
         }
     });
-    return (disabled,dirty)=>{
+    return (disabled,dirty,canInspect)=>{
         park.disabled=disabled;
-        open.disabled=dirty;
+        activeBasket=dirty;
+        open.disabled=dirty && !(canInspect && previewHold && !reviewHold && !clearing);
     };
 }

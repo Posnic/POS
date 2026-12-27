@@ -1059,7 +1059,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         if(browseQuotes)browseQuotes.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
         quotationControl?.(review.disabled);
         invoiceControl?.(review.disabled);
-        holdControls?.(review.disabled,get('#classic').disabled);
+        holdControls?.(review.disabled,get('#classic').disabled,
+            !!(cart.size && quote && !cameraOpen && !scanning && !pending && !uncertain && !deferred && !receipt?.pending));
     }
     function discountText(priced) {
         if (priced?.discountAmount) return money(priced.discountAmount)+' / '+t('lang_unit','unit');

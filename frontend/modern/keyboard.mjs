@@ -211,6 +211,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             move(get('#seller-selection'),heading);
             move(get('#sale-note'),tools,more);
             move(get('#hold-sale'),heading,get('.line-count'));
+            move(get('#parked'),menu);
             move(get('.total'),foot,save);
             move(get('#open-customer-display'),menu);
             move(get('#scan-camera'),menu);
@@ -382,6 +383,14 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         else qty()?.focus({preventScroll:true});
     });
     function sync(){
+        // Reuse the same action and shortcut. During a sale Parked is a
+        // lookup, so keep Hold at the counter and put the lookup in More.
+        const parked=get('#parked');
+        if(parked && original.has(parked)){
+            const anchor=original.get(parked);
+            if(lines.childElementCount && parked.parentElement!==menu)menu.insertBefore(parked,notice.nextSibling);
+            else if(!lines.childElementCount && parked.parentElement===menu)anchor.after(parked);
+        }
         const searching=!!search.value.trim();
         const disabled=review.disabled || searching;
         if(payment.disabled!==disabled)payment.disabled=disabled;
