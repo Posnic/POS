@@ -2296,7 +2296,8 @@ const processSale = async (
           return {
             status: false,
             stockUncertain: true,
-            message: 'Checkout interrupted. Check inventory and the register before retrying.',
+            message:
+              'Checkout could not be verified. Check inventory and Sales History before retrying.',
           };
         if (checkout) {
           if (
