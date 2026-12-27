@@ -1,0 +1,129 @@
+'use strict';
+
+const moment = require('moment-timezone');
+const fingerprint = require('../utils/order-request-fingerprint');
+const Quote = require('../repositories/quote.repository');
+
+// Quote validity is a date, inclusive through the branch's last business day.
+// Bind the pricing choice too, so a review cannot cross midnight silently.
+function honour(doc, zone, now) {
+  if (!doc.valid_until) return true;
+  return (
+    moment.utc(doc.valid_until).format('YYYY-MM-DD') >= moment.tz(now, zone).format('YYYY-MM-DD')
+  );
+}
+
+function revision(doc, zone, now = new Date()) {
+  return fingerprint({
+    quotation: JSON.parse(JSON.stringify(doc)),
+    honour: honour(doc, zone, now),
+  });
+}
+
+function available(doc, access) {
+  return (
+    access?.convert &&
+    access.buyers &&
+    !doc.sale_pending &&
+    !doc.invoice_id &&
+    !doc.converted_sale_id &&
+    ['draft', 'open', 'sent', 'accepted'].includes(doc.status) &&
+    doc.updated_date instanceof Date &&
+    (!doc.valid_until || moment.utc(doc.valid_until).isValid()) &&
+    (doc.customer_id || !doc.customer_name?.trim()) &&
+    doc.total > 0 &&
+    doc.items?.length &&
+    doc.items.length <= 100 &&
+    new Set(doc.items.map((l) => String(l.item_id))).size === doc.items.length &&
+    doc.items.every(
+      (l) =>
+        l.kind !== 'custom' &&
+        /^[a-f0-9]{24}$/.test(String(l.item_id)) &&
+        Number.isSafeInteger(l.qty) &&
+        l.qty > 0 &&
+        Number.isFinite(l.unit_price) &&
+        Number.isFinite(l.line_total)
+    )
+  );
+}
+
+async function prepare(scope, access, ref) {
+  if (
+    !access?.convert ||
+    !access.buyers ||
+    typeof ref?.id !== 'string' ||
+    !/^[a-f0-9]{24}$/.test(ref.id) ||
+    typeof ref.revision !== 'string'
+  )
+    return null;
+  // Use the same filter as the visible document, including demo data.
+  const result = await new Quote().listQuotes({ quoteId: ref.id, limit: 1 }, scope);
+  const doc = result.status && result.data[0];
+  const now = new Date();
+  if (!doc || !available(doc, access) || revision(doc, access.zone, now) !== ref.revision)
+    return null;
+  const promised = honour(doc, access.zone, now);
+  const items = doc.items.map((line) => ({
+    item_id: String(line.item_id),
+    item_quantity: line.qty,
+    ...(promised && {
+      sale_inline_item_price: line.unit_price,
+      sale_inline_discount_value:
+        line.discount?.type === 'amount' ? line.discount.computed / line.qty : 0,
+      sale_inline_discount_pervalue: line.discount?.type === 'percent' ? line.discount.value : 0,
+    }),
+  }));
+  const charges =
+    promised &&
+    doc.charges?.map((c) => ({ name: c.name, amount: c.sign * c.computed, taxed: false }));
+  return {
+    doc,
+    draft: {
+      source_quote_id: ref.id,
+      source_quote_revision: ref.revision,
+      quote_price_honoured: promised,
+      customer_id: String(doc.customer_id || ''),
+      customer_name: doc.customer_name || '',
+      extra_discount: promised ? doc.discount?.computed || 0 : 0,
+      extra_discount_type: 'price',
+      dine_type: '',
+      items,
+      ...(charges?.length ? { charges } : {}),
+    },
+  };
+}
+
+function decision(pricing) {
+  return fingerprint({
+    items: pricing.items,
+    total: pricing.header.salesTotalForDoc,
+    discount: pricing.header.salesExtraDiscount,
+    tax: pricing.tax,
+  });
+}
+
+function matches({ doc, draft }, pricing) {
+  if (!(pricing.header.salesTotalForDoc > 0) || pricing.items.length !== doc.items.length)
+    return false;
+  if (
+    draft.quote_price_honoured &&
+    (pricing.header.salesTotalForDoc !== doc.total ||
+      (pricing.header.salesExtraDiscount || 0) !== (doc.discount?.computed || 0))
+  )
+    return false;
+  return pricing.items.every((item, i) => {
+    const line = doc.items[i];
+    return (
+      item.itemId === String(line.item_id) &&
+      item.quantity === line.qty &&
+      (!draft.quote_price_honoured ||
+        (item.unitPrice === line.unit_price &&
+          item.total === line.line_total &&
+          (item.taxAmount || 0) === (line.tax_amount || 0) &&
+          (item.taxRate || 0) === (line.tax_value || 0) &&
+          (!item.taxRate || item.taxType === line.tax_type)))
+    );
+  });
+}
+
+module.exports = { revision, available, prepare, decision, matches };

@@ -319,6 +319,9 @@
 .modern-sale .primary { background: var(--accent); color: var(--on-accent, var(--theme-btn-primary-text)); min-height: 54px; }
 .modern-sale dialog { padding: 24px; max-width: 95vw; }
 .modern-sale dialog::backdrop { background: rgb(0 0 0 / 45%); }
+/* Keep the reviewed quote at its scroll position for Back, with a single payment surface. */
+.modern-sale:has(#cash[open]) #quote-browser[open] { opacity: 0; }
+.modern-sale:has(#cash[open]) #quote-browser[open]::backdrop { background: transparent; }
 .modern-sale #open-cart, .modern-sale #back-products, .modern-sale #receipt-status { display: none; }
 .modern-sale .cart-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .modern-sale #receipt-status, .modern-sale #sale-cart > [role=status] { overflow-wrap: anywhere; }

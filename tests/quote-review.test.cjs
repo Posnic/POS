@@ -1,0 +1,89 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const review = require('../api/src/services/quote-review');
+
+const item = '665500000000000000000001';
+const doc = {
+  status: 'accepted',
+  updated_date: new Date('2026-01-01T00:00Z'),
+  valid_until: new Date('2026-03-08T00:00Z'),
+  total: 42,
+  items: [
+    {
+      item_id: item,
+      qty: 2,
+      unit_price: 20,
+      line_total: 42,
+      tax_value: 5,
+      tax_amount: 2,
+      tax_type: 'exclusive',
+    },
+  ],
+};
+const access = { convert: true, buyers: true };
+
+test('quote pricing changes only after the final local date, including DST and fractional offsets', () => {
+  for (const [zone, boundary] of [
+    ['America/New_York', '2026-03-09T04:00Z'],
+    ['Asia/Kathmandu', '2026-03-08T18:15Z'],
+  ]) {
+    const rev = (instant) => review.revision(doc, zone, new Date(instant));
+    const midnight = Date.parse(boundary);
+    assert.equal(rev(midnight - 1), rev(midnight - 12 * 3600000));
+    assert.notEqual(rev(midnight - 1), rev(midnight));
+    assert.equal(rev(midnight), rev(midnight + 1));
+    const fixed = { ...doc, valid_until: null };
+    assert.equal(
+      review.revision(fixed, zone, new Date(midnight - 1)),
+      review.revision(fixed, zone, new Date(midnight))
+    );
+  }
+});
+
+test('only actionable catalogue quotes show checkout', () => {
+  assert.equal(review.available(doc, access), true);
+  for (const flag of ['convert', 'buyers'])
+    assert.ok(!review.available(doc, { ...access, [flag]: false }));
+  for (const fields of [
+    { status: 'converted' },
+    { sale_pending: item },
+    { invoice_id: item },
+    { items: [] },
+    { customer_name: 'Missing customer link' },
+    { items: [...doc.items, ...doc.items] },
+    { items: [{ ...doc.items[0], kind: 'custom' }] },
+    { items: [{ ...doc.items[0], qty: 1.5 }] },
+  ]) {
+    assert.ok(!review.available({ ...doc, ...fields }, access));
+  }
+});
+
+test('equal grand totals do not conceal tax, quantity, product or unit price changes', () => {
+  const source = { doc, draft: { quote_price_honoured: true } };
+  const line = {
+    itemId: item,
+    unitPrice: 20,
+    total: 42,
+    quantity: 2,
+    taxRate: 5,
+    taxAmount: 2,
+    taxType: 'exclusive',
+  };
+  const pricing = { items: [line], header: { salesTotalForDoc: 42 } };
+  assert.ok(review.matches(source, pricing));
+  for (const change of [
+    { itemId: 'another' },
+    { quantity: 1 },
+    { unitPrice: 21 },
+    { total: 41 },
+    { taxAmount: 1 },
+    { taxRate: 4 },
+    { taxType: 'inclusive' },
+  ]) {
+    const altered = { ...pricing, items: [{ ...line, ...change }] };
+    assert.ok(!review.matches(source, altered));
+    assert.notEqual(review.decision(pricing), review.decision(altered));
+  }
+});

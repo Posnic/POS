@@ -372,6 +372,31 @@ const processSale = async (
     // Apply the outlet policy only to counter sales, after idempotent replay.
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
+    const reviewedQuote = data.source_quote_revision !== undefined;
+    let sourceReview;
+    if (reviewedQuote) {
+      if (!counter || !context.quoteAccess || preview || extensionStock || context.invoiceBookingId)
+        return { status: false, message: 'The quotation changed. Review it before continuing.' };
+      sourceReview = await require('./quote-review').prepare(context, context.quoteAccess, {
+        id: data.source_quote_id,
+        revision: data.source_quote_revision,
+      });
+      if (
+        !sourceReview ||
+        sourceReview.draft.quote_price_honoured !== data.quote_price_honoured ||
+        sourceReview.draft.customer_id !== (data.customer_id || '') ||
+        data.create_customer_on_save ||
+        data.coupon_code ||
+        data.redeem_points ||
+        data.tip_amount
+      )
+        return {
+          status: false,
+          billRejected: true,
+          data: missingItemOutcome,
+          message: 'The quotation changed. Review it before continuing.',
+        };
+    }
     // Only a definite pre-write refusal of this identified till submission
     // may leave recovery and request a fresh review of the amount due.
     const amountReview =
@@ -1466,7 +1491,12 @@ const processSale = async (
     }
     const reviewedZero = counter && submittedPayload.zero_due_review !== undefined;
     const decisionPricing =
-      preview || reviewedZero || beforeCommit || beforeStockCommit || prepareAllocated
+      preview ||
+      reviewedQuote ||
+      reviewedZero ||
+      beforeCommit ||
+      beforeStockCommit ||
+      prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1487,6 +1517,24 @@ const processSale = async (
             })),
           }
         : null;
+    if (sourceReview) {
+      const review = require('./quote-review');
+      if (
+        !review.matches(sourceReview, decisionPricing) ||
+        review.decision(decisionPricing) !== data.quote_decision ||
+        itemsale.some(
+          (line) =>
+            line.unit_conversion?.factor !== 1 ||
+            line.unit_conversion.unit !== line.unit_conversion.base_unit
+        )
+      )
+        return {
+          status: false,
+          billRejected: true,
+          data: amountReview,
+          message: 'The quotation changed. Review it before continuing.',
+        };
+    }
     // A zero bill needs an explicit review even though there is no tender.
     // This is a price revision, never authorization for a discount. Recompute
     // it on submission before allocating a receipt number or reserving stock.
@@ -2369,10 +2417,15 @@ const processSale = async (
       quoteClaim = await require('./quote-checkout').reserve(
         await BaseModel.getDb(),
         { branch_id: branchId, license: licenseId },
-        finalSaleData.source_quote_id
+        finalSaleData.source_quote_id,
+        sourceReview && { revision: data.source_quote_revision, zone: context.quoteAccess.zone }
       );
       if (!quoteClaim)
-        return { status: false, message: 'The quotation changed. Review it before continuing.' };
+        return {
+          status: false,
+          ...(sourceReview && { data: missingItemOutcome }),
+          message: 'The quotation changed. Review it before continuing.',
+        };
     }
     if (id === '' && !extensionStock) {
       for (const request of stockRequests.values()) {

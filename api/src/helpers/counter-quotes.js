@@ -73,6 +73,9 @@ function present(doc, options, today, detail, invoices) {
   if (!detail) return row;
   return {
     ...row,
+    ...(!invoices && require('../services/quote-review').available(doc, options)
+      ? { saleRevision: require('../services/quote-review').revision(doc, options.zone) }
+      : {}),
     ...(doc.counter_discount_note ? { discountNote: doc.counter_discount_note } : {}),
     ...(invoices && options.write && doc.issue_pending ? { checkIssue: true } : {}),
     ...(invoices && reviewable(doc, options)

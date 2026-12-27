@@ -373,7 +373,17 @@ async function keyboardSale(req, res, next, operation) {
         digits: money.currencyDigits,
       };
     };
-    const quoteAccess = () => documentAccess(branch.quotes_enable);
+    const quoteAccess = () => {
+      const access = documentAccess(branch.quotes_enable);
+      return (
+        access && {
+          ...access,
+          convert:
+            req.user.access?.sale?.write !== false &&
+            (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0'),
+        }
+      );
+    };
     if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'invoices') {
       return await require('../helpers/counter-quotes').read(
         req.query,
@@ -669,6 +679,7 @@ async function keyboardSale(req, res, next, operation) {
     const couponsEnabled = branch.module_marketing_enable === true;
     const chargesEnabled = branch.custom_charges_enable === true;
     async function price({
+      reviewedQuote,
       items,
       customer_id,
       extra_discount,
@@ -686,7 +697,7 @@ async function keyboardSale(req, res, next, operation) {
         register_id: register?._id?.toString() || '',
         extra_discount,
         extra_discount_type,
-        items: items.map(
+        items: reviewedQuote ? items : items.map(
           ({
             item_id,
             item_quantity,
@@ -704,6 +715,8 @@ async function keyboardSale(req, res, next, operation) {
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
       const context = { ...scope };
+      if (reviewedQuote)
+        context.allowCounterPriceOverride = sales.canOverrideCounterPrice(req, payload);
       if (coupon_code) context.counterCoupon = { code: coupon_code };
       if (
         Number(extra_discount) > 0 ||
@@ -865,6 +878,32 @@ async function keyboardSale(req, res, next, operation) {
           sku: String(item.itemid || codes(item)[0] || ''),
           barcodes: codes(item),
         })),
+      });
+    }
+    if (operation === 'sale' && req.body.fromQuotation) {
+      const review = require('../services/quote-review');
+      const access = quoteAccess();
+      if (!access?.convert || !access.buyers) return res.sendStatus(403);
+      const source = await review.prepare(scope, access, req.body.fromQuotation);
+      if (!source) return res.sendStatus(409);
+      const { draft } = source;
+      const ids = draft.items.map((line) => new ObjectId(line.item_id));
+      if (
+        (draft.charges && !chargesEnabled) ||
+        (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !==
+          ids.length
+      )
+        return res.status(409).json({ data: { code: 'quote_amount' } });
+      const result = await price({ ...draft, reviewedQuote: true });
+      if (!result.status || !review.matches(source, result.data))
+        return res.status(409).json({ data: { code: 'quote_amount' } });
+      return res.json({
+        ...result.data,
+        saleDraft: {
+          ...draft,
+          ...(result.data.charges && { charges: result.data.charges }),
+          quote_decision: review.decision(result.data),
+        },
       });
     }
     const { extra_discount, extra_discount_type, customer_id } = req.body;

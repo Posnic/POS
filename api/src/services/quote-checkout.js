@@ -28,7 +28,7 @@ async function recover(db, scope, quoteId, saleId) {
   if (saved) await finish(db, key, saleId);
 }
 
-async function reserve(db, scope, quoteId) {
+async function reserve(db, scope, quoteId, review) {
   const quotes = db.collection('quotes');
   const key = { ...scope, _id: quoteId };
   const eligible = {
@@ -38,15 +38,22 @@ async function reserve(db, scope, quoteId) {
     converted_sale_id: null,
     invoice_id: null,
   };
-  const quote = await quotes.findOne(eligible, {
-    projection: { updated_date: 1, sale_pending: 1, status: 1 },
-  });
+  const quote = await quotes.findOne(
+    eligible,
+    review
+      ? {}
+      : {
+          projection: { updated_date: 1, sale_pending: 1, status: 1 },
+        }
+  );
   if (!quote) return null;
   if (quote.sale_pending) {
     await recover(db, scope, quoteId, quote.sale_pending);
     return null;
   }
 
+  if (review && require('./quote-review').revision(quote, review.zone) !== review.revision)
+    return null;
   // Older clients could save the bill but lose the browser's follow-up stamp.
   const source = { ...scope, source_quote_id: quoteId };
   const projection = { projection: { _id: 1 } };

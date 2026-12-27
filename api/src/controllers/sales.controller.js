@@ -1013,6 +1013,24 @@ class SalesController extends BaseController {
         context.quickSaleAllowed = require('../services/quick-sale').allowed(user);
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
+      if (payload.source_quote_revision !== undefined) {
+        const branch = context.branchSettings;
+        const allowed =
+          branch.quotes_enable === true &&
+          user.access?.sale?.read !== false &&
+          user.access?.sale?.write !== false &&
+          user.access?.customer?.read !== false &&
+          this.checkPermission('sales', 'read', user) &&
+          this.checkPermission('customer', 'read', user) &&
+          this.checkPermission('customers', 'read', user) &&
+          (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0');
+        if (allowed)
+          context.quoteAccess = {
+            ...require('../helpers/counter-quotes').access(branch, true),
+            convert: true,
+          };
+      }
+
       // Delegate core Add / Hold business logic to salesService.processSale,
       // which is a line-by-line port of PHP sales_model::salesInsertUpdate.
       const processValue =

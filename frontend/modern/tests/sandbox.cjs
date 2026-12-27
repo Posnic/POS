@@ -285,6 +285,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--quote-review')){
+            await require('./quote-review.cjs').exercise(page,fixture,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--quote-checkout')){
             await require('./quote-checkout.cjs').exercise(page,fixture,session);
             assert.deepEqual(errors,[]);
