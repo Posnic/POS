@@ -1472,7 +1472,12 @@ class AskPosnicController {
         ) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
-          supplierBalances.guidance(question, communityPurchases) ||
+          supplierBalances.guidance(
+            question,
+            communityPurchases,
+            req.user,
+            req.assistFeatureValues
+          ) ||
           priceGuide);
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
