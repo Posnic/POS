@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "현금 결제 금액",
   "lang_modern_confirm_cash": "현금 결제 확인",
   "lang_modern_cart": "장바구니",
+  "lang_modern_no_payment_due": "결제할 금액이 없습니다",
+  "lang_modern_recorded": "판매가 기록되었습니다",
   "lang_modern_view_cart": "장바구니 보기",
   "lang_sale_layout": "판매 화면 구성",
   "lang_touch_layout": "터치",

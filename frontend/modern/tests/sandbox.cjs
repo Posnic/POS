@@ -249,7 +249,7 @@ async function run(){
             console.log('One sale module per cold load, 503 retry and four locales passed');
             return;
         }
-        if(process.argv.includes('--wrapped-cash'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
+        if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);
         if(restricted){
@@ -260,6 +260,11 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--zero-due')){
+            await require('./zero-due.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(counterInvoices){
             await counterInvoices.exercise(page,fixture,session,invoices);
             assert.deepEqual(errors,[]);

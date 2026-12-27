@@ -90,6 +90,8 @@
   "lang_modern_cash_due": "المطلوب نقدًا",
   "lang_modern_confirm_cash": "تأكيد الدفع النقدي",
   "lang_modern_cart": "السلة",
+  "lang_modern_no_payment_due": "لا يوجد مبلغ مستحق",
+  "lang_modern_recorded": "تم تسجيل البيع",
   "lang_modern_view_cart": "عرض السلة",
   "lang_sale_layout": "تخطيط شاشة البيع",
   "lang_touch_layout": "باللمس",

@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "До сплати готівкою",
   "lang_modern_confirm_cash": "Підтвердити готівку",
   "lang_modern_cart": "Кошик",
+  "lang_modern_no_payment_due": "Оплата не потрібна",
+  "lang_modern_recorded": "Продаж зареєстровано",
   "lang_modern_view_cart": "Переглянути кошик",
   "lang_sale_layout": "Вигляд екрана продажу",
   "lang_touch_layout": "Сенсорний",

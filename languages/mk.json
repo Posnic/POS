@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "За плаќање во готово",
   "lang_modern_confirm_cash": "Потврди готовина",
   "lang_modern_cart": "Кошничка",
+  "lang_modern_no_payment_due": "Нема износ за плаќање",
+  "lang_modern_recorded": "Продажбата е евидентирана",
   "lang_modern_view_cart": "Прикажи кошничка",
   "lang_sale_layout": "Распоред за продажба",
   "lang_touch_layout": "Допир",

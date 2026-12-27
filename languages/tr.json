@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "Nakit ödenecek tutar",
   "lang_modern_confirm_cash": "Nakdi onayla",
   "lang_modern_cart": "Sepet",
+  "lang_modern_no_payment_due": "Ödenecek tutar yok",
+  "lang_modern_recorded": "Satış kaydedildi",
   "lang_modern_view_cart": "Sepeti görüntüle",
   "lang_sale_layout": "Satış düzeni",
   "lang_touch_layout": "Dokunmatik",

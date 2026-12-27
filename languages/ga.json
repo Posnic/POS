@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "Le híoc in airgead tirim",
   "lang_modern_confirm_cash": "Deimhnigh íocaíocht airgid thirim",
   "lang_modern_cart": "Ciseán",
+  "lang_modern_no_payment_due": "Níl aon íocaíocht dlite",
+  "lang_modern_recorded": "Díolachán taifeadta",
   "lang_modern_view_cart": "Féach ar an gciseán",
   "lang_sale_layout": "Leagan amach díolacháin",
   "lang_touch_layout": "Tadhall",

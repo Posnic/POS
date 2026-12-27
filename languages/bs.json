@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "Za platiti gotovinom",
   "lang_modern_confirm_cash": "Potvrdi gotovinu",
   "lang_modern_cart": "Korpa",
+  "lang_modern_no_payment_due": "Nema iznosa za plaćanje",
+  "lang_modern_recorded": "Prodaja je evidentirana",
   "lang_modern_view_cart": "Prikaži korpu",
   "lang_sale_layout": "Raspored prodaje",
   "lang_touch_layout": "Dodir",

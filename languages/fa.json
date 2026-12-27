@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "مبلغ نقدی قابل پرداخت",
   "lang_modern_confirm_cash": "تأیید پرداخت نقدی",
   "lang_modern_cart": "سبد خرید",
+  "lang_modern_no_payment_due": "مبلغی برای پرداخت باقی نمانده است",
+  "lang_modern_recorded": "فروش ثبت شد",
   "lang_modern_view_cart": "مشاهده سبد خرید",
   "lang_sale_layout": "چیدمان فروش",
   "lang_touch_layout": "لمسی",

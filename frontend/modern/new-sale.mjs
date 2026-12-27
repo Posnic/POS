@@ -1385,7 +1385,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         checkCash();
     });
     function showTender(selected) {
-        const wallet=quote.pricing.wallet;
+        const wallet=quote.total>0 && quote.pricing.wallet;
         walletButton.hidden=!wallet;
         walletButton.setAttribute('aria-pressed',String(selected));
         walletButton.textContent=wallet ? (selected?t('lang_modern_remove_wallet', 'Remove wallet payment'):t('lang_modern_wallet', 'Use wallet · {amount} available').replace('{amount}',money(wallet.available))) : '';
@@ -1601,7 +1601,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         showTender(false);
         get('#cash [role=alert]').textContent = '';
         dialog.showModal();
-        if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation){
+        if((byKey || keyboard.active()) && quote.total===0 && !confirm.disabled){
+            confirm.focus();
+        } else if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation){
             given.focus();
             revealCashActions();
         }

@@ -229,6 +229,44 @@ describe('SalesService', () => {
     mockRegisterRepositoryInstance.validateSessionOwner.mockResolvedValue({ status: true });
   });
 
+  test('a reviewed zero sale rejects a changed basket before stock or receipt allocation', async () => {
+    mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
+    const context = makeContext({ counterCheckout: true });
+    const data = makeSaleData({
+      customer_id: '',
+      extra_discount_type: 'percent',
+      extra_discount: 100,
+      sales_total: 0,
+      multi_payment: { Cash: 0 },
+      idempotencyKey: 'zero-review',
+    });
+    const preview = await salesService.previewSale(data, context);
+    const revision = preview.data.zeroDueReview;
+    expect(revision).toEqual(expect.any(String));
+    for (const changes of [
+      { items: [makeItemPayload({ item_quantity: '1' })] },
+      { extra_discount: 99 },
+      { sales_total: 1 },
+      { zero_due_review: 'stale' },
+    ]) {
+      const result = await salesService.processSale(
+        { ...data, zero_due_review: revision, ...changes }, '', 'Add', context
+      );
+      expect(result.status).toBe(false);
+      expect(result.data).toMatchObject({ submission_outcome: 'not_saved', code: 'amount_review' });
+    }
+    expect(salesRepository.generateSalesIdForBranch).not.toHaveBeenCalled();
+    expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+    expect(salesRepository.create).not.toHaveBeenCalled();
+    const result = await salesService.processSale(
+      { ...data, zero_due_review: revision }, '', 'Add', context
+    );
+    expect(result.status).toBe(true);
+    expect(result.data.drawerSale).toBeUndefined();
+    expect(salesRepository.create).toHaveBeenCalledTimes(1);
+    expect(mockItemRepositoryInstance.deductStockIfAvailable).toHaveBeenCalledTimes(1);
+  });
+
   test('log the tracked item from the atomic deduction even if its barcode changes later', async () => {
     const repo = mockItemRepositoryInstance;
     repo.findItemById.mockResolvedValue(makeItemDoc({ barcode_id: 'earlier' }));

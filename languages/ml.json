@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "നൽകേണ്ട തുക",
   "lang_modern_confirm_cash": "പണം സ്ഥിരീകരിക്കുക",
   "lang_modern_cart": "കാർട്ട്",
+  "lang_modern_no_payment_due": "അടയ്ക്കാൻ തുകയില്ല",
+  "lang_modern_recorded": "വിൽപ്പന രേഖപ്പെടുത്തി",
   "lang_modern_view_cart": "കാർട്ട് കാണുക",
   "lang_sale_layout": "വിൽപ്പന സ്ക്രീൻ ക്രമീകരണം",
   "lang_touch_layout": "ടച്ച്",

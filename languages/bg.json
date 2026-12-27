@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "Дължимо в брой",
   "lang_modern_confirm_cash": "Потвърди в брой",
   "lang_modern_cart": "Количка",
+  "lang_modern_no_payment_due": "Няма сума за плащане",
+  "lang_modern_recorded": "Продажбата е записана",
   "lang_modern_view_cart": "Виж количката",
   "lang_sale_layout": "Изглед на продажбите",
   "lang_touch_layout": "Сензорен екран",

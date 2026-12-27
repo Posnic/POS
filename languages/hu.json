@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "Készpénzben fizetendő",
   "lang_modern_confirm_cash": "Készpénz jóváhagyása",
   "lang_modern_cart": "Kosár",
+  "lang_modern_no_payment_due": "Nincs fizetendő összeg",
+  "lang_modern_recorded": "Értékesítés rögzítve",
   "lang_modern_view_cart": "Kosár megtekintése",
   "lang_sale_layout": "Értékesítési nézet",
   "lang_touch_layout": "Érintőképernyő",

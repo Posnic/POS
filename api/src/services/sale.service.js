@@ -1423,8 +1423,9 @@ const processSale = async (
           message: 'The cart or offer changed. Apply the coupon again before payment.',
         };
     }
+    const reviewedZero = counter && submittedPayload.zero_due_review !== undefined;
     const decisionPricing =
-      preview || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || reviewedZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1445,6 +1446,25 @@ const processSale = async (
             })),
           }
         : null;
+    // A zero bill needs an explicit review even though there is no tender.
+    // This is a price revision, never authorization for a discount. Recompute
+    // it on submission before allocating a receipt number or reserving stock.
+    if ((preview && counter && decisionPricing.header.salesTotalForDoc === 0) || reviewedZero) {
+      const revision = require('node:crypto')
+        .createHash('sha256')
+        .update(
+          JSON.stringify([licenseId, branchId, data.customer_id || '', decisionPricing, manualCharges])
+        )
+        .digest('hex');
+      if (preview) decisionPricing.zeroDueReview = revision;
+      else if (
+        submittedPayload.zero_due_review !== revision ||
+        submittedPayload.sales_total !== 0 ||
+        decisionPricing.header.salesTotalForDoc !== 0
+      ) {
+        return { status: false, data: amountReview, message: 'Review the sale total again.' };
+      }
+    }
     if (pricingCharges) {
       decisionPricing.charges = manualCharges;
       if (Number(previewChargeTax?.rate) > 0 && Number.isFinite(Number(previewChargeTax.rate))) {

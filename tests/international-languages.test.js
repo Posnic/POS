@@ -29,6 +29,32 @@ test('shared window titles keep the replaceable brand across language packs', ()
   }
 });
 
+test('checkout distinguishes a recorded sale from a zero balance in every language', async () => {
+  const { checkoutText } = await import('../frontend/modern/language.mjs');
+  const { saleConfirmation } = await import('../frontend/modern/tender.mjs');
+  const packs = new Map(config.LANGUAGES.map(({ code }) => [
+    code, code === 'en' ? english : require('../languages/' + code + '.json'),
+  ]));
+  for (const [code, pack] of packs) {
+    const t = await checkoutText(code, { get: () => null }, '', async (file) => {
+      assert.ok(['languages/index.json', 'languages/' + code + '.json'].includes(file));
+      return { ok: true, json: async () => file === 'languages/index.json' ? config.LANGUAGES : pack };
+    });
+    const recorded = pack.lang_modern_recorded;
+    const free = pack.lang_modern_no_payment_due;
+    assert.ok(recorded?.trim() && free?.trim(), code);
+    assert.notEqual(recorded, free, code);
+    const paid = saleConfirmation(t, String, { total: 40 });
+    const zero = saleConfirmation(t, String, { total: 0 });
+    assert.ok(paid.startsWith(recorded + ' · ') && !paid.includes(free), code);
+    assert.ok(zero.startsWith(recorded + ' · ' + free + ' · '), code);
+    if (code !== 'en') {
+      assert.notEqual(recorded, english.lang_modern_recorded, code);
+      assert.notEqual(free, english.lang_modern_no_payment_due, code);
+    }
+  }
+});
+
 test('Dutch has every current UI key without empty filler values', () => {
   const dutch = require('../languages/nl.json');
   for (const key of Object.keys(english)) assert.ok(dutch[key] && dutch[key].trim(), key);

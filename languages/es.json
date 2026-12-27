@@ -90,6 +90,8 @@
   "lang_modern_cash_due": "A pagar en efectivo",
   "lang_modern_confirm_cash": "Confirmar efectivo",
   "lang_modern_cart": "Carrito",
+  "lang_modern_no_payment_due": "No hay importe pendiente",
+  "lang_modern_recorded": "Venta registrada",
   "lang_modern_view_cart": "Ver carrito",
   "lang_sale_layout": "Diseño de venta",
   "lang_touch_layout": "Táctil",

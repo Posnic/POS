@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "現金でのお支払い額",
   "lang_modern_confirm_cash": "現金払いを確定",
   "lang_modern_cart": "カート",
+  "lang_modern_no_payment_due": "お支払いは不要です",
+  "lang_modern_recorded": "売上を登録しました",
   "lang_modern_view_cart": "カートを見る",
   "lang_sale_layout": "販売画面のレイアウト",
   "lang_touch_layout": "タッチ操作",

@@ -88,6 +88,8 @@
   "lang_modern_cash_due": "ยอดชำระเงินสด",
   "lang_modern_confirm_cash": "ยืนยันเงินสด",
   "lang_modern_cart": "ตะกร้า",
+  "lang_modern_no_payment_due": "ไม่มียอดที่ต้องชำระ",
+  "lang_modern_recorded": "บันทึกการขายแล้ว",
   "lang_modern_view_cart": "ดูตะกร้า",
   "lang_sale_layout": "รูปแบบหน้าขาย",
   "lang_touch_layout": "จอสัมผัส",
