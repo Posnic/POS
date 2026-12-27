@@ -1351,7 +1351,56 @@ PosnicPro.sales = {
             });
         }).catch(function () { /* dismissed */ });
     },
+    openCreditCollection: function (d, id, trigger) {
+        var host = $('#sales_doc .doc-scroll');
+        var existing = host.find('[data-credit-form]');
+        if (existing.length) { existing.find('input').first().focus(); return; }
+        var form = $('<form class="border rounded p-3 m-2 bg-white" data-credit-form></form>');
+        if (d.credit_payment_resume) {
+            trigger.disabled = true;
+            function failed(){trigger.disabled=false;PosnicPro.alert('error','Refresh the receipt to check the payment.');}
+            PosnicPro.post({url:'sales/credit-collection/'+id,data:JSON.stringify({request_id:d.credit_payment_resume,customer_id:d.customer_id,resume:true})},function(r){
+                if (!r || r.type !== 'success') return failed();
+                if (trigger.isConnected && PosnicPro.sales._openDocId === id) {PosnicPro.sales.loadHistory();PosnicPro.sales.openDoc(id);}
+            },failed);
+            return;
+        }
+        var due = Number(d.payment_pending);
+        var request = Array.from(crypto.getRandomValues(new Uint32Array(4)), function(n){return n.toString(16).padStart(8,'0');}).join('');
+        form.append($('<div class="font-weight-bold mb-2"></div>').text(d.customer_name + ' · ' + (d.external_sale.currency || '') + ' ' + due.toFixed(2) + ' outstanding'));
+        form.append('<div class="form-row"><label class="col-sm-6">Amount received<input class="form-control" type="number" name="received" min="0.01" step="0.01" required></label>'
+            + '<label class="col-sm-6">Method<select class="form-control" name="methodName"><option>Bank transfer</option><option>Cash</option><option>Card</option><option>Cheque</option><option>UPI</option><option>Other</option></select></label></div>'
+            + '<label class="w-100">Reference (optional)<input class="form-control" name="reference" maxlength="80"></label>'
+            + '<div role="alert" class="text-danger mb-2"></div><button type="submit" class="btn btn-primary mr-2">Record payment</button><button type="button" class="btn btn-light">Cancel</button>');
+        var amount = form.find('[name=received]').attr('max',due.toFixed(2)).val(due.toFixed(2));
+        form.find('button[type=button]').on('click',function(){form.remove();trigger.focus();});
+        var busy = false;
+        form.on('submit',function(event){
+            event.preventDefault();
+            if (busy || PosnicPro.sales._openDocId !== id || !form[0].isConnected) return;
+            var data = {request_id:request,customer_id:d.customer_id,expected_balance:due,payment_revision:d.credit_payment_revision,
+                amount:Number(amount.val()),method:form.find('select').val(),reference:form.find('[name=reference]').val().trim(),
+                register_id:PosnicPro.sales.saleRegisterId() || null};
+            busy = true;
+            form.find(':input').prop('disabled',true);
+            function failure(message){
+                busy = false;
+                form.find(':input').prop('disabled',false);
+                form.find('[role=alert]').text(message || 'Payment could not be confirmed. Refresh the sale before trying again.');
+            }
+            PosnicPro.post({url:'sales/credit-collection/'+id,data:JSON.stringify(data)},function(r){
+                if (!r || r.type !== 'success') return failure(r && r.message);
+                if(!form[0].isConnected || PosnicPro.sales._openDocId !== id) return;
+                PosnicPro.sales.loadHistory();
+                PosnicPro.sales.openDoc(id);
+                PosnicPro.alert('success',r.message || 'Payment recorded');
+            },function(xhr){failure(xhr && xhr.responseJSON && xhr.responseJSON.message);});
+        });
+        host.prepend(form).scrollTop(0);
+        amount.focus().select();
+    },
     renderSaleDoc: function (d) {
+        var creditOrder = d.external_sale?.paymentBasis === 'customer-credit';
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var id = String(d._id || d.id || PosnicPro.sales._openDocId);
         var partial = /partial/i.test(String(d.payment_status || ''));
@@ -1368,7 +1417,9 @@ PosnicPro.sales = {
             + '<button type="button" class="btn btn-sm btn-light" title="Show or hide the list" data-t-title="lang_show_or_hide_the_list" aria-label="Show or hide the list" data-t-aria-label="lang_show_or_hide_the_list" onclick="PosnicPro.masterDetail.toggleRail(\'#sales_split\');"><i class="feather icon-sidebar"></i></button>'
             + '<span class="p-doc-title">' + esc(d.external_sale?.sourceOrder?.reference || d.sales_id) + '</span>' + pill
             + '<span class="ml-auto"></span>'
-            + (unpaid && !cancelled
+            + ((unpaid || d.credit_payment_resume) && !cancelled && creditOrder
+                ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" data-credit-collect><i class="feather icon-credit-card mr-1"></i>' + (d.credit_payment_resume ? 'Finish recording payment' : 'Take Payment') + '</button>'
+                : unpaid && !cancelled
                 ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.sales.showPayment(\'' + esc(id) + '\');"><i class="feather icon-credit-card mr-1"></i><lang class="lang_settlement">Take Payment</lang></button>'
                 : '')
             + '<div class="btn-group" data-sale-edit-menu data-module="sales" data-access="write">'
@@ -1399,6 +1450,7 @@ PosnicPro.sales = {
             + '</div>';
         PosnicPro.sales._correctionSaleId = id;
         $('#sales_doc').html(toolbar + '<div class="doc-scroll">' + PosnicPro.restaurantSaleDetails.render(d) + PosnicPro.sales.buildSaleSheet(d) + '</div>');
+        if (creditOrder) $('#sales_doc [data-credit-collect]').on('click',function(){PosnicPro.sales.openCreditCollection(d,id,this);});
         if (window.PosnicPaymentCorrection) PosnicPaymentCorrection.attach(id, d);
     },
     searchItem: function (id) {

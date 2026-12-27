@@ -1508,6 +1508,44 @@ class SalesController extends BaseController {
     }
   }
 
+  async collectCredit(req, res, next) {
+    try {
+      const allowed = (user) =>
+        user &&
+        !user.access?.sales?.session_filter &&
+        this.checkPermission('sales', 'read', user) &&
+        this.checkPermission('sales', 'write', user);
+      if (req.isApiKey || req.isScopedApiToken || !allowed(req.user))
+        return this.error(res, 'You cannot collect this payment.', 403);
+      await this.ensureContext(req);
+      const { branchId, licenseId } = req.tenantContext || {};
+      const beforePayment = async () => {
+        const current = await require('../middleware/auth').revalidateOperator(req);
+        if (!allowed(current) || !require('../services/ai-assist-operator').activeOperator(current))
+          throw Object.assign(new Error('Check your sales permissions.'), { statusCode: 403 });
+      };
+      await beforePayment();
+      const result = await require('../services/invoice-sync').recordCreditPayment(
+        req.params.id,
+        req.body,
+        {
+          branchId,
+          licenseId,
+          userId: req.user._id,
+          userName: req.user.username || req.user.email,
+          deviceId: require('../utils/device-id.util').getRequestDeviceId(req),
+          beforePayment,
+        }
+      );
+      if (!result.status) return this.error(res, result.message, 409);
+      return this.success(res, result.data, result.message);
+    } catch (error) {
+      if ([403, 409].includes(error.statusCode))
+        return this.error(res, error.message, error.statusCode);
+      next(error);
+    }
+  }
+
   async getOne(req, res, next) {
     try {
       if (!this.checkPermission('sales', 'read', req.user)) {

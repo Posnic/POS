@@ -94,7 +94,7 @@ test('real database posting is atomic and scoped; retries preserve cost and neve
   } finally { await new Promise(resolve => http?.listening ? http.close(resolve) : resolve()); await client?.close(); await server?.stop(); }
 });
 
-test('configured marketplace credit stays outstanding and uses the original order date across retries', async () => {
+for (const direct of [false,true]) test('marketplace credit survives retries ' + (direct ? 'without an invoice' : 'with an invoice'), async () => {
   let server, client;
   try {
     server=await MongoMemoryServer.create();client=await MongoClient.connect(server.getUri());const db=client.db('credit_posting_test');
@@ -118,8 +118,8 @@ test('configured marketplace credit stays outstanding and uses the original orde
       Object.assign(Base, {database: db, license, currentBranch: branchId});
       const invoice = { _id: new ObjectId(), license, branch_id: branchId, sale_id: sale._id,
         invoice_id: 'INV-QA', status: 'unpaid', total: 19, paid_amount: 0, balance: 19 };
-      await db.collection('invoices').insertOne(invoice);
-      const context = {licenseId: String(license), branchId: String(branchId), userName: 'Test owner'};
+      if (!direct) await db.collection('invoices').insertOne(invoice);
+      const context = {licenseId: String(license), branchId: String(branchId), userId, userName: 'Test owner'};
       async function check(due, status) {
         const current = await db.collection('sales').findOne({_id: sale._id});
         assert.equal(current.payment_pending, due);
@@ -135,10 +135,29 @@ test('configured marketplace credit stays outstanding and uses the original orde
         assert.equal(detail.data.payment_status, status);
         assert.equal(detail.data.paid_amount, 19 - due);
       }
+      const first = {customer_id:String(customerId), amount:10,expected_balance:19,payment_revision:0,method:'Bank transfer',request_id:'first'};
+      const collect = (changes={},scope={}) => sync.recordCreditPayment(String(sale._id),{...first,...changes},{...context,...scope});
+      for (const scope of [{branchId:new ObjectId()},{licenseId:new ObjectId()}]) assert.equal((await collect({},scope)).status,false);
+      for (const changes of [{amount:20},{amount:0},{amount:1.001},{request_id:''},{payment_revision:1},{customer_id:String(new ObjectId())},{expected_balance:9},{method:'Credit'}]) assert.equal((await collect(changes)).status,false);
+      if(!direct) assert.match((await collect()).message,/linked invoice/);
       await check(19, 'Unpaid');
+      if(direct) {
+        const results=await Promise.all([collect(),collect({request_id:'race'})]);
+        assert.equal(results.filter(row=>row.status).length,1);
+        if(results[1].status) first.request_id='race';
+        assert.equal((await collect({request_id:'stale',amount:1})).status,false);
+        assert.equal((await collect({amount:2})).status,false);
+        await check(9,'Partialy Paid');
+        // Simulate losing the final journal clear after both ledger writes.
+        await db.collection('sales').updateOne({_id:sale._id},{$set:{invoice_payment_pending:first.request_id}});
+        assert.equal((await collect({resume:true,request_id:'unseen'})).status,false);
+        assert.equal((await collect({resume:true})).status,true);
+        assert.equal((await collect({resume:true})).status,false);
+        await check(9,'Partialy Paid');
+      }
       for (const [amount, due, request_id] of [[10, 9, 'first'], [9, 0, 'final']]) {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const result = await sync.recordPayment(invoice, {amount, method: 'Bank transfer', request_id}, context);
+          const result = direct ? await collect(due ? {} : {amount,expected_balance:9,payment_revision:1,request_id}) : await sync.recordPayment(invoice, {amount, method: 'Bank transfer', request_id}, context);
           assert.equal(result.status, true, result.message);
           await postExternalSale(args);
           await check(due, due ? 'Partialy Paid' : 'Paid');
@@ -146,7 +165,8 @@ test('configured marketplace credit stays outstanding and uses the original orde
       }
       assert.equal(await db.collection('sales').countDocuments(), 1);
       assert.equal(await db.collection('transaction').countDocuments({type: 'in'}), 2);
-      assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, 2);
+      if(direct) assert.equal(await db.collection('invoices').countDocuments(),0);
+      else assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, 2);
     } finally {
       Object.assign(Base, previous);
     }

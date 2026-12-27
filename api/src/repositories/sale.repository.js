@@ -1785,6 +1785,14 @@ class SalesRepository {
         saleDoc.payment_pending >= 0 &&
         saleDoc.payment_pending <= saleDoc.sales_total
       ) {
+        if (
+          saleDoc.invoice_payment_pending &&
+          saleDoc.invoice_payment_receipts?.some(
+            (entry) => entry.directCredit && entry.requestId === saleDoc.invoice_payment_pending
+          )
+        )
+          normalized.credit_payment_resume = saleDoc.invoice_payment_pending;
+        normalized.credit_payment_revision = saleDoc.invoice_payment_receipts?.length || 0;
         const due = saleDoc.payment_pending;
         normalized.paid_amount = Math.round((saleDoc.sales_total - due) * 100) / 100;
         normalized.payment_status =
