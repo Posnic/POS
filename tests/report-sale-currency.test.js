@@ -8,8 +8,8 @@ test('a missing sale currency never looks like a minus sign on the summary or it
   const { window: w } = new JSDOM(`
     <input class="sale_branch_value" value="one"><input class="view_sale_report_daterange" value="1-2">
     <section id="sale-summary-line"><div class="card"><div class="kanban-tag"><h5>Sales</h5></div>
-      <span id="sale_summary_incltaxval"></span></div></section>
-    <table id="sales-summary-export"><tbody></tbody></table>`, {runScripts:'outside-only'});
+      <span id="sale_summary_incltaxval"></span></div>
+    <table id="sales-summary-export"><tbody></tbody></table></section>`, {runScripts:'outside-only'});
   try {
     const $ = w.$ = w.jQuery = require('jquery')(w);
     const currencyGroups = [
@@ -32,6 +32,14 @@ test('a missing sale currency never looks like a minus sign on the summary or it
     assert.deepEqual(text('#sales-summary-export td:last-child').slice(0,3),expected);
     assert.deepEqual(text('#sales-summary-export td:first-child').slice(0,3),
       ['Sales (Währung · Nicht erfasst)','Sales','Sales (Währung · Nicht erfasst)']);
+    currencyGroups.splice(1);
+    w.PosnicPro.salesummaryreport.summaryreportTable();
+    w.PosnicPro.salesummaryreport.summaryreportTable();
+    assert.deepEqual(text('.sale-currency-note'),['Währung · Nicht erfasst']);
+    assert.equal($('#sale_summary_incltaxval small').length,0);
+    currencyGroups[0].currencyCode='EUR';
+    w.PosnicPro.salesummaryreport.summaryreportTable();
+    assert.equal($('.sale-currency-note').length,0);
   } finally { w.close(); }
 });
 

@@ -489,6 +489,7 @@ PosnicPro.salesummaryreport = {
     summaryreportTable: function () {
         var exportTable = $('#sales-summary-export').removeAttr('data-export-include');
         var exportRows = exportTable.children('tbody').empty();
+        $('#sale-summary-line .sale-currency-note').remove();
         $('#sale-summary-line [id^="sale_summary_"]').empty();
         $('#sale-summary-line .display-currency').hide();
         var request = (exportTable.data('request') || 0) + 1;
@@ -519,6 +520,14 @@ PosnicPro.salesummaryreport = {
                         netsale: 'net_sales', netsaletax: 'net_sales_tax',
                         discounts: 'discounts', profit: 'gross_profit', refund: 'refunds', companyprice: 'cogs'
                     };
+                    var missingCurrency = '';
+                    if (groups.some(function (group) { return !salesReportMoney(group).code; })) {
+                        missingCurrency = PosnicPro.i18n.t('lang_currency_title', 'Currency') + ' · ' +
+                            PosnicPro.i18n.t('lang_restaurant_not_recorded', 'Not recorded');
+                        if (groups.length === 1) {
+                            $('<p class="sale-currency-note">').text(missingCurrency).insertAfter(exportTable);
+                        }
+                    }
                     function exportValue(label, amount) {
                         var row = $('<tr>').appendTo(exportRows);
                         $('<td>').text(label).appendTo(row);
@@ -541,10 +550,8 @@ PosnicPro.salesummaryreport = {
                             // Keep the sign numeric. A dash before a legacy amount resembles a loss.
                             var rowLabel = label;
                             if (!money.code) {
-                                var missing = PosnicPro.i18n.t('lang_currency_title', 'Currency') + ' · ' +
-                                    PosnicPro.i18n.t('lang_restaurant_not_recorded', 'Not recorded');
-                                $('<small class="d-block">').text(missing).appendTo(target);
-                                rowLabel += ' (' + missing + ')';
+                                if (groups.length > 1) $('<small class="d-block">').text(missingCurrency).appendTo(target);
+                                rowLabel += ' (' + missingCurrency + ')';
                             }
                             exportValue(rowLabel, amount);
                         });
