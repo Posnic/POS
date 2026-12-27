@@ -146,6 +146,74 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
     const count=await tickets.countDocuments();
     await visit(true,409);
+    if(process.argv.includes('--review-table-cancel')){
+        // Only the loopback synthetic ticket created above can be cancelled.
+        const filter={_id:target.insertedId,license:shop.license,branch_id:shop._id};
+        const table=String(10000+parseInt(String(target.insertedId).slice(-5),16));
+        const line={...base.items[0],item_id:new shop._id.constructor(),item_description:'No sugar'};
+        const ticket=await tickets.findOne(filter);
+        await tickets.updateOne(filter,{$set:{table_number:table,items:[line],updated_date:new Date(Date.now()-5000)}});
+        const trigger='[data-cancel-ticket-id="'+target.insertedId+'"]';
+        const dialog='#kot-history-detail[open]';
+        const confirm=dialog+' [data-confirm-cancel]';
+        await page.goto(origin+'/public/dashboard.html#/kot/'+table,{waitUntil:'domcontentloaded'});
+        await page.waitForSelector(trigger,{visible:true,timeout:20000});
+        await page.evaluate(()=>{
+            const p=window.PosnicPro;
+            window.tablePrintProbe={saved:p.kotPrint.afterSave,orders:[]};
+            p.kotPrint.afterSave=id=>window.tablePrintProbe.orders.push(id);
+        });
+        const open=async()=>{
+            await page.focus(trigger);
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(confirm,{visible:true,timeout:7000});
+            assert.equal(await page.$eval(dialog+' h2',el=>el.textContent),ticket.sales_id);
+            assert.ok(await page.$(dialog+' header button:focus'));
+        };
+        const cancel=async()=>{
+            const reply=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                r.request().method()==='PUT',{timeout:12000});
+            await page.type(dialog+' textarea','Duplicate');
+            await page.focus(confirm);
+            await page.keyboard.press('Enter');
+            return (await reply).json();
+        };
+        try{
+            await open();
+            await snap('table-review');
+            await page.keyboard.press('Escape');
+            await page.waitForSelector(trigger+':focus');
+            await open();
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(trigger+':focus');
+            assert.equal((await tickets.findOne(filter)).sale_process,'KOT');
+            await open();
+            await tickets.updateOne(filter,{$set:{updated_date:new Date(),sales_total:90},
+                $push:{items:{...line,line_id:'second',item_name:'Late addition',item_quantity:1}}});
+            assert.equal((await cancel()).message,'order_changed');
+            assert.equal((await tickets.findOne(filter)).sale_process,'KOT');
+            assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[]);
+            await page.waitForFunction(()=>document.querySelector('#kot_table_details').textContent.includes('Late addition'));
+            assert.ok(await page.$(trigger+':focus'));
+            await open();
+            assert.ok(await page.$eval(dialog,el=>el.textContent.includes('Late addition')));
+            await snap('table-changed');
+            assert.equal((await cancel()).type,'success');
+            await page.waitForSelector(trigger,{hidden:true,timeout:8000});
+            await page.waitForFunction(()=>window.PosnicPro.kot.currentTableNumber===null);
+            const saved=await tickets.findOne(filter);
+            assert.equal(saved.sale_process,'cancelled');
+            assert.equal(saved.captain_audit.length,1);
+            assert.equal(saved.captain_audit[0].reason,'Duplicate');
+            assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[String(ticket._id)]);
+            assert.ok(await page.$('#kot_table_details:focus'));
+            await snap('table-cleared');
+            console.log('STATE table link kept order on Escape and Enter, rejected stale cancellation, one audit, one handoff, details cleared');
+        }finally{
+            await page.evaluate(()=>{window.PosnicPro.kotPrint.afterSave=window.tablePrintProbe.saved;delete window.tablePrintProbe;});
+        }
+        return;
+    }
     // A second till claims the selected table before guests are confirmed.
     const tables=db.collection('tableorder');
     const seats=['Patio 14','Garden 2','Terrace 3'].map(tableorder_value=>({

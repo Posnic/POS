@@ -393,7 +393,7 @@ PosnicPro.kot = {
         }, 400);
     },
 
-    loadTableDetails: function (tableNumber, quiet) {
+    loadTableDetails: function (tableNumber, quiet, returnTo) {
         console.log('=== loadTableDetails called for table:', tableNumber);
         var detailsPanel = $('#kot_table_details');
         console.log('Right panel element found:', detailsPanel.length > 0);
@@ -444,9 +444,11 @@ PosnicPro.kot = {
 
         PosnicPro.get(params, function (response) {
             if (PosnicPro.kot.currentTableNumber !== tableNumber) return;
-            if (quiet && ($('.modal.show:visible').length ||
+            if (returnTo && !returnTo.valid()) return;
+            if (quiet && (document.getElementById('kot-history-detail') || $('.modal.show:visible').length ||
                 (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))) return;
             if (quiet && (response.type !== 'success' || !response.data)) return;
+            const restoreFocus = returnTo && document.activeElement === returnTo.trigger;
             var signature = JSON.stringify(response.data);
             if (quiet && PosnicPro.kot._detailsTable === tableNumber && PosnicPro.kot._detailsSignature === signature) return;
             PosnicPro.kot._detailsTable = tableNumber;
@@ -506,6 +508,12 @@ PosnicPro.kot = {
 
                 // Initialize tooltips
                 PosnicPro.kot.initTooltips();
+            }
+            if (restoreFocus) {
+                const retry = detailsPanel.find('[data-cancel-ticket-id]').toArray()
+                    .find(el => el.dataset.cancelTicketId === String(returnTo.saleId));
+                if (retry) retry.focus();
+                else detailsPanel.attr('tabindex', '-1').trigger('focus');
             }
         }, quiet ? function () {} : undefined);
     },
@@ -717,7 +725,7 @@ PosnicPro.kot = {
                                     <button type="button" class="btn btn-success kot-update-btn" data-sale-id="${kot._id}" style="display: none;">
                                         <i class="feather icon-check"></i> Update
                                     </button>
-                                    <button type="button" class="btn btn-outline-danger" onclick="PosnicPro.kot.cancelKOTFromList('${kot._id}')">
+                                    <button type="button" class="btn btn-outline-danger" data-cancel-ticket-id="${kot._id}" onclick="PosnicPro.kot.cancelKOTFromList('${kot._id}', this)">
                                         <i class="feather icon-x"></i> Cancel
                                     </button>
                                 </div>
@@ -1732,7 +1740,7 @@ PosnicPro.kot = {
                         <a href="javascript:void(0);" class="btn btn-sm btn-secondary-rgba mr-1" data-toggle="tooltip" title="Print Bill" data-t-title="lang_print_bill" onclick="PosnicPro.kothistory.print('${kot._id}')">
                             <i class="feather icon-printer"></i>
                         </a>
-                        <a href="javascript:void(0);" class="btn btn-sm btn-danger-rgba" data-toggle="tooltip" title="Cancel" data-t-title="lang_cancel_title" onclick="PosnicPro.kothistory.cancel('${kot._id}')">
+                        <a href="javascript:void(0);" class="btn btn-sm btn-danger-rgba" data-toggle="tooltip" title="Cancel" data-t-title="lang_cancel_title" data-cancel-ticket-id="${kot._id}" onclick="PosnicPro.kot.cancelKOTFromList('${kot._id}', this)">
                             <i class="feather icon-x-circle"></i>
                         </a>
                     `;
@@ -2101,22 +2109,15 @@ PosnicPro.kot = {
     },
 
     cancelKOT: function () {
-        var saleId = $('#kot_view_modal').data('sale-id');
-        if (saleId) {
-            if (PosnicPro.kothistory && typeof PosnicPro.kothistory.cancel === 'function') {
-                $('#kot_view_modal').modal('hide');
-                PosnicPro.kothistory.cancel(saleId);
-            } else if (confirm('Are you sure you want to cancel this KOT?')) {
-                PosnicPro.post({ url: 'sales/cancel/' + saleId, data: '{}' }, function (response) {
-                    PosnicPro.alert(response.type, response.message);
-                    if (response.type === 'success') {
-                        $('#kot_view_modal').modal('hide');
-                        if (PosnicPro.kotPrint) PosnicPro.kotPrint.afterSave(saleId);
-                        PosnicPro.kot.refreshTables();
-                    }
-                });
-            }
-        }
+        const modal = $('#kot_view_modal');
+        const saleId = modal.data('sale-id');
+        if (!saleId) return;
+        // Wait for Bootstrap to release focus before opening the review.
+        const route = location.hash, branch = PosnicPro.local.get('branch_id_set');
+        modal.one('hidden.bs.modal', () => {
+            if (location.hash === route && branch === PosnicPro.local.get('branch_id_set'))
+                PosnicPro.kot.cancelKOTFromList(saleId);
+        }).modal('hide');
     },
 
     servingOrders: {},
@@ -2170,10 +2171,22 @@ PosnicPro.kot = {
         }
     },
 
-    cancelKOTFromList: function (saleId) {
-        if (saleId) {
-            PosnicPro.kothistory.cancel(saleId);
-        }
+    cancelKOTFromList: function (saleId, origin) {
+        const P = PosnicPro;
+        const branch = P.local.get('branch_id_set'), user = P.local.get('userid');
+        const route = location.hash, table = P.kot.currentTableNumber;
+        const valid = () => location.hash === route && table === P.kot.currentTableNumber &&
+            branch === P.local.get('branch_id_set') && user === P.local.get('userid') &&
+            (!P.aclLoaded?.() || (P.checkAccess('sales','read') && P.checkAccess('sales','write')));
+        if (!saleId || !valid() || !P.kothistory?.cancel) return;
+        const trigger = origin || Array.from(document.querySelectorAll('[data-cancel-ticket-id]'))
+            .find(el => el.dataset.cancelTicketId === String(saleId)) || document.getElementById('kot_table_details');
+        P.kothistory.cancel(saleId, trigger, valid, () => {
+            // The selected table can disappear from the grid after its last
+            // order closes. Refresh its details even in that case.
+            P.kot.loadTables(null, true);
+            if (table != null) P.kot.loadTableDetails(table, true, {trigger, saleId, valid});
+        });
     },
 
     showDiscount: function (saleId) {
@@ -3047,7 +3060,8 @@ PosnicPro.kot = {
 (function () {
     var scheduled;
     function refresh() {
-        if (document.hidden || !$('#kot').is(':visible') || $('.modal.show:visible').length) return;
+        if (document.hidden || !$('#kot').is(':visible') || $('.modal.show:visible').length ||
+            PosnicPro.kothistory?.viewLoading || document.getElementById('kot-history-detail')) return;
         if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
         PosnicPro.kot.refreshTables(true);
     }

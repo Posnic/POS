@@ -263,6 +263,36 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     $('#kot-history-detail').trigger('cancel');
 });
 
+test('table link cancellation stays with its original table, active branch and operator',t=>{
+    const {$,local,history}=setup(t);
+    const win=$('#view_kothistory')[0].ownerDocument.defaultView;
+    win.eval(fs.readFileSync('frontend/static/script/js/modules/js/kot.js','utf8'));
+    const P=win.PosnicPro;
+    const trigger=$('<button data-cancel-ticket-id="a">').appendTo('body')[0];
+    let permitted=false;
+    P.aclLoaded=()=>true;
+    P.checkAccess=(_,right)=>right==='read'||permitted;
+    const calls=[];
+    history.cancel=(...args)=>calls.push(args);
+    P.kot.currentTableNumber='12';
+    P.kot.cancelKOTFromList('a',trigger);
+    assert.equal(calls.length,0);
+    permitted=true;
+    P.kot.cancelKOTFromList('a');
+    assert.equal(calls.length,1);
+    const [id,origin,valid,refresh]=calls[0];
+    assert.equal(id,'a');assert.equal(origin,trigger);assert.equal(valid(),true);
+    for(const [obj,key] of [[local,'branch_id_set'],[local,'userid'],[P.kot,'currentTableNumber']]){
+        const old=obj[key];obj[key]='changed';assert.equal(valid(),false);obj[key]=old;
+    }
+    permitted=false;assert.equal(valid(),false);permitted=true;
+    const loaded=[];
+    P.kot.loadTables=()=>loaded.push('tables');
+    P.kot.loadTableDetails=table=>loaded.push(table);
+    refresh();
+    assert.deepEqual(loaded,['tables','12']);
+});
+
 test('history cancellation uses the reviewed revision and a single order-specific approval',t=>{
     const {$,history,reply,pending}=setup(t);
     const win=$('#view_kothistory')[0].ownerDocument.defaultView;

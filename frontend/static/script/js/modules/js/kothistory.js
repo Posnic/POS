@@ -325,83 +325,9 @@ PosnicPro.kothistory = {
         }
     },
 
-    cancel: function (id, origin, valid) {
-        if (origin) return this.view(id,origin,valid,true);
-        PosnicPro.deleteConfirmation = false;
-        PosnicPro.record_url = 'sales';
-        $('.deleteCountValue').html('1');
-
-        // When the delete modal is shown from KOT History, override its
-        // contents to use cancel wording, then restore on close.
-        $('#delete_modal').one('shown.bs.modal', function () {
-            var $modal = $(this);
-            $modal.data('kot-history-cancel', true);
-
-            var $title = $modal.find('.modal-title').first();
-            if (!$title.data('original-html')) {
-                $title.data('original-html', $title.html());
-            }
-
-            var $row = $modal.find('.modal-body .row.justify-content-center').first();
-            var $countLine = $row.find('h6').eq(0);
-            var $questionLine = $row.find('h6').eq(1);
-
-            if ($questionLine.length && !$questionLine.data('original-html')) {
-                $questionLine.data('original-html', $questionLine.html());
-            }
-
-            var $removeText = $row.find('.removeText');
-            if ($removeText.length && !$removeText.data('original-remove')) {
-                $removeText.data('original-remove', $removeText.text());
-            }
-
-            // Apply overrides after other handlers (like i18n) have run. We
-            // use .html() so the inner <lang> tags are replaced, preventing
-            // the language layer from resetting the text back to "Delete".
-            setTimeout(function () {
-                $title.html(PosnicPro.i18n.t('lang_cancel_record', 'Cancel Record '));
-                if ($removeText.length) {
-                    $removeText.text(PosnicPro.i18n.t('lang_selected_details_will_be_canceled', 'Selected details will be canceled'));
-                }
-                if ($questionLine.length) {
-                    $questionLine.html(PosnicPro.i18n.t('lang_are_you_sure_want_to_cancel_this_record', 'Are you sure want to cancel this record ?'));
-                }
-                $modal.find('.removetransactiontext').hide();
-            }, 0);
-        });
-
-        $('#delete_modal').one('hidden.bs.modal', function () {
-            var $modal = $(this);
-            if (!$modal.data('kot-history-cancel')) {
-                return;
-            }
-            $modal.removeData('kot-history-cancel');
-
-            var $title = $modal.find('.modal-title').first();
-            var originalTitleHtml = $title.data('original-html');
-            if (originalTitleHtml) {
-                $title.html(originalTitleHtml);
-            }
-
-            var $row = $modal.find('.modal-body .row.justify-content-center').first();
-            var $questionLine = $row.find('h6').eq(1);
-            var originalQuestionHtml = $questionLine.data('original-html');
-            if (originalQuestionHtml) {
-                $questionLine.html(originalQuestionHtml);
-            }
-
-            var $removeText = $row.find('.removeText');
-            var originalRemove = $removeText.data('original-remove');
-            $removeText.text(originalRemove || 'Selected details will be deleted');
-
-            $modal.find('.removetransactiontext').show();
-        });
-
-        PosnicPro.callbackRegistry = {
-            name: 'kothistoryCancelConfirmed',
-            arguments: id
-        };
-        $('#delete_modal').modal('show');
+    cancel: function (id, origin, valid, refresh) {
+        if (!origin || !valid?.() || document.getElementById('kot-history-detail')) return;
+        return this.view(id, origin, valid, {refresh});
     },
 
     // History is a read-only ticket. The live floor has a separate editor.
@@ -462,7 +388,7 @@ PosnicPro.kothistory = {
         if (!list.children().length) list.replaceWith($('<p>').text(t('lang_no_items','No items')));
         const actions = $(origin).closest('tr').find('[data-ticket-tools] button');
         if (cancelling) {
-            this.cancellationControls(ticket,data,valid,close);
+            this.cancellationControls(ticket,data,valid,close,cancelling.refresh);
         } else if (actions.length) {
             const footer = $('<footer>').appendTo(ticket);
             $('<button type="button">').text(t('lang_action_title','Actions')).on('click',()=>{
@@ -475,7 +401,7 @@ PosnicPro.kothistory = {
         ticket.appendTo(document.body)[0].showModal();
     },
 
-    cancellationControls: function (ticket, sale, valid, close) {
+    cancellationControls: function (ticket, sale, valid, close, refresh) {
         const P = PosnicPro;
         const t = (key,fallback)=>P.i18n.t(key,fallback);
         const footer = $('<footer data-cancel-ticket>').appendTo(ticket);
@@ -521,9 +447,10 @@ PosnicPro.kothistory = {
                 } else {
                     const message = response?.message;
                     P.alert('error',message === 'order_changed' ?
-                        t('lang_business_bill_changed','The bill has changed. Cancel this request and review the updated bill before asking again.') :
+                        t('lang_the_sale_changed_review_it_before_clearing','The sale changed. Review it before clearing.') :
                         message || t('lang_lv_could_not_confirm_the_result_preview_again','Could not confirm the result. Preview again.'));
                 }
+                if (refresh) return refresh();
                 const page = $('#kothistory_table_filter_buttons').data('page');
                 this.kothistoryTable(page);
             };
@@ -650,76 +577,4 @@ PosnicPro.kothistory = {
         button('retry',PosnicPro.i18n.t('lang_retry','Retry')).prop('hidden',true);
         return bar;
     }
-};
-
-PosnicPro.kothistoryCancelConfirmed = function (id) {
-    var loader = $(".loader-table-kothistory");
-    $("<div class='loadingSpinner'></div>").appendTo(loader);
-
-    PosnicPro.deleteConfirmation = false;
-
-    PosnicPro.get('sales/' + id, function (response) {
-        if (response.type === 'success') {
-            var data = response.data || {};
-            var items = [];
-
-            if (data.items && data.items.length) {
-                for (var i = 0; i < data.items.length; i++) {
-                    var item = data.items[i];
-                    items.push({
-                        product_id: item.item_id || '',
-                        quantity: item.item_quantity || 0,
-                        price: item.item_price || 0
-                    });
-                }
-            } else {
-                items.push({ product_id: '', quantity: 0, price: 0 });
-            }
-
-            var params = {
-                url: 'sales/updateOrder',
-                data: JSON.stringify({
-                    order_id: data._id || data.id || id,
-                    items: items,
-                    total_amount: data.sales_total || 0,
-                    status: 'cancelled',
-                    extra_discount_type: data.extra_discount_type || null,
-                    extra_discount: data.extra_discount || 0,
-                    discount_description: data.discount_description || '',
-                    table_number: data.table_number || '',
-                    dine_type: data.dine_type || ''
-                })
-            };
-
-            PosnicPro.put(params, function (res) {
-                loader.find(".loadingSpinner:first").remove();
-                PosnicPro.alert(res.type, res.message);
-                if (res.type === 'success') {
-                    // Check if we're on KOT page (not KOT history page)
-                    if (PosnicPro.kotPrint) PosnicPro.kotPrint.afterSave(id);
-                    var currentHash = window.location.hash;
-                    if (currentHash.indexOf('#/kot') === 0 || currentHash.indexOf('#kot') === 0) {
-                        // On KOT page, refresh data
-                        if (PosnicPro.kot && typeof PosnicPro.kot.refreshKOTData === 'function') {
-                            PosnicPro.kot.refreshKOTData();
-                        }
-                    } else {
-                        // On KOT history page, reload table
-                        PosnicPro.kothistory.kothistoryTable('kothistory');
-                    }
-                }
-            }, function (xhr) {
-                loader.find(".loadingSpinner:first").remove();
-                var err = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(err.type, err.message);
-            });
-        } else {
-            loader.find(".loadingSpinner:first").remove();
-            PosnicPro.alert(response.type, response.message);
-        }
-    }, function (xhr) {
-        loader.find(".loadingSpinner:first").remove();
-        var err = jQuery.parseJSON(xhr.responseText);
-        PosnicPro.alert(err.type, err.message);
-    });
 };
