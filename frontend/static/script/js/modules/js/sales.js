@@ -13904,6 +13904,7 @@ $('#tendered_amount').on('keyup keydown', function () {
         return {
             branch: PosnicPro.local.get('branch_id_set'), user: PosnicPro.local.get('userid'),
             customer: $('#sales_new_customer_name').val(), rows: $('#sales_new_items_table tbody').text(),
+            quantities: $('#sales_new_items_table tbody input').map(function () { return [this.id, this.value]; }).get(),
             base: Number($('#grand_total').val()), payable: minor(sales.extraDiscount.sale_new_tot),
             percent: !$('#percentIcon').hasClass('d-none'), value: $('#extraDisc').text(),
             promos: sales.calculation.billLevelDiscount(), fees: sales.chargesTotal() + sales.chargesTax(),
@@ -13912,7 +13913,7 @@ $('#tendered_amount').on('keyup keydown', function () {
     }
     function available() {
         return sales.SaleAction === 'add' && !sales.paymentOnlyMode && sales.saleProcess !== 'KOT'
-            && !$('#extraDisc').hasClass('editable-disabled') && !$('input#extraDisc').length;
+            && !$('#extraDisc').prop('disabled') && !$('#extraDisc').hasClass('editable-disabled') && !$('input#extraDisc').length;
     }
     $('#bill_discount_adjust').on('click', function () {
         if (!available() || dialog.open) return;
