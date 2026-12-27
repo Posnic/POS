@@ -8,6 +8,13 @@
   },
   {
     "page": "purchaseorders",
+    "aliases": ["supplier payment entry"],
+    "actionAccess": [["pos", "supplier_bill_pay"]],
+    "readOnlyGuide": "Open the order in Purchases.\nAsk someone with supplier payment access to record it.",
+    "guide": "Purchases → order → Supplier invoices and payments.\nCheck amount → Record payment."
+  },
+  {
+    "page": "purchaseorders",
     "aliases": ["partial purchase receipt"],
     "posPermission": "purchase_receive",
     "actionAccess": [["receiving", "write"]],

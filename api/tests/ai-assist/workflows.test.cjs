@@ -52421,6 +52421,24 @@ test('supplier payment approval records only the reviewed increment once and rec
   await permit(true);
   const enabled=await ask(question);
   assert.deepEqual(enabled.presentation.paymentRows,[true]);
+  const beforeChoice=await saved();
+  for(const wording of ['Log a payment for the supplier.','Please enter a payment to a vendor','Add the payment for our supplier']){
+    const reply=await ask(wording);
+    assert.match(reply.answer,/Choose Record payment/);
+    assert.deepEqual(reply.presentation.orderIds,[id]);
+    assert.deepEqual(reply.presentation.paymentRows,[true]);
+    assert(!reply.presentation.openPayment);
+  }
+  const guide=await ask('How do I record a supplier payment?');
+  assert.match(guide.answer,/Supplier invoices and payments/);
+  assert(!guide.presentation&&!guide.action);
+  const balances=require('../../src/services/ai-assist-supplier-balances');
+  const reader={usertype:'employee',access:{receiving:{read:true},pos:{supplier_bill_pay:false}}};
+  assert.match(balances.guidance('Record a supplier payment.',true,reader),/Ask someone with supplier payment access/);
+  assert.doesNotMatch(balances.guidance('Log a payment for the supplier.',true,{usertype:'employee',access:{receiving:{read:false,write:false}}}),/Record payment/);
+  for(const incoming of ['Record a payment from a supplier','Log a payment for the supplier Garden Supply','Enter a payment to a vendor of 50','Record a customer payment'])
+    assert.equal(balances.paymentRequest(incoming),undefined);
+  assert.deepEqual(await saved(),beforeChoice);
   const choose=await ask('Record a supplier payment');
   assert.match(choose.answer,/Choose Record payment/);
   const reopened=(await call(assistant+'history/'+choose.conversation_id)).messages.at(-1).payload;

@@ -84,7 +84,27 @@ function balanceTarget(question) {
   return { name, follow: !!follow && !owe && !specific };
 }
 
-function guidance(question, community) {
+// A generic request opens a choice of unpaid purchases. An incoming payment,
+// named supplier, amount or invoice must never be dropped to fit this route.
+function paymentEntry(text) {
+  return /^(?:please )?(?:record|log|add|enter|save) (?:a |the )?(?:(?:supplier|vendor|purchase) payment|payment (?:for|to) (?:a |the |my |our )?(?:supplier|vendor))$/i.test(
+    text
+  );
+}
+
+function guidance(question, community, user, features) {
+  const text = question
+    .trim()
+    .replace(/[.!?]$/, '')
+    .replace(/\s+/g, ' ');
+  const steps = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (.+)$/i.exec(text);
+  if ((community && paymentEntry(text)) || (steps && paymentEntry(steps[1])))
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'supplier payment entry'
+    );
   const how =
     /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (?:check|see|find|view) (?:(?:a|the|my|our) )?(?:supplier|vendor) (?:balances?|dues|payments)[?.!]*$/i.test(
       question.trim()
@@ -142,12 +162,7 @@ function paymentRequest(question, allowPosition = false) {
     .trim()
     .replace(/[.!?]$/, '')
     .replace(/\s+/g, ' ');
-  if (
-    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:supplier|vendor|purchase) payment$/i.test(
-      text
-    )
-  )
-    return {};
+  if (paymentEntry(text)) return {};
   // Anchor the target to an explicit purchase. An invoice by itself can
   // equally refer to a customer collection. Never interpret "pay" as "paid".
   const reference = /,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120})$/i.exec(text);
