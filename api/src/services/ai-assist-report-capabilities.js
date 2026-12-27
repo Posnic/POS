@@ -87,7 +87,8 @@ const reportCapabilities = {
   customerExists: {
     intent: 'customer_exists',
     permission: 'visitReportAllowed',
-    description: 'Check whether a visible customer account exists by exact name in the question. Do not infer existence from a balance or purchase history. No edits, contact details or login information.',
+    description:
+      'Check whether a visible customer account exists by exact name in the question. Do not infer existence from a balance or purchase history. No edits, contact details or login information.',
   },
   customerMatches: {
     intent: 'customer_matches',
