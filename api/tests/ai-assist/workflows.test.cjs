@@ -5832,6 +5832,10 @@ test('catalog tax dialogue keeps manual prices readable with and without currenc
 test('catalog tax dialogue binds an explicit local price to the outlet without guessing a pack size',async t=>{
   const {items}=await taxCorrectionFixture();
   const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
+  const bottle=await ask('Add a new product, Coca-Cola 500ml, priced at ₹40.');
+  const saved=await items.findOne({...scope,name:'Coca-Cola 500ml'});
+  assert.ok(saved,JSON.stringify(bottle));
+  assert.deepEqual([saved.selling_price,saved.tax],[40,18]);
   t.after(()=>outlets.updateOne({_id:branch},{$set:{currency:original.currency}}));
   await outlets.updateOne({_id:branch},{$set:{currency:'USD'}});
   const r=await ask('Create Lime Soda at 55 including GST.');
@@ -60861,6 +60865,14 @@ test('product category creation resolves a follow-up and verifies a single outle
   const staff={bearer:staffToken};
   await post('ask',{question:request},{...staff,status:403});
   await setMode('auto');
+  for(const q of ['Can you add a new product category for us?', 'Please create a category for my shop.', 'Create a category for me please.']){
+    const missing=await ask(q);
+    assert.equal(missing.pendingCategory,true,JSON.stringify(missing));
+    assert.ok(!missing.proposal);
+  }
+  const named=await ask('Create a product category called For Us');
+  assert.ok(named.proposal);
+  assert.match(named.answer,/For Us/);
   const prompt=await ask(question);
   assert.equal(prompt.pendingCategory,true,JSON.stringify(prompt));
   const follow=await post('ask',{question:'Call it '+name,conversation_id:prompt.conversation_id});
