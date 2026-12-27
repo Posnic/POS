@@ -23,7 +23,8 @@ const RESTART_DELAY_MS = 15_000;
 const AGENT_HEALTHY_AFTER_MS = 60_000;
 
 class SyncAgentManager {
-  constructor({ app, fetch: fetchImpl } = {}) {
+  constructor({ app, fetch: fetchImpl, backup } = {}) {
+    this.backup = backup;
     this.app = app;
     this.child = null;
     this.stopped = false;
@@ -139,6 +140,55 @@ class SyncAgentManager {
     }
   }
 
+  _listenForBackup(child, cfg, generation) {
+    // Accept only a local copy request from the running managed agent.
+    // The network never supplies a database, destination or restore action.
+    const active = () => child === this.child && child.connected && !this.stopped && generation === this._generation;
+    let busy = false;
+    child.on('message', async message => {
+      if (message?.type === 'retire-local-v1' && active() && !busy && message.deviceId === cfg.deviceId &&
+          message.revision === cfg.devicePolicy.revision && global.apiServer?.retirementGate) {
+        busy = true;
+        try {
+          const status = await global.apiServer.retirementGate.command(message, active, () => this.backup(),
+            global.mongooseConnection?.db);
+          if (active()) child.send({type:'retire-result-v1', id:message.id, phase:message.phase, status}, () => {});
+        } catch { /* The agent must receive confirmation before reporting success. */ }
+        finally { busy = false; }
+        return;
+      }
+      if (!active() || busy || message?.type !== 'local-backup-v1' ||
+          message.deviceId !== cfg.deviceId || !Number.isSafeInteger(message.revision) ||
+          message.revision < cfg.devicePolicy.revision ||
+          typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id) ||
+          !Number.isSafeInteger(message.expiresAt) || message.expiresAt <= Date.now()) return;
+      busy = true;
+      let outcome = 'failed';
+      let verifiedAtCreation = false;
+      let transfer;
+      try {
+        if (message.publicKey && (!process.env.POSNIC_PORTABLE_BACKUP_DB ||
+            typeof message.publicKey !== 'string' || message.publicKey.length > 800 ||
+            message.revision !== cfg.devicePolicy.revision)) return;
+        const result = message.publicKey ? await this.backup({
+          publicKey: message.publicKey, revision: message.revision, deviceId: cfg.deviceId
+        }) : await this.backup();
+        if (result?.success && !result.skipped) {
+          outcome = 'completed';
+          verifiedAtCreation = result.verifiedAtCreation === true;
+          if (message.publicKey && verifiedAtCreation && result.portable) {
+            transfer = { archive: result.portable.archive.toString('base64'), envelope: result.portable.envelope };
+          }
+        }
+      } catch { /* Local Backup Manager keeps failure details on the computer. */ }
+      finally { busy = false; }
+      if (active()) {
+        try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome, ...(verifiedAtCreation ? { verifiedAtCreation } : {}), ...(transfer || {}) }, () => {}); }
+        catch { /* No acknowledgement means the owner must check this till. */ }
+      }
+    });
+  }
+
   async _start(generation) {
     // Once per app run: adopt what the agent downloaded last time. Restarts
     // after a crash skip this - the point of the health gate below is that a
@@ -250,13 +300,20 @@ class SyncAgentManager {
     };
 
     console.log('[SyncAgent] starting from', agentDir);
+    const backups = typeof this.backup === 'function' && !!process.env.POSNIC_MANAGED_PROFILE &&
+      ['connected_desktop', 'branch_server', 'business_server'].includes(cfg.devicePolicy?.deviceType) &&
+      cfg.devicePolicy.mode === 'selected';
+    env.POSNIC_RETIRE_LOCK_DB = backups && global.apiServer?.retirementGate ? process.env.POSNIC_RETIRE_LOCK_DB || '' : '';
+    env.POSNIC_LOCAL_BACKUP = backups ? '1' : '';
+    env.POSNIC_PORTABLE_BACKUP_DB = backups ? process.env.POSNIC_PORTABLE_BACKUP_DB || '' : '';
     this.child = spawn(process.execPath, [path.join(agentDir, 'src', 'index.js')], {
       env,
       cwd: agentDir,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: backups ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
+    if (backups) this._listenForBackup(this.child, cfg, generation);
     this.child.stdout.on('data', (d) => {
       /*
        * A chunk is not a line. Node hands over whatever arrived, which on a
