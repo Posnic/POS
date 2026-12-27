@@ -64,6 +64,20 @@ test('checkout distinguishes a recorded sale from a zero balance in every langua
   }
 });
 
+test('quotation and payment tax labels use the installed language', async () => {
+  const { checkoutText } = await import('../frontend/modern/language.mjs');
+  for (const { code } of config.LANGUAGES) {
+    const pack = code === 'en' ? {} : require('../languages/' + code + '.json');
+    const t = await checkoutText(code, { get: () => null }, '', async (file) => ({
+      ok: true, json: async () => file === 'languages/index.json' ? config.LANGUAGES : pack,
+    }));
+    assert.equal(t('lang_invoice_tax_added', 'Tax added'),
+      pack.lang_invoice_tax_added || pack.lang_exclusive_tax || 'Tax added', code);
+    assert.equal(t('lang_invoice_tax_included', 'Tax included'),
+      pack.lang_invoice_tax_included || pack.lang_tax_included_in_price || 'Tax included', code);
+  }
+});
+
 test('Dutch has every current UI key without empty filler values', () => {
   const dutch = require('../languages/nl.json');
   for (const key of Object.keys(english)) assert.ok(dutch[key] && dutch[key].trim(), key);

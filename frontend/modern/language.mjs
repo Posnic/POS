@@ -51,10 +51,16 @@ export async function checkoutText(locale, local, server, request = fetch, timeo
     for (const [key,value] of Object.entries(pack || {})) {
         if (typeof value === 'string' && value.trim()) dictionary[key]=value;
     }
+    // Document review and payment share the tax terminology shipped with the till.
+    const taxLabels={
+        lang_invoice_tax_added:'lang_exclusive_tax',
+        lang_invoice_tax_included:'lang_tax_included_in_price',
+    };
     const translate = (key, english) => {
         for (const value of [wording?.[key], dictionary[key]]) {
             if (typeof value === 'string' && value.trim()) return value;
         }
+        if(Object.hasOwn(taxLabels,key))return translate(taxLabels[key],english);
         return english;
     };
     translate.dictionary=Object.freeze(dictionary);

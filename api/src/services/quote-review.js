@@ -75,7 +75,13 @@ async function prepare(scope, access, ref) {
   }));
   const charges =
     promised &&
-    doc.charges?.map((c) => ({ name: c.name, amount: c.sign * c.computed, taxed: false }));
+    doc.charges?.map((c) => ({
+      name: c.name,
+      amount: c.sign * c.computed,
+      taxed: false,
+      source: 'quote',
+    }));
+  if (charges?.some((c) => !(c.amount > 0))) return null;
   return {
     doc,
     draft: {
@@ -98,15 +104,32 @@ function decision(pricing) {
     total: pricing.header.salesTotalForDoc,
     discount: pricing.header.salesExtraDiscount,
     tax: pricing.tax,
+    charges: pricing.charges || [],
   });
 }
 
 function matches({ doc, draft }, pricing) {
   if (!(pricing.header.salesTotalForDoc > 0) || pricing.items.length !== doc.items.length)
     return false;
+  const expected = draft.charges || [];
+  const actual = pricing.charges || [];
+  if (
+    actual.length !== expected.length ||
+    actual.some(
+      (c, i) =>
+        c.name !== expected[i].name ||
+        c.amount !== expected[i].amount ||
+        c.taxed ||
+        c.tax_amount ||
+        c.source !== 'quote'
+    )
+  )
+    return false;
   if (
     draft.quote_price_honoured &&
     (pricing.header.salesTotalForDoc !== doc.total ||
+      (doc.tax_total != null &&
+        require('./document-math').round2(pricing.tax || 0) !== doc.tax_total) ||
       (pricing.header.salesExtraDiscount || 0) !== (doc.discount?.computed || 0))
   )
     return false;

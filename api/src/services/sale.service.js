@@ -1531,6 +1531,7 @@ const processSale = async (
         : null;
     if (sourceReview) {
       const review = require('./quote-review');
+      decisionPricing.charges = data.charges;
       if (
         !review.matches(sourceReview, decisionPricing) ||
         review.decision(decisionPricing) !== data.quote_decision ||

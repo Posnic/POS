@@ -87,3 +87,46 @@ test('equal grand totals do not conceal tax, quantity, product or unit price cha
     assert.notEqual(review.decision(pricing), review.decision(altered));
   }
 });
+
+test('checkout preserves quoted charges and header tax even at the same payable', () => {
+  const charges = [6, 2].map((amount, i) => ({
+    name: ['Delivery', 'Packing'][i],
+    amount,
+    taxed: false,
+    source: 'quote',
+  }));
+  const source = {
+    doc: { ...doc, tax_total: 2, total: 50 },
+    draft: { quote_price_honoured: true, charges },
+  };
+  const pricing = {
+    header: { salesTotalForDoc: 50 },
+    tax: 2,
+    charges,
+    items: [
+      {
+        itemId: item,
+        quantity: 2,
+        unitPrice: 20,
+        total: 42,
+        taxAmount: 2,
+        taxRate: 5,
+        taxType: 'exclusive',
+      },
+    ],
+  };
+  assert.ok(review.matches(source, pricing));
+  for (const change of [
+    { tax: 0 },
+    { charges: [] },
+    { charges: charges.slice().reverse() },
+    { charges: charges.map((c) => ({ ...c, amount: 4 })) },
+    { charges: charges.map((c) => ({ ...c, name: 'Delivery' })) },
+    { charges: charges.map((c) => ({ ...c, source: 'manual' })) },
+    { charges: charges.map((c) => ({ ...c, taxed: true })) },
+  ]) {
+    const different = { ...pricing, ...change };
+    assert.ok(!review.matches(source, different));
+    assert.notEqual(review.decision(pricing), review.decision(different));
+  }
+});

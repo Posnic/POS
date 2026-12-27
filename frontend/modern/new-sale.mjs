@@ -1636,11 +1636,23 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
             amount.textContent = money(value);
             details.append(term, amount);
+            return term;
         }
         const {items, header} = quote.pricing;
-        for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
-            (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
-            (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
+        const quantities=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
+        for (const line of items) {
+            const term=row(quantities.format(line.quantity)+' × '+line.name+(line.unit?' · '+line.unit:''),line.total);
+            const discount=discountText(line);
+            const notes=[];
+            if(discount)notes.push(t('lang_line_discount','Line discount')+' '+discount);
+            if(line.taxAmount)notes.push((line.taxType==='exclusive'
+                ? t('lang_invoice_tax_added','Tax added') : t('lang_invoice_tax_included','Tax included'))+' '+money(line.taxAmount));
+            if(notes.length){
+                const detail=document.createElement('small');
+                detail.textContent=notes.join(' · ');
+                term.append(document.createElement('br'),detail);
+            }
+        }
         if (header.salesExtraDiscount) row(discountCaption, -header.salesExtraDiscount);
         if (quote.draft.redeem_points) row(quote.draft.redeem_points+' points',-quote.draft.loyalty_expected_value);
         if (quote.pricing.coupon) row(t('lang_coupon','Coupon'),-quote.pricing.coupon.discount,quote.pricing.coupon.code);
