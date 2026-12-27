@@ -71909,6 +71909,7 @@ test('paid counts and tender amounts distinguish split receipts and outstanding 
   }
   for(const q of ['What were my cash sales yesterday?','How much did I make in cash sales yesterday?']){
     const cash=await turn(q);
+    assert(!cash.presentation&&!cash.presentations);
     assert.match(cash.answer,/Cash sales for yesterday.*INR 7\.00.*split/s);
     assert.match((await turn('What about today?',cash)).answer,/Cash sales for today.*INR 45\.00/);
   }
@@ -71919,6 +71920,10 @@ test('paid counts and tender amounts distinguish split receipts and outstanding 
   assert.match(ambiguous.answer,/could not be confirmed/);
   assert.doesNotMatch(ambiguous.answer,/INR \d/);
   await post('ask',{question:'How many fully paid bills today?'},{bearer:staffToken,status:403});
+  cloud=false;subscriptionState='community';
+  assert.match((await ask('How many transactions have been paid for today?')).answer,/Open Sales History.*\nCount bills marked Paid/);
+  assert.match((await ask('How much did I make in cash sales yesterday?')).answer,/Open Payment Report.*\nCheck the Cash amount/);
+  cloud=true;
   await post('ask',{question:'What were my cash sales yesterday?'},{bearer:staffToken,status:403});
 });
 

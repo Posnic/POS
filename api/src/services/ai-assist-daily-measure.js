@@ -684,6 +684,11 @@ function summarizeProducts(answer, question, intent, period, preference) {
 }
 
 function manualMeasure(question, intent, preference) {
+  if (
+    intent === 'recorded_total' &&
+    require('./ask-posnic.service').receiptCountRequest(question, true)
+  )
+    return 'Open Sales History and choose the date.\nCount bills marked Paid, including split bills once.';
   if (intent === 'top_items' || intent === 'no_sale_items') {
     const lang = responseLocale(question, intent, preference);
     if (!lang) return null;

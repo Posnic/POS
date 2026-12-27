@@ -279,13 +279,12 @@ function paymentViews(groups, outlet, period, question = '', preference, priorSe
         t?.review ||
           'Some balances could not be assigned to a payment method. Review the affected receipts.'
       );
+    if (selected?.length === 1) return null;
     metrics.push(...amounts.map((m) => ({ ...m, label: m.label + ' · ' + code })));
     return {
       version: 1,
       currency: code,
-      title:
-        (selected?.length === 1 ? 'Fully paid bills by method' : t?.title || 'Payment breakdown') +
-        (groups.totals.length > 1 ? ' · ' + code : ''),
+      title: (t?.title || 'Payment breakdown') + (groups.totals.length > 1 ? ' · ' + code : ''),
       columns: [
         t?.method || 'Payment method',
         (t?.sales || 'Sales') + ' (' + code + ')',
@@ -322,7 +321,11 @@ function paymentViews(groups, outlet, period, question = '', preference, priorSe
           : views.length
             ? 'Sales by payment method for ' + period.replace(/_/g, ' ') + '. ' + notes.join(' ')
             : 'No sales were recorded for ' + period.replace(/_/g, ' ') + '.',
-    ...(views.length === 1 ? { presentation: views[0] } : { presentations: views }),
+    ...(selected?.length === 1
+      ? {}
+      : views.length === 1
+        ? { presentation: views[0] }
+        : { presentations: views }),
   };
 }
 
