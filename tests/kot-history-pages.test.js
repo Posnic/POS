@@ -126,3 +126,48 @@ test('a background refresh waits for a table search and stays on the selected pa
     reply();
     assert.equal($('#view_kothistory tbody td').first().text(),'51');
 });
+
+test('clear a missing table even after a failed refresh, preserving other filters and focus',t=>{
+    const {$,pending,history,reply,records}=setup(t);
+    reply();
+    const clear=$('[data-clear-table]');
+    assert.equal(clear.prop('hidden'),true);
+    $('#view_kothistory').data('filters',{sales_id:'QA'});
+    $('#kot-history-table').val('Patio 42').trigger('change');
+    records.pop();
+    reply();
+    assert.equal($('#view_kothistory').data('total'),0);
+    assert.equal(clear.prop('hidden'),false);
+    history.refreshVisible();
+    pending.shift().fail();
+    assert.equal(clear.prop('disabled'),false);
+    clear.click();
+    assert.equal(pending.length,1);
+    assert.equal(pending[0].data.page,1);
+    assert.equal(pending[0].data.table_number,undefined);
+    assert.equal(JSON.parse(pending[0].data.filters).sales_id,'QA');
+    reply();
+    assert.equal($('#view_kothistory tbody tr').length,50);
+    assert.equal($('.select2-selection').is(':focus'),true);
+    assert.equal(clear.prop('hidden'),true);
+    history.kothistoryTable();
+    assert.equal(pending[0].data.table_number,undefined);
+});
+
+test('clearing while refresh is pending ignores the old result and never clears a different branch',t=>{
+    const {$,pending,history,reply,local}=setup(t,'Patio 42');
+    reply();reply();
+    history.refreshVisible();
+    const obsolete=pending.shift();
+    $('[data-clear-table]').click();
+    reply();reply(obsolete);
+    assert.equal($('#view_kothistory tbody tr').length,50);
+    $('#kot-history-table').val('Patio 42').trigger('change');
+    reply();
+    local.branch_id_set='b';
+    $('[data-clear-table]').click();
+    assert.equal(pending.length,0);
+    local.branch_id_set='a';
+    history.kothistoryTable();
+    assert.equal(pending[0].data.table_number,'Patio 42');
+});

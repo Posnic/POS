@@ -53,7 +53,20 @@ PosnicPro.kothistory = {
         const prev = controls.find('[data-page=previous]');
         const next = controls.find('[data-page=next]');
         const retry = controls.find('[data-page=retry]');
-        controls.find('button,select').prop('disabled', true);
+        // A saved table may have no remaining tickets. Keep a way back to
+        // all tables even during refresh or if loading that table fails.
+        const clear = controls.find('[data-clear-table]');
+        controls.find('[data-page],select').prop('disabled', true);
+        clear.prop('hidden', !selected).off('click.kot').on('click.kot', () => {
+            if (!selected || !current() || localStorage.getItem(storageKey) !== selected) return;
+            localStorage.setItem(storageKey, '');
+            controls.attr('tabindex','-1').trigger('focus');
+            history.kothistoryTable(1);
+        });
+        if (picker.val() !== selected) {
+            const caption = selected || PosnicPro.i18n.t('lang_report_all','All');
+            picker.empty().append(new Option(caption,selected,true,true)).trigger('change.select2');
+        }
         retry.prop('hidden', true);
         status.text(PosnicPro.i18n.t('lang_loading_3', 'Loading…'));
         table.children('tbody').empty();
@@ -85,6 +98,9 @@ PosnicPro.kothistory = {
             const collator = new Intl.Collator(document.documentElement.lang || undefined,{numeric:true});
             for (const name of kitchenTables.sort(collator.compare)) picker.append(new Option(name,name));
             picker.val(selected).prop('disabled',false).trigger('change.select2');
+            if (document.activeElement === controls[0]) {
+                controls.find('.select2-selection').trigger('focus');
+            }
             picker.off('change.kot').on('change.kot',function(){
                 if (!current()) return;
                 localStorage.setItem(storageKey,this.value);
@@ -401,13 +417,21 @@ PosnicPro.kothistory = {
         const slot = $('<div>').css({flex:1,minWidth:0}).appendTo(choice);
         const field = $('<select id="kot-history-table">').appendTo(slot);
         field.select2({width:'100%',minimumResultsForSearch:0});
-        slot.find('.select2-selection').css({minHeight:'44px',display:'flex',alignItems:'center'});
+        slot.find('.select2-selection').css({minHeight:'44px',height:'auto',display:'flex',alignItems:'center'});
+        // Similar table names often differ only at the end.
+        slot.find('.select2-selection__rendered').css({
+            minWidth:0,whiteSpace:'normal',overflowWrap:'anywhere',lineHeight:'1.25',paddingBlock:'3px'
+        }).attr('dir','auto');
         slot.find('.select2-selection__arrow').css('height','100%');
         field.on('select2:open',()=>$('.select2-container--open .select2-search__field').attr('aria-label',label));
         function button(action,text) {
             return $('<button type="button" class="btn btn-outline-primary">').attr('data-page',action)
                 .css('min-height','44px').text(text).appendTo(bar);
         }
+        const clearLabel = PosnicPro.i18n.t('lang_clear_title','Clear');
+        $('<button type="button" class="btn btn-outline-primary" data-clear-table hidden>')
+            .attr('aria-label',clearLabel+' · '+label).text(clearLabel)
+            .css({minHeight:'44px',maxWidth:'45%',whiteSpace:'normal',overflowWrap:'anywhere'}).appendTo(choice);
         button('previous',PosnicPro.i18n.t('lang_previous','Previous'));
         $('<bdi role="status" dir="ltr">').appendTo(bar);
         button('next',PosnicPro.i18n.t('lang_next','Next'));

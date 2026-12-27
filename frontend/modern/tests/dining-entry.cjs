@@ -359,16 +359,44 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await found();
         await page.waitForSelector('.loader-table-kothistory .loadingSpinner',{hidden:true});
         await page.waitForFunction(()=>document.querySelector('#kot-history-table')?.value && !document.querySelector('#kot-history-table').disabled);
-        assert.equal(await page.$eval(bar,node=>node.querySelectorAll('button:not([hidden])').length),0);
+        assert.equal(await page.$eval(bar,node=>node.querySelectorAll('button[data-page]:not([hidden])').length),0);
+        const clearTable=bar+' [data-clear-table]';
+        await page.waitForSelector(clearTable,{visible:true});
+        const checkTableName=()=>page.$eval(bar,node=>{
+            const name=node.querySelector('.select2-selection__rendered');
+            const field=node.querySelector('.select2-selection');
+            return name.textContent===node.querySelector('select').value &&
+                name.scrollWidth<=name.clientWidth+1 && name.scrollHeight<=name.clientHeight+1 &&
+                name.getBoundingClientRect().bottom<=field.getBoundingClientRect().bottom+1;
+        });
+        assert.ok(await checkTableName());
         await snap('history-filter');
         if(!desktop){
             await page.setViewport({width:390,height:844});
+            assert.ok(await checkTableName());
             await snap('history-narrow');
             assert.ok(await page.$eval(bar,node=>[...node.children].every(el=>el.getBoundingClientRect().right<=innerWidth+1)));
             await page.setViewport({width:1366,height:768});
         }
-        await page.$eval('#kot-history-table',field=>window.jQuery(field).val('').trigger('change'));
+        // The saved table no longer has any matching rows. Clear it without
+        // reopening the picker or disturbing the other filters.
+        const moved=await tickets.updateOne({_id:ids[1000],license:shop.license,branch_id:shop._id},
+            {$set:{table_number:'50'}});
+        assert.equal(moved.modifiedCount,1);
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForFunction(value=>document.querySelector('#kot-history-table')?.value===value &&
+            !document.querySelector('#kot-history-table').disabled &&
+            window.jQuery('#view_kothistory').data('total')===0,{},oldest);
+        assert.ok(await page.$eval(clearTable,b=>{
+            const r=b.getBoundingClientRect();
+            return r.height>=44 && b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        }));
+        await page.focus(clearTable);
+        await page.keyboard.press('Enter');
         await page.waitForFunction(()=>document.querySelectorAll('#view_kothistory tbody tr').length===50,{timeout:60000});
+        assert.ok(await page.$eval(bar,node=>node.querySelector('[data-clear-table]').hidden &&
+            node.querySelector('select').value==='' && node.querySelector('.select2-selection')===document.activeElement));
+        console.log('STATE empty history filter cleared by Enter, picker focus restored');
         console.log('STATE paged history beyond 1000, keyboard search, cancel, select, reload and clear');
     }finally{
         await tickets.deleteMany({license:shop.license,branch_id:shop._id,_id:{$in:ids}});
