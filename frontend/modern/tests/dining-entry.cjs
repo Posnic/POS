@@ -177,8 +177,42 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.ok(await page.$eval(sheet+' header',el=>el.textContent.includes('K-215')));
     assert.equal(page.url(),startUrl);
     console.log('STATE short ticket reviewed in place ms',Date.now()-shortStart);
+
+    // Simulate a second till adding a round while this review is open.
+    // Restore only this synthetic ticket and only if our fixture still matches.
+    const shortId=await page.$eval(shortReview,b=>b.previousElementSibling.hash.split('/').at(-1));
+    const scope={_id:new shop._id.constructor(shortId),license:shop.license,branch_id:shop._id};
+    const original=await tickets.findOne(scope);
+    assert.ok(original.sales_id.endsWith('K-215'));
+    const extra=dishes(9);
+    const grow=await tickets.updateOne({...scope,items:original.items},{$set:{items:extra}});
+    assert.equal(grow.modifiedCount,1);
+    try{
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelectorAll('.table-dishes[open] li').length===15);
+        assert.equal(page.url(),startUrl);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(shortReview+':focus');
+        assert.equal(await page.$eval(shortReview,b=>b.textContent),'All items');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(rows+':focus');
+        assert.equal((await page.$$(reviews)).length,2);
+        assert.equal(await page.$eval(shortReview,b=>b.previousElementSibling.querySelectorAll('small bdi[dir=ltr]').length),2);
+    }finally{
+        const restore=await tickets.updateOne({...scope,items:extra},{$set:{items:original.items}});
+        assert.equal(restore.modifiedCount,1);
+    }
+    await page.click(shortReview);
+    await page.waitForSelector(sheet+' ol:focus');
+    assert.equal((await page.$$(sheet+' li')).length,1);
     await page.keyboard.press('Escape');
-    await page.waitForSelector(shortReview+':focus');
+    await page.waitForSelector(rows+':focus');
+    assert.equal(await page.$eval(rows+':focus',a=>a.hash.split('/').at(-1)),shortId);
+    assert.equal(await page.$(shortReview),null);
+    await page.keyboard.press('Space');
+    assert.equal(await page.$eval(shortReview,b=>b.textContent),'View');
+    assert.deepEqual(await tickets.findOne(scope),original);
+    console.log('STATE short to long and back, same focused ticket and unchanged order');
     assert.equal(await page.$$eval(allItems,buttons=>buttons.length),1);
     const read=page.waitForResponse(r=>new URL(r.url()).searchParams.has('ticket') &&
         new URL(r.url()).pathname==='/sales/keyboard-preview');

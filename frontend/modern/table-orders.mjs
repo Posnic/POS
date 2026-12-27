@@ -38,11 +38,12 @@ export function tableOrders(main,primary,client,owner,t){
     // Keep the ordinary list compact. In item view, touch users can
     // recheck even a one-line bill without navigating to the full editor.
     const quickViews=new Map();
+    function placeReview(link,{button,more},expanded){
+        if(!more && !expanded)button.remove();
+        else if(!button.isConnected)link.after(button);
+    }
     function expand(show){
-        for(const [link,button] of quickViews){
-            if(show)link.after(button);
-            else button.remove();
-        }
+        for(const [link,view] of quickViews)placeReview(link,view,show);
         toggle.setAttribute('aria-expanded',String(show));
         list.classList.toggle('show-dishes',show);
     }
@@ -61,7 +62,27 @@ export function tableOrders(main,primary,client,owner,t){
     main.append(box);
     let timer,serial=0,start=0,pending=false,enter=false,unique=false;
     let review;
-    function showSummary(summary,{dishes,more}){
+    function showSummary(link,row,{dishes,more=false}){
+        // Full review replies include every active line. Keep the finder
+        // bounded to the same twelve-line preview as a fresh page.
+        more=more || dishes.length>12;
+        let view=quickViews.get(link);
+        if(!view){
+            const button=document.createElement('button');
+            button.type='button';
+            button.setAttribute('aria-haspopup','dialog');
+            button.onclick=()=>reviewItems(row,button,link);
+            view={button};
+            quickViews.set(link,view);
+        }
+        if(view.more!==more){
+            view.more=more;
+            view.button.textContent=more?t('lang_all_items','All items'):t('lang_view','View');
+            view.button.setAttribute('aria-label',[view.button.textContent,link.querySelector('strong').textContent,
+                row.order].filter(Boolean).join(' · '));
+            placeReview(link,view,list.classList.contains('show-dishes'));
+        }
+        const summary=link.querySelector('small') || add('small',link);
         summary.replaceChildren();
         if(more)dishes=dishes.slice(0,2);
         toggle.hidden=false;
@@ -118,7 +139,8 @@ export function tableOrders(main,primary,client,owner,t){
             dialog.remove();
             if(review!==dialog)return;
             review=null;
-            if(source.isConnected && sameScope())source.focus({preventScroll:true});
+            // A shortened ticket can lose its dedicated All items button.
+            if(link.isConnected && sameScope())(source.isConnected?source:link).focus({preventScroll:true});
         });
         function current(){
             return review===dialog && dialog.open && box.isConnected && sameScope() &&
@@ -167,8 +189,7 @@ export function tableOrders(main,primary,client,owner,t){
                 }
                 // Keep the row under the dialog in sync without replacing
                 // the link that receives focus on Escape.
-                const summary=link.querySelector('small');
-                if(summary)showSummary(summary,{dishes:data.dishes,more:data.dishes.length>2 && row.preview.more});
+                showSummary(link,row,data);
                 reviewed=snapshot;
                 const items=document.createDocumentFragment();
                 for(const dish of data.dishes){
@@ -265,20 +286,9 @@ export function tableOrders(main,primary,client,owner,t){
                             event.preventDefault();
                             if(!event.repeat && token===serial)reviewItems(row,link,link);
                         });
-                        showSummary(add('small',link),row.preview);
+                        showSummary(link,row,row.preview);
                     }
                     if(row.order)add('bdi',add('span',link,t('lang_order','Order')+' '),row.order);
-                    if(row.preview?.dishes?.length){
-                        const view=document.createElement('button');
-                        view.type='button';
-                        view.setAttribute('aria-haspopup','dialog');
-                        view.textContent=row.preview.more?t('lang_all_items','All items'):t('lang_view','View');
-                        view.setAttribute('aria-label',[view.textContent,link.querySelector('strong').textContent,
-                            row.order].filter(Boolean).join(' · '));
-                        view.onclick=()=>reviewItems(row,view,link);
-                        if(row.preview.more)list.append(view);
-                        else quickViews.set(link,view);
-                    }
                 }
                 status.textContent=data.rows.length?'':start || input.value.trim()?
                     t('lang_no_matches','No matches.'):t('lang_no_active_orders_2','No active orders');
