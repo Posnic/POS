@@ -570,7 +570,8 @@ PosnicPro.kot = {
                     dateStr = day + '/' + month + '/' + year;
                 }
 
-                var total = (typeof kot.sales_total !== 'undefined' && kot.sales_total !== null) ? parseFloat(kot.sales_total).toFixed(2) : '0.00';
+                const format = PosnicPro.kot.tableFormat(kot);
+                const total = kot.sales_total ?? 0;
                 var hasDiscount = (typeof kot.extra_discount !== 'undefined' && kot.extra_discount !== null && parseFloat(kot.extra_discount) > 0);
 
                 var discountHtml = '';
@@ -582,7 +583,7 @@ PosnicPro.kot = {
                     var discountValue = parseFloat(kot.extra_discount);
                     var discountText = discountType === 'percent'
                         ? discountValue + '%'
-                        : PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(discountValue));
+                        : PosnicPro.escapeHtml(format.money(discountValue));
                     var discountDesc = PosnicPro.escapeHtml(kot.discount_description || '');
                     discountHtml = `
                         <div style="font-size: 13px; color: #ffc107; margin-top: 4px; display: flex; align-items: center; gap: 6px;">
@@ -625,18 +626,18 @@ PosnicPro.kot = {
                                 <td style="padding: 6px 0; width: 30px;">${idx + 1}.</td>
                                 <td style="padding: 6px 0;" data-dish-line="${PosnicPro.escapeHtml(item.line_id || '')}">${displayName}</td>
                                 <td style="padding: 6px 0; text-align: right; width: 80px;">
-                                    <span class="kot-item-price-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="font-weight: 600; color: var(--theme-text-primary, #183047);">${PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(itemPrice))}</span>
+                                    <span class="kot-item-price-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="font-weight: 600; color: var(--theme-text-primary, #183047);">${PosnicPro.escapeHtml(format.money(itemPrice))}</span>
                                 </td>
                                 <td style="padding: 6px 0; text-align: right; width: 140px;">
                                     <div class="kot-item-qty-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="display: inline-flex; align-items: center; justify-content: flex-end;">
-                                        <span style="font-weight: 600; padding: 0 5px;">× ${itemQty}</span>
+                                        <span style="font-weight: 600; padding: 0 5px;">× ${format.quantity(itemQty)}</span>
                                     </div>
                                     <div class="kot-item-qty-controls" data-sale-id="${kot._id}" data-item-id="${itemId}" data-line-id="${PosnicPro.escapeHtml(item.line_id || '')}" data-item-price="${itemPrice}" style="display: none; align-items: center; justify-content: flex-end;">
                                         <div class="btn-group btn-group-sm" style="display: inline-flex; align-items: center; margin-right: 8px;">
                                             <button type="button" class="btn btn-light btn-sm qty-decrease" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity">
                                                 <i class="feather icon-minus" style="font-size: 10px;"></i>
                                             </button>
-                                            <input type="text" class="form-control form-control-sm qty-input" aria-label="${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_quantity','Quantity') + ' · ' + itemName)}" inputmode="decimal" value="${itemQty}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
+                                            <input type="text" class="form-control form-control-sm qty-input" aria-label="${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_quantity','Quantity') + ' · ' + itemName)}" inputmode="decimal" value="${format.quantity(itemQty)}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
                                             <button type="button" class="btn btn-light btn-sm qty-increase" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity">
                                                 <i class="feather icon-plus" style="font-size: 10px;"></i>
                                             </button>
@@ -660,7 +661,7 @@ PosnicPro.kot = {
                 `;
 
                 kotItemsHtml += `
-                    <div class="kot-item" style="border-bottom: ${index < kotList.length - 1 ? '2px solid #dee2e6' : 'none'}; padding: 15px 0; margin-bottom: ${index < kotList.length - 1 ? '15px' : '0'};">
+                    <div class="kot-item" data-currency-code="${PosnicPro.escapeHtml(kot.currencyCode || kot.currency_code || '')}" data-currency-digits="${PosnicPro.escapeHtml(String(kot.currencyDigits ?? kot.currency_digits ?? ''))}" style="border-bottom: ${index < kotList.length - 1 ? '2px solid #dee2e6' : 'none'}; padding: 15px 0; margin-bottom: ${index < kotList.length - 1 ? '15px' : '0'};">
                         <div style="background: white; padding: 15px; border-radius: 6px;">
                             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                                 <div style="flex: 1;">
@@ -673,7 +674,7 @@ PosnicPro.kot = {
                                         </span>
                                     </div>
                                     <div class="kot-total-display" data-sale-id="${kot._id}" style="font-size: 18px; font-weight: 700; color: var(--theme-text-primary, #183047);">
-                                        <span class="kot-total-label">${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_total','Total'))}</span>: <span class="kot-total-amount">${PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(total))}</span>
+                                        <span class="kot-total-label">${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_total','Total'))}</span>: <span class="kot-total-amount">${PosnicPro.escapeHtml(format.money(total))}</span>
                                     </div>
                                     ${hasDiscount ? '<div class="kot-saved-discount">' + discountHtml + '</div>' : ''}
                                 </div>
@@ -783,9 +784,55 @@ PosnicPro.kot = {
         return headerHtml + kotItemsHtml;
     },
 
-    tableMoney: function(value) {
-        return (PosnicPro.local?.get('currencySign') || '') +
-            Number(value).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    // A ticket keeps its own monetary precision. Operator language only
+    // changes how numbers are written. Never infer a currency from language.
+    tableFormat: function (ticket = {}) {
+        const language = document.documentElement.lang || 'en';
+        let locale;
+        try { [locale] = Intl.getCanonicalLocales(language.replace(/_/g,'-')); }
+        catch { locale = 'en'; }
+        const currencyCode = ticket.currencyCode || ticket.currency_code || '';
+        const currencyDigits = ticket.currencyDigits ?? ticket.currency_digits;
+        const currencySymbol = ticket.currencySymbol || ticket.currency_symbol ||
+            (currencyCode ? '' : PosnicPro.local?.get('currencySign') || '');
+        const key = JSON.stringify([locale,currencyCode,currencyDigits,currencySymbol]);
+        const kot = PosnicPro.kot;
+        if (kot._tableFormat?.key === key) return kot._tableFormat;
+        const policy = window.CaptainMoney?.policy({currencyCode,currencyDigits,currencySymbol});
+        const digits = policy?.currencyDigits ?? 2;
+        const amount = new Intl.NumberFormat(locale,{
+            ...(policy?.currencyCode ? {style:'currency', currency:policy.currencyCode} : {}),
+            minimumFractionDigits:digits,maximumFractionDigits:digits
+        });
+        const quantity = new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:12});
+        const decimal = quantity.formatToParts(1.5).find(part=>part.type==='decimal').value;
+        const numerals = new Map();
+        for (let n=0;n<=9;n++) {
+            numerals.set(quantity.format(n),String(n));
+            for (const zero of [0x660,0x6f0,0xff10]) numerals.set(String.fromCharCode(zero+n),String(n));
+        }
+        return kot._tableFormat = {
+            key, digits, currency:policy?.currencyCode || currencySymbol,
+            money: value => (policy?.currencyCode ? '' : currencySymbol) + amount.format(Number(value)),
+            quantity: value => quantity.format(value),
+            read(value) {
+                // No grouping in an editable quantity. Reject partial parses,
+                // pasted formulas and multiple separators instead of guessing.
+                const text = Array.from(String(value).trim(),ch=>numerals.get(ch) ?? ch).join('')
+                    .replace(decimal,'.').replace('٫','.');
+                if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) return NaN;
+                const number = Number(text);
+                return number>0 && number<=100000 ? number : NaN;
+            }
+        };
+    },
+
+    stepQuantity: function (input,delta) {
+        const format = PosnicPro.kot.tableFormat();
+        const next = format.read(input.val()) + delta;
+        if (!(next>0 && next<=100000)) return false;
+        input.val(format.quantity(next)).trigger('input');
+        return true;
     },
 
     updateItemPricesOnLoad: function(saleId, listedAt) {
@@ -831,13 +878,14 @@ PosnicPro.kot = {
                 const key = String(item.line_id || item.item_id || '');
                 index.set(key,index.has(key) ? null : item);
             }
+            const format = PosnicPro.kot.tableFormat(root.data());
             root.find('.kot-item-qty-controls').each(function () {
                 const item = this.dataset.lineId ? keyed.get(this.dataset.lineId) : legacy.get(this.dataset.itemId);
                 if (!item || String(item.item_id || '') !== this.dataset.itemId) return;
                 const price = PosnicPro.kot._priceOfOrderLine(item);
                 if (!Number.isFinite(price)) return;
                 this.dataset.itemPrice = String(price);
-                $(this).closest('tr').find('.kot-item-price-display').text(PosnicPro.kot.tableMoney(price));
+                $(this).closest('tr').find('.kot-item-price-display').text(format.money(price));
             });
             const restore = keyboard && retry.is(':focus');
             root.data('kotSeenAt', order.order_revision || order.updated_date || order.created_date || '');
@@ -901,29 +949,17 @@ PosnicPro.kot = {
                 PosnicPro.kot.updateTotalDisplay(this.closest('.kot-item-qty-controls').dataset.saleId);
             });
 
-        // Handle quantity increase
-        $(document).off('click', '.qty-increase').on('click', '.qty-increase', function() {
-            var input = $(this).siblings('.qty-input');
-            var currentVal = Number(input.val()) || 1;
-            input.val(currentVal + 1);
-            
-            // Update total display
-            var saleId = $(this).closest('.kot-item-qty-controls').data('sale-id');
-            PosnicPro.kot.updateTotalDisplay(saleId);
-        });
-
-        // Handle quantity decrease
-        $(document).off('click', '.qty-decrease').on('click', '.qty-decrease', function() {
-            var input = $(this).siblings('.qty-input');
-            var currentVal = Number(input.val()) || 1;
-            if (currentVal > 1) {
-                input.val(currentVal - 1);
-                
-                // Update total display
-                var saleId = $(this).closest('.kot-item-qty-controls').data('sale-id');
-                PosnicPro.kot.updateTotalDisplay(saleId);
-            }
-        });
+        $(document).off('click.kotStep','.kot-item-qty-controls .qty-increase,.kot-item-qty-controls .qty-decrease')
+            .on('click.kotStep','.kot-item-qty-controls .qty-increase,.kot-item-qty-controls .qty-decrease',function () {
+                PosnicPro.kot.stepQuantity($(this).siblings('.qty-input'),$(this).hasClass('qty-increase') ? 1 : -1);
+            });
+        $(document).off('keydown.kotStep','.kot-item-qty-controls .qty-input')
+            .on('keydown.kotStep','.kot-item-qty-controls .qty-input',function (event) {
+                if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+                if (!['ArrowUp','ArrowDown','+','-'].includes(event.key)) return;
+                event.preventDefault();
+                PosnicPro.kot.stepQuantity($(this),event.key==='ArrowUp' || event.key==='+' ? 1 : -1);
+            });
 
         // Handle remove new item button
         $(document).off('click', '.kot-remove-new-item').on('click', '.kot-remove-new-item', function() {
@@ -947,7 +983,7 @@ PosnicPro.kot = {
         $('.kot-product-search').each(function () {
             var $input = $(this);
             PosnicPro.kot.bindProductSearch($input, function (data, quantity, done) {
-                var priced = PosnicPro.kot._priceOf(data);
+                var priced = PosnicPro.kot._priceOf(data,PosnicPro.kot.tableFormat($input.closest('.kot-item').data()).digits);
                 var added = PosnicPro.kot.addProductToEditMode($input.data('sale-id'), String(data.item_id || data.id || (data._id && data._id.$oid) || ''),
                     data.item_name || data.name || '', priced.priceDisplay, priced.basePrice, quantity);
                 done(added !== false);
@@ -1051,7 +1087,7 @@ PosnicPro.kot = {
      * Reads `selling_price`, and an untyped tax is inclusive, which is what
      * this path has always done.
      */
-    _priceOf: function (data) {
+    _priceOf: function (data, digits = 2) {
         var sellingPrice = parseFloat(data.selling_price || 0);
         var finalPrice = PosnicPro.kot._priceFrom(
             sellingPrice,
@@ -1060,7 +1096,7 @@ PosnicPro.kot = {
             parseFloat(data.discount_amount || 0),
             parseFloat(data.discount_percentage || 0)
         );
-        return { priceDisplay: finalPrice.toFixed(2), basePrice: sellingPrice.toFixed(2) };
+        return { priceDisplay: finalPrice.toFixed(digits), basePrice: sellingPrice.toFixed(digits) };
     },
 
     /*
@@ -1165,11 +1201,12 @@ PosnicPro.kot = {
                 var name = String(it.item_name || it.name || '');
                 if (!id || !name) return;
                 PosnicPro.kot._menuItems[id] = it;
-                var priced = PosnicPro.kot._priceOf(it);
+                const format = PosnicPro.kot.tableFormat($wrap.closest('.kot-item').data());
+                var priced = PosnicPro.kot._priceOf(it,format.digits);
                 html += '<button type="button" class="kot-menu-item kot-menu-tile"'
                     + ' data-sale-id="' + saleId + '" data-item-id="' + PosnicPro.kot._escape(id) + '">'
                     + '<span class="kot-menu-tile-name">' + PosnicPro.kot._escape(name) + '</span>'
-                    + '<span class="kot-menu-tile-price">\u20b9' + priced.priceDisplay + '</span>'
+                    + '<span class="kot-menu-tile-price">' + PosnicPro.escapeHtml(format.money(priced.priceDisplay)) + '</span>'
                     + '</button>';
             });
             $wrap.html(html + '</div>');
@@ -1187,7 +1224,8 @@ PosnicPro.kot = {
                 'That dish is no longer on the menu. Search for it to check.'));
             return;
         }
-        var priced = PosnicPro.kot._priceOf(it);
+        const ticket = $('.kot-menu-pick').filter(function () { return this.dataset.saleId === String(saleId); }).closest('.kot-item');
+        var priced = PosnicPro.kot._priceOf(it,PosnicPro.kot.tableFormat(ticket.data()).digits);
         PosnicPro.kot.addProductToEditMode(
             saleId, String(it._id || it.item_id || itemId),
             String(it.item_name || it.name || ''), priced.priceDisplay, priced.basePrice
@@ -1220,14 +1258,19 @@ PosnicPro.kot = {
             if ($qtyControls.length > 0) {
                 // Item exists, increment quantity
                 var $input = $qtyControls.find('.qty-input');
-                var currentQty = parseFloat($input.val()) || 0;
-                $input.val(currentQty + quantity);
+                if (!PosnicPro.kot.stepQuantity($input,quantity)) {
+                    $input.trigger('focus');
+                    itemExists = null;
+                    return false;
+                }
                 itemExists = true;
                 return false; // break loop
             }
         });
 
+        if (itemExists === null) return false;
         if (!itemExists) {
+            const format = PosnicPro.kot.tableFormat($kotItem.data());
             // Add new row to table
             var rowIndex = $itemsTable.find('tr').length + 1;
             var newRow = `
@@ -1235,18 +1278,18 @@ PosnicPro.kot = {
                     <td style="padding: 6px 0; width: 30px;">${rowIndex}.</td>
                     <td style="padding: 6px 0;">${PosnicPro.kot._escape(itemName)}</td>
                     <td style="padding: 6px 0; text-align: right; width: 80px;">
-                        <span class="kot-item-price-display" data-sale-id="${saleId}" data-item-id="${itemId}" style="font-weight: 600; color: var(--theme-text-primary, #183047);">${PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(itemPrice))}</span>
+                        <span class="kot-item-price-display" data-sale-id="${saleId}" data-item-id="${itemId}" style="font-weight: 600; color: var(--theme-text-primary, #183047);">${PosnicPro.escapeHtml(format.money(itemPrice))}</span>
                     </td>
                     <td style="padding: 6px 0; text-align: right; width: 140px;">
                         <div class="kot-item-qty-display" data-sale-id="${saleId}" data-item-id="${itemId}" style="display: none; align-items: center; justify-content: flex-end;">
-                            <span style="font-weight: 600; padding: 0 5px;">${quantity}</span>
+                            <span style="font-weight: 600; padding: 0 5px;">${format.quantity(quantity)}</span>
                         </div>
                         <div class="kot-item-qty-controls" data-sale-id="${saleId}" data-item-id="${itemId}" data-item-price="${itemPrice}" data-base-price="${basePrice == null ? itemPrice : basePrice}" style="display: inline-flex; align-items: center; justify-content: flex-end;">
                             <div class="btn-group btn-group-sm" style="display: inline-flex; align-items: center; margin-right: 8px;">
                                 <button type="button" class="btn btn-light btn-sm qty-decrease" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity">
                                     <i class="feather icon-minus" style="font-size: 10px;"></i>
                                 </button>
-                                <input type="text" class="form-control form-control-sm qty-input" aria-label="${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_quantity','Quantity') + ' · ' + itemName)}" inputmode="decimal" value="${quantity}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
+                                <input type="text" class="form-control form-control-sm qty-input" aria-label="${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_quantity','Quantity') + ' · ' + itemName)}" inputmode="decimal" value="${format.quantity(quantity)}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
                                 <button type="button" class="btn btn-light btn-sm qty-increase" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity">
                                     <i class="feather icon-plus" style="font-size: 10px;"></i>
                                 </button>
@@ -1272,15 +1315,20 @@ PosnicPro.kot = {
     updateTotalDisplay: function(saleId) {
         // Preview only. Saving still reconciles the full order on the server.
         const total = $('.kot-total-display').filter(function () { return this.dataset.saleId === String(saleId); });
+        const root = total.closest('.kot-item');
+        const format = PosnicPro.kot.tableFormat(root.data());
+        const changed = root.data('previewFormat') !== format.key;
+        root.data('previewFormat',format.key);
         let amount = 0;
-        total.closest('.kot-item').find('.kot-item-qty-controls').each(function () {
-            const qty = Number($(this).find('.qty-input').val());
+        root.find('.kot-item-qty-controls').each(function () {
+            if (changed) $(this).closest('tr').find('.kot-item-price-display').text(format.money(this.dataset.itemPrice));
+            const qty = format.read($(this).find('.qty-input').val());
             const valid = Number.isFinite(qty) && qty > 0 && qty <= 100000;
             $(this).find('.qty-input').attr('aria-invalid',String(!valid));
             amount += valid ? qty * Number(this.dataset.itemPrice) : NaN;
         });
         total.find('.kot-total-label').text(PosnicPro.i18n.t('lang_subtotal','Subtotal'));
-        total.find('.kot-total-amount').text(Number.isFinite(amount) ? PosnicPro.kot.tableMoney(amount) : '—');
+        total.find('.kot-total-amount').text(Number.isFinite(amount) ? format.money(amount) : '—');
     },
 
     addProductToKOT: function(saleId, itemId) {
@@ -1471,7 +1519,7 @@ PosnicPro.kot = {
             if (changed.length) { finish(); changed.trigger('focus'); return; }
             root.find('.kot-item-qty-controls').each(function() {
                 var itemId = $(this).data('item-id');
-                var newQty = Number($(this).find('.qty-input').val());
+                var newQty = PosnicPro.kot.tableFormat().read($(this).find('.qty-input').val());
                 var savedLineId = $(this).attr('data-line-id');
                 var savedLine = null;
                 
@@ -2851,8 +2899,9 @@ PosnicPro.kot = {
                 var taxEnabled = true;
                 try { taxEnabled = JSON.parse(PosnicPro.local.get('general_settings') || '{}').module_tax_enable !== false; } catch (e) {}
                 var pricing = PosnicBillingSearch.price(suggestion.data, taxEnabled);
+                const format = PosnicPro.kot.tableFormat($input.closest('.kot-item').data());
                 return PosnicPro.sugRow(suggestion.data, $.Autocomplete.formatResult(suggestion, query), {
-                    currency: PosnicPro.local.get('currencySign') || '', price: pricing.price, was: pricing.was
+                    currency: PosnicPro.escapeHtml(format.currency), digits: format.digits, price: pricing.price, was: pricing.was
                 });
             },
             onSelect: function (suggestion) {
@@ -2868,7 +2917,7 @@ PosnicPro.kot = {
         var $box = $('<div class="kot-search-quantity border rounded p-2 mt-2" role="group"></div>');
         $('<div class="font-weight-bold mb-2"></div>').text(PosnicPro.itemName ? PosnicPro.itemName(data) : (data.item_name || data.name || '')).appendTo($box);
         var $row = $('<div class="d-flex align-items-center" style="gap:8px"></div>').appendTo($box);
-        var $qty = $('<input type="number" class="form-control" min="0.001" max="100000" step="any" inputmode="decimal" value="1" style="max-width:120px">').attr('aria-label', t('lang_quantity', 'Quantity')).appendTo($row);
+        var $qty = $('<input type="text" class="form-control" inputmode="decimal" value="1" style="max-width:120px">').attr('aria-label', t('lang_quantity', 'Quantity')).appendTo($row);
         var $add = $('<button type="button" class="btn btn-primary"></button>').text(t('lang_add_item', 'Add item')).appendTo($row);
         var $cancel = $('<button type="button" class="btn btn-light"></button>').text(t('lang_cancel', 'Cancel')).appendTo($row);
         $('<small class="text-muted d-block mt-1">↑ ↓ · Enter · Esc</small>').appendTo($box);
@@ -2878,7 +2927,7 @@ PosnicPro.kot = {
         function close(clear) { $box.remove(); $input.prop('disabled', false); if (clear) $input.val(''); $input.trigger('focus'); }
         function add() {
             if (busy) return;
-            var quantity = Number($qty.val());
+            var quantity = PosnicPro.kot.tableFormat().read($qty.val());
             if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 100000) { $qty[0].setCustomValidity(t('lang_enter_a_valid_quantity', 'Enter a valid quantity.')); $qty[0].reportValidity(); return; }
             busy = true; $box.data('saving', true); $box.find('input,button').prop('disabled', true);
             commit(data, quantity, function (success) {
@@ -2890,7 +2939,7 @@ PosnicPro.kot = {
         $qty.on('keydown', function (e) {
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
             e.preventDefault(); this.setCustomValidity('');
-            $qty.val(Math.max(0.001, Math.min(100000, (Number($qty.val()) || 0) + (e.key === 'ArrowUp' ? 1 : -1))));
+            PosnicPro.kot.stepQuantity($qty,e.key === 'ArrowUp' ? 1 : -1);
         });
         $box.on('keydown', function (e) {
             if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add(); }

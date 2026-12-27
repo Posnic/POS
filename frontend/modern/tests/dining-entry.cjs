@@ -271,6 +271,18 @@ module.exports = async function diningEntry(page,{db,origin}) {
                     await page.keyboard.press('End');
                     await page.keyboard.press('Backspace');
                     await page.keyboard.press('3');
+                    await page.evaluate(()=>{
+                        window.tableReadProbe.lang=document.documentElement.lang;
+                        document.documentElement.lang='de-DE';
+                    });
+                    await page.keyboard.press(',');
+                    await page.keyboard.press('5');
+                    await page.keyboard.press('ArrowDown');
+                    assert.equal(await page.$eval(qty,el=>el.value),'2,5');
+                    assert.ok(await page.$eval('.kot-total-amount',el=>el.textContent.includes('75,00')));
+                    assert.equal(await page.evaluate(()=>window.tableReadProbe.reads),2);
+                    assert.ok(await page.$eval('.kot-item-price-display',el=>el.textContent.includes('30,00')));
+                    await snap('table-regional');
                     const reviewedAt=(await tickets.findOne(filter)).updated_date.toISOString();
                     const update='.kot-update-btn';
                     await page.focus(update);
@@ -286,15 +298,17 @@ module.exports = async function diningEntry(page,{db,origin}) {
                     await page.waitForSelector(summary,{visible:true,timeout:10000});
                     await page.waitForSelector(qty,{hidden:true,timeout:5000});
                     const record=await tickets.findOne(filter);
-                    assert.equal(record.items[0].item_quantity,3);
-                    assert.equal(record.sales_total,90);
+                    assert.equal(payload.items[0].quantity,2.5);
+                    assert.equal(record.items[0].item_quantity,2.5);
+                    assert.equal(record.sales_total,75);
                     assert.deepEqual(record.items[0].allergies,['milk']);
                     assert.equal(record.items[0].allergy_note,'No nuts');
                     assert.deepEqual(await page.evaluate(()=>window.tableReadProbe.prints),[String(target.insertedId)]);
-                    console.log('STATE saved three portions, one handoff, allergy preserved, total 90');
+                    console.log('STATE saved 2.5 portions from decimal comma, one handoff, allergy preserved, total 75');
                 }finally{
                     await page.evaluate(()=>{
                         window.PosnicPro.get=window.tableReadProbe.get;
+                        if(window.tableReadProbe.lang!==undefined)document.documentElement.lang=window.tableReadProbe.lang;
                         if(window.tableReadProbe.afterSave)window.PosnicPro.kotPrint.afterSave=window.tableReadProbe.afterSave;
                         delete window.tableReadProbe;
                     });

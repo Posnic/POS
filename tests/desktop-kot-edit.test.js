@@ -175,3 +175,53 @@ test('same product keeps separate line prices and fractional quantities with zer
   assert.equal(x.requests[0].seen_at,original);
   assert.deepEqual(x.requests[0].items.map(line=>line.quantity),[2.5,1.25]);
 });
+
+test('ticket precision survives the list, price refresh and draft in another operator language', t=>{
+  const x=setup([saved]);t.after(x.close);
+  const {$,w}=x,kot=w.PosnicPro.kot;
+  w.CaptainMoney=require('../frontend/static/script/js/core/captain-money.js');
+  w.PosnicPro.local={get:()=>'$'};
+  w.document.documentElement.lang='de-DE';
+  const line={...saved,item_price:2.345,item_quantity:1.5};
+  const panel=$('<div id="kot_table_details">').appendTo('body');
+  panel.html(kot.buildTableDetailsPanel('4',[{_id:'order',items:[line],sales_total:3.518,currencyCode:'KWD',currencyDigits:3}],1));
+  const text=()=>$('.kot-total-amount').text().replace(/\s/g,'');
+  assert.equal(text(),'3,518KWD');
+  const format=kot.tableFormat($('.kot-item').data());
+  assert.equal(kot._priceOf({selling_price:2.345},format.digits).basePrice,'2.345');
+  assert.equal($('.qty-input').val(),'1,5');
+  kot.initModifyUpdateHandlers();
+  w.PosnicPro.get=(_,ok)=>ok({type:'success',data:{_id:'order',items:[line]}});
+  kot.updateItemPricesOnLoad('order');
+  assert.match($('.kot-item-price-display').text(),/2,345/);
+  $('.kot-modify-btn').trigger('click');
+  $('.qty-input').val('2,5').trigger('input');
+  assert.equal(text(),'5,863KWD');
+  $('.qty-input').trigger($.Event('keydown',{key:'ArrowDown'}));
+  assert.equal($('.qty-input').val(),'1,5');
+  $('.qty-input').trigger($.Event('keydown',{key:'+'}));
+  assert.equal($('.qty-input').val(),'2,5');
+  $('.kot-update-btn').trigger('click');
+  assert.equal(x.requests[0].items[0].quantity,2.5);
+  w.document.documentElement.lang='ja';
+  assert.equal(kot.tableFormat({currencyCode:'JPY',currencyDigits:0}).money(1234),new Intl.NumberFormat('ja',{style:'currency',currency:'JPY'}).format(1234));
+});
+
+test('unambiguous decimal entry, non-Latin digits and invalid text across edit and search', t=>{
+  const x=setup([saved]);t.after(x.close);
+  const {$,w}=x,kot=w.PosnicPro.kot;
+  w.document.documentElement.lang='de_DE';
+  const format=kot.tableFormat();
+  for(const value of ['2,5','2.5','٢٫٥','۲٫۵','２,５'])assert.equal(format.read(value),2.5);
+  for(const value of ['','0','-2','1e2','1 000','1.000,2','1,2,3','2kg','100001','2,'])assert.ok(Number.isNaN(format.read(value)));
+  const input=$('<input>').appendTo('body');
+  const values=[];
+  kot.searchQuantity(input,{item_name:'Tea'},(_,qty,done)=>{values.push(qty);done(true);});
+  const field=$('.kot-search-quantity input');
+  field.val('٢٫٥').trigger($.Event('keydown',{key:'ArrowUp'}));
+  assert.equal(field.val(),'3,5');
+  field.trigger($.Event('keydown',{key:'Enter'}));
+  assert.deepEqual(values,[3.5]);
+  w.document.documentElement.lang='en';
+  assert.ok(Number.isNaN(kot.tableFormat().read('1,000')));
+});
