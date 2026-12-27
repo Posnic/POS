@@ -80283,6 +80283,91 @@ test('catalog cash handoff rechecks the item and prepares only the requested qua
 
 });
 
+async function discountedQuoteFixture(){
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const id=await item('COLA',{name:'Coke',selling_price:40,tax:18,tax_type:'exclusive',available_quantity:10});
+ const start=async(question='How much for 3 Coke with 5% discount?')=>{
+   const quote=await ask(question);
+   assert.equal(quote.intent,'price_estimate',quote.answer);
+   return (question,options)=>post('ask',{question,conversation_id:quote.conversation_id},options);
+ };
+ return {start,id,items:db.collection('items')};
+}
+test('discounted quote keeps the approved payment, sale, tax and stock consistent on retry',async()=>{
+ const {id,items}=await discountedQuoteFixture();
+ const first=await ask('How much for 3 Coke at 5%?');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const quote=await chat('discount');
+ assert.match(quote.answer,/INR 134.52/);
+ const review=await chat('Sell them for cash');
+ assert.equal(review.intent,'cash_sale_action');
+ assert.match(review.answer,/Bill discount: 5% after tax/);
+ assert.equal(review.receipt_summary.discount_percent,5);
+ assert.equal(review.receipt_summary.total,134.52);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0,cash_received:'150'});
+ const receipt=await pay();
+ const retry=await pay();
+ assert.equal(retry.duplicate,true);
+ assert.equal(receipt.sales_id,retry.sales_id);
+ const sales=await db.collection('sales').find(scope).toArray();
+ assert.equal(sales.length,1);
+ const bill=sales[0];
+ assert.deepEqual([bill.sales_sub_total,bill.tax,bill.extra_discount,bill.sale_extra_discount,bill.sales_total],[120,21.6,5,7.08,134.52]);
+ assert.deepEqual([bill.payment_status,bill.cash_received,bill.change_due],['Paid',150,15.48]);
+ const product=await items.findOne({_id:id});
+ assert.deepEqual([product.tax,product.selling_price,product.available_quantity],[18,40,7]);
+ const moves=await db.collection('stocklogs').find({view_item_id:id}).toArray();
+ assert.deepEqual(moves.map(m=>[m.opening_balance,m.closing_balance]),[[10,7]]);
+ assert.match((await ask('Show total cash sales today')).answer,/134.52/);
+ assert.match((await ask('How much tax did we collect today?')).answer,/21.60/);
+});
+test('discounted quote follows quantity revisions, honors opt-out and never charges on cancellation',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ for(const [prompt,expected,quantity] of [
+   ['Sell two of them for cash',89.68,2],['Sell them for cash with that discount',134.52,3],
+   ['Sell them for cash without the discount',141.60,3],['Sell them for cash at catalog price',141.60,3],
+   ['Sell them for cash',179.36,4]
+ ]){
+   const next=await start();
+   if(quantity===4)assert.match((await next('What about 4?')).answer,/179.36/);
+   const review=await next(prompt);
+   assert.equal(review.receipt_summary.total,expected,prompt);
+   assert.equal(review.receipt_summary.lines[0].qty,quantity);
+   await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ const compare=await start('How much for 3 Coke with 5% tax?');
+ const clarify=await compare('Sell them for cash');
+ assert(!clarify.cash_review&&!clarify.action);
+ assert.match(clarify.answer,/saved item tax/);
+ const actual=await compare('Sell them for cash at catalog price');
+ assert.equal(actual.receipt_summary.total,141.60);
+ await post('cash-sales/'+actual.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+});
+test('discounted quote is refused after a price, tax, rounding or manager limit change',async()=>{
+ const {start,id,items}=await discountedQuoteFixture();
+ const branches=db.collection('branches');
+ const reviews=db.collection('assist_cash_reviews');
+ const pending=await reviews.countDocuments();
+ const limit=await start();
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.pos.discount_max_percent':3}});
+ await limit('Sell them for cash',{status:403});
+ await db.collection('users').updateOne({_id:owner},{$unset:{'access.pos.discount_max_percent':''}});
+ for(const [collection,filter,field,value] of [[items,{_id:id},'selling_price',55],[items,{_id:id},'tax',12],[branches,{_id:branch},'roundOff',true]]){
+   const next=await start();
+   await collection.updateOne(filter,{$set:{[field]:value}});
+   await next('Sell them for cash',{status:409});
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await reviews.countDocuments(),pending);
+});
+
 test('catalog cash handoff asks for a count and accepts the next quantity without inferring one',async()=>{
   await setMode('ask');
   const customer=new ObjectId();
