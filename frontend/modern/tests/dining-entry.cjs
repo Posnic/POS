@@ -635,12 +635,13 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                 const ids=[];
                                 for(let i=0;i<2;i++){
                                     await page.waitForSelector('#cp-received:focus',{timeout:5000});
+                                    let tab;
                                     const mixed=i===1 && byDish && process.argv.includes('--review-table-mixed');
                                     if(mixed){
                                         const amount='[data-tender=Cash][data-field=amount]';
                                         const card='[data-tender=Card][data-field=amount]';
                                         const verify='[data-tender=Card][data-field=verified]';
-                                        const tab=async(count)=>{
+                                        tab=async(count)=>{
                                             if(count<0)await page.keyboard.down('Shift');
                                             try{for(let j=0;j<Math.abs(count);j++)await page.keyboard.press('Tab');}
                                             finally{if(count<0)await page.keyboard.up('Shift');}
@@ -727,16 +728,45 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                             assert.ok(warning.includes(text),text);
                                         assert.equal(await page.$('#captain-payments .cp-balance'),null);
                                         await snap('mixed-pending');
+                                        const resume='#kot_v2 [data-action=resumePayment]';
+                                        const request=(await recorded).request().postData();
+                                        await page.keyboard.press('Escape');
+                                        await page.waitForSelector(resume,{visible:true,timeout:3000});
+                                        const priorPrints=await page.evaluate(()=>{
+                                            history.replaceState(null,'','#/kot_v2');
+                                            return window.fractionProbe.prints;
+                                        });
+                                        await page.reload({waitUntil:'domcontentloaded'});
+                                        await page.waitForSelector(resume,{visible:true,timeout:20000});
+                                        await page.evaluate(prints=>{
+                                            if(window.fractionProbe)throw new Error('old document survived');
+                                            const p=window.PosnicPro;
+                                            window.fractionProbe={lang:document.documentElement.lang,save:p.kotPrint.afterSave,prints};
+                                            document.documentElement.lang='de-DE';
+                                            p.kotPrint.afterSave=id=>window.fractionProbe.prints.push(id);
+                                        },priorPrints);
+                                        await page.waitForFunction(()=>window.PosnicPro.kot_v2.state.refreshed,{timeout:15000});
+                                        assert.equal(await page.evaluate(id=>window.PosnicPro.kot_v2.state.sales.some(s=>s._id===id),
+                                            String(target.insertedId)),false);
+                                        await page.focus('#kot_v2 [data-action=refresh]');
+                                        await tab(-1);
+                                        await page.waitForSelector(resume+':focus',{timeout:3000});
+                                        await snap('resume-payment');
+                                        await page.keyboard.press('Enter');
+                                        await page.waitForSelector('.cp-pending h3:focus',{timeout:4000});
+                                        assert.equal(await page.$eval('.cp-pending',el=>el.textContent),warning);
+                                        console.log('STATE new dashboard document found the missing paid table through its saved request');
                                         await page.keyboard.press('Tab');
                                         await page.keyboard.press('Tab');
                                         await page.waitForSelector('#captain-payments [data-action=record]:focus',{timeout:3000});
                                         const retry=nextRecord();
                                         await page.keyboard.press('Enter');
                                         const repeated=await retry;
-                                        assert.equal(repeated.request().postData(),(await recorded).request().postData());
+                                        assert.equal(repeated.request().postData(),request);
                                         const confirmed=await repeated.json();
                                         assert.equal(confirmed.confirmed,result.confirmed);
                                         assert.deepEqual(confirmed.payments,result.payments);
+                                        await page.waitForSelector(resume,{hidden:true,timeout:5000});
                                         console.log('STATE lost payment response recovered with identical request and ledger');
                                         const last=result.payments.at(-1);
                                         assert.deepEqual([last.method,last.amountMinor,last.receivedMinor,last.changeMinor],['Mixed',1339,1839,500]);
@@ -888,6 +918,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
                     }
                 }finally{
                     await page.evaluate(()=>{
+                        if(!window.fractionProbe)return;
                         if(window.fractionProbe.alert){
                             window.removeEventListener('posnic:orders-changed',window.fractionProbe.alert);
                             window.$.toast=window.fractionProbe.toast;

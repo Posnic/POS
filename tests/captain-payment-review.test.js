@@ -101,10 +101,20 @@ test('split cash UPI and card is reviewed and retried as one immutable payment',
  };
  recovery();
  w.document.querySelector('footer [data-action=close]').click();
- await w.CaptainPayments.open('1');
+ const original=w.CaptainPayments.recovery();
+ assert.equal(original.table,'1');
+ const current=w.PosnicPro.local.get;
+ for(const key of ['username','branch_id_set']){
+  w.PosnicPro.local.get=k=>k===key?'different':current(k);
+  assert.equal(w.CaptainPayments.recovery(),null);
+  assert.equal(await w.CaptainPayments.resume(original.id),false);
+ }
+ w.PosnicPro.local.get=current;
+ assert.equal(await w.CaptainPayments.resume('not-the-saved-attempt'),false);
+ assert.equal(await w.CaptainPayments.resume(original.id),true);
  recovery();
  assert.equal(records.length,1);
- fail=false;w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.deepEqual(records[1],records[0]);assert.match(w.document.querySelector('.cp-receipt').textContent,/UPI/);assert.equal(w.document.querySelector('[data-action=record]'),null);dom.window.close();
+ fail=false;w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.deepEqual(records[1],records[0]);assert.equal(w.CaptainPayments.recovery(),null);assert.match(w.document.querySelector('.cp-receipt').textContent,/UPI/);assert.equal(w.document.querySelector('[data-action=record]'),null);dom.window.close();
 });
 for(const scenario of ['unallocated cash','fresh verification after editing a reference']){
  test('split protects against '+scenario,async t=>{

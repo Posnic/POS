@@ -180,6 +180,33 @@
     selected === ""
       ? plan?.dueMinor || 0
       : plan?.guests[Number(selected)]?.totalMinor || 0;
+  const operator = () => mobile() ? '' : String(PosnicPro.local.get('username') || '');
+  function recovery() {
+    // Only advertise the original operator's own interrupted counter payments.
+    // Older and mobile journals remain available through their table.
+    try {
+      const user = operator(), scope = branch();
+      if (!user || !scope) return null;
+      const prefix = 'posnic.payment:' + base() + ':' + scope + ':';
+      for (let i = 0; i < localStorage.length; i++) {
+        const name = localStorage.key(i);
+        if (!name?.startsWith(prefix)) continue;
+        let saved;
+        try { saved = JSON.parse(localStorage.getItem(name)); } catch { continue; }
+        const attempt = saved?.pending, body = attempt?.body;
+        if (attempt?.operator !== user || attempt.base !== base() || body?.branchId !== scope ||
+            !body?.request_id || !saved.plan?.id || saved.plan.id !== body.planId ||
+            !Array.isArray(saved.plan.guests)) continue;
+        return { id: body.request_id, table: name.slice(prefix.length), label: saved.plan.table };
+      }
+    } catch {}
+    return null;
+  }
+  async function resume(id) {
+    const item = recovery();
+    if (!item || item.id !== id || busy || dialog?.open) return false;
+    return open(item.table, branch(), null, id);
+  }
   const save = () => {
     try {
       localStorage.setItem(key, JSON.stringify({ pending, plan }));
@@ -418,6 +445,7 @@
       reviewing = false;
       pending = {
         base: base(),
+        operator: operator(),
         body: {
           branchId,
           planId: plan.id,
@@ -512,6 +540,7 @@
   async function close() {
     reviewing = false;
     dialog.close();
+    if (pending && !mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
     if (!pending && !busy && plan?.paidMinor > 0 && plan.dueMinor > 0) {
       window.dispatchEvent(new CustomEvent('captain:payment-paused', { detail:{ branchId, table } }));
     }
@@ -705,7 +734,7 @@
       if (summary) summary.innerHTML = cashSummary();
     });
   }
-  async function open(value, branchValue, draft) {
+  async function open(value, branchValue, draft, resumeId) {
     setup();
     if (busy) {
       if (!dialog.open) dialog.showModal();
@@ -728,6 +757,7 @@
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const candidate = localStorage.key(i);
+        if (resumeId) break;
         if (
           candidate.startsWith("posnic.payment:") &&
           candidate.endsWith(":" + branchId + ":" + table)
@@ -747,10 +777,13 @@
           "Payment status is not confirmed. Retry this request; do not collect the money again.";
       }
     } catch {}
+    if (resumeId && (pending?.body?.request_id !== resumeId || pending?.operator !== operator() ||
+        pending?.base !== base() || pending?.body?.branchId !== branch())) return false;
     render();
     if (!dialog.open) dialog.showModal();
     if (pending) focusPayment();
     else await load();
+    return true;
   }
   async function available() {
     try {
@@ -787,5 +820,5 @@
     if (busy) return;
     if (reviewing) { reviewing = false; render(); } else close();
   }, true);
-  window.CaptainPayments = { open, available };
+  window.CaptainPayments = { open, available, recovery, resume };
 })();

@@ -176,6 +176,25 @@
         }
     }
     let refreshFeedback = '', refreshFeedbackTimer;
+    function paintRecovery() {
+        const bar = root()?.querySelector('.kv2-heading');
+        if (!bar || activeScope !== scopeKey()) return;
+        const previous = bar.querySelector('[data-action="resumePayment"]');
+        const item = state.draft ? null : window.CaptainPayments?.recovery?.();
+        if (previous && item && previous.dataset.attempt === item.id) return;
+        previous?.remove();
+        if (!item) return;
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.dataset.action = 'resumePayment';
+        action.dataset.attempt = item.id;
+        const label = P.i18n.t('lang_captain_payment_details','Payment details');
+        action.textContent = '⚠ ' + label + (item.label ? ' · ' + item.label : '');
+        action.title = P.i18n.t('lang_captain_payment_uncertain',
+            'Payment status is not confirmed. Retry this request; do not collect the money again.');
+        action.setAttribute('aria-label', action.textContent + '. ' + action.title);
+        bar.querySelector('[data-action="refresh"]')?.before(action);
+    }
     function paintRefreshFeedback() {
         const control = root()?.querySelector('[data-action="refresh"]');
         if (!control) return;
@@ -1032,6 +1051,7 @@
             if (!state.catalogueLoaded) loadCatalogue();
         }
         paintRefreshFeedback();
+        paintRecovery();
         if (desktopTools) {
             root()?.querySelector('.kv2-heading')?.append(desktopTools);
         }
@@ -2312,6 +2332,11 @@ default: return text; } };
             if (recordedShare(s) && ['add','again','editLine','cancelLine','move','merge','customer',
                 'notes','charges','discount','transfer','split'].includes(a)) return;
             if (['discard', 'qty', 'removeDraft', 'draftNote', 'draftQuantity'].includes(a) && pendingSendReview()) return;
+            if (a === 'resumePayment') {
+                if (!b.isConnected || state.draft || activeScope !== scopeKey()) return;
+                if (!await window.CaptainPayments?.resume?.(b.dataset.attempt)) paintRecovery();
+                return;
+            }
             if (a === 'retryTicket') {
                 if (b.isConnected && state.selected && fromTableFinder()) await loadFinderTicket(state.selected);
                 return;
@@ -2538,6 +2563,10 @@ default: return text; } };
         refresh,
         state,
     };
+    window.addEventListener('captain:payment-unconfirmed', paintRecovery);
+    window.addEventListener('storage', event => {
+        if (!event.key || event.key.startsWith('posnic.payment:')) paintRecovery();
+    });
     window.addEventListener('captain:payment-paused', event => {
         const sale = state.sale, scope = scopeKey(), route = location.hash;
         if (!sale || !root()?.offsetParent || activeScope !== scope || state.draft ||
@@ -2551,6 +2580,10 @@ default: return text; } };
     });
     window.addEventListener('captain:payment-recorded', (event) => {
         if (root()?.offsetParent) {
+            paintRecovery();
+            // A recovered payment can belong to a table no longer in the open list.
+            if (state.draft || (state.sale && event.detail?.table &&
+                String(paymentTable(state.sale)) !== String(event.detail.table))) return;
             // A split bill still needs the payment dialog's Continue action.
             if (event.detail?.remaining > 0) return;
             event.preventDefault();
