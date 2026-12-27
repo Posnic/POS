@@ -20,6 +20,14 @@ module.exports=async(page,fixture)=>{
     assert.equal(held.dine_type,'');
     const available=async()=>(await fixture.db.collection('items').findOne({name:'Croissant'})).available_quantity;
     const before=await available();
+    const reviewLocale=process.argv.find(arg=>arg.startsWith('--review-locale='))?.split('=')[1];
+    if(reviewLocale){
+        assert.ok(['ta','de','ar'].includes(reviewLocale));
+        await page.evaluate(code=>localStorage.setItem('language_code',code),reviewLocale);
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForFunction(code=>document.documentElement.lang===code &&
+            Number(document.querySelector('#grand_total')?.value)===40,{timeout:45000},reviewLocale);
+    }
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.activeElement.id==='tendered_amount');
@@ -205,7 +213,9 @@ module.exports=async(page,fixture)=>{
             assert.match(await page.$eval('#changed-hold-status',el=>el.innerText),/Not saved · Unpaid/);
             assert.ok(await page.$eval(prompt,el=>el.scrollWidth<=el.clientWidth));
         }
-        assert.equal(await page.$eval(prompt+' button:last-child',el=>el.textContent),paidElsewhere||currencyMismatch?'Sales history':'Reload');
+        const exitLabel=paidElsewhere||currencyMismatch?'Sales history':
+            await page.evaluate(()=>PosnicPro.i18n.t('lang_reload','Reload'));
+        assert.equal(await page.$eval(prompt+' button:last-child',el=>el.textContent),exitLabel);
         assert.ok(await page.$eval(prompt+' button:first-child',el=>parseFloat(getComputedStyle(el).outlineWidth)>=2));
         assert.equal(await page.$('.toast-error'),null);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/stale.png'});
@@ -213,6 +223,37 @@ module.exports=async(page,fixture)=>{
         page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/'+held._id && r.method()==='PUT')attempts++;});
         await page.keyboard.press('Escape');
         await page.waitForSelector('#changed-hold-review:focus',{visible:true,timeout:6000});
+        if(reviewLocale){
+            const label=await page.evaluate(()=>PosnicPro.i18n.t('lang_review_changes','Review changes'));
+            assert.notEqual(label,'Review changes');
+            for(const width of [1366,1024,768,390,320,1920]){
+                await page.setViewport({width,height:768});
+                await page.evaluate(()=>document.fonts.ready);
+                await page.$eval('#changed-hold-review',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await new Promise(r=>setTimeout(r,450));
+                // A phone hides the menu. Cross the real boot deadline while
+                // the operator is reviewing a bill, without dismissing overlays.
+                if(width===390){
+                    const remaining=await page.evaluate(()=>Math.max(0,16000-performance.now()));
+                    await new Promise(r=>setTimeout(r,remaining));
+                    assert.equal(await page.$('#posnic_boot_help'),null);
+                }
+                const geometry=await page.evaluate(()=>{
+                    const view=sel=>document.querySelector(sel);
+                    const button=view('#changed-hold-review'),table=view('#paymentdisplay');
+                    const box=button.getBoundingClientRect();
+                    const total=view('#pay_total_hide').getBoundingClientRect();
+                    return {label:button.textContent, width:box.width, height:box.height, totalEnd:total.right,
+                        inside:total.left>=0 && total.right<=innerWidth+1 && box.left>=0 && box.right<=innerWidth+1,
+                        overflow:Math.max(table.scrollWidth-table.clientWidth,button.scrollWidth-button.clientWidth),
+                        reachable:button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))};
+                });
+                console.log('STATE review layout',reviewLocale,width,JSON.stringify(geometry));
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/review-'+width+'.png'});
+                assert.equal(geometry.label,label);
+                assert.ok(geometry.inside && geometry.reachable && geometry.overflow<=1 && geometry.height>=44);
+            }
+        }
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/review.png'});
         await page.keyboard.press('Enter');
         await page.waitForSelector(prompt+' button:first-child:focus',{visible:true,timeout:6000});
@@ -232,6 +273,8 @@ module.exports=async(page,fixture)=>{
             await page.evaluate(id=>{location.hash='#/sales/'+id+'/hold';},String(held._id));
             await page.waitForSelector(prompt+' button:last-child:focus',{visible:true,timeout:25000});
             assert.equal(await page.$('[id^=touchsale_item_qty]'),null);
+            assert.equal(await page.$('#changed-hold-review'),null);
+            assert.equal(await page.$eval('#paymentdisplay',el=>el.getClientRects().length),0);
             assert.equal(await page.$eval(prompt+' button:first-child',el=>el.hidden),true);
             assert.doesNotMatch(await page.$eval(prompt,el=>el.innerText),/Discard unsaved/);
             assert.equal(await page.$eval('#changed-hold-status',el=>el.innerText),'Parked · Unpaid');

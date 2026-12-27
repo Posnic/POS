@@ -57,7 +57,31 @@ test('booted means ANY sidebar painted - the layout carries one per section', ()
      forever: the watchdog itself was the owner's "crash", every 15 seconds,
      only on the module page, over a page that was fine underneath. */
   assert.match(script, /querySelectorAll\('\.vertical-menu, \.vertical-menu-icon'\)/);
-  assert.match(script, /offsetHeight > 0\) \{ return true; \}/);
+  const menus = [{ offsetHeight: 0 }, { offsetHeight: 0 }];
+  const ready = readiness(menus);
+  assert.equal(ready(), false);
+  menus[1].offsetHeight = 400;
+  assert.equal(ready(), true);
+  menus[1].offsetHeight = 0;
+  assert.equal(ready(), true, 'a later phone breakpoint cannot revoke startup');
+});
+
+function readiness(menus, sale = null) {
+  const code = script.slice(script.indexOf('var workspacePainted'), script.indexOf('function resetData'));
+  return require('node:vm').runInNewContext(code + '\nbooted', {
+    document: { querySelectorAll: () => menus, querySelector: () => sale },
+  });
+}
+
+test('mobile sale startup needs visible content and stays ready in tender', () => {
+  assert.equal(readiness([])(), false);
+  const sale = { offsetHeight: 0 };
+  const ready = readiness([], sale);
+  assert.equal(ready(), false);
+  sale.offsetHeight = 44;
+  assert.equal(ready(), true);
+  sale.offsetHeight = 0;
+  assert.equal(ready(), true);
 });
 
 test('the card announces itself and never fakes a dead page', () => {

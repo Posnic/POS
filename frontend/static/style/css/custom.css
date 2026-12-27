@@ -9216,6 +9216,29 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-actionbar-sep { display:none; }
 }
 
+/* A blocked bookmark has no basket. Do not show a zero bill or payment
+   actions underneath a read-only warning. An open draft keeps its totals. */
+#sales_new:has(#changed-hold[open][data-before-edit]) #paymentdisplay {
+    display: none;
+}
+#sales_new #paymentdisplay:has(#changed-hold-review) td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#sales_new #edit_style_button:has(#changed-hold-review) {
+    flex-wrap: wrap;
+}
+#sales_new #edit_style_button > .salesBalanceAmount:has(#changed-hold-review) {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+#sales_new #changed-hold-review {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-inline: 8px;
+    scroll-margin-block: 5rem calc(var(--posnic-demo-height, 0px) + 16px);
+}
+
 /* An empty sale has no columns. Keep the summary reachable on short tills. */
 #sales_new:not(:has(#sales-text-change .lang_return_sale)) #viewtest table:has(> #sales_new_items_tbody > tr:only-child .lang_sale_empty) {
     width: 100%;

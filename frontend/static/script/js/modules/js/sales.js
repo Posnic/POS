@@ -2322,7 +2322,7 @@ PosnicPro.sales = {
         const text = (key, fallback) => PosnicPro.i18n.t(key, fallback);
         let review = root.querySelector('#changed-hold-review');
         const pay = root.querySelector('.salesBalanceAmount .custom_balance');
-        if (!review && pay) {
+        if (!bill.changedHold.beforeEdit && !review && pay) {
             review = document.createElement('button');
             review.type = 'button';
             review.id = 'changed-hold-review';
@@ -2335,6 +2335,7 @@ PosnicPro.sales = {
         }
         const dialog = document.createElement('dialog');
         dialog.id = 'changed-hold';
+        if (bill.changedHold.beforeEdit) dialog.dataset.beforeEdit = '';
         dialog.setAttribute('aria-labelledby', 'changed-hold-title');
         dialog.setAttribute('aria-describedby', 'changed-hold-status changed-hold-question');
         dialog.style.cssText = 'width:min(440px,calc(100% - 24px));max-height:92dvh;overflow:auto;overflow-wrap:anywhere;padding:clamp(16px,3vw,26px);border:1px solid var(--theme-border-color);border-radius:12px;color:var(--theme-text-primary);background:var(--theme-card-bg)';

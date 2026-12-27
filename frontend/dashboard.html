@@ -614,12 +614,22 @@
                    seconds, card again - the owner's "every few seconds its
                    breaking, whenever i go to module page" WAS THIS WATCHDOG,
                    crying wolf on a page that was fine underneath. */
+                // A phone can open a sale without ever painting a sidebar.
+                // Once the app has painted, resizing or entering tender must
+                // not turn the initial timeout into a browser reset prompt.
+                var workspacePainted = false;
                 function booted() {
+                    if (workspacePainted) { return true; }
                     var menus = document.querySelectorAll('.vertical-menu, .vertical-menu-icon');
                     for (var i = 0; i < menus.length; i++) {
-                        if (menus[i].offsetHeight > 0) { return true; }
+                        if (menus[i].offsetHeight > 0) {
+                            workspacePainted = true;
+                            return true;
+                        }
                     }
-                    return false;
+                    var sale = document.querySelector('#sales_new #changed-hold[open], #sales_new #sales_new_items_tbody > tr');
+                    workspacePainted = !!(sale && sale.offsetHeight > 0);
+                    return workspacePainted;
                 }
 
                 function resetData() {
