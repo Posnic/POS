@@ -1067,68 +1067,6 @@ class RegisterRepository {
         register_closedate: mongoDate,
       };
 
-      // Persist the close numbers so they are immutable: expected cash by the
-      // agreed formula, the counted Cash amount (entered on the register
-      // screen before closing), and the over/short. A blind close (nothing
-      // counted) stores the expectation with counted/over_short null. The
-      // close must use the same tender revision that was read here.
-      try {
-        const session = await collection.findOne({
-          _id: cashRegisterRowId,
-          branch_id: branchIdToMatch,
-          license: licenseToMatch,
-          ...localRegister,
-          register_status: REGISTER_STATUS.OPENED,
-        });
-        if (session) {
-          if (session.payment_correction_locks?.length)
-            return {
-              status: false,
-              message: 'Finish the pending payment correction before closing this register.',
-            };
-          checkoutRevision = session.checkout_revision;
-          if (session.checkout_locks?.length) {
-            const sales = await this.model.getCollection('sales');
-            for (const lock of session.checkout_locks) {
-              const bill = await sales.findOne(
-                {
-                  _id: lock.sale,
-                  branch_id: session.branch_id,
-                  license: session.license,
-                  cashregister_id: String(session._id),
-                },
-                { projection: { sales_id: 1 } }
-              );
-              if (bill?.sales_id) await this.finishCheckout(session, lock, bill.sales_id);
-            }
-            // No document is not proof of cancellation. A delayed insert can
-            // still commit. Re-read totals even if recovery just succeeded.
-            return {
-              status: false,
-              statusCode: 409,
-              message: 'Check pending sales and refresh the register before closing.',
-            };
-          }
-          correctionRevision = session.payment_correction_revision;
-          const expected = this._expectedCashAtClose(session);
-          const countedEntry = (session.countedAmount || []).find(
-            (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
-          );
-          const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
-          registerCollectionData.closing_expected = expected;
-          registerCollectionData.closing_counted = counted;
-          registerCollectionData.over_short =
-            counted === null ? null : Math.round((counted - expected) * 100) / 100;
-        }
-      } catch (varianceErr) {
-        console.error('close variance not persisted:', varianceErr.message);
-        return {
-          status: false,
-          statusCode: 409,
-          message: 'Refresh the register and verify totals before closing.',
-        };
-      }
-
       let currentUserId = this.model.user?._id || BaseModel.loggedUser || null;
       if (typeof currentUserId === 'string' && ObjectId.isValid(currentUserId))
         currentUserId = new ObjectId(currentUserId);
@@ -1140,6 +1078,80 @@ class RegisterRepository {
         data.request_user_role || this.model.user?.usertype || this.model.user?.role || ''
       ).toLowerCase();
       const managerOverride = accountAuthority.managerType(role);
+
+      // The same cashier and device must own both recovery and close.
+      const ownership = managerOverride
+        ? {}
+        : {
+            current_user_id: currentUserId,
+            lock_device_id: String(data.lock_device_id || 'unknown'),
+          };
+      // Persist the close numbers so they are immutable: expected cash by the
+      // agreed formula, the counted Cash amount (entered on the register
+      // screen before closing), and the over/short. A blind close (nothing
+      // counted) stores the expectation with counted/over_short null. The
+      // close must use the same tender revision that was read here.
+      try {
+        const session = await collection.findOne({
+          _id: cashRegisterRowId,
+          branch_id: branchIdToMatch,
+          license: licenseToMatch,
+          ...localRegister,
+          ...ownership,
+          register_status: REGISTER_STATUS.OPENED,
+        });
+        if (!session)
+          return {
+            status: false,
+            statusCode: 409,
+            message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          };
+        if (session.payment_correction_locks?.length)
+          return {
+            status: false,
+            message: 'Finish the pending payment correction before closing this register.',
+          };
+        checkoutRevision = session.checkout_revision;
+        if (session.checkout_locks?.length) {
+          const sales = await this.model.getCollection('sales');
+          for (const lock of session.checkout_locks) {
+            const bill = await sales.findOne(
+              {
+                _id: lock.sale,
+                branch_id: session.branch_id,
+                license: session.license,
+                cashregister_id: String(session._id),
+              },
+              { projection: { sales_id: 1 } }
+            );
+            if (bill?.sales_id) await this.finishCheckout(session, lock, bill.sales_id, ownership);
+          }
+          // No document is not proof of cancellation. A delayed insert can
+          // still commit. Re-read totals even if recovery just succeeded.
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Check pending sales and refresh the register before closing.',
+          };
+        }
+        correctionRevision = session.payment_correction_revision;
+        const expected = this._expectedCashAtClose(session);
+        const countedEntry = (session.countedAmount || []).find(
+          (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
+        );
+        const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
+        registerCollectionData.closing_expected = expected;
+        registerCollectionData.closing_counted = counted;
+        registerCollectionData.over_short =
+          counted === null ? null : Math.round((counted - expected) * 100) / 100;
+      } catch (varianceErr) {
+        console.error('close variance not persisted:', varianceErr.message);
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'Refresh the register and verify totals before closing.',
+        };
+      }
 
       const updateResult = await collection.updateOne(
         {
@@ -1153,12 +1165,7 @@ class RegisterRepository {
           'payment_correction_locks.0': { $exists: false },
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
-          ...(managerOverride
-            ? {}
-            : {
-                current_user_id: currentUserId,
-                lock_device_id: String(data.lock_device_id || 'unknown'),
-              }),
+          ...ownership,
         },
         { $set: registerCollectionData }
       );
@@ -2061,7 +2068,7 @@ class RegisterRepository {
     };
   }
 
-  async finishCheckout(session, lock, number) {
+  async finishCheckout(session, lock, number, ownership = {}) {
     const collection = await this.model.getCollection('cashregister');
     const update = { $pull: { checkout_locks: { attempt: lock.attempt } } };
     if (number !== null) {
@@ -2077,6 +2084,7 @@ class RegisterRepository {
         branch_id: session.branch_id,
         ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
+        ...ownership,
         'checkout_locks.attempt': lock.attempt,
       },
       { ...update, $currentDate: { updated_date: true } }

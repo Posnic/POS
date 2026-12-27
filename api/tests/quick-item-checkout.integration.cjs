@@ -252,6 +252,13 @@ test('register checkout commits one stock debit and tender across a lost reply a
   assert.equal(String(first.data._id),String(retry.data._id));
   assert.equal(await db.collection('sales').countDocuments({cashregister_id:opened.data}),1);
   assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+  // A refused close must not publish another till's pending tender.
+  const beforeClose = await db.collection('cashregister').findOne(row);
+  const refused = await repo.registercloseUpdate({
+    cash_register_id: opened.data, lock_device_id: 'fixture-other',
+  });
+  assert.equal(refused.statusCode, 409);
+  assert.deepEqual(await db.collection('cashregister').findOne(row), beforeClose);
   const close=()=>repo.registercloseUpdate({cash_register_id:opened.data,lock_device_id:deviceId});
   assert.equal((await close()).statusCode,409);
   const closed=await close();

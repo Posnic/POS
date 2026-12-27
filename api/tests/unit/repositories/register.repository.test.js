@@ -475,7 +475,23 @@ describe('RegisterRepository', () => {
   });
 
   describe('registercloseUpdate', () => {
+    test('a missing or unowned drawer cannot be closed', async () => {
+      modelMock.user.usertype = 'cashier';
+      col.findOne.mockResolvedValue(null);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const r = await repo.registercloseUpdate({
+        cash_register_id: FAKE_ID,
+        lock_device_id: 'west',
+      });
+      expect(r.statusCode).toBe(409);
+      expect(col.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ current_user_id: expect.anything(), lock_device_id: 'west' })
+      );
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
     test('closes register', async () => {
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: REGISTER_STATUS.OPENED });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);
