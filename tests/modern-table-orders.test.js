@@ -23,7 +23,7 @@ async function setup(ctx){
     const key=key=>doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
     const pending=[];
     const client={get(options,done,fail){
-        pending.push({offset:options.data.start,term:options.data.term,fail,
+        pending.push({offset:options.data.start,term:options.data.term,fail,done,ticket:options.data.ticket,
             send(rows,more=false,exact=[],preview){done({branch:'a',user:'u',more,
                 rows:rows.map(id=>({id,table:id,order:'S-'+id,exact:exact.includes(id),preview}))});}});
     }};
@@ -167,7 +167,8 @@ test('only pages with extra dishes offer expansion, Space keeps the ticket and E
     assert.equal(toggle.getAttribute('aria-expanded'),'true');
     assert.equal(doc.activeElement,link);
     assert.equal(link.querySelector('i'),null);
-    assert.ok(link.textContent.includes('<i>Toast</i> …'));
+    assert.ok(link.textContent.includes('Bread …'));
+    assert.equal(query('nav button').textContent,'All items');
     key('Escape');
     assert.equal(toggle.getAttribute('aria-expanded'),'false');
     assert.equal(input.value,'Patio');
@@ -175,6 +176,51 @@ test('only pages with extra dishes offer expansion, Space keeps the ticket and E
     query('.table-orders div button').click();
     assert.equal(toggle.hidden,true);
     assert.equal(toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(query('nav a'),null);
+});
+
+test('long order retries keep the same ticket and ignore closed or cross-branch replies',async ctx=>{
+    const {doc,next,query,change}=await setup(ctx);
+    const proto=doc.defaultView.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;this.querySelector('button').focus();};
+    proto.close=function(){this.open=false;this.dispatchEvent(new doc.defaultView.Event('close'));};
+    (await next()).send(['A'],false,[],{dishes:[{name:'Tea',quantity:1}],more:true});
+    query('header button').click();
+    const all=query('nav button');
+    all.click();
+    const old=await next();
+    assert.equal(old.ticket,'A');
+    query('dialog button').click();
+    assert.equal(doc.activeElement,all);
+    all.click();
+    const reply={branch:'a',user:'u',ticket:'A',table:'A',order:'S-A',dishes:[{name:'Tea',quantity:1}]};
+    old.done(reply);
+    assert.equal(query('dialog li'),null);
+    (await next()).done({...reply,ticket:'other'});
+    assert.equal(query('dialog li'),null);
+    assert.equal(query('dialog [role=status]').textContent,'Unavailable');
+    const retry=query('dialog > button');
+    retry.click();
+    (await next()).fail({status:503});
+    assert.equal(retry.hidden,false);
+    retry.click();
+    const ok=await next();
+    assert.equal(ok.ticket,'A');
+    ok.done(reply);
+    assert.equal(query('dialog li bdi:last-child').textContent,'Tea');
+    query('dialog button').click();
+    all.click();
+    (await next()).fail({status:404});
+    assert.equal(query('dialog > button').hidden,true);
+    query('dialog button').click();
+    assert.equal(query('nav a'),null);
+    (await next()).send(['B'],false,[],{dishes:[{name:'Water',quantity:1}],more:true});
+    query('header button').click();
+    query('nav button').click();
+    const late=await next();
+    change();
+    late.done({...reply,ticket:'B',table:'B',order:'S-B'});
+    assert.equal(query('dialog'),null);
     assert.equal(query('nav a'),null);
 });
 

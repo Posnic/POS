@@ -25,10 +25,11 @@ const amount = (value) => Number.isFinite(value) && value >= 0;
 // Read only the identifiers needed to open an existing kitchen ticket.
 async function tableOrders(req, res, scope) {
   if (!sales.checkPermission('sales', 'read', req.user)) return res.sendStatus(403);
-  const { expectedUser, expectedBranch, term = '', start = '0' } = req.query;
+  const { expectedUser, expectedBranch, term = '', start = '0', ticket } = req.query;
   if (expectedUser !== String(scope.userId) || expectedBranch !== String(scope.branchId))
     return res.sendStatus(409);
   if (
+    (ticket !== undefined && (typeof ticket !== 'string' || !/^[a-f\d]{24}$/i.test(ticket))) ||
     typeof term !== 'string' ||
     term.length > 80 ||
     typeof start !== 'string' ||
@@ -71,6 +72,22 @@ async function tableOrders(req, res, scope) {
     'items.cancelled': 1,
     'items.status': 1,
   };
+  // A long ticket may have changed since the list was drawn. Recheck the
+  // same floor/session scope and send only the current active dish lines.
+  if (ticket !== undefined) {
+    query.$and.push({ _id: new ObjectId(ticket) });
+    const row = await orders.findOne(query, { projection });
+    if (!row) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      branch: expectedBranch,
+      user: expectedUser,
+      ticket: String(row._id),
+      table: String(row.table_number),
+      order: String(row.sales_id ?? ''),
+      dishes: tablePreview(row, row.items?.length)?.dishes || [],
+    });
+  }
   // Rank before paging. A newer Table 12 must not displace Table 1.
   const exact = '^' + searchPattern(term) + '$';
   const rows = term.trim()

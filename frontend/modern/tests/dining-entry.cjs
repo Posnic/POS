@@ -119,6 +119,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {item_name:['Tea','Croissant','Espresso','Café latte','Orange juice','Toast',
             'Iced tea','Bread','قهوة عربية','பால்','抹茶','Cappuccino'][i],item_quantity:2,item_price:30},
         {item_name:'Removed',item_quantity:1,cancelled:true},
+        ...(i===9?['Mint tea','Tomato soup','Salad','Toasted cheese sandwich','Rice bowl','Lemon tart',
+            'Café latte','Orange juice','قهوة عربية','抹茶','பால்','Flat white','Sourdough','Sparkling water']
+            .map((item_name,j)=>({item_name,item_quantity:j%3+1,item_price:25,item_note:'Private note'})):[]),
         ...(i===11?[{item_name:'Toast',item_quantity:1},{item_name:'Water',item_quantity:1}]:[])
     ];
     await tickets.insertMany([...Array.from({length:12},(_,i)=>({
@@ -148,6 +151,28 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return Math.abs(quantity.getBoundingClientRect().top-water.querySelector('bdi').getBoundingClientRect().top)<2;
     }));
     await snap('dishes');
+    const allItems='.table-orders nav > button';
+    const sheet='.table-dishes[open]';
+    assert.equal(await page.$$eval(allItems,buttons=>buttons.length),1);
+    const read=page.waitForResponse(r=>new URL(r.url()).searchParams.has('ticket') &&
+        new URL(r.url()).pathname==='/sales/keyboard-preview');
+    await page.click(allItems);
+    const response=await read;
+    assert.equal(response.status(),200);
+    const details=await response.json();
+    assert.deepEqual(Object.keys(details).sort(),['branch','dishes','order','table','ticket','user']);
+    assert.ok(details.dishes.every(d=>Object.keys(d).sort().join(',')==='name,quantity'));
+    assert.equal(details.dishes.length,15);
+    assert.ok(details.order.endsWith('K-214'));
+    await page.waitForSelector(sheet+' ol:focus');
+    assert.equal(await page.$$eval(sheet+' li',els=>els.length),15);
+    assert.equal(await page.$eval(sheet+' li:last-child bdi:last-child',el=>el.textContent),'Sparkling water');
+    await snap('all-dishes');
+    await page.keyboard.press('End');
+    await page.waitForFunction(()=>document.querySelector('.table-dishes ol').scrollTop>0);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(allItems+':focus');
+    console.log('STATE all 15 active dishes, no private fields, keyboard scroll and return');
     await page.keyboard.press('Escape');
     assert.equal(await page.$eval(itemsToggle,el=>el.getAttribute('aria-expanded')),'false');
     console.log('STATE dishes expanded and collapsed without opening the order');
@@ -186,6 +211,14 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await snap('orders-rtl');
         await page.click(itemsToggle);
         assert.ok(await page.$eval(rows,el=>el.innerText.includes('Water') && el.scrollWidth<=el.clientWidth));
+        await page.click(allItems);
+        await page.waitForSelector(sheet+' ol:focus');
+        assert.ok(await page.$eval(sheet,el=>el.scrollWidth<=el.clientWidth &&
+            el.querySelector('ol').scrollWidth<=el.querySelector('ol').clientWidth));
+        assert.ok(await page.$eval(sheet+' header button',el=>getComputedStyle(el,'::after').content==='none'));
+        await snap('all-dishes-rtl');
+        await page.click(sheet+' button');
+        await page.waitForSelector(allItems+':focus');
         await page.click(itemsToggle);
         assert.ok(await page.$$eval(rows,els=>els.every(el=>{
             const dish=el.querySelector('small'),number=el.querySelector(':scope > span');
@@ -208,6 +241,15 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.keyboard.press('Space');
     assert.equal(await page.$eval(itemsToggle,el=>el.getAttribute('aria-expanded')),'true');
     await focusOrder('K-216');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await focusOrder('K-214');
+    await page.keyboard.press('Tab');
+    await page.waitForSelector(allItems+':focus');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(sheet+' ol:focus');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(allItems+':focus');
     await page.keyboard.press('End');
     await focusOrder('K-211');
     await page.keyboard.press('ArrowDown');
@@ -391,6 +433,14 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const closed=await tickets.updateOne({...fixture,floor_closed_at:{$exists:false}},{$set:{floor_closed_at:closedAt}});
     assert.equal(closed.modifiedCount,1);
     try{
+        const status=await page.evaluate(ticket=>new Promise(resolve=>{
+            const client=window.PosnicPro;
+            client.get({url:'sales/keyboard-preview',data:{kind:'table-orders',ticket,
+                expectedUser:client.local.get('userid'),expectedBranch:client.local.get('branch_id_set')},
+                quietStatuses:[403,404,409]},()=>resolve(200),xhr=>resolve(xhr.status));
+        }),String(target.insertedId));
+        assert.equal(status,404);
+        console.log('STATE settled ticket rejected from dish review');
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
         const unavailable='.kv2-unavailable h2:focus';
         await page.waitForSelector(unavailable,{timeout:90000});

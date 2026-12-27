@@ -52,12 +52,83 @@ export function tableOrders(main,primary,client,owner,t){
     next.setAttribute('aria-keyshortcuts','PageDown');
     main.append(box);
     let timer,serial=0,start=0,pending=false,enter=false,unique=false;
+    let review;
+    function reviewItems(row,source){
+        if(!sameScope() || review?.open)return;
+        const generation=serial;
+        const dialog=review=add('dialog',box);
+        dialog.className='table-dishes';
+        dialog.setAttribute('aria-labelledby','dish-title');
+        const header=add('header',dialog);
+        const title=add('strong',header);
+        title.id='dish-title';
+        add('bdi',add('bdi',title,t('lang_table','Table')+' '),row.table);
+        if(row.order)add('bdi',add('bdi',title,t('lang_order','Order')+' '),row.order);
+        const close=add('button',header,t('lang_close','Close'));
+        close.onclick=()=>dialog.close();
+        const note=add('p',dialog);
+        note.setAttribute('role','status');
+        const lines=add('ol',dialog);
+        lines.setAttribute('aria-label',t('lang_all_items','All items'));
+        lines.tabIndex=0;
+        const retry=add('button',dialog,t('lang_retry','Retry'));
+        retry.onclick=read;
+        dialog.addEventListener('close',()=>{
+            dialog.remove();
+            if(review!==dialog)return;
+            review=null;
+            if(source.isConnected && sameScope())source.focus({preventScroll:true});
+        });
+        function current(){
+            return review===dialog && dialog.open && box.isConnected && sameScope();
+        }
+        function failed(xhr){
+            if(!current())return;
+            note.textContent=t('lang_unavailable','Unavailable');
+            if([403,404,409].includes(xhr?.status)){
+                // The ticket may have been settled while reviewing the list.
+                dialog.addEventListener('close',()=>{
+                    if(serial===generation && sameScope())load(start,0,true);
+                },{once:true});
+            }else retry.hidden=false;
+        }
+        function read(){
+            if(!current())return;
+            if(document.activeElement===retry)close.focus();
+            retry.hidden=true;
+            lines.hidden=true;
+            note.textContent=t('lang_loading_3','Loading…');
+            client.get({url:'sales/keyboard-preview',timeout:10000,quietStatuses:[403,404,409],
+                data:{kind:'table-orders',expectedUser:session.user,expectedBranch:session.branch,ticket:row.id}},data=>{
+                if(!current())return;
+                if(data?.user!==session.user || data.branch!==session.branch || data.ticket!==row.id ||
+                    data.table!==row.table || data.order!==row.order || !Array.isArray(data.dishes))return failed();
+                if(!data.dishes.length){
+                    note.textContent=t('lang_no_matches','No matches.');
+                    return;
+                }
+                const items=document.createDocumentFragment();
+                for(const dish of data.dishes){
+                    const line=add('li',items);
+                    add('bdi',line,quantity.format(dish.quantity)+' ×').dir='ltr';
+                    add('bdi',line,dish.name);
+                }
+                lines.replaceChildren(items);
+                lines.hidden=false;
+                note.textContent='';
+                if(document.activeElement===close)lines.focus({preventScroll:true});
+            },failed);
+        }
+        dialog.showModal();
+        read();
+    }
     function choose(){
         if(unique)list.firstChild?.click();
         else list.firstChild?.focus();
     }
     input.addEventListener('blur',()=>{enter=false;});
     function reset(){
+        if(review?.open)review.close();
         clearTimeout(timer);
         serial++;
         pending=enter=unique=false;
@@ -110,7 +181,8 @@ export function tableOrders(main,primary,client,owner,t){
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
                     if(row.preview?.dishes?.length){
                         const summary=add('small',link);
-                        const {dishes,more}=row.preview;
+                        const {more}=row.preview;
+                        const dishes=more?row.preview.dishes.slice(0,2):row.preview.dishes;
                         if(dishes.length>2)toggle.hidden=false;
                         let group=summary;
                         for(const [index,dish] of dishes.entries()){
@@ -126,6 +198,13 @@ export function tableOrders(main,primary,client,owner,t){
                         if(more)group.append(' …');
                     }
                     if(row.order)add('bdi',add('span',link,t('lang_order','Order')+' '),row.order);
+                    if(row.preview?.more){
+                        toggle.hidden=false;
+                        const all=add('button',list,t('lang_all_items','All items'));
+                        all.setAttribute('aria-haspopup','dialog');
+                        all.setAttribute('aria-label',[all.textContent,row.table,row.order].join(' · '));
+                        all.onclick=()=>reviewItems(row,all);
+                    }
                 }
                 status.textContent=data.rows.length?'':start || input.value.trim()?
                     t('lang_no_matches','No matches.'):t('lang_no_active_orders_2','No active orders');
@@ -139,7 +218,7 @@ export function tableOrders(main,primary,client,owner,t){
                 }else if(focus && document.activeElement===input){
                     // A different order can occupy the same position after settlement.
                     if(focus.ticket)(selected || refresh).focus();
-                    else (focus==='last'?list.lastChild:list.firstChild)?.focus();
+                    else (focus==='last'?[...list.querySelectorAll('a')].at(-1):list.firstChild)?.focus();
                 }
             },failed);
         },delay);
@@ -160,13 +239,20 @@ export function tableOrders(main,primary,client,owner,t){
     function navigate(e){
         if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !box.isConnected)return;
         const target=e.target;
+        if(review?.open)return;
         if(e.key==='/' && target!==input)input.select();
         else if(e.key==='Escape' && box.contains(target)){
-            if(list.classList.contains('show-dishes'))expand(false);
+            if(list.classList.contains('show-dishes')){
+                if(target.matches('nav > button'))target.previousElementSibling.focus();
+                expand(false);
+            }
             else if(input.value){input.value='';load(0);input.focus();}
             else primary.focus();
         }else if(target===input || target.parentNode===list){
-            if(e.key===' ' && target!==input && !toggle.hidden){
+            const links=[...list.querySelectorAll('a')];
+            const line=target.matches('nav > button')?target.previousElementSibling:target;
+            const index=links.indexOf(line);
+            if(e.key===' ' && target===line && target!==input && !toggle.hidden){
                 e.preventDefault();
                 if(!e.repeat)toggle.click();
                 return;
@@ -177,14 +263,14 @@ export function tableOrders(main,primary,client,owner,t){
             if(e.key==='PageDown' && forward)next.click();
             else if(e.key==='PageUp' && backward)prev.click();
             else if(e.key==='Home' && target!==input)list.firstChild.focus();
-            else if(e.key==='End' && target!==input)list.lastChild.focus();
+            else if(e.key==='End' && target!==input)links.at(-1).focus();
             else if(e.key==='ArrowDown'){
                 if(target===input)list.firstChild?.focus();
-                else if(target.nextSibling)target.nextSibling.focus();
+                else if(links[index+1])links[index+1].focus();
                 else if(forward)next.click();
             }else if(e.key==='ArrowUp'){
-                if(target===input)list.lastChild?.focus();
-                else if(target.previousSibling)target.previousSibling.focus();
+                if(target===input)links.at(-1)?.focus();
+                else if(links[index-1])links[index-1].focus();
                 else if(backward)load(start-size,0,'last');
                 else input.focus();
             }
