@@ -3844,6 +3844,11 @@ class AskPosnicController {
             ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
             : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
         }
+        if (intent === 'cost_of_goods_sold' && (data.cloud_offer === 'signup' || unverifiedCloud)) {
+          data.answer = earnings.permitted(req.user, intent)
+            ? 'On the Dashboard, check the period on the Profit card.\nCost of goods shows the recorded cost of items sold in that period.'
+            : 'Ask a manager with financial and sales access to check Cost of goods on the Dashboard.';
+        }
         if (data.cloud_offer === 'signup' && intent === 'tax') {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);

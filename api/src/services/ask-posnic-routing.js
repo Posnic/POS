@@ -294,6 +294,8 @@ function messageRequest(question) {
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  if (intent === 'cost_of_goods_sold' && require('./ai-assist-income-language').soldCost(question))
+    return null;
   if (intent === 'unknown' && messageRequest(question)) return 'action';
   if (
     ['recorded_total', 'receipt_average', 'gross_profit'].includes(intent) &&

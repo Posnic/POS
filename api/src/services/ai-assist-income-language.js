@@ -209,4 +209,23 @@ function basisReply(question) {
     return 'gross_profit';
   return null;
 }
-module.exports = { basisReply, incomeAfterCosts, earningsRatio, expenseBasis, tamilProfitBasis };
+// A sold-cost total is neither an inventory valuation nor a product named "cost of goods".
+function soldCost(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  return /^(?:(?:please )?(?:what(?:'s| is| was)|(?:show|give|tell)(?: me)?|calculate|check|report) )?(?:(?:my|our|the) )?(?:total )?(?:value of )?(?:cogs|cost of (?:goods sold|sales|(?:the )?(?:products|items) sold)|(?:goods|items|products) sold at (?:purchase )?cost)(?: (?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(
+    text
+  );
+}
+
+module.exports = {
+  soldCost,
+  basisReply,
+  incomeAfterCosts,
+  earningsRatio,
+  expenseBasis,
+  tamilProfitBasis,
+};

@@ -76936,7 +76936,59 @@ test('trading hours preserve day and metric until the operator confirms calendar
     assert.equal(confirmed.period,period);
   }
 });
-test('possessive sales periods retain financial scope without employee directory access',async()=>{
+test('sold cost separates recorded sale costs from stock value, tax, expenses and other outlets', async t => {
+  await useReportTestZone(t, 'Asia/Kolkata');
+  const { bill } = await seedEarnings();
+  const start = require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const mixed=await ask('Show COGS last month');
+  assert.deepEqual(mixed.metrics.map(x=>x.value),['73.00','2.123']);
+  assert.match(mixed.answer,/USD .*missing/);
+  await db.collection('sales').insertMany([
+    bill(88,35,3,{date:start.toDate()}),
+    bill(74,41,4,{date:start.clone().subtract(1,'millisecond').toDate()}),
+    bill(500,25,0,{date:start.toDate(),branch_id:otherBranch}),
+  ]);
+  await item('stock-only',{available_quantity:30,company_price:10});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense.read':false}});
+  for (const [question,period,value] of [
+    ['What is the total value of goods sold at cost today?', 'today', '35.00'],
+    ['Show COGS today', 'today', '35.00'],
+    ['Show the cost of sales today', 'today', '35.00'],
+    ['Cost of goods sold yesterday', 'yesterday', '41.00'],
+  ]) {
+    const r=await ask(question);
+    assert.equal(r.intent,'cost_of_goods_sold');
+    assert.equal(r.period,period);
+    assert.deepEqual(r.metrics,[{label:'Cost of goods sold',value}]);
+    assert(!r.action && !r.proposal);
+  }
+  const today=await ask('Show COGS today');
+  const prior=await post('ask',{question:'and yesterday?',conversation_id:today.conversation_id});
+  assert.deepEqual([prior.intent,prior.period,prior.metrics[0].value],['cost_of_goods_sold','yesterday','41.00']);
+  assert.equal((await ask('What is the value of my stock at cost?')).intent,'stock_valuation');
+  for (const [financials,sales] of [[false,true],[true,false]]) {
+    await db.collection('users').updateOne({_id:owner},{$set:{
+      role:'cashier',usertype:'cashier','access.dashboard.financials':financials,'access.sales.read':sales,
+    }});
+    const denied=await ask('Show COGS today');
+    assert.match(denied.answer,/does not have permission/);
+    assert.deepEqual(denied.metrics,[]);
+    assert(!denied.presentation && !denied.earnings_export);
+  }
+});
+
+test('sold cost guidance points to the visible dashboard label without providing figures offline', async () => {
+  cloud=false;
+  for (const state of ['unknown','community']) {
+    subscriptionState=state;
+    const guide=await ask('What is the total value of goods sold at cost today?');
+    assert.match(guide.answer,/Dashboard.*Profit card\.\nCost of goods/);
+    assert(!guide.metrics && !guide.action && !guide.proposal);
+  }
+});
+
+test('possessive sales periods retain financial scope without employee directory access',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const {bill}=await seedEarnings();
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   await db.collection('sales').insertMany([
@@ -76955,7 +77007,8 @@ test('possessive sales periods retain financial scope without employee directory
   await post('ask',{question:"Show today's sales by admin"},{status:403});
 });
 
-test('earnings formulas preserve the direction of deductions, date and currency',async()=>{
+test('earnings formulas preserve the direction of deductions, date and currency',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await seedEarnings();
   const results=[];
   for(const [question,expected] of [
