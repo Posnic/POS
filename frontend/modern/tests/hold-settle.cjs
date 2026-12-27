@@ -160,11 +160,14 @@ module.exports=async(page,fixture)=>{
         assert.equal(await available(),before);
         return;
     }
-    if(process.argv.includes('--hold-stale')){
+    const amountMismatch=process.argv.includes('--hold-amount-mismatch');
+    if(process.argv.includes('--hold-stale') || amountMismatch){
+        // The displayed amount can go stale without changing the order revision.
+        if(amountMismatch)await page.$eval('#grand_total',el=>{el.value='39.99';});
         // A second operator changes the held order without changing its value.
         const changed=new Date(Math.max(Date.now(),Number(held.updated_date)+1000));
         const paidElsewhere=process.argv.includes('--hold-already-paid');
-        await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed,
+        if(!amountMismatch)await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed,
             ...(paidElsewhere?{payment_status:'Paid',sale_process:'Edit',payment_pending:0,paid_amount:held.sales_total}:{})}});
         const expected=await sales.findOne({_id:held._id});
         const register=fixture.db.collection('cashregister');
@@ -176,9 +179,15 @@ module.exports=async(page,fixture)=>{
         const reply=await response;
         console.log('STATE stale hold',reply.status(),(await sales.findOne({_id:held._id})).payment_status);
         assert.equal(reply.status(),409);
-        assert.equal((await reply.json()).data.code,'hold_changed');
+        const refusal=(await reply.json()).data;
+        assert.equal(refusal.code,'hold_changed');
+        if(amountMismatch)assert.equal(refusal.amountChanged,true);
         const prompt='#changed-hold[open]';
         await page.waitForSelector(prompt+' button:first-child:focus',{visible:true,timeout:8000});
+        if(amountMismatch){
+            assert.equal(await page.$eval('#changed-hold-title',el=>el.textContent),'Total pending review');
+            assert.deepEqual(await page.$$eval('#changed-hold-totals dd',els=>els.map(el=>el.textContent)),['39.99','40.00']);
+        }else assert.equal(await page.$('#changed-hold-totals'),null);
         assert.equal(await page.$eval(prompt+' button:last-child',el=>el.textContent),paidElsewhere?'Sales history':'Reload');
         assert.ok(await page.$eval(prompt+' button:first-child',el=>parseFloat(getComputedStyle(el).outlineWidth)>=2));
         assert.equal(await page.$('.toast-error'),null);
@@ -198,7 +207,8 @@ module.exports=async(page,fixture)=>{
             await page.waitForSelector('#sales',{visible:true,timeout:20000});
         }else{
             await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:45000}),page.keyboard.press('Enter')]);
-            await page.waitForFunction(()=>document.querySelector('#sales_description')?.value==='Collect tomorrow',{timeout:45000});
+            if(amountMismatch)await page.waitForFunction(()=>Number(document.querySelector('#grand_total')?.value)===40,{timeout:45000});
+            else await page.waitForFunction(()=>document.querySelector('#sales_description')?.value==='Collect tomorrow',{timeout:45000});
         }
         assert.equal(attempts,0);
         console.log('STATE recovery without replay',paidElsewhere?'history':'reload');

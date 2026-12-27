@@ -1668,6 +1668,40 @@ const processSale = async (
       paymentPending = effectiveDue;
     }
 
+    // A hold revision protects the stored order, not the amount displayed
+    // at the till. Single-method checkouts may have no split to validate.
+    // Bind the displayed bill to the same recalculated total we will persist.
+    if (
+      id &&
+      submittedPayload.expected_hold_revision !== undefined &&
+      paymentStatus !== 'Unpaid'
+    ) {
+      const displayed = submittedPayload.sales_total;
+      let previousMinor, currentMinor;
+      try {
+        currentMinor = currency.toMinor(salesTotalForDoc, currencyPolicy);
+        if (typeof displayed === 'number' || typeof displayed === 'string') {
+          previousMinor = currency.toMinor(displayed, currencyPolicy);
+        }
+      } catch {
+        // An unreadable or out-of-range amount must be reviewed too.
+      }
+      if (previousMinor === undefined || previousMinor !== currentMinor) {
+        return {
+          status: false,
+          message: 'Review the parked sale total before collecting payment.',
+          data: {
+            code: 'hold_changed',
+            stillParked: true,
+            amountChanged: true,
+            previousMinor,
+            currentMinor,
+            digits: currencyPolicy.currencyDigits,
+          },
+        };
+      }
+    }
+
     // Derive paid_amount and balance so Mongoose pre-save hook preserves PHP semantics
     let paidAmount = 0;
     let balance = 0;

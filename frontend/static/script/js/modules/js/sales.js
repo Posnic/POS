@@ -2345,9 +2345,31 @@ PosnicPro.sales = {
         const [back, refresh] = dialog.querySelectorAll('button');
         const route = location.hash;
         const canReload = bill.changedHold.stillParked && route === '#/sales/' + sales.editSaleId + '/hold';
-        dialog.querySelector('strong').textContent = text('lang_held_order_changed','This sale has changed');
+        dialog.querySelector('strong').textContent = bill.changedHold.amountChanged
+            ? text('lang_total_pending_review','Total pending review')
+            : text('lang_held_order_changed','This sale has changed');
         dialog.querySelector('#changed-hold-status').textContent = text('lang_not_saved','Not saved') +
             ' · ' + text('lang_check_payment_status','Check payment status');
+        const {amountChanged, previousMinor, currentMinor, digits} = bill.changedHold;
+        if (amountChanged && Number.isSafeInteger(currentMinor) && Number.isInteger(digits) && digits >= 0 && digits <= 4) {
+            const options = {minimumFractionDigits: digits, maximumFractionDigits: digits};
+            let format;
+            try { format = new Intl.NumberFormat(document.documentElement.lang || undefined, options); }
+            catch { format = new Intl.NumberFormat(undefined, options); }
+            const totals = document.createElement('dl');
+            totals.id = 'changed-hold-totals';
+            totals.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px;font-variant-numeric:tabular-nums';
+            for (const [label, amount] of [[text('lang_previous','Previous'), previousMinor], [text('lang_current','Current'), currentMinor]]) {
+                if (!Number.isSafeInteger(amount)) continue;
+                const term = document.createElement('dt'), value = document.createElement('dd');
+                term.textContent = label;
+                value.style.cssText = 'text-align:end;margin:0;font-weight:600';
+                value.textContent = format.format(amount / 10 ** digits);
+                totals.append(term, value);
+            }
+            dialog.querySelector('#changed-hold-question').before(totals);
+            dialog.setAttribute('aria-describedby','changed-hold-status changed-hold-totals changed-hold-question');
+        }
         dialog.querySelector('#changed-hold-question').textContent = text('lang_discard_unsaved_changes','Discard unsaved changes?');
         back.textContent = text('lang_back_title','Back');
         refresh.textContent = canReload ? text('lang_reload','Reload') : text('lang_sales_history','Sales history');
@@ -5952,7 +5974,14 @@ PosnicPro.sales.editSale = {
                 }
                 loader.find(".loadingSpinner:first").remove();
                 if (changed) {
-                    savedBill.changedHold = {id: SalesDocumentId, stillParked: response.data.stillParked === true};
+                    savedBill.changedHold = {
+                        id: SalesDocumentId,
+                        stillParked: response.data.stillParked === true,
+                        amountChanged: response.data.amountChanged === true,
+                        previousMinor: response.data.previousMinor,
+                        currentMinor: response.data.currentMinor,
+                        digits: response.data.digits
+                    };
                     PosnicPro.sales.reviewChangedHold();
                 }
             });

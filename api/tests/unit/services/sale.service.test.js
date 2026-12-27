@@ -2816,6 +2816,47 @@ describe('SalesService', () => {
       expect(salesRepository.save).not.toHaveBeenCalled();
     });
 
+    test.each(['199.99', '200.01', '', null, undefined, 'invalid', '1e101'])(
+      'refuses parked cash when displayed total %p differs before register or stock writes',
+      async (sales_total) => {
+        const updated_date = new Date('2026-01-01T00:00:00Z');
+        const doc = {
+          _id: SALE_ID,
+          items: [],
+          changes: [],
+          set: jest.fn(),
+          sales_id: 'SALE-7',
+          sale_process: 'Hold',
+          updated_date,
+          payment_status: 'Unpaid',
+          cashregister_id: '64f8f2f4c2b9c0a1e4b66666',
+        };
+        salesRepository.getById.mockResolvedValue(doc);
+        BaseModel.getDb.mockResolvedValue({
+          collection: () => ({ findOne: async () => makeItemDoc({ track_inventory: false }) }),
+        });
+        mockRegisterRepositoryInstance.beginParkedCheckout.mockResolvedValue({
+          attempt: 'attempt', finish: jest.fn(),
+        });
+        const result = await salesService.processSale(
+          makeSaleData({
+            register_id: '64f8f2f4c2b9c0a1e4b77777',
+            expected_hold_revision: updated_date.toISOString(),
+            sales_total,
+          }),
+          SALE_ID,
+          'Edit',
+          makeContext()
+        );
+        expect(result).toMatchObject({
+          status: false,
+          data: { code: 'hold_changed', stillParked: true, amountChanged: true, currentMinor: 20000, digits: 2 },
+        });
+        expect(mockRegisterRepositoryInstance.beginParkedCheckout).not.toHaveBeenCalled();
+        expect(salesRepository.save).not.toHaveBeenCalled();
+      }
+    );
+
     test.each(['Hold', 'KOT', 'Add', 'Edit'])(
       'unpaid %s reserves the receiving register before payment',
       async (sale_process) => {
@@ -2841,7 +2882,12 @@ describe('SalesService', () => {
         const reserve = mockRegisterRepositoryInstance.beginParkedCheckout;
         reserve.mockResolvedValue({ attempt: 'attempt', finish });
         const result = await salesService.processSale(
-          makeSaleData({ register_id: target }),
+          makeSaleData({
+            register_id: target,
+            ...(sale_process === 'Hold'
+              ? { expected_hold_revision: doc.updated_date.toISOString(), sales_total: '200.00' }
+              : {}),
+          }),
           SALE_ID,
           'Edit',
           makeContext()
