@@ -6594,6 +6594,22 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
+test('menu visibility lists explicit exclusions independently of selling channels and stock',async()=>{
+  await setMode('read');
+  const q="Could you show me the items that aren't visible on the online menu?";
+  await item('VISIBLE',{available_quantity:0,ecommerce:false});
+  for(const extra of [{is_deleted:true},{del_status:1},{branch_id:otherBranch},{license:new ObjectId()},{item_status:'draft'}])
+    await item('IGNORE',{show_on_menu:false,...extra});
+  const empty=await ask('Can you list products hidden from the online menu?');
+  assert.match(empty.answer,/No active items/,JSON.stringify(empty));
+  await item('MENU1',{name:'Tea',show_on_menu:false,ecommerce:true});
+  await item('MENU2',{name:'Coffee',show_on_menu:false,available_quantity:0});
+  const r=await ask(q);
+  assert.equal(r.intent,'item_availability',r.answer);
+  assert.deepEqual(r.presentation.rows,[['Coffee','MENU2','Off'],['Tea','MENU1','Off']]);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:q},{bearer:staffToken,status:403});
+});
 test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
   await setMode('read');
   await item('CK01',{name:'Coke',available_quantity:7,selling_price:40});
