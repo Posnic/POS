@@ -2501,6 +2501,12 @@ class AskPosnicController {
         stockFollowup && !stockFollowup.stockComparison ? stockFollowup.intent : undefined
       );
       if (catalogReview) return res.json({ type: 'success', data: catalogReview });
+      const defaultTax = await require('../services/ai-assist-catalog').defaultTaxRead(
+        req,
+        question,
+        preferences
+      );
+      if (defaultTax) return res.json({ type: 'success', data: defaultTax });
       const estimate = await require('../services/ai-assist-price-estimate').fromChat(
         req,
         question,

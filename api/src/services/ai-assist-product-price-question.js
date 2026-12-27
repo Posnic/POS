@@ -19,6 +19,9 @@ function productPriceQuestion(input) {
       text
     );
   const relative =
+    /^(?:(?:how much|price) (?:with|including|after|plus) (?:tax|gst|vat)(?: now)?|how much(?: is (?:it|that|this))? now)$/i.test(
+      text
+    ) ||
     /^(?:what (?:tax|gst|vat)(?: rate)? did you (?:apply|use)|what(?:'s| is) (?:its|that item's) (?:tax|gst|vat)(?: rate| amount)?|is (?:the )?(?:tax|gst|vat) included(?: in (?:that|this|the|its) price)?|does (?:that|this|the|its) price include (?:tax|gst|vat)|is (?:it|that|this|the price|that price) (?:inclusive|exclusive) of (?:tax|gst|vat))$/i.test(
       text
     );

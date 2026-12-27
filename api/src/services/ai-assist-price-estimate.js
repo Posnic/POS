@@ -738,6 +738,10 @@ async function followUp(req, text, subject, local) {
   if (quantityReply && !pendingCash) return null;
   // A catalog result identifies the item only. Never infer a quantity or
   // displace a checkout. Cash reviews reload the item by ID in this outlet.
+  if (price && target === 'it' && !counted && !subject && prior?.intent === 'catalog_review') {
+    const pending = await require('./ai-assist-item-tax').pendingPriceItem(req, prior);
+    if (pending) return { kind: 'price', lines: '1 x @item:' + pending, pendingTax: true };
+  }
   const savedProduct = require('./ai-assist-product-context').savedProduct(prior);
   const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
   const fromCatalog =
@@ -1622,7 +1626,8 @@ async function fromChat(req, question, prefs, selected) {
       } else {
         const answer =
           (detail || selected?.taxDetail) && draft.lines.length === 1
-            ? productPrice.explain(draft.lines[0], format, tax, total)
+            ? productPrice.explain(draft.lines[0], format, tax, total) +
+              (follow?.pendingTax ? '\nThe tax change is awaiting confirmation.' : '')
             : 'The total including tax is ' + total + '.';
         response = {
           intent: 'price_estimate',
@@ -1765,7 +1770,22 @@ async function fromChat(req, question, prefs, selected) {
     req,
     conversation_id,
     'assistant',
-    context ? { ...response, basket_context: context } : response
+    context
+      ? {
+          ...response,
+          basket_context: context,
+          ...(detail &&
+          !comparison &&
+          response.intent === 'price_estimate' &&
+          Array.isArray(context) &&
+          context.length === 1 &&
+          /^(?:what(?:'s| is)? (?:the |its |that item's )?(?:tax|vat|gst)\b|how much (?:is )?(?:the )?(?:tax|gst|vat)\b)/i.test(
+            question.trim()
+          )
+            ? { itemTaxQuestion: true }
+            : {}),
+        }
+      : response
   );
   return {
     ...response,
