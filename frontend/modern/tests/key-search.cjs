@@ -64,19 +64,50 @@ module.exports=async(page,db)=>{
     await click('#key-reset');
     await click('#close-guide');
     assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Alt+9');
+    const moreHint=async expected=>{
+        const summary='.kb-extra summary';
+        const hint=await page.$eval(summary,el=>({
+            text:el.querySelector('kbd')?.textContent,
+            assigned:el.getAttribute('aria-keyshortcuts'),
+            count:el.querySelectorAll('kbd').length
+        }));
+        assert.deepEqual(hint,{text:expected,assigned:expected.replace('Ctrl+','Control+'),count:1});
+        const geometry=await page.$eval(summary,el=>{
+            const lines=document.querySelector('.lines'),key=el.querySelector('kbd');
+            const height=lines.clientHeight;
+            key.style.display='none';
+            const withoutKey=lines.clientHeight;
+            key.style.removeProperty('display');
+            return {height,withoutKey,visible:key.offsetWidth>0};
+        });
+        assert.ok(geometry.visible && geometry.height===geometry.withoutKey,JSON.stringify(geometry));
+        const color=()=>page.$eval(summary,el=>getComputedStyle(el).backgroundColor);
+        await page.hover('#product-query');
+        const before=await color();
+        await page.hover(summary);
+        await page.waitForFunction((selector,prior)=>getComputedStyle(document.querySelector(selector)).backgroundColor!==prior,
+            {timeout:2000},summary,before);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/more-'+expected+'.png'});
+        await click(summary);
+        await page.waitForSelector('.kb-extra[open] .kb-menu',{visible:true});
+        await press('Escape');
+        assert.ok(await page.$('.kb-extra:not([open]) summary:focus'));
+    };
+    await moreHint('Alt+A');
     const chooseMore=async()=>{
         await click('#open-guide');
         await click('#edit-keys');
         await click('#key-action');
         await page.type(input,'mOrE');
         await press('Enter');
-        assert.equal(await current(),await page.$eval('.kb-extra summary',el=>el.textContent));
+        assert.equal(await current(),await page.$eval('.kb-extra summary',el=>el.firstChild.textContent));
     };
     await chooseMore();
     await page.focus('#key-choice');
     await custom();
     await click('#key-save');
     await click('#close-guide');
+    await moreHint('Ctrl+Shift+F8');
     await press('F2');
     await custom();
     await page.waitForSelector('.kb-extra[open] button:focus',{timeout:4000});
@@ -106,7 +137,7 @@ module.exports=async(page,db)=>{
     await chooseMore();
     await click('#key-reset');
     await click('#close-guide');
-    assert.equal(await page.$eval('.kb-extra summary',el=>el.getAttribute('aria-keyshortcuts')),'Alt+A');
+    await moreHint('Alt+A');
     assert.equal(await db.collection('sales').countDocuments(),0);
     console.log('Browse 11+, Escape, substring, keyboard, click, remap and restore passed');
 };

@@ -90,6 +90,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     noteHint.setAttribute('aria-hidden','true');
     get('#sale-note').append(noteHint);
     hints.set('Alt+8',noteHint);
+    const moreHint=make('kbd','');
+    moreHint.dir='ltr';
+    moreHint.setAttribute('aria-hidden','true');
+    more.firstElementChild.append(moreHint);
+    hints.set('page:keyboard-sale.more',moreHint);
     tools.append(more);
     const facts=make('div','kb-facts');
     foot.append(facts);
