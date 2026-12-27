@@ -53,6 +53,41 @@ module.exports=async(page,fixture)=>{
         console.log('STATE cash entry reachable while catalogue pending and after refresh');
     }
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/tender.png'});
+    if(process.argv.includes('--hold-labels')){
+        // Synthetic method names only. The normal renderer owns selection and layout.
+        await page.evaluate(()=>{
+            PosnicPro.configPaymentType=['Cash','Geschäftskundenüberweisung','بطاقة مصرفية','பரிசு அட்டை','信用卡']
+                .map(payment_value=>({payment_value,enabled:true}));
+            PosnicPro.sales.showPaymentMode();
+        });
+        for(const width of [1366,1024,960]){
+            await page.setViewport({width,height:768});
+            await page.evaluate(async()=>{
+                await document.fonts.ready;
+                document.getElementById('payment_id').scrollIntoView({block:'center',behavior:'instant'});
+                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            });
+            const modes=await page.evaluate(()=>{
+                const group=document.getElementById('payment_id'),bounds=group.getBoundingClientRect();
+                return [...group.querySelectorAll('.btn-payment-mode')].map(button=>{
+                    const box=button.getBoundingClientRect(),range=document.createRange();
+                    range.selectNodeContents(button);
+                    const text=range.getBoundingClientRect();
+                    return [Math.round(box.height),text.top>=box.top-1 && text.bottom<=box.bottom+1 &&
+                        text.left>=box.left-1 && text.right<=box.right+1,
+                        box.left>=bounds.left-1 && box.right<=bounds.right+1,
+                        button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))];
+                });
+            });
+            console.log('STATE payment mode labels',width,modes);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/methods-'+width+'.png'});
+            assert.equal(modes.length,5);
+            assert.ok(modes.every(([height,inside,fits,hit])=>height>=44 && inside && fits && hit));
+        }
+        assert.deepEqual(await sales.findOne({_id:held._id}),held);
+        assert.equal(await available(),before);
+        return;
+    }
     if(process.argv.includes('--hold-stale')){
         // A second operator changes the held order without changing its value.
         const changed=new Date(Math.max(Date.now(),Number(held.updated_date)+1000));
