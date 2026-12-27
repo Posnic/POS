@@ -586,7 +586,7 @@
         state.onchange = renderInstalled;
         search.oninput = renderInstalled;
         renderInstalled();
-        if (data.canManage) {
+        if (data.canManage && data.extensions.some(item => item.installed !== false)) {
           var updateNotice = document.createElement('div');
           updateNotice.className = 'alert alert-light border';
           updateNotice.setAttribute('role', 'status');

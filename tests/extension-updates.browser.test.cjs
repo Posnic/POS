@@ -15,7 +15,7 @@ test('extension update UI checks published versions and queues one update withou
         else if(p.url.endsWith('/installation/updates')){
           if(p.method==='POST'){updates++;pending={id:'example.deliveries',version:'1.1.0'};done({restartRequired:true});}
           else {checks++;if(failUpdates)fail({responseJSON:{error:{message:'Offline'}}});else done({updates:[{id:'example.deliveries',currentVersion:'1.0.0',version:'1.1.0',compatible:true},{id:'example.accounts',currentVersion:'1.0.0',version:'2.0.0',compatible:false}]});}
-        }else done({canManage:manage,extensions:[{id:'example.deliveries',displayName:'Deliveries',version:'1.0.0',enabled:true},{id:'example.accounts',displayName:'Accounts',version:'1.0.0',enabled:true}]});
+        }else done({canManage:manage,extensions:window.testExtensions || [{id:'example.deliveries',displayName:'Deliveries',version:'1.0.0',enabled:true},{id:'example.accounts',displayName:'Accounts',version:'1.0.0',enabled:true}]});
       }};
     });
     await page.addScriptTag({path:path.resolve('frontend/static/script/js/modules/js/extensions.js')});
@@ -42,5 +42,11 @@ test('extension update UI checks published versions and queues one update withou
     await page.evaluate(()=>{manage=false;return PosnicPro.extensions.showDataTablePage();});
     assert.equal(await page.evaluate(()=>window.checks),checks,'restricted staff must not query management updates');
     assert.equal(await page.getByRole('button',{name:'View updates',exact:true}).count(),0);
+    await page.evaluate(()=>{manage=true;window.testExtensions=[];return PosnicPro.extensions.showDataTablePage();});
+    assert.equal(await page.evaluate(()=>window.checks),checks,'empty shop must skip the feed');
+    assert.ok(await page.getByText('No extensions are enabled for this shop.').isVisible());
+    assert.equal(await page.getByText(/Unable to check updates/).count(),0);
+    await page.evaluate(()=>{window.testExtensions=[{id:'example.removed',displayName:'Removed app',version:'1.0.0',installed:false,enabled:false}];return PosnicPro.extensions.showDataTablePage();});
+    assert.equal(await page.evaluate(()=>window.checks),checks,'removed packages must skip the feed');
   }finally{await browser.close();}
 });
