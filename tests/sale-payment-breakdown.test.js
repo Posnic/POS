@@ -25,6 +25,17 @@ test('unpaid and historical mixed bills never invent collected money', () => {
   assert.deepEqual(rows({ payment_mode: 'Card', payment_status: 'Paid', sales_total: 500 }), [{ method: 'Card', amount: 500 }]);
 });
 
+test('credit receipts show collected tenders without exposing internal payment notes', () => {
+  const sale = { payment_mode: 'Credit', paid_amount: 19, external_sale: { paymentBasis: 'customer-credit' },
+    invoice_payment_receipts: [
+      { amount: 10, input: { method: 'Bank transfer', note: 'internal' } },
+      { amount: 9, input: { method: 'Bank transfer', reference: 'private' } }
+    ] };
+  assert.deepEqual(rows(sale), [{ method: 'Bank transfer', amount: 19 }]);
+  assert.deepEqual(rows({ ...sale, paid_amount: 20 }), []);
+  assert.deepEqual(rows({ ...sale, multi_payment: { Cash: 19 } }), [{ method: 'Cash', amount: 19 }]);
+});
+
 test('background bill payload retains recorded payment allocations', () => {
   const { buildBillPayload } = require('../api/src/helpers/bill-payload');
   const sale = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', paid_amount: 500,

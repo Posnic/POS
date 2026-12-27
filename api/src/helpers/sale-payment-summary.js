@@ -49,6 +49,22 @@
       result = collect(sale.captain_payments);
     if (result.length) return result;
     const method = String(sale.payment_mode || '').trim();
+    // Credit describes what was owed. Only recorded collections identify the tender.
+    if (
+      sale.external_sale?.paymentBasis === 'customer-credit' &&
+      Array.isArray(sale.invoice_payment_receipts) &&
+      sale.invoice_payment_receipts.length
+    ) {
+      const payments = collect(
+        sale.invoice_payment_receipts.map((entry) => ({
+          method: entry?.input?.method,
+          amount: entry?.amount,
+        }))
+      );
+      const total = payments.reduce((sum, row) => sum + row.amount, 0);
+      if (Math.round(total * 100) === Math.round(Number(sale.paid_amount) * 100)) return payments;
+      return [];
+    }
     // A legacy mixed label does not contain enough information to invent a split.
     if (!method || /[,;+]|\bmixed\b|\bsplit\b/i.test(method)) return [];
     let amount = sale.paid_amount;
