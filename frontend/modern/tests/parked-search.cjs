@@ -35,7 +35,8 @@ module.exports=async(page,{db})=>{
         {...sample,license:id()},
         {...sample,_id:completed,sale_process:'Add'},
         {...sample,sales_description:'<em>المساء</em> · 夕方 · மாலை '.repeat(16),customer_name:'Long basket',sales_id:'L-601',items:longItems,number_of_items:24,sales_total:24*items[0].total_amount},
-        ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i})),
+        ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i,
+            ...([4,22].includes(i)?{items:[],number_of_items:0,sales_total:0,items_total:0}:{})})),
         ...(process.argv.includes('--parked-layout')?[{...sample,
             customer_name:'مخبز الورد · Café Morgenstern · 東京店',sales_id:'HK-2048',sales_total:1234567.89}]:[])
     ]);
@@ -134,9 +135,11 @@ module.exports=async(page,{db})=>{
         await page.click('.kb-menu #parked');
         await waitCount(20);
         assert.match(await page.$eval('#parked-list p',el=>el.textContent),/read only/i);
-        await page.keyboard.type('H-9012');
-        await waitCount(1);
+        await page.keyboard.sendCharacter('H-9012');
         await press('ArrowDown');
+        await page.waitForSelector(row+':focus',{timeout:6000});
+        await waitCount(1);
+        assert.equal(await page.$('#resume-hold[open]'),null);
         await press('Enter');
         await page.waitForSelector('#resume-hold[open]',{visible:true});
         assert.ok(await page.$eval('#resume-hold',el=>['edit-held','collect-held','adjust-held'].every(id=>el.querySelector('#'+id).hidden)));
@@ -231,9 +234,12 @@ module.exports=async(page,{db})=>{
         assert.equal(await page.$eval('#key-action',el=>el.textContent),'Parked');
         await page.focus('#key-choice');
         await chord('j');
+        assert.ok(await page.$('#key-save:disabled'),'the basket finder already owns Alt+J');
+        await chord('u');
+        assert.ok(await page.$('#key-save:enabled'));
         await page.click('#key-save');
         await press('Escape');
-        await chord('j');
+        await chord('u');
         await waitCount(20);
         await press('Escape');
         console.log('STATE custom shortcut passed');
@@ -250,7 +256,37 @@ module.exports=async(page,{db})=>{
             await press('ArrowUp');
             assert.ok(await page.$eval(box,e=>e===document.activeElement));
             await snap('first-'+layout);
-            await page.keyboard.type('Guest');
+            await page.keyboard.sendCharacter('Gue');
+            await press('ArrowDown');
+            await page.keyboard.sendCharacter('st');
+            await waitCount(20);
+            assert.ok(await page.$(box+':focus'));
+            await press('Home');await press('End');
+            assert.equal(await page.$eval(box,e=>e.selectionStart),5);
+            await page.keyboard.press('Backspace');
+            await press('Enter');
+            await page.waitForSelector(row+':focus',{timeout:6000});
+            assert.equal(await page.$('#resume-hold[open]'),null);
+            const rowIndex=()=>page.$$eval('#parked-list .parked-entry',entries=>entries.findIndex(e=>e.contains(document.activeElement)));
+            assert.equal(await rowIndex(),0);
+            await press('ArrowRight');
+            const inspecting=()=>page.evaluate(()=>document.activeElement.matches('.parked-entry button:nth-child(2)'));
+            assert.ok(await inspecting());
+            await press('ArrowDown');
+            assert.equal(await rowIndex(),2,'skip an order without an Items action');
+            assert.ok(await inspecting());
+            await press('ArrowUp');assert.equal(await rowIndex(),0);
+            await press('PageDown');
+            assert.ok(await rowIndex()>1 && await rowIndex()<19);
+            assert.ok(await inspecting());
+            await snap('page-'+layout);
+            await press('End');assert.equal(await rowIndex(),18);
+            await press('ArrowDown');assert.equal(await rowIndex(),18);
+            assert.ok(await inspecting(),'navigation must not change Items to Resume');
+            await press('PageUp');assert.ok(await rowIndex()<18);
+            await press('Home');assert.equal(await rowIndex(),0);
+            await press('PageUp');assert.ok(await page.$(box+':focus'));
+            await page.keyboard.type('t');
             await waitCount(20);
             await page.waitForSelector('#more-parked:enabled',{visible:true});
             await page.waitForFunction(sel=>[...document.querySelectorAll(sel)].every(el=>el.innerText.includes('Guest')),{},row);

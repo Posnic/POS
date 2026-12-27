@@ -1,3 +1,4 @@
+import { rowTarget } from './row-navigation.mjs';
 import { chargeTotal } from './charges.mjs';
 import { tipLabel } from './tips.mjs';
 import { holdLabels } from './hold.labels.mjs';
@@ -43,6 +44,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     more.textContent=t('lang_load_more','Load more');
     const ordinaryHint=list.querySelector('p').textContent;
     const finish=t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.');
+    let focusFirst=false;
+    on(search,'blur',()=>{focusFirst=false;});
     let sequence=0,cursor,activeBasket=false,inspectOnly=false;
     const clearing=reviewClear && clearParked && mountClearParked(root,list,{
         t,on,reviewClear,clearParked,busy,locale,
@@ -118,7 +121,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 }
                 rows.append(row);
             }
-            if(focusNext){
+            if(focusFirst && document.activeElement===search && !before){
+                rows.firstElementChild?.firstElementChild.focus();
+            }else if(focusNext){
                 (rows.children[start]?.firstElementChild || rows.lastElementChild?.firstElementChild || search).focus();
             }
         }catch{
@@ -128,6 +133,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             }
         }finally{
             if(sequence===version){
+                focusFirst=false;
                 reload.disabled=false;
                 more.removeAttribute('aria-disabled');
             }
@@ -138,6 +144,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         // A list opened to check another order stays read-only for its lifetime.
         inspectOnly=activeBasket;
         list.querySelector('p').textContent=inspectOnly?t('lang_read_only','Read only')+' · '+finish:ordinaryHint;
+        focusFirst=false;
         search.value='';
         search.placeholder=matchMedia('(max-width: 30em)').matches?
             t('lang_search','Search'):search.getAttribute('aria-label');
@@ -155,6 +162,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         }
     });
     on(search,'input',()=>{
+        focusFirst=false;
         list.querySelector('p').hidden=true;
         ++sequence;
         clearTimeout(timer);
@@ -170,29 +178,56 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         if(e.isComposing || e.altKey || e.ctrlKey || e.metaKey)return;
         const row=e.target.closest('.parked-entry');
         const index=Array.prototype.indexOf.call(rows.children,row);
-        if(e.target===more && e.key==='ArrowUp'){
+        if(e.key==='Enter' && e.repeat){
+            e.preventDefault();
+            return;
+        }
+        if(e.target===more && (e.key==='ArrowUp' || e.key==='PageUp')){
             e.preventDefault();
             rows.lastElementChild?.firstElementChild.focus();
             return;
         }
         if(e.target!==search && index<0)return;
-        if(row && (e.key==='ArrowRight' || e.key==='ArrowLeft')){
+        if(e.target===search){
+            // Remember only the intent to focus for this query. Never open a
+            // hold on a delayed response, or move focus after the user leaves.
+            focusFirst=false;
+            if(['Enter','ArrowDown','PageDown'].includes(e.key)){
+                e.preventDefault();
+                if(rows.childElementCount)rows.firstElementChild.firstElementChild.focus();
+                else focusFirst=reload.disabled;
+            }
+            return;
+        }
+        if(e.key==='ArrowRight' || e.key==='ArrowLeft'){
             e.preventDefault();
             const forward=(e.key==='ArrowRight')===(getComputedStyle(row).direction==='ltr');
             (forward?row.lastElementChild:row.firstElementChild).focus();
-        }else if(e.key==='Enter' && e.target===search){
-            e.preventDefault();
-            if(!e.repeat)rows.firstElementChild?.firstElementChild.focus();
-        }else if(e.key==='ArrowDown' || e.key==='ArrowUp'){
-            e.preventDefault();
-            const next=index+(e.key==='ArrowDown'?1:-1);
-            if(next<0)search.focus();
-            else if(next===rows.childElementCount && !more.hidden)more.focus();
-            else if(rows.children[next]){
-                const column=row && e.target!==row.firstElementChild?1:0;
-                (rows.children[next].children[column] || rows.children[next].firstElementChild).focus();
-            }
+            return;
         }
+        if(!['Home','End','PageUp','PageDown','ArrowUp','ArrowDown'].includes(e.key))return;
+        e.preventDefault();
+        const target=rowTarget(row,e.key);
+        const upward=['PageUp','ArrowUp','Home'].includes(e.key);
+        const edge=e.key==='Home' || e.key==='End';
+        if(e.target!==row.firstElementChild){
+            // Some holds have no Items button. Staying in the preview
+            // column prevents the next Enter from resuming a sale.
+            const step=upward?'previousElementSibling':'nextElementSibling';
+            let candidate=target;
+            const back=upward?'nextElementSibling':'previousElementSibling';
+            while(candidate!==row && !candidate.children[1])candidate=candidate[back];
+            if(candidate===row && !edge){
+                candidate=row[step];
+                while(candidate && !candidate.children[1])candidate=candidate[step];
+            }
+            if(candidate)candidate.children[1].focus();
+            else if(upward)search.focus();
+            return;
+        }
+        if(target!==row || edge)target.firstElementChild.focus();
+        else if(upward)search.focus();
+        else if(!more.hidden)more.focus();
     });
     on(get('#close-parked'),'click',()=>list.close());
     on(reload,'click',()=>load());

@@ -1,3 +1,4 @@
+import { rowTarget } from './row-navigation.mjs';
 import { navigateMore } from './bill-actions.mjs';
 import { badgeLabels } from './seller.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
@@ -355,7 +356,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(vertical || jump){
             if(jump && [...bindings.mapping().values()].includes(bindings.chord(e)))return;
             e.preventDefault();
-            selectRow(basketTarget(current,key));
+            selectRow(rowTarget(current,key));
             qty()?.focus({preventScroll:true});
             return;
         }
@@ -379,24 +380,6 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(focused && lines.childElementCount)qty()?.focus({preventScroll:true});
         else if(!focused)search.focus();
     });
-    function basketTarget(current,key){
-        if(key==='Home')return lines.firstElementChild;
-        if(key==='End')return lines.lastElementChild;
-        const up=key==='ArrowUp' || key==='PageUp';
-        const sibling=up?'previousElementSibling':'nextElementSibling';
-        let row=current[sibling]||current;
-        if(key==='ArrowUp' || key==='ArrowDown')return row;
-        // Keep one row of context. Translated names and units can make
-        // neighbouring rows different heights, even in the same basket.
-        const origin=current.getBoundingClientRect();
-        const height=lines.clientHeight;
-        while(row[sibling]){
-            const box=row[sibling].getBoundingClientRect();
-            if((up?origin.bottom-box.top:box.bottom-origin.top)>height)break;
-            row=row[sibling];
-        }
-        return row;
-    }
     function selectRow(row){
         const old=get('.lines [data-current]');
         if(old!==row){
