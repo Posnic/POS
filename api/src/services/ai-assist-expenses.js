@@ -32,6 +32,23 @@ function expenseEntry(question) {
     .trim()
     .replace(/[.!।]$/, '')
     .replace(/^(?:please|could you|can you)\s+/i, '');
+  // Only normalize a complete, positive rupee amount. The existing parser
+  // still validates the outlet currency, category, precision and permissions.
+  const rupees =
+    /^(?:record|log|enter|add|book|post|create)\s+(.{1,60}?)\s+rupees?\s+(?:as|for|on)\s+(?:an? )?(.+?)\s+(cost|expense)$/i.exec(
+      text
+    );
+  if (rupees && !/\b(?:purchase|buying|supplier|unit|product|item|stock)\b/i.test(rupees[2])) {
+    const words = /^([a-z]+(?:[ -][a-z]+)??)(?: (hundred|thousand))?$/i.exec(rupees[1]);
+    let amount = rupees[1];
+    if (words) {
+      const count = require('./ai-assist-order-lines').spokenNumber(words[1]);
+      if (!count) return 'Record expense';
+      amount = String(count * (words[2]?.toLowerCase() === 'thousand' ? 1000 : words[2] ? 100 : 1));
+    }
+    if (!/^\d+(?:,\d{3})*(?:\.\d{1,2})?$/.test(amount)) return 'Record expense';
+    return 'Record INR ' + amount + ' for ' + rupees[2] + ' expense';
+  }
   const entry =
     /^(?:record|log|enter|add|book|post|create)\s+(.+?)\s+as\s+(?:an?\s+)?expense\s+for\s+(.+?)(?:\s+in\s+(?:the\s+)?(?:ledger|cash book))?$/i.exec(
       text

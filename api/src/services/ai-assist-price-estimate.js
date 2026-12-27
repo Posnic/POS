@@ -993,8 +993,13 @@ function productQuestion(text, question) {
     .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '');
   // Preserve complete on-hand requests, including "Loose Rice stock on hand".
   if (onHandItem(input)) return null;
+  const namedItem =
+    /^(?:(?:do )?(?:i|we|you) (?:already )?have|have (?:i|we|you) (?:already )?got|is there) (?:an? )?(?:item|product) (?:called|named) (.+?)(?: already)?$/i.exec(
+      input
+    );
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
+    namedItem ||
     /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:sell|carry|stock) (.+))$/i.exec(
       input
     ) ||
@@ -1180,12 +1185,84 @@ async function catalogPresence(req, name, prefs, question) {
   return { ...data, conversation_id };
 }
 
+// Menu listing and order-channel availability are separate item settings.
+function hiddenMenuList(text) {
+  const request = text
+    .toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:please|can you|could you|would you) )*/, '')
+    .replace(/^(?:(?:show|list|find|display)(?: me)?|which|what) /, '');
+  return /^(?:(?:all|the|our|my) )*(?:items|products|dishes)(?: (?:that|which))?(?: (?:are|have been))? (?:hidden|excluded|not (?:visible|shown|listed)|aren't (?:visible|shown|listed)) (?:from|on|in) (?:(?:the|my|our|customer|online|digital|qr) )*menu$/.test(
+    request
+  );
+}
+
+async function hiddenMenuItems(req, question, prefs) {
+  const manual =
+    'Open Inventory → Items and edit the item.\nCheck “Show on menu” to see whether it is listed.';
+  let data = { intent: 'help', answer: manual };
+  if (req.assistAccess.cloud) {
+    requireItems(req, prefs);
+    await dashboard.ensureContext(req);
+    const { licenseId: license, branchId: branch_id } = req.tenantContext;
+    const items = await req.db
+      .collection('items')
+      .find(
+        {
+          license,
+          branch_id,
+          ...require('./ask-posnic-catalog').activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          show_on_menu: false,
+        },
+        { projection: { name: 1, itemid: 1 } }
+      )
+      .sort({ name: 1, _id: 1 })
+      .limit(51)
+      .maxTimeMS(2000)
+      .toArray();
+    const answer =
+      items.length > 50
+        ? 'Showing the first 50 active items with “Show on menu” off at this outlet.'
+        : items.length
+          ? items.length +
+            ' active ' +
+            (items.length === 1 ? 'item has' : 'items have') +
+            ' “Show on menu” off at this outlet.'
+          : 'No active items have “Show on menu” off at this outlet.';
+    data = {
+      intent: 'item_availability',
+      answer,
+      summary: answer,
+      scope: { branch_id: String(branch_id) },
+    };
+    if (items.length)
+      data.presentation = {
+        version: 1,
+        title: 'Hidden from menu',
+        layout: 'basketCheck',
+        paginate: true,
+        columns: ['Item', 'SKU', 'Show on menu'],
+        rows: items
+          .slice(0, 50)
+          .map((item) => [String(item.name || '—'), String(item.itemid ?? '—'), 'Off']),
+      };
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  return { ...data, conversation_id };
+}
+
 async function fromChat(req, question, prefs, selected) {
   let text = question
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  if (readPrice && hiddenMenuList(text)) return hiddenMenuItems(req, question, prefs);
   const simulation =
     readPrice && (taxComparison.parse(text, true) || (await clarification.request(req, text)));
   let comparison = simulation?.scenario || selected?.comparison;
