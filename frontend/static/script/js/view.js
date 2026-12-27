@@ -185,9 +185,33 @@ $('[data-toggle="tooltip"]').on('click', function () {
     $(this).tooltip('hide');
 });
 
+// The legacy item editor is also opened from Purchasing. On direct kitchen
+// entry keep its native multi-selects live, and size their search boxes only
+// when the editor opens. Select2 reads the current options on first mount.
+function initialiseDashboardSelects() {
+    const controls = $('.select2');
+    const editor = document.getElementById('items_new');
+    if (!window.location.hash.startsWith('#/kot_v2/') || editor?.style.display !== 'none' ||
+        typeof MutationObserver !== 'function') {
+        controls.select2();
+        return;
+    }
+    const delayed = controls.filter('#items_new select[multiple]');
+    controls.not(delayed).select2();
+    if (!delayed.length) return;
+    const observer = new MutationObserver(() => {
+        if (editor.style.display === 'none') return;
+        observer.disconnect();
+        delayed.filter(function () {
+            return editor.contains(this) && !$(this).data('select2');
+        }).select2();
+    });
+    observer.observe(editor, { attributes: true, attributeFilter: ['style'] });
+}
+
 function setLocalValue() {
     $("body").tooltip({'delay': {show: 250, hide: 0}, selector: '[data-toggle="tooltip"]', container: 'body', placement: "top", trigger: 'hover'});
-    $(".select2").select2();
+    initialiseDashboardSelects();
     /*
      * The header showed a literal "null null".
      *
