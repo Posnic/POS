@@ -5761,6 +5761,19 @@ test('an unfamiliar question runs the model-selected read tool against the real 
   assert.equal(result.interpreted_by,'model');assert.equal(result.intent,'receipt_average');
   assert.match(result.answer,/82.00/);
 });
+test('shop-wide receipt limits give directions without disclosing data when Cloud is unavailable',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const count of ['3','three']){
+      const reply=await ask('Show last '+count+' receipts from all time');
+      assert.match(reply.answer,/Sales History for all dates\.\nSort newest first and check the first 3 receipts/,reply.answer);
+      assert.equal(reply.answer.includes('Cloud access unverified'),state==='unknown');
+      assert(!reply.customer_id&&!reply.recent_sales&&!reply.presentation&&!reply.proposal);
+    }
+  }
+});
+
 test('receipt counts keep shop-wide periods out of customer lookup',()=>{
   const {customerInvoices}=require('../../src/services/ask-posnic-routing');
   for(const period of ['all time','all-time','lifetime','the beginning','March 2025','May 12, 2025']){

@@ -3933,7 +3933,25 @@ class AskPosnicController {
               intent,
               preferences.response_language
             ) || data.answer;
-        if (intent === 'recent_sales' && data.cloud_offer === 'signup')
+        if (
+          intent === 'recent_sales' &&
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          recentLookup?.count &&
+          !recentLookup.single &&
+          !invoiceRequest &&
+          !require('../services/ai-assist-largest-bill').tenderNames(question).length &&
+          assistant.allTime.test(question)
+        ) {
+          const limit = require('../services/ai-assist-largest-bill').reportQuantity(
+            recentLookup.count
+          );
+          if (Number.isInteger(limit) && limit > 0 && limit <= 100)
+            data.answer =
+              (unverifiedCloud ? 'Cloud access unverified. ' : '') +
+              'Open Sales History for all dates.\nSort newest first and check the first ' +
+              limit +
+              (limit === 1 ? ' receipt.' : ' receipts.');
+        } else if (intent === 'recent_sales' && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'view',
             question,
