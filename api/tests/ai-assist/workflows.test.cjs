@@ -47781,7 +47781,8 @@ test('earnings clarification keeps the chosen period and distinguishes revenue, 
   assert.match(incomplete.answer,/missing.*cost|cost.*missing/i);
   if(process.env.EARNINGS_PROOF)fs.writeFileSync(process.env.EARNINGS_PROOF,JSON.stringify({question,choices:pick.suggestions,profit:profit.answer,breakdown:profit.presentation.rows,staffChoices:limited.suggestions,today:todayProfit.answer,revenue:revenue.answer,incomplete:incomplete.answer},null,2));
 });
-test('sales decline without dates reconciles the outlet day even when no bills were posted',async()=>{
+test('sales decline without dates reconciles the outlet day even when no bills were posted',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const question='Why are my sales dropping?';
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const yesterday=today.clone().subtract(1,'day');
@@ -62975,7 +62976,7 @@ test('business reviews reconcile monthly performance, year to date and private w
   const now=moment.tz('Asia/Kolkata');
   const day=n=>now.clone().startOf('month').subtract(n,'months').add(2,'hours').toDate();
   const branches=db.collection('branches'),users=db.collection('users');
-  const old=await branches.findOneAndUpdate({_id:branch},{$set:{pl_include_cashbook:true}});
+  const old=await branches.findOneAndUpdate({_id:branch},{$set:{pl_include_cashbook:true,time_zone:'Asia/Kolkata'}});
   t.after(()=>branches.replaceOne({_id:branch},old));
   const email='business-review@example.invalid';
   await users.updateOne({_id:owner},{$set:{email,'access.report.read':true}});
@@ -63074,6 +63075,7 @@ test('business reviews reconcile monthly performance, year to date and private w
 });
 
 test('sales forecasts backtest the same horizon and enforce outlet history restrictions',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const forecast=require('../../src/services/ai-assist-sales-forecast');
   const moment=require('moment-timezone');
   const jan=forecast.range('America/New_York',new Date('2024-01-01T05:00:00Z'));
