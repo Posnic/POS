@@ -5813,6 +5813,89 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog tax dialogue resolves the active duplicate and keeps pending and confirmed totals distinct', async () => {
+  const { read, standard, reduced, items } = await taxCorrectionFixture();
+  const sales = await ask('what is the sales today ?');
+  const chat = (question) => post('ask', { question, conversation_id: sales.conversation_id });
+  const command = 'add coke to the items price 40rs plus tax';
+  const created = await chat(command);
+  assert.match(created.answer, /18% default tax/);
+  const first = await read();
+  assert.equal((await chat(command)).intent, 'catalog_existing');
+  assert.match((await chat('what is its tax?')).answer, /18%.*\n.*47.20/);
+  const change = await chat('make it 5% instead');
+  assert.equal(change.catalog_kind, 'item_tax');
+  assert.ok(change.proposal);
+  assert.match((await chat('how much now?')).answer, /47.20.*\n.*awaiting confirmation/);
+  assert.deepEqual(await read(), first);
+  const confirm = (review) => post('reviews/' + review.proposal + '/confirm');
+  await confirm(change);
+  await confirm(change);
+  assert.equal(String((await read()).tax_id), String(reduced));
+  assert.match((await chat('how much including tax?')).answer, /INR 42.00/);
+  assert.match((await chat('what is the default tax?')).answer, /Standard GST.*18%/);
+  assert.match((await chat('is that what you used?')).answer, /different tax.*5%/);
+  const back = await chat('use default tax instead');
+  assert.match(back.answer, /5% to Standard GST.*18%/);
+  assert.equal((await read()).tax, 5);
+  await confirm(back);
+  await confirm(back);
+  const final = await read();
+  assert.equal(String(final.tax_id), String(standard));
+  assert.equal(final.selling_price, 40);
+  assert.equal(final.tax_type, 'exclusive');
+  assert.equal(
+    String((await db.collection('branches').findOne({ _id: branch })).default_tax),
+    String(standard)
+  );
+  assert.equal(await items.countDocuments({ ...scope, name: /^coke$/i }), 1);
+  assert.equal(
+    await db
+      .collection('price_history')
+      .countDocuments({ ...scope, item_id: first._id, field: 'tax' }),
+    2
+  );
+  assert.equal(await db.collection('sales').countDocuments(scope), 0);
+});
+test('catalog tax dialogue binds a default by id and rejects changed or missing defaults', async () => {
+  const { read, taxes } = await taxCorrectionFixture();
+  const made = await ask('add coke to the items price 40rs plus tax');
+  const chat = (question) => post('ask', { question, conversation_id: made.conversation_id });
+  const change = await chat('change its tax to 5%');
+  await post('reviews/' + change.proposal + '/confirm');
+  const before = await read();
+  const { insertedId } = await taxes.insertOne({ ...scope, name: 'Other GST', rate: 18 });
+  const back = await chat('apply the default tax');
+  assert.match(back.answer, /Standard GST/);
+  const branches = db.collection('branches');
+  await branches.updateOne({ _id: branch }, { $set: { default_tax: insertedId } });
+  await post('reviews/' + back.proposal + '/confirm', {}, { status: 409 });
+  assert.deepEqual(await read(), before);
+  await branches.updateOne({ _id: branch }, { $unset: { default_tax: '' } });
+  await chat('we have coke already ?');
+  const missing = await chat('use default tax instead');
+  assert.match(missing.answer, /No usable default tax/);
+  assert.ok(!missing.proposal);
+  assert.deepEqual(await read(), before);
+});
+test('catalog tax dialogue limits shorthand to direct tax reads and respects settings access', async (t) => {
+  const { read } = await taxCorrectionFixture();
+  const made = await ask('add coke to the items price 40rs plus tax');
+  const chat = (question) => post('ask', { question, conversation_id: made.conversation_id });
+  const before = await read();
+  for (const q of ['price with tax?', 'What if the tax is 5% instead?', 'Sales today']) {
+    await chat(q);
+    const out = await chat('change it to 5%');
+    assert.ok(!out.proposal, q);
+  }
+  assert.deepEqual(await read(), before);
+  const users = db.collection('users'),
+    prior = await users.findOne({ _id: cashier });
+  t.after(() => users.updateOne({ _id: cashier }, { $set: { access: prior.access } }));
+  await users.updateOne({ _id: cashier }, { $set: { 'access.setting.read': false } });
+  await post('ask', { question: 'what is the default tax?' }, { bearer: staffToken, status: 403 });
+});
+
 test('item tax correction binds the recent product, rate and component fields without changing the outlet default',async()=>{
  const {standard,reduced,items,fields,read}=await taxCorrectionFixture();
  const created=await ask('add coke to the items price 40rs plus tax');

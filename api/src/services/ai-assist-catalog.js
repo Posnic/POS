@@ -818,12 +818,96 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
         : '');
   return {
     intent: 'catalog_existing',
+    ...(item.active === true ? { catalog_kind: 'create' } : {}),
     catalogItemName: item.name,
     catalog_branch: String(req.tenantContext.branchId),
     answer,
     conversation_id,
     itemId: String(item._id),
   };
+}
+
+// Read the configured default by ID. A matching percentage or the
+// first configured rate is not evidence that a default was selected.
+async function defaultTaxRead(req, question, prefs) {
+  if (!req.assistAccess.cloud || req.body.cart_review || req.body.checkout_draft) return;
+  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const direct =
+    /^(?:what(?:'s| is)|show(?: me)?|check) (?:(?:the|our|my) )?(?:(?:outlet|branch|shop) )?default (?:tax|gst|vat)(?: rate)?$/.test(
+      text
+    );
+  const compare =
+    /^(?:is that what you (?:used|applied)|does (?:it|that item) use (?:the )?default tax)$/.test(
+      text
+    );
+  if (!direct && !compare) return;
+  const last =
+    req.body.conversation_id &&
+    (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
+  const scope = outlet(req);
+  const branch = String(scope.branch_id);
+  const previousDefault = last?.catalog_branch === branch && last.defaultTaxRead;
+  const id =
+    compare && previousDefault
+      ? last.defaultItem
+      : require('./ai-assist-product-context').productForRead(req, last);
+  if (compare && !previousDefault && (!id || !text.startsWith('does '))) return;
+  if (!platform.capabilityAllowed(prefs, 'insights', req.user))
+    fail('AI Assist insights are disabled for your role.', 403);
+  right(req, 'setting', 'read');
+  const db = await Base.getDb();
+  const rates = await require('./ai-assist-item-tax').configuredRates(
+    db,
+    req,
+    { useDefaultTax: true },
+    itemTax
+  );
+  const rate = rates.length === 1 && usableItemTax(rates[0]) ? rates[0] : null;
+  let answer = rate
+    ? 'Branch default tax: ' + rate.name + ' (' + Number(rate.rate) + '%).'
+    : 'No usable default tax is configured for this branch.';
+  if (compare && rate) {
+    right(req, 'item', 'read');
+    const item =
+      typeof id === 'string' &&
+      /^[a-f0-9]{24}$/i.test(id) &&
+      (await db.collection('items').findOne(
+        {
+          ...scope,
+          ...activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          _id: new ObjectId(id),
+          is_deleted: { $ne: true },
+        },
+        { projection: { name: 1, tax: 1, tax_id: 1 } }
+      ));
+    if (!item || !Number.isFinite(item.tax))
+      answer += '\nWhich item should I check? Give its name or SKU.';
+    else
+      answer +=
+        '\n' +
+        item.name +
+        (String(item.tax_id) === String(rate._id) && item.tax === Number(rate.rate)
+          ? ' uses this tax.'
+          : ' uses a different tax (' + item.tax + '%).');
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = {
+    intent: 'catalog_existing',
+    catalog_kind: 'tax',
+    catalog_branch: branch,
+    answer,
+    conversation_id,
+  };
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    defaultTaxRead: true,
+    defaultItem: id,
+    compareItemTax: compare,
+  });
+  return data;
 }
 
 function taxLabel(op) {
@@ -2555,7 +2639,7 @@ function canReadHistory(req, payload, preferences, destinations) {
       );
     if (kind === 'categorise') return read('category') && read('item');
     if (kind === 'category') return read('category');
-    if (kind === 'tax') return read('setting');
+    if (kind === 'tax') return read('setting') && (!payload.compareItemTax || read('item'));
     if (['group_pricing', 'loyalty_program'].includes(kind))
       return read('setting') && read('customer');
     if (['customer', 'customer_contact', 'customer_group'].includes(kind)) return read('customer');
@@ -2589,6 +2673,7 @@ function canReadHistory(req, payload, preferences, destinations) {
 }
 
 module.exports = {
+  defaultTaxRead,
   resumeAvailability,
   resumeCustomer,
   resumePrice,

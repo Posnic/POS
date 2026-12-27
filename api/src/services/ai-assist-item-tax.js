@@ -17,6 +17,12 @@ function parse(question) {
     )
   )
     return { kind: 'item_tax', manual: true };
+  if (
+    /^(?:use|apply|switch to|change (?:it|its tax) to) (?:the )?(?:branch |outlet )?default (?:tax|gst|vat)(?: rate)?(?: instead)?$/.test(
+      text
+    )
+  )
+    return { kind: 'item_tax', useDefaultTax: true };
   const edit =
     /^(?:change|update|set|edit) (?:(?:the )?tax (?:on|for) (.+?)|(.+?) tax|tax|(.+?)) (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent)( tax)?$/.exec(
       text
@@ -43,6 +49,8 @@ function parse(question) {
 
 function pendingRate(req, last) {
   if (
+    typeof req.body.conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
     last?.intent !== 'catalog_review' ||
     last.catalog_kind !== 'item_tax' ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
@@ -61,15 +69,34 @@ async function resume(req, question) {
     /^(?:(?:use|make it|actually,?) )?(\d+(?:\.\d+)?)\s*(?:%|percent)(?: tax)?(?: instead)?$/.exec(
       text
     );
-  if (!rate && !/^tax .{1,50}$/.test(text)) return null;
+  const change =
+    /^(?:change it to|set it to|make it|use) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: instead)?$/.exec(
+      text
+    );
+  if (!rate && !change && !/^tax .{1,50}$/.test(text)) return null;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
   const pending = pendingRate(req, last);
-  if (!pending) return null;
+  if (!pending) {
+    if (!change || !last?.itemTaxQuestion || req.body.cart_review) return null;
+    const id = require('./ai-assist-product-context').productForRead(req, last);
+    return id ? { kind: 'item_tax', rate: change[1], taxSubject: id } : null;
+  }
   const name = pending.names.find((n) => 'tax ' + n.toLowerCase() === text);
   if (!rate && !name) return null;
   return { kind: 'item_tax', rate: rate?.[1] ?? name, retryItem: pending.itemId };
+}
+
+async function configuredRates(db, req, op, itemTax) {
+  if (!op.useDefaultTax) return itemTax(db, req, op.rate);
+  const branch = await db
+    .collection('branches')
+    .findOne(
+      { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+      { projection: { default_tax: 1 } }
+    );
+  return branch?.default_tax ? itemTax(db, req, null, branch.default_tax) : [];
 }
 
 async function propose(req, db, question, op, { scope, itemTax, usableItemTax }) {
@@ -81,7 +108,16 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
   const pending = pendingRate(req, last);
   if (op.retryItem) id = pending?.itemId === op.retryItem ? pending.itemId : null;
   else if (pending) id = pending.itemId;
+  else if (
+    op.useDefaultTax &&
+    last?.defaultTaxRead &&
+    last.catalog_branch === String(scope.branch_id) &&
+    !req.body.checkout_draft &&
+    !req.body.cart_review
+  )
+    id = last.defaultItem;
   else id = await require('./ai-assist-product-context').productForEdit(req, db, last, op.kind);
+  if (op.taxSubject && (!last?.itemTaxQuestion || id !== op.taxSubject)) id = null;
   const selector = op.target
     ? { name: op.target }
     : typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)
@@ -133,8 +169,10 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     !Number.isFinite(item.tax)
   )
     return reply('Open this product in Items to review its tax settings. Nothing changed.');
-  const rates = await itemTax(db, req, op.rate);
+  const rates = await configuredRates(db, req, op, itemTax);
   if (rates.length !== 1 || !usableItemTax(rates[0]) || !Array.isArray(rates[0].tax_fields ?? [])) {
+    if (op.useDefaultTax)
+      return reply('No usable default tax is configured for this branch. Nothing changed.');
     const ambiguous = rates.length > 1;
     const options = (ambiguous ? rates : await itemTax(db, req, null)).filter(
       (r) => usableItemTax(r) && Array.isArray(r.tax_fields ?? [])
@@ -233,7 +271,7 @@ async function confirm(
   const saved = () =>
     items.findOne({ ...match, ...after, tax_revision: _id, tax_type: before.tax_type });
   if (row.state === 'pending') {
-    const rates = await itemTax(db, req, op.rate);
+    const rates = await configuredRates(db, req, op, itemTax);
     if (
       rates.length !== 1 ||
       String(rates[0]._id) !== String(after.tax_id) ||
@@ -302,4 +340,30 @@ async function confirm(
     automatic: false,
   });
 }
-module.exports = { parse, resume, propose, confirm };
+async function pendingPriceItem(req, last) {
+  if (
+    typeof req.body.conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
+    last?.intent !== 'catalog_review' ||
+    last.catalog_kind !== 'item_tax' ||
+    last.catalog_branch !== String(req.tenantContext.branchId) ||
+    !/^[a-f0-9]{24}$/i.test(last.proposal) ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const rows = (await require('../models/base.model').getDb()).collection('assist_proposals');
+  const pending = await rows.findOne(
+    {
+      _id: new ObjectId(last.proposal),
+      session: access.session(req),
+      state: 'pending',
+      'op.kind': 'item_tax',
+      conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
+      expires: { $gt: new Date() },
+    },
+    { projection: { itemId: 1 } }
+  );
+  return pending?.itemId && String(pending.itemId);
+}
+module.exports = { parse, resume, propose, confirm, configuredRates, pendingPriceItem };
