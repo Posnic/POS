@@ -77,6 +77,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.equal(label,buyers?'Quote number or customer':'Quote number');
     await wait(list+' button');
     assert.equal(await page.$eval(list,e=>e.childElementCount),10);
+    await require('./document-pages.cjs')(page,'quote');
     await page.click('#quote-browser footer button:last-child');
     await page.waitForFunction(list=>document.querySelector(list).childElementCount===2,{},list);
     await snap('quotes-second-page');

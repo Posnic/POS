@@ -117,6 +117,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.equal(await page.$eval(list,e=>e.childElementCount),10);
     assert.match(await page.$eval(list,e=>e.innerText),/JPY\s*41(?![.])/);
     await snap('invoices-first-page');
+    await require('./document-pages.cjs')(page,'invoice');
     await page.click('#invoice-browser footer button:last-child');
     await page.waitForFunction(list=>document.querySelector(list).childElementCount===2,{},list);
     await snap('invoices-second-page');
@@ -214,6 +215,10 @@ async function widths(page,db,doc,snap,wait,press){
             await snap(name);
         };
         await check('list');
+        if(lang==='ar')assert.deepEqual(await page.$eval(row+' bdi',el=>{
+            const style=getComputedStyle(el);
+            return [style.direction,style.textAlign];
+        }),['ltr','right']);
         assert.ok(await page.$eval(row+' bdi',e=>e.clientHeight<=3*parseFloat(getComputedStyle(e).fontSize)*1.5));
         await press('ArrowDown');
         await wait(row+':focus');

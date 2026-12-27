@@ -1593,6 +1593,41 @@
     .modern-sale #invoice-browser.invoice-lookup .qb-detail dt small { margin-top:3px; }
 }
 
+/* The reference itself is LTR. Align its edge with the reading order of the list. */
+.modern-sale :is(#quote-browser,#invoice-browser) .qb-rows button:dir(rtl) > bdi { text-align:right; }
+
+/* On wide tills keep routine documents aligned across a single row.
+   Invoices with an outstanding balance retain their due-date breakdown. */
+@media (min-width:960px) {
+    .modern-sale :is(#quote-browser,#invoice-browser)[open]:has(> form:not([hidden])) {
+        width:min(60rem,96vw);
+    }
+    .modern-sale :is(#quote-browser,#invoice-browser) > form:not(:has(details[open])) {
+        grid-template-columns:minmax(0,1fr) auto auto auto;
+        align-items:end;
+    }
+    .modern-sale :is(#quote-browser,#invoice-browser) > form:not(:has(details[open])) summary {
+        padding-inline:12px;
+    }
+    .modern-sale :is(#quote-browser,#invoice-browser)[open] .qb-rows button:not(:has(b)) {
+        grid-template-columns:minmax(0,17fr) minmax(0,42fr) minmax(0,16fr) minmax(0,25fr);
+        align-items:center;
+        padding-block:9px;
+        min-height:50px;
+        margin-bottom:4px;
+        border-radius:8px;
+        overflow-wrap:anywhere;
+    }
+    .modern-sale :is(#quote-browser,#invoice-browser)[open] .qb-rows button:not(:has(b)) > bdi { grid-area:1 / 1; }
+    .modern-sale :is(#quote-browser,#invoice-browser)[open] .qb-rows button:not(:has(b)) > span { grid-area:1 / 2; }
+    .modern-sale :is(#quote-browser,#invoice-browser)[open] .qb-rows button:not(:has(b)) > small:first-of-type { grid-area:1 / 3; }
+    .modern-sale :is(#quote-browser,#invoice-browser)[open] .qb-rows button:not(:has(b)) > strong {
+        grid-area:1 / 4;
+        text-align:end;
+        font-variant-numeric:tabular-nums;
+    }
+}
+
 .modern-sale #invoice-browser .invoice-payment {
     display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:flex-end;
     padding-block:12px; border-block-start:var(--edge); overflow-wrap:anywhere;

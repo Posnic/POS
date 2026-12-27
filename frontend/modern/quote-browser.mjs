@@ -121,6 +121,10 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     get('summary').textContent=t('lang_filter','Filter');
     prev.textContent=t('lang_previous','Previous');
     next.textContent=t('lang_next','Next');
+    for(const [button,key] of [[prev,'PageUp'],[next,'PageDown']]){
+        button.setAttribute('aria-keyshortcuts',key);
+        button.title=button.textContent+' · '+key;
+    }
     close.textContent=t('lang_close_title','Close');
     back.textContent=t('lang_back_title','Back');
     retry.textContent=t('lang_retry','Retry');
@@ -806,7 +810,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     // Queue navigation only for the current query. Never queue an open action.
     let loadingPage,steps=0;
     const cancelSearch=()=>{clearTimeout(timer);timer=undefined;steps=0;};
-    async function load(target=1,focus=false){
+    async function load(target=1,focus=false,position=0){
         cancelSearch();
         const request=begin();
         const filters=[fields.from.value,fields.to.value,fields.state.value,fields.sort.value!=='recent'].filter(Boolean).length;
@@ -828,6 +832,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             if(to)query.to=client.zone?to:new Date(to+'T23:59:59.999').toISOString();
             if(copies())query.copies=true;
             loadingPage=request;
+            steps=position;
             const {rows,meta}=await client.read(query);
             if(!live(request))return;
             hasCopies=copies() || meta.hasCopies===true;
@@ -922,6 +927,21 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         load(localFilters[origin]?.page || 1);
     });
     on(form,'change',e=>{if(e.target!==input)load();});
+    // Keep native page scrolling in the detail, filter and date controls.
+    // Row position follows the user across pages, even on a short last page.
+    on(panel,'keydown',event=>{
+        if(event.key!=='PageDown' && event.key!=='PageUp')return;
+        if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || form.hidden || footer.hidden)return;
+        if(event.target!==input && !list.contains(event.target) && !footer.contains(event.target))return;
+        const forward=event.key==='PageDown';
+        if((forward?next:prev).disabled)return;
+        event.preventDefault();
+        if(event.repeat)return;
+        const position=Math.max(0,Array.from(list.children).indexOf(event.target));
+        input.focus({preventScroll:true});
+        void load(page+(forward?1:-1),false,position+1);
+    });
     on(input,'keydown',e=>{
         if(e.isComposing || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)return;
         if(steps && e.key==='ArrowUp'){
