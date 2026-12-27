@@ -3458,3 +3458,108 @@ test('desktop counter readiness uses the actual bill poll without sending paper'
     else process.env.KIOSK_API_KEY = previous;
   }
 });
+test('mobile item and sale discounts credit active branch staff once without changing the cashier', async () => {
+  const team = require('../src/services/sales-team');
+  const scope = team.scope(branch.license, branch._id);
+  const doc = await team.read(db, scope);
+  const person = { id: 'desk-a', name: 'Test Seller', code: 'A123', badge: 'aa11', active: true };
+  const filter = { _id: doc._id };
+  const saved = await db.collection('settings').findOne(filter);
+  const before = user.access.pos.discount_apply;
+  try {
+    user.access.pos.discount_apply = true;
+    await db
+      .collection('branches')
+      .updateOne({ _id: branch._id }, { $set: { sales_team_enable: true } });
+    await db
+      .collection('settings')
+      .replaceOne(
+        filter,
+        {
+          ...doc,
+          people: [person, { ...person, id: 'old', code: 'B123', active: false }],
+          mode: 'required',
+        },
+        { upsert: true }
+      );
+    const { shop } = await mobile.bootstrap(req);
+    assert.equal(shop.saleActions.discount, true);
+    assert.deepEqual(shop.saleActions.people, [{ id: person.id, name: person.name }]);
+    const data = sale({
+      snapshotVersion: shop.snapshotVersion,
+      receipt: 'actions948',
+      total: 1785,
+      tax: 85,
+      payment: { method: 'cash', received: 2000, change: 215 },
+    });
+    const line = { ...data.cart.lines[0], quantity: 1 };
+    data.cart.lines = [
+      {
+        ...line,
+        details: { discount: { kind: 'percent', value: 1000 }, receiptNote: 'Gift wrap' },
+        savings: { item: 100, sale: 95 },
+      },
+      { ...line, id: crypto.randomUUID(), savings: { item: 0, sale: 105 } },
+    ];
+    data.cart.details = {
+      sellerId: person.id,
+      discount: { kind: 'fixed', value: 200 },
+      receiptNote: 'Thanks',
+      staffNote: 'PRIVATE948',
+    };
+    const send = (payload) =>
+      mobile.ingest({ ...req, body: { sale: payload, idempotencyKey: payload.id } });
+    const bad = structuredClone(data);
+    bad.cart.lines[0].savings.sale++;
+    await assert.rejects(send(bad), /allocations/);
+    const other = structuredClone(data);
+    other.cart.details.sellerId = 'old';
+    await assert.rejects(send(other), /Invalid sale detail/);
+    await db.collection('settings').updateOne(filter, { $set: { 'people.0.active': false } });
+    await assert.rejects(send(data), /active salesperson/);
+    await db.collection('settings').updateOne(filter, { $set: { 'people.0.active': true } });
+    const ack = await send(data);
+    assert.equal((await send(data)).serverId, ack.serverId);
+    const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.equal(stored.salesperson_credit.id, person.id);
+    assert.equal(String(stored.created_by_id), String(user._id));
+    assert.equal(stored.sales_description, 'Thanks');
+    const payload = require('../src/helpers/bill-payload');
+    const receiptDoc = payload.receiptDocument(stored,branch,payload.buildBillPayload(stored,branch));
+    assert.equal(receiptDoc.sales_description,'Thanks');
+    assert.equal(receiptDoc.items[0].receipt_item_note,'Gift wrap');
+    assert.ok(!JSON.stringify(receiptDoc).includes('PRIVATE948'));
+    assert.equal(stored.items[0].item_description, 'Gift wrap');
+    assert.equal(stored.discount, 3);
+    assert.equal(stored.tax, 0.85);
+    assert.equal(stored.sales_total, 17.85);
+    assert.ok(!JSON.stringify(stored).includes('PRIVATE948'));
+    const [r] = (await mobile.receipts({ ...req, query: { q: data.receipt } })).receipts;
+    assert.equal(r.lines[0].returnKey, line.id);
+    assert.equal(r.salesperson.id, person.id);
+    assert.equal(r.receiptNote, 'Thanks');
+    assert.equal(r.lines[0].receiptNote, 'Gift wrap');
+    assert.equal(r.lines[0].itemSavings, 100);
+    assert.equal(r.lines[0].saleSavings, 95);
+    assert.ok(!JSON.stringify(r).includes('PRIVATE948'));
+    const returns = require('../src/services/mobile-returns');
+    const review = await returns.preview({
+      ...req,
+      body: {
+        journal: r.returnJournal,
+        count: 0,
+        reason: 'Gift',
+        selection: [{ key: r.lines[0].returnKey, quantity: 1, damaged: false }],
+      },
+    });
+    assert.equal(review.amount, 845);
+  } finally {
+    if (before === undefined) delete user.access.pos.discount_apply;
+    else user.access.pos.discount_apply = before;
+    await db
+      .collection('branches')
+      .updateOne({ _id: branch._id }, { $unset: { sales_team_enable: '' } });
+    if (saved) await db.collection('settings').replaceOne(filter, saved);
+    else await db.collection('settings').deleteOne(filter);
+  }
+});
