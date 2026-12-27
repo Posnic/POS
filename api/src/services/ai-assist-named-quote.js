@@ -9,6 +9,7 @@ function parse(text) {
     );
   if (
     !head ||
+    require('./ask-posnic-reorder.service').outletForecast(text) ||
     /\b(?:cash|payment|paid|print|checkout|convert|invoice|send|email|discount)\b/i.test(head[1])
   )
     return;

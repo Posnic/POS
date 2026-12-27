@@ -93,6 +93,17 @@ function permittedDirections(user, route, text, workflow, features) {
 }
 function directionDestination(question) {
   const topic = directionQuestion(question);
+  const serviceSetup = topic.replace(
+    /^(?:how (?:to|(?:do|can|should) (?:i|we))|can (?:i|we)|(?:i|we) (?:need|want) to) /,
+    ''
+  );
+  if (
+    serviceSetup !== topic &&
+    /^(?:configure|add|create|set up|sell) (?:a |a new )?service(?: item)?(?: here)?(?: (?:without (?:tracking|monitoring)|(?:that|which) (?:does not|doesn t|won t|will not) (?:track|monitor)) (?:inventory|stock)(?: levels| quantities)?)?$/.test(
+      serviceSetup
+    )
+  )
+    return 'service item setup';
   if (
     /^how (?:to|(?:do|can) (?:i|we)) (?:record|add|enter|log|post) (?:an? )?(?:(?!purchase |supplier |item |product )[a-z]+ )?expense$/.test(
       topic
