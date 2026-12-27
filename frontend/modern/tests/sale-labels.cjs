@@ -47,8 +47,26 @@ module.exports=async function saleLabels(page){
         assert.ok(await page.$eval('.lines',el=>el.clientHeight>=180));
         if(process.env.BOARD)await page.screenshot({path:path.join(process.env.BOARD,locale+'-short.png')});
         await page.keyboard.press('Escape');
-        await page.select('.layout-choice','keyboard');
+        await page.select('.layout-choice','grid');
+        await page.setViewport({width:320,height:568});
+        await page.keyboard.down('Alt');await page.keyboard.press('j');await page.keyboard.up('Alt');
+        await page.waitForSelector('#basket-finder input:focus',{timeout:5000});
+        await page.keyboard.type('rois');
+        await page.waitForSelector('#basket-matches [aria-selected=true]',{timeout:4000});
+        if(process.env.BOARD)await page.screenshot({path:path.join(process.env.BOARD,locale+'-finder.png')});
+        assert.ok(await page.$eval('#basket-finder',dialog=>{
+            const text=document.createRange();
+            text.selectNodeContents(dialog.querySelector('button'));
+            return dialog.scrollWidth<=dialog.clientWidth && text.getClientRects().length===1;
+        }));
+        await page.click('#basket-matches strong');
+        await page.waitForSelector('.lines > div:focus-within',{visible:true,timeout:4000});
+        assert.ok(await page.$eval('.lines > div:focus-within',row=>{
+            const rect=row.getBoundingClientRect();
+            return rect.bottom>0 && rect.top<innerHeight && rect.right<=innerWidth+1 && rect.left>=-1;
+        }));
         await page.setViewport({width:1024,height:768});
+        await page.select('.layout-choice','keyboard');
         const remap=async reset=>{
             await page.click('#open-guide');
             await page.click('#edit-keys');

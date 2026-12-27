@@ -1,3 +1,4 @@
+import { mountBasketFinder } from './basket-finder.mjs';
 import { sellerSearch } from './seller-search.mjs';
 import { cartLabels, cashLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount, receiptAction } from './keyboard.mjs';
@@ -95,7 +96,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
       </button>
       <aside id="sale-cart" aria-label="Cart">
         <div class="cart-heading">
-          <h1>Cart</h1><bdi class="line-count"></bdi>
+          <h1>Cart</h1><button type="button" class="line-count" id="find-basket-line" aria-haspopup="dialog" disabled></button>
           <button id="open-customer-display" type="button" hidden></button>
           <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
           <button id="back-products" aria-controls="products">Back to products</button>
@@ -1091,6 +1092,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     }
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
+        get('#find-basket-line').disabled=!cart.size || cameraOpen || scanning || pending || uncertain;
         get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
         refreshShiftAvailability();
         if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
@@ -1182,7 +1184,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         review.textContent = cashReview;
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
-        get('.line-count').textContent=cart.size ? t('lang_lines','Lines')+' · '+number(cart.size) : '';
+        const countButton=get('#find-basket-line');
+        countButton.textContent=cart.size ? t('lang_lines','Lines')+' · '+number(cart.size) : '';
+        countButton.setAttribute('aria-label',countButton.textContent+' · '+countButton.title);
         openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)
             ? viewCart : count ? viewCart + ' (' + count + ')' : viewCart;
         amountDue(cart.size ? '…' : money(0));
@@ -2032,6 +2036,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             return {kind:cart.size?'pending':'empty'};
         }
     });
+    mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact,revealLine});
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
     shelf();
     update();

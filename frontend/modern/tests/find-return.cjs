@@ -16,6 +16,33 @@ module.exports=async function findReturn(page,{db}){
         await page.waitForFunction(n=>document.querySelectorAll('.lines > div').length===n &&
             document.querySelector('#kb-save:enabled'),{timeout:8000},i+1);
     }
+    const jump=async()=>{
+        await page.keyboard.down('Alt');await press('j');await page.keyboard.up('Alt');
+        await wait('#basket-finder input:focus');
+    };
+    const basketBefore=await page.$eval('.lines',el=>el.innerText);
+    await jump();
+    assert.equal((await page.$$('#basket-matches [role=option]')).length,12);
+    await page.keyboard.type('jUiCe');
+    await press('ArrowDown');
+    await shot('find-juice');
+    await press('Enter');
+    await wait('.lines [data-current] [role=spinbutton]:focus');
+    assert.ok(await page.$eval('.lines [data-current]',el=>el.textContent.includes('Guava juice')));
+    await jump();
+    await page.keyboard.type('missing');
+    await press('Enter');
+    assert.ok(await page.$('#basket-finder[open]'));
+    await press('Escape');
+    await page.waitForSelector('#basket-finder',{hidden:true,timeout:3000});
+    assert.ok(await page.$eval('.lines [data-current]',el=>el.textContent.includes('Guava juice')));
+    await page.click('#find-basket-line');
+    await wait('#basket-finder input:focus');
+    await page.keyboard.type('rOi');
+    await page.click('#basket-matches strong');
+    await wait('.lines > div:first-child [role=spinbutton]:focus');
+    assert.equal(await page.$eval('.lines',el=>el.innerText),basketBefore);
+    await press('Escape');
     // Inspect a long basket before paying. Page movement is by visible rows,
     // and must not change the order or edit the wrong quantity.
     const selected=()=>page.$eval('.lines',list=>{

@@ -16,6 +16,12 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     const parkedId='page:keyboard-sale.parked';
     const parked=get('#parked');
     const optionalDefaults=new Map();
+    const basketId='page:keyboard-sale.find-basket-line';
+    const basket=get('#find-basket-line');
+    if(basket){
+        actions.push([basketId,basket.title,'#find-basket-line']);
+        optionalDefaults.set(basketId,'Alt+J');
+    }
     const shiftId='page:keyboard-sale.shift';
     if(get('#review-shift')){
         actions.push([shiftId,t('lang_register_summary','Register Summary'),'#review-shift']);
@@ -313,6 +319,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (keyboard?.paymentKey?.(id,key)) return;
         const target = keyboard?.previewTarget?.(id) || get(selector);
         if (!target || target.disabled) return;
+        if(id===basketId){target.click();return;}
         if(id===moreId){
             if(compact.matches)showCart(true);
             keyboard.openMore(target);
