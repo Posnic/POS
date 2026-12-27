@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "ভুল করে এন্ট্রি করা হয়েছে",
   "lang_kot_reason_duplicate_order": "একই অর্ডার দুবার হয়েছে",
   "lang_kot_reason_customer_left": "ক্রেতা চলে গেছেন",
+  "lang_kot_portions_pending": "বাকি",
+  "lang_kot_serve_portion": "পরিবেশন করুন",
   "lang_item_unavailable": "আইটেম উপলব্ধ",
   "lang_item_unavailable_for_purchase": "আইটেম ক্রয়ের জন্য উপলব্ধ",
   "lang_largest_refund": "বৃহত্তম ফেরত",

@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "غلطی سے درج ہوا",
   "lang_kot_reason_duplicate_order": "آرڈر دو بار درج ہوا",
   "lang_kot_reason_customer_left": "گاہک چلے گئے",
+  "lang_kot_portions_pending": "باقی",
+  "lang_kot_serve_portion": "پیش کریں",
   "lang_item_unavailable": "آئٹم دستیاب",
   "lang_item_unavailable_for_purchase": "خریداری کے لئے دستیاب آئٹم",
   "lang_largest_refund": "سب سے بڑی واپسی",

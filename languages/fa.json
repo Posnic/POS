@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "به اشتباه ثبت شد",
   "lang_kot_reason_duplicate_order": "سفارش تکراری",
   "lang_kot_reason_customer_left": "مشتری رفت",
+  "lang_kot_portions_pending": "در انتظار",
+  "lang_kot_serve_portion": "سرو",
   "lang_item_unavailable": "مورد در دسترس نیست",
   "lang_item_unavailable_for_purchase": "مورد برای خرید در دسترس نیست",
   "lang_largest_refund": "بزرگترین بازپرداخت",

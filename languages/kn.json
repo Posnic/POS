@@ -5563,6 +5563,8 @@
   "lang_kot_reason_entry_error": "ತಪ್ಪಾಗಿ ನಮೂದಿಸಲಾಗಿದೆ",
   "lang_kot_reason_duplicate_order": "ಆರ್ಡರ್ ಎರಡು ಬಾರಿ ದಾಖಲಾಗಿದೆ",
   "lang_kot_reason_customer_left": "ಗ್ರಾಹಕರು ಹೊರಟಿದ್ದಾರೆ",
+  "lang_kot_portions_pending": "ಬಾಕಿ",
+  "lang_kot_serve_portion": "ಬಡಿಸಿ",
   "lang_item_unavailable": "ಐಟಂ ಲಭ್ಯವಿಲ್ಲ",
   "lang_item_unavailable_for_purchase": "ಐಟಂ ಖರೀದಿಗೆ ಲಭ್ಯವಿಲ್ಲ",
   "lang_largest_refund": "ದೊಡ್ಡ ಮರುಪಾವತಿ",

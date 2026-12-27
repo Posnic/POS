@@ -699,6 +699,28 @@
     }
     setInterval(updateElapsed, 15000);
     document.addEventListener('visibilitychange', updateElapsed);
+    function serveButton(line) {
+        const t = (key,fallback)=>P.i18n.t(key,fallback);
+        const numbers = floorLocale().numbers;
+        const done = line.remaining <= 0;
+        const progress = '\u2066' + numbers.format(line.served) + '/' + numbers.format(line.quantity) + '\u2069';
+        const label = done ? '✓ ' + t('lang_kot_workspace_served','Served') :
+            line.held ? t('lang_send_now','Send now') :
+            line.quantity === 1 ? t('lang_kot_workspace_serve','Mark served') :
+            t('lang_kot_serve_portion','Serve') + ' ' + numbers.format(Math.min(1,line.remaining)) + ' · ' + progress;
+        return button(label,'serve','data-line="' + esc(line.id) + '" aria-label="' +
+            esc(label + ' · ' + line.name) + '"' + (done?' disabled':'') + (line.held?' data-held':''));
+    }
+    function serviceControls(sale) {
+        const lines = (sale.restaurant_details?.rounds || []).flatMap(round=>round.items);
+        const pending = lines.reduce((sum,line)=>sum + Math.max(0,Number(line.remaining)||0),0);
+        const ready = lines.some(line=>!line.held && line.remaining>0);
+        const label = P.i18n.t('lang_kot_portions_pending','Pending') + ' · ' + floorLocale().numbers.format(pending);
+        const all = isTakeaway(sale) ? P.i18n.t('lang_takeaway_given','Given to customer') :
+            P.i18n.t('lang_serve_all','Serve all');
+        return button(label + (state.pending?' ✓':''),'pending','aria-pressed="' + state.pending + '"') +
+            button(all,'serveAll',ready?'':'disabled hidden');
+    }
     function roundHTML(sale) {
         const rounds = sale.restaurant_details?.rounds || [];
         return (
@@ -706,7 +728,7 @@
                 .map((r, i) => {
                     const lines = r.items.filter((l) => !state.pending || l.remaining > 0);
                     if (!lines.length) return '';
-                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(l.quantity)}</b><div><strong>${esc(l.name)}</strong><small>${esc([l.note, l.allergy_note, l.course].filter(Boolean).join(' · '))}</small></div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${button(l.held ? 'Send now' : l.remaining <= 0 ? '✓ Served' : l.quantity === 1 ? 'Mark served' : 'Serve 1 · ' + l.served + '/' + l.quantity, 'serve', `data-line="${esc(l.id)}" ${l.remaining <= 0 ? 'disabled' : ''}`)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
+                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(l.quantity)}</b><div><strong>${esc(l.name)}</strong><small>${esc([l.note, l.allergy_note, l.course].filter(Boolean).join(' · '))}</small></div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
                 })
                 .join('') ||
             '<p class="kv2-empty"><lang class="lang_no_pending_portions">No pending portions.</lang></p>'
@@ -738,7 +760,7 @@
         const s = state.sale;
         if (!s) return emptyOrderHTML();
         const details = s.restaurant_details || {};
-        return `<section class="kv2-order"><header><div><h2>${esc(s.dine_type === 'Take away' ? 'Takeaway ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${iconButton('move', 'Move table')}${iconButton('merge', 'Merge tables')}${iconButton('split', 'Split payment')}${button('Actions', 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer">Customer <strong>${esc(s.customer_name || 'Walk-in customer')}</strong> ${esc(s.customer_phone || '')}${button('Choose customer', 'customer')}</div><nav>${button('Order', 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button('Activity', 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${button(state.pending ? 'Pending only ✓' : 'Pending only', 'pending')}${button(isTakeaway(s) ? P.i18n.t('lang_takeaway_given', 'Given to customer') : 'Serve all', 'serveAll')}${s.payment_status === 'Paid' ? '' : button('＋ Add items', 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>Bill breakdown & kitchen note</summary><div class="kv2-bill-content"><div class="kv2-bill-summary"><p>Subtotal <b>${esc(money(s.sales_sub_total || s.subtotal || 0))}</b></p><p>Tax <b>${esc(money(s.tax || 0))}</b></p>${taxBreakdown(s)}${(s.charges || []).map(c => `<p><span>${esc(c.name + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : ''))}</span><b>${esc(money(c.amount))}</b></p>`).join('')}<p>Discount <b>${esc(money(Number(s.discount || 0) + Number(s.sale_extra_discount || 0)))}</b></p>${Number(s.round_off || s.sales_round_off) ? `<p>Rounding <b>${esc(money(s.round_off || s.sales_round_off))}</b></p>` : ''}</div><div class="kv2-bill-notes"><p>${esc(details.preparation_note || 'No kitchen note')}</p><div class="kv2-bill-actions">${s.payment_status === 'Paid' ? '' : button('Additional charges', 'charges') + button('Edit details', 'notes')}</div></div></div></details><footer><div><small><lang class="lang_total_title">Total</lang></small><strong>${esc(money(s.sales_total))}</strong></div>${s.payment_status === 'Paid' ? '' : button('Discount', 'discount')}${button('Print bill', 'printBill')}${button('Print KOT', 'printKOT')}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button('Take payment', 'pay', 'class="primary"')}</footer></section>`;
+        return `<section class="kv2-order"><header><div><h2>${esc(s.dine_type === 'Take away' ? 'Takeaway ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${iconButton('move', 'Move table')}${iconButton('merge', 'Merge tables')}${iconButton('split', 'Split payment')}${button('Actions', 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer">Customer <strong>${esc(s.customer_name || 'Walk-in customer')}</strong> ${esc(s.customer_phone || '')}${button('Choose customer', 'customer')}</div><nav>${button('Order', 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button('Activity', 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${s.payment_status === 'Paid' ? '' : button('＋ Add items', 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>Bill breakdown & kitchen note</summary><div class="kv2-bill-content"><div class="kv2-bill-summary"><p>Subtotal <b>${esc(money(s.sales_sub_total || s.subtotal || 0))}</b></p><p>Tax <b>${esc(money(s.tax || 0))}</b></p>${taxBreakdown(s)}${(s.charges || []).map(c => `<p><span>${esc(c.name + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : ''))}</span><b>${esc(money(c.amount))}</b></p>`).join('')}<p>Discount <b>${esc(money(Number(s.discount || 0) + Number(s.sale_extra_discount || 0)))}</b></p>${Number(s.round_off || s.sales_round_off) ? `<p>Rounding <b>${esc(money(s.round_off || s.sales_round_off))}</b></p>` : ''}</div><div class="kv2-bill-notes"><p>${esc(details.preparation_note || 'No kitchen note')}</p><div class="kv2-bill-actions">${s.payment_status === 'Paid' ? '' : button('Additional charges', 'charges') + button('Edit details', 'notes')}</div></div></div></details><footer><div><small><lang class="lang_total_title">Total</lang></small><strong>${esc(money(s.sales_total))}</strong></div>${s.payment_status === 'Paid' ? '' : button('Discount', 'discount')}${button('Print bill', 'printBill')}${button('Print KOT', 'printKOT')}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button('Take payment', 'pay', 'class="primary"')}</footer></section>`;
     }
     function catalogueHTML() {
         return state.catalogue.map((item, i) => {
@@ -1990,6 +2012,12 @@ default: return text; } };
     }
     async function serveFeedback(control, action) {
         const label = control.innerHTML;
+        const keyboard = document.activeElement === control;
+        const order = state.sale?._id, route = location.hash, scope = scopeKey();
+        const sameOrder = () => state.sale?._id === order && location.hash === route && scopeKey() === scope;
+        const restore = () => keyboard && sameOrder() && document.activeElement === document.body;
+        const list = control.closest('.kv2-lines');
+        const scroll = list?.scrollTop;
         control.classList.remove('kv2-serve-saved');
         control.closest('.kv2-line')?.classList.remove('kv2-served-row');
         control.disabled = true;
@@ -1998,9 +2026,31 @@ default: return text; } };
         control.textContent = PosnicPro.i18n.t('lang_loading_3', 'Loading…');
         try {
             await action();
+            if (!sameOrder()) return;
+            try {
+                await refresh();
+            } catch {
+                if (sameOrder()) {
+                    P.alert('error',P.i18n.t('lang_saved','Saved.') + ' ' +
+                        P.i18n.t('lang_refresh_failed_try_again','Refresh failed. Try again.'));
+                    if (restore()) root()?.querySelector('[data-action="refresh"]')?.focus();
+                }
+                return;
+            }
+            if (!sameOrder()) return;
             P.restaurantFeedback?.play('served');
             const updated = Array.from(root().querySelectorAll('[data-action]')).find((el) =>
                 el.dataset.action === control.dataset.action && el.dataset.line === control.dataset.line);
+            const refreshed = root().querySelector('.kv2-lines');
+            if (refreshed && scroll != null) refreshed.scrollTop = scroll;
+            if (restore()) {
+                // Never move Enter to another dish or turn Send now into Serve.
+                const repeat = updated && !updated.disabled && control.dataset.action === 'serve' &&
+                    !control.hasAttribute('data-held');
+                const next = repeat ? updated : root().querySelector('[data-action="pending"]');
+                next?.focus({preventScroll:true});
+                next?.scrollIntoView?.({block:'nearest'});
+            }
             if (updated) {
                 updated.classList.add('kv2-serve-saved');
                 updated.closest('.kv2-line')?.classList.add('kv2-served-row');
@@ -2015,6 +2065,7 @@ default: return text; } };
                 control.disabled = false;
                 control.removeAttribute('aria-busy');
                 control.classList.remove('kv2-serving');
+                if (restore()) control.focus();
             }
         }
     }
@@ -2028,7 +2079,6 @@ default: return text; } };
             requestId: id(),
             items: l.held ? [l.id] : [{ id: l.id, quantity: Math.min(l.quantity, l.served + 1) }],
         });
-        await refresh();
     }
     async function onClick(e) {
         const b = e.target.closest('[data-action]');
@@ -2158,7 +2208,9 @@ default: return text; } };
                 render();
             } else if (a === 'pending') {
                 state.pending = !state.pending;
+                state.tab = 'order';
                 render();
+                root().querySelector('[data-action="pending"]')?.focus({preventScroll:true});
             } else if (a === 'again') {
                 const l = s.restaurant_details.rounds
                         .flatMap((r) => r.items)
@@ -2183,8 +2235,7 @@ default: return text; } };
                             branchId: branch(),
                             requestId: id(),
                             items: lines.map((l) => ({ id: l.id, quantity: l.quantity })),
-                    });
-                    await refresh();
+                        });
                     });
                 }
             } else if (a === 'cancelLine') editLine(b, true);
@@ -2292,6 +2343,11 @@ default: return text; } };
         }
     });
     document.addEventListener('keydown', (e) => {
+        if (e.repeat && (e.key === 'Enter' || e.key === ' ') &&
+            e.target?.matches?.('#kot_v2 [data-action="serve"],#kot_v2 [data-action="serveAll"],#kot_v2 [data-action="pending"]')) {
+            e.preventDefault();
+            return;
+        }
         if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.shiftKey ||
             !root()?.offsetParent || document.querySelector('dialog[open],.modal.show,.sidebarview,.sidebarshow,.swal2-show,#posnic-lock.is-open,.select2-container--open')) return;
         if (activeScope !== scopeKey()) return;

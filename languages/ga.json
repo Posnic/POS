@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Curtha isteach trí dhearmad",
   "lang_kot_reason_duplicate_order": "Ordú dúblach",
   "lang_kot_reason_customer_left": "D’fhág an custaiméir",
+  "lang_kot_portions_pending": "Ar feitheamh",
+  "lang_kot_serve_portion": "Freastail",
   "lang_item_unavailable": "Mír ar fáil",
   "lang_item_unavailable_for_purchase": "Mír ar fáil le ceannach",
   "lang_largest_refund": "aisíocaíocht is mó",

@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Uneseno greškom",
   "lang_kot_reason_duplicate_order": "Dupla narudžba",
   "lang_kot_reason_customer_left": "Kupac je otišao",
+  "lang_kot_portions_pending": "Na čekanju",
+  "lang_kot_serve_portion": "Posluži",
   "lang_item_unavailable": "Stavka nedostupna",
   "lang_item_unavailable_for_purchase": "Artikal nedostupan za kupovinu",
   "lang_largest_refund": "Najveći povrat novca",

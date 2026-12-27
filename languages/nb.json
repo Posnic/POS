@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Registrert ved en feil",
   "lang_kot_reason_duplicate_order": "Dobbeltbestilling",
   "lang_kot_reason_customer_left": "Kunden har gått",
+  "lang_kot_portions_pending": "Venter",
+  "lang_kot_serve_portion": "Server",
   "lang_item_unavailable": "Varen er utilgjengelig",
   "lang_item_unavailable_for_purchase": "Varen er ikke tilgjengelig for kjøp",
   "lang_largest_refund": "Største refusjon",

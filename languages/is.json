@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Skráð fyrir mistök",
   "lang_kot_reason_duplicate_order": "Tvöföld pöntun",
   "lang_kot_reason_customer_left": "Viðskiptavinur fór",
+  "lang_kot_portions_pending": "Í bið",
+  "lang_kot_serve_portion": "Berðu fram",
   "lang_item_unavailable": "Hlutur ófáanlegur",
   "lang_item_unavailable_for_purchase": "Hlutur ófáanlegur til kaupa",
   "lang_largest_refund": "Stærsta endurgreiðsla",

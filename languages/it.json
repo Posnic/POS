@@ -5562,6 +5562,8 @@
   "lang_kot_reason_entry_error": "Inserito per errore",
   "lang_kot_reason_duplicate_order": "Ordine duplicato",
   "lang_kot_reason_customer_left": "Il cliente è andato via",
+  "lang_kot_portions_pending": "In attesa",
+  "lang_kot_serve_portion": "Servi",
   "lang_item_unavailable": "Articolo non disponibile",
   "lang_item_unavailable_for_purchase": "Articolo non disponibile per l'acquisto",
   "lang_largest_refund": "Rimborso massimo",

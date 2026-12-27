@@ -146,7 +146,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
     const count=await tickets.countDocuments();
     await visit(true,409);
-    const floorReview=process.argv.includes('--review-floor-cancel');
+    const serviceReview=process.argv.includes('--review-service');
+    const floorReview=serviceReview || process.argv.includes('--review-floor-cancel');
     if(floorReview || process.argv.includes('--review-table-cancel')){
         // Only the loopback synthetic ticket created above can be cancelled.
         const filter={_id:target.insertedId,license:shop.license,branch_id:shop._id};
@@ -161,6 +162,82 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const confirm=dialog+' [data-confirm-cancel]';
         await page.goto(origin+'/public/dashboard.html#/'+(floorReview?'kot_v2/'+target.insertedId:'kot/'+table),{waitUntil:'domcontentloaded'});
         await page.waitForSelector(trigger,{visible:true,timeout:20000});
+        if(serviceReview){
+            const service='.kv2-order [data-action=serve]';
+            const pending='.kv2-order [data-action=pending]';
+            const all='.kv2-order [data-action=serveAll]';
+            const id=await page.$eval(service,el=>el.dataset.line);
+            const presses=[];
+            const observe=request=>{
+                if(new URL(request.url()).pathname.endsWith('/sales/serveKitchenItems') && request.method()==='POST')
+                    presses.push(JSON.parse(request.postData()).items);
+            };
+            page.on('request',observe);
+            try{
+                assert.match(await page.$eval(pending,el=>el.textContent),/3/);
+                await page.focus(pending);
+                await page.keyboard.press('Enter');
+                assert.ok(await page.$(pending+'[aria-pressed=true]:focus'));
+                for(const n of [1,2]){
+                    if(n===1)await page.focus(service);
+                    await page.keyboard.press('Enter');
+                    await page.waitForFunction((selector,n)=>document.querySelector(selector+':focus')?.textContent.includes(n+'/3'),
+                        {timeout:9000},service,n);
+                    assert.equal((await tickets.findOne(filter)).kitchen_service[id].quantity,n);
+                    assert.equal(presses.length,n);
+                    assert.deepEqual(presses.at(-1),[{id,quantity:n}]);
+                    if(n===1){
+                        const ratio=await page.evaluate(selectors=>Math.min(...selectors.map(selector=>{
+                            const button=document.querySelector(selector);
+                            const canvas=document.createElement('canvas');
+                            canvas.width=canvas.height=1;
+                            const ctx=canvas.getContext('2d',{willReadFrequently:true});
+                            const channel=text=>{
+                                ctx.clearRect(0,0,1,1);
+                                ctx.fillStyle=text;
+                                ctx.fillRect(0,0,1,1);
+                                return Array.from(ctx.getImageData(0,0,1,1).data);
+                            };
+                            const luminance=rgb=>{
+                                const [r,g,b]=rgb.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+                                return .2126*r+.7152*g+.0722*b;
+                            };
+                            let parent=button,background;
+                            while(parent){
+                                background=channel(getComputedStyle(parent).backgroundColor);
+                                if(background[3]===255)break;
+                                if(background[3]!==0)throw Error('Translucent service surface');
+                                parent=parent.parentElement;
+                            }
+                            const fg=luminance(channel(getComputedStyle(button).color)),bg=luminance(background);
+                            return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+                        })),[service,all,pending]);
+                        console.log('STATE minimum service text contrast',ratio);
+                        assert.ok(ratio>=4.5);
+                        await snap('service-partial');
+                    }
+                }
+                await page.focus(all);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector(pending+':focus',{timeout:9000});
+                assert.ok(await page.$(all+':disabled'));
+                assert.equal(await page.$eval(all,el=>el.getClientRects().length),0);
+                assert.equal(await page.$(service),null);
+                const done=await tickets.findOne(filter);
+                assert.equal(done.kitchen_closed,true);
+                assert.equal(done.kitchen_service[id].quantity,3);
+                assert.equal(done.sales_total,90);
+                assert.equal(done.sale_process,'KOT');
+                assert.equal(presses.length,3);
+                assert.deepEqual(presses.at(-1),[{id,quantity:3}]);
+                await snap('service-complete');
+                await page.keyboard.press('Enter');
+                assert.ok(await page.$(service+':disabled'));
+                assert.equal(presses.length,3);
+                console.log('STATE portions 1, 2 and 3 saved once each, keyboard focus returned, kitchen closed, open bill 90');
+            }finally{page.off('request',observe);}
+            return;
+        }
         await page.evaluate(()=>{
             const p=window.PosnicPro;
             window.tablePrintProbe={saved:p.kotPrint.afterSave,orders:[]};

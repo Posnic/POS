@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "चुकून नोंद झाली",
   "lang_kot_reason_duplicate_order": "ऑर्डर दोनदा नोंदवली गेली",
   "lang_kot_reason_customer_left": "ग्राहक निघून गेले",
+  "lang_kot_portions_pending": "बाकी",
+  "lang_kot_serve_portion": "वाढा",
   "lang_item_unavailable": "आयटम अनुप",
   "lang_item_unavailable_for_purchase": "खरेदीसाठी उपलब्ध व",
   "lang_largest_refund": "सर्वाधिक परतावा",

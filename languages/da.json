@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Indtastet ved en fejl",
   "lang_kot_reason_duplicate_order": "Dobbeltbestilling",
   "lang_kot_reason_customer_left": "Kunden er gået",
+  "lang_kot_portions_pending": "Afventer",
+  "lang_kot_serve_portion": "Servér",
   "lang_item_unavailable": "Varen er ikke tilgængelig",
   "lang_item_unavailable_for_purchase": "Varen kan ikke købes",
   "lang_largest_refund": "Største refusion",

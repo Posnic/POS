@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "ભૂલથી દાખલ કર્યું",
   "lang_kot_reason_duplicate_order": "ઓર્ડર બે વાર નોંધાયો",
   "lang_kot_reason_customer_left": "ગ્રાહક જતા રહ્યા",
+  "lang_kot_portions_pending": "બાકી",
+  "lang_kot_serve_portion": "પીરસો",
   "lang_item_unavailable": "આઇટમ અનુપલબ્ધ",
   "lang_item_unavailable_for_purchase": "આઇટમ ખરીદી માટે ઉપલબ્ધ નથી",
   "lang_largest_refund": "સૌથી મોટું રિફંડ",

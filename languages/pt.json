@@ -5562,6 +5562,8 @@
   "lang_kot_reason_entry_error": "Registado por engano",
   "lang_kot_reason_duplicate_order": "Pedido duplicado",
   "lang_kot_reason_customer_left": "O cliente foi embora",
+  "lang_kot_portions_pending": "Pendentes",
+  "lang_kot_serve_portion": "Servir",
   "lang_item_unavailable": "Item indisponível",
   "lang_item_unavailable_for_purchase": "Item indisponível para compra",
   "lang_largest_refund": "Maior reembolso",

@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "入力ミス",
   "lang_kot_reason_duplicate_order": "注文の重複",
   "lang_kot_reason_customer_left": "お客様が退店",
+  "lang_kot_portions_pending": "未提供",
+  "lang_kot_serve_portion": "提供",
   "lang_item_unavailable": "商品はご利用いただけません",
   "lang_item_unavailable_for_purchase": "アイテムは購入できません",
   "lang_largest_refund": "最大額の払い戻し",

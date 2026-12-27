@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Внесено по грешка",
   "lang_kot_reason_duplicate_order": "Двојна нарачка",
   "lang_kot_reason_customer_left": "Клиентот си замина",
+  "lang_kot_portions_pending": "На чекање",
+  "lang_kot_serve_portion": "Послужи",
   "lang_item_unavailable": "Предметот недостапен",
   "lang_item_unavailable_for_purchase": "Предметот недостапен за купување",
   "lang_largest_refund": "Најголема наплата",

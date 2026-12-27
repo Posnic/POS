@@ -5571,6 +5571,8 @@
   "lang_kot_reason_entry_error": "தவறாகப் பதிவு செய்யப்பட்டது",
   "lang_kot_reason_duplicate_order": "ஆர்டர் இருமுறை பதிவானது",
   "lang_kot_reason_customer_left": "வாடிக்கையாளர் சென்றுவிட்டார்",
+  "lang_kot_portions_pending": "மீதம்",
+  "lang_kot_serve_portion": "பரிமாறவும்",
   "lang_item_unavailable": "பொருள் கிடைக்காது",
   "lang_item_unavailable_for_purchase": "பொருள் வாங்குவதற்கு கிடைக்காது",
   "lang_largest_refund": "மிகப்பெரிய பணத்தைத்",

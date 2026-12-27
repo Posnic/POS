@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Įvesta per klaidą",
   "lang_kot_reason_duplicate_order": "Pasikartojantis užsakymas",
   "lang_kot_reason_customer_left": "Klientas išėjo",
+  "lang_kot_portions_pending": "Laukia",
+  "lang_kot_serve_portion": "Patiekti",
   "lang_item_unavailable": "Prekė nepasiekiama",
   "lang_item_unavailable_for_purchase": "Prekė neprieinama įsigyti",
   "lang_largest_refund": "Didžiausia grąžinamoji išmoka",

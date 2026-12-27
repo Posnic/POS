@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Syötetty vahingossa",
   "lang_kot_reason_duplicate_order": "Tilaus kirjattu kahdesti",
   "lang_kot_reason_customer_left": "Asiakas lähti",
+  "lang_kot_portions_pending": "Odottaa",
+  "lang_kot_serve_portion": "Tarjoile",
   "lang_item_unavailable": "Tuote ei saatavilla",
   "lang_item_unavailable_for_purchase": "Tuote ei ole ostettavissa",
   "lang_largest_refund": "Suurin palautus",

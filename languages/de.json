@@ -5562,6 +5562,8 @@
   "lang_kot_reason_entry_error": "Versehentlich eingegeben",
   "lang_kot_reason_duplicate_order": "Doppelte Bestellung",
   "lang_kot_reason_customer_left": "Gast ist gegangen",
+  "lang_kot_portions_pending": "Ausstehend",
+  "lang_kot_serve_portion": "Servieren",
   "lang_item_unavailable": "Artikel nicht verfügbar",
   "lang_item_unavailable_for_purchase": "Artikel kann nicht gekauft werden",
   "lang_largest_refund": "Größte Rückerstattung",

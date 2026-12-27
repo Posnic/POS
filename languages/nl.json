@@ -5644,6 +5644,8 @@
   "lang_kot_reason_entry_error": "Per ongeluk ingevoerd",
   "lang_kot_reason_duplicate_order": "Dubbele bestelling",
   "lang_kot_reason_customer_left": "Klant is vertrokken",
+  "lang_kot_portions_pending": "In afwachting",
+  "lang_kot_serve_portion": "Serveer",
   "lang_item_unavailable": "Artikel niet beschikbaar",
   "lang_item_unavailable_for_purchase": "Artikel kan niet worden gekocht",
   "lang_largest_refund": "Grootste terugbetaling",

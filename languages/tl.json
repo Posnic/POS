@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Maling naipasok",
   "lang_kot_reason_duplicate_order": "Nadobleng order",
   "lang_kot_reason_customer_left": "Umalis ang customer",
+  "lang_kot_portions_pending": "Naghihintay",
+  "lang_kot_serve_portion": "Ihain",
   "lang_item_unavailable": "Hindi magagamit ang item",
   "lang_item_unavailable_for_purchase": "Hindi magagamit ang item para sa pagbili",
   "lang_largest_refund": "Pinakamalaking pagbabalik",

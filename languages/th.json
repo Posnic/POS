@@ -5562,6 +5562,8 @@
   "lang_kot_reason_entry_error": "บันทึกผิดพลาด",
   "lang_kot_reason_duplicate_order": "ออเดอร์ซ้ำ",
   "lang_kot_reason_customer_left": "ลูกค้ากลับไปแล้ว",
+  "lang_kot_portions_pending": "รอเสิร์ฟ",
+  "lang_kot_serve_portion": "เสิร์ฟ",
   "lang_item_unavailable": "รายการไม่พร้อมใช้งาน",
   "lang_item_unavailable_for_purchase": "สินค้าไม่สามารถซื้อได้",
   "lang_largest_refund": "การคืนเงินที่ใหญ่ที่สุด",

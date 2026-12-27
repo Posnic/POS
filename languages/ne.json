@@ -5661,6 +5661,8 @@
   "lang_kot_reason_entry_error": "गल्तीले प्रविष्ट गरियो",
   "lang_kot_reason_duplicate_order": "अर्डर दुई पटक दर्ता भयो",
   "lang_kot_reason_customer_left": "ग्राहक जानुभयो",
+  "lang_kot_portions_pending": "बाँकी",
+  "lang_kot_serve_portion": "पस्कनुहोस्",
   "lang_item_unavailable": "आइटम उपलब्ध छैन",
   "lang_item_unavailable_for_purchase": "खरिदका लागि आइटम उपलब्ध छैन",
   "lang_item_zero_help": "स्टक ट्र्याकिङ्ग चालू भएपछि, शून्य स्टक भएका वस्तुहरू POS बिक्री लिस्टबाट बाहिर रहन्छन्। तपाईंले कसरी बचाउन चाहनुहुन्छ?",

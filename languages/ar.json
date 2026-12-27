@@ -5565,6 +5565,8 @@
   "lang_kot_reason_entry_error": "أُدخل بالخطأ",
   "lang_kot_reason_duplicate_order": "طلب مكرر",
   "lang_kot_reason_customer_left": "غادر العميل",
+  "lang_kot_portions_pending": "قيد الانتظار",
+  "lang_kot_serve_portion": "تقديم",
   "lang_item_unavailable": "العنصر غير متوفر",
   "lang_item_unavailable_for_purchase": "المنتج غير متوفر للشراء",
   "lang_largest_refund": "أكبر عملية استرداد",

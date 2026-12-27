@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Tévesen rögzítve",
   "lang_kot_reason_duplicate_order": "Duplán rögzített rendelés",
   "lang_kot_reason_customer_left": "A vásárló távozott",
+  "lang_kot_portions_pending": "Függőben",
+  "lang_kot_serve_portion": "Felszolgálás",
   "lang_item_unavailable": "Az elem nem érhető el",
   "lang_item_unavailable_for_purchase": "A termék nem vásárolható",
   "lang_largest_refund": "Legnagyobb visszatérítés",

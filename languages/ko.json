@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "입력 실수",
   "lang_kot_reason_duplicate_order": "중복 주문",
   "lang_kot_reason_customer_left": "고객이 떠남",
+  "lang_kot_portions_pending": "대기 중",
+  "lang_kot_serve_portion": "서빙",
   "lang_item_unavailable": "아이템 재고 없음",
   "lang_item_unavailable_for_purchase": "구매할 수 없는 상품",
   "lang_largest_refund": "최대 환급액",

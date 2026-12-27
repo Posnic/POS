@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "הוזן בטעות",
   "lang_kot_reason_duplicate_order": "הזמנה כפולה",
   "lang_kot_reason_customer_left": "הלקוח עזב",
+  "lang_kot_portions_pending": "בהמתנה",
+  "lang_kot_serve_portion": "הגשה",
   "lang_item_unavailable": "פריט לא זמין",
   "lang_item_unavailable_for_purchase": "פריט לא זמין לרכישה",
   "lang_largest_refund": "ההחזר הגדול ביותר",

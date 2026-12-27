@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Ievadīts kļūdas dēļ",
   "lang_kot_reason_duplicate_order": "Dublēts pasūtījums",
   "lang_kot_reason_customer_left": "Klients aizgāja",
+  "lang_kot_portions_pending": "Gaida",
+  "lang_kot_serve_portion": "Pasniegt",
   "lang_item_unavailable": "Prece nav pieejama",
   "lang_item_unavailable_for_purchase": "Prece nav pieejama iegādei",
   "lang_largest_refund": "Lielākā atmaksa",

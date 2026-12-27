@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Zadáno omylem",
   "lang_kot_reason_duplicate_order": "Duplicitní objednávka",
   "lang_kot_reason_customer_left": "Zákazník odešel",
+  "lang_kot_portions_pending": "Čekající",
+  "lang_kot_serve_portion": "Podat",
   "lang_item_unavailable": "Položka není k dispozici",
   "lang_item_unavailable_for_purchase": "Položka není k dispozici ke koupi",
   "lang_largest_refund": "Největší náhrada",

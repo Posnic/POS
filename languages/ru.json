@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "Введено по ошибке",
   "lang_kot_reason_duplicate_order": "Дубликат заказа",
   "lang_kot_reason_customer_left": "Клиент ушёл",
+  "lang_kot_portions_pending": "Ожидают",
+  "lang_kot_serve_portion": "Подать",
   "lang_item_unavailable": "Товар недоступен",
   "lang_item_unavailable_for_purchase": "Товар недоступен для покупки",
   "lang_largest_refund": "Самый крупный возврат",

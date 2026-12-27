@@ -5565,6 +5565,8 @@
   "lang_kot_reason_entry_error": "गलती से दर्ज हुआ",
   "lang_kot_reason_duplicate_order": "ऑर्डर दो बार दर्ज हुआ",
   "lang_kot_reason_customer_left": "ग्राहक चले गए",
+  "lang_kot_portions_pending": "बाकी",
+  "lang_kot_serve_portion": "परोसें",
   "lang_item_unavailable": "आइटम अनुपलब्ध है",
   "lang_item_unavailable_for_purchase": "आइटम ख़रीदने के लिए अनुपलब्ध है",
   "lang_largest_refund": "सबसे बड़ा रिफ़ंड",

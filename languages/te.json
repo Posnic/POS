@@ -5563,6 +5563,8 @@
   "lang_kot_reason_entry_error": "పొరపాటున నమోదు చేశారు",
   "lang_kot_reason_duplicate_order": "ఆర్డర్ రెండుసార్లు నమోదైంది",
   "lang_kot_reason_customer_left": "కస్టమర్ వెళ్లిపోయారు",
+  "lang_kot_portions_pending": "మిగిలినవి",
+  "lang_kot_serve_portion": "వడ్డించండి",
   "lang_item_unavailable": "అంశం అందుబాటులో లేదు",
   "lang_item_unavailable_for_purchase": "వస్తువు కొనుగోలుకు అందుబాటులో లేదు",
   "lang_largest_refund": "అతిపెద్ద వాపసు",

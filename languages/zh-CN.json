@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "录入错误",
   "lang_kot_reason_duplicate_order": "重复下单",
   "lang_kot_reason_customer_left": "顾客已离开",
+  "lang_kot_portions_pending": "待上菜",
+  "lang_kot_serve_portion": "上菜",
   "lang_item_unavailable": "商品不可用",
   "lang_item_unavailable_for_purchase": "物品不可购买",
   "lang_largest_refund": "最大额度的退款",

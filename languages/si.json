@@ -5562,6 +5562,8 @@
   "lang_kot_reason_entry_error": "වැරදීමකින් ඇතුළත් කළා",
   "lang_kot_reason_duplicate_order": "ඇණවුම දෙවරක් සටහන් වී ඇත",
   "lang_kot_reason_customer_left": "පාරිභෝගිකයා පිටව ගියා",
+  "lang_kot_portions_pending": "ඉතිරි",
+  "lang_kot_serve_portion": "පිළිගන්වන්න",
   "lang_item_unavailable": "අයිතමය ලබා ගත නොහැක",
   "lang_item_unavailable_for_purchase": "මිලදී ගැනීම සඳහා අයිතමය ලබා ගත නොහැක",
   "lang_largest_refund": "විශාලතම ආපසු මුදල්",

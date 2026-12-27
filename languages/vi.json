@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "Nhập nhầm",
   "lang_kot_reason_duplicate_order": "Đơn hàng bị trùng",
   "lang_kot_reason_customer_left": "Khách đã rời đi",
+  "lang_kot_portions_pending": "Đang chờ",
+  "lang_kot_serve_portion": "Phục vụ",
   "lang_item_unavailable": "Không có mặt hàng",
   "lang_item_unavailable_for_purchase": "Mặt hàng không có sẵn để mua",
   "lang_largest_refund": "Hoàn tiền lớn nhất",

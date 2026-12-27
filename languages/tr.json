@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "Yanlışlıkla girildi",
   "lang_kot_reason_duplicate_order": "Mükerrer sipariş",
   "lang_kot_reason_customer_left": "Müşteri ayrıldı",
+  "lang_kot_portions_pending": "Bekleyen",
+  "lang_kot_serve_portion": "Servis et",
   "lang_item_unavailable": "Ürün mevcut değil",
   "lang_item_unavailable_for_purchase": "Ürün satın alınamıyor",
   "lang_largest_refund": "En büyük geri ödeme",

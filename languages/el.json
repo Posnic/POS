@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Καταχωρίστηκε κατά λάθος",
   "lang_kot_reason_duplicate_order": "Διπλή παραγγελία",
   "lang_kot_reason_customer_left": "Ο πελάτης έφυγε",
+  "lang_kot_portions_pending": "Σε αναμονή",
+  "lang_kot_serve_portion": "Σέρβιρε",
   "lang_item_unavailable": "Στοιχείο μη διαθέσιμο",
   "lang_item_unavailable_for_purchase": "Το αντικείμενο δεν είναι διαθέσιμο για αγορά",
   "lang_largest_refund": "Μεγαλύτερη επιστροφή χρημάτων",

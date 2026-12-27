@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Sisestatud ekslikult",
   "lang_kot_reason_duplicate_order": "Topelttellimus",
   "lang_kot_reason_customer_left": "Klient lahkus",
+  "lang_kot_portions_pending": "Ootel",
+  "lang_kot_serve_portion": "Serveeri",
   "lang_item_unavailable": "Toode pole saadaval",
   "lang_item_unavailable_for_purchase": "Toode pole ostmiseks saadaval",
   "lang_largest_refund": "Suurim tagasimakse",

@@ -40,6 +40,62 @@ test('refresh gives immediate busy feedback, prevents repeat clicks and confirms
  button().click();fail();await flush();assert.equal(button().dataset.feedback,'error');assert.equal(button().disabled,false);assert.ok(h.errors.includes('Offline'));h.close();
 });
 
+test('floor service uses localized counts, isolated progress and a dish-specific name in RTL',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document, ar=JSON.parse(fs.readFileSync('languages/ar.json','utf8'));
+ doc.documentElement.lang='ar-EG';doc.documentElement.dir='rtl';
+ h.w.PosnicPro.i18n.t=(key,fallback)=>ar[key]||fallback;
+ const line=h.sale.restaurant_details.rounds[0].items[0];
+ line.name='شاي T-2';line.quantity=3;line.remaining=2;line.served=1;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const row=doc.querySelector('[data-action=serve]');
+ assert.equal(row.textContent.trim(),ar.lang_kot_serve_portion+' ١ · \u2066١/٣\u2069');
+ assert.ok(row.getAttribute('aria-label').includes(line.name));
+ assert.equal(doc.querySelector('[data-action=pending]').textContent.trim(),ar.lang_kot_portions_pending+' · ٢');
+ assert.equal(doc.querySelector('[data-action=serveAll]').textContent.trim(),ar.lang_serve_all);
+});
+
+test('pending portions include held dishes but bulk service never fires them',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document,lines=h.sale.restaurant_details.rounds[0].items;
+ lines.push({...lines[0],name:'Dessert',id:'held',held:true,quantity:1,remaining:1});
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const pending=()=>doc.querySelector('[data-action=pending]');
+ const all=()=>doc.querySelector('[data-action=serveAll]');
+ assert.match(pending().textContent,/Pending · 3/);
+ await h.click('pending');
+ assert.equal(pending().getAttribute('aria-pressed'),'true');
+ assert.equal(doc.activeElement,pending());
+ assert.match(doc.querySelector('[data-action=serve][data-held]').getAttribute('aria-label'),/Send now.*Dessert/);
+ const post=h.w.PosnicPro.post;
+ h.w.PosnicPro.post=(o,ok,fail)=>{lines[0].served=2;lines[0].remaining=0;post(o,ok,fail);};
+ all().focus();await h.click('serveAll');
+ const writes=h.calls.filter(c=>c.method==='post');
+ assert.equal(writes.length,1);
+ assert.deepEqual(writes[0].body.items,[{id:'c0i0',quantity:2}]);
+ assert.equal(all().disabled,true);assert.ok(all().hidden);
+ assert.equal(doc.activeElement,pending());
+ assert.match(pending().textContent,/Pending · 1/);
+ assert.equal(doc.querySelectorAll('[data-action=serve]').length,1);
+});
+
+test('portion shortcuts reject auto-repeat and leave moved focus alone after a failed request',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const action=doc.querySelector('[data-action=serve]');
+ const key=new h.w.KeyboardEvent('keydown',{key:'Enter',repeat:true,cancelable:true,bubbles:true});
+ action.dispatchEvent(key);assert.ok(key.defaultPrevented);
+ let reject;
+ h.w.PosnicPro.post=(_o,_ok,fail)=>{reject=fail;};
+ action.focus();action.click();
+ const other=doc.querySelector('[data-action=pending]');
+ other.focus();reject({responseJSON:{message:'Offline'}});await flush();
+ assert.equal(doc.activeElement,other);
+ assert.equal(action.disabled,false);
+ assert.ok(!h.effects.includes('served'));
+});
+
 test('serve shows immediate pending feedback, confirms the portion and restores retry after failure',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();
  const post=h.w.PosnicPro.post;let done,fail,count=0;h.w.PosnicPro.post=(o,success,reject)=>{count++;done=()=>{const line=h.sale.restaurant_details.rounds[0].items[0];line.served=1;line.remaining=1;post(o,success,reject);};fail=()=>reject({responseJSON:{message:'Offline'}});};

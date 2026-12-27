@@ -5484,6 +5484,8 @@
   "lang_kot_reason_entry_error": "Tersalah masuk",
   "lang_kot_reason_duplicate_order": "Pesanan berganda",
   "lang_kot_reason_customer_left": "Pelanggan telah pergi",
+  "lang_kot_portions_pending": "Menunggu",
+  "lang_kot_serve_portion": "Hidang",
   "lang_item_unavailable": "Item tidak tersedia",
   "lang_item_unavailable_for_purchase": "Item tidak tersedia untuk pembelian",
   "lang_largest_refund": "Bayaran balik terbesar",

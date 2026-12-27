@@ -168,7 +168,7 @@
 #kot_v2 .kv2-stepper button[data-action=draftNote]{margin-left:auto}
 #kot_v2 button.kv2-serving{opacity:1;background:color-mix(in srgb, var(--theme-primary-color, #0867ee) 12%, var(--theme-card-bg, white));border-color:var(--theme-primary-color, #0867ee);color:var(--theme-primary-color, #0867ee);cursor:progress;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 #kot_v2 button.kv2-serving::before{content:'';width:11px;height:11px;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:kv2-refresh-spin .7s linear infinite}
-#kot_v2 button[data-action=serve]:disabled:not(.kv2-serving),#kot_v2 button.kv2-serve-saved,#kot_v2 button.kv2-serve-saved:hover{opacity:1;background:color-mix(in srgb, var(--theme-success-color, #287c64) 10%, var(--theme-card-bg, white));border-color:var(--theme-success-color, #287c64);color:var(--theme-success-color, #287c64)}
+#kot_v2 button[data-action=serve]:disabled:not(.kv2-serving),#kot_v2 button.kv2-serve-saved,#kot_v2 button.kv2-serve-saved:hover{opacity:1;background:color-mix(in srgb, var(--theme-success-color, #287c64) 10%, var(--theme-card-bg, white));border-color:var(--theme-success-color, #287c64);color:var(--theme-text-primary, #183047)}
 #kot_v2 .kv2-served-row{background:color-mix(in srgb, var(--theme-success-color, #287c64) 10%, var(--theme-card-bg, white));transition:background .2s ease}
 @media(prefers-reduced-motion:reduce){#kot_v2 button.kv2-serving::before{animation:none}#kot_v2 .kv2-served-row{transition:none}}
 
@@ -193,7 +193,12 @@
 #kot_v2 button:not(:disabled):active,.kv2-dialog button:not(:disabled):active{filter:brightness(.96)}
 #kot_v2 button[data-action=removeDraft],#kot_v2 button[data-action=discard]{color:var(--theme-danger-color, #b33443)}
 #kot_v2 button[data-action=removeDraft]:hover,#kot_v2 button[data-action=discard]:hover{background:color-mix(in srgb, var(--theme-danger-color, #b33443) 7%, var(--theme-card-bg, white));border-color:var(--theme-danger-color, #b33443)}
-#kot_v2 button[data-action=serveAll]{color:var(--theme-success-color, #287c64);border-color:var(--theme-success-color, #287c64)}
+#kot_v2 button[data-action=serveAll]{color:var(--theme-text-primary,inherit);border-color:currentColor}
+#kot_v2 .kv2-order>nav button[data-action=serveAll][hidden]{display:none}
+#kot_v2 .kv2-order>nav button[data-action=pending][aria-pressed=true]{
+    background:var(--theme-card-bg,white);color:var(--theme-text-primary,inherit);
+    box-shadow:inset 0 -3px currentColor
+}
 #kot_v2 button[data-action=serveAll]:hover{background:color-mix(in srgb, var(--theme-success-color, #287c64) 10%, var(--theme-card-bg, white));border-color:var(--theme-success-color, #287c64)}
 .kv2-dialog button{transition:background-color .15s ease,border-color .15s ease}
 @media(prefers-reduced-motion:reduce){.kv2-dialog button{transition:none}}

@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "ਗਲਤੀ ਨਾਲ ਦਰਜ ਹੋਇਆ",
   "lang_kot_reason_duplicate_order": "ਆਰਡਰ ਦੋ ਵਾਰ ਦਰਜ ਹੋਇਆ",
   "lang_kot_reason_customer_left": "ਗਾਹਕ ਚਲੇ ਗਏ",
+  "lang_kot_portions_pending": "ਬਾਕੀ",
+  "lang_kot_serve_portion": "ਪਰੋਸੋ",
   "lang_item_unavailable": "ਆਈਟਮ ਉਪਲਬਧ ਨਹੀਂ",
   "lang_item_unavailable_for_purchase": "ਆਈਟਮ ਖਰੀਦ ਲਈ ਉਪਲਬਧ ਨਹੀਂ ਹੈ",
   "lang_largest_refund": "ਸਭ ਤੋਂ ਵੱਡਾ ਵਾਪਸੀ",

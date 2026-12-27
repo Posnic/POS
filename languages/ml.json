@@ -5563,6 +5563,8 @@
   "lang_kot_reason_entry_error": "തെറ്റായി രേഖപ്പെടുത്തി",
   "lang_kot_reason_duplicate_order": "ഓർഡർ രണ്ടുതവണ രേഖപ്പെടുത്തി",
   "lang_kot_reason_customer_left": "ഉപഭോക്താവ് പോയി",
+  "lang_kot_portions_pending": "ബാക്കിയുള്ളവ",
+  "lang_kot_serve_portion": "വിളമ്പുക",
   "lang_item_unavailable": "ഇനം ലഭ്യമല്ല",
   "lang_item_unavailable_for_purchase": "വാങ്ങാൻ ലഭ്യമല്ലാത്ത ഇനം",
   "lang_largest_refund": "ഏറ്റവും വലിയ റീഫണ്ട്",

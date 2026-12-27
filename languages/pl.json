@@ -5481,6 +5481,8 @@
   "lang_kot_reason_entry_error": "Wprowadzono przez pomyłkę",
   "lang_kot_reason_duplicate_order": "Powtórzone zamówienie",
   "lang_kot_reason_customer_left": "Klient wyszedł",
+  "lang_kot_portions_pending": "Oczekujące",
+  "lang_kot_serve_portion": "Podaj",
   "lang_item_unavailable": "Przedmiot niedostępny",
   "lang_item_unavailable_for_purchase": "Przedmiot niedostępny do zakupu",
   "lang_largest_refund": "Największy zwrot",
