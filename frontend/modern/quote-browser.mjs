@@ -3,7 +3,7 @@ import { receiptAmount } from './receipt-picker.mjs';
 import { previewMessage } from './invoice-message.mjs';
 import { offerDecision } from './quote-decision.mjs';
 import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
-import { offerInvoicePayment } from './invoice-payment.mjs';
+import { offerInvoicePayment, showInvoiceReceipts } from './invoice-payment.mjs';
 
 // Decode the stored angle brackets only for text nodes. Keep the saved value intact.
 export function quotationReason(value){
@@ -740,6 +740,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
                 row(t('lang_paid','Paid'),q.paid);
                 row(q.linkedSale?.changed?t('lang_invoice_saved_balance','Previous invoice balance'):t('lang_balance_due_2','Balance due'),q.balance);
+                if(localInvoices)showInvoiceReceipts({q,detail,node,t,amount,locale,zone:client.zone});
                 if(q.due && q.balance>0)detail.append(node('p',
                     (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }

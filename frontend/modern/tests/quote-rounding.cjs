@@ -207,6 +207,9 @@ exports.exercise = async (
             [partial.status, partial.paid_amount, partial.balance, partial.payment_revision],
             ['partial', 10.25, 27.75, 1]
           );
+          const history = '#invoice-browser .invoice-receipts';
+          await wait(history + ' summary');
+          assert.equal(await page.$(history + '[open]'), null);
           await snap('partial');
           assert.ok(await visibleInDetail('#invoice-browser .qb-detail dl dd:last-child'));
           await start();
@@ -251,7 +254,23 @@ exports.exercise = async (
           const postedSale = await sales.findOne({ ...scope, _id: sale._id });
           assert.equal(postedSale.payment_pending, 0);
           assert.equal((await items.findOne({ _id: product._id })).available_quantity, stock);
+          await press('Escape');
+          await open(issued.number);
+          await wait(history + ' summary');
+          await page.focus(history + ' summary');
+          await press('Enter');
+          await wait(history + '[open] time');
+          const rows = await page.$$eval(history + ' li', (items) =>
+            items.map((item) => item.innerText)
+          );
+          assert.equal(rows.length, 2);
+          assert.match(rows[0], /27\.75/);
+          assert.match(rows[1], /10\.25/);
+          assert.doesNotMatch(rows.join(' '), /QA-1025|undefined|Invalid Date/);
+          await page.$eval(history, (el) => el.scrollIntoView({ block: 'nearest' }));
           await snap('paid');
+          await press('Space');
+          await wait(history + ':not([open]) summary');
           console.log('STATE invoice paid 10.25 + 27.75, recovered by status, two payments');
           if (!capture) await page.setViewport({ width: 1366, height: 768 });
         }

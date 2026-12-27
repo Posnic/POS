@@ -79,7 +79,69 @@ async function proposal(doc, sale, access, scope, methods) {
 }
 
 async function review(doc, access, scope) {
-  return proposal(doc, await linked(doc, access, scope), access, scope);
+  const sale = await linked(doc, access, scope);
+  const offer = await proposal(doc, sale, access, scope);
+  const receipts = confirmedReceipts(doc, sale);
+  return receipts ? { ...offer, receipts } : offer;
+}
+
+// Show only a complete, reconciled breakdown. The invoice notes alone
+// cannot establish that the sale finished posting each payment.
+function confirmedReceipts(doc, sale) {
+  if (
+    !sale ||
+    sale.invoice_payment_pending ||
+    sale.deleted ||
+    sale.cancelled ||
+    sale.is_return ||
+    sale.items_return?.length ||
+    sale.return_total ||
+    sale.items_return_total ||
+    sale.is_training ||
+    sale.sale_process !== 'Add' ||
+    !['partial', 'paid'].includes(doc.status) ||
+    !Array.isArray(doc.payments) ||
+    !Array.isArray(sale.invoice_payment_receipts) ||
+    ![0, 1, 2].includes(doc.currencyDigits)
+  )
+    return;
+  const saved = currency(sale);
+  const snapshot = sync.snapshotFromSale(sale);
+  if (
+    saved.currencyCode !== doc.currencyCode ||
+    saved.currencyDigits !== doc.currencyDigits ||
+    snapshot?.payment_revision !== doc.payments.length ||
+    doc.payment_revision !== doc.payments.length ||
+    doc.sale_total !== doc.total ||
+    sale.payment_pending !== doc.balance ||
+    snapshot.paid_amount !== doc.paid_amount ||
+    snapshot.balance !== doc.balance ||
+    snapshot.total !== doc.total ||
+    !exact(doc.paid_amount, doc.currencyDigits)
+  )
+    return;
+  const notes = new Map(doc.payments.map((p) => [p?.request_id, p]));
+  const receipts = [];
+  let paid = 0;
+  const scale = 10 ** doc.currencyDigits;
+  for (const entry of sale.invoice_payment_receipts) {
+    const note = notes.get(entry?.requestId);
+    if (
+      !note ||
+      !entry?.requestId ||
+      entry.amount !== note.amount ||
+      !exact(entry.amount, doc.currencyDigits) ||
+      !(entry.date instanceof Date) ||
+      !Number.isFinite(entry.date.getTime()) ||
+      entry.input?.method !== note.method ||
+      !['Cash', 'Bank transfer', 'UPI', 'Card', 'Cheque', 'Other'].includes(note.method)
+    )
+      return;
+    notes.delete(entry.requestId);
+    paid += Math.round(entry.amount * scale);
+    receipts.push({ amount: entry.amount, method: note.method, date: entry.date });
+  }
+  if (paid === Math.round(doc.paid_amount * scale)) return receipts.reverse();
 }
 
 async function record(body, res, access, scope, methods, register_id) {

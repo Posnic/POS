@@ -1799,6 +1799,26 @@
     }
 }
 
+.modern-sale #invoice-browser .invoice-receipts summary {
+    cursor:pointer;
+    padding-block:11px;
+    min-height:44px;
+    font-weight:600;
+    text-decoration:underline;
+    text-underline-offset:4px;
+}
+.modern-sale #invoice-browser .invoice-receipts ol { padding:0; margin:0; }
+.modern-sale #invoice-browser .invoice-receipts li {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    gap:4px 12px;
+    padding-block:8px;
+    overflow-wrap:anywhere;
+    font-variant-numeric:tabular-nums;
+}
+.modern-sale #invoice-browser .invoice-receipts time { display:block; font-size:.9em; }
+.modern-sale #invoice-browser .invoice-receipts bdi { font-weight:650; }
 .modern-sale #invoice-browser .invoice-payment {
     display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:flex-end;
     padding-block:12px; border-block-start:var(--edge); overflow-wrap:anywhere;

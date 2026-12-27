@@ -1,10 +1,35 @@
 // Only a confirmed manual receipt changes money. Recovery sends the original ID alone.
-export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,node,record,onEdit}) {
-    const methods=new Map([
+function paymentMethods(t) {
+    return new Map([
         ['Cash',t('lang_cash_title','Cash')],['Bank transfer',t('lang_bank_transfer','Bank transfer')],
         ['UPI',t('lang_upi','UPI')],['Card',t('lang_card','Card')],
         ['Cheque',t('lang_cheque_title','Cheque')],['Other',t('lang_other','Other')]
     ]);
+}
+
+export function showInvoiceReceipts({q,detail,node,t,amount,locale,zone}){
+    if(!q.receipts?.length)return;
+    const methods=paymentMethods(t);
+    const stamp=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:zone});
+    const history=node('details','');
+    history.className='invoice-receipts';
+    const title=node('summary',t('lang_payments_received','Payments received'));
+    const list=node('ol','');
+    for(const receipt of q.receipts){
+        const row=node('li','');
+        const method=node('span',methods.get(receipt.method));
+        const date=node('time',stamp.format(new Date(receipt.date)));
+        date.dateTime=receipt.date;
+        method.append(date);
+        row.append(method,node('bdi',amount(receipt.amount)));
+        list.append(row);
+    }
+    history.append(title,list);
+    detail.append(history);
+}
+
+export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,node,record,onEdit}) {
+    const methods=paymentMethods(t);
     // A pending payment must remain readable even after a change of region.
     const scale=10**(q.currencyDigits??2);
     if(q.methods){
