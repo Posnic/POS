@@ -31,11 +31,37 @@ const key = (request, value = secret) =>
 test('paired phones behind one IP have separate read allowances and renewal keeps the same one', () => {
   const first = jwt.sign(claims, secret, { expiresIn: 900 });
   const renewed = jwt.sign({ ...claims, renewal: 2 }, secret, { expiresIn: 900 });
-  const second = jwt.sign({ ...claims, captain_session: 'eeeeeeeeeeeeeeeeeeeeeeee' }, secret, {
+  const second = jwt.sign({ ...claims, device_id: 'captain-' + 'e'.repeat(40) }, secret, {
     expiresIn: 900,
   });
   expect(key(req(first))).not.toBe(key(req(second)));
   expect(key(req(first))).toBe(key(req(renewed)));
+  const reapproved = jwt.sign({ ...claims, captain_session: 'eeeeeeeeeeeeeeeeeeeeeeee' }, secret, {
+    expiresIn: 900,
+  });
+  expect(key(req(first))).toBe(key(req(reapproved)));
+});
+
+test('password sign-in without a pairing session or selected branch has a stable signed device allowance', () => {
+  const passwordClaims = {
+    ...claims,
+    captain_session: undefined,
+    branch_id: '',
+    device_id: 'legacy-phone-0001',
+  };
+  const token = jwt.sign(passwordClaims, secret, { expiresIn: 900 });
+  expect(key(req(token))).not.toBe(perShopKey(req(token)));
+  expect(key(req(token))).toBe(
+    key(
+      req(token, {
+        headers: { authorization: 'Bearer ' + token, 'x-device-id': 'spoofed-device-0002' },
+      })
+    )
+  );
+  const peer = jwt.sign({ ...passwordClaims, device_id: 'legacy-phone-0002' }, secret, {
+    expiresIn: 900,
+  });
+  expect(key(req(token))).not.toBe(key(req(peer)));
 });
 
 test('a read cannot consume the shared write budget; writes and pairing retain their existing key', () => {
@@ -54,10 +80,10 @@ test('unpaired, expired, altered, foreign and missing credentials keep the origi
     signed.slice(0, -8) + 'invalid0',
     jwt.sign(claims, secret, { expiresIn: -1 }),
     jwt.sign(claims, crypto.randomBytes(32).toString('hex')),
-    jwt.sign({ ...claims, captain_session: undefined }, secret),
+    jwt.sign({ ...claims, captain_session: 'invalid' }, secret),
     jwt.sign({ ...claims, device_id: undefined }, secret),
     jwt.sign({ ...claims, id: undefined }, secret),
-    jwt.sign({ ...claims, branch_id: undefined }, secret),
+    jwt.sign({ ...claims, branch_id: 'invalid' }, secret),
   ];
   for (const token of invalid) expect(key(req(token))).toBe(perShopKey(req(token)));
   expect(key(req(signed), crypto.randomBytes(32).toString('hex'))).toBe(perShopKey(req(signed)));
