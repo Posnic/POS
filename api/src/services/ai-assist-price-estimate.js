@@ -738,9 +738,21 @@ async function followUp(req, text, subject, local) {
   if (quantityReply && !pendingCash) return null;
   // A catalog result identifies the item only. Never infer a quantity or
   // displace a checkout. Cash reviews reload the item by ID in this outlet.
-  if (price && target === 'it' && !counted && !subject && prior?.intent === 'catalog_review') {
-    const pending = await require('./ai-assist-item-tax').pendingPriceItem(req, prior);
-    if (pending) return { kind: 'price', lines: '1 x @item:' + pending, pendingTax: true };
+  if (
+    price &&
+    target === 'it' &&
+    !counted &&
+    !subject &&
+    ['catalog_review', 'catalog_status'].includes(prior?.intent)
+  ) {
+    const review = await require('./ai-assist-item-tax').reviewPriceItem(req, prior);
+    if (review)
+      return {
+        kind: 'price',
+        lines: '1 x @item:' + review.itemId,
+        pendingTax: review.pending,
+        taxReview: review,
+      };
   }
   const savedProduct = require('./ai-assist-product-context').savedProduct(prior);
   const catalogId = savedProduct ? prior.itemId : prior?.catalogTargetId;
@@ -1774,6 +1786,14 @@ async function fromChat(req, question, prefs, selected) {
       ? {
           ...response,
           basket_context: context,
+          ...(follow?.taxReview &&
+          response.intent === 'price_estimate' &&
+          !comparison &&
+          Array.isArray(context) &&
+          context.length === 1 &&
+          context[0].id === follow.taxReview.itemId
+            ? { taxReviewId: follow.taxReview.id }
+            : {}),
           ...(detail &&
           !comparison &&
           response.intent === 'price_estimate' &&

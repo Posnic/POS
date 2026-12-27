@@ -340,30 +340,33 @@ async function confirm(
     automatic: false,
   });
 }
-async function pendingPriceItem(req, last) {
+async function reviewPriceItem(req, last) {
+  const id = last?.intent === 'catalog_status' ? last.catalogReviewId : last?.proposal;
   if (
     typeof req.body.conversation_id !== 'string' ||
     !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
-    last?.intent !== 'catalog_review' ||
+    !['catalog_review', 'catalog_status'].includes(last?.intent) ||
     last.catalog_kind !== 'item_tax' ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
-    !/^[a-f0-9]{24}$/i.test(last.proposal) ||
+    !/^[a-f0-9]{24}$/i.test(id) ||
     req.body.checkout_draft ||
     req.body.cart_review
   )
     return;
   const rows = (await require('../models/base.model').getDb()).collection('assist_proposals');
-  const pending = await rows.findOne(
+  const review = await rows.findOne(
     {
-      _id: new ObjectId(last.proposal),
+      _id: new ObjectId(id),
       session: access.session(req),
-      state: 'pending',
+      state: { $in: ['pending', 'cancelled', 'done'] },
       'op.kind': 'item_tax',
       conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
       expires: { $gt: new Date() },
     },
-    { projection: { itemId: 1 } }
+    { projection: { itemId: 1, state: 1 } }
   );
-  return pending?.itemId && String(pending.itemId);
+  return (
+    review?.itemId && { itemId: String(review.itemId), pending: review.state === 'pending', id }
+  );
 }
-module.exports = { parse, resume, propose, confirm, configuredRates, pendingPriceItem };
+module.exports = { parse, resume, propose, confirm, configuredRates, reviewPriceItem };

@@ -5946,6 +5946,27 @@ test('catalog review status distinguishes default creation, selling price and pu
   assert.equal((await read()).selling_price, 50);
 });
 
+test('catalog review status keeps a pending tax review through its price and drops it on a different item', async () => {
+  const { read } = await taxCorrectionFixture();
+  const first = await ask('add coke to the items price 40rs plus tax');
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  const change = await chat('change its tax to 5%');
+  assert.match((await chat('how much now?')).answer, /47.20.*\n.*awaiting confirmation/);
+  assert.match((await chat('did you save it?')).answer, /awaiting approval/);
+  assert.match((await chat('how much now?')).answer, /47.20/);
+  assert.equal((await chat('cancel that')).cancelled_review, change.proposal);
+  const after = await chat('how much now?');
+  assert.match(after.answer, /47.20/);
+  assert.doesNotMatch(after.answer, /awaiting/);
+  assert.equal((await read()).tax, 18);
+  const next = await chat('change its tax to 5%');
+  await post('reviews/' + next.proposal + '/confirm');
+  assert.match((await chat('what did you change?')).answer, /18% to 5%/);
+  assert.match((await chat('how much now?')).answer, /42.00/);
+  await chat('add lime to the items price 30rs plus tax');
+  assert.doesNotMatch((await chat('what did you change?')).answer, /coke/i);
+});
+
 test('item tax correction binds the recent product, rate and component fields without changing the outlet default',async()=>{
  const {standard,reduced,items,fields,read}=await taxCorrectionFixture();
  const created=await ask('add coke to the items price 40rs plus tax');
