@@ -64,6 +64,37 @@ describe('pdfGenerator', () => {
     ).toBeGreaterThanOrEqual(2);
     expect(texts).not.toContain('INR 999.00');
   });
+  test.each([
+    ['PartialReturn', 50, 'INR 50.00'],
+    ['FullReturn', 0, 'INR 0.00'],
+  ])(
+    'prints the retained balance for %s without stale invoice values',
+    (sale_process, items_total, total) => {
+      const data = {
+        sales_id: 'RETAINED',
+        sale_process,
+        items_total,
+        sales_total: 70,
+        sales_sub_total: 80,
+        sale_extra_discount: 10,
+        multi_payment: { cash: 70 },
+        partial_check: true,
+        partial_balance: 60,
+        payment_pending: 10,
+        items: items_total
+          ? [{ item_name: 'Tea', item_price: 25, item_quantity: 2, total_amount: 50 }]
+          : [],
+      };
+      generateInvoicePDF({ data, branch: { currency_type: 'INR' }, res: { setHeader: jest.fn() } });
+      const texts = PDFDocument.mock.results.at(-1).value.text.mock.calls.map(([text]) => text);
+      expect(texts[texts.indexOf('After returns') + 1]).toBe(total);
+      expect(texts.join(' ')).not.toMatch(
+        /Subtotal|Extra discount|Balance due|INR (?:70|80|10|60)\.00/
+      );
+      expect(data.sales_total).toBe(70);
+    }
+  );
+
   beforeEach(() => {
     jest.clearAllMocks();
   });

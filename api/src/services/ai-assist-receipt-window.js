@@ -93,6 +93,18 @@ function parse(question) {
         field: 'view',
         window: { calendar: true, asOf: true, day: days.get(asOf[2]), locale: 'en' },
       };
+    // "For me" is a courtesy. Only a possessive scopes the seller.
+    const first =
+      /^(?:(?:can|could|would) you )?(?:please )?(?:show(?: me)?|display|find|pull up|open|view) (?:(my|the|our) )?(?:(today|yesterday)['’]s )?(?:first|earliest|oldest) (?:sales? )?(?:receipt|bill|sale|transaction|invoice)(?: (?:of |from |for )?(today|yesterday))?(?: for me)?$/.exec(
+        text
+      );
+    if (first && Boolean(first[2]) !== Boolean(first[3]))
+      return {
+        field: 'view',
+        earliest: true,
+        mine: first[1] === 'my',
+        window: { calendar: true, day: days.get(first[2] || first[3]), locale: 'en' },
+      };
     const datedView =
       /^(?:(?:can|could|would) you (?:please )?)?(?:show(?: me)?|display|pull up|bring up) (?:the )?(?:(?:full|complete) (?:details|breakdown) (?:of|for) (?:the )?)?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|sale|bill|transaction|invoice)(?: with (?:all )?(?:(?:its|the) )?(?:details|(?:items|products|lines) and (?:totals?|amounts?)))? (?:from|we (?:rang up|processed|recorded)) (today|yesterday)(?:['’]s (?:last|latest|most recent|newest) (?:transaction|sale|receipt|bill|invoice))?$/.exec(
         text
