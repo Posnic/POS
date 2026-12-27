@@ -1,4 +1,13 @@
 'use strict';
+const actions = require('./mobile-sale-actions');
+function allowDiscount(user) {
+  return (
+    allowed(user, 'sales') &&
+    allowed(user, 'pos', 'discount_apply') &&
+    !user.access?.pos_manager_approval?.includes?.('discount_apply') &&
+    maxDiscount(user) >= 0
+  );
+}
 const choices = require('./mobile-choices');
 const approvals = require('./mobile-approvals');
 const provider = require('./mobile-razorpay');
@@ -301,10 +310,14 @@ async function bootstrap(req) {
         ? preferred.toLowerCase()
         : 'review',
   };
+  const saleActions = allowed(req.user, 'sales')
+    ? await actions.policy(req.db, c, allowDiscount(req.user))
+    : undefined;
   const version = hash(
     canonical({
       ...zone,
       quickDefaults,
+      saleActions,
       aiAssist,
       items: manifest ? manifest.digest : items,
       saveNamedQuick: c.branch.sales_save_quick_items === true,
@@ -333,6 +346,7 @@ async function bootstrap(req) {
     staffId: id(c.userId),
     staffName: req.user.username || req.user.name || '',
     snapshotVersion: key,
+    saleActions,
     discountLimit: maxDiscount(req.user),
     offlineUntil: until.toISOString(),
     historyPolicy: { days: c.config.historyDays, maxReceipts: c.config.historyMaxReceipts },
@@ -478,7 +492,8 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
   let total = 0,
     tax = 0;
   const configuredIds = new Set();
-  const lines = sale.cart.lines.map((line) => {
+  const parts = actions.allocations(sale.cart, grant.shop);
+  const lines = sale.cart.lines.map((line, index) => {
     if (
       !Number.isSafeInteger(line.price) ||
       line.price < 0 ||
@@ -496,8 +511,20 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     if (!lineGrant || at > +lineGrant.until || at < +lineGrant.issued - 60000)
       fail('This cart line has expired. Review its catalogue price.', 409);
     const item = line.itemId ? lineGrant.items.find((i) => i.id === line.itemId) : null;
+    const allocation = parts[index];
+    if (allocation.amount) {
+      actions.check(allocation, grant.shop);
+      actions.check(allocation, lineGrant.shop);
+    }
+    if (
+      (sale.cart.details?.discount || line.details?.discount) &&
+      (line.adjustment || item?.catalogueDiscount)
+    )
+      fail('Discounts cannot be combined with an adjusted price.', 409);
     const resolved = choices.resolve(item, line);
-    if (resolved) {
+    if (resolved || line.savings || line.details) {
+      if (typeof line.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(line.id))
+        fail('Invalid line identity.');
       if (configuredIds.has(line.id)) fail('Duplicate option line.', 409);
       configuredIds.add(line.id);
     }
@@ -559,8 +586,8 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
       discountPercentage: 0,
     });
     const fixed =
-      quantityScale === 1000
-        ? require('./mobile-amounts').lineAmounts({ ...line, quantityScale })
+      quantityScale === 1000 || allocation.amount
+        ? require('./mobile-amounts').lineAmounts({ ...line, quantityScale }, allocation.amount)
         : null;
     const part = fixed ? fixed.tax : minor(result.tax),
       amount = fixed ? fixed.amount : line.price * line.quantity + (line.taxInclusive ? 0 : part);
@@ -823,6 +850,25 @@ async function ingest(req, dependencies = {}) {
     grant = await catalogue.hydrate(req.db, grant, itemIds);
     const hydrated = await Promise.all(previous.map((g) => catalogue.hydrate(req.db, g, itemIds)));
     const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])), approved);
+    if (
+      lines.some((l) => l.savings) &&
+      (!allowDiscount(req.user) ||
+        lines.some(
+          (l) =>
+            l.savings &&
+            maxDiscount(req.user) > 0 &&
+            (l.savings.item + l.savings.sale) * 100 >
+              Math.round(l.price * l.quantity) * maxDiscount(req.user)
+        ))
+    )
+      fail('Discount is not permitted.', 403);
+    const seller = await actions.credit(
+      req.db,
+      c,
+      sale.cart,
+      grant.shop.saleActions,
+      req.user.username || req.user.name || ''
+    );
     let selectedCustomer;
     if (sale.cart.customer?.id.startsWith('branch_')) {
       if (!grant.shop.permissions.customerLookup || !canLookupCustomer(req.user))
@@ -846,6 +892,7 @@ async function ingest(req, dependencies = {}) {
       _id: key,
       digest,
       sale: immutable,
+      ...(seller ? { seller } : {}),
       ...receiptZone(grant.shop.timeZone),
       ...(selectedCustomer ? { selectedCustomer } : {}),
       lines,
@@ -922,8 +969,16 @@ async function finish(db, intent, c, deps = {}) {
       total: line.amount / 100,
       item_id: line.itemId || '',
       item_name: line.name,
-      ...(line.modifiers
-        ? { modifiers: line.modifiers, line_id: line.id }
+      ...(line.details?.receiptNote ? { item_description: line.details.receiptNote } : {}),
+      ...(line.savings
+        ? {
+            item_discount: (line.savings.item + line.savings.sale) / (100 * line.quantity),
+            sale_inline_discount_value:
+              (line.savings.item + line.savings.sale) / (100 * line.quantity),
+          }
+        : {}),
+      ...(line.modifiers || (line.itemId && (line.savings || line.details))
+        ? { ...(line.modifiers ? { modifiers: line.modifiers } : {}), line_id: line.id }
         : !line.itemId
           ? { line_id: quickLine.key(intent._id, line.id) }
           : {}),
@@ -971,7 +1026,10 @@ async function finish(db, intent, c, deps = {}) {
     const discount =
       minor(
         intent.lines.reduce(
-          (sum, line) => sum + (line.catalogueDiscount?.unitDiscount || 0) * line.quantity,
+          (sum, line) =>
+            sum +
+            (line.catalogueDiscount?.unitDiscount || 0) * line.quantity +
+            ((line.savings?.item || 0) + (line.savings?.sale || 0)) / 100,
           0
         )
       ) / 100;
@@ -995,6 +1053,7 @@ async function finish(db, intent, c, deps = {}) {
       date: at,
       created_date: at,
       updated_date: new Date(),
+      ...(intent.seller ? { salesperson_credit: intent.seller } : {}),
       created_by: intent.userName || sale.staffId,
       created_by_id: c.userId,
       updated_by: intent.userName || sale.staffId,
@@ -1065,6 +1124,7 @@ async function finish(db, intent, c, deps = {}) {
             ? 'Staff-confirmed Card: ' + String(sale.payment.reference || '').slice(0, 100)
             : '',
       sales_description:
+        sale.cart.details?.receiptNote ||
         'Mobile POS ' + sale.receipt + (intent.exchangeReturn ? ' / ' + intent.exchangeReturn : ''),
       printing_address: c.branch.printing_address || '',
     });
@@ -1238,6 +1298,8 @@ function receiptLines(row, allowedToReturn) {
       quantity: line.quantity,
       price: line.price,
       ...(line.adjustment ? { originalPrice: line.adjustment.original } : {}),
+      ...(line.details?.receiptNote ? { receiptNote: line.details.receiptNote } : {}),
+      ...(line.savings ? { itemSavings: line.savings.item, saleSavings: line.savings.sale } : {}),
       ...(!line.itemId ? { quickSale: true } : {}),
       ...(allowedToReturn
         ? { returnableQuantity: quantity, ...(quantity ? { returnKey: key } : {}) }
@@ -1359,6 +1421,7 @@ async function receipts(req) {
       sale: 1,
       timeZone: 1,
       mobileReviews: 1,
+      seller: 1,
       exchangeFor: 1,
       exchangeReturn: 1,
       lines: 1,
@@ -1435,6 +1498,10 @@ async function receipts(req) {
       tax: row.sale.tax,
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
+      ...(row.sale.cart.details?.receiptNote
+        ? { receiptNote: row.sale.cart.details.receiptNote }
+        : {}),
+      ...(row.seller?.id ? { salesperson: { id: row.seller.id, name: row.seller.name } } : {}),
       method: row.sale.payment.method,
       ...(row.sale.payment.status === 'verified'
         ? { verifiedUpi: row.sale.payment.reference }
