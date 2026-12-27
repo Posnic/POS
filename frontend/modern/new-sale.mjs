@@ -1981,7 +1981,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         showProducts(){
             if(catalogueDeferred && !search.value.trim())showCatalogue();
         },
-        review,editCount,lineDiscount:!!editLine,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
+        status,review,editCount,lineDiscount:!!editLine,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
         missedScan:()=>barcode?.unresolved(),
         revealSearch(){
             cancelPendingSelection();

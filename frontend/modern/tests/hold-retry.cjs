@@ -305,6 +305,46 @@ module.exports=async(page,{db},reload=false)=>{
             await snap(dropCash?'after-check':'paid');
             if(process.argv.includes('--held-receipt')){
                 const preview='.sandbox-receipt[open]';
+                const direct='#sale-cart .sandbox-preview';
+                const keyHint=()=>page.$eval(direct,el=>[el.querySelector('kbd')?.textContent,el.getAttribute('aria-keyshortcuts')]);
+                assert.deepEqual(await keyHint(),['F7','F7']);
+                assert.equal(await page.$('#kb-print[aria-keyshortcuts]'),null);
+                await page.keyboard.press('F7');
+                await wait(preview+' section:not([hidden])');
+                await page.keyboard.press('Escape');
+                await wait('#product-query:focus');
+                await page.keyboard.type('8123');
+                await page.keyboard.press('F7');
+                assert.equal(await page.$(preview),null);
+                assert.equal(await page.$eval('#product-query',el=>el.value),'8123');
+                await page.keyboard.press('Escape');
+                await wait(direct+' kbd');
+                assert.deepEqual(await keyHint(),['F7','F7']);
+                await page.click('#open-guide');
+                await page.click('#edit-keys');
+                await page.click('#key-action');
+                await page.keyboard.type('preview');
+                await page.keyboard.press('Enter');
+                assert.equal(await page.$eval('#key-message bdi',el=>el.textContent),'F7');
+                await page.focus('#key-choice');
+                const custom=async()=>{
+                    await page.keyboard.down('Control');
+                    await page.keyboard.down('Shift');
+                    await page.keyboard.press('F8');
+                    await page.keyboard.up('Shift');
+                    await page.keyboard.up('Control');
+                };
+                await custom();
+                await page.click('#key-save');
+                await page.keyboard.press('Escape');
+                assert.deepEqual(await keyHint(),['Ctrl+Shift+F8','Control+Shift+F8']);
+                await page.focus('#product-query');
+                await page.keyboard.press('F7');
+                await custom();
+                await wait(preview+' section:not([hidden])');
+                await page.keyboard.press('Escape');
+                await wait('#product-query:focus');
+                console.log('STATE single-key receipt, custom shortcut and scan priority');
                 let tabs=0;
                 while(tabs<24 && !await page.$('.sandbox-preview:focus')){
                     await page.keyboard.press('Tab');

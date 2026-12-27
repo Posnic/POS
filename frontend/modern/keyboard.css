@@ -95,9 +95,9 @@
     overscroll-behavior:contain;
 }
 .modern-sale:not(.keyboard-sale) #sale-note kbd{display:none}
-.keyboard-sale :is(.kb-action,#sale-note,.kb-extra summary) kbd:not(:empty){font:500 .82em var(--theme-font-family);border:1px solid;border-radius:4px;padding:2px 6px;margin-inline-start:10px}
+.keyboard-sale :is(.kb-action,#sale-note,.kb-extra summary,.sandbox-preview) kbd:not(:empty){font:500 .82em var(--theme-font-family);border:1px solid;border-radius:4px;padding:2px 6px;margin-inline-start:10px}
 /* Key chords stay LTR, but the gap follows the button label. */
-.keyboard-sale :is(.kb-action,#sale-note,.kb-extra summary):dir(rtl) kbd:not(:empty){margin-inline:0 10px}
+.keyboard-sale :is(.kb-action,#sale-note,.kb-extra summary,.sandbox-preview):dir(rtl) kbd:not(:empty){margin-inline:0 10px}
 .keyboard-sale #sale-cart .kb-foot{padding:14px var(--gutter);margin-inline:calc(-1 * var(--gutter));background:var(--kb-band);color:var(--kb-band-text);min-height:96px}
 .keyboard-sale #sale-cart .kb-foot .total{margin-inline-start:auto;display:grid;gap:0;text-align:end;color:inherit;background:none;padding:0;border:0;position:static}
 .keyboard-sale .kb-foot output{font-size:2em;line-height:1.1}

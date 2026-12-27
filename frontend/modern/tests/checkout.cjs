@@ -205,7 +205,18 @@ module.exports=async function checkout(page,db,session){
         require('node:path').join(process.env.BOARD,'buyer-preview.pdf'));
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    const receiptKey='#sale-cart .sandbox-preview[aria-keyshortcuts="F7"]';
+    await wait(receiptKey);
+    await press('F7');
+    await wait('.sandbox-receipt[open] section:not([hidden])');
+    assert.equal(await page.$eval('.sandbox-receipt',el=>el.innerText),text);
+    await press('Escape');
+    await wait('#product-query:focus');
     await scan();
+    await ready();
+    assert.equal(await page.$(receiptKey),null);
+    assert.equal(await page.$eval('#kb-print',el=>el.getAttribute('aria-keyshortcuts')),'F7');
+    console.log('STATE F7 returned to checkout on the next basket');
     await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
     await wait('#customer-picker input');
     await type('Till Sample');

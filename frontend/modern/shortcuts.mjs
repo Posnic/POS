@@ -161,6 +161,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             list.append(row);
             target?.setAttribute('aria-keyshortcuts', map.get(id).replace('Ctrl+', 'Control+'));
         }
+        keyboard?.syncPreview?.();
         get('#show-tips').textContent = [...map.values()].includes('F1') ? tipsTitle : tipsTitle+' · F1';
     }
     function showTips() {
@@ -171,7 +172,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             get('#resume-register[open]') || get('#clear-parked-confirm[open]') || get('#customer-entry[open]') || get('dialog[open]');
         const map = keys();
         const targets = modal ? [['Esc',modal.querySelector('#held-quantities:not([hidden]) #cancel-held-edit, #leave-hold') || modal.querySelector('#cancel-tip, #cancel-coupon, #cancel-charges, #cancel-line, #cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, #cancel-balance') || modal.querySelector('button:not([hidden])')]] :
-            actions.map(([id,,selector]) => [map.get(id), get(selector)]);
+            actions.map(([id,,selector]) => [map.get(id), keyboard?.previewTarget?.(id) || get(selector)]);
         if (modal?.id==='customer-picker' && get('#new-customer'))
             targets.push([map.get('F3'),get('#new-customer')]);
         for (const [key, target] of targets) {
@@ -308,9 +309,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const action = actions.find(([id]) => map.get(id) === key);
         if (!action) return;
         const [id,,selector] = action;
-        const target = get(selector);
         e.preventDefault();
         if (keyboard?.paymentKey?.(id,key)) return;
+        const target = keyboard?.previewTarget?.(id) || get(selector);
         if (!target || target.disabled) return;
         if(id===moreId){
             if(compact.matches)showCart(true);

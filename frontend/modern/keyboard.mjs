@@ -10,7 +10,7 @@ export function receiptAction(t,previewOnly){
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,billActions,
-    review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
+    status,review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -382,7 +382,29 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(event.target.matches('[role=spinbutton]'))editCount(row);
         else qty()?.focus({preventScroll:true});
     });
+    const printId='page:keyboard-sale.print';
+    const printHint=hints.get(printId);
+    const receiptStatus=previewOnly && print && status;
+    function previewTarget(id){
+        if(id!==printId || !receiptStatus || !active() || lines.childElementCount ||
+            search.value.trim() || missedScan?.())return null;
+        return receiptStatus.querySelector('.sandbox-preview');
+    }
+    function syncPreview(){
+        if(!receiptStatus)return;
+        const preview=receiptStatus.querySelector('.sandbox-preview');
+        if(!preview && printHint.parentNode===print)return;
+        const target=previewTarget(printId) || print;
+        if(printHint.parentNode!==target)target.append(printHint);
+        const key=printHint.textContent;
+        for(const button of [preview,print]){
+            if(!button)continue;
+            if(button===target && key)button.setAttribute('aria-keyshortcuts',key.replace('Ctrl+','Control+'));
+            else button.removeAttribute('aria-keyshortcuts');
+        }
+    }
     function sync(){
+        syncPreview();
         // Reuse the same action and shortcut. During a sale Parked is a
         // lookup, so keep Hold at the counter and put the lookup in More.
         const parked=get('#parked');
@@ -439,6 +461,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     on(search,'input',()=>{resetHelp();sync();});
     const observer=new MutationObserver(sync);
     observer.observe(review,{attributes:true,attributeFilter:['disabled']});
+    if(receiptStatus)observer.observe(receiptStatus,{childList:true});
     on(signal,'abort',()=>{
         observer.disconnect();
         delete root.dataset.view;
@@ -446,7 +469,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     });
     layout();
     return {
-        active,actions,defaults,quantity,sync,paymentKey,unfinishedSearch,
+        active,actions,defaults,quantity,sync,syncPreview,previewTarget,paymentKey,unfinishedSearch,
         openMore(summary){
             const panel=summary.parentElement;
             panel.open=true;
