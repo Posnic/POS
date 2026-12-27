@@ -906,3 +906,36 @@ test('a list route from the till shows the floor, keeps table filters focused an
     assert.match(stale.querySelector('[role=alert]').textContent,/Choose a table/);
     assert.equal(calls.some(c=>c.method!=='get'),false);
 });
+
+test('Modern table intent is consumed once and cannot replace a saved draft or cross a session',async t=>{
+    for(const mode of ['saved','expired','branch','operator','valid']){
+        const h=setup();
+        t.after(()=>h.close());
+        const {w,app}=h;
+        const get=w.PosnicPro.local.get;
+        w.PosnicPro.local.get=k=>k==='userid'?'u':get(k);
+        w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+        const key='posnic.seat-choice.v1';
+        w.sessionStorage.setItem(key,JSON.stringify({table:'7'.repeat(24),branch:mode==='branch'?'c':'b',
+            user:mode==='operator'?'someone':'u',at:Date.now()-(mode==='expired'?62000:0)}));
+        if(mode==='saved')w.localStorage.setItem('posnic.kot-v2.draft:http://localhost:b:owner',
+            JSON.stringify({key:'existing',table:'Garden 2',guests:5,items:[]}));
+        app.showDataTablePage('kot_v2');
+        Object.defineProperty(w.document.querySelector('#kot_v2'),'offsetParent',{value:w.document.body,configurable:true});
+        await flush();
+        assert.equal(w.sessionStorage.getItem(key),null);
+        assert.equal(!!w.document.querySelector('dialog'),mode==='valid',mode);
+        if(mode==='saved'){
+            assert.equal(app.state.draft.table,'Garden 2');
+            assert.equal(app.state.draft.guests,5);
+        }
+        if(mode==='valid'){
+            assert.equal(h.calls.filter(c=>c.url==='captain/v1/tables').length,1);
+            assert.match(w.document.querySelector('dialog [role=alert]').textContent,/Unavailable/);
+            w.document.querySelector('dialog').close();
+            app.showDataTablePage('kot_v2');
+            await flush();
+            assert.equal(w.document.querySelector('dialog'),null);
+        }
+    }
+});

@@ -33,6 +33,14 @@ module.exports = async function diningEntry(page,{db,origin}) {
                 quietStatuses:[403]},()=>resolve(200),xhr=>resolve(xhr.status));
         }));
         assert.equal(code,403);
+        assert.equal(await page.$('.choose-seat'),null);
+        const available=await page.evaluate(()=>new Promise(resolve=>{
+            const client=window.PosnicPro;
+            client.get({url:'sales/keyboard-preview',data:{kind:'available-tables',
+                expectedUser:client.local.get('userid'),expectedBranch:client.local.get('branch_id_set')},
+                quietStatuses:[403]},()=>resolve(200),xhr=>resolve(xhr.status));
+        }));
+        assert.equal(available,403);
     }
     if(restricted){
         await visit(true,403);
@@ -147,8 +155,62 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const claimedTicket={...base,_id:new shop._id.constructor(),table_number:seats[0].tableorder_value,
         sales_id:'QA-seat-'+String(seats[0]._id).slice(-6)};
     try{
-        await tables.insertMany(seats);
+        const extras=Array.from({length:10},(_,i)=>({
+            _id:new shop._id.constructor(),license:shop.license,branch_id:shop._id,
+            tableorder_value:'Terrace '+(i+4),capacity:i+2,area:'Courtyard'
+        }));
+        extras.push({...extras[0],_id:new shop._id.constructor(),tableorder_value:base.table_number});
+        seatScope._id.$in.push(...extras.map(row=>row._id));
+        seats[0].capacity=4;
+        seats[0].max_capacity=6;
+        seats[0].area='Veranda';
+        await tables.insertMany([...seats,...extras]);
+        const response=page.waitForResponse(r=>new URL(r.url()).searchParams.get('kind')==='available-tables');
+        await page.keyboard.press('F2');
+        const result=await response;
+        assert.equal(result.status(),200);
+        const choices=(await result.json()).tables;
+        assert.ok(choices.length>10);
+        assert.ok(choices.every(row=>row.label!==base.table_number &&
+            Object.keys(row).sort().join(',')==='area,capacity,id,label,maximum'));
+        const picker='.available-floor[open]';
+        await page.waitForSelector(picker+' input:focus');
+        await page.waitForFunction(()=>document.querySelectorAll('#seat-list button').length>10);
+        await snap('available-tables');
+        assert.ok(await page.$eval('#seat-list',list=>list.scrollHeight<=list.clientHeight+1));
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowDown');
+        assert.ok(await page.$eval('#seat-list',list=>list.children[5]===document.activeElement));
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowUp');
+        assert.ok(await page.$(picker+' input:focus'));
+        if(!desktop){
+            await page.setViewport({width:390,height:844});
+            await snap('available-narrow');
+            assert.ok(await page.$eval(picker,dialog=>dialog.scrollWidth<=dialog.clientWidth &&
+                dialog.querySelector('footer').getBoundingClientRect().bottom<=innerHeight));
+            await page.setViewport({width:1366,height:768});
+        }
+        await page.keyboard.type('UrTy');
+        assert.equal(await page.$$eval('#seat-list button',els=>els.length),10);
+        await page.keyboard.press('ArrowDown');
+        assert.ok(await page.$('#seat-list button:focus'));
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.restaurant-entry a:focus');
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
+        await page.click('.choose-seat');
+        await page.waitForSelector(picker+' input:focus');
+        await page.keyboard.type('tIo 14');
+        await page.waitForFunction(()=>document.querySelectorAll('#seat-list button').length===1);
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        await page.waitForSelector('dialog.kv2-seating-dialog[open] [name=guests]:focus',{timeout:90000});
+        assert.equal(await page.$eval('dialog [name=table]:checked',el=>el.value),String(seats[0]._id));
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
+        assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft),null);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('dialog.kv2-seating-dialog',{hidden:true});
+        console.log('STATE Modern available table, area, cancel, partial name and one-time guest confirmation');
         const floor='#kot_v2 .kv2-floor-view';
         const seat=floor+' [data-table="'+seats[0]._id+'"]';
         await page.waitForSelector(seat,{visible:true,timeout:90000});

@@ -234,6 +234,23 @@
         }
         return d;
     }
+    // A Modern seating choice can open the existing confirmation once.
+    // Never assign a table to a saved draft or replay the choice on reload.
+    function takeSeatChoice() {
+        try {
+            const key = 'posnic.seat-choice.v1';
+            const raw = sessionStorage.getItem(key);
+            if (!raw) return;
+            sessionStorage.removeItem(key);
+            const choice = JSON.parse(raw);
+            if (!fromTableFinder() || !choice || !Number.isSafeInteger(choice.at) ||
+                choice.at > Date.now() || Date.now() - choice.at > 60000 ||
+                choice.user !== P.local.get('userid') || !choice.user ||
+                choice.branch !== P.local.get('branch_id_set') || !choice.branch ||
+                !/^[a-f0-9]{24}$/.test(choice.table)) return;
+            return choice.table;
+        } catch (_) { /* Storage unavailable. The regular floor still works. */ }
+    }
     function open(saleId = null) {
         emptyRound = null;
         if (activeScope !== scopeKey()) {
@@ -283,9 +300,18 @@
         state.paymentMessage = '';
         state.expanded = false;
         state.filter = !saleId && fromTableFinder() ? 'all' : 'active';
+        const tableId = takeSeatChoice();
         if (!saleId || !fromTableFinder()) {
             render();
-            return void run(refresh);
+            if (!tableId || saleId) return void run(refresh);
+            const scope = scopeKey(), hash = location.hash;
+            return void run(async () => {
+                const floor = await refresh();
+                if (!floor || scope !== scopeKey() || hash !== location.hash || !fromTableFinder() ||
+                    state.selected || state.sale || !root()?.offsetParent || document.querySelector('dialog[open]')) return;
+                // Use this visit's floor. Confirmation checks it again before drafting.
+                await newOrder(false, tableId, null, floor);
+            });
         }
         run(()=>loadFinderTicket(saleId));
     }
@@ -433,6 +459,7 @@
         if (unavailable) state.sales = state.sales.filter(sale => String(sale._id) !== String(requested));
         state.refreshed = new Date().toISOString();
         render(unavailable);
+        return floor;
     }
     function resolveDraftBeforeSwitch(next, saleId, reviewingDiscard = false) {
         const draft = state.draft;
@@ -1213,12 +1240,15 @@ default: return text; } };
         modal.querySelector('[name=guests]').addEventListener('input', e => modal.querySelectorAll('[data-guests]').forEach(v => { const on = e.target.value !== '' && Number(v.dataset.guests) === Number(e.target.value); v.classList.toggle('primary', on); v.setAttribute('aria-pressed', String(on)); }));
         modal.querySelector('[name=unit]').focus();
     }
-    async function newOrder(takeaway = false, tableId = '', movingDraft = null) {
+    async function newOrder(takeaway = false, tableId = '', movingDraft = null, verifiedFloor = null) {
         if (movingDraft && (state.draft !== movingDraft || movingDraft.intent || movingDraft.saleId)) return;
         if (!movingDraft && resolveDraftBeforeSwitch(() => newOrder(takeaway, tableId))) return;
+        const active = scopeKey(), route = location.hash;
         let tableRequired = true, guestsRequired = false;
         if (!takeaway) {
-            const floor = await api('get', 'captain/v1/tables', { branchId: branch() });
+            const floor = verifiedFloor || await api('get', 'captain/v1/tables', { branchId: branch() });
+            if (active !== scopeKey() || route !== location.hash || activeScope !== active ||
+                (!movingDraft && state.draft)) return;
             state.floor = floor.tables || [];
             tableRequired = floor.tableRequired !== false;
             guestsRequired = floor.guestsRequired === true;

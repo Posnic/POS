@@ -64,25 +64,63 @@ function view(row, orders = [], claim = null) {
     })),
   };
 }
-async function list(req) {
-  const c = await scope(req);
-  await seating.releaseSettled(req.db, c);
-  await require('./takeaway-completion').recover(req.db, c);
+// The picker only observes the floor. Cleanup and recovery remain with list().
+async function readFloor(db, c) {
   const [tables, orders, claims] = await Promise.all([
-    req.db
+    db
       .collection('tableorder')
       .find({ branch_id: c.branchId, license: c.license })
       .sort({ tableorder_value: 1 })
       .toArray(),
-    req.db
+    db
       .collection('sales')
       .find(
         { ...active(c), ...require('../helpers/floor-eligibility').tableOccupancy() },
         { projection: { table_number: 1, person_count: 1, payment_status: 1 } }
       )
       .toArray(),
-    activeClaims(req.db, c),
+    activeClaims(db, c),
   ]);
+  return tables.map((original) => {
+    const row = {
+      ...original,
+      service_state: require('./table-cleaning').state(original, c.branch),
+    };
+    const claim = claims.find((entry) => entry.tables.includes(String(row._id)));
+    const primary = claim && tables.find((entry) => String(entry._id) === claim.primary);
+    return view(
+      primary?.floor_close ? { ...row, floor_close: primary.floor_close } : row,
+      orders.filter(
+        (order) =>
+          String(order.table_number) === String(row.tableorder_value) ||
+          (claim?.order_id && String(order._id) === claim.order_id)
+      ),
+      claim
+    );
+  });
+}
+
+async function availableTables(db, c) {
+  const rows = await readFloor(db, c);
+  return rows
+    .filter(
+      (row) =>
+        row.status === 'available' && !row.closing && String(row.tableorder_value ?? '').trim()
+    )
+    .map((row) => ({
+      id: row.id,
+      label: String(row.tableorder_value),
+      area: row.area,
+      capacity: row.capacity,
+      maximum: row.max_capacity,
+    }));
+}
+
+async function list(req) {
+  const c = await scope(req);
+  await seating.releaseSettled(req.db, c);
+  await require('./takeaway-completion').recover(req.db, c);
+  const floor = await readFloor(req.db, c);
   const feedback = await new (require('../repositories/settings.repository'))().resolveGroup(
     'channels',
     { branchId: c.branchId, licenseId: c.license }
@@ -115,23 +153,7 @@ async function list(req) {
     canManage: allowed(req.user, 'settings'),
     canMerge: allowed(req.user, 'sales', 'merge'),
     capabilities: { legacySourceMove: true, legacyGuestUpdate: true, legacyTargetMerge: true },
-    tables: tables.map((original) => {
-      const row = {
-        ...original,
-        service_state: require('./table-cleaning').state(original, c.branch),
-      };
-      const claim = claims.find((entry) => entry.tables.includes(String(row._id)));
-      const primary = claim && tables.find((entry) => String(entry._id) === claim.primary);
-      return view(
-        primary?.floor_close ? { ...row, floor_close: primary.floor_close } : row,
-        orders.filter(
-          (order) =>
-            String(order.table_number) === String(row.tableorder_value) ||
-            (claim?.order_id && String(order._id) === claim.order_id)
-        ),
-        claim
-      );
-    }),
+    tables: floor,
   };
 }
 // Floor staff may name an ad-hoc table without changing existing table settings.
@@ -459,4 +481,4 @@ async function close(req) {
   const open = await sales.find({ ...active(c), table_number: table.tableorder_value }).toArray();
   return view(table, open);
 }
-module.exports = { temporary, list, update, state, close };
+module.exports = { temporary, availableTables, list, update, state, close };

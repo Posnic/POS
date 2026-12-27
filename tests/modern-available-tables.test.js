@@ -1,0 +1,113 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+
+async function setup(t){
+    const {availableTables}=await import('../frontend/modern/available-tables.mjs');
+    const dom=new JSDOM('<main><p></p><a href="#floor">Orders</a></main>',{url:'https://example.invalid/till'});
+    const {window:w}=dom;
+    const doc=w.document;
+    const before={document:global.document,window:global.window};
+    global.document=doc;
+    global.window=w;
+    t.after(()=>{
+        w.close();
+        for(const [key,value] of Object.entries(before)){
+            if(value===undefined)delete global[key];
+            else global[key]=value;
+        }
+    });
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
+    const query=selector=>doc.querySelector(selector);
+    const scope={user:'a',branch:'1'};
+    const requests=[];
+    const client={get(options,success,fail){requests.push({options,success,fail});}};
+    const key=(key,more={})=>doc.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',
+        {key,bubbles:true,cancelable:true,...more}));
+    const reply={...scope,tables:Array.from({length:18},(_,i)=>({
+        id:String(i+1).padStart(24,'0'),label:'Seat '+(i+1),area:i<9?'Garden':'内庭',capacity:2,maximum:4
+    }))};
+    query('a').focus();
+    availableTables(query('main'),query('p'),query('a'),client,()=>({...scope}),(_,v)=>v);
+    return {doc,w,query,key,scope,requests,reply};
+}
+
+test('available tables load only on request, reject stale replies and release focus',async t=>{
+    const {doc,w,query,key,scope,requests,reply}=await setup(t);
+    key('F2',{ctrlKey:true});
+    assert.equal(requests.length,0);
+    key('F2');
+    assert.equal(requests.length,1);
+    assert.deepEqual(requests[0].options.data,{kind:'available-tables',expectedUser:'a',expectedBranch:'1'});
+    query('footer button').click();
+    requests[1].success(reply);
+    requests[0].fail();
+    assert.equal(query('#seat-list').childElementCount,18);
+    const input=query('input');
+    input.value='aRd';
+    input.dispatchEvent(new w.Event('input'));
+    assert.equal(query('#seat-list').childElementCount,9);
+    key('Enter');
+    assert.equal(doc.activeElement,query('#seat-list button'));
+    assert.equal(w.sessionStorage.length,0);
+    key('ArrowUp');
+    assert.equal(doc.activeElement,input);
+    scope.branch='2';
+    w.dispatchEvent(new w.Event('storage'));
+    assert.equal(query('dialog'),null);
+    assert.equal(doc.activeElement,query('a'));
+    key('F2');
+    assert.equal(requests.length,2);
+});
+
+test('a mismatched branch reveals no table, retry keeps a literal name and selection only requests confirmation',async t=>{
+    const {w,query,key,requests,reply}=await setup(t);
+    key('F2');
+    requests[0].success({...reply,branch:'another'});
+    assert.equal(query('#seat-list').childElementCount,0);
+    assert.equal(query('footer button').textContent,'Retry');
+    query('footer button').click();
+    reply.tables[0].label='<b>Patio 8</b>';
+    requests[1].success(reply);
+    const input=query('input');
+    input.value='tIO 8';
+    input.dispatchEvent(new w.Event('input'));
+    assert.equal(query('#seat-list').childElementCount,1);
+    assert.equal(query('#seat-list bdi').textContent,reply.tables[0].label);
+    assert.equal(query('#seat-list b'),null);
+    key('Enter',{isComposing:true});
+    assert.equal(w.sessionStorage.length,0);
+    key('Enter');
+    const choice=JSON.parse(w.sessionStorage.getItem('posnic.seat-choice.v1'));
+    assert.equal(choice.table,reply.tables[0].id);
+    assert.deepEqual(Object.keys(choice).sort(),['at','branch','table','user']);
+    assert.equal(requests.length,2);
+    assert.equal(w.location.hash,'#floor');
+});
+
+test('configured occupancy, seating claims, closing and cleaning stay off the available list',async()=>{
+    const {availableTables}=require('../api/src/services/captain-tables');
+    const scope={license:'shop',branchId:'b',branch:{captain_table_cleaning:true}};
+    const rows=Array.from({length:5},(_,index)=>({_id:String(index+1),tableorder_value:'Seat '+(index+1),
+        area:'Patio',capacity:4,max_capacity:6,privateField:'omit'}));
+    rows[2].service_state='cleaning';
+    rows[3].floor_close={completed:false};
+    const db={collection:name=>{
+        if(name==='table_seating')return {findOne:async filter=>{
+            assert.deepEqual(filter,{_id:'shop:b'});
+            return {claims:[{id:'group',state:'reserved',tables:['2'],primary:'2'}]};
+        }};
+        assert.ok(['sales','tableorder'].includes(name));
+        return {find:filter=>{
+            assert.equal(filter.license,scope.license);
+            assert.equal(filter.branch_id,scope.branchId);
+            return {sort(){return this;},toArray:async()=>name==='sales'?
+                [{_id:'bill',table_number:'Seat 1',person_count:2}]:rows};
+        }};
+    }};
+    assert.deepEqual(await availableTables(db,scope),[{id:'5',label:'Seat 5',area:'Patio',capacity:4,maximum:6}]);
+    scope.branch.captain_table_cleaning=false;
+    assert.deepEqual((await availableTables(db,scope)).map(t=>t.id),['3','5']);
+});

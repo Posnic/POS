@@ -28,6 +28,16 @@ async function tableOrders(req, res, scope) {
   const { expectedUser, expectedBranch, term = '', start = '0', ticket } = req.query;
   if (expectedUser !== String(scope.userId) || expectedBranch !== String(scope.branchId))
     return res.sendStatus(409);
+  if (req.query.kind === 'available-tables') {
+    const floor = require('../services/captain-tables');
+    const tables = await floor.availableTables(await BaseModel.getDb(), {
+      branchId: new ObjectId(scope.branchId),
+      license: new ObjectId(scope.licenseId),
+      branch: scope.branchSettings,
+    });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ branch: expectedBranch, user: expectedUser, tables });
+  }
   if (
     (ticket !== undefined && (typeof ticket !== 'string' || !/^[a-f\d]{24}$/i.test(ticket))) ||
     typeof term !== 'string' ||
@@ -105,7 +115,12 @@ async function tableOrders(req, res, scope) {
           { $limit: 7 },
         ])
         .toArray()
-    : await orders.find(query, { projection }).sort({ _id: -1 }).skip(Number(start)).limit(7).toArray();
+    : await orders
+        .find(query, { projection })
+        .sort({ _id: -1 })
+        .skip(Number(start))
+        .limit(7)
+        .toArray();
   res.set('Cache-Control', 'no-store');
   return res.json({
     branch: expectedBranch,
@@ -144,7 +159,9 @@ async function keyboardSale(req, res, next, operation) {
     // Older shops can store switches as strings. Unknown states must still
     // keep restaurant pricing, seating and kitchen actions on the full till.
     const lookup =
-      operation === 'sale' && req.method === 'GET' && req.query.kind === 'table-orders';
+      operation === 'sale' &&
+      req.method === 'GET' &&
+      ['table-orders', 'available-tables'].includes(req.query.kind);
     if ([true, 'true', 'enable', 1, '1'].includes(branch.table_options)) {
       if (lookup) return await tableOrders(req, res, scope);
       return res.status(409).json({
