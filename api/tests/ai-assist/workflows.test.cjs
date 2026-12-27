@@ -25491,7 +25491,7 @@ test('damage reports distinguish physical damage from expiry write-offs and entr
     for(const question of prompts.slice(2)){
       const result=await ask(question);
       assert.equal(result.mode,'directory',result.answer);
-      assert.match(result.answer,/Stock Counts.*Spoilage.*New entry\.\n.*Expired/);
+      assert.match(result.answer,/Stock Counts.*Spoilage.*\nNew entry.*Expired/);
       assert(!result.action&&!result.proposal&&!result.stock_review);
     }
   }

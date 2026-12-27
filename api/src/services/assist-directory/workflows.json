@@ -4,7 +4,7 @@
     "aliases": ["expired stock entry"],
     "actionAccess": [["item", "write"]],
     "readOnlyGuide": "Open Stock Counts → Spoilage / damage.\nAsk someone with item write access to record the expired stock.",
-    "guide": "Stock Counts → Spoilage / damage → New entry.\nAdd the item and quantity, choose Expired and review before saving."
+    "guide": "Stock Counts → Spoilage / damage.\nNew entry → Add products. Set the quantity and choose Expired."
   },
   {
     "page": "purchaseorders",

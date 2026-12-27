@@ -474,7 +474,14 @@ async function answer(
   const complete = logs.length <= exportLimit && !logs.some((log) => log.oversized);
   const visible = complete ? logs : logs.slice(0, 50);
   const showNotes = visible.some((log) => typeof log.note === 'string' && log.note.trim());
-  const columns = ['Outlet time', 'Item', 'Movement', 'Before', 'After', 'Change'];
+  const columns = [
+    'Outlet time',
+    'Item',
+    direction === 'damage' ? 'Type' : 'Movement',
+    'Before',
+    'After',
+    'Change',
+  ];
   if (showNotes) columns.push('Note');
   const rows = visible.map((log) => [
     dates.format(log.date),
@@ -501,10 +508,7 @@ async function answer(
     result.ledger_export = { ...selection, count: rows.length, check, digest: hash };
     if (exportData) Object.assign(exportData, { check, columns, rows });
   }
-  let summary =
-    direction === 'damage'
-      ? 'Posted damage only. Reversals appear separately in Stock Logs.'
-      : 'Rows are newest first.';
+  let summary = direction === 'damage' ? 'See Stock Logs for reversals.' : 'Rows are newest first.';
   let stats;
   if (balances) {
     if (balances.gaps === 0) {
