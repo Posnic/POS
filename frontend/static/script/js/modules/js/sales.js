@@ -2957,6 +2957,52 @@ PosnicPro.sales = {
             $('#payment_id .payment_mode').first().prop('checked', true).closest('label').addClass('active');
         }
 
+        // Bootstrap hides the radios. Keep one Tab stop and let cashiers browse
+        // past the nine Alt shortcuts without changing the tender on focus.
+        const choices = $('#payment_id label.btn-payment-mode');
+        choices.attr('role', 'button').each(function () {
+            const selected = $(this).find('input:checked').length > 0;
+            this.tabIndex = selected ? 0 : -1;
+            this.setAttribute('aria-pressed', String(selected));
+        }).on('focus', function () {
+            choices.attr('tabindex', -1);
+            this.tabIndex = 0;
+        }).on('keydown', function (event) {
+            if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+                event.originalEvent?.isComposing || event.isDefaultPrevented()) return;
+            const key = event.key;
+            if (key === 'Enter') {
+                // Activate the focused method only. Confirming the amount needs
+                // a separate press after focus has returned to the input.
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.originalEvent?.repeat && !$(this).find('input:disabled').length) this.click();
+                return;
+            }
+            if (!['Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
+            const available = choices.filter(':visible').has('input:enabled');
+            const current = available.index(this);
+            if (current < 0) return;
+            event.preventDefault();
+            const forward = getComputedStyle(this).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+            if (key === 'ArrowUp' || key === 'ArrowDown') {
+                // Use rendered rows so wrapping, disabled controls and RTL all
+                // follow the visible grid, including its incomplete final row.
+                const origin = this.getBoundingClientRect();
+                const direction = key === 'ArrowDown' ? 1 : -1;
+                const rows = available.get().map(button => {
+                    const box = button.getBoundingClientRect();
+                    return { button, distance: direction * (box.top - origin.top),
+                        offset: Math.abs(box.left - origin.left) };
+                }).filter(item => item.distance > 1);
+                rows.sort((a, b) => a.distance - b.distance || a.offset - b.offset);
+                if (rows.length) rows[0].button.focus();
+                return;
+            }
+            const step = key === forward ? 1 : -1;
+            const next = key === 'Home' ? 0 : key === 'End' ? available.length - 1 : current + step;
+            available.get(Math.min(available.length - 1, Math.max(0, next))).focus();
+        });
     },
 
     splitHelp: function () {
@@ -13437,6 +13483,11 @@ $("#sales_new").click(function (e) {
 });
 $(document).on('change', '.payment_mode', function () {
     var value = this.id;
+    const choice = $(this).closest('#payment_id label.btn-payment-mode');
+    if (choice.length && this.checked) {
+        $('#payment_id label.btn-payment-mode').attr({'aria-pressed': 'false', tabindex: -1});
+        choice.attr({'aria-pressed': 'true', tabindex: 0});
+    }
     $('.payment_mode').val(value);
     if (!$(this).closest('.payment-method-card').length) {
         $('#tendered_payment_method').text(value);

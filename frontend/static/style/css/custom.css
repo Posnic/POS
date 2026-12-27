@@ -967,8 +967,8 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     overflow-wrap: anywhere;
     padding: 9px 12px;
 }
-#payment_id .btn-payment-mode:focus-visible {
-    outline: 3px solid var(--theme-text-primary);
+#payment_id label.btn-payment-mode:focus {
+    outline: 3px solid var(--theme-text-primary, currentColor) !important;
     outline-offset: 2px;
 }
 

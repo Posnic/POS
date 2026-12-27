@@ -84,6 +84,51 @@ module.exports=async(page,fixture)=>{
             assert.equal(modes.length,5);
             assert.ok(modes.every(([height,inside,fits,hit])=>height>=44 && inside && fits && hit));
         }
+        // More than nine tenders must be reachable without activating them.
+        await page.evaluate(()=>{
+            for(let i=6;i<=12;i++)PosnicPro.configPaymentType.push({payment_value:'Voucher '+i,enabled:true});
+            PosnicPro.sales.showPaymentMode();
+            document.querySelector('#tendered_amount').focus();
+        });
+        const state=()=>page.evaluate(()=>{
+            const buttons=[...document.querySelectorAll('#payment_id label.btn-payment-mode')];
+            return [buttons.length,buttons.indexOf(document.activeElement),
+                buttons.findIndex(b=>b.querySelector('input:checked')),
+                buttons.findIndex(b=>b.getAttribute('aria-pressed')==='true'),
+                buttons.filter(b=>b.tabIndex===0).length];
+        });
+        await page.keyboard.down('Alt');
+        try{await page.keyboard.press('9');}finally{await page.keyboard.up('Alt');}
+        console.log('STATE focus ninth',await state());
+        assert.deepEqual(await state(),[12,8,0,0,1]);
+        await page.keyboard.press('ArrowRight');
+        assert.deepEqual(await state(),[12,9,0,0,1]);
+        await page.keyboard.press('Home');
+        assert.deepEqual(await state(),[12,0,0,0,1]);
+        await page.keyboard.press('End');
+        assert.deepEqual(await state(),[12,11,0,0,1]);
+        const last=await page.evaluate(()=>{
+            const style=getComputedStyle(document.activeElement);
+            return [style.outlineStyle,parseFloat(style.outlineWidth),document.activeElement.getBoundingClientRect().top];
+        });
+        console.log('STATE keyboard focus outline',last);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/focus-last.png'});
+        assert.ok(last[0]!=='none' && last[1]>=2);
+        await page.keyboard.press('ArrowUp');
+        assert.ok(await page.evaluate(()=>document.activeElement.getBoundingClientRect().top)<last[2]);
+        await page.keyboard.press('ArrowDown');
+        assert.deepEqual(await state(),[12,11,0,0,1]);
+        await page.keyboard.press('Space');
+        console.log('STATE selected last',await state());
+        assert.deepEqual(await state(),[12,-1,11,11,1]);
+        assert.ok(await page.$('#tendered_amount:focus'));
+        for(let i=0;i<10 && (await state())[1]===-1;i++)await page.keyboard.press('Tab');
+        assert.deepEqual(await state(),[12,11,11,11,1]);
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('Enter');
+        assert.deepEqual(await state(),[12,-1,10,10,1]);
+        assert.ok(await page.$('#tendered_amount:focus'));
+        console.log('STATE Tab restored selection and Enter changed method only');
         assert.deepEqual(await sales.findOne({_id:held._id}),held);
         assert.equal(await available(),before);
         return;
