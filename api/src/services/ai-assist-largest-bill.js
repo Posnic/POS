@@ -809,12 +809,68 @@ async function read(
         $in: [recent.displayed.customer, new ObjectId(recent.displayed.customer)],
       };
   }
+  const showInvoices =
+    (invoiceSelector || recent?.customerInvoices) &&
+    req.user.access?.sales?.session_filter !== true &&
+    require('./ai-assist-invoice-list').canReadInvoices(req);
+  const invoiceFilter = {
+    license: licenseId,
+    branch_id: branchId,
+    deleted: { $ne: true },
+    is_deleted: { $ne: true },
+    training: { $ne: true },
+    is_training: { $ne: true },
+  };
   if (invoiceSelector?.field === 'number') {
     const number = Number(invoiceSelector.value);
-    match.sales_id =
+    const sales_id =
       Number.isSafeInteger(number) && String(number) === invoiceSelector.value
         ? { $in: [invoiceSelector.value, number] }
         : invoiceSelector.value;
+    const alternatives = [{ sales_id }];
+    if (showInvoices) {
+      // Search the invoice number too, but never relax the original sale scope.
+      // A receipt with the same number is a separate candidate.
+      const invoices = await model.getCollection('invoices');
+      const docs = await invoices
+        .find(
+          {
+            ...invoiceFilter,
+            invoice_id: { $eq: invoiceSelector.value, $type: 'string', $not: { $type: 'array' } },
+          },
+          { projection: { sale_id: 1, customer_id: 1, status: 1 } }
+        )
+        .limit(51)
+        .toArray();
+      const { isPostedInvoice } = require('./ai-assist-receivables');
+      if (docs.length > 50)
+        throw Object.assign(new Error('Too many invoices match. Search by customer instead.'), {
+          statusCode: 400,
+        });
+      for (const doc of docs) {
+        if (
+          !isPostedInvoice(doc) ||
+          !ObjectId.isValid(doc._id) ||
+          !ObjectId.isValid(doc.sale_id) ||
+          (doc.customer_id && !ObjectId.isValid(doc.customer_id))
+        )
+          continue;
+        alternatives.push({
+          _id: new ObjectId(String(doc.sale_id)),
+          source_invoice_id: { $in: [doc._id, String(doc._id)], $not: { $type: 'array' } },
+          ...(doc.customer_id
+            ? {
+                customer_id: {
+                  $in: [String(doc.customer_id), new ObjectId(String(doc.customer_id))],
+                  $not: { $type: 'array' },
+                },
+              }
+            : {}),
+        });
+      }
+    }
+    if (alternatives.length === 1) match.sales_id = sales_id;
+    else match.$and = [...(match.$and || []), { $or: alternatives }];
   } else if (invoiceSelector?.field === 'product') {
     // Use the name recorded at checkout, even if the catalog item was later renamed.
     const literal = invoiceSelector.value.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&');
@@ -1139,9 +1195,7 @@ async function read(
   const receiptProjection = {
     $project: {
       sales_id: 1,
-      ...(recent?.customerInvoices || invoiceSelector?.field === 'phone'
-        ? { source_invoice_id: 1, customer_id: 1 }
-        : {}),
+      ...(showInvoices ? { source_invoice_id: 1, customer_id: 1 } : {}),
       ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
       ...(collections && { uncertain: 1 }),
       currencyCode: 1,
@@ -1243,24 +1297,15 @@ async function read(
     // A receipt and its invoice can have different numbers. Preserve the receipt
     // for sale actions and show only confirmed, readable invoice references.
     const numbers = new Map();
-    if (
-      (unpaid || customerList) &&
-      req.user.access?.sales?.session_filter !== true &&
-      require('./ai-assist-invoice-list').canReadInvoices(req)
-    ) {
+    if (showInvoices) {
       const linked = rows.filter((row) => /^[a-f0-9]{24}$/i.test(String(row.source_invoice_id)));
       if (linked.length) {
         const invoices = await model.getCollection('invoices');
         const docs = await invoices
           .find(
             {
-              license: licenseId,
-              branch_id: branchId,
+              ...invoiceFilter,
               _id: { $in: linked.map((row) => new ObjectId(String(row.source_invoice_id))) },
-              deleted: { $ne: true },
-              is_deleted: { $ne: true },
-              training: { $ne: true },
-              is_training: { $ne: true },
             },
             { projection: { sale_id: 1, customer_id: 1, status: 1, invoice_id: 1 } }
           )

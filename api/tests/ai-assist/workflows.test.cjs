@@ -39942,6 +39942,78 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   if(process.env.UNPAID_LOOKUP)fs.writeFileSync(process.env.UNPAID_LOOKUP,JSON.stringify({first,all,after,settled:{total:settled.sales_total,paid:settled.partial_balance,wallet:settled.wallet_amount,pending:settled.payment_pending,status:settled.payment_status,ledgerDebit:entry.amount}},null,2));
 });
 
+test('community invoice search offers directions without asking for a phone number', async () => {
+  cloud = false;
+  for (const question of ['Find an invoice', 'Find invoice by phone number']) {
+    const reply = await ask(question);
+    assert.equal(reply.intent, 'help');
+    assert.match(reply.answer, /^Open Invoices/);
+    assert.equal(reply.answer.split('\n').length, 2);
+    assert.ok(!reply.field && !reply.recent_sales);
+  }
+});
+
+test('invoice number lookup honors receipt collisions, outlet and linked customer', async (t) => {
+  await setMode('ask');
+  const sales = db.collection('sales'),
+    invoices = db.collection('invoices');
+  const saleId = new ObjectId(),
+    invoiceId = new ObjectId(),
+    customer = new ObjectId();
+  const invoice = {
+    ...scope,
+    _id: invoiceId,
+    invoice_id: 'INV-72',
+    sale_id: String(saleId),
+    customer_id: customer,
+    status: 'unpaid',
+  };
+  const sale = {
+    ...scope,
+    sales_id: 'K-72',
+    sale_process: 'Add',
+    source_invoice_id: String(invoiceId),
+    date: new Date(Date.now() - 60000),
+    sales_total: 120,
+    items_total: 120,
+    customer_id: String(customer),
+    payment_status: 'Unpaid',
+    payment_pending: 120,
+  };
+  await sales.insertOne({ ...sale, _id: saleId });
+  await invoices.insertOne(invoice);
+  const search = async () => (await ask('Find invoice INV-72')).recent_sales.entries;
+  const [row] = await search();
+  assert.equal(row.receipt, 'K-72');
+  assert.equal(row.invoiceNumber, 'INV-72');
+  await sales.insertOne({ ...sale, sales_id: 'INV-72', source_invoice_id: null });
+  assert.deepEqual((await search()).map((x) => x.receipt).sort(), ['INV-72', 'K-72']);
+  for (const change of [
+    { branch_id: otherBranch },
+    { license: new ObjectId() },
+    { customer_id: new ObjectId() },
+    { sale_id: new ObjectId() },
+    { status: 'cancelled' },
+    { status: 'draft' },
+    { deleted: true },
+    { training: true },
+  ]) {
+    await invoices.replaceOne({ _id: invoiceId }, { ...invoice, ...change });
+    const rows = await search();
+    assert.deepEqual(
+      rows.map((x) => x.receipt),
+      ['INV-72']
+    );
+    assert.equal(rows[0].invoiceNumber, undefined);
+  }
+  await invoices.replaceOne({ _id: invoiceId }, invoice);
+  await sales.updateOne({ _id: saleId }, { $set: { source_invoice_id: new ObjectId() } });
+  assert.deepEqual(
+    (await search()).map((x) => x.receipt),
+    ['INV-72']
+  );
+});
+
 test('invoice search resolves phone, customer, receipt number and purchased product',async t=>{
   const moment=require('moment-timezone'), yesterday=moment.tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   const customer=new ObjectId();
