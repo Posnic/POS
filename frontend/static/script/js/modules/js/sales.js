@@ -7376,8 +7376,16 @@ $(document).on('click', '#sale_add_discount', function () {
     var open = function () {
         $('.addDisc-hide-show').show();
         setTimeout(function () {
-            try { $('#extraDisc').editable('show'); } catch (e) { $('#extraDisc').trigger('click'); }
-            setTimeout(function () { $('.editable-input input').focus().select(); }, 120);
+            var discount = $('#extraDisc');
+            // X-editable moves the caret to the end after emitting shown.
+            // Select before the first keystroke, without a timer stealing focus.
+            discount.off('shown.billDiscount').one('shown.billDiscount', function () {
+                queueMicrotask(function () {
+                    var input = document.activeElement;
+                    if (input && input.matches('.editable-input input#extraDisc')) input.select();
+                });
+            });
+            try { discount.editable('show'); } catch (e) { discount.trigger('click'); }
         }, 60);
     };
     // New sales request approval once the manager can see the actual amount.
