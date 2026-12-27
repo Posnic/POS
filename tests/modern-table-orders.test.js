@@ -151,11 +151,12 @@ test('fast Enter waits for this search and never opens an ambiguous table',async
     assert.deepEqual(opened,['#/kot_v2/1','#/kot_v2/5']);
 });
 
-test('only pages with extra dishes offer expansion, Space keeps the ticket and Escape keeps the filter',async ctx=>{
+test('pages with dishes offer expansion, Space keeps the ticket and Escape keeps the filter',async ctx=>{
     const {doc,next,key,query}=await setup(ctx);
     const toggle=query('header button');
     (await next()).send(['A'],false,[],{dishes:[{name:'Tea',quantity:1}]});
-    assert.equal(toggle.hidden,true);
+    assert.equal(toggle.hidden,false);
+    assert.equal(query('nav button'),null);
     const input=query('input');
     input.value='Patio';
     input.oninput({});
@@ -330,4 +331,40 @@ test('a dish and quantity stay together in RTL and a stored name stays plain tex
     assert.equal(summary.querySelector('b'),null);
     assert.ok(summary.textContent.endsWith(' …'));
     assert.equal(query('nav a').hash,'#/kot_v2/A');
+});
+
+test('Items exposes an on-demand review for short tickets without opening the floor',async ctx=>{
+    const {doc,next,key,query}=await setup(ctx);
+    const proto=doc.defaultView.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;this.querySelector('button').focus();};
+    proto.close=function(){this.open=false;this.dispatchEvent(new doc.defaultView.Event('close'));};
+    const dishes=[{name:'Tea',quantity:1}];
+    (await next()).send(['A','B'],false,[],{dishes});
+    assert.equal(query('nav button'),null);
+    const link=query('nav a:last-child');
+    let opened=0;
+    link.onclick=e=>{e.preventDefault();opened++;};
+    query('header button').click();
+    const view=link.nextElementSibling;
+    assert.equal(view.getAttribute('aria-haspopup'),'dialog');
+    assert.match(view.getAttribute('aria-label'),/S-B/);
+    view.focus();
+    view.click();
+    const req=await next();
+    assert.equal(req.ticket,'B');
+    req.done({branch:'a',user:'u',ticket:'B',table:'B',order:'S-B',dishes});
+    assert.equal(query('dialog li').textContent,'1 ×Tea');
+    query('dialog header button').click();
+    assert.equal(doc.activeElement,view);
+    key('Escape');
+    assert.equal(doc.activeElement,link);
+    assert.equal(query('nav button'),null);
+    assert.equal(opened,0);
+    query('header button').click();
+    assert.equal(doc.querySelectorAll('nav button').length,2);
+    query('.table-orders div button').click();
+    (await next()).send(['C']);
+    view.click();
+    assert.equal(query('dialog'),null);
+    assert.equal(query('header button').hidden,true);
 });

@@ -142,7 +142,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(aligned,1);
     await snap('occupied');
     const sheet='.table-dishes[open]';
-    const allItems='.table-orders nav > button';
+    const reviews='.table-orders nav > button';
+    const allItems=reviews+'[aria-label$="K-214"]';
+    assert.equal((await page.$$(reviews)).length,1);
     const startUrl=page.url();
     assert.ok(await page.$eval(allItems,el=>{
         const r=el.getBoundingClientRect();
@@ -166,6 +168,17 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return Math.abs(quantity.getBoundingClientRect().top-water.querySelector('bdi').getBoundingClientRect().top)<2;
     }));
     await snap('dishes');
+    assert.equal((await page.$$(reviews)).length,6);
+    const shortReview=reviews+'[aria-label$="K-215"]';
+    const shortStart=Date.now();
+    await page.click(shortReview);
+    await page.waitForSelector(sheet+' ol:focus');
+    assert.equal(await page.$$eval(sheet+' li',els=>els.length),1);
+    assert.ok(await page.$eval(sheet+' header',el=>el.textContent.includes('K-215')));
+    assert.equal(page.url(),startUrl);
+    console.log('STATE short ticket reviewed in place ms',Date.now()-shortStart);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(shortReview+':focus');
     assert.equal(await page.$$eval(allItems,buttons=>buttons.length),1);
     const read=page.waitForResponse(r=>new URL(r.url()).searchParams.has('ticket') &&
         new URL(r.url()).pathname==='/sales/keyboard-preview');
@@ -239,6 +252,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.waitForSelector(rows+':focus');
         await page.click(itemsToggle);
         assert.ok(await page.$eval(rows,el=>el.innerText.includes('Water') && el.scrollWidth<=el.clientWidth));
+        assert.ok(await page.$$eval(reviews,buttons=>buttons.length===6 && buttons.every(button=>{
+            const rect=button.getBoundingClientRect();
+            return rect.width>=44 && rect.height>=44 && rect.left>=0 && rect.right<=innerWidth;
+        })));
+        await snap('items-rtl');
         await page.click(allItems);
         await page.waitForSelector(sheet+' ol:focus');
         assert.ok(await page.$eval(sheet,el=>el.scrollWidth<=el.clientWidth &&
