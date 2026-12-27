@@ -3,9 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
 
-function fixture(t, hash) {
+function fixture(t, hash, probe = false) {
   const { window } = new JSDOM(`
     <select class="select2" multiple id="branches"></select>
+    <aside class="infobar-settings-sidebar">
+      <select class="select2" id="region"></select>
+      <select class="select2" id="city"></select>
+      <select class="select2" id="owned"></select>
+    </aside>
     <section class="page_loader" id="items_new" style="display:none">
       <select class="select2" style="width: 65%" id="custom"></select>
       <select class="select2" data-width="22em" id="explicit"></select>
@@ -19,8 +24,17 @@ function fixture(t, hash) {
   window.eval(read('plugins/select2/select2.min.js'));
   const $ = window.jQuery;
   const measure = $.fn.outerWidth;
+  if (probe) {
+    $('#owned').select2({width:'24em'});
+    $.originalPicker = $('#owned').data('select2');
+    $.reads = [];
+  }
   $.fn.outerWidth = function (...args) {
     if (this.is('#unit')) throw new Error('measured the hidden unit selector');
+    if (probe && this.is('#region,#city')) {
+      $.reads.push([this[0].id, $('.select2-container').length]);
+      return this.is('#region') ? 218.5 : 0;
+    }
     return measure.apply(this, args);
   };
   const source = read('view.js');
@@ -68,4 +82,53 @@ test('normal dashboard entry initializes all choices immediately', t => {
   const $ = fixture(t, '#/receivings/new');
   assert.ok($('#variants').data('select2'));
   assert.ok($('#channels').data('select2'));
+});
+
+test('ticket entry measures side panel choices together and keeps a mounted adapter', t => {
+  const $ = fixture(t, '#/kot_v2/abc', true);
+  assert.deepEqual($.reads, [['region',1],['city',1]]);
+  assert.equal($('#owned').data('select2'), $.originalPicker);
+  assert.equal($('#region').data('select2').$container[0].style.width, '218.5px');
+  assert.equal($('#city').data('select2').$container[0].style.width, '100%');
+  const region = $('#region');
+  for (let i=1; i<=16; i++) region.append($('<option>').val(i).text('Region ' + i));
+  region.val('4').trigger('change');
+  region.select2('open');
+  const search = () => $('.select2-container--open .select2-search__field');
+  assert.equal($('.select2-results__option').length, 16);
+  search().val('ION 14').trigger('input');
+  assert.equal($('.select2-results__option').text(), 'Region 14');
+  search().trigger($.Event('keydown', {which:27}));
+  assert.equal(region.val(), '4');
+  region.select2('open');
+  search().trigger($.Event('keydown', {which:73}));
+  search().val('ion 1').trigger('input');
+  assert.equal($('.select2-results__option').length, 8);
+  search().trigger($.Event('keydown', {which:40}));
+  search().trigger($.Event('keydown', {which:13}));
+  assert.equal(region.val(), '10');
+});
+
+test('Escape closes a choice before leaving its containing form', t => {
+  const $ = fixture(t, '#/kot_v2/abc');
+  const win = $('#region')[0].ownerDocument.defaultView;
+  const source = fs.readFileSync('frontend/static/script/js/core/PosnicPro.js','utf8');
+  const start = source.indexOf("$(document).on('keydown.infobarEscape'");
+  assert.ok(start > 0);
+  win.eval(source.slice(start,source.indexOf('\n});',start)+4));
+  let closed = 0;
+  const panel = $('.infobar-settings-sidebar').addClass('sidebarshow');
+  $('<button class="infobar-settings-close" type="button">').appendTo(panel).on('click',()=>closed++);
+  $('#region').append('<option value="first">First</option>').select2('open');
+  const escape = el => el.dispatchEvent(new win.KeyboardEvent('keydown',{
+    bubbles:true,cancelable:true,key:'Escape',which:27,keyCode:27
+  }));
+  escape($('.select2-container--open .select2-search__field')[0]);
+  assert.equal($('.select2-container--open').length,0);
+  for (const extra of [{repeat:true},{isComposing:true}]) {
+    panel[0].dispatchEvent(new win.KeyboardEvent('keydown',{bubbles:true,key:'Escape',...extra}));
+  }
+  assert.equal(closed,0);
+  escape(panel[0]);
+  assert.equal(closed,1);
 });

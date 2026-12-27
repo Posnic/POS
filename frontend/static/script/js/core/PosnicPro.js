@@ -6307,6 +6307,9 @@ PosnicPro.INFOBAR_LIST_ADDS = {
  */
 $(document).on('keydown.infobarEscape', function (e) {
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    // A nested picker may already have closed before this event bubbles.
+    // Holding Escape must not dismiss the draft on the following repeat.
+    if (e.isDefaultPrevented() || e.originalEvent?.repeat || e.originalEvent?.isComposing) return;
     var $open = $('.infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview');
     if (!$open.length) return;
     $open.last().find('.infobar-settings-close').first().trigger('click');

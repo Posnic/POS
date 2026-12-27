@@ -673,4 +673,40 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await page.evaluate(()=>window.PosnicPro.local.get('branch_id_set')),String(shop._id));
     assert.equal(await tickets.countDocuments(),count);
     console.log('STATE ticket skipped table editor, Settings restored requirements and table list for active branch');
+
+    // These fields were sized offscreen on ticket entry. Exercise the same
+    // customer drawer after changing routes, without saving a customer.
+    await page.evaluate(()=>window.PosnicPro.customers.showAdd());
+    const countryField='#customer_country';
+    await page.waitForFunction(()=>document.querySelector('#customer_country')?.options.length>10,{timeout:15000});
+    const previousCountry=await page.$eval(countryField,field=>{
+        const panel=field.closest('[role=tabpanel]');
+        if(panel?.hidden)document.getElementById(panel.getAttribute('aria-labelledby'))?.click();
+        return field.value;
+    });
+    const picker='#customer_country + .select2-container .select2-selection';
+    await page.waitForSelector(picker,{visible:true,timeout:8000});
+    const box=await page.$eval(picker,el=>{
+        el.scrollIntoView({block:'center'});
+        const rect=el.getBoundingClientRect(), host=el.closest('.form-group').getBoundingClientRect();
+        return [Math.round(rect.width),Math.round(host.width)];
+    });
+    console.log('STATE country picker width',...box);
+    assert.ok(box[0]>70 && box[0]<=box[1]+1);
+    await page.click(picker);
+    const countryInput='.select2-container--open .select2-search__field';
+    await page.waitForSelector(countryInput+':focus',{timeout:5000});
+    await page.keyboard.type('ANAD');
+    await page.waitForFunction(()=>document.querySelector('.select2-results__option--highlighted')?.textContent.includes('Canada'),{timeout:5000});
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval(countryField,field=>field.value),previousCountry);
+    assert.ok(await page.$('#infobar-settings-sidebar-customer.sidebarshow'),'Escape keeps customer form open');
+    assert.equal(await page.$(countryInput),null);
+    await page.click(picker);
+    await page.waitForSelector(countryInput+':focus',{timeout:5000});
+    await page.keyboard.type('anad');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval(countryField,field=>field.value),'Canada');
+    assert.equal(await tickets.countDocuments(),count);
+    console.log('STATE customer country partial match, Escape, reopen and keyboard selection passed');
 };

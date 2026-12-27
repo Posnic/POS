@@ -197,18 +197,26 @@ function initialiseDashboardSelects() {
         return;
     }
     const delayed = controls.filter('#items_new select[multiple]');
-    controls.not(delayed).each(function () {
-        const field = $(this);
-        // In a hidden pane Select2 measures zero and falls back to 100%.
-        // Avoid a layout flush per field. Respect custom widths and adapters.
-        if (this.matches('select:not([multiple])') && this.closest('.page_loader')?.style.display === 'none' &&
-            !this.style.width && field.data('width') == null && !field.data('select2')) {
-            field.select2({ width: 'style' });
-            const container = field.data('select2')?.$container?.[0];
-            if (container) container.style.width = '100%';
-        } else {
-            field.select2();
+    // Select2 normally inserts a container, measures the field, then repeats.
+    // Read side panel widths before any insertions so they share one layout.
+    const pending = controls.not(delayed).filter(function () { return !$(this).data('select2'); });
+    const widths = new Map();
+    pending.each(function () {
+        if (!this.matches('select:not([multiple])') || this.style.width || $(this).data('width') != null) return;
+        if (this.closest('.page_loader')?.style.display === 'none') {
+            widths.set(this, '100%');
+        } else if (this.closest('.infobar-settings-sidebar')) {
+            const width = $(this).outerWidth(false);
+            widths.set(this, width > 0 ? width + 'px' : '100%');
         }
+    });
+    pending.each(function () {
+        const field = $(this);
+        if (field.data('select2')) return;
+        if (!widths.has(this)) return void field.select2();
+        field.select2({ width: 'style' });
+        const container = field.data('select2')?.$container?.[0];
+        if (container) container.style.width = widths.get(this);
     });
     if (!delayed.length) return;
     const observer = new MutationObserver(() => {
