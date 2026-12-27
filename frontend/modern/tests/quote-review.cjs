@@ -1,11 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
 
-exports.exercise=async(page,{db,capture},session)=>{
+exports.exercise=async(page,{db,capture,productName='Croissant'},session)=>{
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
     const scope={branch_id:branch._id,license:branch.license};
     const items=db.collection('items'),quotes=db.collection('quotes'),sales=db.collection('sales');
-    const product=await items.findOne({...scope,item_name:'Croissant'});
+    const product=await items.findOne({...scope,item_name:productName});
     assert.equal(product.selling_price,40);
     await page.waitForSelector('#product-query:focus',{timeout:15000});
     const issued=await page.evaluate(data=>new Promise((resolve,reject)=>window.PosnicPro.post({
@@ -39,6 +39,8 @@ exports.exercise=async(page,{db,capture},session)=>{
         console.log('STATE customer-restricted quote conversion unavailable');
         return;
     }
+    const reason='Damaged box · 箱';
+    await quotes.updateOne(ref,{$set:{counter_discount_note:reason}});
     const original=await source();
     assert.ok(original.revision);
     const priced=await preview(original);
@@ -48,6 +50,9 @@ exports.exercise=async(page,{db,capture},session)=>{
     },()=>resolve(200),xhr=>resolve(xhr.status))),{...draft,register_id:session.registerId,
         idempotencyKey:require('node:crypto').randomUUID(),payment_mode:'Cash',
         sales_total:72,cash_received:72,multi_payment:{Cash:72}});
+    assert.equal(priced.body.saleDraft.discount_description,reason);
+    assert.equal(await attempt({...priced.body.saleDraft,discount_description:'Changed'}),400);
+    assert.equal(await attempt({...priced.body.saleDraft,discount_description:undefined}),400);
     assert.equal(await attempt({...priced.body.saleDraft,quote_decision:'changed'}),400);
     await quotes.updateOne(ref,{$set:{valid_until:new Date('2020-06-30T00:00:00Z')}});
     assert.equal((await preview(original)).status,409);
@@ -56,6 +61,7 @@ exports.exercise=async(page,{db,capture},session)=>{
     assert.equal(expired.status,200);
     assert.equal(expired.body.saleDraft.quote_price_honoured,false);
     assert.equal(expired.body.header.salesTotalForDoc,80);
+    assert.equal(expired.body.saleDraft.discount_description,undefined);
     await quotes.updateOne(ref,{$set:{valid_until:doc.valid_until,total:73}});
     assert.equal((await preview(await source())).status,409);
     await quotes.updateOne(ref,{$set:{total:72,updated_date:new Date()}});
@@ -94,6 +100,7 @@ exports.exercise=async(page,{db,capture},session)=>{
     assert.equal(bills.length,1);
     assert.equal(bills[0].sales_total,72);
     assert.equal(bills[0].quote_price_honoured,true);
+    assert.equal(bills[0].discount_description,reason);
     assert.deepEqual((await quotes.findOne(ref)).converted_sale_id,bills[0]._id);
     assert.equal((await items.findOne({_id:product._id})).available_quantity,product.available_quantity-2);
     console.log('STATE reviewed quotation sold at 72, 10% discount, one sale, two units deducted');

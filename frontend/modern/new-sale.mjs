@@ -5,7 +5,7 @@ import { mountKeyboard, cashCount, receiptAction } from './keyboard.mjs';
 import { tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
-import { mountDocumentBrowser } from './quote-browser.mjs';
+import { mountDocumentBrowser, quotationReason } from './quote-browser.mjs';
 import { mountQuotation } from './quotation.mjs';
 import { mountHolds } from './holds.mjs';
 import { mountSaleNotes } from './sale-notes.mjs';
@@ -1574,6 +1574,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             approver.addEventListener('close',()=>{
                 if(active() && !dialog.open)get('#quote-to-sale')?.focus();
             },{once:true,signal:life.signal});
+            const reason=quotationReason(draft.discount_description);
+            if(reason)summary.push(t('lang_discountnote_title','Discount note')+' · '+reason);
             requestApproval([label,sellerLabel(seller?.label()),...summary,discountLabel,totalLabel].filter(Boolean).join(' · '),tender);
         }else tender();
     }
@@ -1618,11 +1620,21 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         // review replaces a cancelled choice. Retrying keeps the same intent.
         quote.printRequested=print && quote.total===0;
         notes.review(!!quote.fromQuotation);
-        const reason = get('#discount-reason').hidden ? '' : note.value.trim();
-        if (reason) quote.draft.discount_description = reason;
-        else delete quote.draft.discount_description;
-        get('#cash-reason').textContent = reason ? t('lang_discountnote_title','Discount note')+' · '+reason : '';
-        get('#cash-reason').hidden = !reason;
+        // The quotation carries a reviewed note independent of the editable cart.
+        const reason = quote.fromQuotation ? quotationReason(quote.draft.discount_description)
+            : get('#discount-reason').hidden ? '' : note.value.trim();
+        if (!quote.fromQuotation) {
+            if (reason) quote.draft.discount_description = reason;
+            else delete quote.draft.discount_description;
+        }
+        const cashReason=get('#cash-reason');
+        cashReason.replaceChildren();
+        cashReason.hidden=!reason;
+        if(reason){
+            const text=document.createElement('bdi');
+            text.textContent=reason;
+            cashReason.append(t('lang_discountnote_title','Discount note')+' · ',text);
+        }
         const details = get('#cash dl');
         details.replaceChildren();
         function row(label, value, code) {

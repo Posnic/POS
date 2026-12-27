@@ -86,6 +86,12 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
   const issued = await issue(false);
   const doc = await quotes.findOne({ ...scope, quote_id: issued.quote_id });
   assert.deepEqual([doc.tax_total, doc.subtotal, doc.total], [3.6, 75.6, 78.6]);
+  // The counter stores this internal note separately from printable quotation notes.
+  const reason = 'Box <QA> · 箱 · خصم';
+  const stored = 'Box &lt;QA&gt; · 箱 · خصم';
+  assert.equal((await quotes.updateOne({ ...scope, _id: doc._id }, {
+    $set: { counter_discount_note: stored },
+  })).matchedCount, 1);
   let display;
   try {
     if (!capture) {
@@ -136,13 +142,17 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
     await press('Escape');
     await open(issued.quote_id);
     await wait('#quote-to-sale');
+    assert.ok((await page.$eval('#quote-browser .qb-detail', (el) => el.innerText)).includes(reason));
     await snap('fees');
     await click('#quote-to-sale');
     await wait('#cash[open]');
     await snap('fee-check');
+    const cashierNote = await page.$eval('#cash-reason', (el) => el.hidden ? '' : el.textContent);
+    assert.ok(cashierNote.includes(reason), 'Show the quoted discount reason before accepting payment');
     if (display) {
       await display.waitForFunction(() => document.querySelector('footer').innerText.includes('78.60'),
         { timeout: 10000 });
+      assert.doesNotMatch(await display.$eval('body', (el) => el.innerText), /Box|خصم/);
       const facts = await display.$$eval('.sub bdi', (els) => els.map((el) => el.innerText));
       assert.deepEqual(facts, ['₹75.60', '-₹5.00', '₹6.00', '₹2.00']);
       if (process.env.BOARD) {
@@ -167,6 +177,7 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
       [bill.sales_total, bill.tax, bill.discount, bill.sale_extra_discount],
       [78.6, 3.6, 8, 5]
     );
+    assert.equal(bill.discount_description, stored);
     assert.ok(bill.charges.every((c) => c.source === 'quote'));
     assert.deepEqual(
       bill.charges.map((c) => [c.name, c.amount]),
@@ -182,6 +193,7 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
     await wait('.sandbox-receipt[open]');
     await snap('slip');
     const slip = await page.$eval('.sandbox-receipt section', (el) => el.innerText);
+    assert.doesNotMatch(slip, /Box|خصم/);
     console.log('STATE receipt', JSON.stringify(slip));
     const amounts = await page.$$eval('.sandbox-receipt section dl:nth-of-type(2) dd', (els) =>
       els.map((el) => el.innerText.replace(/[^0-9.]/g, ''))

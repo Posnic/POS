@@ -5,6 +5,11 @@ import { offerDecision } from './quote-decision.mjs';
 import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
+// Decode the stored angle brackets only for text nodes. Keep the saved value intact.
+export function quotationReason(value){
+    return (value || '').replaceAll('&lt;','<').replaceAll('&gt;','>');
+}
+
 // A historical quote number can identify multiple documents.
 export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
     const open=document.createElement('button');
@@ -580,9 +585,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             detail.replaceChildren(info,dates,lines);
             if(q.discountNote){
                 const reason=node('p',t('lang_discountnote_title','Discount note')+' · ');
-                // Existing API encodes angle brackets. Always render the result as text.
-                const text=q.discountNote.replaceAll('&lt;','<').replaceAll('&gt;','>');
-                reason.append(node('bdi',text));
+                reason.append(node('bdi',quotationReason(q.discountNote)));
                 detail.append(reason);
             }
             if(localInvoices && q.seller){

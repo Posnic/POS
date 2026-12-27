@@ -73,15 +73,19 @@ async function prepare(scope, access, ref) {
       sale_inline_discount_pervalue: line.discount?.type === 'percent' ? line.discount.value : 0,
     }),
   }));
-  const charges =
+  // Repricing an expired quote drops the old concession and its internal explanation.
+  const reason =
     promised &&
-    doc.charges?.map((c) => ({
-      name: c.name,
-      amount: c.sign * c.computed,
-      taxed: false,
-      source: 'quote',
-    }));
-  if (charges?.some((c) => !(c.amount > 0))) return null;
+    (doc.discount?.computed > 0 || doc.items.some((line) => line.discount?.computed > 0)) &&
+    typeof doc.counter_discount_note === 'string' &&
+    doc.counter_discount_note.trim();
+  const charges = (promised ? doc.charges || [] : []).map((c) => ({
+    name: c.name,
+    amount: c.sign * c.computed,
+    taxed: false,
+    source: 'quote',
+  }));
+  if (charges.some((c) => !(c.amount > 0))) return null;
   return {
     doc,
     draft: {
@@ -91,9 +95,10 @@ async function prepare(scope, access, ref) {
       customer_id: String(doc.customer_id || ''),
       extra_discount: promised ? doc.discount?.computed || 0 : 0,
       extra_discount_type: 'price',
+      ...(reason ? { discount_description: reason } : {}),
       dine_type: '',
       items,
-      ...(charges?.length ? { charges } : {}),
+      ...(charges.length ? { charges } : {}),
     },
   };
 }

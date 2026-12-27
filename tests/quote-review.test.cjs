@@ -130,3 +130,27 @@ test('checkout preserves quoted charges and header tax even at the same payable'
     assert.notEqual(review.decision(pricing), review.decision(different));
   }
 });
+
+test('quotation drafts only carry a reason for an active, honoured discount', async (t) => {
+  const Quote = require('../api/src/repositories/quote.repository');
+  const current = { ...doc, valid_until: null, counter_discount_note: '  Box · 箱  ' };
+  const scope = { ...access, zone: 'UTC' };
+  t.mock.method(Quote.prototype, 'listQuotes', async () => ({ status: true, data: [current] }));
+  const prepare = () =>
+    review.prepare({}, scope, {
+      id: item,
+      revision: review.revision(current, scope.zone),
+    });
+  assert.equal((await prepare()).draft.discount_description, undefined);
+  current.discount = { computed: 2 };
+  assert.equal((await prepare()).draft.discount_description, 'Box · 箱');
+  const revision = review.revision(current, scope.zone);
+  current.counter_discount_note = 'Revised';
+  assert.equal(await review.prepare({}, scope, { id: item, revision }), null);
+  current.charges = [{ name: 'Delivery', sign: 1, computed: 6 }];
+  current.valid_until = new Date('2001-01-01T00:00Z');
+  const expired = await prepare();
+  assert.equal(expired.draft.discount_description, undefined);
+  assert.equal(expired.draft.charges, undefined);
+  assert.equal(expired.draft.extra_discount, 0);
+});

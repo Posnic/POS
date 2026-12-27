@@ -385,6 +385,7 @@ const processSale = async (
         !sourceReview ||
         sourceReview.draft.quote_price_honoured !== data.quote_price_honoured ||
         sourceReview.draft.customer_id !== (data.customer_id || '') ||
+        sourceReview.draft.discount_description !== data.discount_description ||
         data.create_customer_on_save ||
         data.coupon_code ||
         data.redeem_points ||
