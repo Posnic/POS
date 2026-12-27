@@ -93,6 +93,12 @@ function permittedDirections(user, route, text, workflow, features) {
 function directionDestination(question) {
   const topic = directionQuestion(question);
   if (
+    /^how (?:to|(?:do|can) (?:i|we)) (?:restock|replenish) (?:an? (?:item|product)|items|products)$/.test(
+      topic
+    )
+  )
+    return 'low stock';
+  if (
     /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set|change|edit|adjust|update) (?:the |an? (?:item|product) s )?(?:(?:low )?stock alert level|reorder point)(?: for (?:an item|a product))?$/.test(
       topic
     )
@@ -109,6 +115,7 @@ function directionDestination(question) {
     destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
   if (!condition) return null;
   const subject = condition
+    .replace(/^lowstock\b/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
   const stock = require('../ai-assist-stock-snapshot').stockCondition(subject);

@@ -14250,6 +14250,9 @@ test('short page directions distinguish how to find stock from a live stock requ
     cloud=edition;
     for(const [question,pattern] of [
       ['Where is the reorder list?',/^Open Low Stock/],
+      ['Where can I check items below reorder level?',/below the reorder point/],
+      ['Where can we see products at their reorder points?',/equal to the reorder point/],
+      ['How can I restock an item?',/^Open Low Stock/],
       ['How to see what needs reordering?',/^Open Low Stock/],
       ['How can I see items about to run out?',/^Open Low Stock/],
       ['Where can I see low inventory?',/^Open Low Stock/],
@@ -14372,7 +14375,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   await setMode('ask');
   for(const question of ["Where do I go to see what's running low?",
     'How do I know which products are running low?', 'How do I check if stock is low?',
-    'How to get low stock?', 'How to find low stocks?', 'How to find low stock in my shop?',
+    'How to get low stock?', 'How to find low stocks?', 'how to find lowstock', 'How to find low stock in my shop?',
     'How do I find low stock on mobile?', 'How to check low stock in POS?',
     'How do I see which items need reordering?']){
     const reply=await post('ask',{question,client});
@@ -14382,6 +14385,8 @@ test('informal stock directions preserve product, branch and time qualifiers',as
     assert.match((await ask(question)).answer,/Open Low Stock/,question);
   }
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
+    'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
+    'How to find lowstock for Coke?', 'How do I restock Tea?',
     'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
     'How do I know which items are running low and order them?', 'How to get stock for Coke?'])
     assert.equal(directory.pageDirections(question),null,question);
@@ -37593,6 +37598,7 @@ test('stock on hand reports exact current quantities, units and expiry without q
   };
   for(const q of ['How much Loose Rice do we have left?','How much stock is left for RICE-1?',
     'Please check stock for Loose Rice','How much Loose Rice is in stock?',
+    'How to check stock of Loose Rice?', 'How can we see the current stock for RICE-1?',
     'Could you check stock for RICE-1?', 'How many units of Loose Rice are left?','Loose Rice stock on hand',
     'What is the current stock of Loose Rice?']){
     const result=await check(q,'Loose Rice','0.375 kg','In stock');

@@ -207,7 +207,7 @@ function onHandItem(text) {
     .replace(/\s+/g, ' ')
     .trim();
   const match =
-    /^(?:(?:check|show(?: me)?|what(?:'s| is))\s+)?(?:the )?(?:current )?stock(?: on hand)? (?:of|for) (.+)$/i.exec(
+    /^(?:(?:check|show(?: me)?|what(?:'s| is)|how (?:to|(?:do|can) (?:i|we)) (?:check|see))\s+)?(?:the )?(?:current )?stock(?: on hand)? (?:of|for) (.+)$/i.exec(
       input
     ) ||
     /^how much stock (?:is left|do we have|is available) (?:of|for) (.+)$/i.exec(input) ||
