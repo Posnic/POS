@@ -12,7 +12,11 @@ function parse(text) {
     .trim()
     .toLowerCase()
     .replace(/[.?!]+$/, '')
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .replace(
+      /^(when|if|after) ((?:purchase|buying|supplier|wholesale) costs? (?:go up|rise|increase|have increased)),? ((?:raise|increase|adjust|update|review) (?:our |the )?(?:selling |retail )?prices)(?: accordingly)?$/,
+      '$3 $1 $2'
+    );
   if (
     /^(?:(?:please|can you|could you) )*(?:increase|adjust|update|raise|bump up|review) (?:our |my |the )?(?:selling |retail |sale )?prices (?:when|where|if|because|after|for (?:products|items) (?:whose|with)) (?:the |our )?(?:(?:purchase|buying|supplier|wholesale) )?(?:costs?|prices?) (?:(?:have |has )?(?:risen|increased|gone up)|went up|rise|increase|go up)$/.test(
       q

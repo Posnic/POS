@@ -26,6 +26,21 @@ function allowed(req) {
 }
 
 function intentFrom(text) {
+  // Only shop-wide spending requests can use "costs" as
+  // operating expenses. Product, supplier and inventory costs are separate.
+  text = text.replace(
+    /^((?:(?:show|list|display)(?: me)? )?(?:our |my |all )?(?:operating )?)costs?(?= (?:for )?(?:today|yesterday)[?.!]*$)/i,
+    (_, prefix) => prefix.replace(/operating $/i, '') + 'expenses'
+  );
+  if (
+    /^(?:(?:please )?(?:show|list|find|flag|compare|identify|point out)(?: me)? )?(?:(?:our|the|my|any|all|operating|unnecessary|unusual|excessive) )*costs?(?: differences?| that are (?:not needed|(?:way )?too high)(?: or (?:are )?(?:way )?too high)?)?(?: (?:from |for |in )?(?:this|last|previous) (?:month|year|week)(?: (?:and|versus|vs|with) (?:this|last|previous) (?:month|year|week))?)?[.?!]*$/i.test(
+      text.trim()
+    )
+  )
+    text = text
+      .replace(/\bcosts?\b/i, 'expenses')
+      .replace(/\bnot needed\b|\b(?:way )?too high\b/gi, 'unnecessary');
+
   if (
     !/\b(?:expenses?|spending|outgoings?|money out)\b/i.test(text) ||
     /\b(?:customers?|clients?|shoppers?|patrons?|buyers?|guests?|members?|record|add|post|pay|edit|update|delete|approve|create|how to|profit|revenue|sales|purchases?|income|reduce|cut)\b/i.test(
@@ -36,7 +51,7 @@ function intentFrom(text) {
   if (/\b(?:unusual\w*|excessive|anomal\w*|outliers?|unnecessary|suspicious|spikes?)\b/i.test(text))
     return 'expense_outliers';
   if (
-    /\b(?:compar\w*|versus|vs|change\w*|difference|rose|increase\w*|decrease\w*|higher|lower)\b/i.test(
+    /\b(?:compar\w*|versus|vs|change\w*|differences?|rose|increase\w*|decrease\w*|higher|lower)\b/i.test(
       text
     )
   )
@@ -269,13 +284,22 @@ async function read(req, model, intent, period, question) {
   const baseline = scope.previous_from
     ? ' Previous period ' + day(prior) + ' – ' + day(scope.previous_to) + '.'
     : '';
+  // Empty results can mean no debits, no usable comparison, or a clean review.
   const answer = review
-    ? rows.length +
-      ' flagged among ' +
-      checked +
-      ' assessed. ' +
-      missing +
-      ' lacked a reliable baseline.'
+    ? !checked && !missing
+      ? 'No recorded Money Out entries for this period.'
+      : !checked
+        ? 'Not enough history to compare.\nEach category needs 3 prior entries and a positive median.'
+        : !rows.length && !missing
+          ? 'No expenses reached twice the previous category median.\nChecked ' +
+            checked +
+            (checked === 1 ? ' expense.' : ' expenses.')
+          : rows.length +
+            ' flagged among ' +
+            checked +
+            ' assessed. ' +
+            missing +
+            ' lacked a reliable baseline.'
     : summary.length
       ? 'Cash Book expenses for ' + label + '\n' + summary.join('\n')
       : 'No recorded Money Out entries for this period.';

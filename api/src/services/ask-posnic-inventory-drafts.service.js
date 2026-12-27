@@ -81,12 +81,32 @@ function reference(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|could|would) you (?:please )?/, '');
+  // A forecast reference can stand for a complete recommendation, never
+  // an arbitrary stock list. Keep modifiers out of the complete-list path.
+  const convert =
+    /^(?:turn|convert) (.+?) (?:into|to) (?:a |an |the )?(?:purchase orders?|pos?)$/.exec(text);
   const verb =
     /^(?:just )?(?:(?:prepare|create|make|draft|raise|place) (?:a |an |the )?(?:purchase orders?|pos?|orders?)(?: for| from)?|reorder|restock|order|replenish|buy(?: more of)?) /.exec(
       text
     );
-  if (!verb) return null;
-  const target = text.slice(verb[0].length).replace(/^all (?:of )?/, '');
+  if (!verb && !convert) return null;
+  const phrase = convert ? convert[1] : text.slice(verb[0].length);
+  const target = phrase.replace(/^all (?:of )?/, '');
+  if (
+    /^(?:these|those|the|your|the above|the listed|the previous) (?:(?:reorder |purchase |stock )?(?:recommendations|suggestions)|(?:recommended|suggested) (?:quantities|items|products))$/.test(
+      target
+    )
+  )
+    return { qualified: false, forecast: true };
+  if (
+    /^(?:this|that|the|your) (?:(?:reorder |purchase |stock )?(?:recommendation|suggestion)|(?:recommended|suggested) (?:quantity|item|product))$/.test(
+      phrase
+    )
+  )
+    return { qualified: false, forecast: true, single: true };
+  if (/\b(?:recommendations?|suggestions?|recommended|suggested)\b/.test(target))
+    return { qualified: true };
+  if (convert) return null;
   const group =
     /^(?:(?:these|those|them)(?: (?:products|items|skus|ones))?|(?:the )?(?:(?:above|listed|shown|previous) (?:products|items|skus)|(?:items|products|skus) (?:above|shown|listed|in (?:the|this) (?:list|report))))$/.test(
       target

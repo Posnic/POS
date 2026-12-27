@@ -31,3 +31,21 @@ test('connected desktop can back up but cannot restore into an active sync conne
   await handlers.get('backup:restore')(event, '/test/backup');
   assert.equal(restores, 1);
 });
+
+test('only scheduled backups send a second window notification', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = source.indexOf('function getBackupManager()');
+  const end = source.indexOf('\n}', start) + 2;
+  const messages = [];
+  const manager = vm.runInNewContext(source.slice(start, end) + '\ngetBackupManager()', {
+    backupManager: null,
+    app: { getPath: () => '/test' },
+    BackupManager: class { async runBackup() { return { success: true }; } },
+    showBackupNotification: () => messages.push('scheduled'),
+    backupWindow: { isDestroyed: () => false, webContents: { send: name => messages.push(name) } },
+  });
+  assert.equal((await manager.runBackup({ _manual: true })).success, true);
+  assert.deepEqual(messages, []);
+  await manager.runBackup();
+  assert.deepEqual(messages, ['scheduled', 'backup:result']);
+});

@@ -132,6 +132,7 @@ const saleProjection = (customers = false) => ({
   is_deleted: 1,
   items: 1,
   business_item_origin: 1,
+  coupon_pricing: 1,
   return_refund_transactions: 1,
   created_by: 1,
   created_by_id: 1,

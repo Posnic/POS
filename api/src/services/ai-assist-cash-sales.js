@@ -354,6 +354,18 @@ async function creditRequest(req, question) {
     req.body.conversation_id &&
     (startsWithQuantity(question.replace(/^add\s+/i, '')) || hasTrailingSpokenQuantity(question));
   if (!start && !order && !lines) return null;
+  if (req.assistAccess?.state === 'community' && (start || order)) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const guide = {
+      intent: 'help',
+      answer:
+        'In New Sale, select the customer and add the items.\nOpen Pay and check the amount to leave on credit. No sale was saved.',
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', guide);
+    return { ...guide, conversation_id };
+  }
   const prior = req.body.conversation_id
     ? await platform.previousAnswer(req, req.body.conversation_id)
     : null;
@@ -459,6 +471,24 @@ function priceBasket(branch, lines, discountPercent = 0) {
   return { currency, label, amount, tax, header, rows };
 }
 
+// The user can revise the count. Everything that determines the unit
+// price must still match the quote before we carry a discount forward.
+function quoteBasis(branch, line, currency) {
+  return {
+    item: String(line.item_id),
+    name: line.item_name,
+    unit: line.unit || '',
+    price: line.unit_price,
+    tax: line.tax_value,
+    type: line.tax_type,
+    amount: line.discount_amount || 0,
+    percent: line.discount_percentage || 0,
+    currency: currency.currencyCode || '',
+    digits: currency.currencyDigits,
+    rounding: branch.roundOff === true,
+  };
+}
+
 function pricedLines(currency, lines) {
   const { sumSaleLines } = require('./sale-header');
   const rows = [];
@@ -561,7 +591,7 @@ async function snapshot(
   discountPercent = 0,
   tender,
   discounts = new Map(),
-  { choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly } = {}
+  { choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly, discountQuote } = {}
 ) {
   const model = await dashboard.ensureContext(req),
     db = await Base.getDb();
@@ -651,6 +681,12 @@ async function snapshot(
     tax,
     header,
   } = priceBasket(branch, draft.lines, discountPercent);
+  if (
+    discountQuote &&
+    (draft.lines.length !== 1 ||
+      !isDeepStrictEqual(discountQuote.basis, quoteBasis(branch, draft.lines[0], currency)))
+  )
+    fail('The quoted item or its pricing changed. Ask for a fresh quote before checkout.', 409);
   if (pricing)
     Object.assign(pricing, {
       subtotal: header.beforeManualDiscountForDoc,
@@ -907,7 +943,7 @@ async function prepareReview(
   discountPercent = 0,
   tender,
   edit = req.body,
-  { offer, calculateOnly = false, selectedCustomer, discountOnly } = {}
+  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote } = {}
 ) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
@@ -1004,13 +1040,14 @@ async function prepareReview(
     pricing,
     priceCustomer,
     discountOnly,
+    discountQuote,
   }).catch(async (error) => {
     // A failed lookup can still disclose names, prices and available variants.
     // Check access before either the error or a choice list leaves checkout.
     await verifyPricing();
     throw error;
   });
-  if (calculateOnly || quotedRupees !== undefined) await verifyPricing();
+  if (calculateOnly || quotedRupees !== undefined || discountQuote) await verifyPricing();
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
   if (tender?.even || tender?.split?.some((part) => part.remainder)) {
@@ -1323,9 +1360,19 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
 }
 
 // Resolved references must never be reparsed as product names or bundle offers.
-async function reviewSelection(req, question, linesText) {
+async function reviewSelection(req, question, linesText, discountQuote) {
   const preferences = await authorize(req);
-  const review = await prepareReview(req, preferences, linesText);
+  const review = await prepareReview(
+    req,
+    preferences,
+    linesText,
+    undefined,
+    undefined,
+    discountQuote?.rate,
+    undefined,
+    req.body,
+    { discountQuote }
+  );
   return saveReview(req, question, review);
 }
 
@@ -1442,7 +1489,24 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
   return encodeLines(lines);
 }
 
+// Only method lists can introduce a split this way. Keep the original
+// message for history and never infer a payment amount or approval.
+function splitMethodList(question) {
+  const match =
+    /^(?:please\s+)?(?:pay|use)(?:\s+(?:with|by|via))?\s+(.+?)\s+for\s+(?:the\s+|a\s+)?split\s+payment[.!?]?$/iu.exec(
+      question.trim()
+    );
+  if (!match) return;
+  const parts = splitParts(match[1]);
+  if (
+    parts.length >= 2 &&
+    parts.every((part) => /^(?:cash|upi|(?:(?:credit|debit) )?card)$/i.test(part))
+  )
+    return match;
+}
+
 function requestsSplit(question) {
+  if (splitMethodList(question)) return true;
   return /^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(
     question.trim()
   );
@@ -1716,7 +1780,8 @@ async function reviseFromChat(req, question) {
   const missingBill = async () => {
     if (!splitRequest && !deal && !unnamed) return null;
     if (splitRequest) {
-      const parts = /\b(?:between|across|among)\s+(.+)$/i.exec(question.trim());
+      const parts =
+        splitMethodList(question) || /\b(?:between|across|among)\s+(.+)$/i.exec(question.trim());
       return saveSetup(await splitSetup(req, parts?.[1] || ''));
     }
     await authorize(req);
@@ -1835,7 +1900,9 @@ async function reviseFromChat(req, question) {
     ? null
     : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(
         question
-      ) || (pay && allocationClause(pay[1]) ? pay : null);
+      ) ||
+      splitMethodList(question) ||
+      (pay && allocationClause(pay[1]) ? pay : null);
   const switchMethod = plan
     ? null
     : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(
@@ -2524,6 +2591,7 @@ module.exports = {
   creditRequest,
   propose,
   reviewSelection,
+  quoteBasis,
   reviseFromChat,
   preview,
   calculate,

@@ -304,6 +304,12 @@ async function prepare(req, question) {
     /^(?:record|collect|receive|apply|take) (?:a |the )?(?:customer payment|payment from (?:a |the )?customer)(?: of (.+))?$/i.exec(
       text
     );
+  if (req.assistAccess?.state === 'community' && (match || customerPayment))
+    return {
+      intent: 'help',
+      answer:
+        'Open Invoices and choose the unpaid invoice.\nSelect Record payment and enter only what you received. Nothing was recorded.',
+    };
   if (customerPayment) {
     const parsed = terms(customerPayment[1]);
     if (!parsed)

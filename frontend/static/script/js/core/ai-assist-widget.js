@@ -601,7 +601,7 @@ $(function () {
                 const fields=amount.add(reference).add(review).prop('disabled',true);
                 status.text('Checking the purchase…');
                 try{
-                    const data=await request('supplier-payments/review',{id,signature:scope.signature,
+                    const data=await request('supplier-payments/review',{id,signature:scope.signature,...(scope.supplier?{supplier:scope.supplier}:{}),
                         amount:amount.val().trim(),reference:reference.val().trim()});
                     if(!current() || !form[0].isConnected)return;
                     if(!validSupplierReview(selected,amount.val().trim(),reference.val().trim(),data))
@@ -2843,7 +2843,7 @@ $(function () {
                             load.attr({'aria-busy':'true','aria-disabled':'true'});
                             status.text('Checking purchase prices…');
                             try{
-                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,
+                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,product:scope.product,
                                     intent,period:report.period,signature:scope.signature,monthly:view.monthly===true});
                                 if(!current())return;
                                 if(!Array.isArray(data?.rows) || data.rows.length!==view.totalRows ||
@@ -3179,15 +3179,38 @@ $(function () {
             typeof d.signature==='string' && /^[a-f0-9]{64}$/.test(d.signature) &&
             typeof d.reference==='string' && d.reference.trim() && typeof d.supplier==='string' && d.supplier.trim()) &&
             new Set(reply.deliveries.map(d=>d.id)).size===reply.deliveries.length;
+        let selected=0;
         function choose(){
             card.empty();
             $('<div>').text(validChoices?instruction:'Check the open purchases in Purchases before receiving.').appendTo(card);
             if(validChoices && reply.deliveries.length && current()){
                 const select=$('<select aria-label="Open purchase" data-t-aria-label="lang_open_purchase">').appendTo(card);
                 reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
+                select.val(String(selected)).on('change',()=>{selected=Number(select.val());});
+                if($.fn.select2){
+                    const picker=select.wrap('<div class="assist-open-purchase">').parent();
+                    select.select2({width:'100%',minimumResultsForSearch:0,dropdownParent:picker});
+                    const trigger=picker.find('[role=combobox]').attr('aria-label',select.attr('aria-label'));
+                    // Select2 can refocus the closed trigger after a quick Escape and reopen.
+                    trigger.on('focus',()=>{
+                        if(trigger.attr('aria-expanded')==='true')picker.find('.select2-search__field').trigger('focus');
+                    });
+                    // The dropdown is inline. Select2's overlay scroll lock can survive
+                    // closing when a filter shrinks the feed below its scroll height.
+                    const unlock=()=>feed.off('scroll.select2.'+select.data('select2').id);
+                    select.on('select2:close',unlock).on('select2:open',()=>{
+                        unlock();
+                        const field=picker.find('.select2-search__field');
+                        field.attr('aria-label',i18n.t('lang_search','Search')+' · '+select.attr('aria-label'));
+                        field.off('keydown.delivery').on('keydown.delivery',event=>{
+                            if(event.key==='Escape')event.stopPropagation();
+                        }).trigger('focus');
+                    });
+                }
                 button(actions(card),'Enter received quantities',async function(){
                     if(!current())return;
-                    const choice=reply.deliveries[Number(select.val())];
+                    const choice=reply.deliveries[selected];
+                    if(select.data('select2'))select.select2('destroy');
                     select.prop('disabled',true);
                     this.disabled=true;
                     try{
@@ -3222,6 +3245,7 @@ $(function () {
             const review=$('<button type="submit">').text(i18n.t('lang_review_delivery', 'Review delivery')).appendTo(row);
             button(row,'Cancel',choose);
             fields[0].trigger('focus');
+            fields.forEach(field=>field.on('input',()=>status.empty()));
             form.on('submit',async e=>{
                 e.preventDefault();
                 if(!current()||review.prop('disabled'))return;
@@ -3277,7 +3301,13 @@ $(function () {
                     });
                     button(controls,'Edit',()=>edit(choice,data,entered));
                     button(controls,'Cancel',choose);
-                }catch(err){review.prop('disabled',false);status.text(err.message);}
+                }catch(err){
+                    if(!current()||!form[0].isConnected)return;
+                    review.prop('disabled',false);
+                    status.text(err.message);
+                    review.trigger('focus');
+                    row[0].scrollIntoView({block:'nearest'});
+                }
             });
         }
         choose();
@@ -4297,7 +4327,15 @@ $(function () {
             $('<strong>').text(title).appendTo(summary);
             for(const fact of facts)$('<p>').text(fact).appendTo(summary);
         }
-        else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+        else {
+            const message=line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+            // Invoice panel labels can also be aliases for unrelated menu commands.
+            if(reply.mode==='purchase_guide' && reply.link){
+                for(const link of message[0].querySelectorAll('a.assist-page-link')){
+                    if(link.hash!==reply.link)link.replaceWith(link.textContent);
+                }
+            }
+        }
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
         // Employee reports split one ordered directory into transport pages.
         // Keep a single search and pager across those pages, without merging
@@ -5213,7 +5251,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(!report.scope?.selected && report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id)
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature});
+                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature,...(report.scope.supplier?{supplier:report.scope.supplier}:{})});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
                     return data.rows.length;
@@ -5225,7 +5263,7 @@ $(function () {
             recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
             if(report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id){
                 const download=monthly=>async current=>{
-                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,
+                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,product:report.scope.product,
                         intent:report.intent,period:report.period,signature:report.scope.signature,monthly});
                     if(!current() || !data.rows.length)return 0;
                     await current.saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],monthly?'monthly-prices':'supplier-prices');
@@ -5300,6 +5338,10 @@ $(function () {
         }
         if(report.intent==='purchase_return_review'){
             const form = /^#\/receivings\/[0-9a-f]{24}\/return$/i.test(report.link);
+            if(form && !saved){
+                // A typed follow-up can replace the earlier form link for this receipt.
+                feed.find('a.assist-inline-action').filter(function(){return this.getAttribute('href')===report.link;}).remove();
+            }
             if(form || report.link==='#/receivings')
                 recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,form ? (report.purchase_return_token ? i18n.t('lang_change_return_quantities','Change return quantities') : i18n.t('lang_review_purchase_return','Review purchase return')) : i18n.t('lang_purchases','Purchases'));
             return;
@@ -5752,6 +5794,8 @@ $(function () {
         $('<strong>').text(report.heading).appendTo(card);
         if(report.printed && report.printNote) $('<small>').css({display:'block',marginTop:'4px'}).text(report.printNote).appendTo(card);
         const wrap=$('<div class="assist-transactions-scroll">').appendTo(card);
+        const invoiceRows=report.outstanding||report.entries.some(row=>row.invoiceNumber);
+        if(invoiceRows)wrap.addClass('assist-invoice-receipts');
         const table=$('<table>').appendTo(wrap), head=$('<tr>').appendTo($('<thead>').appendTo(table));
         for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList && !report.outstanding?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total'),...(report.outstanding?[i18n.t('lang_balance_due_2','Balance due')]:[])])$('<th scope="col">').text(label).appendTo(head);
         const body=$('<tbody>').appendTo(table);
@@ -5759,6 +5803,7 @@ $(function () {
             const tr=$('<tr>').appendTo(body),receipt=$('<td>').appendTo(tr);
             if(/^[a-f0-9]{24}$/i.test(row.id))$('<a>').attr('href','#/sales/'+row.id).text(row.receipt).appendTo(receipt);
             else receipt.text(row.receipt);
+            if(row.invoiceNumber)$('<small>').text(i18n.t('lang_invoice_3','Invoice')+' '+row.invoiceNumber).appendTo(receipt);
             if((report.periodList || report.single) && row.customer)$('<small>').text(row.customer).appendTo(receipt);
             if(scope?.tender && !report.periodList && !report.single && row.payment)
                 $('<small>').text(row.payment).appendTo(receipt);
@@ -5770,6 +5815,9 @@ $(function () {
             if(report.periodList && !report.outstanding)$('<td>').text(row.payment||'—').appendTo(tr);
             $('<td>').text(row.amount).appendTo(tr);
             if(report.outstanding)$('<td>').text(row.balance).appendTo(tr);
+            if(invoiceRows)tr.children().each(function(i){
+                $(this).attr('data-column',head.children().eq(i).text());
+            });
         }
         if(report.single){
             const row=report.entries[0];
@@ -6101,6 +6149,7 @@ $(function () {
                 const title=$('<strong class="assist-refund-title">').appendTo(details);
                 const status=$('<p role="status" tabindex="-1">').attr('id','assist-refund-'+(++refundStatusIndex)).appendTo(details);
                 const receipts=$('<div class="assist-record-actions assist-refund-receipts" hidden>').appendTo(details);
+                const splitNote=$('<p hidden>').attr('id',status[0].id+'-split').insertBefore(receipts);
                 let form, confirm;
                 function focusReview(target=status){
                     if(!active() || !details.is(':visible'))return;
@@ -6124,6 +6173,10 @@ $(function () {
                     let checking=false,submitted=false;
                     const button=confirm=$('<button type="button" class="assist-inline-action">')
                         .text('Record refund · '+amount).insertBefore(receipts);
+                    if(quote.split_payment===true){
+                        splitNote.text(i18n.t('lang_split_payment', 'Split payment')+' · '+i18n.t('lang_assist_return_funds', 'Recording a return does not transfer funds. Verify repayment separately.')).prop('hidden',false).insertBefore(button);
+                        button.attr('aria-describedby',splitNote[0].id);
+                    }else splitNote.prop('hidden',true);
                     const recovery={check,focus:()=>{
                         details[0].scrollIntoView({block:'center'});
                         (button.prop('disabled')?status.attr('tabindex','-1'):button)[0].focus({preventScroll:true});
@@ -6237,6 +6290,7 @@ $(function () {
                     }
                 });
                 function previewError(error){
+                    splitNote.prop('hidden',true);
                     status.text(error.message);
                     if(error.status!==409)return;
                     form?.remove();confirm?.remove();
@@ -8518,11 +8572,12 @@ $(function () {
                     purchaseLineMatches(item,order.line_totals_cents[i])) &&
                 order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents);
     }
-    function renderSupplierOrders(orders,scope,prefix,phase,currency){
+    function renderSupplierOrders(orders,scope,prefix,phase,currency,source){
         const cards=[];
         for(const order of orders){
             const card=businessReport({
                 version:1,layout:'stockPlanning',title:prefix+order.supplier_name,
+                note:source?.day?order.supplier_name+' · Price recorded '+source.day+' before tax. Verify the cost before saving.':'',
                 stats:[[currency?'Draft total · '+currency:'Draft total',purchaseReviewTotal(order)]],
                 columns:['Item','Quantity','Unit cost','Line total'],
                 rows:order.items.map((item,i)=>[
@@ -8802,7 +8857,7 @@ $(function () {
                 reviewButton.remove();
                 track(reopen?'Ready for review':'Remaining orders ready for review');
                 const controls=$('<div class="assist-purchase-approval">');
-                renderSupplierOrders(orders,{},reopen?'Order · ':'Remaining · ','recovery',review.payload.review_currency);
+                renderSupplierOrders(orders,{},reopen?'Order · ':'Remaining · ','recovery',review.payload.review_currency,review.payload.price_source);
                 controls.appendTo(feed);
                 approvalButton(controls,reopen?label:i18n.t('lang_save_remaining_orders', 'Save remaining orders'),revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
             }).trigger('focus');
@@ -10708,6 +10763,7 @@ $(function () {
             !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
         const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
         feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices,.assist-purchase-choices,.assist-basket-choices').remove();
+        feed.find('[data-quote-percentage]').remove();
         const revision=turn;sending=true;line(label||question,true,!!local);
         const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
@@ -10848,7 +10904,7 @@ $(function () {
             if(r.purchase_review){
                 const signed=draftEnvelope(r.purchase_review,'purchase_order',r.purchase_action_id);
                 if(!signed)throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
-                renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency);
+                renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency,signed.payload.price_source);
                 dismissibleDraft(purchaseApproval(feed,r,revision),revision,r.purchase_action_id,'purchase_order',r.purchase_review);
                 feedback(r.exchange_id,r.feedback_state);
                 feed.scrollTop(feed[0].scrollHeight);
@@ -11006,6 +11062,7 @@ $(function () {
                     actions.remove();
                 });
             }
+            feed.find('[data-return-selection]').remove();
             reportActions(r);
             if(r.intent==='loyalty_points' && /^[a-f0-9]{24}$/i.test(r.customer_id)){
                 const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance" data-t-aria-label="lang_loyalty_balance">').appendTo(feed);
@@ -11097,6 +11154,7 @@ $(function () {
                         r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
                     const swaps=new Map(choices.map(o=>[o.original,o.id]));
                     const lines=basket.map(row=>row.qty+' x @item:'+(swaps.get(row.id)||row.id)).join('\n');
+                    if(host[0].contains(document.activeElement))input.trigger('focus');
                     send(question,null,[],null,question,null,!event.originalEvent?.detail,null,route,
                         {basketSelection:{enquiry:'availability',lines}});
                 };
@@ -11196,6 +11254,7 @@ $(function () {
                     const text=value.val().trim();
                     const command=order?'Convert sales order #'+text+' to invoice':options[choice.val()][1]+text;
                     input.val(command).trigger('input');
+                    input.trigger('focus');
                     composer.trigger('submit');
                 });
                 value.on('input',update).on('keydown',event=>{
@@ -11265,11 +11324,17 @@ $(function () {
                 },'reports/item-options').trigger('focus').trigger('select');
             }else if(r.suggestions?.length){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
+                const quoteRate=r.intent==='price_estimate_help' && r.suggestions.length===2 &&
+                    /^Compare (\d{1,3}(?:\.\d{1,2})?)% as tax$/.exec(r.suggestions[0])?.[1];
+                const quoteChoice=quoteRate && Number(quoteRate)<=100 &&
+                    r.suggestions[1]==='Compare '+quoteRate+'% as discount';
+                if(quoteChoice)choices.attr({'data-quote-percentage':'',role:'group','aria-label':r.answer});
                 const cashierPicker=r.intent==='employee_sales' && r.employee_options?.length &&
                     r.suggestions.every(prompt=>r.employee_options.some(o=>o.name===prompt));
                 if(cashierPicker)choices.attr({role:'group','aria-label':'Choose a cashier'});
                 const receiptDay=r.intent==='receipt_help' && r.mode==='clarification' && r.pending_receipt_window;
                 if(receiptDay)choices.addClass('assist-receipt-day');
+                if(r.intent==='purchase_return_review')choices.attr('data-return-selection','');
                 const profileSwitch=['recommend','history'].includes(r.customer_profile);
                 if(profileSwitch)choices.addClass('assist-profile-switch assist-sales-downloads');
                 const contactFilters=r.intent==='customer_matches' && r.matchField ? new Map([
@@ -11312,6 +11377,13 @@ $(function () {
                         if(revision!==turn||conversation!==r.conversation_id||sending)return;
                         if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
                         if((profileSwitch||contact||cashierPicker) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if(quoteChoice){
+                            if(queue.length || !choices[0].isConnected ||
+                                r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                            choices.remove();
+                            input.trigger('focus');
+                            enqueue({text:prompt});renderQueue();drain();return;
+                        }
                         if(profileSwitch || cashierPicker){
                             if(queue.length)return;
                             if(cashierPicker){
@@ -11536,6 +11608,11 @@ $(function () {
                         });
                 });
             }
+            if(r.intent==='catalog_status' && /^[a-f0-9]{24}$/i.test(r.cancelled_review)){
+                feed.find('[data-catalog-review]').filter(function(){
+                    return this.dataset.catalogReview===r.cancelled_review;
+                }).remove();
+            }
             if(r.proposal){
                 if(r.batch_size!==undefined && !batchReviews.has(r)){
                     line('The full product list could not be displayed. Request a new review before saving.');
@@ -11579,6 +11656,15 @@ $(function () {
                     approval=count===1?'Approve 1 price change':'Approve all '+count+' price changes';
                 }
                 const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
+                review.attr('data-catalog-review',r.proposal);
+                if(r.catalog_kind==='quantity_coupon'){
+                    if(/^[a-f0-9]{24}$/i.test(r.supersedes)){
+                        feed.find('[data-quantity-review]').filter(function(){
+                            return this.dataset.quantityReview===r.supersedes;
+                        }).remove();
+                    }
+                    review.attr('data-quantity-review',r.proposal);
+                }
                 const notice=$('<div role="status" class="assist-decision-status">').appendTo(review);
                 const route='reviews/'+encodeURIComponent(r.proposal);
                 const lock=busy=>{

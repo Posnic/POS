@@ -141,12 +141,15 @@ function reconciledAmounts(sale, setting) {
   return { net, due: pending };
 }
 
+function isPostedInvoice(invoice) {
+  return !!invoice && !/^(?:draft|cancelled|canceled|voided|void)$/i.test(invoice.status);
+}
+
 function linkedInvoiceMatches(invoice, saleId, customerId) {
   return (
-    invoice &&
+    isPostedInvoice(invoice) &&
     String(invoice.sale_id) === String(saleId) &&
-    (!invoice.customer_id || String(invoice.customer_id) === String(customerId)) &&
-    !/^(?:draft|cancelled|canceled|voided|void)$/i.test(invoice.status)
+    (!invoice.customer_id || String(invoice.customer_id) === String(customerId))
   );
 }
 
@@ -873,6 +876,7 @@ module.exports = {
   canReadSummary,
   invoiceSummary,
   outstandingRows,
+  isPostedInvoice,
   linkedInvoiceMatches,
   accountPolicy,
   exactMinor,

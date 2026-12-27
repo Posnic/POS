@@ -116,9 +116,12 @@ class SyncAgentManager {
     try {
       const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!cfg.gatewayUrl || !cfg.deviceToken || !cfg.deviceId) return null;
+      require('./replica-enrolment').verifySyncProfile(
+        path.join(this.app.getPath('userData'), 'cloud-shop-identity.json'), cfg
+      );
       return cfg;
     } catch (err) {
-      console.warn('[SyncAgent] invalid posnic-cloud.json:', err.message);
+      console.warn('[SyncAgent] cloud configuration or shop identity could not be verified');
       return null;
     }
   }
@@ -162,6 +165,9 @@ class SyncAgentManager {
       agentDir = this._findAgent();
     }
     if (!agentDir || this.stopped || generation !== this._generation) return false;
+    if (cfg.devicePolicy && !fs.existsSync(path.join(agentDir, 'src', 'replica.js'))) {
+      throw new Error('Update the sync agent to download selected branches.');
+    }
 
     /*
      * Health accounting for a DOWNLOADED agent only: each spawn from the
@@ -194,6 +200,8 @@ class SyncAgentManager {
       GATEWAY_URL: cfg.gatewayUrl,
       DEVICE_TOKEN: cfg.deviceToken,
       DEVICE_ID: cfg.deviceId,
+      POSNIC_REPLICA_REVISION: cfg.devicePolicy ? String(cfg.devicePolicy.revision) : '',
+      POSNIC_REPLICA_ADDITIONS: cfg.devicePolicy && process.env.POSNIC_MANAGED_PROFILE ? '1' : '',
       STATUS_PORT: String(process.env.SYNC_AGENT_PORT || cfg.statusPort || 5055),
       /*
        * Where this till keeps its uploaded images, so the agent's file lane

@@ -15,6 +15,7 @@ const projection = Object.freeze({
   extra_discount_type: 1,
   sales_round_off: 1,
   coupon_discount_value: 1,
+  coupon_pricing: 1,
   loyalty_redeem_value: 1,
   ...Object.fromEntries(monetaryFields.map((key) => [key, 1])),
   sales_id: 1,
@@ -28,6 +29,7 @@ function version(sale) {
   // Keep unversioned legacy bills compatible until a currency is recorded.
   const hasCurrency = monetaryFields.some((key) => sale[key] != null);
   const fields = Object.keys(projection)
+    .filter((key) => key !== 'coupon_pricing' || sale.coupon_pricing != null)
     .filter((key) => hasCurrency || !monetaryFields.includes(key))
     .map((key) => sale[key]);
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');

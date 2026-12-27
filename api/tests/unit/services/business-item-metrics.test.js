@@ -169,3 +169,42 @@ test('zero-value returns retain quantities, ignored sales need no item facts, an
     )
   ).toBe(3010);
 });
+
+test('mixed returns preserve paid lines by identity across dates and reversed line order', () => {
+  const value = returned();
+  value.business_item_origin = originalItemFacts(
+    {
+      ...sale(),
+      items: [
+        { ...line(), line_id: 'first' },
+        { ...line(b), line_id: 'second' },
+      ],
+    },
+    '2026-09-03T00:00:00Z'
+  );
+  value.items_return[0].returnArray.returnValue = [
+    { ...line(b), line_id: 'second' },
+    { ...line(), line_id: 'first' },
+  ];
+  value.coupon_pricing = {
+    version: 1,
+    currencyDigits: 2,
+    paidMinor: 301,
+    receipt: [
+      { key: 'second', units: 2000, paid: 200 },
+      { key: 'first', units: 2000, paid: 101 },
+    ],
+  };
+  const rows = itemSaleContribution(value, branch).entries;
+  expect(rows.map((e) => [e.billedSalesMinor, e.refundsMinor])).toEqual([
+    [101, 0],
+    [200, 0],
+    [0, 101],
+    [0, 200],
+  ]);
+  value.coupon_pricing.receipt[0].paid = 199;
+  expect(() => itemSaleContribution(value, branch)).toThrow();
+  value.coupon_pricing.receipt[0].paid = 200;
+  value.items_return[0].returnArray.returnValue[0].line_id = 'first';
+  expect(() => itemSaleContribution(value, branch)).toThrow();
+});
