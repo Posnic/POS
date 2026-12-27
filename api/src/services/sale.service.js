@@ -3774,10 +3774,14 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
 // whose saved quantities, prices and tender can be reproduced losslessly.
 function plainCashHold(sale) {
   return sale.sale_process === 'Hold' && sale.payment_status === 'Unpaid' &&
-    sale.channel === 'pos' && sale.sale_method === 'Live-Order' && sale.idempotency_key &&
+    sale.payment_pending === sale.sales_total && !sale.payment_mode && !sale.multi_payment?.length &&
+    sale.idempotency_key && plainCashBasket(sale);
+}
+
+function plainCashBasket(sale) {
+  return sale.channel === 'pos' && sale.sale_method === 'Live-Order' &&
     sale.updated_date instanceof Date && Number.isFinite(+sale.updated_date) &&
     sale.currencyCode && Number.isFinite(sale.sales_total) && sale.sales_total > 0 &&
-    sale.payment_pending === sale.sales_total && !sale.payment_mode && !sale.multi_payment?.length &&
     !sale.customer_id && sale.customer_name === 'Walk-In-Customer' && !sale.customer_phone &&
     !sale.customer_creation_pending && !sale.customer_email && !sale.customer_address &&
     !sale.partial_check && !sale.wallet_amount && !sale.tip_amount && !sale.charges?.length &&
@@ -4539,6 +4543,7 @@ function formatSummary(summary) {
 }
 
 module.exports = {
+  plainCashBasket,
   processSale,
   previewSale: (data, context, pointsPreview) =>
     processSale(data, '', 'Add', context, { preview: true, pointsPreview }),

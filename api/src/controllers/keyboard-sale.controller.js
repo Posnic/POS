@@ -247,6 +247,7 @@ async function keyboardSale(req, res, next, operation) {
       const { saleId } = req.query;
       if (!validId(saleId) || (!register && register_id)) return res.sendStatus(409);
       const id = new ObjectId(saleId);
+      const allowReceipt = canPos(req.user, 'reprint_receipt');
       const sessions = require('../utils/session-filter.util');
       const filter = await sessions.applySessionFilterToSalesFilters(req, {});
       const { SALE_STATUS } = require('../constants');
@@ -264,7 +265,7 @@ async function keyboardSale(req, res, next, operation) {
           'paid_bill_corrections.0': { $exists: false },
           'payment_corrections.0': { $exists: false },
         }] },
-        { projection: { sales_id: 1, sales_total: 1, cash_received: 1, change_due: 1,
+        allowReceipt ? {} : { projection: { sales_id: 1, sales_total: 1, cash_received: 1, change_due: 1,
           multi_payment: 1, payment_mode: 1, '_syncMeta.src': 1 } }
       );
       if (!sale || require('../utils/register-authority').isReplica(sale)) return res.sendStatus(409);
@@ -288,7 +289,14 @@ async function keyboardSale(req, res, next, operation) {
         );
         if (!matched) return res.sendStatus(409);
       }
-      return res.json({ saleId, bill: sale.sales_id, total: sale.sales_total,
+      // Match the receipt reader's creator restriction. Never replay the settlement
+      // or send the full sale, customer fields or internal notes to the client.
+      const lines = allowReceipt && String(sale.created_by_id) === String(scope.userId) &&
+        service.plainCashBasket(sale) && sale.items.every(line => typeof line.item_name === 'string' && line.item_name)
+        ? sale.items.map(({ item_name, item_quantity, item_unit, total_amount }) =>
+          ({ item_name, item_quantity, item_unit, total_amount }))
+        : undefined;
+      return res.json({ saleId, bill: sale.sales_id, total: sale.sales_total, lines,
         currency: currencyCode, digits: money.currencyDigits, paid: true,
         received: sale.cash_received, change: sale.change_due });
     }
@@ -538,6 +546,8 @@ async function keyboardSale(req, res, next, operation) {
       req.body = {
         expected_hold_revision: revision, sales_total: total, payment_mode: 'Cash',
         multi_payment: { Cash: total }, register_id: register_id || '',
+        // Explicitly preserve counter service. A missing value defaults to Dine-in on edit.
+        dine_type: held.dine_type || '',
         sales_description: held.sales_description, customer_name: held.customer_name,
         salesperson_code: held.salesperson_credit?.code || '',
         items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price }) =>

@@ -216,7 +216,7 @@ async function start(client) {
                 data.currency!==session.currency || data.digits!==session.digits)throw Error();
             if(received!==undefined && (data.received!==received ||
                 data.change!==expectedChange(received,total)))throw Error();
-            return data.change;
+            return {change:data.change,items:session.canPreview?data.lines:undefined};
         },
         clear({id}){
             check();

@@ -996,7 +996,29 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         }
         return text=>{for(const node of messages)if(node?.isConnected)node.textContent=text;};
     }
-    const holdControls=(hold || parked) && mountHolds(root,{t,notes,showPaymentStatus,cashRecovery,
+    function previewPaidHold(message,updateSummary,settled,held){
+        if(!savedPreview)return;
+        // Only the revision-checked plain cash path has a complete, untaxed basket.
+        // A preview failure must never turn a recorded payment into a retry.
+        try{
+            const {items,total}=held;
+            if(!items.every(item=>Number.isFinite(item.total_amount)) ||
+                items.reduce((sum,item)=>sum+Math.round(item.total_amount*scaleMoney),0)!==
+                    Math.round(total*scaleMoney))throw Error();
+            const lines=items.map(item=>({name:item.item_name,amount:money(item.total_amount),
+                qty:number(item.item_quantity)+(item.item_unit?' '+item.item_unit:'')}));
+            savedPreview({saved:settled,basket:{lines,facts:[],total:money(total)},total,tax:0,
+                shop,status,mobileStatus:get('#receipt-status'),customer:walkIn,root,search,t,money,
+                refreshed({payments,change}){
+                    const allocation=Object.fromEntries(payments.map(p=>[p.method,p.amount]));
+                    updateSummary('#'+settled.sale_number+' · '+saleConfirmation(t,money,{total,allocation,change}));
+                }
+            });
+        }catch{
+            updateSummary(message+' · '+t('lang_print_unavailable','Print unavailable'));
+        }
+    }
+    const holdControls=(hold || parked) && mountHolds(root,{t,notes,showPaymentStatus,recoveredReceipt:previewPaidHold,cashRecovery,
         amounts,scaleMoney,cashCount,loadDenominations,signal:life.signal,previewHold,resumeClassic,parkedZone,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
@@ -1008,27 +1030,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             resetCart();
             const updateSummary=showPaymentStatus(message,settled);
             if(settled?.sale_number && receipt)receipt.offer(settled,status,get('#receipt-status'));
-            else if(savedPreview && held && settled?.sale_number && settled._id===held.id){
-                // Only the revision-checked plain cash path has a complete, untaxed basket.
-                // A preview failure must never turn a recorded payment into a retry.
-                try{
-                    const {items,total}=held;
-                    if(!items.every(item=>Number.isFinite(item.total_amount)) ||
-                        items.reduce((sum,item)=>sum+Math.round(item.total_amount*scaleMoney),0)!==
-                            Math.round(total*scaleMoney))throw Error();
-                    const lines=items.map(item=>({name:item.item_name,amount:money(item.total_amount),
-                        qty:number(item.item_quantity)+(item.item_unit?' '+item.item_unit:'')}));
-                    savedPreview({saved:settled,basket:{lines,facts:[],total:money(total)},total,tax:0,
-                        shop,status,mobileStatus:get('#receipt-status'),customer:walkIn,root,search,t,money,
-                        refreshed({payments,change}){
-                            const allocation=Object.fromEntries(payments.map(p=>[p.method,p.amount]));
-                            updateSummary('#'+settled.sale_number+' · '+saleConfirmation(t,money,{total,allocation,change}));
-                        }
-                    });
-                }catch{
-                    updateSummary(message+' · '+t('lang_print_unavailable','Print unavailable'));
-                }
-            }
+            else if(held && settled?.sale_number && settled._id===held.id)
+                previewPaidHold(message,updateSummary,settled,held);
             showCart(false);
             shelf();
             if(edited)refreshPrices();

@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,showPaymentStatus,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -626,7 +626,7 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,amounts,sc
                 notice.textContent=t('lang_loading_3','Loading…');
                 action.setAttribute('aria-disabled','true');
                 try{
-                    const change=await cashRecovery.verify(info);
+                    const {change,items}=await cashRecovery.verify(info);
                     if(!panel.open || !panel.isConnected)return;
                     cashRecovery.clear(info);
                     const paid=[t('lang_paid','Paid'),t('lang_cash_title','Cash'),
@@ -637,7 +637,11 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,amounts,sc
                     const bill=document.createElement('bdi');
                     bill.textContent=info.number;
                     notice.replaceChildren(bill,amount,paid);
-                    if(!activeBasket)showPaymentStatus?.(result);
+                    if(!activeBasket){
+                        const updateSummary=showPaymentStatus?.(result);
+                        if(items?.length)recoveredReceipt?.(result,updateSummary,
+                            {_id:info.id,sale_number:info.number},{items,total:info.total});
+                    }
                     action.remove();
                     close.focus();
                 }catch{

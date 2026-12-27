@@ -270,11 +270,25 @@ module.exports=async(page,{db},reload=false)=>{
                 await wait(panel+'footer button:focus');
                 assert.equal(await page.$eval(panel+'bdi',el=>el.innerText),held.sales_id);
                 assert.match(await page.$eval(panel+'p',el=>el.innerText),/paid · cash/i);
+                if(process.argv.includes('--no-reprint')){
+                    assert.equal((await read.json()).lines,undefined);
+                    assert.equal(await page.$('.sandbox-preview,#kb-print'),null);
+                    console.log('STATE payment confirmed without receipt access');
+                }else if(process.argv.includes('--held-receipt')){
+                    const result=await read.json();
+                    assert.equal(result.lines?.length,1);
+                    assert.deepEqual(Object.keys(result.lines[0]).sort(),
+                        ['item_name','item_quantity','item_unit','total_amount']);
+                    assert.equal(result.lines[0].item_name,initial.name);
+                    assert.equal(result.lines[0].total_amount,40);
+                    assert.equal(await page.$('.sandbox-receipt[open]'),null);
+                }
                 await snap('verified');
                 await page.keyboard.press('Escape');
                 await wait('#parked-list input:focus');
                 assert.equal(await page.$('#check-held-cash:not([hidden])'),null);
                 await page.click('#close-parked');
+                if(process.argv.includes('--held-receipt'))await page.focus('#product-query');
                 console.log('STATE confirmed after reload without a new payment');
             }else{
                 assert.equal(await submit(),200);
@@ -284,6 +298,7 @@ module.exports=async(page,{db},reload=false)=>{
             assert.equal(await sales.countDocuments(),1);
             assert.deepEqual(bill._id,held._id);
             assert.equal(bill.payment_status,'Paid');
+            assert.equal(bill.dine_type||'',held.dine_type||'');
             assert.equal(bill.payment_mode,'Cash');
             assert.equal(bill.sales_total,held.sales_total);
             assert.equal(bill.cash_received,overpay?100:40);
