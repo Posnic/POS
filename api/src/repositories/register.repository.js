@@ -44,6 +44,23 @@ class RegisterRepository {
     );
   }
 
+  async drawerEnabled(branchId, license, registerId) {
+    const branches = await this.model.getCollection('branches');
+    const branch = await branches.findOne(
+      { _id: branchId, license },
+      { projection: { register: 1, cash_register_enable: 1 } }
+    );
+    if (!branch || branch.cash_register_enable === false) return false;
+    // Older outlets can predate the register list. An explicit list is authoritative.
+    return (
+      branch.register == null ||
+      (Array.isArray(branch.register) &&
+        branch.register.some(
+          (row) => String(row?.register_id || row?.id || row?._id) === String(registerId)
+        ))
+    );
+  }
+
   async validateSessionOwner(
     registerId,
     userId,
@@ -668,19 +685,7 @@ class RegisterRepository {
 
       if (isReplica(document))
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
-      const branches = await this.model.getCollection('branches');
-      const branch = await branches.findOne(
-        { _id: branchIdToSave, license: licenseToSave },
-        { projection: { register: 1, cash_register_enable: 1 } }
-      );
-      if (
-        !branch ||
-        branch.cash_register_enable === false ||
-        (Array.isArray(branch.register) &&
-          !branch.register.some(
-            (row) => String(row.register_id || row.id || row._id) === String(registerId)
-          ))
-      )
+      if (!(await this.drawerEnabled(branchIdToSave, licenseToSave, registerId)))
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
 
       if (document) {
@@ -715,6 +720,7 @@ class RegisterRepository {
             register_status: REGISTER_STATUS.OPENED,
             current_user_id: document.current_user_id ?? null,
             lock_device_id: document.lock_device_id ?? null,
+            ...(moved ? { 'checkout_locks.0': { $exists: false } } : {}),
           },
           {
             ...(moved ||
@@ -1055,7 +1061,7 @@ class RegisterRepository {
         licenseToMatch = new ObjectId(licenseToMatch);
       }
 
-      let correctionRevision;
+      let correctionRevision, checkoutRevision;
       const registerCollectionData = {
         register_status: REGISTER_STATUS.CLOSED,
         register_closedate: mongoDate,
@@ -1065,7 +1071,7 @@ class RegisterRepository {
       // agreed formula, the counted Cash amount (entered on the register
       // screen before closing), and the over/short. A blind close (nothing
       // counted) stores the expectation with counted/over_short null. The
-      // close itself must never fail over this computation.
+      // close must use the same tender revision that was read here.
       try {
         const session = await collection.findOne({
           _id: cashRegisterRowId,
@@ -1080,6 +1086,29 @@ class RegisterRepository {
               status: false,
               message: 'Finish the pending payment correction before closing this register.',
             };
+          checkoutRevision = session.checkout_revision;
+          if (session.checkout_locks?.length) {
+            const sales = await this.model.getCollection('sales');
+            for (const lock of session.checkout_locks) {
+              const bill = await sales.findOne(
+                {
+                  _id: lock.sale,
+                  branch_id: session.branch_id,
+                  license: session.license,
+                  cashregister_id: String(session._id),
+                },
+                { projection: { sales_id: 1 } }
+              );
+              if (bill?.sales_id) await this.finishCheckout(session, lock, bill.sales_id);
+            }
+            // No document is not proof of cancellation. A delayed insert can
+            // still commit. Re-read totals even if recovery just succeeded.
+            return {
+              status: false,
+              statusCode: 409,
+              message: 'Check pending sales and refresh the register before closing.',
+            };
+          }
           correctionRevision = session.payment_correction_revision;
           const expected = this._expectedCashAtClose(session);
           const countedEntry = (session.countedAmount || []).find(
@@ -1093,6 +1122,11 @@ class RegisterRepository {
         }
       } catch (varianceErr) {
         console.error('close variance not persisted:', varianceErr.message);
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'Refresh the register and verify totals before closing.',
+        };
       }
 
       let currentUserId = this.model.user?._id || BaseModel.loggedUser || null;
@@ -1114,6 +1148,8 @@ class RegisterRepository {
           license: licenseToMatch,
           ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
+          'checkout_locks.0': { $exists: false },
+          checkout_revision: checkoutRevision === undefined ? { $exists: false } : checkoutRevision,
           'payment_correction_locks.0': { $exists: false },
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
@@ -1991,6 +2027,60 @@ class RegisterRepository {
         message: error.message,
       };
     }
+  }
+
+  async reserveCheckout({ registerId, branchId, licenseId, userId, deviceId, sale, entry }) {
+    const collection = await this.model.getCollection('cashregister');
+    const session = { _id: new ObjectId(registerId), branch_id: branchId, license: licenseId };
+    const owner = await this.validateSessionOwner(registerId, userId, deviceId, {
+      branchId,
+      licenseId,
+      acquire: false,
+    });
+    if (!owner.status || !(await this.drawerEnabled(branchId, licenseId, owner.data.register_id)))
+      return null;
+    const lock = { sale, entry, started: new Date(), attempt: new ObjectId() };
+    const ids = [sale, String(sale)];
+    const result = await collection.updateOne(
+      {
+        ...session,
+        ...localRegister,
+        register_status: REGISTER_STATUS.OPENED,
+        current_user_id: userId,
+        lock_device_id: String(deviceId || 'unknown'),
+        'checkout_locks.sale': { $nin: ids },
+        'register_sales.sales_id': { $nin: ids },
+        'register_sales.sale_id': { $nin: ids },
+      },
+      { $currentDate: { updated_date: true }, $push: { checkout_locks: lock } }
+    );
+    if (!result.matchedCount) return null;
+    return {
+      finish: (number) => this.finishCheckout(session, lock, number),
+      cancel: () => this.finishCheckout(session, lock, null),
+    };
+  }
+
+  async finishCheckout(session, lock, number) {
+    const collection = await this.model.getCollection('cashregister');
+    const update = { $pull: { checkout_locks: { attempt: lock.attempt } } };
+    if (number !== null) {
+      update.$inc = { checkout_revision: 1 };
+      update.$push = { register_sales: { ...lock.entry, sales_id: lock.sale, sale_no: number } };
+    }
+    // The unique attempt disappears in the same write that publishes the tender.
+    // A recovery reader and the original writer can race safely.
+    return collection.updateOne(
+      {
+        _id: session._id,
+        license: session.license,
+        branch_id: session.branch_id,
+        ...localRegister,
+        register_status: REGISTER_STATUS.OPENED,
+        'checkout_locks.attempt': lock.attempt,
+      },
+      { ...update, $currentDate: { updated_date: true } }
+    );
   }
 
   async addSaleRegisterEntry({ registerId, licenseId, registerData }) {

@@ -891,6 +891,7 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (result.stockUncertain) return this.error(res, result.message, 503);
         if (result.accessRejected) return this.error(res, result.message, 403);
         if (decisionOptions && result.decisionError) {
           return res

@@ -213,3 +213,70 @@ test('day-end uses the extended checkout cost once and preserves historical line
     assert.deepEqual(await db.collection('sales').findOne({ _id: insertedId }), sale);
   }
 });
+
+test('register checkout commits one stock debit and tender across a lost reply and retry', async t => {
+  const Register = require('../src/repositories/register.repository');
+  const branchId = new ObjectId(context.branchId);
+  const license = new ObjectId(context.licenseId);
+  const actor = new ObjectId(context.userId);
+  const register = new ObjectId();
+  const user = { _id: actor, license, usertype:'cashier', activate:true, registers:[register] };
+  await db.collection('users').insertOne(user);
+  await db.collection('branches').updateOne({_id:branchId},{$set:{
+    cash_register_enable:true,register:[{register_id:register,register_name:'Checkout'}]
+  }});
+  const repo = new Register({branchId,licenseId:license,user,getCollection:async name=>db.collection(name)});
+  const deviceId = 'fixture-one';
+  const opened=await repo.registeraddInsert({register_Id:String(register), opening_float:'40', lock_device_id:deviceId});
+  assert.equal(opened.status,true,opened.message);
+  const row={_id:new ObjectId(opened.data)};
+  const id=new ObjectId();
+  await db.collection('items').insertOne({_id:id,license,branch_id:branchId,name:'Training tea',
+    unit:'qty',selling_price:21,company_price:10,quantity:12,available_quantity:12,
+    track_inventory:true,negative_stock:false,item_status:'active',status:1,tax:0,tax_type:'inclusive'});
+  const submit=(idempotencyKey='training-payment-one',register_id=opened.data)=>sales.processSale({idempotencyKey,register_id,
+    sales_total:'42',customer_name:'Walk-In-Customer',payment_mode:'Cash',multi_payment:{Cash:42},
+    items:[{item_id:String(id),item_quantity:'2',sale_inline_item_price:'21',item_price_total:'42'}]
+  },'','Add',{...context,deviceId,counterCheckout:true});
+  const saved = Register.prototype.finishCheckout;
+  t.after(()=>{Register.prototype.finishCheckout=saved;});
+  Register.prototype.finishCheckout=async()=>{throw Error('synthetic interruption after bill insert');};
+  const first=await submit();
+  Register.prototype.finishCheckout=saved;
+  assert.equal(first.status,true,first.message);
+  const pending=await db.collection('cashregister').findOne(row);
+  assert.equal(pending.checkout_locks.length,1);
+  assert.equal(pending.register_sales.length,0);
+  const retry=await submit();
+  assert.equal(retry.data.duplicate,true,retry.message);
+  assert.equal(String(first.data._id),String(retry.data._id));
+  assert.equal(await db.collection('sales').countDocuments({cashregister_id:opened.data}),1);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+  const close=()=>repo.registercloseUpdate({cash_register_id:opened.data,lock_device_id:deviceId});
+  assert.equal((await close()).statusCode,409);
+  const closed=await close();
+  assert.equal(closed.data.closing_expected,82);
+  const actual=await db.collection('cashregister').findOne(row);
+  assert.equal(actual.checkout_locks.length,0);
+  assert.equal(actual.register_sales.length,1);
+  assert.equal(actual.register_sales[0].sale_no,first.data.sale_number);
+  assert.equal(String(actual.register_sales[0].sales_id),String(first.data._id));
+
+  const next=await repo.registeraddInsert({register_Id:String(register),opening_float:'10',lock_device_id:deviceId});
+  assert.equal(next.status,true);
+  const repeat=()=>submit('training-repeat',next.data);
+  const results=await Promise.all([repeat(),repeat()]);
+  assert.ok(results.every(r=>r.status),results.map(r=>r.message).join(', '));
+  assert.equal(String(results[0].data._id),String(results[1].data._id));
+  assert.equal(await db.collection('sales').countDocuments({cashregister_id:next.data}),1);
+  const after=await db.collection('cashregister').findOne({_id:new ObjectId(next.data)});
+  assert.equal(after.register_sales.length,1);
+  assert.equal(after.checkout_locks.length,0);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,8);
+  await db.collection('users').updateOne({_id:actor},{$set:{registers:[new ObjectId()]}});
+  assert.equal((await submit('training-revoked',next.data)).status,false);
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,8);
+  assert.equal(await db.collection('sales').countDocuments({cashregister_id:next.data}),1);
+  const balanced=await repo.registercloseUpdate({cash_register_id:next.data,lock_device_id:deviceId});
+  assert.equal(balanced.data.closing_expected,52);
+});

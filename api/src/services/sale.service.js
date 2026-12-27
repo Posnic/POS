@@ -215,6 +215,7 @@ const processSale = async (
   const decisionContext = context;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let committedRegisterNumber;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -1788,6 +1789,20 @@ const processSale = async (
     // have been validated. Return the exact core document before any sale write.
     // The payment coordinator persists it before asking a terminal to charge.
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
+    let checkout;
+    const registerEntry = data.register_id
+      ? {
+          date: mongo_date,
+          register_amount: paymentStatus === 'Partialy Paid' ? paidAmount : salesTotalForDoc,
+          register_discount: parseFloat(sale_discount_amount),
+          register_tax: parseFloat(sale_tax_amount),
+          registerItems_return_total: 0,
+          register_paymentmode:
+            paymentStatus === 'Unpaid' || process === 'Hold' ? 'Pending' : data.payment_mode,
+          multi_payment:
+            paymentStatus === 'Unpaid' || process === 'Hold' ? [] : data.multi_payment || [],
+        }
+      : null;
     let result;
     if (id === '') {
       // ADD: create a new Sale document so that the pre-save hook can
@@ -1829,11 +1844,39 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
+        if (registerEntry) {
+          finalSaleData._id = finalSaleData._id || new ObjectId();
+          checkout = await registerRepository.reserveCheckout({
+            registerId: data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            sale: finalSaleData._id,
+            entry: registerEntry,
+          });
+          if (!checkout)
+            throw new Error('Register changed before payment. Refresh the register and try again.');
+        }
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
         });
       } catch (error) {
+        if (checkout) {
+          if (error.code === 11000 || error.code === 121 || error.name === 'ValidationError') {
+            await checkout.cancel();
+          } else {
+            // The database may have saved the bill before the reply was lost.
+            // Keep the stock and drawer reservation together until reconciliation.
+            return {
+              status: false,
+              stockUncertain: true,
+              data: null,
+              message: 'Check Sales History and the register before retrying this payment.',
+            };
+          }
+        }
         for (const reservation of stockReservations.values()) {
           await itemRepository.updateStock(reservation.itemId, reservation.quantity);
         }
@@ -1939,7 +1982,21 @@ const processSale = async (
     const saleId = id === '' ? result._id : new ObjectId(id);
     // For new sales use generated prefixId; for edits, keep the existing sales_id if available
     const salePrefixedId =
-      id === '' ? prefixId : existingSale && existingSale.sales_id ? existingSale.sales_id : '';
+      id === ''
+        ? result.sales_id || finalSaleData.sales_id || prefixId
+        : existingSale && existingSale.sales_id
+          ? existingSale.sales_id
+          : '';
+    if (checkout) {
+      committedRegisterNumber = salePrefixedId;
+      try {
+        await checkout.finish(salePrefixedId);
+      } catch {
+        // The persisted reservation is recoverable from the invoice on close.
+        // Continue publishing stock and other saved-sale effects.
+        console.warn('Register publication pending reconciliation.');
+      }
+    }
 
     // The till saves through this service; handset orders notify from the
     // repository. Wake the same kitchen queue as soon as this write commits,
@@ -2094,37 +2151,12 @@ const processSale = async (
         }
       }
     }
-    // Update Register (PHP lines 713 (Add), 781 (Edit))
-    if (data.register_id) {
-      const registerData = {
-        // Internal Mongo ObjectId reference for cleanup / linkage
-        sales_id: saleId,
-        // Human-readable sale number for UI (e.g. SDS000123)
-        sale_no: salePrefixedId,
-        date: mongo_date,
-        register_amount: parseFloat(finalSaleTotAmount),
-        register_discount: parseFloat(sale_discount_amount),
-        register_tax: parseFloat(sale_tax_amount),
-        registerItems_return_total: 0.0,
-        register_paymentmode: data.payment_mode,
-        multi_payment: data.multi_payment || [],
-      };
-
-      if (id === '') {
-        // ADD: push new register_sales entry
-        await registerRepository.addSaleRegisterEntry({
-          registerId: data.register_id,
-          licenseId,
-          registerData,
-        });
-      } else {
-        // EDIT: update existing register_sales entry for this sale
-        await registerRepository.updateSaleRegisterEntry({
-          saleId: id,
-          licenseId,
-          registerData,
-        });
-      }
+    if (registerEntry && id !== '') {
+      await registerRepository.updateSaleRegisterEntry({
+        saleId: id,
+        licenseId,
+        registerData: { ...registerEntry, sales_id: saleId, sale_no: salePrefixedId },
+      });
     }
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
@@ -2317,6 +2349,14 @@ const processSale = async (
     return answer;
   } catch (error) {
     console.error('processSale Error:', error);
+    if (committedRegisterNumber)
+      return {
+        status: false,
+        stockUncertain: true,
+        savedNumber: committedRegisterNumber,
+        data: null,
+        message: 'Bill saved. Do not collect again. Check Sales History, stock and the register.',
+      };
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,

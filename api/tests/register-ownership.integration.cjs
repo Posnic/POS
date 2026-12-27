@@ -27,6 +27,7 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
     licenseId,
     user: { _id: actor, username: 'cashier', usertype: 'staff' },
     getCollection: async (name) => {
+      if (name === 'sales') return BaseModel.database.collection(name);
       if (name === 'branches') return BaseModel.database.collection(name);
       if (name === 'users') return BaseModel.database.collection(name);
       assert.equal(name, 'cashregister');
@@ -135,6 +136,81 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
         name === 'cashregister' ? wrapped : model.getCollection(name),
     });
   }
+  const reserve = (sale = new ObjectId()) =>
+    repo.reserveCheckout({
+      registerId: first.data,
+      branchId,
+      licenseId,
+      userId: actor,
+      deviceId: 'one',
+      sale,
+      entry: { register_amount: 42, register_paymentmode: 'Cash' },
+    });
+  const close = { cash_register_id: first.data, lock_device_id: 'one' };
+  await t.test(
+    'an interrupted insert fences close and handoff until confirmed or cancelled',
+    async () => {
+      await branches.updateOne({ _id: branchId }, { $set: { cash_register_enable: false } });
+      assert.equal(await reserve(), null);
+      await branches.updateOne({ _id: branchId }, { $set: { cash_register_enable: true } });
+      const attempt = await reserve();
+      assert.ok(attempt);
+      assert.equal((await repo.registercloseUpdate(close)).statusCode, 409);
+      assert.equal((await open(register, 'two')).statusCode, 409);
+      assert.equal((await attempt.cancel()).matchedCount, 1);
+      assert.equal((await attempt.finish('late')).matchedCount, 0);
+      assert.equal((await shifts.findOne(key)).register_sales.length, 0);
+    }
+  );
+  await t.test(
+    'recovery posts one saved tender despite competing close and writer retries',
+    async () => {
+      const sale = new ObjectId();
+      const writer = await reserve(sale);
+      assert.equal(await reserve(sale), null);
+      const sales = BaseModel.database.collection('sales');
+      await sales.insertOne({
+        _id: sale,
+        license: licenseId,
+        branch_id: new ObjectId(),
+        cashregister_id: first.data,
+        sales_id: 'foreign',
+      });
+      assert.equal((await repo.registercloseUpdate(close)).statusCode, 409);
+      assert.equal((await shifts.findOne(key)).register_sales.length, 0);
+      await sales.updateOne({ _id: sale }, { $set: { branch_id: branchId, sales_id: 'A-1' } });
+      const competitors = simultaneous();
+      const results = await Promise.all([
+        competitors.registercloseUpdate(close),
+        competitors.registercloseUpdate(close),
+      ]);
+      assert.ok(results.every((r) => r.statusCode === 409));
+      assert.equal((await writer.finish('A-1')).matchedCount, 0);
+      const row = await shifts.findOne(key);
+      assert.equal(row.register_sales.length, 1);
+      assert.equal(row.register_sales[0].sale_no, 'A-1');
+      assert.equal(row.checkout_locks.length, 0);
+      assert.equal(repo._expectedCashAtClose(row), 82);
+    }
+  );
+  await t.test('close refuses a stale count when a complete checkout races the write', async () => {
+    const wrapped = Object.create(shifts);
+    wrapped.findOne = shifts.findOne.bind(shifts);
+    wrapped.updateOne = async (...args) => {
+      const writer = await reserve();
+      assert.equal((await writer.finish('A-2')).matchedCount, 1);
+      return shifts.updateOne(...args);
+    };
+    const closer = new RegisterRepository({
+      ...model,
+      getCollection: async (name) =>
+        name === 'cashregister' ? wrapped : model.getCollection(name),
+    });
+    assert.equal((await closer.registercloseUpdate(close)).status, false);
+    const row = await shifts.findOne(key);
+    assert.equal(row.register_status, 'Opened');
+    assert.equal(repo._expectedCashAtClose(row), 124);
+  });
   await t.test('one resume wins and the float and audit trail survive', async () => {
     const race = simultaneous();
     const results = await Promise.all(['two', 'three'].map((d) => open(register, d, race)));
