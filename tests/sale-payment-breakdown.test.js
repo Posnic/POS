@@ -37,6 +37,17 @@ test('credit receipts show collected tenders without exposing internal payment n
   assert.deepEqual(rows({ ...sale, multi_payment: { Cash: 19 } }), [{ method: 'Cash', amount: 19 }]);
 });
 
+test('settled imports without a journal retain the recorded tender only', () => {
+  const sale = { external_sale: { paymentBasis: 'customer-credit' }, sales_total: 15,
+    payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash' };
+  assert.deepEqual(rows(sale), [{ method: 'Cash', amount: 15 }]);
+  assert.deepEqual(rows({ ...sale, payment_mode: 'Credit' }), []);
+  assert.deepEqual(rows({ ...sale, payment_pending: 10 }), []);
+  assert.deepEqual(rows({ ...sale, payment_status: 'Unpaid', paid_amount: 15 }), []);
+  assert.deepEqual(rows({ ...sale, invoice_payment_receipts: 'unknown' }), []);
+  assert.deepEqual(rows({ ...sale, invoice_payment_receipts: [{ amount: 1 }], paid_amount: 15 }), []);
+});
+
 test('background bill payload retains recorded payment allocations', () => {
   const { buildBillPayload } = require('../api/src/helpers/bill-payload');
   const sale = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', paid_amount: 500,
