@@ -104,6 +104,42 @@ module.exports=async(page,{db})=>{
         assert.deepEqual(requests,['/sales-team/resolve']);
         assert.equal(leaks,0);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
+        if(layout==='keyboard'){
+            // A badge must not replace an unresolved product decision.
+            const shared='8123000001298';
+            await db.collection('items').updateMany({name:{$in:['Sourdough','Cinnamon Roll']}},
+                {$set:{barcodes:[shared]}});
+            const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:5000});
+            await type(shared);
+            await wait('#cancel-scan:focus');
+            await page.keyboard.press('ArrowDown');
+            await wait('#barcode-options button:focus');
+            await type('PNSELL1-00000000-0000-4000-8000-000000000999');
+            await wait('.seller-trigger.invalid');
+            assert.ok(await page.$('#barcode-options button:focus'),'seller error stole the product decision');
+            assert.equal(await page.$('.seller-picker[open]'),null);
+            await wait('#barcode-picker .badge-error:not(:empty)');
+            assert.equal(await page.$eval('#barcode-picker',el=>/PNSELL1-/i.test(el.textContent)),false);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/badge-rejected.png'});
+            await page.keyboard.press('Escape');
+            await wait('#product-query:focus');
+            await wait('#kb-save:enabled');
+            await page.keyboard.down('Shift');await page.keyboard.press('F9');await page.keyboard.up('Shift');
+            await wait('.seller-picker[open]');
+            assert.equal(writes,0);
+            await page.keyboard.press('Escape');
+            await page.focus(input);
+            await type(shared);
+            await wait('#cancel-scan:focus');
+            await type('PNSELL1-00000000-0000-4000-8000-000000000154');
+            await wait('.seller-trigger.assigned');
+            await wait('#cancel-scan:focus');
+            assert.equal(await page.$eval('#barcode-picker .badge-error',el=>el.textContent),'');
+            await page.keyboard.press('Escape');await wait('#product-query:focus');
+            assert.equal(requests.filter(path=>path==='/sales-team/resolve').length,3);
+            assert.equal(leaks,0);
+            console.log('Seller correction preserves shared product choice and blocks invalid checkout');
+        }
         // Remove the two synthetic items before navigating. Never bypass unsaved basket protection.
         if(!classic){
             for(const left of [1,0]){

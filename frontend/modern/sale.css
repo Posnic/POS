@@ -573,6 +573,10 @@
 .modern-sale #scan-notice:not(:empty) { padding-block-start: 8px; }
 .modern-sale :is(#scan-notice,#stock-notice) { font-weight: 600; }
 .modern-sale :is(#scan-notice,#stock-notice):empty { display: none; }
+.modern-sale #barcode-picker .badge-error:not(:empty) {
+    border-inline-start: 4px solid var(--theme-danger-color,currentColor);
+    padding-inline-start: 10px; margin-block-end: 16px; font-weight: 600;
+}
 .modern-sale #barcode-picker output:not([hidden]) {
     display: inline-block; margin-inline-start: 8px; font-weight: 600;
 }

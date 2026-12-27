@@ -244,7 +244,9 @@
           control.disabled = false;
           if (!mount.contains(trigger)) return;
           error(t("lang_seller_invalid", "Unknown or inactive seller. Choose again."));
-          openPicker();
+          // A simultaneous product choice must keep its focus. The invalid
+          // selection still blocks checkout until corrected through valid().
+          if (!control.reportBadgeError?.(message.textContent)) openPicker();
         }
       };
       client.post(

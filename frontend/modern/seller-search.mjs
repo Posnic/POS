@@ -2,7 +2,7 @@ import { pickerLabels } from './seller.labels.mjs';
 // Keep the input focused for both scanners and keyboards. The shared picker
 // owns identity, permission checks, confirmation and barcode resolution.
 let sequence=0;
-export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
+export function sellerSearch({picker,input,message,clear,choose,scan,t,locale,reportBadgeError}){
     const sellerText=pickerLabels(t);
     const id='seller-options-'+(++sequence);
     const node=(tag,text='',cls='')=>{
@@ -107,7 +107,11 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
             hint.textContent=mode==='required'?sellerText.seller_required:
                 sellerText.seller_optional;
         },
-        set selected(person){current=person?.id;},
+        reportBadgeError,
+        set selected(person){
+            current=person?.id;
+            reportBadgeError?.('');
+        },
         set disabled(value){
             locked=value;
             input.readOnly=value;

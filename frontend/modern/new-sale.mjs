@@ -76,6 +76,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         <dialog id="barcode-picker" aria-labelledby="barcode-title" aria-describedby="barcode-code">
           <h2 id="barcode-title"></h2>
           <p id="barcode-code"><span></span> · <bdi id="scanned-code" dir="ltr"></bdi> <output hidden></output></p>
+          <div class="badge-error" role="alert"></div>
           <div id="barcode-options"></div>
           <button id="cancel-scan" autofocus>Cancel</button>
         </dialog>
@@ -258,7 +259,12 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     const sellerMount=get('#seller-selection');
     const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
         if(!life.signal.aborted && !root.querySelector('dialog[open]'))search.focus();
-    },t,options=>sellerSearch({...options,locale}));
+    },t,options=>sellerSearch({...options,locale,reportBadgeError(text){
+        if(life.signal.aborted)return true;
+        const picker=get('#barcode-picker');
+        picker.querySelector('.badge-error').textContent=picker.open?text:'';
+        return picker.open;
+    }}));
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
     // Editors must show the same amount as payment, even when a service
