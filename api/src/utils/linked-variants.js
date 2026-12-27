@@ -200,14 +200,21 @@ function classify(input, existing, parent, categories) {
 
 // Read-only. All identifiers resolve within the caller's branch snapshot.
 // A new group's anchor SKU is written first so a retry can always find it.
-function plan(rows, items, scope, categories = new Map(), seed = '') {
+function plan(rows, items, scope, categories = new Map(), seed = '', retired = []) {
   requireValid(
     Array.isArray(rows) && rows.length && rows.length <= MAX_ROWS,
     'Supply 1 to 5000 rows'
   );
   const index = indexItems(items);
   const { skus, barcodes, families } = index;
-  const resolve = require('./linked-parents')(rows, items, index, seed, attributesOf);
+  const { resolve, deletedOptions } = require('./linked-parents')(
+    rows,
+    items,
+    index,
+    seed,
+    attributesOf,
+    retired
+  );
   const parentSnapshots = [];
   const seen = new Map(),
     seenCodes = new Map(),
@@ -265,6 +272,10 @@ function plan(rows, items, scope, categories = new Map(), seed = '') {
       if (code) unique(seenCodes, code, row, 'Barcode');
       const existing = skus.get(key(sku));
       const parent = skus.get(anchor);
+      requireValid(
+        !parent?.unresolvedParent && !existing?.unresolvedParent,
+        'Resolve the missing or conflicting parent identity'
+      );
       if (detail.parent) {
         requireValid(
           detail.owner || (!parent && !existing),
@@ -371,6 +382,10 @@ function plan(rows, items, scope, categories = new Map(), seed = '') {
       if (existing?.variant_group_id) {
         requireValid(key(existing.variant_value) === key(value), 'SKU and combination disagree');
       } else {
+        requireValid(
+          !deletedOptions.get(gid)?.has(key(value)),
+          'This combination was deleted. Review the saved group.'
+        );
         requireValid(!group.values.has(key(value)), 'Combination already exists');
         group.values.add(key(value));
       }

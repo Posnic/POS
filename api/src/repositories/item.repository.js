@@ -255,6 +255,32 @@ class ItemRepository extends BaseModel {
     return ItemRepository.withoutTombstones(coll);
   }
 
+  // Only the linked importer needs retired identities. Read them in the same
+  // branch-scoped snapshot as live rows. No unfiltered collection escapes.
+  async readLinkedCatalogue(licenseId, branchId, projection) {
+    if (!licenseId || !branchId) throw new Error('Select an active branch.');
+    const items = await super.getCollection(this.collectionName);
+    return items
+      .find(
+        {
+          license: licenseId,
+          $and: [
+            itemBarcodes.branchScope(branchId),
+            {
+              $or: [
+                { ...NOT_DELETED, is_deleted: { $ne: true } },
+                { variant_group_id: { $ne: null } },
+                { 'variant_catalog_parent.sku': { $exists: true } },
+              ],
+            },
+          ],
+        },
+        { projection: { ...projection, del_status: 1, is_deleted: 1 } }
+      )
+      .sort({ _id: 1 })
+      .toArray();
+  }
+
   static withoutTombstones(coll) {
     const merge = (f) => {
       if (!f || typeof f !== 'object' || Array.isArray(f)) return { ...NOT_DELETED };

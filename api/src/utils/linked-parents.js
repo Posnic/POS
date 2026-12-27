@@ -1,5 +1,6 @@
 'use strict';
 
+const { parentOf } = require('./linked-catalogue');
 const { createHash } = require('node:crypto');
 const clean = (v) =>
   String(v ?? '')
@@ -29,7 +30,7 @@ function add(map, k, value) {
 
 // A parent is non-sellable metadata. Exactly one member owns the record.
 // Never use the owning member's prices, stock or barcode as parent defaults.
-function resolver(rows, items, index, seed, attributesOf) {
+function resolver(rows, items, index, seed, attributesOf, retired = []) {
   const { skus, barcodes, families } = index;
   const parents = new Map(),
     owners = new Map(),
@@ -57,12 +58,29 @@ function resolver(rows, items, index, seed, attributesOf) {
   }
   const dbCodes = new Set(Array.from(barcodes.keys(), key));
   const occupied = new Map();
+  const unavailable = new Set(),
+    deletedOptions = new Map(),
+    blockedProducts = new Set();
+  for (const item of retired) {
+    const gid = String(item.variant_group_id || '');
+    const parent = item.variant_catalog_parent;
+    if (gid) {
+      if (!deletedOptions.has(gid)) deletedOptions.set(gid, new Set());
+      deletedOptions.get(gid).add(key(item.variant_value));
+      blockedProducts.add(key(item.variant_parent_name));
+    }
+    const values = [item.itemid, item.barcode_id];
+    if (parent && !item.recovered) values.push(parent.sku, parent.barcode);
+    for (const value of values) if (key(value)) unavailable.add(key(value));
+  }
+  for (const code of unavailable) reserved.add(code);
   for (const it of items) {
+    if (it.unresolvedParent) blockedProducts.add(key(it.variant_parent_name));
     const gid = String(it.variant_group_id || '');
     const sig = signature(it.variant_parent_name || it.name, it.category_name);
     if (!occupied.has(sig)) occupied.set(sig, new Set());
     occupied.get(sig).add(gid || String(it._id));
-    const p = it.variant_catalog_parent;
+    const p = parentOf(it);
     if (!p) continue;
     add(parents, key(p.sku), it);
     add(owners, gid, it);
@@ -112,12 +130,14 @@ function resolver(rows, items, index, seed, attributesOf) {
     combos.set(gid, m);
     return m;
   }
-  return (r, row) => {
+  function resolve(r, row) {
     const action = key(r.action);
     const explicit = identifier(r.item_sku, 'Item_SKU');
     const child = identifier(r.sku, 'SubItem_SKU');
     const code = identifier(r.item_barcode, 'Item_Barcode');
     const parentName = identifier(r.parent_name, 'parent name');
+    for (const value of [explicit, child, code, r.barcode])
+      check(!unavailable.has(key(value)), 'Identifier reserved by a deleted item or parent');
     for (const v of [key(child), key(r.barcode)])
       if (v)
         check(
@@ -133,6 +153,11 @@ function resolver(rows, items, index, seed, attributesOf) {
       check(Object.hasOwn(r, 'sku'), 'Include SubItem_SKU, blank for parent-only updates');
     if (legacy) {
       const member = skus.get(key(r.group_sku));
+      if (action === 'create')
+        check(
+          !blockedProducts.has(key(r.product)),
+          'Review the deleted variant before creating this product'
+        );
       const p = member && owners.has(String(member.variant_group_id));
       check(!p || action === 'append', 'Include Item_SKU for a parent-linked update');
       return { input: r };
@@ -146,17 +171,33 @@ function resolver(rows, items, index, seed, attributesOf) {
         'Do not mix blank and explicit parent SKUs for one product'
       );
     const owner = explicit ? parents.get(key(explicit)) : names.get(source);
+    if (!owner && action === 'create')
+      check(
+        !blockedProducts.has(key(r.product)),
+        'Review the deleted variant before creating this product'
+      );
+    check(!owner?.unresolvedParent, 'Resolve the missing or conflicting parent identity');
     check(owner !== null, 'Ambiguous parent SKU or product');
     const gid = String(owner?.variant_group_id || '');
     if (owner)
       check(
         gid &&
-          parents.get(key(owner.variant_catalog_parent.sku)) === owner &&
+          parents.get(key(parentOf(owner).sku)) === owner &&
           owners.get(gid) === owner &&
           skus.get(key(owner.itemid)) === owner,
         'Resolve ambiguous saved group'
       );
-    const saved = owner?.variant_catalog_parent;
+    const saved = owner && parentOf(owner);
+    if (owner?.recoveredParent) {
+      check(
+        action !== 'create',
+        'First member deleted. Export surviving options and use update or append.'
+      );
+      check(
+        child,
+        'Parent details are read-only after first-member deletion. Supply a surviving SubItem_SKU.'
+      );
+    }
     if (!explicit) {
       check(clean(r.product), 'Enter a product for the generated parent');
       check(
@@ -288,6 +329,7 @@ function resolver(rows, items, index, seed, attributesOf) {
     };
     if (action === 'update' && !r.attributes?.length) input.attributes = attributesOf(existing);
     return { input, parent, owner, generated: !child };
-  };
+  }
+  return { resolve, deletedOptions };
 }
 module.exports = resolver;
