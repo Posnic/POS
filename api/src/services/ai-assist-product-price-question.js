@@ -5,6 +5,17 @@
 function productPriceQuestion(input) {
   const text = input.replace(/\s+/g, ' ').replace(/^please /i, '');
   if (
+    /^(?:how much|what) (?:will|does|would) (?:the )?customer pay(?: for (?:it|this|that))?$/i.test(
+      text
+    )
+  )
+    return 'How much for it including tax';
+  const units =
+    /^what (?:would|will|does) ([1-9]\d{0,3}(?:\.\d{1,3})?) (?:cost|come to)(?: (?:including|with|after|plus) (?:tax|gst|vat))?$/i.exec(
+      text
+    );
+  if (units) return 'How much for ' + units[1] + ' of them including tax';
+  if (
     /\b(?:sales?|bills?|orders?|purchases?|receipts?|refunds?|revenue|collected|invoices?|transactions?|expenses?|today|yesterday|tomorrow|month|week|year|quarter|branch|outlet|customers?|supplier|balance|payment|owed|paid|change|set|update|remove|apply to all)\b/i.test(
       text.replace(/^(how much (?:will|does) )(?:the )?customer pay for /i, '')
     )
@@ -19,6 +30,9 @@ function productPriceQuestion(input) {
       text
     );
   const relative =
+    /^(?:what(?:'s| is) (?:its|that item's) (?:retail|selling|sale) price|is (?:it|this|that|the price) (?:inclusive or exclusive|exclusive or inclusive)(?: of (?:tax|gst|vat))?)$/i.test(
+      text
+    ) ||
     /^(?:(?:how much|price) (?:with|including|after|plus) (?:tax|gst|vat)(?: now)?|how much(?: is (?:it|that|this))? now)$/i.test(
       text
     ) ||
@@ -59,6 +73,13 @@ function productPriceQuestion(input) {
   return 'How much for ' + target + ' including tax';
 }
 
+// Only consider bare counts after the normal product code lookup has failed.
+function possibleCount(text) {
+  return /^(?:what(?:'s| is) (?:the )?(?:price|total|cost)|how much(?: (?:tax|gst|vat))?) for ([1-9]\d{0,3}(?:\.\d{1,3})?)(?: (?:including|with|after|plus) (?:tax|gst|vat))?$/i.exec(
+    text
+  )?.[1];
+}
+
 function explain(line, format, tax, total) {
   const unit = format(line.unit_price);
   const rate = line.tax_value;
@@ -80,4 +101,4 @@ function explain(line, format, tax, total) {
     '.'
   );
 }
-module.exports = { productPriceQuestion, explain };
+module.exports = { productPriceQuestion, possibleCount, explain };

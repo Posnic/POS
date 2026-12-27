@@ -2817,6 +2817,7 @@ class AskPosnicController {
       const catalog = require('../services/ai-assist-catalog');
       let op =
         (await catalog.resumeAvailability(req, question)) ||
+        (await catalog.relativePrice(req, question)) ||
         catalog.parse(question) ||
         (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
