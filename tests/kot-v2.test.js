@@ -129,6 +129,36 @@ test('off-menu entry checks a saved send before collecting fields or creating a 
  try{h.w.document.querySelector('dialog[open] [type=submit]').click();await flush();assert.equal(h.app.state.draft.intent,undefined);setup.failure=false;await h.click('offmenu');h.w.document.querySelector('dialog[open] [name=name]').value='Soup';h.w.document.querySelector('dialog[open] [name=price]').value='25';h.w.document.querySelector('dialog[open] form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.app.state.draft.items.length,2);assert.equal(h.calls.filter(c=>c.url==='items/instanceItemInsert').length,1);assert.equal(h.w.document.querySelector('dialog[open]'),null);}finally{setup.failure=false;setup.failureResponse=null;h.close();}
 });
 
+test('floor counts distinguish one, many and omitted guests and respect operator language',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const doc=h.w.document;
+    h.sale.table_quantity=1;
+    h.sale.person_count=1;
+    h.app.showDataTablePage();
+    await flush();
+    await h.click('table');
+    const counts=()=>doc.querySelector('.kv2-table small').textContent;
+    assert.equal(counts(),'1 item · 1 guest');
+    assert.match(doc.querySelector('.kv2-order header small').textContent,/1 guest/);
+    h.sale.table_quantity=2.5;
+    h.sale.person_count=3;
+    await h.app.refresh();
+    assert.equal(counts(),'2.5 items · 3 guests');
+    h.sale.person_count=0;
+    await h.app.refresh();
+    assert.equal(counts(),'2.5 items');
+    doc.documentElement.lang='de_DE';
+    h.w.PosnicPro.i18n.t=(key,defaultText)=>key==='lang_items'?'Artikel':defaultText;
+    await h.app.refresh();
+    assert.equal(counts(),'Artikel 2,5');
+    doc.documentElement.lang='ar';
+    h.w.PosnicPro.i18n.t=(key,defaultText)=>key==='lang_items'?'أصناف':defaultText;
+    await h.app.refresh();
+    assert.equal(counts(),'أصناف '+new Intl.NumberFormat('ar').format(2.5));
+    assert.ok(doc.querySelector('.kv2-table small bdi'));
+});
+
 test('floor Actions transfers only the selected ticket and never treats an unknown choice as cancellation',async t=>{
     const h=setup();
     t.after(()=>h.close());

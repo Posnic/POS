@@ -985,6 +985,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
                 await page.waitForSelector(moveDialog,{hidden:true,timeout:7000});
                 await page.waitForFunction(name=>[...document.querySelectorAll('.kv2-table')].some(
                     el=>el.textContent.includes(name)),{timeout:12000},targetTable.tableorder_value);
+                const counts=await page.$$eval('.kv2-table',(cards,name)=>
+                    cards.find(card=>card.textContent.includes(name)).querySelector('small').textContent,
+                    targetTable.tableorder_value);
+                assert.equal(counts,'1 item · 1 guest');
+                console.log('STATE transfer destination',counts);
                 await snap('transfer-saved');
                 assert.deepEqual(await page.evaluate(()=>window.transferProbe.calls),[saved,saved]);
                 assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),null);
