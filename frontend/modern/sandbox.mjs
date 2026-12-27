@@ -106,7 +106,17 @@ async function start(client) {
         title.textContent=label+' ('+new Intl.NumberFormat(locale).format(pending.length)+')';
         notice.before(title);
         notice.textContent=t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.');
-        review.textContent=t('lang_view','View')+' · '+label;
+        main.classList.add('pending-review');
+        if(pending.length===1 && pending[0].operation!=='hold' && !pending[0].payload?.table_number){
+            notice.textContent=t('lang_business_status_unconfirmed','We could not confirm the current status. Keep this bill pending and check again. Do not create a second sale.');
+        }
+        const hint=document.createElement('kbd');
+        hint.textContent='Enter';
+        hint.dir='ltr';
+        hint.setAttribute('aria-hidden','true');
+        const action=document.createElement('span');
+        action.textContent=t('lang_view','View')+' · '+label;
+        review.replaceChildren(action,hint);
         review.setAttribute('aria-describedby',notice.id);
         review.focus();
         return;

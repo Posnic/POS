@@ -25,6 +25,33 @@
     border-radius:6px;
     text-decoration:none;
 }
+.sale-recovery.pending-review {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:1rem;
+    margin-block:clamp(12px,8vh,88px);
+}
+.sale-recovery.pending-review #notice { margin:0; color:inherit; }
+.sale-recovery.pending-review [data-sale-entry] {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:1rem;
+    padding:14px 16px;
+}
+.sale-recovery.pending-review [data-sale-entry] span { min-inline-size:0; }
+.sale-recovery.pending-review kbd {
+    border:1px solid currentColor;
+    border-radius:4px;
+    padding:1px 6px;
+    background:transparent;
+    color:inherit;
+    font:inherit;
+    font-size:.875em;
+    overflow-wrap:normal;
+}
+.sale-recovery.pending-review [data-sale-entry]:not(:focus) kbd { visibility:hidden; }
+.sale-recovery.pending-review a:last-child { justify-self:start; }
 .sale-recovery .restaurant-entry {
     display:grid;
     grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));

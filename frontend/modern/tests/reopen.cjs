@@ -41,6 +41,13 @@ module.exports=async function reopen(page,db,open){
         assert.equal(view.dir,lang==='ar'?'rtl':'ltr');
         assert.ok(view.focus && view.name.includes(dict.lang_view) && view.name.includes(dict.lang_pending_submissions) && view.overflow<=1,JSON.stringify(view));
         assert.equal(await page.$('#product-query'),null);
+        assert.equal(await page.$eval('#notice',el=>el.textContent),dict.lang_business_status_unconfirmed);
+        const hint='.pending-review [data-sale-entry] kbd';
+        await page.waitForSelector(hint,{visible:true,timeout:3000});
+        await press('Tab');
+        await page.waitForSelector(hint,{hidden:true,timeout:3000});
+        await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
+        assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-sale-entry]')));
         await shot('pending-'+lang);
     }
     await press('Enter');
