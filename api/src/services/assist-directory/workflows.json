@@ -56,6 +56,13 @@
     "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
   },
   {
+    "page": "branches",
+    "aliases": ["branch upi setup"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "For an Indian outlet, open Branches and edit the branch.\nUnder Pay by UPI, enter the UPI ID and display name, then save.",
+    "readOnlyGuide": "Ask a branch administrator to set up Pay by UPI for your Indian outlet."
+  },
+  {
     "page": "settings/cashbook",
     "operation": "get_expenses",
     "aliases": ["expense entry"],

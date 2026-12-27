@@ -37,6 +37,12 @@ function intentFrom(text) {
   )
     return 'staff_attendance';
   if (
+    /^(?:(?:show(?: me)?|list|find|identify|flag) (?:instances|cases|times) (?:where|when) )?prices (?:are|were|have been) (?:manually (?:changed|overridden)|(?:changed|overridden) (?:manually|by hand)) (?:too often|too frequently|repeatedly)(?: today| yesterday| (?:this|last) (?:week|month|year))?[?.!]*$/i.test(
+      text.trim()
+    )
+  )
+    return 'override_activity';
+  if (
     /\b(?:excessive|frequent|repeated|unusual|too many)\b/i.test(text) &&
     /\bprice overrides?\b/i.test(text)
   )

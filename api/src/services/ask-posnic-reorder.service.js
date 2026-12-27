@@ -129,6 +129,12 @@ function coverWindow(question) {
 
 // Do not treat the basis of a shop-wide forecast as a product name.
 function outletForecast(question) {
+  if (
+    /^(?:(?:what are|show(?: me)?|list|give me) )?(?:(?:the|our|my) )?(?:suggested|recommended) (?:reorder|restock|purchase|replenishment) (?:amounts|quantities|units)[?.!]*$/i.test(
+      question.trim()
+    )
+  )
+    return true;
   const text = question
     .trim()
     .toLowerCase()

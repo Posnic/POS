@@ -117,6 +117,13 @@ function parse(text) {
     .trim()
     .replace(/^(?:(?:please|can you|could you)\s+)*/i, '')
     .replace(/[.?!]$/, '');
+  // A store-wide count has no measured quantity yet. Only open the count form.
+  if (
+    /^count (?:all |the |our )*(?:items|products|stock|inventory) (?:in|at) (?:this|the|our|my) (?:store|shop|outlet|branch)(?: (?:exactly )?as (?:they are|it is))?(?: right now| now| today)?$/i.test(
+      q
+    )
+  )
+    return { mode: 'count' };
   const labelled = labelledStock(q);
   if (labelled) return labelled;
   const reported = reportedDamage(q);
