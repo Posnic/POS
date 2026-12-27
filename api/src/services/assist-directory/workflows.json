@@ -104,6 +104,34 @@
   },
   {
     "page": "branches",
+    "aliases": ["branch currency guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nSelect Currency, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to change the outlet currency."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch timezone guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nSelect Time Zone, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to change the outlet time zone."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch address guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nUpdate Address or Printing Address for receipts, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to update the outlet address."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch creation guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and select New.\nEnter the outlet details, check the time zone, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to add a branch."
+  },
+  {
+    "page": "branches",
     "aliases": ["branch upi setup"],
     "actionAccess": [["branch", "write"]],
     "guide": "For an Indian outlet, open Branches and edit the branch.\nUnder Pay by UPI, enter the UPI ID and display name, then save.",
