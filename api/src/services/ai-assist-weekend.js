@@ -4,6 +4,16 @@ const moment = require('moment-timezone');
 const platform = require('./ask-posnic-platform.service');
 const { activeCatalog } = require('./ask-posnic-catalog');
 
+function dates(zone, next) {
+  const saturday = moment
+    .tz(zone)
+    .startOf('isoWeek')
+    .add(next ? 12 : 5, 'days');
+  const start = saturday.format('YYYY-MM-DD'),
+    end = saturday.clone().add(1, 'day').format('YYYY-MM-DD');
+  return { saturday, start, end };
+}
+
 function parse(input) {
   if (!/\bweekend\b/i.test(input)) return;
   const text = input.replace(
@@ -75,12 +85,7 @@ async function review(req, db, op, branch, scope) {
     .toArray();
   if (!items.length || items.length > 500)
     return { changes: [], reason: 'Choose a category with 1 to 500 active outlet products.' };
-  const saturday = moment
-    .tz(zone)
-    .startOf('isoWeek')
-    .add(op.next ? 12 : 5, 'days');
-  const start = saturday.format('YYYY-MM-DD'),
-    end = saturday.clone().add(1, 'day').format('YYYY-MM-DD');
+  const { saturday, start, end } = dates(zone, op.next);
   const code = 'WK' + saturday.format('YYMMDD') + String(category._id).slice(-8).toUpperCase();
   const plan = await require('./ai-assist-coupons').selection(
     db,
@@ -134,4 +139,4 @@ function preview(op, plan) {
   };
 }
 
-module.exports = { parse, follow, review, preview };
+module.exports = { dates, parse, follow, review, preview };

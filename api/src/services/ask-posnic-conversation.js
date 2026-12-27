@@ -96,7 +96,7 @@ function earningsQuestion(question) {
 const visitWindow =
   /^(?:(?:and|what about|how about|show me|for|in|the|last|past|previous)\s+)*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a)\s+(?:days?|weeks?|months?|years?)[?.!]*$/i;
 const planningWindow =
-  /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*(?:next|last|past|previous)\s+(?:\d+|one|two|three|four)\s+(?:days?|weeks?)[?.!]*$/i;
+  /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*(?:(?:next|last|past|previous)\s+(?:\d+|one|two|three|four)\s+(?:days?|weeks?)|next week)[?.!]*$/i;
 const regroup =
   /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
 const groupingChoices =
@@ -504,6 +504,7 @@ function resolve(question, previous, { community = false } = {}) {
   if (unclearCosts && !(unclearCosts[1] && unclearCosts[2])) {
     const when = unclearCosts[1] || unclearCosts[2] || '';
     return {
+      costSelection: true,
       clarification:
         'Should I subtract the cost of goods? Gross profit subtracts product costs and leaves out operating expenses. Sales totals leave out both costs.',
       suggestions: ['Show gross profit', 'Show total sales'].map((label) =>
@@ -721,6 +722,19 @@ function resolve(question, previous, { community = false } = {}) {
       period: previous.period,
     };
   const measure = earningsMeasure.exec(question.trim());
+  if (
+    periodOnly.test(question.trim()) &&
+    previous?.paired_sales &&
+    previous.scope?.branch_id &&
+    ['gross_profit', 'profit'].includes(previous.intent)
+  ) {
+    return {
+      intent: previous.intent,
+      period: assistant.periodFrom(question),
+      receiptBranch: previous.scope.branch_id,
+      includeSales: 'en',
+    };
+  }
   if (measure && previous?.intent === 'earnings_choice')
     return {
       intent: /profit/i.test(measure[1]) ? 'profit' : 'recorded_total',

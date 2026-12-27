@@ -44,6 +44,7 @@ function directionQuestion(question) {
     .replace(/^please /, '')
     .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
     .replace(/^where s /, 'where is ')
+    .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
     .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
     .replace(/ please$/, '')
     .replace(/ (?:in|on) posnic$/, '')
@@ -92,6 +93,24 @@ function permittedDirections(user, route, text, workflow, features) {
 }
 function directionDestination(question) {
   const topic = directionQuestion(question);
+  if (
+    /^(?:what (?:happens|will happen) if (?:i|we) (?:close|shut|dismiss) (?:the |my )?restock basket|if (?:i|we) (?:close|shut|dismiss) (?:the |my )?restock basket what (?:happens|will (?:happen|occur)))$/.test(
+      topic
+    )
+  )
+    return 'close restock basket';
+  if (
+    /^how (?:to|(?:do|can) (?:i|we)) (?:restock|replenish|add (?:more )?stock to) (?:an? (?:item|product)|items|products)$/.test(
+      topic
+    )
+  )
+    return 'low stock';
+  if (
+    /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set|change|edit|adjust|update) (?:the |an? (?:item|product) s )?(?:(?:low )?stock alert level|reorder point)(?: for (?:an item|a product))?$/.test(
+      topic
+    )
+  )
+    return 'item reorder point';
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
   const destination = topic.match(
@@ -103,27 +122,27 @@ function directionDestination(question) {
     destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
   if (!condition) return null;
   const subject = condition
+    .replace(/^lowstock\b/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
+  const stock = require('../ai-assist-stock-snapshot').stockCondition(subject);
+  if (stock?.below) return 'items below minimum stock';
+  if (stock?.exact) return 'items at minimum stock';
   if (
     /^(?:low stocks?|(?:if |whether )?stock is low|what(?: s| is) running low)$/.test(subject) ||
-    /^(?:which )?(?:products|items) (?:are running low|are low on stock|need reordering)$/.test(
-      subject
-    )
+    stock
   )
     return 'low stock';
   return destination ? subject : null;
 }
-function mobileReport(question, user) {
-  const destination = directionDestination(question);
+function mobileReport(question, user, destination = directionDestination(question)) {
   if (!destination) return null;
   const guide = workflows.find((w) => w.aliases.includes(destination));
   const access = pageAccess.get(guide?.page);
   if (!user || !access || !guide?.mobileReport) return null;
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
-function pageDirections(question, user, features) {
-  const destination = directionDestination(question);
+function pageDirections(question, user, features, destination = directionDestination(question)) {
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
     if (guide)

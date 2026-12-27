@@ -500,6 +500,8 @@ function collectedTaxRequest(question) {
 
 function intentFrom(question) {
   if (collectedTaxRequest(question)) return 'tax';
+  if (require('./ask-posnic-reorder.service').productRequest(question))
+    return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
   if (daily && activityPeriod(question, null)) return daily;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
@@ -919,6 +921,16 @@ function intentFrom(question) {
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))
     return 'campaign_action';
+  // A receipt can also mean an existing payment. Only open a new
+  // checkout preview for a complete, explicitly counted basket.
+  if (
+    /^(?:please )?(?:prepare|create|make|start) (?:(?:a|one|new|an) )?receipt (?:for|with|of) /.test(
+      text
+    )
+  )
+    return require('./ask-posnic-sale-request').linesFromQuestion(text)
+      ? 'sale_checkout_action'
+      : 'receipt_help';
   if (
     ((/\b(?:prepare|create|make|start)\b/.test(text) &&
       (/\bsale\b/.test(text) ||

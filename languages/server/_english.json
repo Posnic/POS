@@ -1407,6 +1407,9 @@
   "Financial reports require access at the original outlet.": [
     "src/services/ai-assist-tax-statement.js"
   ],
+  "Find the order in Sales History and check for an existing invoice.\\nChat conversion requires Posnic Cloud. Do not enter the sale again.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Finish pending history before applying more changes.": [
     "src/services/linked-variants.js"
   ],
@@ -2343,6 +2346,9 @@
   "Open order not found": [
     "src/repositories/sale.repository.js"
   ],
+  "Open the quotation and choose More → Create invoice.\\nCheck the draft before issuing it. No invoice was created here.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Open your register in Classic first.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
@@ -3102,6 +3108,9 @@
   "Select a branch first.": [
     "src/routes/billing-outlets.routes.js"
   ],
+  "Select an assigned register for this computer before checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Select an outlet and purchase.": [
     "src/models/receiving.model.js"
   ],
@@ -3655,6 +3664,9 @@
   "This bill is unavailable for refund. Review Sales History.": [
     "src/repositories/sale.repository.js",
     "src/services/ai-assist-receipts.js"
+  ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",

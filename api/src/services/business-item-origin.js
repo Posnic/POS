@@ -66,6 +66,7 @@ function originalItemFacts(sale, capturedAt) {
       const quantity = mirror(line, 'quantity', 'item_quantity', decimal);
       if (!minorUnits(quantity, 3)) throw new Error('invalid_item_origin');
       return {
+        ...(line.line_id ? { lineKey: require('../utils/order-line').id(line) } : {}),
         itemId: mirror(line, 'item', 'item_id', validId),
         name: name.trim(),
         unit: unit.trim(),
