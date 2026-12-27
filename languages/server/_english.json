@@ -594,6 +594,12 @@
   "Check the configured tax before saving.": [
     "src/repositories/item.repository.js"
   ],
+  "Check the credit sale and customer.": [
+    "src/services/invoice-sync.js"
+  ],
+  "Check the customer assigned to this sale.": [
+    "src/services/invoice-sync.js"
+  ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
   ],
@@ -2749,6 +2755,9 @@
   "Recent cashback": [
     "src/services/cashback.service.js"
   ],
+  "Record this payment on the linked invoice.": [
+    "src/services/invoice-sync.js"
+  ],
   "Records fetched": [
     "src/repositories/sale.repository.js"
   ],
@@ -2757,6 +2766,9 @@
   ],
   "Referrals off": [
     "src/services/loyalty.service.js"
+  ],
+  "Refresh the receipt to check the payment.": [
+    "src/services/invoice-sync.js"
   ],
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
@@ -2904,6 +2916,9 @@
   ],
   "Review the customer group before setting prices.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review the customer, balance and amount received.": [
+    "src/services/invoice-sync.js"
   ],
   "Review the inventory change. Stock has not changed.": [
     "src/services/ai-assist-physical-stock.js"
@@ -3692,6 +3707,9 @@
   ],
   "This content is too long for a QR code. Shorten it and try again.": [
     "src/controllers/settings.controller.js"
+  ],
+  "This credit sale is unavailable. Refresh Sales History.": [
+    "src/services/invoice-sync.js"
   ],
   "This database already contains a shop. Installing would replace it, ": [
     "src/services/install.service.js"

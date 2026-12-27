@@ -173,3 +173,35 @@ test('a slow previous filter response cannot replace the newest history totals',
  callbacks[0]({data:{list:[],summary:{count:99,cancelled:0,currencies:[]}}});
  assert.match(x.$('#sales_history_summary').text(),/Sales2/);assert.doesNotMatch(x.$('#sales_history_summary').text(),/99/);x.close();
 });
+
+test('credit collection preserves request identity on retry and ignores stale receipts', () => {
+ const x=setup();
+ try {
+  const {w,$}=x;
+  const app=w.PosnicPro;
+  Object.assign(app.sales,w.eval('({' + sales.slice(sales.indexOf('    openCreditCollection: function'),sales.indexOf('    renderSaleDoc: function'))+'})'));
+  const d={customer_name:'QA & Shop',payment_pending:19,external_sale:{currency:'HKD'},credit_payment_revision:0,customer_id:'buyer'};
+  const id='order';
+  const requests=[];
+  app.post=(p,ok,fail)=>requests.push({p,ok,fail});
+  app.sales.saleRegisterId=()=>null;
+  app.sales._openDocId=id;
+  $('#sales_doc').html('<button id="collect"></button><div class="doc-scroll"></div>');
+  const trigger=$('#collect')[0];
+  app.sales.openCreditCollection(d,id,trigger);
+  app.sales.openCreditCollection(d,id,trigger);
+  const form=$('[data-credit-form]');
+  assert.equal(form.length,1);
+  form.find('[name=received]').val('10');
+  form.trigger('submit').trigger('submit');
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].p.url,'sales/credit-collection/order');
+  assert.equal(JSON.parse(requests[0].p.data).amount,10);
+  requests[0].fail({});
+  form.trigger('submit');
+  assert.equal(requests[1].p.data,requests[0].p.data);
+  app.sales._openDocId='next';
+  requests[1].ok({type:'success'});
+  assert.equal(app.sales._openDocId,'next');
+ } finally {x.close();}
+});

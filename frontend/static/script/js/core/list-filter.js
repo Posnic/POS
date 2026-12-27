@@ -57,6 +57,21 @@ PosnicPro.listFilter = {
     _startOfDay: function (d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; },
     _endOfDay: function (d) { var x = new Date(d); x.setHours(23, 59, 59, 999); return x; },
 
+    // Date pickers keep wall-clock values. Lists showing branch-local times
+    // opt in to conversion when serializing the range for the API.
+    _shopZone: function (cfg) {
+        if (!cfg || !cfg.shopTime || !PosnicPro.timeZone || typeof moment === 'undefined' || !moment.tz) return null;
+        var zone = PosnicPro.timeZone();
+        return zone && moment.tz.zone(zone) ? zone : null;
+    },
+
+    _calendarToday: function (cfg) {
+        var zone = PosnicPro.listFilter._shopZone(cfg);
+        if (!zone) return new Date();
+        var day = moment.tz(zone);
+        return new Date(day.year(), day.month(), day.date(), 12);
+    },
+
     range: function (preset, now) {
         var self = PosnicPro.listFilter;
         var today = now ? new Date(now) : new Date();
@@ -231,8 +246,13 @@ PosnicPro.listFilter = {
         var dateKey = opts && opts.dateKey;
         if (dateKey && (st.from || st.to)) {
             var range = {};
-            if (st.from) range.$gte = st.from.toISOString();
-            if (st.to) range.$lte = st.to.toISOString();
+            var zone = LF._shopZone(cfg);
+            var instant = function (date) {
+                if (!zone) return date.toISOString();
+                return moment.tz(moment(date).toArray(), zone).toISOString();
+            };
+            if (st.from) range.$gte = instant(st.from);
+            if (st.to) range.$lte = instant(st.to);
             out[dateKey] = range;
         }
 
@@ -429,7 +449,7 @@ PosnicPro.listFilter = {
             return existing;
         }
         var initialPreset = cfg.defaultPreset || 'all';
-        var initialRange = LF.range(initialPreset);
+        var initialRange = LF.range(initialPreset, LF._calendarToday(cfg));
         LF._mounted[key] = {
             cfg: cfg,
             state: { search: '', field: 'all', exact: false, preset: initialPreset, from: initialRange.from, to: initialRange.to, extra: {} }
@@ -921,10 +941,11 @@ PosnicPro.listFilter = {
         var state = LF._mounted[key].state;
         var trigger = panel.find('.lf-range-trigger').prop('hidden', false);
         if (trigger.data('daterangepicker')) return;
+        var today = LF._calendarToday(LF._mounted[key].cfg);
         trigger.daterangepicker({
             parentEl: trigger.closest('dialog')[0] || 'body',
-            startDate: state.from ? moment(state.from) : moment().startOf('day'),
-            endDate: state.to ? moment(state.to) : moment().endOf('day'),
+            startDate: state.from ? moment(state.from) : moment(today).startOf('day'),
+            endDate: state.to ? moment(state.to) : moment(today).endOf('day'),
             showDropdowns: true,
             linkedCalendars: false,
             timePicker: true,
@@ -972,7 +993,7 @@ PosnicPro.listFilter = {
         }
         var state = LF._mounted[key].state;
         state.preset = this.value;
-        var range = LF.range(state.preset);
+        var range = LF.range(state.preset, LF._calendarToday(LF._mounted[key].cfg));
         state.from = range.from;
         state.to = range.to;
         panel.find('.lf-range-trigger').prop('hidden', true);
