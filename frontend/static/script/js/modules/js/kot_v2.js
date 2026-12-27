@@ -520,7 +520,7 @@
         const review = P.i18n.t('lang_review_this_round', 'Review this round');
         const modal = dialog(review,
             '<strong>' + esc(draft.table || 'Takeaway') + '</strong><ul>' +
-            draft.items.map((line) => '<li>' + esc(line.quantity) + ' × ' + esc(line.name) + '</li>').join('') + '</ul>',
+            draft.items.map((line) => '<li>' + esc(P.kot.tableFormat().quantity(line.quantity)) + ' × ' + esc(line.name) + '</li>').join('') + '</ul>',
             () => { state.expanded = false; render(); }, review);
         // An uncertain send must be reconciled before its durable request can be discarded.
         if (!draft.intent) {
@@ -837,13 +837,25 @@
         } catch (e) { if (!background) P.alert('error', e.message); }
         finally { state.loadingMenu = false; if (scope === scopeKey() && category !== state.category) loadCatalogue(); }
     }
+    function roundQuantityInput(format, value) {
+        return '<label>' + esc(P.i18n.t('lang_quantity','Quantity')) +
+            '<input name="qty" type="text" inputmode="decimal" dir="ltr" required value="' +
+            esc(format.quantity(value)) + '"></label>';
+    }
+    function readRoundQuantity(format, form) {
+        const qty = format.read(form.get('qty'));
+        if (!Number.isFinite(qty) || qty < 0.001)
+            throw new Error(P.i18n.t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
+        return qty;
+    }
     function chooseProduct(data, quantity = 1) {
         if (pendingSendReview()) return;
         const price = Number(data.items_selling_price ?? data.selling_price ?? data.item_price ?? data.price ?? 0);
         const openPrice = !price || data.open_price === true;
+        const format = P.kot.tableFormat();
         const modal = dialog(data.item_name || data.name || data.items_name || '',
-            `${openPrice ? '<label>Price<input name="price" type="number" min="0.01" step="0.01" required></label>' : '<p>' + esc(money(price)) + '</p>'}<label><lang class="lang_quantity">Quantity</lang><input name="qty" type="number" min="0.001" max="100000" step="any" value="${quantity}" required></label><label><lang class="lang_kot_workspace_note">Kitchen note</lang><textarea name="note" maxlength="500"></textarea></label>` + noteTemplates(['No onion', 'Less spicy', 'Less ice']),
-            form => { addLine({product_id:data.item_id || data.id || data._id?.$oid || data._id,name:data.item_name || data.name || data.items_name,price:openPrice ? Number(form.get('price')) : price,quantity:Number(form.get('qty')),item_description:String(form.get('note') || '')}); }, 'Add to round');
+            `${openPrice ? '<label>Price<input name="price" type="number" min="0.01" step="0.01" required></label>' : '<p>' + esc(money(price)) + '</p>'}${roundQuantityInput(format,quantity)}<label><lang class="lang_kot_workspace_note">Kitchen note</lang><textarea name="note" maxlength="500"></textarea></label>` + noteTemplates(['No onion', 'Less spicy', 'Less ice']),
+            form => { addLine({product_id:data.item_id || data.id || data._id?.$oid || data._id,name:data.item_name || data.name || data.items_name,price:openPrice ? Number(form.get('price')) : price,quantity:readRoundQuantity(format,form),item_description:String(form.get('note') || '')}); }, 'Add to round');
         modal.classList.add('kv2-product-dialog');
         const first = modal.querySelector(openPrice ? '[name=price]' : '[name=qty]');
         first.focus();
@@ -853,6 +865,7 @@
     function draftLineHTML(l, i) {
         const qty = P.i18n.t('lang_quantity', 'Quantity');
         const label = text => `data-index="${i}" aria-label="${esc(text)} · ${esc(l.name)}"`;
+        const amount = P.kot.tableFormat().quantity(l.quantity);
         const minus = Number(l.quantity) <= 1;
         const plus = Number(l.quantity) + 1 > 100000;
         return `<div class="kv2-draft-line">
@@ -860,7 +873,7 @@
             ${l.item_description ? `<small dir="auto">${esc(l.item_description)}</small>` : ''}
             <div class="kv2-stepper">
                 ${button('−','qty',label(qty+' −')+` data-delta="-1" aria-disabled="${minus}"`)}
-                ${button(String(l.quantity),'draftQuantity',label(qty+' '+l.quantity)+' aria-haspopup="dialog"')}
+                ${button(amount,'draftQuantity',label(qty+' '+amount)+' aria-haspopup="dialog"')}
                 ${button('+','qty',label(qty+' +')+` data-delta="1" aria-disabled="${plus}"`)}
                 ${button(P.i18n.t('lang_note','Note'),'draftNote',label(P.i18n.t('lang_kot_workspace_note','Kitchen note'))+' aria-haspopup="dialog"')}
                 ${button(P.i18n.t('lang_remove','Remove'),'removeDraft',label(P.i18n.t('lang_remove','Remove'))+' class="kv2-remove"')}
@@ -903,14 +916,15 @@
         const index = Number(origin.dataset.index);
         const draft = state.draft, line = draft.items[index], route = location.hash;
         if (!line || draft.intent || !origin.isConnected) return;
+        const format = P.kot.tableFormat();
         const modal = dialog(line.name,
-            `<label>${esc(P.i18n.t('lang_quantity','Quantity'))}<input type="number" name="qty" min="0.001" max="100000" step="any" required value="${esc(line.quantity)}"></label>
+            `${roundQuantityInput(format,line.quantity)}
             <label>${esc(P.i18n.t('lang_kot_workspace_note','Kitchen note'))}<textarea name="note" maxlength="500">${esc(line.item_description || '')}</textarea></label>` +
             noteTemplates(['No onion','Less spicy','Less oil','No ice']),
             form => {
                 if (draft !== state.draft || draft.items[index] !== line || route !== location.hash)
                     throw new Error(draftChanged());
-                updateDraftLine(index, {quantity:Number(form.get('qty')), item_description:form.get('note')}, origin);
+                updateDraftLine(index, {quantity:readRoundQuantity(format,form), item_description:form.get('note')}, origin);
             }, P.i18n.t('lang_save_changes','Save changes'));
         modal.classList.add('kv2-line-editor');
         if (digit !== undefined) modal.querySelector('[name=qty]').value = digit;
@@ -2262,7 +2276,7 @@ default: return text; } };
                 P.restaurantFeedback?.play('reduce');
             } else if (a === 'qty') {
                 const index = Number(b.dataset.index), delta = Number(b.dataset.delta);
-                const quantity = Number(state.draft.items[index].quantity) + delta;
+                const quantity = Number((Number(state.draft.items[index].quantity) + delta).toFixed(12));
                 if (quantity <= 0 || quantity > 100000) return;
                 updateDraftLine(index, {quantity}, b);
                 draftControl(index,'qty',b.dataset.delta)?.focus();
@@ -2283,11 +2297,12 @@ default: return text; } };
                         .find((l) => l.id === b.dataset.line),
                     original = originalLine(s, l);
                 if (!original) throw new Error('Refresh the order before adding again.');
+                const format = P.kot.tableFormat(s);
                 dialog(
-                    'Add again · ' + l.name,
-                    '<label>Additional quantity<input name="qty" type="number" min="1" value="1" required></label>',
-                    (f) => addLine({ ...P.kot.editLine(original, Number(f.get('qty'))), name: l.name }),
-                    'Add to round',
+                    P.i18n.t('lang_additional_order','Additional order') + ' · ' + l.name,
+                    roundQuantityInput(format,1),
+                    (f) => addLine({ ...P.kot.editLine(original, readRoundQuantity(format,f)), name: l.name }),
+                    P.i18n.t('lang_add_items','Add items'),
                 );
             } else if (a === 'serve') await serveFeedback(b, () => serve(b.dataset.line));
             else if (a === 'serveAll') {

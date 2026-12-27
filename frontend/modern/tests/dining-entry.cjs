@@ -377,6 +377,41 @@ module.exports = async function diningEntry(page,{db,origin}) {
                         console.log('STATE existing kitchen order change delivered an update notice without an arrival or print claim');
                     }
                     await snap('floor-saved');
+                    await page.focus('.kv2-line [data-action=again]');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(qty+':focus',{timeout:5000});
+                    await page.keyboard.type('1,2,3');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(modal+' [role=alert]:not(:empty)',{timeout:4000});
+                    assert.ok(await page.evaluate(()=>!window.PosnicPro.kot_v2.state.draft));
+                    await page.focus(qty);
+                    await page.keyboard.down('Control');
+                    await page.keyboard.press('a');
+                    await page.keyboard.up('Control');
+                    await page.keyboard.type('0,25');
+                    await page.keyboard.press('Enter');
+                    const amountKey='.kv2-stepper [data-action=draftQuantity]';
+                    await page.waitForSelector(amountKey,{visible:true,timeout:5000});
+                    assert.equal(await page.$eval(amountKey,el=>el.textContent),'0,25');
+                    await page.focus(amountKey);
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(qty+':focus',{timeout:5000});
+                    assert.equal(await page.$eval(qty,el=>el.value),'0,25');
+                    await page.keyboard.type('0,5');
+                    await page.focus(modal+' [type=submit]');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(amountKey+':focus',{timeout:5000});
+                    assert.equal(await page.$eval(amountKey,el=>el.textContent),'0,5');
+                    await page.focus('.kv2-editor footer [data-action=discard]');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(modal+' [type=submit]:focus',{timeout:5000});
+                    assert.ok(await page.$eval(modal+' li',el=>el.textContent.startsWith('0,5 ×')));
+                    await page.focus(modal+' footer [type=button]:first-child');
+                    await page.keyboard.press('Enter');
+                    await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft,{timeout:4000});
+                    assert.deepEqual(await tickets.findOne(filter),record);
+                    assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
+                    console.log('STATE repeated quarter portion, edited half and discarded, bill and print count unchanged');
                     console.log('STATE table to floor reduced 0.5 to 0.25, saved 2.25 for 67.50 with one reason and handoff');
                 }finally{
                     await page.evaluate(()=>{
