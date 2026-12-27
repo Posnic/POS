@@ -75,7 +75,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         </div>
         <dialog id="barcode-picker" aria-labelledby="barcode-title" aria-describedby="barcode-code">
           <h2 id="barcode-title"></h2>
-          <p id="barcode-code"><span></span> · <bdi id="scanned-code" dir="ltr"></bdi></p>
+          <p id="barcode-code"><span></span> · <bdi id="scanned-code" dir="ltr"></bdi> <output hidden></output></p>
           <div id="barcode-options"></div>
           <button id="cancel-scan" autofocus>Cancel</button>
         </dialog>

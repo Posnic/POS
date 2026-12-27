@@ -69,6 +69,37 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     });
     let running = false;
     const exact = () => mode.getAttribute('aria-pressed') === 'true';
+    // A scanner may finish a second label while the first still needs a
+    // decision. Never use its terminator to activate the focused button.
+    const waiting=dialog.querySelector('output');
+    let incoming='';
+    function showQueue(){
+        waiting.hidden=!queue.length && !incoming;
+        waiting.textContent=incoming?t('lang_barcode_title','Barcode')+' …':
+            queue.length?t('lang_waiting','Waiting')+' · '+queue.length:'';
+    }
+    on(dialog,'keydown',event=>{
+        if(!dialog.open || event.defaultPrevented || event.ctrlKey || event.metaKey ||
+            event.altKey || event.isComposing)return;
+        const key=event.key;
+        if(key==='Enter' && event.repeat){
+            event.preventDefault();
+            return;
+        }
+        if(key.length===1 && (incoming || key!==' ')){
+            // Show only the count. The next scan could be a seller badge.
+            incoming+=key;
+        }else if(incoming && (key==='Enter' || key==='Tab')){
+            const value=incoming;
+            incoming='';
+            submit(value);
+        }else if(incoming && key==='Backspace')incoming=incoming.slice(0,-1);
+        else if(incoming && key==='Escape')incoming='';
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+        showQueue();
+    });
     // Keep Cancel focused until the cashier explicitly chooses a match.
     on(dialog,'keydown',event=>{
         if(event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
@@ -82,6 +113,9 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         options[next].focus();
     });
     function choose(matches, code) {
+        incoming=search.value;
+        search.value='';
+        showQueue();
         find('#scanned-code').textContent = code;
         list.replaceChildren();
         return new Promise(resolve => {
@@ -115,7 +149,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
                 option.onclick = () => {
                     if (!dialog.open || option.disabled) return;
                     selected = item;
-                    dialog.close();
+                    closePicker();
                 };
                 list.append(option);
             }
@@ -190,7 +224,16 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         if (!running) void drain();
         shelf();
     }
-    on(find('#cancel-scan'),'click',()=>dialog.close());
+    function closePicker(){
+        // Native close notifications are queued. Restore the prefix first
+        // so a scan spanning a pointer decision resumes in the search field.
+        if(incoming){
+            search.value=incoming;
+            incoming='';
+        }
+        dialog.close();
+    }
+    on(find('#cancel-scan'),'click',closePicker);
     on(mode,'click',()=>{
         mode.setAttribute('aria-pressed', String(!exact()));
         search.placeholder = exact() ? t('lang_modern_scan', t('lang_barcode_title', 'Scan or type a barcode')) : t('lang_modern_product_hint', t('lang_search_or_scan_barcode', 'Name, SKU or barcode'));
