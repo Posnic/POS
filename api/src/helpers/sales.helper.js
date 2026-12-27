@@ -1056,6 +1056,10 @@ const formatSaleListEntry = (saleDoc) => {
     _id: id,
     id,
     sales_id: doc.sales_id || doc.invoice_number || doc.alternative_id || '',
+    ...(doc.external_sale?.sourceOrder?.reference
+      ? { order_reference: doc.external_sale.sourceOrder.reference }
+      : {}),
+    ...(doc.external_sale?.currency ? { order_currency: doc.external_sale.currency } : {}),
     token_id: doc.token_id || '',
     takeaway_number: doc.takeaway_number || null,
     customer_id: customer?._id?.toString?.() || doc.customer_id || doc.customer || null,

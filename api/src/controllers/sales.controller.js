@@ -1460,6 +1460,17 @@ class SalesController extends BaseController {
       const provenance = require('../helpers/sales-history-provenance')(req.query);
       if (provenance.length) filter.$and = [...(filter.$and || []), ...provenance];
       await require('../helpers/mobile-receipt-search')(req.db, filter, validBranchIds);
+      // Search the reference printed on imported receipts as well as the
+      // internal bill ID. Keep each alternative inside its original scope.
+      for (const clause of [filter, ...(Array.isArray(filter.$or) ? filter.$or : [])]) {
+        if (typeof clause?.sales_id?.$regex !== 'string') continue;
+        const bill = clause.sales_id;
+        delete clause.sales_id;
+        clause.$and = [
+          ...(clause.$and || []),
+          { $or: [{ sales_id: bill }, { 'external_sale.sourceOrder.reference': bill }] },
+        ];
+      }
       const result = await salesService.listSales(filter, options, { SaleModel });
 
       const docs = Array.isArray(result?.results) ? result.results : [];

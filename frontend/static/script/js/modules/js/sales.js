@@ -998,10 +998,11 @@ PosnicPro.sales = {
         var chip = function (label, value) {
             $('<span class="sales-history-stat">').append($('<span>').text(label), $('<strong>').text(value)).appendTo(host);
         };
-        chip(t('lang_salecut_title', 'Sales'), summary.count);
+        chip(t('lang_salecut_title', 'Sales'), summary.completedCount ?? summary.count);
         (summary.currencies || []).forEach(function (group) {
             var money = function (amount) { return (group.currencyCode || group.currencySymbol || PosnicPro.local.get('currencySign') || '') + ' ' + Number(amount).toLocaleString(undefined, { minimumFractionDigits: group.currencyDigits, maximumFractionDigits: group.currencyDigits }); };
-            chip(t('lang_total', 'Total'), money(group.total));
+            chip(t('lang_total', 'Total'), money(group.completedTotal ?? group.total));
+            if (group.outstanding > 0) chip(t('lang_po_outstanding', 'Outstanding'), money(group.outstanding));
             (group.payments || []).forEach(function (payment) { chip(payment.method, money(payment.amount)); });
         });
         if (!summary.currencies.length) chip(t('lang_total', 'Total'), (PosnicPro.local.get('currencySign') || '') + ' 0.00');
@@ -1081,13 +1082,13 @@ PosnicPro.sales = {
                         : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
                 html += '<tr class="md-row sales-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
                     + ' data-id="' + esc(r._id) + '" style="cursor:pointer;">'
-                    + '<td>' + esc(r.sales_id) + '</td>'
+                    + '<td>' + esc(r.order_reference || r.sales_id) + '</td>'
                     + '<td>' + esc(r.customer_name || 'Walk-in') + '</td>'
                     + '<td>' + esc(r.sold_by || '—') + '</td>'
                     + '<td class="sl-col-date">' + esc(historyTime ? PosnicPro.convertDate(historyTime) : '-') + '</td>'
                     + (restaurant ? '<td>' + esc(r.table_number || '-') + '</td>' : '')
                     + '<td class="text-right sl-col-items">' + esc(r.number_of_items != null ? r.number_of_items : (r.items || []).length) + '</td>'
-                    + '<td class="text-right">' + cur + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(digits) + '</td>'
+                    + '<td class="text-right">' + esc(r.order_currency || cur) + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(digits) + '</td>'
                     + '<td class="text-center">' + pill + '</td>'
                     + '</tr>';
             });
@@ -1231,7 +1232,7 @@ PosnicPro.sales = {
        document in the product wears. */
     buildSaleSheet: function (d) {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
-        var money = function (v) { return PosnicPro.local.get('currencySign') + '&nbsp;' + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); };
+        var money = function (v) { return esc(d.external_sale?.currency || PosnicPro.local.get('currencySign')) + '&nbsp;' + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };
         var unpaid = /partial|^unpaid$/i.test(String(d.payment_status || ''));
         var proc = String(d.sale_process || '');

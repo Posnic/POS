@@ -160,7 +160,11 @@ test('collect imported credit through the authenticated sales API and preserve i
         $lte: new Date('2020-01-' + day + 'T23:59:59.999+08:00').toISOString(),
       },
     });
-    const query = new URLSearchParams({ filters, customerLookup: String(customerId) });
+    const query = new URLSearchParams({
+      filters,
+      customerLookup: String(customerId),
+      include_summary: 'true',
+    });
     const response = await fetch(
       'http://127.0.0.1:' + server.address().port + '/api/sales?' + query,
       {
@@ -168,7 +172,31 @@ test('collect imported credit through the authenticated sales API and preserve i
       }
     );
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).data.total, expected);
+    const data = (await response.json()).data;
+    assert.equal(data.total, expected);
+    if (expected) {
+      assert.equal(data.list[0].order_reference, 'ORDER-1');
+      assert.equal(data.list[0].order_currency, 'HKD');
+      assert.equal(data.summary.count, 0);
+      assert.equal(data.summary.completedCount, 1);
+      assert.equal(data.summary.currencies[0].completedTotal, 19);
+      assert.equal(data.summary.currencies[0].outstanding, 19);
+    }
+  }
+  const term = { $regex: '^order-1$', $options: 'i' };
+  for (const search of [
+    { sales_id: term },
+    { $or: [{ sales_id: term }, { customer_name: term }] },
+  ]) {
+    const query = new URLSearchParams({ filters: JSON.stringify(search) });
+    const result = await fetch(
+      'http://127.0.0.1:' + server.address().port + '/api/sales?' + query,
+      {
+        headers: { Authorization: 'Bearer ' + cashier, 'x-branch-id': String(branchId) },
+      }
+    );
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).data.list[0].order_reference, 'ORDER-1');
   }
   const first = {
     customer_id: String(customerId),
