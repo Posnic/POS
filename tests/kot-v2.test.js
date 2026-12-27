@@ -443,6 +443,28 @@ test('kitchen payment success dismisses the receipt in favour of a message and a
  assert.ok(h.errors.includes('Payment recorded · Change to return: ₹20.00'));assert.ok(h.effects.includes('payment'));h.close();
 });
 
+test('partial collection keeps Continue, final collection shows change once and focuses the receipt',async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();await h.click('table');
+  const doc=h.w.document;
+  Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{get:()=>doc.body});
+  const notify=remaining=>h.w.dispatchEvent(new h.w.CustomEvent('captain:payment-recorded',{
+   cancelable:true,detail:{remaining,method:'Cash',amountText:'₹80,89',changeText:'₹19,11',message:'Payment recorded'}
+  }));
+  assert.equal(notify(500),true);
+  assert.equal(h.app.state.selected,h.sale._id);
+  assert.equal(doc.querySelector('.kv2-paid'),null);
+  assert.equal(notify(0),false);await flush();
+  assert.equal(doc.activeElement,doc.querySelector('.kv2-paid h2'));
+  const text=doc.querySelector('.kv2-paid').textContent;
+  assert.match(text,/Table 6 · Payment recorded/);
+  assert.match(text,/Cash · ₹80,89/);
+  assert.equal(text.split('₹19,11').length,2);
+  assert.equal(h.errors.includes('Payment recorded'),false);
+ } finally {h.close();}
+});
+
 test('confirmed payment leaves a persistent success state until the cashier chooses a table',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();await h.click('table');
  Object.defineProperty(h.w.document.querySelector('#kot_v2'),'offsetParent',{get:()=>h.w.document.body});

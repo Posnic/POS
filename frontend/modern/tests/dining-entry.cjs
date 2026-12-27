@@ -569,6 +569,43 @@ module.exports = async function diningEntry(page,{db,origin}) {
                             assert.equal(unpaid.tax,0.64);
                             assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),Array(2).fill(String(target.insertedId)));
                             console.log('STATE keyboard cash 100,00 review 19,11 repeated Enter safe, Escape restored input and released unchanged 80,89 bill');
+                            if(process.argv.includes('--review-table-confirm')){
+                                assert.notEqual(shop.printall,true);
+                                await page.keyboard.press('Enter');
+                                await page.waitForSelector('#cp-received:focus',{timeout:8000});
+                                await page.keyboard.type('100,00');
+                                await page.keyboard.press('Enter');
+                                await page.waitForSelector('.cp-review h3:focus',{timeout:4000});
+                                await page.keyboard.press('Tab');
+                                await page.keyboard.press('Tab');
+                                await page.waitForSelector('#captain-payments [data-action=record]:focus',{timeout:3000});
+                                const reviewedChange=await page.$$eval('.cp-review strong',nodes=>
+                                    nodes.map(el=>el.textContent).find(text=>text.includes('19,11') && text.includes('₹')));
+                                assert.ok(reviewedChange);
+                                const recorded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tablePayments/record') &&
+                                    r.request().method()==='POST',{timeout:12000});
+                                await page.keyboard.press('Enter');
+                                const result=await (await recorded).json();
+                                assert.equal(result.dueMinor,0);
+                                assert.equal(result.payments.length,1);
+                                const [payment]=result.payments;
+                                assert.ok(result.confirmed);
+                                assert.equal(payment.id,result.confirmed);
+                                assert.deepEqual([payment.amountMinor,payment.receivedMinor,payment.changeMinor],[8089,10000,1911]);
+                                await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy &&
+                                    window.PosnicPro.kot_v2.state.paymentMessage && !document.querySelector('#captain-payments[open]'),{timeout:12000});
+                                const paid=await tickets.findOne(filter);
+                                assert.equal(paid.payment_status,'Paid');
+                                assert.equal(paid.sales_total,80.89);
+                                assert.equal(paid.tax,0.64);
+                                assert.deepEqual(paid.captain_payments.map(p=>p.id),[result.confirmed]);
+                                await page.waitForSelector('.kv2-paid h2:focus',{timeout:4000});
+                                assert.equal(await page.$eval('.kv2-change strong',el=>el.textContent),reviewedChange);
+                                await snap('bill-paid');
+                                await page.keyboard.press('Tab');
+                                await page.waitForSelector('.kv2-paid [data-action=new]:focus',{timeout:3000});
+                                console.log('STATE paid once 80,89 tax 0,64 tender 100,00 change 19,11 then Tab to New order');
+                            }
                             assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),Array(2).fill(String(target.insertedId)));
                         }else{
                             await page.focus('.kv2-editor footer [data-action=discard]');
