@@ -1,5 +1,10 @@
 [
   {
+    "page": "userreport",
+    "aliases": ["cashier activity measures"],
+    "guide": "Employee Reports → Sales by employee.\nCompare the same branch and dates."
+  },
+  {
     "page": "inventorycounts",
     "aliases": ["expired stock entry"],
     "actionAccess": [["item", "write"]],

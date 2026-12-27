@@ -1778,12 +1778,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
     );
   const teamMetrics =
     teamComparison ||
+    require('./ai-assist-team-metrics').productivity(question) ||
     (/\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(
       question
     ) &&
-      /\b(?:productivity|performance|ticket size|average bill|per (?:selling |active )?day)\b/i.test(
-        question
-      ));
+      /\b(?:performance|ticket size|average bill|per (?:selling |active )?day)\b/i.test(question));
   // Product cost can be a deduction across the whole outlet. Distinguish
   // it from requests grouped by item before narrowing the report catalogue.
   const financeSubject = question.replace(/\bproduct costs?\b/gi, 'COGS');

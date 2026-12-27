@@ -55215,6 +55215,7 @@ test('customer match review groups exact contacts without exposing contacts or m
 });
 
 test('cashier comparisons reconcile discounted bills and active outlet days by currency', async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales');
   await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true}});
   await users.updateOne({_id:cashier},{$set:{username:'Ravi'}});
@@ -55236,7 +55237,8 @@ test('cashier comparisons reconcile discounted bills and active outlet days by c
   await sales.insertMany(receipts);
   const runs=[];
   for(const question of ['Which employee gives the most discounts last month?','Analyse employee discount patterns last month',
-    'Compare cashier performance last month','Calculate employee productivity using appropriate operational metrics last month']){
+    'Compare cashier performance last month','Calculate employee productivity using appropriate operational metrics last month',
+    'How productive were our cashiers last month?','Figure out how productive the employees were last month']){
     const reply=await ask(question);
     assert.ok(reply.presentation,JSON.stringify(reply).slice(0,400));
     assert.equal(reply.period,'last_month');

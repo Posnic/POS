@@ -346,7 +346,9 @@ async function read({
       ? summary.join('\n')
       : selection
         ? 'Checkout activity for ' + names.get(selection.id) + '.'
-        : 'Comparing cashiers with sales by receipt currency.'
+        : time.staff.size
+          ? 'Average bill and bills per clocked hour by cashier and currency.'
+          : 'Average bill and bills per selling day by cashier and currency.'
     : 'No qualifying employee bills for this period.';
   return {
     scope,
@@ -395,4 +397,15 @@ async function read({
     },
   };
 }
-module.exports = { read };
+function productivity(question) {
+  return (
+    /\b(?:cashiers?|employees?|staff|salespeople|salesperson|team|checkout operators?)\b/i.test(
+      question
+    ) &&
+    /\b(?:productivity|how productive)\b/i.test(question) &&
+    !/\b(?:increase|improve|boost|enable|change|set|permissions?|salary|wages?|commission|attendance)\b/i.test(
+      question
+    )
+  );
+}
+module.exports = { read, productivity };

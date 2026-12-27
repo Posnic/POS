@@ -636,7 +636,8 @@ function intentFrom(question) {
     )
       return 'employee_discounts';
     if (
-      /\bproductivity\b|\b(?:bills?|transactions?|receipts?|checkouts?)\s+(?:per|an?)\s+(?:(?:clocked|staffed|working)\s+)?hour\b|\bcompar(?:e|ing|ison)\b.*\bperformance\b|\bperformance comparison\b/i.test(
+      require('./ai-assist-team-metrics').productivity(question) ||
+      /\b(?:bills?|transactions?|receipts?|checkouts?)\s+(?:per|an?)\s+(?:(?:clocked|staffed|working)\s+)?hour\b|\bcompar(?:e|ing|ison)\b.*\bperformance\b|\bperformance comparison\b/i.test(
         question
       )
     )
