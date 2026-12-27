@@ -8,12 +8,13 @@ const { remainingSaleTotal } = require('../helpers/reportable-sales');
 async function historySummary(Model, filter) {
   const cursor = Model.find(filter)
     .select(
-      'sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol'
+      'external_sale.currency external_sale.paymentBasis invoice_payment_receipts.amount invoice_payment_receipts.input.method payment_pending sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol'
     )
     .lean()
     .maxTimeMS(15000)
     .cursor({ batchSize: 500 });
   const groups = new Map();
+  let openCredit = 0;
   let count = 0,
     cancelled = 0;
   try {
@@ -26,22 +27,42 @@ async function historySummary(Model, filter) {
         cancelled++;
         continue;
       }
-      // This headline reports completed paid sales, not outstanding orders.
-      if (
+      // Paid totals and tenders remain settled-only. Imported customer
+      // credit is a completed sale, even while the shop awaits payment.
+      const paid =
         String(sale.payment_status || '')
           .trim()
-          .toLowerCase() !== 'paid'
-      )
-        continue;
-      count++;
-      const policy = Money.snapshot(sale);
+          .toLowerCase() === 'paid';
+      const onCredit = sale.external_sale?.paymentBasis === 'customer-credit';
+      if (!paid && !onCredit) continue;
+      const policy = Money.snapshot(
+        sale.external_sale?.currency ? { currencyCode: sale.external_sale.currency } : sale
+      );
       const key = JSON.stringify([
         policy.currencyCode || policy.currencySymbol,
         policy.currencyDigits,
       ]);
-      if (!groups.has(key)) groups.set(key, { ...policy, totalMinor: 0, methods: new Map() });
+      if (!groups.has(key))
+        groups.set(key, {
+          ...policy,
+          totalMinor: 0,
+          creditMinor: 0,
+          dueMinor: 0,
+          methods: new Map(),
+        });
       const group = groups.get(key);
       const total = remainingSaleTotal(sale);
+      if (!paid) {
+        const amount = Money.toMinor(total, policy);
+        if (sale.payment_pending == null) throw new Error('Missing credit balance');
+        const due = Money.toMinor(sale.payment_pending, policy);
+        if (due < 0 || due > amount) throw new Error('Invalid credit balance');
+        group.creditMinor += amount;
+        group.dueMinor += due;
+        openCredit++;
+        continue;
+      }
+      count++;
       group.totalMinor += Money.toMinor(total, policy);
       if (!Number.isSafeInteger(group.totalMinor))
         throw new Error('Sales summary exceeds supported amount');
@@ -61,12 +82,19 @@ async function historySummary(Model, filter) {
   }
   return {
     count,
+    ...(openCredit ? { completedCount: count + openCredit } : {}),
     cancelled,
     currencies: [...groups.values()].map((g) => ({
       currencyCode: g.currencyCode,
       currencySymbol: g.currencySymbol,
       currencyDigits: g.currencyDigits,
       total: Money.fromMinor(g.totalMinor, g),
+      ...(openCredit
+        ? {
+            completedTotal: Money.fromMinor(g.totalMinor + g.creditMinor, g),
+            outstanding: Money.fromMinor(g.dueMinor, g),
+          }
+        : {}),
       payments: [...g.methods.values()]
         .sort((a, b) => a.method.localeCompare(b.method))
         .map((p) => ({ method: p.method, amount: Money.fromMinor(p.minor, g) })),

@@ -305,7 +305,7 @@ async function postExternalSale({
     updated_by: 'Extension',
     updated_by_id: objectId(actor.userId),
     sale_process: 'Add',
-    payment_status: creditCustomer ? 'Partialy Paid' : 'Paid',
+    payment_status: creditCustomer && total > 0 ? 'Unpaid' : 'Paid',
     payment_mode: creditCustomer ? 'Credit' : 'Marketplace',
     payment_pending: creditCustomer ? total : 0,
     ...(creditCustomer ? { partial_check: true, partial_balance: 0, paid_amount: 0 } : {}),

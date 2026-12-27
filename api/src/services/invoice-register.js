@@ -80,7 +80,7 @@ async function reserve(db, context, payment, sale, invoice, entry) {
   const lock = {
     attempt: entry.ledgerId,
     sale: sale._id,
-    invoice: invoice._id,
+    ...(invoice._id ? { invoice: invoice._id } : {}),
     started: new Date(),
     actor: query.current_user_id,
     device: query.lock_device_id,
