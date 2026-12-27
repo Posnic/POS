@@ -2607,13 +2607,22 @@ class AskPosnicController {
           conversion = invoice.request('Convert sales order #' + reference[1] + ' to invoice');
       }
       if (conversion) {
-        const data = await invoice.prepare(req, conversion);
+        const manualQuote = req.assistAccess.state === 'community' && !conversion.orderMatch;
+        const data = manualQuote
+          ? {
+              intent: 'help',
+              answer:
+                'Open the quotation and choose More → Create invoice.\nCheck the draft before issuing it. No invoice was created here.',
+            }
+          : await invoice.prepare(req, conversion);
         const conversationId = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
         await platform.saveMessage(req, conversationId, 'assistant', {
-          intent: data.intent === 'order_number_input' ? data.intent : 'receipt_help',
-          answer: conversion.orderMatch ? data.answer : 'Requested quotation conversion.',
+          intent:
+            manualQuote || data.intent === 'order_number_input' ? data.intent : 'receipt_help',
+          answer:
+            manualQuote || conversion.orderMatch ? data.answer : 'Requested quotation conversion.',
           quote_conversion_context: data.quote_conversion_context,
         });
         return res.json({
@@ -3092,7 +3101,13 @@ class AskPosnicController {
           data: await cashSales.propose(req, question, cashLines),
         });
       if (op) return res.json({ type: 'success', data: await catalog.propose(req, question, op) });
-      const namedQuote = await require('../services/ai-assist-named-quote').fromChat(req, question);
+      const namedQuote = await require('../services/ai-assist-named-quote').fromChat(
+        req,
+        question,
+        req.assistAccess.cloud &&
+          canPrepare(req, 'sale_draft') &&
+          preferences.allowed_actions.includes('sale_draft')
+      );
       // A sort instruction such as "descending order" is not an online order.
       const recentLookup = assistant.recentRequest(question);
       const guided =
@@ -3685,6 +3700,9 @@ class AskPosnicController {
               ? 'Sales History-ல் கடைசி பில்லின் ரிட்டர்ன் பதிவைப் பார்க்கவும்.\nபணம் திருப்பிச் செலுத்தப்பட்டதைத் தனியாகச் சரிபார்க்கவும்.'
               : 'Open the latest bill in Sales History and check its returns.\nVerify repayment separately before issuing a refund.';
         }
+        if (data.cloud_offer === 'signup' && namedQuote)
+          data.answer =
+            'Open Quotations and choose New quotation.\nSelect the customer, add the items and check the total before saving.';
         if (data.cloud_offer === 'signup' && intent === 'low_stock') {
           data.stock_guide = 'low';
           data.answer =
@@ -3945,7 +3963,7 @@ class AskPosnicController {
             conversation_id: conversationId,
             outlet_id: String(req.tenantContext.branchId),
             answer:
-              'Which customer and items should I quote? Enter the full customer name, quantities and item names or codes. For example, “Customer Mina Rao with 2 x Tea and 3 x Coffee”. You can review the total before saving.',
+              'Who is the quotation for? Enter the customer’s full name.\nYou can include items now, for example “Customer Mina Rao with 2 x Tea”.',
           };
           await platform.saveMessage(req, conversationId, 'assistant', data);
           return res.json({ type: 'success', data });

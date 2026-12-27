@@ -66144,6 +66144,44 @@ test('quotation history keeps both stages scoped to current customer identity an
     JSON.stringify({start,lines,events,before,after},null,2));
 });
 
+test('quotation name reply selects only an active customer and waits for items', async (t) => {
+  const name = 'Kavya Test',
+    customers = db.collection('customers');
+  const person = (await customers.insertOne({ ...scope, name })).insertedId;
+  t.after(() => customers.deleteOne({ _id: person }));
+  const question = 'Create a quotation for a customer.';
+  const start = await ask(question);
+  const next = (question) => post('ask', { question, conversation_id: start.conversation_id });
+  const who = await next('kavya test');
+  assert.equal(who.customer_id, String(person));
+  assert.equal(who.intent, 'quotation_customer_prompt');
+  assert.ok(!who.sale_review);
+  await item('QNAME');
+  const review = await next('2 x QNAME');
+  assert.ok(review.sale_review, review.answer);
+  assert.match(review.answer, /Kavya Test/);
+  assert.equal(await db.collection('quotes').countDocuments({ ...scope, customer_id: person }), 0);
+  for (const change of ['How to find low stock?', 'show sales today', 'cancel']) {
+    const prompt = await ask(question);
+    const other = await post('ask', { question: change, conversation_id: prompt.conversation_id });
+    assert.notEqual(other.intent, 'quotation_customer_prompt');
+    assert.ok(!other.sale_review);
+  }
+});
+test('community quotation instructions do not create a draft', async () => {
+  cloud = false;
+  for (const [question, expected] of [
+    ['Create a quotation for a customer.', /New quotation/],
+    ['Convert this quotation into an invoice.', /Create invoice/],
+  ]) {
+    const r = await ask(question);
+    assert.equal(r.intent, 'help');
+    assert.match(r.answer, expected);
+    assert.equal(r.answer.split('\n').length, 2);
+    assert.ok(!r.sale_review && !r.invoice_review);
+  }
+});
+
 test('named quotation binds one scoped customer and rechecks identity before saving',async()=>{
   await db.collection('quotes').deleteMany(scope);
   const a=await item('QT1'),b=await item('QT2',{selling_price:25});
