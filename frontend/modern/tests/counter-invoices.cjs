@@ -122,9 +122,9 @@ exports.exercise=async(page,{db},session,docs)=>{
     await snap('invoices-second-page');
     await page.focus('#invoice-query');
     await page.keyboard.sendCharacter('1000');
-    await page.waitForFunction(list=>document.querySelector(list).childElementCount===1,{},list);
     await press('ArrowDown');
-    await wait(list+' button:focus');
+    await page.waitForFunction(list=>document.querySelector(list).childElementCount===1,{},list);
+    assert.ok(await page.$(list+' button:focus'),'Fast down arrow should reach the matching document');
     await press('Enter');
     const content='#invoice-browser .qb-detail';
     await wait(content+' dl');

@@ -74,8 +74,13 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const addOptions=(el,choices)=>Object.entries(choices).forEach(([v,label])=>el.add(new Option(label,v)));
     addOptions(fields.state,{'':t('lang_all_statuses','All statuses'),...labels});
     addOptions(fields.sort,sorts);
-    const captions=[invoices?(client.buyers?t('lang_search_customer_or_invoice','Search customer or invoice #'):t('lang_invoice_2','Invoice #')):
-        client.buyers?t('lang_modern_quote_query','Quote number or customer'):t('lang_modern_quote_number','Quote number'),
+    // Older packs already translate the entity names but lack the combined prompt.
+    const quoteLabel=t('lang_quote_2','');
+    const documentNumber=invoices?t('lang_invoice_2','Invoice #'):
+        t('lang_modern_quote_number',quoteLabel?quoteLabel+' #':'Quote number');
+    const queryLabel=invoices?t('lang_search_customer_or_invoice','Search customer or invoice #'):
+        t('lang_modern_quote_query',quoteLabel?documentNumber+' / '+t('lang_customer_title','Customer'):'Quote number or customer');
+    const captions=[client.buyers?queryLabel:documentNumber,
         t('lang_status_title','Status'),t('lang_sort','Sort'),t('lang_from_date','From date'),t('lang_to_date','To date')];
     form.querySelectorAll('label span').forEach((el,i)=>{el.textContent=captions[i];});
     const source=node('div','');
@@ -102,8 +107,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const localFilters={};
     function configureSource(){
         const remote=copies();
-        input.labels[0].querySelector('span').textContent=remote?
-            (invoices?t('lang_invoice_2','Invoice #'):t('lang_modern_quote_number','Quote number')):captions[0];
+        input.labels[0].querySelector('span').textContent=remote?documentNumber:captions[0];
         fields.state.replaceChildren();
         fields.sort.replaceChildren();
         addOptions(fields.state,remote?copyStates:{'':t('lang_all_statuses','All statuses'),...labels});
@@ -798,8 +802,12 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         button.dataset.id=q.id;
         return button;
     }
+    // A scanner or fast typist can finish before the search delay expires.
+    // Queue navigation only for the current query. Never queue an open action.
+    let loadingPage,steps=0;
+    const cancelSearch=()=>{clearTimeout(timer);timer=undefined;steps=0;};
     async function load(target=1,focus=false){
-        clearTimeout(timer);
+        cancelSearch();
         const request=begin();
         const filters=[fields.from.value,fields.to.value,fields.state.value,fields.sort.value!=='recent'].filter(Boolean).length;
         get('summary').textContent=t('lang_filter','Filter')+(filters?' ('+number.format(filters)+')':'');
@@ -819,6 +827,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             if(from)query.from=client.zone?from:new Date(from+'T00:00:00').toISOString();
             if(to)query.to=client.zone?to:new Date(to+'T23:59:59.999').toISOString();
             if(copies())query.copies=true;
+            loadingPage=request;
             const {rows,meta}=await client.read(query);
             if(!live(request))return;
             hasCopies=copies() || meta.hasCopies===true;
@@ -843,8 +852,11 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             footer.hidden=!rows.length && page===1;
             get('footer span').textContent=number.format(page)+(meta.pages?' / '+number.format(meta.pages):'');
             status.textContent=rows.length?'':invoices?t('lang_modern_invoices_empty','No matching invoices.'):t('lang_modern_quotes_empty','No matching quotes.');
-            if(focus)(list.firstElementChild || input).focus();
+            if(steps && document.activeElement===input && rows.length)
+                list.children[Math.min(steps,rows.length)-1].focus();
+            else if(focus)(list.firstElementChild || input).focus();
         }catch(error){if(live(request))failed(error,()=>load(target,true));}
+        finally{if(loadingPage===request){loadingPage=undefined;steps=0;}}
     }
     on(totals,'click',event=>{
         const key=event.target.closest('button')?.dataset.filter;
@@ -911,9 +923,22 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     });
     on(form,'change',e=>{if(e.target!==input)load();});
     on(input,'keydown',e=>{
-        if(e.key==='ArrowDown' && list.firstElementChild){
+        if(e.isComposing || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)return;
+        if(steps && e.key==='ArrowUp'){
             e.preventDefault();
-            list.firstElementChild.focus();
+            steps--;
+        }else if(e.key==='ArrowDown'){
+            if(list.firstElementChild){
+                e.preventDefault();
+                list.firstElementChild.focus();
+            }else if(timer!==undefined || loadingPage===generation){
+                e.preventDefault();
+                if(timer!==undefined)void load();
+                if(loadingPage===generation)steps++;
+            }
+        }else if(steps && e.key==='Enter'){
+            // The row has not been shown yet. Do not repeat the lookup.
+            e.preventDefault();
         }
     });
     on(list,'keydown',e=>{
@@ -922,16 +947,17 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         const button=e.target.closest('button');
         if(button)(e.key==='ArrowDown'?button.nextElementSibling:(button.previousElementSibling || input))?.focus();
     });
+    on(input,'blur',()=>{steps=0;});
     on(input,'input',()=>{
         ++generation;
         list.replaceChildren();
         totals.hidden=footer.hidden=retry.hidden=true;
         status.textContent=alert.textContent='';
-        clearTimeout(timer);
+        cancelSearch();
         timer=setTimeout(()=>{if(panel.open&&!form.hidden)load();},250);
     });
-    on(panel,'close',()=>clearTimeout(timer));
-    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    on(panel,'close',cancelSearch);
+    signal.addEventListener('abort',cancelSearch,{once:true});
     on(prev,'click',()=>load(page-1,true));
     on(next,'click',()=>load(page+1,true));
     on(list,'click',e=>{
