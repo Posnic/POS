@@ -25,6 +25,8 @@ async function run(){
         const invoices=counterInvoices && await counterInvoices.seed(fixture.db);
         const counterQuotes=(documentLines || process.argv.includes('--counter-quotes')) && require('./counter-quotes.cjs');
         const quotes=counterQuotes && await counterQuotes.seed(fixture.db);
+        if(process.argv.includes('--quote-rounding'))await fixture.db.collection('branches')
+            .updateOne({branch_name:'Test Bakery'},{$set:{roundOff:true,custom_charges_enable:false}});
         if(process.argv.includes('--quote-charges'))await fixture.db.collection('branches')
             .updateOne({branch_name:'Test Bakery'},{$set:{custom_charges_enable:true}});
         if(documentLines)await require('./document-lines.cjs').seed(fixture.db,quotes[0],invoices[0]);
@@ -285,6 +287,11 @@ async function run(){
         }
         if(counterInvoices){
             await counterInvoices.exercise(page,fixture,session,invoices);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--quote-rounding')){
+            await require('./quote-rounding.cjs').exercise(page,fixture,session);
             assert.deepEqual(errors,[]);
             return;
         }

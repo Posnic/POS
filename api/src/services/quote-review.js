@@ -79,15 +79,21 @@ async function prepare(scope, access, ref) {
     (doc.discount?.computed > 0 || doc.items.some((line) => line.discount?.computed > 0)) &&
     typeof doc.counter_discount_note === 'string' &&
     doc.counter_discount_note.trim();
-  const charges = (promised ? doc.charges || [] : []).map((c) => ({
-    name: c.name,
-    amount: c.sign * c.computed,
-    taxed: false,
-    source: 'quote',
-  }));
+  const adjustments = promised ? doc.charges || [] : [];
+  const rounding = adjustments.find((c) => c.source === 'rounding');
+  if (rounding && (!doc.counter_revision || adjustments.at(-1) !== rounding)) return null;
+  const charges = adjustments
+    .filter((c) => c !== rounding)
+    .map((c) => ({
+      name: c.name,
+      amount: c.sign * c.computed,
+      taxed: false,
+      source: 'quote',
+    }));
   if (charges.some((c) => !(c.amount > 0))) return null;
   return {
     doc,
+    rounding: rounding ? rounding.sign * rounding.computed : 0,
     draft: {
       source_quote_id: ref.id,
       source_quote_revision: ref.revision,
@@ -109,11 +115,12 @@ function decision(pricing) {
     total: pricing.header.salesTotalForDoc,
     discount: pricing.header.salesExtraDiscount,
     tax: pricing.tax,
+    rounding: pricing.header.roundOffForDoc || 0,
     charges: pricing.charges || [],
   });
 }
 
-function matches({ doc, draft }, pricing) {
+function matches({ doc, draft, rounding = 0 }, pricing) {
   if (!(pricing.header.salesTotalForDoc > 0) || pricing.items.length !== doc.items.length)
     return false;
   const expected = draft.charges || [];
@@ -133,6 +140,7 @@ function matches({ doc, draft }, pricing) {
   if (
     draft.quote_price_honoured &&
     (pricing.header.salesTotalForDoc !== doc.total ||
+      (pricing.header.roundOffForDoc || 0) !== rounding ||
       (doc.tax_total != null &&
         require('./document-math').round2(pricing.tax || 0) !== doc.tax_total) ||
       (pricing.header.salesExtraDiscount || 0) !== (doc.discount?.computed || 0))

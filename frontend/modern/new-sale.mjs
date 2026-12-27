@@ -1672,7 +1672,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             row(charge.name,charge.amount);
             if (charge.taxed) row(charge.name+' · '+charge.tax_name,charge.tax_amount);
         }
-        if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
+        if (header.roundOffForDoc) row(t('lang_rounding','Rounding'), header.roundOffForDoc);
         const staffTip=quote.pricing.tip;
         if (staffTip?.collect) row(t('lang_tip_title','Staff tip'),staffTip.amount);
         const separate=get('#separate-tip');

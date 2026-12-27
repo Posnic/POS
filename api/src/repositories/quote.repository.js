@@ -252,6 +252,14 @@ class QuoteRepository extends BaseModel {
       if (context.counterQuote) {
         doc._id = context.counterQuote.id;
         doc.counter_revision = context.counterQuote.revision;
+        // Only the counter's reviewed calculation identifies generated rounding.
+        // A regular editor charge can have exactly the same name and amount.
+        if (context.counterQuote.rounding) {
+          const last = doc.charges.at(-1);
+          if (!last || last.sign * last.computed !== context.counterQuote.rounding)
+            return { status: false, data: null, message: 'Review quotation rounding.' };
+          last.source = 'rounding';
+        }
         if (data.counter_discount_note) doc.counter_discount_note = data.counter_discount_note;
       }
       doc.quote_id = await this._nextQuoteId(collection, wall);

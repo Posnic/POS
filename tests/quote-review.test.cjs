@@ -154,3 +154,51 @@ test('quotation drafts only carry a reason for an active, honoured discount', as
   assert.equal(expired.draft.charges, undefined);
   assert.equal(expired.draft.extra_discount, 0);
 });
+
+test('a manual fee named Rounding stays a fee and only trusted counter rounding is reapplied', async (t) => {
+  const Quote = require('../api/src/repositories/quote.repository');
+  const fee = { name: 'Rounding', computed: 0.2, sign: 1 };
+  const generated = { ...fee, source: 'rounding', sign: -1 };
+  const current = { ...doc, valid_until: null, charges: [fee] };
+  const scope = { ...access, zone: 'UTC' };
+  t.mock.method(Quote.prototype, 'listQuotes', async () => ({ status: true, data: [current] }));
+  const prepare = () =>
+    review.prepare({}, scope, {
+      id: item,
+      revision: review.revision(current, scope.zone),
+    });
+  const manual = await prepare();
+  assert.equal(manual.rounding, 0);
+  assert.deepEqual(manual.draft.charges, [
+    { name: 'Rounding', amount: 0.2, source: 'quote', taxed: false },
+  ]);
+  current.charges.push(generated);
+  assert.equal(await prepare(), null);
+  current.counter_revision = 'counter';
+  const mixed = await prepare();
+  assert.deepEqual(mixed.draft.charges, manual.draft.charges);
+  assert.equal(mixed.rounding, -0.2);
+  const pricing = {
+    header: { salesTotalForDoc: 42, roundOffForDoc: -0.2 },
+    items: [
+      {
+        itemId: item,
+        quantity: 2,
+        unitPrice: 20,
+        total: 42,
+        taxAmount: 2,
+        taxRate: 5,
+        taxType: 'exclusive',
+      },
+    ],
+    charges: manual.draft.charges,
+  };
+  assert.ok(review.matches(mixed, pricing));
+  const changed = { ...pricing, header: { ...pricing.header, roundOffForDoc: 0 } };
+  assert.ok(!review.matches(mixed, changed));
+  assert.notEqual(review.decision(pricing), review.decision(changed));
+  current.charges = [generated, fee];
+  assert.equal(await prepare(), null);
+  current.charges = [{ ...fee, sign: -1 }];
+  assert.equal(await prepare(), null);
+});

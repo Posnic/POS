@@ -580,7 +580,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             }
             if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);
             if(q.discount)row(invoices||linked?t('lang_invoice_discount','Invoice discount'):t('lang_quote_discount','Quote discount'),-q.discount);
-            for(const c of q.charges || [])row(c.name,c.amount);
+            for(const c of q.charges || [])row(c.rounding?t('lang_rounding','Rounding'):c.name,c.amount);
             row(t('lang_total_title','Total'),q.total);
             detail.replaceChildren(info,dates,lines);
             if(q.discountNote){
@@ -599,7 +599,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                     '* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'))));
             if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
             if(!linked && !invoices){
-                const adjustment=!q.elapsed && q.charges?.find(c=>c.amount<=0);
+                const adjustment=!q.elapsed && q.charges?.find(c=>!c.rounding && c.amount<=0);
                 if(q.saleRevision && startSale && adjustment){
                     const reason=node('p',t('lang_convert_to_sale','Convert to sale')+' · '+t('lang_unavailable','Unavailable')+' · ');
                     reason.append(node('bdi',adjustment.name+' '+amount(adjustment.amount)));

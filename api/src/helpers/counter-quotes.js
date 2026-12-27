@@ -93,6 +93,7 @@ function present(doc, options, today, detail, invoices) {
     charges: (doc.charges || []).map((c) => ({
       name: c.name,
       amount: c.sign === -1 ? -c.computed : c.computed,
+      ...(c.source === 'rounding' ? { rounding: true } : {}),
     })),
     items: doc.items.map((line) => ({
       name: line.item_name,
@@ -265,7 +266,7 @@ function prepare(pricing, buyer, inputs, policy, draft, seller) {
     ...buyerSnapshot(buyer),
     ...(seller ? { counter_seller: seller } : {}),
   };
-  return { data, lines, revision: fingerprint(data), total: money.total };
+  return { data, lines, revision: fingerprint(data), total: money.total, rounding };
 }
 
 // A request key belongs to exactly one cashier, outlet and reviewed cart.
@@ -311,7 +312,7 @@ async function save(db, scope, id, proposal, res, invoice = false) {
       })
     : await new QuoteRepository().upsertQuote(proposal.data, '', {
         ...scope,
-        counterQuote: request,
+        counterQuote: { ...request, rounding: proposal.rounding },
       });
   if (result.status) return res.json({ id: result.data.id, number: result.data[number] });
   // A concurrent retry can lose the insert race but observe its own document.
