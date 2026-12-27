@@ -791,12 +791,23 @@ body.customer-display .contentbar {
 #sales_quick_controls .sales-filter-field > label {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
 }
-#sales_quick_controls .sales-date-group { flex:0 0 110px; }
+#sales_quick_controls .sales-filter-field.sales-date-group { flex:0 0 148px; }
 #sales_quick_controls .sales-query-group { flex:1 1 230px; max-width:420px; }
 #sales_quick_controls .lf-preset, #sales_quick_controls .lf-q { height:40px; width:100%; border-radius:7px; }
 #sales_quick_controls .lf-search { position:relative; width:100%; min-width:0; }
-#sales_quick_controls .lf-preset-wrap { display:flex; flex-direction:column; align-items:stretch; }
-#sales_quick_controls .lf-range-trigger { white-space:normal; font-size:12px; }
+#sales_quick_controls .lf-preset-wrap { display:flex; flex-flow:row nowrap; align-items:center; gap:4px; }
+#sales_quick_controls .lf-preset-wrap select.lf-preset { flex:1 1 0; min-width:0; padding-inline-end:24px; }
+#sales_quick_controls .sales-filter-field.sales-date-group:has(.lf-range-trigger:not([hidden])) { flex-basis:184px; }
+/* The applied filter below already shows the entire range. Keep the
+   button's full accessible name while displaying a compact edit control. */
+#sales_quick_controls .lf-range-trigger:not([hidden]) {
+    display:inline-grid; place-content:center; flex:0 0 32px; width:32px; height:32px;
+    min-height:32px; margin:0; padding:0!important; border-radius:7px;
+    font-size:0!important; line-height:0; overflow:hidden;
+}
+#sales_quick_controls .lf-range-trigger::before {
+    content:"\e83a"; font:16px/1 feather; color:var(--theme-primary-color,#1666bf);
+}
 #sales_filter_dialog { width:min(760px,calc(100% - 24px)); padding:clamp(16px,3vw,28px); }
 #sales_filter_dialog .lf-row, #sales_filter_dialog .sales-history-provenance {
     grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 22px;
@@ -810,6 +821,5 @@ body.customer-display .contentbar {
 #sales_filter_dialog .sales-filter-footer { margin-top:20px; }
 @media(max-width:520px) {
     #sales_quick_controls { width:100%; flex-basis:100%; gap:6px; }
-    #sales_quick_controls .sales-date-group { flex-basis:110px; }
     #sales_filter_dialog .lf-row, #sales_filter_dialog .sales-history-provenance { grid-template-columns:minmax(0,1fr); gap:12px; }
 }

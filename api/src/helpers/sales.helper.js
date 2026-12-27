@@ -854,8 +854,11 @@ const parseSalesFilters = (rawFilters = {}) => {
         if (range.$lte) {
           const end = parseSaleDate(range.$lte);
           if (end) {
-            // Set to end of day
-            end.setHours(23, 59, 59, 999);
+            // Preserve explicit picker instants, including the shop's UTC offset.
+            // Only legacy calendar dates need an inclusive end of day.
+            if (typeof range.$lte === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(range.$lte)) {
+              end.setUTCHours(23, 59, 59, 999);
+            }
             filter[finalKey].$lte = end;
           }
         }
@@ -1053,6 +1056,10 @@ const formatSaleListEntry = (saleDoc) => {
     _id: id,
     id,
     sales_id: doc.sales_id || doc.invoice_number || doc.alternative_id || '',
+    ...(doc.external_sale?.sourceOrder?.reference
+      ? { order_reference: doc.external_sale.sourceOrder.reference }
+      : {}),
+    ...(doc.external_sale?.currency ? { order_currency: doc.external_sale.currency } : {}),
     token_id: doc.token_id || '',
     takeaway_number: doc.takeaway_number || null,
     customer_id: customer?._id?.toString?.() || doc.customer_id || doc.customer || null,
