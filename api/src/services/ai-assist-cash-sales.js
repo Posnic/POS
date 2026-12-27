@@ -459,6 +459,24 @@ function priceBasket(branch, lines, discountPercent = 0) {
   return { currency, label, amount, tax, header, rows };
 }
 
+// The user can revise the count. Everything that determines the unit
+// price must still match the quote before we carry a discount forward.
+function quoteBasis(branch, line, currency) {
+  return {
+    item: String(line.item_id),
+    name: line.item_name,
+    unit: line.unit || '',
+    price: line.unit_price,
+    tax: line.tax_value,
+    type: line.tax_type,
+    amount: line.discount_amount || 0,
+    percent: line.discount_percentage || 0,
+    currency: currency.currencyCode || '',
+    digits: currency.currencyDigits,
+    rounding: branch.roundOff === true,
+  };
+}
+
 function pricedLines(currency, lines) {
   const { sumSaleLines } = require('./sale-header');
   const rows = [];
@@ -561,7 +579,7 @@ async function snapshot(
   discountPercent = 0,
   tender,
   discounts = new Map(),
-  { choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly } = {}
+  { choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly, discountQuote } = {}
 ) {
   const model = await dashboard.ensureContext(req),
     db = await Base.getDb();
@@ -651,6 +669,12 @@ async function snapshot(
     tax,
     header,
   } = priceBasket(branch, draft.lines, discountPercent);
+  if (
+    discountQuote &&
+    (draft.lines.length !== 1 ||
+      !isDeepStrictEqual(discountQuote.basis, quoteBasis(branch, draft.lines[0], currency)))
+  )
+    fail('The quoted item or its pricing changed. Ask for a fresh quote before checkout.', 409);
   if (pricing)
     Object.assign(pricing, {
       subtotal: header.beforeManualDiscountForDoc,
@@ -907,7 +931,7 @@ async function prepareReview(
   discountPercent = 0,
   tender,
   edit = req.body,
-  { offer, calculateOnly = false, selectedCustomer, discountOnly } = {}
+  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote } = {}
 ) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
@@ -1004,13 +1028,14 @@ async function prepareReview(
     pricing,
     priceCustomer,
     discountOnly,
+    discountQuote,
   }).catch(async (error) => {
     // A failed lookup can still disclose names, prices and available variants.
     // Check access before either the error or a choice list leaves checkout.
     await verifyPricing();
     throw error;
   });
-  if (calculateOnly || quotedRupees !== undefined) await verifyPricing();
+  if (calculateOnly || quotedRupees !== undefined || discountQuote) await verifyPricing();
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
   if (tender?.even || tender?.split?.some((part) => part.remainder)) {
@@ -1181,7 +1206,9 @@ async function prepareReview(
         bill.customerName +
         (bill.split_draft ? '\n' : '?\n') +
         items +
-        (discountPercent ? '\nBill discount: ' + discountPercent + '%' : '') +
+        (discountPercent
+          ? '\nBill discount: ' + discountPercent + '%' + (bill.tax ? ' after tax' : '')
+          : '') +
         (summary.line_adjustment
           ? '\nLine rounding: ' + summary.line_adjustment.toFixed(summary.currencyDigits)
           : '') +
@@ -1321,9 +1348,19 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
 }
 
 // Resolved references must never be reparsed as product names or bundle offers.
-async function reviewSelection(req, question, linesText) {
+async function reviewSelection(req, question, linesText, discountQuote) {
   const preferences = await authorize(req);
-  const review = await prepareReview(req, preferences, linesText);
+  const review = await prepareReview(
+    req,
+    preferences,
+    linesText,
+    undefined,
+    undefined,
+    discountQuote?.rate,
+    undefined,
+    req.body,
+    { discountQuote }
+  );
   return saveReview(req, question, review);
 }
 
@@ -2522,6 +2559,7 @@ module.exports = {
   creditRequest,
   propose,
   reviewSelection,
+  quoteBasis,
   reviseFromChat,
   preview,
   calculate,

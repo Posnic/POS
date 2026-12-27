@@ -95,13 +95,17 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
         (matches[0].exact ||
           matches[0].manual ||
           !require('./assist-directory').needsDirections(question))
-      )
+      ) {
+        const brief = require('./ai-assist-concise-source').conciseSource(question, matches);
+        if (!brief) return null;
+        const { title, revision } = brief.match;
         return {
-          answer: retrieval.excerptAnswer(matches),
+          answer: brief.answer,
           mode: 'retrieval',
-          source: matches[0].title,
-          citations: matches.map(({ title, revision }) => ({ title, revision, central: true })),
+          source: title,
+          citations: [{ title, revision, central: true }],
         };
+      }
     }
   } catch {
     /* Keep local instructions available if publication lookup is offline. */

@@ -84,6 +84,7 @@ const labels = {
 function dailyReport(question, intent, preference, period) {
   if (!['today', 'yesterday'].includes(period)) return null;
   const locale = responseLocale(question, intent, preference);
+  if (intent === 'profit' && locale !== 'ta') return null;
   const t = labels[locale];
   if (!t) return null;
   const day = t[period];
@@ -99,9 +100,58 @@ function dailyReport(question, intent, preference, period) {
       return day + ' · ' + t.total + ' ' + amount + ' · ' + bills;
     },
     missingCost(count) {
-      return day + ' · ' + t.missing + ' (' + count + ')';
+      const missing =
+        intent === 'profit'
+          ? 'நிகர லாபத்தைக் கணக்கிட முடியவில்லை. கொள்முதல் விலை இல்லாத அல்லது தவறான பில்கள்'
+          : t.missing;
+      return day + ' · ' + missing + ' (' + count + ')';
+    },
+    invalid:
+      locale === 'ta'
+        ? 'பதிவு செய்த தொகைகள், வரி மற்றும் நாணயத்தின் தசம இடங்களைச் சரிபார்க்கவும்.'
+        : null,
+    damage:
+      locale === 'ta'
+        ? 'நிகர லாபத்தைக் கணக்கிட முடியவில்லை. திரும்பப் பெறப்பட்ட சேதமடைந்த பொருட்களின் அசல் அடக்க விலையையும் பதிவையும் சரிபார்க்கவும்.'
+        : null,
+    netProfit(report, code, value, include, tax, damage) {
+      const card = report.presentation;
+      const net = 'நிகர லாபம்';
+      const names = new Map([
+        ['Sales revenue', t.rows[0]],
+        ['Cost of goods sold', t.rows[1]],
+        ['Net profit', net],
+        ['Gross profit', t.profit],
+        ['Cash book expenses', 'பணப் பதிவேட்டுச் செலவுகள்'],
+        ['Damaged returns', 'சேதமடைந்த திரும்பப் பெறப்பட்ட பொருட்கள்'],
+        ['Bills', t.bills],
+        ['Net margin', 'நிகர லாப விகிதம்'],
+      ]);
+      report.answer = day + ' · ' + net + ' ' + [code, value].filter(Boolean).join(' ');
+      report.metrics[0].label = net;
+      card.title = net + ' · ' + day;
+      card.columns = [...t.columns];
+      for (const row of [...card.rows, ...card.stats]) {
+        row[0] = names.get(row[0]) || row[0];
+        if (row[1] === 'Unavailable') row[1] = t.unavailable;
+      }
+      const notes = [
+        'வரியும் திரும்பப் பெறப்பட்ட தொகையும் விற்பனையில் சேர்க்கப்படவில்லை.',
+        include
+          ? 'பணப் பதிவேட்டுச் செலவுகள் கழிக்கப்பட்டன.'
+          : 'கடை அமைப்பின்படி பணப் பதிவேட்டுச் செலவுகள் கழிக்கப்படவில்லை.',
+      ];
+      if (tax) notes.push(t.tax + ' · ' + tax);
+      if (damage)
+        notes.push(
+          'சேதமடைந்த பொருட்களின் அசல் அடக்க விலை ' +
+            damage +
+            ' கழிக்கப்பட்டது. கூடுதல் பணம் செலுத்தப்படவில்லை.'
+        );
+      card.note = notes.join(' ');
     },
     profit(report, code, value) {
+      if (locale === 'ta') report.metrics[0].label = t.profit;
       const card = report.presentation;
       report.answer = day + ' · ' + t.profit + ' ' + [code, value].filter(Boolean).join(' ');
       card.title = t.profit + ' · ' + day;

@@ -61,11 +61,7 @@ function salesDeductions(text) {
   if (match) return match[1] && match[1] !== 'before' ? 'profit' : 'gross_profit';
 }
 
-function expenseBasis(question) {
-  const salesProfit =
-    /^(?:कोई |सभी )?(?:ऑपरेटिंग |परिचालन |दुकान के )?खर्च(?:े|ों)? (?:घटाए|निकाले|काटे) बिना,? (?:आज|कल) (?:की )?(?:सेल्स|बिक्री) (?:पर|में) (?:कुल )?(?:मुनाफ़?ा|लाभ) कितना (?:रहा|हुआ|है)[?!.।]*$/u;
-  if (salesProfit.test(question.normalize('NFC').trim().replace(/\s+/gu, ' ')))
-    return 'gross_profit';
+function tamilProfitBasis(question) {
   // Spoken Tamil can place the date on either side of the deduction.
   // Bind only an unfiltered outlet amount with a single day.
   const tamil =
@@ -74,6 +70,15 @@ function expenseBasis(question) {
     );
   if (tamil && Boolean(tamil[1]) !== Boolean(tamil[3]))
     return tamil[2].startsWith('கழிப்பதற்கு') ? 'gross_profit' : 'profit';
+}
+
+function expenseBasis(question) {
+  const salesProfit =
+    /^(?:कोई |सभी )?(?:ऑपरेटिंग |परिचालन |दुकान के )?खर्च(?:े|ों)? (?:घटाए|निकाले|काटे) बिना,? (?:आज|कल) (?:की )?(?:सेल्स|बिक्री) (?:पर|में) (?:कुल )?(?:मुनाफ़?ा|लाभ) कितना (?:रहा|हुआ|है)[?!.।]*$/u;
+  if (salesProfit.test(question.normalize('NFC').trim().replace(/\s+/gu, ' ')))
+    return 'gross_profit';
+  const tamil = tamilProfitBasis(question);
+  if (tamil) return tamil;
   const qualifier = spanishEarnings.exec(
     question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ')
   );
@@ -175,4 +180,4 @@ function expenseBasis(question) {
   )
     return 'gross_profit';
 }
-module.exports = { incomeAfterCosts, earningsRatio, expenseBasis };
+module.exports = { incomeAfterCosts, earningsRatio, expenseBasis, tamilProfitBasis };

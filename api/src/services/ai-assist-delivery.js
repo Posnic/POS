@@ -15,6 +15,23 @@ const fail = (message, statusCode = 400) => {
   throw Object.assign(new Error(message), { statusCode });
 };
 
+function guidance(text, community) {
+  const question = text.trim();
+  const instructions =
+    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|where (?:do i|can i|to)) (?:receive|record|enter|log|accept) (?:part of |some of |only part of )?(?:a |an |my |the )?(?:partial |open )?(?:purchase(?: order)?|goods(?: received)?|delivery|shipment|supplier delivery|stock|items)(?: from (?:a |my |the )?supplier)?[.!?]*$/i.test(
+      question
+    );
+  if (instructions)
+    return 'In Purchases, open the order and select Receive.\nEnter only what arrived. Leave the rest open.';
+  if (!community) return null;
+  if (matches(question))
+    return 'In Purchases, open the order and select Receive.\nNo stock changed in chat.';
+  const report = require('./ai-assist-outstanding-orders').deliveryQuery(question);
+  if (report && !report.followup)
+    return 'In Purchases, check Ordered and Partially received.\nOpen an order to see what is still due.';
+  return null;
+}
+
 function matches(text) {
   return (
     !/\b(?:how|when|did|any|list|show|report|history|return|refund|cancel|pay|cash|card|money|payments?|sales?|yesterday|last week|last month)\b/i.test(
@@ -438,4 +455,4 @@ async function confirm(req, res) {
   req.body = { lines: claim.items.map(({ item_id, qty }) => ({ item_id, qty })) };
   return require('../controllers/receivings.controller').receive(req, res);
 }
-module.exports = { matches, continuation, permitted, fromChat, review, confirm, status };
+module.exports = { guidance, matches, continuation, permitted, fromChat, review, confirm, status };

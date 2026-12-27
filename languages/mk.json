@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Износ по избор",
+  "lang_record_sale": "Евидентирај продажба",
+  "lang_quick_default_name": "Стандардно име на артикл",
+  "lang_quick_default_method": "Стандарден начин на плаќање",
   "lang_lv_subitems": "Додајте action и group_sku. Користете различен SubItem_SKU за секој ред. Шифрите и баркодовите на главниот производ се игнорираат. За тежина внесете kg или g во unit. Отстранете ги празните редови.",
   "lang_lv_1_change_n_unchanged": "Промени 1 · Нема промена {n}",
   "lang_lv_1_change_saved": "Зачуван · Промени 1",

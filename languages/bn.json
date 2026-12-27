@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "নিজস্ব পরিমাণ",
+  "lang_record_sale": "বিক্রয় নথিভুক্ত করুন",
+  "lang_quick_default_name": "পণ্যের ডিফল্ট নাম",
+  "lang_quick_default_method": "ডিফল্ট পেমেন্ট পদ্ধতি",
   "lang_lv_subitems": "action ও group_sku যোগ করুন। প্রতি সারিতে আলাদা SubItem_SKU দিন। মূল পণ্যের কোড ও বারকোড বাদ যাবে। ওজনের জন্য unit ঘরে kg বা g লিখুন। ফাঁকা সারি সরান।",
   "lang_lv_1_change_n_unchanged": "পরিবর্তন 1 · কোন পরিবর্তন নেই {n}",
   "lang_lv_1_change_saved": "সংরক্ষিত · পরিবর্তন 1",

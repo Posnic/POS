@@ -8976,3 +8976,24 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
     visibility: hidden;
 }
+
+/* Busy-counter amounts and keyboard focus should remain legible at a glance. */
+#quick_sale_modal #quick_sale_branch { color: var(--theme-on-primary, #fff) !important; }
+#quick_sale_modal .form-control::placeholder {
+    color: var(--theme-text-secondary, #53647a) !important;
+    opacity: .85;
+}
+#quick_sale_amount, #quick_sale_amount::placeholder {
+    font-size: 2.5rem !important;
+    font-variant-numeric: tabular-nums;
+}
+#quick_sale_modal .form-control:focus,
+#quick_sale_modal .select2-selection:focus,
+#quick_sale_modal button:focus-visible {
+    outline: 2px solid var(--theme-primary-color, #0969da) !important;
+    outline-offset: 2px;
+}
+#quick_sale_currency { font-size: 1rem; color: inherit; }
+#quick_sale_record { min-height: 48px; font-size: 1.1rem; }
+#quick_sale_added strong { overflow-wrap: anywhere; }
+#quick_sale_added button { margin-inline-start: .5rem; }

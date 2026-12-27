@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "حسبِ منشا رقم",
+  "lang_record_sale": "فروخت درج کریں",
+  "lang_quick_default_name": "آئٹم کا طے شدہ نام",
+  "lang_quick_default_method": "ادائیگی کا طے شدہ طریقہ",
   "lang_lv_subitems": "action اور group_sku شامل کریں۔ ہر قطار میں منفرد SubItem_SKU درج کریں۔ مرکزی مصنوعات کے کوڈ اور بارکوڈ کو نظر انداز کیا جائے گا۔ وزن کے لیے unit میں kg یا g درج کریں۔ خالی قطاریں حذف کریں۔",
   "lang_lv_1_change_n_unchanged": "تبدیلیاں 1 · کوئی تبدیلی نہیں {n}",
   "lang_lv_1_change_saved": "محفوظ · تبدیلیاں 1",

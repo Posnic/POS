@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Vlastná suma",
+  "lang_record_sale": "Zaznamenať predaj",
+  "lang_quick_default_name": "Predvolený názov položky",
+  "lang_quick_default_method": "Predvolený spôsob platby",
   "lang_lv_subitems": "Pridajte action a group_sku. Každý riadok musí mať jedinečný SubItem_SKU. Kódy a čiarové kódy nadradenej položky sa ignorujú. Pri predaji podľa hmotnosti zadajte do unit kg alebo g. Odstráňte prázdne riadky.",
   "lang_lv_1_change_n_unchanged": "Zmeny 1 · Žiadna zmena {n}",
   "lang_lv_1_change_saved": "Uložené · Zmeny 1",

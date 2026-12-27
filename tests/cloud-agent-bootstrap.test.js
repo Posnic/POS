@@ -88,8 +88,9 @@ function connection(start, refreshCaptainDiscovery = async () => {}) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const helper = main.slice(main.indexOf('let cloudConnectionBusy ='), main.indexOf("ipcMain.handle('cloud:resume'"));
   const manager = { stop() {}, start };
-  const sandbox = { fs: { existsSync: () => false, readFileSync: () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }, writeFileSync() {}, chmodSync() {} }, validateActivation, path, app: { getPath: () => 'test' },
-    __dirname: path.join(__dirname, '../src'), process: { env: {} }, console: { log() {}, warn() {} }, CLOUD_CONFIG_FILE: 'test.json', syncAgentManager: manager,
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pair-'));
+  const sandbox = { fs, validateActivation, path, app: { getPath: () => profile },
+    __dirname: path.join(__dirname, '../src'), process: { env: {} }, console: { log() {}, warn() {} }, CLOUD_CONFIG_FILE: path.join(profile,'posnic-cloud.json'), syncAgentManager: manager,
     WEBSITE_API: 'https://www.posnic.com', AbortSignal, profiles: { findConnection: () => null },
     fetch: async () => ({ ok: true, json: async () => ({ tenantDb: 'shop', branchIds: [] }) }),
     require: (name) => name === './cloud-local-mongo' ? { cloudLocalMongoUri: () => 'mongodb://127.0.0.1:47017' } : name.endsWith('supplier-email-index') ? { migrateSupplierEmailIndex: async () => {} } : name === 'mongodb' ? { MongoClient: class {
@@ -98,7 +99,8 @@ function connection(start, refreshCaptainDiscovery = async () => {}) {
     } } : require(['./cloud-shop-identity', './replica-enrolment'].includes(name) ? '../src/' + name.slice(2) : name),
     createMenu() {}, tray: null, refreshBrand: async () => {}, refreshLimits: async () => {}, refreshCaptainDiscovery };
   vm.runInNewContext(helper, sandbox);
-  return sandbox.connectCloudDevice({ deviceToken: 'a'.repeat(64), deviceId: 'device' }, 'https://cloud.example');
+  return sandbox.connectCloudDevice({ deviceToken: 'a'.repeat(64), deviceId: 'device' }, 'https://cloud.example')
+    .finally(() => fs.rmSync(profile, {recursive:true,force:true}));
 }
 
 test('activation awaits startup and refuses async false', async () => {

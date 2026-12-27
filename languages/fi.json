@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Vapaa summa",
+  "lang_record_sale": "Kirjaa myynti",
+  "lang_quick_default_name": "Tuotteen oletusnimi",
+  "lang_quick_default_method": "Oletusmaksutapa",
   "lang_lv_subitems": "Lisää action ja group_sku. Anna jokaiselle riville yksilöllinen SubItem_SKU. Päätuotteen koodeja ja viivakoodeja ei käytetä. Kirjoita punnittavan tuotteen unit-kenttään kg tai g. Poista tyhjät rivit.",
   "lang_lv_1_change_n_unchanged": "Muutokset 1 · Ei muutosta {n}",
   "lang_lv_1_change_saved": "Tallennettu · Muutokset 1",

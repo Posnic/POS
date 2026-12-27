@@ -22,7 +22,8 @@ PosnicPro.sales = {
         } catch (_) { /* Keep the control hidden until settings can be loaded. */ }
     },
     canOpenDrawer: function () {
-        return !!(PosnicPro.sales.manualDrawerReady && window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true);
+        return !!(PosnicPro.sales.manualDrawerReady && window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true &&
+            PosnicPro.posCan('no_sale_open_drawer'));
     },
     openDrawer: function (saleId) {
         var drawer = window.electronAPI && window.electronAPI.cashDrawer;
@@ -45,18 +46,13 @@ PosnicPro.sales = {
     EditRecentSaleParams: [],
     submissionInProgress: false,
     _orderRequestId: null,
+    newOrderRequestId: function () {
+        if (typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+    },
     orderRequestId: function () {
-        if (!PosnicPro.sales._orderRequestId) {
-            if (typeof window.crypto.randomUUID === 'function') {
-                PosnicPro.sales._orderRequestId = window.crypto.randomUUID();
-            } else {
-                var bytes = new Uint8Array(16);
-                window.crypto.getRandomValues(bytes);
-                PosnicPro.sales._orderRequestId = Array.from(bytes, function (value) {
-                    return value.toString(16).padStart(2, '0');
-                }).join('');
-            }
-        }
+        if (!PosnicPro.sales._orderRequestId) PosnicPro.sales._orderRequestId = PosnicPro.sales.newOrderRequestId();
         return PosnicPro.sales._orderRequestId;
     },
     resetOrderRequest: function () {
@@ -4776,7 +4772,7 @@ PosnicPro.sales.addSale = {
                     customer_gst_type: $('#sales_new_customer_gst_type').val(),
                     customer_gst_number: $('#sales_new_customer_gst_number').val(),
                     sales_total_company_price: TotalCompanyPrice,
-                    date: $('#time-format').val(),
+                    date: PosnicPro.sales.checkoutDate(),
                     tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                     payment_descriptiondiscount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                     payment_mode: payment_mode_val,
@@ -5249,7 +5245,7 @@ PosnicPro.sales.editSale = {
                 expected_return_count: PosnicPro.sales.EditRecentSaleParams.expected_return_count,
                 sale_process: process_status,
                 return_register_id: PosnicPro.sales.saleRegisterId(),
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 sales_id: SalesDocumentId,
                 alternative_id: PosnicPro.sales.salesId,
                 addInventory: false,
@@ -5445,7 +5441,7 @@ PosnicPro.sales.editSale = {
             var dataEdit = {
                 salesperson_code: PosnicPro.sales.seller?.value(),
                 sale_process: sale_process,
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 sales_sub_total: editSalesSubTotal,
                 sales_total: $("#grand_total").val(),
                 customer_id: $('#sales_new_customer_id').val(),
@@ -5810,7 +5806,7 @@ PosnicPro.sales.holdSale = {
                 customer_gst_type: $('#sales_new_customer_gst_type').val(),
                 customer_gst_number: $('#sales_new_customer_gst_number').val(),
                 sales_total_company_price: TotalCompanyPrice,
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                 discount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                 payment_mode: '',
@@ -7874,11 +7870,11 @@ PosnicPro.sales.setSaleDefaults = function () {
     // Its blocking selector must never cover another module or replace a later open.
     var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
     PosnicPro.sales.registerCheckId = checkId;
-    var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
+    var onRegisterPage = function () { return /^#\/(settings|registers|registerreport)(\/|$)/.test(window.location.hash || ''); };
     // A branch can enable registers after sign-in. Ask the service again on
     // explicit recovery even if this browser still has the old module flag.
     var recheckRegister = window.location.hash === '#/sales/new' && window.location.search === '?checkRegister=1';
-    if ((registerModuleOn || recheckRegister) && !onSettings()) {
+    if ((registerModuleOn || recheckRegister) && !onRegisterPage()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7886,7 +7882,7 @@ PosnicPro.sales.setSaleDefaults = function () {
         };
         
         PosnicPro.get(params, function (response) {
-            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onSettings()) return;
+            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onRegisterPage()) return;
             if (response.type === 'success') {
                 if (PosnicPro.users.restoreRegisterSession(response.data) || response.data.cash_register_enable === false) {
                     // Already verified, or this outlet does not use registers.
@@ -11957,13 +11953,6 @@ PosnicPro.sales.applyQuickSaleGate = function () {
     $('#quick_sale_btn').toggle(on);
 };
 
-/*
- * Quick Sale (Square study Q1): the busy-counter mode - type an amount,
- * it becomes a line, tender as normal. Rides the instant-item rail end to
- * end (items/instanceItemInsert -> addSalesLineItems), so stock, reports,
- * receipts and sync see an ordinary sale; the line is priced tax-INCLUSIVE
- * against the shop's default tax, exactly like a normal inclusive item.
- */
 /* Q2: mint (or fetch) the sale's permanent invoice link and copy it. */
 $(document).on('click', '.sale-invoice-link', function () {
     PosnicPro.sales.invoiceLink($(this).data('sale-id'));
@@ -12045,87 +12034,262 @@ $(document).on('input blur', '#sales_new_item_name', function () {
     }, 200);
 });
 
-PosnicPro.sales.quickSale = {
-    _tax: null,
-    _count: 0,
-    open: function () {
-        if (!$('#quick_sale_modal').length) {
-            $('body').append(
-                '<div class="modal fade" id="quick_sale_modal" tabindex="-1" role="dialog" aria-hidden="true">' +
-                '<div class="modal-dialog modal-sm modal-dialog-centered" role="document"><div class="modal-content">' +
-                '<div class="modal-header py-2"><h5 class="modal-title"><i class="feather icon-zap mr-2"></i>Quick sale</h5>' +
-                '<button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title"><span aria-hidden="true">&times;</span></button></div>' +
-                '<div class="modal-body">' +
-                '<input type="number" min="0" step="any" class="form-control form-control-lg text-right mb-2" id="quick_sale_amount" placeholder="0.00" autocomplete="off" style="font-size:1.6rem;">' +
-                '<input type="text" class="form-control mb-2" id="quick_sale_note" maxlength="100" placeholder="Item name (optional)" data-t-placeholder="lang_item_name_optional" autocomplete="off">' +
-                '<small class="text-muted d-block" id="quick_sale_hint"></small>' +
-                '<small class="text-muted d-block" id="quick_sale_added"></small>' +
-                '</div>' +
-                '<div class="modal-footer py-2">' +
-                '<button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal"><lang class="lang_cancel_title">Cancel</lang></button>' +
-                '<button type="button" class="btn btn-warning-rgba" id="quick_sale_add" onclick="PosnicPro.sales.quickSale.add();"><lang class="lang_add_to_sale">Add to sale</lang></button>' +
-                '</div></div></div></div>');
-            $('#quick_sale_amount').on('keydown', function (e) {
-                if (e.key === 'Enter') { PosnicPro.sales.quickSale.add(); }
-            });
-            /* Enter from the NOTE field too (owner): amount typed, name
-               typed, Enter - the line is in the cart. No amount yet means
-               Enter walks back to the amount box instead of nagging. */
-            $('#quick_sale_note').on('keydown', function (e) {
-                if (e.key !== 'Enter') { return; }
-                if (parseFloat($('#quick_sale_amount').val()) > 0) {
-                    PosnicPro.sales.quickSale.add();
-                } else {
-                    $('#quick_sale_amount').focus();
-                }
-            });
-        }
-        PosnicPro.sales.quickSale._count = 0;
-        $('#quick_sale_added').text('');
-        $('#quick_sale_amount,#quick_sale_note').val('');
-        // The shop's default tax, fetched once - the amount is treated as
-        // tax-inclusive against it, like any inclusive-priced item.
-        if (PosnicPro.sales.quickSale._tax === null) {
-            if (!PosnicPro.sales.taxFeatureOn()) {
-                PosnicPro.sales.quickSale._tax = { id: '', name: '', value: 0 };
-                $('#quick_sale_hint').text(PosnicPro.i18n.t('lang_no_tax_applied', 'No tax applied'));
-            } else {
-                PosnicPro.get({ url: 'setting/getTaxAjaxList', data: 'query=' }, function (response) {
-                    var wanted = PosnicPro.local.get('default_tax_id');
-                    var found = null;
-                    (response.suggestions || []).forEach(function (t) {
-                        if (String(t.tax_id) === String(wanted)) { found = t; }
-                    });
-                    PosnicPro.sales.quickSale._tax = found
-                        ? { id: found.tax_id, name: found.tax_name, value: Number(found.tax_value) || 0 }
-                        : { id: '', name: '', value: 0 };
-                    $('#quick_sale_hint').text(found
-                        ? found.tax_name + ' (' + found.tax_value + '%) included in the price'
-                        : 'No tax applied');
-                }, function () {
-                    PosnicPro.sales.quickSale._tax = { id: '', name: '', value: 0 };
+// Quick sale has its own draft, never the active basket's DOM, approvals or request ID.
+PosnicPro.sales.quickSale = (function () {
+    const sales = PosnicPro.sales;
+    const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+    const scope = () => JSON.stringify([API_URL, PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id_set')]);
+    function occupied() {
+        return window.location.hash !== '#/sales/new' || sales.SaleAction !== 'add' ||
+            sales.paymentOnlyMode || sales.saleProcess === 'KOT' || sales._sourceQuoteId ||
+            (typeof billingWindowId !== 'undefined' && billingWindowId) || sales.EditRecentSaleParams?.outlet_id ||
+            sales.addSalesLineTable.length || $('#sales_new_items_tbody tr:not(.sales_new_tablerow_content_area)').length ||
+            $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
+            PosnicPro.businessApproval?.hasPending() || PosnicPro.askposnic?.checkout;
+    }
+    function parseAmount(raw, digits) {
+        const text = raw.trim().replace(',', '.');
+        if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text) || (text.split('.')[1] || '').length > digits) return null;
+        const value = Number(text);
+        return value > 0 && value <= 1000000 ? value : null;
+    }
+    // A failed print can only repeat the receipt lookup, never the payment.
+    function receipt(sale, payload) {
+        const modal = $('#quick_sale_modal');
+        const id = sale.sales_id;
+        const owner = scope();
+        const payment = payload.payment_mode;
+        const money = { currencyCode: payload.quick_sale.currency, currencyDigits: payload.quick_sale.digits };
+        const total = window.CaptainMoney?.format(payload.sales_total, money) || payload.sales_total.toFixed(money.currencyDigits);
+        const label = [sale.sale_number || id, total, payment].join(' · ');
+        const status = modal.find('#quick_sale_added').empty();
+        const button = $('<button type="button" class="btn btn-link btn-sm">').text(t('lang_reprint_receipt', 'Reprint receipt'));
+        status.append($('<strong>').text(label), button);
+        async function print() {
+            if (scope() !== owner || button.prop('disabled')) return;
+            button.prop('disabled', true);
+            try {
+                await sales.view.printSale(id, 'sale', false, null, {
+                    preserveWorkspace: true, propagateFailure: true,
+                    beforeDispatch: function () { if (scope() !== owner) throw new Error(); }
                 });
+            } catch (_) {
+                if (scope() !== owner) return;
+                const message = t('lang_print_failed', 'Print failed') + ' · ' + label;
+                if (button[0].isConnected) status.find('strong').text(message);
+                else PosnicPro.alert('warning', message);
+            } finally { button.prop('disabled', false); }
+        }
+        button.on('click', print);
+        if (!sale.duplicate && sales.parkedMenu.printEnabled(sale.print)) print();
+    }
+    function open() {
+        if ($('#quick_sale_modal').length || sales.submissionInProgress ||
+            PosnicPro.userACL?.sales?.write === false || PosnicPro.userACL?.pos?.quick_sale === false) return;
+        const owner = scope();
+        const modal = $(
+            '<div class="modal" id="quick_sale_modal" tabindex="-1" role="dialog" aria-labelledby="quick_sale_title">' +
+            '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+            '<div class="modal-header align-items-center"><div><h5 id="quick_sale_title" class="modal-title"></h5>' +
+            '<small id="quick_sale_branch" class="text-white"></small></div>' +
+            '<button type="button" class="close" data-dismiss="modal"><span aria-hidden="true">&times;</span></button></div>' +
+            '<div class="modal-body"><label for="quick_sale_amount"></label>' +
+            '<div class="input-group mb-3"><div class="input-group-prepend"><span class="input-group-text" id="quick_sale_currency"></span></div>' +
+            '<input type="text" inputmode="decimal" dir="ltr" class="form-control font-weight-bold" id="quick_sale_amount" autocomplete="off" style="font-size:2.5rem;height:4.5rem"></div>' +
+            '<label for="quick_sale_note"></label><input type="text" class="form-control form-control-lg mb-3" id="quick_sale_note" maxlength="100" autocomplete="off">' +
+            '<div id="quick_sale_tender"><label for="quick_sale_method_choice"></label><select class="form-control" id="quick_sale_method_choice"></select>' +
+            '<small id="quick_sale_hint" class="d-block text-muted mt-2"></small></div>' +
+            '<div role="alert" class="text-danger mt-2" id="quick_sale_error"></div>' +
+            '<button type="button" class="btn btn-primary btn-lg btn-block mt-3" id="quick_sale_record"></button>' +
+            '<button type="button" class="btn btn-link btn-block" id="quick_sale_add"></button>' +
+            '<div id="quick_sale_added" role="status" class="text-center"></div></div></div></div></div>'
+        ).appendTo('body');
+        const amount = modal.find('#quick_sale_amount');
+        const note = modal.find('#quick_sale_note');
+        const method = modal.find('#quick_sale_method_choice');
+        const record = modal.find('#quick_sale_record');
+        const add = modal.find('#quick_sale_add');
+        const error = modal.find('#quick_sale_error');
+        const tender = modal.find('#quick_sale_tender');
+        let config, busy = false, waiting = false, unresolved = false, mixed = occupied();
+        const current = () => owner === scope() && modal[0].isConnected;
+        const focus = () => { if (current() && modal.is(':visible') && !otherDialog()) amount.trigger('focus'); };
+        const otherDialog = () => $('.modal.show:visible,dialog[open],#posnic-lock.is-open,.swal-overlay--show-modal').not(modal).length > 0;
+        const prompt = t('lang_review_pending_submissions', 'These orders may already be saved. Retry checks the original request without creating another order.');
+        const failed = t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.');
+        modal.find('#quick_sale_title').text(t('lang_quick_sale', 'Quick sale'));
+        modal.find('.close').attr('aria-label', t('lang_close', 'Close'));
+        modal.find('[for=quick_sale_amount]').text(t('lang_amount', 'Amount'));
+        modal.find('[for=quick_sale_note]').text(t('lang_item_details', 'Item details') + ' ' + t('lang_optional', '(optional)'));
+        modal.find('[for=quick_sale_method_choice]').text(t('lang_payment_method', 'Payment method'));
+        modal.find('#quick_sale_hint').text(t('lang_captain_confirm_received', 'Confirm only after receiving the money. This does not charge a card or bank account.'));
+        record.text(t('lang_record_sale', 'Record sale')).toggle(!mixed);
+        tender.toggle(!mixed);
+        add.text(t('lang_add_to_sale', 'Add to sale')).toggleClass('btn-primary btn-lg', !!mixed).toggleClass('btn-link', !mixed);
+        function lock(value) {
+            busy = value;
+            record.add(add).prop('disabled', value);
+            amount.add(note).prop('readonly', value);
+            method.prop('disabled', value || !config?.methods.length);
+            modal.attr('aria-busy', String(value));
+        }
+        function reset() {
+            lock(false);
+            error.empty();
+            amount.add(note).val('');
+            method.val(config.methods.includes(config.method) ? config.method : '').trigger('change.select2');
+            focus();
+        }
+        function pending() {
+            return sales.submissionJournal().pending(true).find(entry => entry.payload.quick_sale);
+        }
+        function uncertain() {
+            unresolved = true;
+            lock(false);
+            error.text(prompt);
+            record.add(add).prop('disabled', true);
+            $('<button type="button" class="btn btn-link">').text(t('lang_pending_submissions', 'Pending submissions'))
+                .on('click', function () { modal.modal('hide'); PosnicPro.orderRecovery.show(); }).appendTo(error);
+        }
+        function submit(toCart) {
+            if (!current() || busy || unresolved || sales.submissionInProgress || otherDialog()) return;
+            if (!config) { waiting = toCart ? 'add' : 'pay'; return; }
+            if (!config.enabled || String(PosnicPro.local.get('branch_id_set')) !== config.branch) return error.text(failed);
+            const total = parseAmount(amount.val(), config.money.currencyDigits);
+            if (!total) { error.text(t('lang_enter_a_valid_amount', 'Enter a valid amount.')); focus(); return; }
+            const name = note.val().trim() || config.name || t('lang_custom_amount', 'Custom amount');
+            const payment = method.val();
+            error.empty();
+            if (toCart) {
+                lock(true);
+                addLine(total, name, config.tax, function (message) {
+                    if (!current()) return;
+                    lock(false);
+                    if (message) { error.text(message); focus(); return; }
+                    mixed = true;
+                    record.add(tender).hide();
+                    add.removeClass('btn-link').addClass('btn-primary btn-lg');
+                    modal.find('#quick_sale_added').text(name + ' · ' + total.toFixed(config.money.currencyDigits));
+                    reset();
+                }, current);
+                return;
             }
-        } else {
-            var t = PosnicPro.sales.quickSale._tax;
-            $('#quick_sale_hint').text(t.id ? t.name + ' (' + t.value + '%) included in the price' : 'No tax applied');
+            if (mixed || occupied()) return error.text(t('lang_ask_finish_cart', 'Finish or hold the current sale before starting this basket.'));
+            if (!config.methods.includes(payment)) return error.text(t('lang_select_payment_methods', 'Select payment methods'));
+            if (sales.seller && !sales.seller.valid()) return error.text(t('lang_choose_a_valid_salesperson_before_payment', 'Choose a valid salesperson before payment.'));
+            let journal, entry;
+            try {
+                if (pending()) return uncertain();
+                journal = sales.submissionJournal();
+                const payload = {
+                    idempotencyKey: sales.newOrderRequestId(),
+                    quick_sale: { branch: config.branch, currency: config.money.currencyCode, digits: config.money.currencyDigits,
+                        tax: config.tax.id, name: config.name, method: config.method },
+                    items: [{ item_id: config.id, item_status: 'instant', item_name: name, item_unit: 'qty', item_quantity: 1,
+                        item_price_total: total, sale_inline_item_price: total, tax: config.tax.value, tax_type: 'inclusive' }],
+                    sale_process: 'Add', date: new Date().toISOString(),
+                    salesperson_code: sales.seller?.value(), register_id: sales.saleRegisterId(),
+                    customer_name: t('lang_walk_in_customer', 'Walk-in customer'),
+                    sales_total: total, payment_mode: payment, multi_payment: { [payment]: total },
+                    cash_received: payment === 'Cash' ? total : undefined
+                };
+                entry = journal.save(payload, { currency: config.money.currencyCode, digits: config.money.currencyDigits });
+                if (entry.state !== 'pending') return uncertain();
+            } catch (failure) { error.text(failure.message); return; }
+            lock(true);
+            sales.submissionInProgress = true;
+            PosnicPro.orderRecovery?.refresh();
+            let settled = false;
+            function finish(response) {
+                if (settled) return;
+                settled = true;
+                sales.submissionInProgress = false;
+                const saved = response?.type === 'success' && response.data?.sales_id;
+                let rejected = false;
+                try {
+                    if (saved) journal.confirm(entry, response);
+                    else rejected = journal.reject(entry, response);
+                } catch (_) { /* The journal retains the original request for review. */ }
+                PosnicPro.orderRecovery?.refresh();
+                if (!current()) return;
+                if (saved) {
+                    reset();
+                    sales.openPaidDrawer(response.data);
+                    receipt(response.data, entry.payload);
+                } else if (rejected) {
+                    lock(false);
+                    error.text(PosnicPro.i18n.say(response.message));
+                    focus();
+                } else uncertain();
+            }
+            try {
+                PosnicPro.post({ url: 'sales', data: JSON.stringify(entry.payload), timeout: 30000 },
+                    finish, xhr => finish(xhr?.responseJSON));
+            } catch (_) { finish(); }
         }
-        $('#quick_sale_modal').modal('show');
-        setTimeout(function () { $('#quick_sale_amount').focus(); }, 400);
-    },
-    add: function () {
-        var amount = parseFloat($('#quick_sale_amount').val());
-        if (!Number.isFinite(amount) || amount <= 0) {
-            $('#quick_sale_amount').focus();
-            return;
-        }
-        var note = ($('#quick_sale_note').val() || '').trim();
-        var tax = PosnicPro.sales.quickSale._tax || { id: '', name: '', value: 0 };
-        $('#quick_sale_add').prop('disabled', true);
+        amount.add(note).on('input', function () { waiting = false; });
+        record.on('click', () => submit(false));
+        add.on('click', () => submit(true));
+        modal[0].addEventListener('keydown', function (event) {
+            const key = event.key;
+            const target = event.target;
+            if (modal.find('.select2-container--open').length || otherDialog()) return;
+            // Some keyboards report navigation keys for the keypad when Num Lock is off.
+            // Leave native text entry (including locale decimal separators) alone.
+            if (target === amount[0] && !busy && !event.isComposing && !event.altKey && !event.ctrlKey &&
+                !event.metaKey && !event.shiftKey && /^Numpad(?:[0-9]|Decimal)$/.test(event.code) &&
+                !/^[0-9.,]$/.test(key)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                target.setRangeText(event.code === 'NumpadDecimal' ? '.' : event.code.slice(-1),
+                    target.selectionStart, target.selectionEnd, 'end');
+                amount.trigger('input');
+                return;
+            }
+            const choice = target.closest('.select2-selection') || target === method[0];
+            if (choice && config && ['ArrowDown', 'ArrowUp'].includes(key) && !event.altKey) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!busy && config.methods.length) {
+                    const next = config.methods.indexOf(method.val()) + (key === 'ArrowDown' ? 1 : -1);
+                    method.val(config.methods[Math.max(0, Math.min(config.methods.length - 1, next))]).trigger('change');
+                }
+            }
+            if (key !== 'Enter') return;
+            const field = choice || target === amount[0] || target === note[0];
+            const ignore = event.isComposing || event.keyCode === 229 || event.repeat || event.altKey ||
+                event.ctrlKey || event.shiftKey || event.metaKey;
+            if (field || ignore) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!ignore) submit(!!mixed);
+            }
+        }, true);
+        modal.on('keydown keypress keyup', function (e) { e.stopPropagation(); })
+            .on('hide.bs.modal', function (e) { if (busy) e.preventDefault(); })
+            .on('hidden.bs.modal', function () {
+                if (method.data('select2')) method.select2('destroy');
+                modal.remove();
+                if (scope() === owner) $('#quick_sale_btn:visible').trigger('focus');
+            }).on('shown.bs.modal', focus).modal('show');
+        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+            if (!current()) return;
+            if (response.type !== 'success' || !response.data?.enabled) { error.text(failed); return; }
+            config = response.data;
+            modal.find('#quick_sale_branch').text(config.branchName);
+            modal.find('#quick_sale_currency').text(config.money.currencyCode || config.money.currencySymbol);
+            amount.attr('placeholder', (0).toFixed(config.money.currencyDigits));
+            note.attr('placeholder', config.name || t('lang_custom_amount', 'Custom amount'));
+            PosnicPro.quickSaleMethods(method, config, tender);
+            try { if (pending()) return uncertain(); } catch (failure) { error.text(failure.message); return; }
+            if (waiting) submit(waiting === 'add');
+        }, function () { if (current()) error.text(failed); });
+    }
+    function addLine(amount, note, tax, done, current) {
         PosnicPro.post({
             url: 'items/instanceItemInsert',
             data: JSON.stringify({
-                items_name: note || 'Quick sale',
+                items_name: note,
                 items_quantity: 1,
                 items_mrp_price: amount,
                 items_selling_price: amount,
@@ -12142,9 +12306,9 @@ PosnicPro.sales.quickSale = {
                 items_unit: 'qty'
             })
         }, function (response) {
-            $('#quick_sale_add').prop('disabled', false);
+            if (!current()) return;
             if (response.type !== 'success') {
-                PosnicPro.alert(response.type, response.message);
+                done(response.message);
                 return;
             }
             var data = response.data;
@@ -12165,17 +12329,13 @@ PosnicPro.sales.quickSale = {
                 instant_status: 'ok',
                 unit: data.unit
             });
-            PosnicPro.sales.quickSale._count += 1;
-            $('#quick_sale_added').text(PosnicPro.sales.quickSale._count + ' line(s) added to this sale');
-            $('#quick_sale_amount,#quick_sale_note').val('');
-            $('#quick_sale_amount').focus();
+            done();
         }, function (xhr) {
-            $('#quick_sale_add').prop('disabled', false);
-            var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            PosnicPro.alert('error', resp.message || 'Could not add the quick sale line');
+            done(xhr?.responseJSON?.message || t('lang_submission_save_failed', 'Could not save the order.'));
         });
     }
-};
+    return { open, parseAmount, receipt };
+})();
 /*
  * Discounts are a POS power (owner ask): the discount_apply permission
  * gates the sale-screen discount editor; a cashier without it gets the
@@ -13284,6 +13444,27 @@ PosnicPro.sales.updateCustomerChip = function () {
         var t = name || PosnicPro.i18n.t('lang_customer_details', 'Customer details');
         $btn.attr('data-original-title', t).attr('title', t).attr('aria-label', 'Customer: ' + t);
     }
+};
+// The Classic picker shows outlet wall time. Send the corresponding instant
+// so a server or desktop in another zone cannot move a sale outside its shift.
+PosnicPro.sales.checkoutDate = function () {
+    var field = $('#time-format');
+    var value = field.val();
+    // commonEditDate displays the original document in terminal time.
+    if (!value || field.hasClass('commonEditDate')) return value;
+    var zone = PosnicPro.timeZone();
+    if (!moment.tz.zone(zone)) return value;
+    var selected = moment.tz(value, ['YYYY/MM/DD hh:mm A', 'YYYY/MM/DD h:mm A'], 'en', true, zone);
+    if (!selected.isValid()) return value;
+    // The picker has no offset. During the repeated hour, prefer the current
+    // occurrence for a live checkout instead of always choosing the first.
+    var current = moment().tz(zone);
+    var minute = 'YYYY-MM-DD HH:mm';
+    // A locked field is frozen at cart creation. Keep live seconds so the
+    // first payment of a shift cannot round back before its opening.
+    if (PosnicPro.local.get('allow_sale_date_edit') === 'false' ||
+        selected.format(minute) === current.format(minute)) return current.toISOString();
+    return selected.toISOString();
 };
 // Super-admin "lock sale date": when the setting is off, the New Sale date is
 // pinned to the current date/time and the picker is disabled, so cashiers can't

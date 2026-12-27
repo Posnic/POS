@@ -909,7 +909,7 @@
 
                                 <div style="max-height: 150px; overflow-y: auto;">
                                     <h6><lang class="lang_openamount_title"> Opening Float</lang></h6>
-                                    <table class="table table-sm table-borderless cash_table" style="width:100%;table-layout:fixed">
+                                    <table class="table table-sm table-borderless cash_table" style="width:100%;table-layout:auto">
                                         <thead>
                                             <tr>
                                         <th scope="col"><lang class="lang_users_title"> User</lang></th>                                               
@@ -919,7 +919,7 @@
                                         <tbody>
                                             <tr>
                                         <td style="white-space:normal;overflow-wrap:anywhere"><span class="register_username register_user_fields" id="register_user"></span></td>
-                                        <td> <span class="sign display-currency">₹</span>&nbsp;<span class="register_opening register_open_fields" id="register_opening_amount"></span></td>
+                                        <td style="width:56%;font-variant-numeric:tabular-nums"><span class="sign display-currency">₹</span> <span style="white-space:nowrap" class="register_opening register_open_fields" id="register_opening_amount"></span></td>
                                         </tr>
                                         </tbody>
                                     </table>
@@ -4836,6 +4836,17 @@
                                                 </fieldset>
 <fieldset class="border rounded p-3 mb-4">
     <legend class="h6"><lang class="lang_quicksale_enable">Quick Sale</lang></legend>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label for="quick_sale_name"><lang class="lang_quick_default_name">Default item name</lang></label>
+            <input id="quick_sale_name" class="form-control" maxlength="100" disabled
+                placeholder="Custom amount" data-t-placeholder="lang_custom_amount" data-search-aliases="quick sale|default item name|custom amount">
+        </div>
+        <div class="col-md-6 mb-3">
+            <label for="quick_sale_method"><lang class="lang_quick_default_method">Default payment method</lang></label>
+            <select id="quick_sale_method" class="form-control" disabled data-search-aliases="quick sale|default payment method|tender"></select>
+        </div>
+    </div>
     <label class="d-block"><input type="checkbox" id="sales_save_quick_items" aria-describedby="quick-save-help"> <lang class="lang_sales_save_quick_items">Save named quick items to Items after payment</lang></label>
     <small class="text-muted" id="quick-save-help"><lang class="lang_sales_save_quick_items_hint">Off by default. Quick Sale and off-menu items stay on the bill. Turn on to add new names after full payment. Existing products and prices stay unchanged.</lang></small>
 </fieldset>

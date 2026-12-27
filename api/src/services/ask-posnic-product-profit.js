@@ -3,13 +3,8 @@
 const { reportableSales } = require('../helpers/reportable-sales');
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 
-const numeric = (input) => ({
-  $cond: [
-    { $in: [{ $type: input }, ['string', 'decimal', 'int', 'long', 'double']] },
-    { $convert: { input, to: 'decimal', onError: null, onNull: null } },
-    null,
-  ],
-});
+const { recordedDecimal: numeric } = require('./ai-assist-recorded-sales');
+const { couponStages } = require('./ai-assist-receipt-allocation');
 
 // Refunds replace the sale lines with their remaining quantities and allocated
 // amounts. Older receipts can retain original lines, so verify the allocation
@@ -31,7 +26,7 @@ function reconciledReturn() {
       {
         $and: [
           { $gt: [{ $size: '$items_return' }, 0] },
-          matches('$items_total', sum('$items', 'total_amount')),
+          { $or: ['$allocationMatches', matches('$items_total', sum('$items', 'total_amount'))] },
           matches('$tax', sum('$items', 'tax_amount')),
           matches('$total_companyprice', sum('$items', 'company_price_total')),
           matches('$items_return_total', sum('$items_return', 'returnArray.itemsTotalAmount')),
@@ -85,6 +80,7 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   const groups = sales.aggregate(
     [
       { $match: match },
+      ...couponStages(),
       {
         $set: {
           allocated: {
@@ -119,7 +115,13 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
           product: { $ifNull: ['$items.item_id', { $ifNull: ['$items.item', '$items.item_sku'] }] },
           label: { $ifNull: ['$items.item_name', { $ifNull: ['$items.name', '$items.item_sku'] }] },
           units: numeric({ $ifNull: ['$items.item_quantity', '$items.quantity'] }),
-          amount: numeric({ $ifNull: ['$items.total_amount', '$items.total'] }),
+          amount: {
+            $cond: [
+              '$allocationMatches',
+              '$items.allocatedAmount',
+              numeric({ $ifNull: ['$items.total_amount', '$items.total'] }),
+            ],
+          },
           tax: numeric('$items.tax_amount'),
           ...(revenueOnly
             ? {}
@@ -163,12 +165,15 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
                 ? []
                 : [{ $gt: ['$cost', 0] }, { $lte: ['$cost', Number.MAX_VALUE] }]),
               '$allocated',
-              ...[
-                'sale_extra_discount',
-                'extra_discount',
-                'coupon_discount_value',
-                'loyalty_redeem_value',
-              ].map((field) => ({ $eq: [numeric({ $ifNull: ['$' + field, 0] }), 0] })),
+              {
+                $or: [
+                  '$allocationMatches',
+                  { $eq: [numeric({ $ifNull: ['$coupon_discount_value', 0] }), 0] },
+                ],
+              },
+              ...['sale_extra_discount', 'extra_discount', 'loyalty_redeem_value'].map((field) => ({
+                $eq: [numeric({ $ifNull: ['$' + field, 0] }), 0],
+              })),
             ],
           },
         },

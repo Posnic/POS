@@ -10,6 +10,20 @@ AI Assist uses this directory for product discovery on the desktop and web. The 
 4. For signed extensions, declare destinations using the extension manifest's existing search contributions. Assist reads the same installation, package digest, lifecycle and operator permission checks as the Extensions page. Registered extension pages and create destinations appear when staff ask for available extensions.
 5. Run `node scripts/build-assist-directory.cjs` from the checkout and commit the inventory. Run `node --test tests/assist-directory.test.js` to catch stale entries and broken references.
 
+## Directions and access
+
+Match a whole menu label before offering navigation. Phrases such as "in my
+shop" and "in our outlet" refer to the current context. Preserve named
+products, locations and dates for a business query. The builder reads the
+sidebar's module and access attributes. A more specific command palette rule
+takes precedence. The API checks current grants each time, and the client
+only links a destination it can resolve in the signed-in operator's menu.
+
+When two sections share a label, ask for the invoice list or invoice
+settings to narrow the answer. A general request can show both destinations
+on separate lines. The register shortcut and the Cash Register tab are one
+destination. A disabled invoice, quote or register feature leads to setup guidance for authorized staff. A label such as "New" needs the section name.
+
 ## What the directory describes
 
 The inventory includes static menu destinations, router patterns, form and report controls, and documented API method/path/operation IDs. It contains no shop records or input values. The operator can ask which fields a customer form takes, how to filter a sales report, which reports exist, and how to contact support or report an issue. Contact support opens the same Help & feedback form as the POS footer.

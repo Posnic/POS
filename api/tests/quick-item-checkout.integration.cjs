@@ -363,3 +363,250 @@ test('first register payment survives eight bill numbers already issued at a sib
   assert.equal(journal.register_sales[0].register_amount, 42);
   assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
 });
+
+test('counter open amount snapshots inclusive tax and tender, replays once and never writes Items', async () => {
+  const quick = require('../src/services/quick-sale');
+  const branch = await db.collection('branches').findOne({ _id: new ObjectId(context.branchId) });
+  const tax = { _id: new ObjectId(), branch_id: branch._id, license: branch.license, name: 'VAT', rate: 20 };
+  await db.collection('grouptax').insertOne(tax);
+  Object.assign(branch, { currencyCode: 'GBP', module_tax_enable: true, default_tax: tax._id,
+    quick_sale_name: 'Delivery', quick_sale_method: 'Cash', printall: true, sales_save_quick_items: true });
+  const config = await quick.configuration(db, branch);
+  const amount = 12.5;
+  const request = {
+    idempotencyKey: require('node:crypto').randomUUID(),
+    quick_sale: { branch: config.branch, currency: 'GBP', digits: 2, tax: config.tax.id,
+      method: 'Cash', name: 'Delivery' },
+    customer_name: 'Walk-in customer', sales_total: amount, payment_mode: 'Cash',
+    multi_payment: { Cash: amount }, cash_received: amount,
+    items: [{ item_id: config.id, item_name: 'Delivery', item_unit: 'qty', item_quantity: 1,
+      item_status: 'instant', sale_inline_item_price: amount, item_price_total: amount,
+      tax: 20, tax_type: 'inclusive' }],
+  };
+  const ctx = { ...context, counterCheckout: true, quickSaleAllowed: true, branchSettings: branch };
+  const submit = (changes = {}, policy = {}) => sales.processSale(structuredClone({ ...request, ...changes }),
+    '', 'Add', { ...ctx, ...policy });
+  const before = await db.collection('items').countDocuments();
+  const count = await db.collection('sales').countDocuments();
+  for (const invalid of [0, -1, 1.001, 1000001, Infinity]) {
+    assert.equal((await submit({ sales_total: invalid, multi_payment: { Cash: invalid } })).status, false);
+  }
+  assert.equal((await submit({}, { quickSaleAllowed: false })).status, false);
+  for (const change of [{ quick_sale_name: 'New' }, { quick_sale_enable: false }, { quick_sale_method: 'Card' }]) {
+    assert.equal((await submit({}, { branchSettings: { ...branch, ...change } })).status, false);
+  }
+  assert.equal((await submit({ items: [...request.items, ...request.items] })).status, false);
+  assert.equal((await submit({}, { branchSettings: { ...branch, register: [{}] } })).status, false);
+  assert.equal(await db.collection('sales').countDocuments(), count);
+  const result = await submit();
+  assert.equal(result.status, true, JSON.stringify(result));
+  assert.equal(result.data.print, true);
+  const saved = await db.collection('sales').findOne({ _id: new ObjectId(result.data.sales_id) });
+  assert.equal(saved.payment_status, 'Paid');
+  assert.equal(saved.sales_total, amount);
+  assert.equal(saved.cash_received, amount);
+  assert.equal(saved.items[0].item_status, 'instant');
+  assert.equal(saved.items[0].item_name, 'Delivery');
+  assert.equal(saved.items[0].tax, 20);
+  assert.equal(saved.items[0].track_inventory, false);
+  const report = require('../src/services/business-metrics').saleContribution(saved, {
+    id: branch._id, license: branch.license, currency: 'GBP', currencyDigits: 2, timezone: 'Europe/London',
+  });
+  assert.equal(report.entries[0].billedSalesMinor, 1250);
+  assert.equal(report.entries[0].completedSales, 1);
+  assert.equal((await submit({ idempotencyKey: require('node:crypto').randomUUID() })).status, true);
+  await db.collection('payment_method').insertOne({ branch_id: branch._id, license: branch.license,
+    payment_field: 'Cash', enabled: false });
+  assert.equal((await submit()).data.duplicate, true);
+  const rejected = await submit({ idempotencyKey: require('node:crypto').randomUUID() });
+  assert.equal(rejected.data.submission_outcome, 'not_saved');
+  assert.equal(await db.collection('sales').countDocuments(), count + 2);
+  const returned = await require('../src/repositories/sale.repository').returnSalesOrder({
+    sales_id: String(saved._id), items: [], items_return: saved.items, extra_discount: 0,
+    extra_discount_type: 'percent', round_off_check: false, print: false,
+  });
+  assert.equal(returned.status, true, JSON.stringify(returned));
+  const refunded = await db.collection('sales').findOne({ _id: saved._id });
+  assert.equal(refunded.sale_process, 'FullReturn');
+  assert.equal(Number(refunded.items_return_total), amount);
+  assert.equal(await db.collection('items').countDocuments(), before);
+});
+
+test('quick tender configuration follows outlet, region, approvals and shop identity', async () => {
+  const quick = require('../src/services/quick-sale');
+  const sales = { write: true };
+  assert.equal(quick.allowed({ access: { sales } }), true);
+  assert.equal(quick.allowed({ access: { sales: { write: false } } }), false);
+  assert.equal(quick.allowed({ access: { sales, pos: { quick_sale: false } } }), false);
+  assert.equal(quick.allowed({ access: { sales, pos_manager_approval: ['quick_sale'] } }), false);
+  const branch = { _id: new ObjectId(), license: new ObjectId(), country: 'IN' };
+  const first = await quick.configuration(db, branch);
+  assert.deepEqual(first.methods, ['Cash', 'Card', 'Upi']);
+  const other = await quick.configuration(db, { ...branch, _id: new ObjectId(), country: 'AU' });
+  assert.deepEqual(other.methods, ['Cash', 'Card']);
+  assert.equal(first.id, other.id);
+  assert.notEqual(first.id, quick.identity(new ObjectId()));
+  await db.collection('payment_method').insertMany([
+    { payment_field: 'Cash', enabled: false },
+    { payment_field: 'Card', terminal: true },
+    { payment_field: 'QR Pay' },
+    { payment_field: 'Bank', requires_reference: true },
+    { payment_field: 'Voucher' },
+  ].map(row => ({ ...row, license: branch.license, branch_id: branch._id })));
+  const configured = await quick.configuration(db, branch);
+  assert.deepEqual(configured.methods, ['Voucher']);
+  assert.equal(configured.method, '');
+  assert.equal(other.method, 'Cash');
+});
+
+test('a stale counter can hold a sale after registers are disabled without changing the old shift', async () => {
+  const branch_id = BaseModel.currentBranch;
+  const license = BaseModel.license;
+  const register_id = new ObjectId();
+  const session = new ObjectId();
+  const registers = db.collection('cashregister');
+  const key = { _id: session };
+  await registers.insertOne({ ...key, register_id, branch_id, license, register_status: 'Closed',
+    register_sales: [], opening_float: 100, closing_expected: 100, closing_counted: 100 });
+  const frozen = await registers.findOne(key);
+  const created = await items.createInstantItem({ items_name: 'Disabled register hold',
+    items_quantity: 1, items_selling_price: '7', items_tax: '0', items_tax_type: 'inclusive' }, context);
+  assert.equal(created.status, true, created.message);
+  const item = await db.collection('items').findOne({ name: 'Disabled register hold' });
+  const bill = { billing_transaction_id: 'disabled-register-hold' };
+  const idempotencyKey = require('node:crypto').randomUUID();
+  const submit = (enabled, counterCheckout = true) => sales.processSale({
+    ...bill, idempotencyKey, register_id: String(session), customer_name: 'Synthetic customer',
+    sales_total: '7', sale_process: 'Hold', payment_mode: '', unpaid: 'true',
+    items: [{ item_id: String(item._id), item_quantity: 1, item_price: 7, item_price_total: 7,
+      total_amount: 7, tax: 0, tax_type: 'inclusive', sales_type: 'instant', instant_status: 'ok' }],
+  }, '', 'Hold', { ...context, counterCheckout, branchSettings: {
+    _id: branch_id, license, cash_register_enable: enabled, register: [{ register_id }],
+  } });
+  const invoices = db.collection('sales');
+  for (const attempt of [() => submit(true), () => submit(undefined), () => submit(false, false)]) {
+    assert.equal((await attempt()).status, false);
+    assert.equal(await invoices.countDocuments(bill), 0);
+  }
+  const result = await submit(false);
+  assert.equal(result.status, true, result.message);
+  const saved = await invoices.findOne(bill);
+  assert.equal(saved.sale_process, 'Hold');
+  assert.equal(saved.payment_status, 'Unpaid');
+  assert.ok(!saved.cashregister_id);
+  assert.equal((await submit(false)).status, true);
+  assert.equal(await invoices.countDocuments(bill), 1);
+  assert.deepEqual(await registers.findOne(key), frozen);
+});
+
+for (const process of ['Hold', 'Add', 'Edit']) {
+  test('an unavailable outlet cannot turn an unpaid ' + process + ' into an unregistered payment', async (t) => {
+    const { runWithRequestContext } = require('../src/utils/request-context');
+    const branches = require('../src/repositories/branch.repository');
+    const lookup = branches.findById;
+    t.after(() => { branches.findById = lookup; });
+    const license = BaseModel.license, branch_id = BaseModel.currentBranch;
+    const scope = { license, currentBranch: branch_id, loggedUser: BaseModel.loggedUser };
+    const counter = { ...context, counterCheckout: true };
+    const created = await items.createInstantItem({ items_name: 'Outlet policy ' + process,
+      items_quantity: 1, items_selling_price: '7', items_tax: '0', items_tax_type: 'inclusive' }, context);
+    assert.equal(created.status, true, created.message);
+    const item = await db.collection('items').findOne({ name: 'Outlet policy ' + process });
+    const order = { billing_transaction_id: 'outlet-policy-' + process };
+    const cart = () => ({ sales_total: '7', customer_name: 'Synthetic customer',
+      items: [{ item_id: String(item._id), item_quantity: 1, item_price: 7, item_price_total: 7,
+        total_amount: 7, tax: 0, tax_type: 'inclusive', sales_type: 'instant', instant_status: 'ok' }] });
+    const invoices = db.collection('sales');
+    const initial = process === 'Edit' ? 'Add' : process;
+    const unpaid = () => ({ ...cart(), payment_mode: '', unpaid: 'true' });
+    const createdOrder = await sales.processSale({ ...order, ...unpaid(), sale_process: initial },
+      '', initial, { ...counter, branchSettings: { cash_register_enable: false } });
+    assert.equal(createdOrder.status, true, createdOrder.message);
+    if (process === 'Edit') {
+      const added = await invoices.findOne(order);
+      const edit = await runWithRequestContext(scope, () => sales.processSale(
+        { ...unpaid(), sale_process: 'Edit' }, String(added._id), 'Edit', counter));
+      assert.equal(edit.status, true, edit.message);
+    }
+    const previous = await invoices.findOne(order);
+    assert.equal(previous.sale_process, process);
+    assert.ok(!previous.cashregister_id);
+    assert.equal(previous.payment_status, 'Unpaid');
+    const payment = () => ({ ...cart(), payment_mode: 'Cash', cash_received: '10',
+      multi_payment: { Cash: 7 }, unpaid: 'false' });
+    const settle = (register_id) => runWithRequestContext(scope, () => sales.processSale(
+      { ...payment(), register_id, sale_process: 'Edit' }, String(previous._id), 'Edit', counter));
+    for (const unavailable of [async () => { throw Error('Simulated outlet outage'); }, async () => null]) {
+      branches.findById = unavailable;
+      const refused = await settle();
+      assert.equal(refused.status, false);
+      assert.match(refused.message, /outlet settings/i);
+      assert.deepEqual(await invoices.findOne(order), previous);
+    }
+    branches.findById = lookup;
+    const outlets = db.collection('branches');
+    const original = await outlets.findOne({ _id: branch_id, license });
+    t.after(() => outlets.replaceOne({ _id: branch_id, license }, original));
+    await outlets.updateOne({ _id: branch_id, license }, {
+      $set: { cash_register_enable: true, register: [{ register_id: new ObjectId() }] },
+    });
+    const stillRequired = await settle();
+    assert.equal(stillRequired.status, false);
+    assert.match(stillRequired.message, /open or resume a register/i);
+    assert.deepEqual(await invoices.findOne(order), previous);
+    await outlets.updateOne({ _id: branch_id, license }, { $set: { cash_register_enable: false } });
+    // The old session can be missing, still open, or absent from the tab.
+    const key = { _id: new ObjectId() };
+    const registers = db.collection('cashregister');
+    if (process === 'Add') {
+      await registers.insertOne({ ...key, branch_id, license, register_id: new ObjectId(),
+        register_status: 'Opened', current_user_id: BaseModel.loggedUser,
+        lock_device_id: 'unknown', opening_float: 20, register_sales: [] });
+      t.after(() => registers.deleteOne(key));
+    }
+    const before = await registers.findOne(key);
+    const beforeProfile = global.process.env.POSNIC_MANAGED_PROFILE;
+    global.process.env.POSNIC_MANAGED_PROFILE = 'training';
+    try {
+      const managed = await settle(process === 'Edit' ? undefined : String(key._id));
+      assert.equal(managed.status, false);
+      assert.match(managed.message, /assigned register/i);
+      assert.deepEqual(await invoices.findOne(order), previous);
+      assert.deepEqual(await registers.findOne(key), before);
+    } finally {
+      if (beforeProfile === undefined) delete global.process.env.POSNIC_MANAGED_PROFILE;
+      else global.process.env.POSNIC_MANAGED_PROFILE = beforeProfile;
+    }
+    const settled = await settle(process === 'Edit' ? undefined : String(key._id));
+    assert.deepEqual(await registers.findOne(key), before);
+    assert.equal(settled.status, true, settled.message);
+    const paid = await invoices.findOne(order);
+    assert.equal(paid.payment_status, 'Paid');
+    assert.ok(!paid.cashregister_id);
+    assert.equal(await invoices.countDocuments(order), 1);
+  });
+}
+
+test('a new counter payment needs a successful outlet lookup even with a cached disabled setting', async (t) => {
+  const branches = require('../src/repositories/branch.repository');
+  const lookup = branches.findById;
+  t.after(() => { branches.findById = lookup; });
+  const created = await items.createInstantItem({ items_name: 'Outlet policy checkout',
+    items_quantity: 1, items_selling_price: '7', items_tax: '0', items_tax_type: 'inclusive' }, context);
+  assert.equal(created.status, true, created.message);
+  const item = await db.collection('items').findOne({ name: 'Outlet policy checkout' });
+  const order = { billing_transaction_id: 'outlet-policy-checkout' };
+  for (const unavailable of [async () => null, async () => { throw Error('Simulated outlet outage'); }]) {
+    branches.findById = unavailable;
+    const counter = await sales.enrichSaleContext({ ...context, counterCheckout: true,
+      branchSettings: { cash_register_enable: false } });
+    const result = await sales.processSale({ ...order, sales_total: '7', customer_name: 'Synthetic',
+      payment_mode: 'Cash', cash_received: '10', multi_payment: { Cash: 7 },
+      items: [{ item_id: String(item._id), item_quantity: 1, item_price: 7, item_price_total: 7,
+        total_amount: 7, tax: 0, tax_type: 'inclusive', sales_type: 'instant', instant_status: 'ok' }],
+    }, '', 'Add', counter);
+    assert.equal(result.status, false);
+    assert.match(result.message, /outlet settings/i);
+    assert.equal(await db.collection('sales').countDocuments(order), 0);
+  }
+});

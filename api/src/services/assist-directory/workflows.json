@@ -1,11 +1,47 @@
 [
   {
     "page": "lowstockitems",
+    "mobileReport": {
+      "prompt": "Show low stock",
+      "guide": "Use “Show low stock” for this branch’s list."
+    },
     "actionAccess": [["item", "write"], ["receiving", "write"]],
-    "readOnlyGuide": "Open Low Stock to see what’s running low in this branch.",
+    "readOnlyGuide": "Open Low Stock for this branch.",
     "operation": "get_items_itemLowStockTable",
     "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
-    "guide": "Open Low Stock to see what’s running low in this branch.\nSelect Restock beside an item to add it to your list."
+    "guide": "Open Low Stock for this branch.\nSelect Restock beside the item."
+  },
+  {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["items below minimum stock"],
+    "guide": "Open Low Stock.\nLook for quantities below the reorder point.",
+    "mobileReport": {
+      "prompt": "Show items below minimum stock",
+      "guide": "Use “Show items below minimum stock” to see only shortages in this branch."
+    }
+  },
+  {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["items at minimum stock"],
+    "guide": "Open Low Stock.\nLook for quantities equal to the reorder point.",
+    "mobileReport": {
+      "prompt": "Show items at minimum stock",
+      "guide": "Use “Show items at minimum stock” to see exact matches in this branch."
+    }
+  },
+  {
+    "page": "items",
+    "aliases": ["item reorder point"],
+    "actionAccess": [["item", "write"]],
+    "guide": "Open Items and edit the product.\nSet its Reorder point and save.",
+    "readOnlyGuide": "Ask someone with permission to edit items to change the product’s Reorder point."
+  },
+  {
+    "page": "items",
+    "aliases": ["out of stock report", "out of stock items", "items out of stock", "items that are out of stock", "sold out items", "out of stock products", "products that are out of stock"],
+    "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
   },
   {
     "page": "settings/cashbook",

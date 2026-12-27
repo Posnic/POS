@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Valfritt belopp",
+  "lang_record_sale": "Registrera försäljning",
+  "lang_quick_default_name": "Standardnamn för vara",
+  "lang_quick_default_method": "Standardbetalningsmetod",
   "lang_lv_subitems": "Lägg till action och group_sku. Använd ett unikt SubItem_SKU per rad. Huvudvarans koder och streckkoder ignoreras. Ange kg eller g i unit vid viktförsäljning. Ta bort tomma rader.",
   "lang_lv_1_change_n_unchanged": "Ändringar 1 · Ingen förändring {n}",
   "lang_lv_1_change_saved": "Sparad · Ändringar 1",

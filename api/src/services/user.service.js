@@ -400,9 +400,11 @@ class UsersService {
         };
       }
 
+      const active = require('../utils/tenant-context').activeAssignment(licenseId);
       const branch = await Branch.findOne({
         _id: branchId,
         license: licenseId,
+        ...active,
       }).lean();
 
       if (!branch) {
@@ -420,6 +422,7 @@ class UsersService {
         return { status: false, data: null, message: 'This branch is unavailable on this device.' };
       }
       const membership = {
+        ...active,
         _id: userId,
         license: licenseId,
         'branch_access.branch_id': branch._id,

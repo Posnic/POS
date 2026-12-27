@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Poljuben znesek",
+  "lang_record_sale": "Zabeleži prodajo",
+  "lang_quick_default_name": "Privzeto ime izdelka",
+  "lang_quick_default_method": "Privzeti način plačila",
   "lang_lv_subitems": "Dodajte action in group_sku. Za vsako vrstico uporabite enoličen SubItem_SKU. Šifre in črtne kode glavnega izdelka se prezrejo. Pri prodaji po teži v unit vnesite kg ali g. Odstranite prazne vrstice.",
   "lang_lv_1_change_n_unchanged": "Spremembe 1 · Brez sprememb {n}",
   "lang_lv_1_change_saved": "Shranjeno · Spremembe 1",

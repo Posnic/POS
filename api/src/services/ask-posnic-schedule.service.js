@@ -1009,6 +1009,76 @@ function setupFromQuestion(question) {
   return draft;
 }
 
+function clockReply(question) {
+  const text = question.trim().replace(/\s+/g, ' ');
+  const match =
+    /^(?:please )?(?:(?:make|change|move|set) (?:it|that|the time)(?: to)? |instead )?(?:at )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)(?: instead)?(?: please)?[.!?]*$/i.exec(
+      text
+    );
+  if (!match || (/^\d+$/.test(match[1]) && !/\bat\b/i.test(text))) return null;
+  return match[1].replace(/([ap])\.? ?m\.?$/i, '$1m');
+}
+
+// Only revise the latest unsaved preview. Keep the same create request so
+// submitting two versions cannot schedule duplicate deliveries.
+async function reviseClock(question, previous, context) {
+  const time = clockReply(question);
+  if (!time) return null;
+  const last = await previous();
+  const draft = last?.schedule_setup || last?.pending_schedule_clock;
+  const requestId = last?.schedule_request_id;
+  if (
+    last?.intent !== 'schedule_setup' ||
+    !draft ||
+    !requestId ||
+    !FREQUENCIES.has(draft.frequency) ||
+    !supportsReport(draft.report)
+  )
+    return null;
+  const { license, branch_id, user_id } = draft;
+  if (
+    license !== String(context.licenseId) ||
+    branch_id !== String(context.branchId) ||
+    user_id !== String(context.userId) ||
+    !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)
+  )
+    return null;
+  const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  if (
+    await col.findOne(
+      {
+        license,
+        branch_id,
+        user_id,
+        source: { $ne: 'messaging' },
+        preview_request_id: requestId,
+      },
+      { projection: { _id: 1 } }
+    )
+  )
+    return { saved: true };
+  const clock = deliveryClock('at ' + time, draft.frequency, []);
+  const revised = {};
+  for (const key of [
+    'report',
+    'frequency',
+    'weekday',
+    'channel',
+    'stock_alert',
+    'exceptions_only',
+    'proposal_limit',
+    'stale_hours',
+    'decline_percent',
+    'expiry_days',
+    'expiry_alert',
+  ]) {
+    if (Object.hasOwn(draft, key)) revised[key] = draft[key];
+  }
+  if (clock.clarification)
+    return { draft: clock, pending: { ...revised, license, branch_id, user_id }, requestId };
+  return { draft: { ...revised, ...clock }, requestId };
+}
+
 function nextRun(schedule, from = new Date()) {
   if (schedule.report === 'stockout_alert' && schedule.frequency === 'watch')
     return new Date(+from + 60000);
@@ -1340,6 +1410,7 @@ async function save(context, input, resume) {
       );
     const visible = { ...result };
     delete visible.create_fingerprint;
+    delete visible.preview_request_id;
     delete visible.execution_owner;
     delete visible.running_claim;
     delete visible.recovery;
@@ -1348,7 +1419,13 @@ async function save(context, input, resume) {
   }
   doc.created_at = new Date();
   try {
-    const result = await col.insertOne(doc);
+    // Retain only the opaque preview reference on the saved row. A time
+    // correction can find its own report without reconstructing its Mongo ID.
+    const row =
+      doc.create_fingerprint && !doc.source
+        ? { ...doc, preview_request_id: input.request_id }
+        : doc;
+    const result = await col.insertOne(row);
     delete doc.create_fingerprint;
     return { ...doc, _id: result.insertedId };
   } catch (error) {
@@ -1364,6 +1441,7 @@ async function save(context, input, resume) {
       {
         projection: {
           create_fingerprint: 0,
+          preview_request_id: 0,
           execution_owner: 0,
           running_claim: 0,
           recovery: 0,
@@ -1392,6 +1470,7 @@ async function list(context, mine = false, projection) {
       {
         projection: projection || {
           create_fingerprint: 0,
+          preview_request_id: 0,
           execution_owner: 0,
           running_claim: 0,
           recovery: 0,
@@ -1919,6 +1998,8 @@ module.exports = {
   managementRequest,
   managementSummary,
   setupFromQuestion,
+  reviseClock,
+  clockReply,
   save,
   pause,
   requestRun,

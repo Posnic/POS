@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Сума по избор",
+  "lang_record_sale": "Запиши продажбата",
+  "lang_quick_default_name": "Име на артикул по подразбиране",
+  "lang_quick_default_method": "Начин на плащане по подразбиране",
   "lang_lv_subitems": "Добавете action и group_sku. Използвайте уникален SubItem_SKU на всеки ред. Кодовете и баркодовете на основния артикул се пропускат. За тегло въведете kg или g в unit. Премахнете празните редове.",
   "lang_lv_1_change_n_unchanged": "Промени 1 · Без промяна {n}",
   "lang_lv_1_change_saved": "Запазено · Промени 1",

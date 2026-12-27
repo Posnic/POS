@@ -1,4 +1,8 @@
 {
+  "lang_custom_amount": "Προσαρμοσμένο ποσό",
+  "lang_record_sale": "Καταχώριση πώλησης",
+  "lang_quick_default_name": "Προεπιλεγμένο όνομα είδους",
+  "lang_quick_default_method": "Προεπιλεγμένος τρόπος πληρωμής",
   "lang_lv_subitems": "Προσθέστε action και group_sku. Χρησιμοποιήστε διαφορετικό SubItem_SKU σε κάθε γραμμή. Οι κωδικοί και τα barcode του κύριου προϊόντος αγνοούνται. Για βάρος βάλτε kg ή g στο unit. Αφαιρέστε τις κενές γραμμές.",
   "lang_lv_1_change_n_unchanged": "Αλλαγές 1 · Καμία αλλαγή {n}",
   "lang_lv_1_change_saved": "Αποθηκεύτηκε · Αλλαγές 1",

@@ -313,8 +313,8 @@ test('actual desktop preparation negotiates, publishes and replaces item ranking
     remoteDb = client.db('ranking_cloud');
   const agentDb = syncClient.db(localDb.databaseName),
     gatewayDb = syncClient.db(remoteDb.databaseName);
-  const day = '2026-09-28';
   let at = Date.now();
+  const day = new Date(at - 86400000).toISOString().slice(0, 10);
   const now = () => at;
   await localDb.collection('branches').insertOne(branch);
   await remoteDb.collection('branches').insertOne(branch);
@@ -431,6 +431,39 @@ test('actual desktop preparation negotiates, publishes and replaces item ranking
     );
     assert.deepEqual(visible.itemInsights, first.summary.itemInsights);
     assert.equal(visible.freshness.complete, false);
+    // Item 24 paid full price. Item 25 alone earned a 40-unit discount.
+    // Proportional allocation would reverse their ranking.
+    at += 6 * 60000;
+    const items = [
+      { ...invoice.items[23], total_amount: 90 },
+      { ...invoice.items[24], total_amount: 120, item_quantity: 3 },
+    ];
+    await localDb.collection('sales').insertOne({
+      ...invoice,
+      _id: new ObjectId(),
+      updated_date: new Date(at),
+      items,
+      sales_total: 170,
+      coupon_discount_value: 40,
+      coupon_pricing: {
+        version: 1,
+        currencyDigits: 2,
+        paidMinor: 17000,
+        discountMinor: 4000,
+        lineDiscountMinor: [0, 4000],
+        receipt: [
+          { key: items[0].item_id, units: 1000, paid: 9000 },
+          { key: items[1].item_id, units: 3000, paid: 8000 },
+        ],
+      },
+    });
+    const promoted = await publishCycle();
+    assert.equal(promoted.sequence, first.sequence + 1);
+    assert.equal(promoted.summary.salesAfterReturnsMinor, 49400);
+    assert.deepEqual(
+      promoted.summary.itemInsights.items.slice(0, 2).map((item) => item.salesAfterReturnsMinor),
+      [11400, 10500]
+    );
     // A later imported invoice without trustworthy item facts must remove the
     // old top list rather than silently dropping that invoice from ranking.
     at += 6 * 60000;
@@ -442,8 +475,8 @@ test('actual desktop preparation negotiates, publishes and replaces item ranking
       updated_date: new Date(at),
     });
     const second = await publishCycle();
-    assert.equal(second.sequence, first.sequence + 1);
-    assert.equal(second.summary.salesAfterReturnsMinor, 33400);
+    assert.equal(second.sequence, promoted.sequence + 1);
+    assert.equal(second.summary.salesAfterReturnsMinor, 50400);
     assert.equal(second.summary.itemInsights.state, 'incomplete');
     assert.equal(second.summary.itemInsights.unavailableSales, 1);
     assert.deepEqual(second.summary.itemInsights.items, []);

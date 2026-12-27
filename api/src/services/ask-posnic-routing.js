@@ -1184,6 +1184,12 @@ function providerTools(reports, operation, targets, customerView, enquiries) {
       .map((key) => reportCapabilities[key]?.person)
       .filter(Boolean)
   );
+  const purchaseFields = {};
+  for (const key of Object.keys(reports)) {
+    const filter = reportCapabilities[key]?.purchaseFilter;
+    if (filter && !purchaseFields[filter])
+      purchaseFields[filter] = reportParameters(key).properties[filter];
+  }
   return [
     ...['cashier', 'customer'].map((subject) =>
       subject === 'customer' && customerView
@@ -1250,7 +1256,11 @@ function providerTools(reports, operation, targets, customerView, enquiries) {
         : 'Read shop data. ' + reportGuidance(reports),
       {
         report: { type: 'string', enum: Object.keys(reports) },
-        period: { type: 'string', enum: periods },
+        period: {
+          type: 'string',
+          enum: purchaseFields.product ? [...periods, 'last six months'] : periods,
+        },
+        ...purchaseFields,
         ...Object.fromEntries([...people].map((field) => [field, literal])),
       },
       ['report']
@@ -3020,14 +3030,22 @@ async function clarify(question, kind, context, ask = ai.ask) {
       !require('./ai-assist-profit-drivers').supported(question)
     )
       return fallback;
-    if (
-      plan.report === 'supplierBalances' &&
-      (plan.period ||
-        /\b(?:overdue|late|yesterday|today|tomorrow|last|before|after|except|excluding|record|transfer|pay|send|named|between|month|week|year|from|for|only|above|below|over|under)\b/i.test(
-          question
-        ))
-    )
-      return fallback;
+    const purchaseScope =
+      capability.purchaseFilter &&
+      require('./ai-assist-purchase-scope').validate(
+        question,
+        plan,
+        capability.purchaseFilter,
+        properties
+      );
+    if (capability.purchaseFilter && !purchaseScope)
+      return {
+        mode: 'clarification',
+        answer:
+          capability.purchaseFilter === 'product'
+            ? 'Which product should I compare? Give its full name or SKU.'
+            : 'Which supplier balance should I check? Give the full supplier name.',
+      };
     if (plan.report === 'marginReview' && !require('./ai-assist-margin-review').target(question))
       return fallback;
     if (
@@ -3149,6 +3167,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
           ? { profile: reportCapabilities[plan.report].profile }
           : {}),
         ...(plan.employeeName ? { employeeName: plan.employeeName } : {}),
+        ...purchaseScope,
       },
     };
   } catch {

@@ -794,6 +794,7 @@ PosnicPro.registers = {
             sheet.find('.print_registeropendate').text(data.register_opendate);
             sheet.find('.print_registerclosedate').text(data.register_closedate);
             sheet.find('.print_register_session').text(data._id);
+            sheet.find('.print_register_currency').text(data.currencyCode || '');
             sheet.find('.print_register_actor').text(data.register_closed_by || '—');
             sheet.find('.print_register_note').text(data.payment_note || '—');
             sheet.find('.print_register_reason').text(data.closing_reason || '—');
