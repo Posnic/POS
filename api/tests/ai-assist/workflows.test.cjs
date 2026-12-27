@@ -14306,6 +14306,33 @@ test('scoped menu directions stay short across editions and distinguish matching
   }
 });
 
+test('partial receiving directions explain outstanding quantities and respect purchase access',async()=>{
+  const question='How do I receive part of a purchase order?';
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const prompt of [question,'Can I get a portion of my purchase order delivered?',
+      'How to partially receive a PO?', 'How can we record a partial delivery against our purchase order?']){
+      const reply=await ask(prompt);
+      assert.equal(reply.mode,'purchase_guide',prompt+' '+reply.answer);
+      assert.match(reply.answer,/Purchases.*Receive.*Partially.*\n.*zero/);
+      assert.ok(!reply.action&&!reply.proposal&&!reply.citations);
+    }
+  }
+  const staff=()=>post('ask',{question},{bearer:staffToken});
+  const grant=(read,write)=>db.collection('users').updateOne({_id:cashier},
+    {$set:{'access.receiving.read':read,'access.receiving.write':write}});
+  await grant(false,false);
+  const denied=await staff();
+  assert.match(denied.answer,/admin for access to Purchases/);
+  assert.equal(denied.link,undefined);
+  await grant(true,false);
+  assert.match((await staff()).answer,/Ask someone/);
+  await grant(true,true);
+  assert.match((await staff()).answer,/Set other lines to zero/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.pos.purchase_receive':false}});
+  assert.match((await staff()).answer,/Ask someone/);
+});
+
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
   for(const edition of [false,true]){
     cloud=edition;

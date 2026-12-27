@@ -15,8 +15,28 @@ const fail = (message, statusCode = 400) => {
   throw Object.assign(new Error(message), { statusCode });
 };
 
-function guidance(text, community) {
+function guidance(text, community, user, features) {
   const question = text.trim();
+  const receipt = question
+    .toLowerCase()
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(
+      /^(?:how (?:to|(?:do|can|should) (?:i|we))|can (?:i|we)|where (?:do|can) (?:i|we)) /,
+      ''
+    );
+  if (
+    /^(?:how|where|can) /i.test(question) &&
+    /^(?:(?:receive|get|accept) (?:only )?(?:a )?(?:part|portion|some) of (?:an? |the |my |our )?(?:purchase(?: order)?|po)(?: delivered)?|partially receive (?:an? |the |my |our )?(?:purchase(?: order)?|po)|(?:record|enter|receive) (?:a )?partial (?:delivery|receipt|shipment)(?: (?:for|against|on) (?:an? |the |my |our )?(?:purchase(?: order)?|po))?)$/.test(
+      receipt
+    )
+  )
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'partial purchase receipt'
+    );
   const instructions =
     /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|where (?:do i|can i|to)) (?:receive|record|enter|log|accept) (?:part of |some of |only part of )?(?:a |an |my |the )?(?:partial |open )?(?:purchase(?: order)?|goods(?: received)?|delivery|shipment|supplier delivery|stock|items)(?: from (?:a |my |the )?supplier)?[.!?]*$/i.test(
       question
