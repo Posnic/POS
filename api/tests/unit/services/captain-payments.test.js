@@ -70,7 +70,23 @@ test.each([
   const key = { _id: sale._id };
   await sales.updateOne(key, { $set: { sale_process: 'Hold' } });
   const original = await guard.beginEdit(db, sale);
+  const drawer = new ObjectId();
+  await db.collection('users').insertOne({
+    _id: user,
+    license,
+    activate: true,
+    usertype: 'cashier',
+    branch_access: [{ branch_id: branch }],
+    registers: [{ register_id: drawer }],
+  });
+  await db
+    .collection('branches')
+    .updateOne(
+      { _id: branch, license },
+      { $set: { cash_register_enable: true, register: [{ register_id: drawer }] } }
+    );
   const session = {
+    register_id: drawer,
     _id: new ObjectId(),
     license,
     branch_id: branch,
