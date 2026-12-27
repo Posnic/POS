@@ -22,6 +22,16 @@ const {
 
 const PARKED_TIMEOUT_MS = 120000;
 
+// Check inside the write so a claim acquired after reading the shift still wins.
+const noPendingPayments = {
+  'invoice_payment_locks.0': { $exists: false },
+  'refund_locks.0': { $exists: false },
+  'captain_payment_locks.0': { $exists: false },
+  'checkout_locks.0': { $exists: false },
+  'parked_checkout_locks.0': { $exists: false },
+  'payment_correction_locks.0': { $exists: false },
+};
+
 class RegisterRepository {
   constructor(model) {
     this.model = model || new RegisterModel();
@@ -51,6 +61,30 @@ class RegisterRepository {
       links == null ||
       (Array.isArray(links) &&
         (!links.length || links.some((link) => registerLinkId(link) === String(registerId))))
+    );
+  }
+
+  async canStartPayment(registerId, branchId, licenseId, userId, deviceId) {
+    const owner = await this.validateSessionOwner(registerId, userId, deviceId, {
+      acquire: false,
+      branchId,
+      licenseId,
+    });
+    if (!owner.status) return false;
+    const branches = await this.model.getCollection('branches');
+    const branch = await branches.findOne(
+      { _id: branchId, license: licenseId },
+      { projection: { register: 1, cash_register_enable: 1 } }
+    );
+    if (!branch || branch.cash_register_enable === false) return false;
+    // Legacy outlets may predate register lists. A configured list is authoritative.
+    return (
+      branch.register == null ||
+      (Array.isArray(branch.register) &&
+        branch.register.some(
+          (row) =>
+            String(row?.register_id || row?.id || row?._id) === String(owner.data.register_id)
+        ))
     );
   }
 
@@ -647,7 +681,7 @@ class RegisterRepository {
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
-        // A DIFFERENT user is locked out. The SAME user always resumes: web
+        // A DIFFERENT user is locked out. The SAME user can resume: web
         // device ids derive from ip+user-agent, which changes across browsers
         // and networks, so matching on device here locked people out of their
         // own session (single-user shop, one register, refused as "another
@@ -676,6 +710,7 @@ class RegisterRepository {
             register_status: REGISTER_STATUS.OPENED,
             current_user_id: document.current_user_id ?? null,
             lock_device_id: document.lock_device_id ?? null,
+            ...(moved ? noPendingPayments : {}),
           },
           {
             ...(moved ||
@@ -1276,12 +1311,7 @@ class RegisterRepository {
           license: licenseToMatch,
           ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
-          'invoice_payment_locks.0': { $exists: false },
-          'refund_locks.0': { $exists: false },
-          'captain_payment_locks.0': { $exists: false },
-          'checkout_locks.0': { $exists: false },
-          'parked_checkout_locks.0': { $exists: false },
-          'payment_correction_locks.0': { $exists: false },
+          ...noPendingPayments,
           // Keep the close conditional on the exact journal read, even on standalone MongoDB.
           ...journal,
           // A count saved after the close calculation requires a fresh close.
@@ -2000,6 +2030,11 @@ class RegisterRepository {
     if (sourceProcess) lock.sourceProcess = sourceProcess;
     if (replace) lock.replacePending = true;
     if (partial) lock.partial = true;
+    if (
+      registerId &&
+      !(await this.canStartPayment(registerId, branchId, licenseId, userId, deviceId))
+    )
+      throw Object.assign(new Error(ERROR_MESSAGES.UNAUTHORIZED), { statusCode: 403 });
     const claimed = await collection.updateOne(
       {
         ...scope,
@@ -2258,6 +2293,8 @@ class RegisterRepository {
   async reserveCheckout({ registerId, branchId, licenseId, userId, deviceId, sale, entry }) {
     const collection = await this.model.getCollection('cashregister');
     const session = { _id: new ObjectId(registerId), branch_id: branchId, license: licenseId };
+    if (!(await this.canStartPayment(registerId, branchId, licenseId, userId, deviceId)))
+      return null;
     const lock = { sale, entry, started: new Date(), attempt: new ObjectId() };
     const ids = [sale, String(sale)];
     const result = await collection.updateOne(
