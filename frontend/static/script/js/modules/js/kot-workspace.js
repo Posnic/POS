@@ -487,27 +487,137 @@
     }
 
     async function split(table) {
-        const snapshot = await request('get', 'sales/guestBills/table', { branchId: branch(), ...(table.startsWith('takeaway:') ? {saleId:table.slice(9)} : {table_number:table}) });
+        const scope = branch();
+        const snapshot = await request('get', 'sales/guestBills/table', { branchId: scope, ...(table.startsWith('takeaway:') ? {saleId:table.slice(9)} : {table_number:table}) });
+        if (branch() !== scope) return;
         const d = dialog('Split payment', table.startsWith('takeaway:') ? { dine_type: 'Take away' } : { table_number: table });
+        d.classList.add('kot-share-dialog');
         d.querySelector('[type=submit]').textContent = text('Review payment');
         d.querySelector('section').innerHTML = field('Guests', 'guests', snapshot.guests, 'type="number" min="2" max="20" step="1" required') +
             '<label>' + esc(text('Split by')) + '<select name="mode"><option value="equal">' + esc(text('Equal shares')) + '</option><option value="items">' + esc(text('Items')) + '</option></select></label><div data-allocations></div>';
-        function allocations() {
-            const count = Number(d.querySelector('[name=guests]').value);
-            const byItem = d.querySelector('[name=mode]').value === 'items';
-            d.querySelector('[data-allocations]').innerHTML = !byItem || count < 2 || count > 20 ? '' : snapshot.lines.map((line, i) =>
-                '<label>' + esc(line.quantity + ' × ' + line.name) + '<select name="line' + i + '"><option value="all">' + esc(text('Share equally')) + '</option>' + Array.from({ length: count }, (_, g) => '<option value="' + g + '">' + esc(text('Guest') + ' ' + (g + 1)) + '</option>').join('') + '</select></label>').join('');
-        }
         const guests = d.querySelector('[name=guests]');
-        guests.onchange = allocations;
+        const mode = d.querySelector('[name=mode]');
+        const list = d.querySelector('[data-allocations]');
+        const choices = new Map();
+        const guestName = index => text('Guest') + ' ' + (index + 1);
+        const validCount = () => guests.validity.valid && Number.isInteger(guests.valueAsNumber);
+        const assigned = line => choices.get(line.id) ?? 'all';
+        const missing = line => assigned(line) !== 'all' && assigned(line) >= guests.valueAsNumber;
+        const selectGuest = text('Select') + ' · ' + text('Guest');
+        const optionLabel = value => value === 'all' ? text('Share equally') : guestName(value);
+        let locale;
+        try { [locale] = Intl.getCanonicalLocales((document.documentElement.lang || navigator.language || 'en').replace(/_/g,'-')); }
+        catch { locale = 'en'; }
+        const qty = new Intl.NumberFormat(locale,{maximumFractionDigits:12});
+        const picker = document.createElement('div');
+        picker.className = 'kot-share-picker';
+        picker.id = 'kot-share-picker';
+        picker.innerHTML = '<input type="search" autocomplete="off" aria-label="' + esc(text('Search')) +
+            '" placeholder="' + esc(text('Search')) + '"><div role="group"></div><p role="status" hidden>' +
+            esc(P.i18n.t('lang_no_matches','No matches.')) + '</p>';
+        const search = picker.querySelector('input'), options = picker.querySelector('[role=group]');
+        let trigger;
+        function dismiss(restore = false) {
+            if (!trigger) return;
+            const button = trigger;
+            trigger = null;
+            button.setAttribute('aria-expanded','false');
+            picker.remove();
+            if (restore) button.focus();
+        }
+        function allocations() {
+            dismiss();
+            list.replaceChildren();
+            if (mode.value !== 'items' || !validCount()) return;
+            snapshot.lines.forEach((line,i) => {
+                const row = document.createElement('div');
+                row.className = 'kot-share-row';
+                const label = qty.format(line.quantity) + ' × ' + line.name;
+                const amount = Number.isSafeInteger(line.amountMinor) && window.CaptainMoney
+                    ? CaptainMoney.format(CaptainMoney.fromMinor(line.amountMinor,snapshot),snapshot,locale) : '';
+                row.innerHTML = '<div id="kot-dish-' + i + '"><bdi>' + esc(label) + '</bdi>' +
+                    (amount ? '<strong translate="no"><bdi>' + esc(amount) + '</bdi></strong>' : '') + '</div>' +
+                    '<button type="button" data-dish="' + i + '" id="kot-owner-' + i + '" aria-labelledby="kot-dish-' +
+                    i + ' kot-owner-' + i + '" aria-expanded="false" aria-invalid="' + missing(line) + '">' +
+                    esc(missing(line) ? selectGuest : optionLabel(assigned(line))) + '</button>';
+                list.append(row);
+            });
+        }
+        function browse(button) {
+            if (trigger === button) return dismiss(true);
+            dismiss();
+            trigger = button;
+            const line = snapshot.lines[Number(button.dataset.dish)];
+            trigger.setAttribute('aria-expanded','true');
+            options.setAttribute('aria-labelledby','kot-dish-' + button.dataset.dish);
+            search.value = '';
+            picker.querySelector('[role=status]').hidden = true;
+            options.replaceChildren();
+            for (const value of ['all', ...Array.from({length:guests.valueAsNumber},(_,i)=>i)]) {
+                const choice = document.createElement('button');
+                choice.type = 'button';
+                choice.textContent = optionLabel(value);
+                choice.setAttribute('aria-pressed',String(value === assigned(line)));
+                choice.onclick = () => {
+                    choices.set(line.id,value);
+                    d.querySelector('[role=alert]').textContent = '';
+                    button.textContent = optionLabel(value);
+                    button.setAttribute('aria-invalid','false');
+                    dismiss(true);
+                };
+                options.append(choice);
+            }
+            button.after(picker);
+            search.focus();
+        }
+        list.addEventListener('click', event => {
+            const button = event.target.closest('[data-dish]');
+            if (button) browse(button);
+        });
+        d.addEventListener('focusin', event => {
+            if (trigger && event.target !== trigger && !picker.contains(event.target)) dismiss();
+        });
+        search.oninput = () => {
+            const term = search.value.trim().toLocaleLowerCase();
+            for (const option of options.children) option.hidden = !option.textContent.toLocaleLowerCase().includes(term);
+            picker.querySelector('[role=status]').hidden = !!options.querySelector('button:not([hidden])');
+        };
+        picker.onkeydown = event => {
+            if (event.isComposing) return;
+            const visible = Array.from(options.querySelectorAll('button:not([hidden])'));
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                dismiss(true);
+            } else if (event.key === 'Enter' && event.target === search) {
+                event.preventDefault();
+                if (!event.repeat) visible[0]?.click();
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const index = visible.indexOf(event.target);
+                const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? visible.length - 1 : index - 1;
+                visible[(next + visible.length) % visible.length]?.focus();
+            }
+        };
+        guests.onchange = mode.onchange = allocations;
         guests.focus();
         guests.select();
-        d.querySelector('[name=mode]').onchange = allocations;
-        d.save(async form => {
-            const count = Number(form.get('guests'));
-            const plan = { mode: form.get('mode'), guests: Array.from({ length: count }, (_, i) => text('Guest') + ' ' + (i + 1)), allocations: {} };
-            snapshot.lines.forEach((line, i) => { plan.allocations[line.id] = plan.guests.map((_, g) => form.get('line' + i) === 'all' || Number(form.get('line' + i)) === g ? 1 : 0); });
-            await CaptainPayments.open(table, branch(), { revision: snapshot.revision, plan });
+        d.save(async () => {
+            const count = guests.valueAsNumber;
+            const plan = { mode: mode.value, guests: Array.from({length:count},(_,i)=>guestName(i)), allocations:{} };
+            if (plan.mode === 'items') {
+                const invalid = snapshot.lines.findIndex(missing);
+                if (invalid >= 0) {
+                    list.querySelector('[data-dish="' + invalid + '"]')?.focus();
+                    throw new Error(selectGuest);
+                }
+                for (const line of snapshot.lines) {
+                    const value = assigned(line);
+                    plan.allocations[line.id] = plan.guests.map((_,g)=>value === 'all' || value === g ? 1 : 0);
+                }
+            }
+            if (branch() !== scope) throw new Error(text('Permission is required'));
+            await CaptainPayments.open(table, scope, { revision: snapshot.revision, plan });
         });
     }
     function mount(sale) {
@@ -588,6 +698,24 @@
         style.textContent += '.kot-handover-dialog section{min-height:0}.kot-handover-dialog header,.kot-handover-dialog footer{flex-shrink:0}.kot-staff-help{font-size:14px;color:var(--theme-text-muted,#66758a);margin:0 0 12px}.kot-staff-list{max-height:320px;overflow:auto;display:grid;gap:8px;padding:3px}.kot-handover-dialog .kot-staff-choice{display:flex;align-items:center;gap:12px;margin:0;padding:14px;border:1px solid var(--theme-border-color,#dce3ed);border-radius:10px;cursor:pointer}.kot-staff-choice:hover,.kot-staff-choice:has(input:checked){background:var(--theme-table-row-hover,#eef5ff);border-color:#0969da}.kot-handover-dialog .kot-staff-choice input[type=radio]{width:18px;height:18px;min-height:18px;margin:0;padding:0;flex:none;accent-color:#0969da}.kot-staff-choice span{min-width:0;overflow-wrap:anywhere}.kot-staff-choice strong{font-size:16px}.kot-staff-choice small{display:block;margin-top:4px;font-size:13px;color:var(--theme-text-muted,#66758a)}.kot-handover-dialog [hidden]{display:none!important}';
     style.textContent += '.kot-transfer-dialog .kot-action-context{overflow-wrap:anywhere}.kot-transfer-fields .select2-container{margin-top:6px}.kot-transfer-dialog .select2-selection--single{display:flex;align-items:center;min-height:46px;height:auto;border-radius:8px}.kot-transfer-dialog .select2-selection--single .select2-selection__rendered{white-space:normal;overflow-wrap:anywhere}.kot-transfer-dialog .select2-selection--single .select2-selection__arrow{height:100%}.kot-transfer-dialog .select2-results__option{min-height:44px;overflow-wrap:anywhere}.kot-transfer-dialog .select2-results__options{max-height:min(180px,30vh)}';
     style.textContent += '.kot-workspace-allergy{margin-block:4px;padding-inline-start:6px;border-inline-start:3px solid var(--theme-danger-color,#f04438);overflow-wrap:anywhere}';
+    style.textContent += `
+        .kot-share-dialog section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);column-gap:14px}
+        .kot-share-dialog section>label{display:flex;flex-direction:column;justify-content:end;min-width:0}
+        .kot-share-dialog section>label select,.kot-share-dialog section>label input{min-height:46px}
+        .kot-share-dialog [data-allocations]{grid-column:1/-1}
+        .kot-share-picker input::placeholder{color:inherit;opacity:.8}
+        @media(max-width:420px){.kot-share-dialog section{grid-template-columns:minmax(0,1fr)}}
+        .kot-workspace-dialog .kot-share-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,42%);align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--theme-border-color,#ccd7e6);overflow-wrap:anywhere}
+        .kot-share-row strong{display:block;font-variant-numeric:tabular-nums;margin-top:3px}
+        .kot-workspace-dialog .kot-share-row button{min-height:44px;overflow-wrap:anywhere}
+        .kot-share-row [data-dish]::after{content:'▾';margin-inline-start:8px}
+        .kot-share-row [aria-invalid=true]{outline:2px solid var(--theme-danger-color,currentColor)}
+        .kot-share-picker{grid-column:1/-1;padding:4px}
+        .kot-share-picker [role=group]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:6px;max-height:24vh;overflow:auto;padding:5px}
+        .kot-share-picker [aria-pressed=true],.kot-share-row button:hover{box-shadow:inset 0 -3px var(--theme-primary-color,currentColor)}
+        .kot-workspace-dialog .kot-share-row :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+        .kot-share-picker [hidden]{display:none}
+    `;
     document.head.append(style);
     const layout = document.createElement('style');
     layout.textContent = '#kot_tables_grid .kot-table-box{aspect-ratio:auto!important;min-height:74px!important;margin-bottom:0!important}#kot_tables_grid .kot-table-box h2{font-size:26px!important;color:#125b42!important}#kot_table_details .kot-item>div>div:last-child{flex-wrap:wrap;gap:12px}#kot_table_details .kot-item .btn{min-height:38px}#infobar-settings-sidebar-table-selection.sidebarview,#infobar-settings-sidebar-table-selection.sidebarshow{width:min(1040px,100vw)}#infobar-settings-sidebar-table-selection .contentbar-new{padding:24px}#infobar-settings-sidebar-table-selection .card{border-radius:14px;box-shadow:none}#infobar-settings-sidebar-table-selection .card-header{background:transparent;text-align:left!important}#infobar-settings-sidebar-table-selection .table_select{height:64px!important;border-width:1px!important}#infobar-settings-sidebar-table-selection .table_select>div{border:0!important}#infobar-settings-sidebar-table-selection .person_select{height:56px!important;flex-direction:row!important;gap:8px}#infobar-settings-sidebar-table-selection .person_select>div{display:none}#infobar-settings-sidebar-table-selection #custom_table_input,#infobar-settings-sidebar-table-selection #kot_custom_person_input{height:56px!important}#infobar-settings-sidebar-table-selection #kot_order_next_btn{background:#0869da;color:#fff;border-color:#0869da;min-height:44px}@media(max-width:767px){#kot_tables_grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}#infobar-settings-sidebar-table-selection .contentbar-new{padding:12px}}';

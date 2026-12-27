@@ -224,6 +224,74 @@ test('transfer with no free destination explains the empty state and cannot subm
  await app.transfer('sale');assert.match(w.document.querySelector('dialog').textContent,/No available tables/);assert.equal(w.document.querySelector('[type=submit]').disabled,true);dom.window.close();
 });
 
+test('item shares cannot be sent to another branch and equal shares ignore earlier item choices',async t=>{
+ let current='branch';
+ const snapshot={guests:2,revision:'original',lines:[{id:'a',name:'Coffee',quantity:1}]};
+ const {w,app}=setup({local:{get:()=>current},get:(_,done)=>done({type:'success',data:snapshot})});
+ t.after(()=>w.close());
+ const opened=[];
+ w.CaptainPayments={open:async(...args)=>opened.push(args)};
+ await app.split('6');
+ const doc=w.document,mode=doc.querySelector('[name=mode]');
+ const submit=()=>doc.querySelector('dialog form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+ mode.value='items';mode.dispatchEvent(new w.Event('change'));
+ doc.querySelector('[data-dish]').click();
+ doc.querySelector('.kot-share-picker [role=group] button:nth-child(2)').click();
+ mode.value='equal';mode.dispatchEvent(new w.Event('change'));
+ current='elsewhere';submit();await flush();
+ assert.equal(opened.length,0);
+ assert.ok(doc.querySelector('[role=alert]').textContent);
+ current='branch';submit();await flush();
+ assert.equal(opened[0][2].plan.mode,'equal');
+ assert.deepEqual(Object.keys(opened[0][2].plan.allocations),[]);
+});
+
+test('item shares survive mode and count edits, and removed guests require reassignment',async t=>{
+ const snapshot={guests:12,revision:'original',lines:[
+  {id:'a:1',quantity:2,name:'Tea <hot>'},{id:'a:2',quantity:1,name:'Tea <hot>'}
+ ]};
+ const {w,app}=setup({get:(_,done)=>done({type:'success',data:snapshot})});
+ t.after(()=>w.close());
+ const opened=[];
+ w.CaptainPayments={open:async(...args)=>opened.push(args)};
+ await app.split('6');
+ const doc=w.document,get=s=>doc.querySelector(s);
+ const change=(selector,value)=>{
+  const el=get(selector);el.value=value;el.dispatchEvent(new w.Event('change',{bubbles:true}));
+ };
+ const submit=()=>get('dialog form').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}));
+ change('[name=mode]','items');
+ const row=i=>get('[data-dish="'+i+'"]');
+ const key=key=>doc.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+ const filter=value=>{
+  const input=get('.kot-share-picker input');input.value=value;
+  input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ };
+ row(0).click();
+ assert.equal(doc.querySelectorAll('.kot-share-picker [role=group] button').length,13);
+ filter('ESt 1');key('ArrowDown');key('ArrowDown');key('Escape');
+ assert.equal(doc.activeElement,row(0));assert.equal(row(0).textContent,'Share equally');
+ row(0).click();filter('est 12');key('Enter');
+ assert.equal(row(0).textContent,'Guest 12');
+ assert.equal(row(1).textContent,'Share equally');
+ assert.equal(get('hot'),null);
+ change('[name=mode]','equal');change('[name=mode]','items');
+ assert.equal(row(0).textContent,'Guest 12');
+ change('[name=guests]','2');
+ submit();await flush();
+ assert.equal(opened.length,0);
+ assert.equal(doc.activeElement,row(0));
+ assert.equal(row(0).getAttribute('aria-invalid'),'true');
+ row(0).click();filter('2');key('Enter');
+ row(1).click();get('.kot-share-picker [role=group] button:nth-child(2)').click();
+ change('[name=guests]','3');change('[name=guests]','2');
+ submit();await flush();
+ assert.equal(opened.length,1);
+ const [table,branch,{revision,plan}]=opened[0];
+ assert.deepEqual([table,branch,revision],['6','branch','original']);
+ assert.deepEqual(JSON.parse(JSON.stringify(plan.allocations)),{'a:1':[0,1],'a:2':[1,0]});
+});
+
 test('guest picker keeps table context, supports presets and custom counts, and validates before saving',async()=>{
  const {dom,w,calls,app}=setup({get:(_o,done)=>done({type:'success',data:{_id:'sale',table_number:'66',person_count:5}})});
  await app.covers('sale');

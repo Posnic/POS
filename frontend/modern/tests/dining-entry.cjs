@@ -577,6 +577,37 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                 await page.waitForSelector(guests+':focus',{timeout:8000});
                                 await page.keyboard.type('2');
                                 await snap('bill-shares');
+                                const byDish=process.argv.includes('--review-table-items');
+                                if(byDish){
+                                    await page.keyboard.press('Tab');
+                                    await page.keyboard.press('ArrowDown');
+                                    const row='.kot-workspace-dialog [data-dish]';
+                                    await page.waitForSelector(row,{timeout:4000});
+                                    const lines=await page.$$eval(row,buttons=>buttons.length);
+                                    assert.ok(lines>=2);
+                                    for(let i=0;i<lines;i++){
+                                        await page.keyboard.press('Tab');
+                                        await page.waitForSelector(row+'[data-dish="'+i+'"]:focus',{timeout:3000});
+                                        await page.keyboard.press('Enter');
+                                        await page.waitForSelector('.kot-share-picker input:focus',{timeout:3000});
+                                        if(!i)await snap('dish-picker');
+                                        await page.keyboard.type(i===lines-1?'2':'1');
+                                        await page.keyboard.press('Enter');
+                                    }
+                                    const amounts=await page.$$eval('.kot-share-row strong',els=>els.map(el=>el.textContent));
+                                    assert.ok(amounts[0].includes('67,50') && amounts[1].includes('13,39'));
+                                    await snap('dish-review');
+                                    if(!desktop){
+                                        const size=page.viewport();
+                                        try{
+                                            await page.setViewport({width:390,height:844});
+                                            assert.ok(await page.$eval('.kot-share-dialog',el=>el.scrollWidth<=el.clientWidth+1 &&
+                                                el.querySelector('section').scrollWidth<=el.querySelector('section').clientWidth+1));
+                                            await snap('dish-narrow');
+                                        }finally{await page.setViewport(size);}
+                                    }
+                                    await page.focus('.kot-workspace-dialog [type=submit]');
+                                }
                                 await page.keyboard.press('Enter');
                                 await page.waitForSelector('[data-guest=""]:focus',{timeout:9000});
                                 await snap('bill-guests');
@@ -599,6 +630,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                     ids.push(result.confirmed);
                                     assert.deepEqual(result.payments.map(p=>p.id),ids);
                                     assert.equal(result.guests.length,2);
+                                    if(byDish)assert.deepEqual(result.guests.map(g=>g.totalMinor),[6750,1339]);
                                     assert.equal(result.guests[0].paid,true);
                                     assert.equal(result.guests[1].paid,i===1);
                                     assert.equal(result.dueMinor,i===0?result.guests[1].totalMinor:0);
@@ -624,7 +656,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                         assert.equal(Number(expected.replace(',','.')),result.dueMinor/100);
                                         await page.keyboard.press('Escape');
                                         await page.waitForSelector(pay+':focus',{timeout:8000});
-                                        assert.ok(await page.$eval('.kv2-order footer',el=>el.textContent.includes('40,44')));
+                                        assert.ok(await page.$eval('.kv2-order footer',(el,amount)=>el.textContent.includes(amount),expected));
                                         await snap('bill-paused');
                                         await page.keyboard.press('Enter');
                                         await page.waitForSelector('#cp-received:focus',{timeout:7000});
