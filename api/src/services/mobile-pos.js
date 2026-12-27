@@ -78,9 +78,19 @@ async function context(req, requireEnabled = true) {
     .findOne({ _id: oid(t.branchId), license: oid(t.licenseId) });
   if (!branch) fail('Branch not found.', 403);
   const config = settings(branch);
-  config.paymentMethods = (await require('./payment-methods').read(req.db, branch)).map((m) =>
-    m.toLowerCase()
-  );
+  const enabled = await require('./payment-methods').read(req.db, branch, true);
+  config.paymentMethods = enabled
+    .filter((m) => ['Cash', 'Card', 'Upi'].includes(m))
+    .map((m) => m.toLowerCase());
+  if (branch.enable_multi_payment === true) {
+    config.tenderMethods = enabled.flatMap((label) => {
+      if (label === 'Cash' || label === 'Card')
+        return [{ id: label.toLowerCase(), kind: label.toLowerCase(), label }];
+      if (/^bank[ _-]?transfer$/i.test(label))
+        return [{ id: 'bank:' + label, kind: 'transfer', label }];
+      return [];
+    });
+  }
   // Mobile collects against branch receiving accounts only. Do not infer eligibility
   // from the till's regional method defaults or the legacy INR display fallback.
   config.countryCode = require('../utils/branch-country')(branch);
@@ -280,9 +290,21 @@ async function bootstrap(req) {
   const aiAssist = await require('./ai-assist-beta').enabled(c.branchId, c.license);
   // A refreshed grant must not change the zone on an older offline sale.
   const zone = receiptZone(c.branch.time_zone);
+  const quickMethods = await require('./quick-sale').methods(req.db, c.branch);
+  const preferred = c.branch.quick_sale_method || 'Cash';
+  const quickDefaults = {
+    name: String(c.branch.quick_sale_name || '')
+      .trim()
+      .slice(0, 100),
+    method:
+      quickMethods.includes(preferred) && c.config.paymentMethods.includes(preferred.toLowerCase())
+        ? preferred.toLowerCase()
+        : 'review',
+  };
   const version = hash(
     canonical({
       ...zone,
+      quickDefaults,
       aiAssist,
       items: manifest ? manifest.digest : items,
       saveNamedQuick: c.branch.sales_save_quick_items === true,
@@ -315,6 +337,7 @@ async function bootstrap(req) {
     offlineUntil: until.toISOString(),
     historyPolicy: { days: c.config.historyDays, maxReceipts: c.config.historyMaxReceipts },
     receiptProfile: await require('./mobile-receipt-design').profile(c.branch),
+    quickDefaults,
     quickTaxBps: c.config.quickTaxBps,
     quickTaxInclusive: c.config.quickTaxInclusive,
     permissions: {
@@ -344,6 +367,7 @@ async function bootstrap(req) {
     },
     ...(c.config.gateway && allowed(req.user, 'sales') ? { razorpay: c.config.gateway } : {}),
     paymentMethods: c.config.paymentMethods,
+    ...(c.config.tenderMethods?.length ? { tenderMethods: c.config.tenderMethods } : {}),
     upiAccounts: c.config.upiAccounts,
     defaultUpiAccountId: c.config.defaultUpiAccountId || undefined,
     capabilities: {
@@ -353,6 +377,7 @@ async function bootstrap(req) {
       saleSync: true,
       devicePairing: true,
       tillPrint: true,
+      receiptCounters: true,
       printStatus: true,
       cloudDelivery: Boolean(cloudDelivery),
       terminal: false,
@@ -544,7 +569,7 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     tax += part;
     return {
       ...line,
-      saveNamedQuick: !item && lineGrant.saveNamedQuick === true,
+      saveNamedQuick: !item && line.receiptOnly !== true && lineGrant.saveNamedQuick === true,
       name: resolved?.name || item?.name || line.name.trim(),
       modifiers: resolved?.modifiers || null,
       unit: item?.unit || 'qty',
@@ -590,7 +615,43 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
         )))
   )
     fail('UPI is disabled for this branch or account.', 403);
-  if (p?.method === 'split') {
+  if (p?.method === 'multiple') {
+    const matches = (methods, r) =>
+      methods?.some((m) => m.id === r.methodId && m.label === r.label && m.kind === r.kind);
+    if (!Array.isArray(p.rows) || p.rows.length < 2) fail('Add two or more payments.', 400);
+    const ids = new Set(),
+      references = new Set();
+    let due = total;
+    for (const r of p.rows) {
+      if (!r || !matches(grant.shop.tenderMethods, r) || !matches(c.config.tenderMethods, r))
+        fail('Split payment method is disabled.', 403);
+      if (
+        typeof r.id !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,80}$/.test(r.id) ||
+        ids.has(r.id) ||
+        !Number.isSafeInteger(r.received) ||
+        r.received <= 0 ||
+        due <= 0 ||
+        r.applied !== Math.min(r.received, due) ||
+        r.change !== r.received - r.applied ||
+        (r.kind !== 'cash' && r.change !== 0)
+      )
+        fail('Review split payment amounts.', 400);
+      ids.add(r.id);
+      if (
+        typeof r.reference !== 'string' ||
+        r.reference.length > 100 ||
+        r.reference.trim() !== r.reference ||
+        (r.kind === 'cash'
+          ? r.reference !== ''
+          : !r.reference || references.has(r.methodId + ':' + r.reference))
+      )
+        fail('Review split payment references.', 400);
+      references.add(r.methodId + ':' + r.reference);
+      due -= r.applied;
+    }
+    if (due !== 0) fail('Review split payment amounts.', 400);
+  } else if (p?.method === 'split') {
     if (
       !grant.shop.permissions.splitUpi ||
       c.branch.enable_multi_payment !== true ||
@@ -635,7 +696,7 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
       if (!account || p.status !== 'staff-confirmed')
         fail('UPI account or confirmation is invalid.');
     }
-  } else fail('Unsupported payment method.');
+  } else if (p?.method !== 'multiple') fail('Unsupported payment method.');
   if (sale.cart.customer && !grant.shop.permissions.customerWrite)
     fail('Customer creation is not permitted.', 403);
   const customer = sale.cart.customer;
@@ -951,6 +1012,26 @@ async function finish(db, intent, c, deps = {}) {
       payment_status: 'Paid',
       payment_mode:
         sale.payment.method === 'cash' ? 'Cash' : sale.payment.method === 'card' ? 'Card' : 'Upi',
+      ...(sale.payment.method === 'multiple'
+        ? {
+            payment_mode: 'Multiple',
+            multi_payment: Object.fromEntries(
+              [...new Set(sale.payment.rows.map((r) => r.label))].map((label) => [
+                label,
+                sale.payment.rows
+                  .filter((r) => r.label === label)
+                  .reduce((sum, r) => sum + r.applied, 0) / 100,
+              ])
+            ),
+            mobile_tenders: sale.payment.rows.map(({ id, label, received, applied, change }) => ({
+              id,
+              label,
+              received,
+              applied,
+              change,
+            })),
+          }
+        : {}),
       ...(sale.payment.method === 'split'
         ? {
             payment_mode: 'Multiple',
@@ -1185,7 +1266,8 @@ async function receipts(req) {
   )
     fail('Invalid receipt search.', 400);
   const filter = { license: c.license, branchId: c.branchId, userId: c.userId, state: 'complete' };
-  if (req.query?.split !== '1') filter['sale.payment.method'] = { $ne: 'split' };
+  const unsupported = ['split', 'multiple'].filter((key) => req.query?.[key] !== '1');
+  if (unsupported.length) filter['sale.payment.method'] = { $nin: unsupported };
   if (before) {
     const [time, key] = before.split('|');
     filter.$and = [
@@ -1290,7 +1372,11 @@ async function receipts(req) {
   const page = rows.slice(0, 50);
   const canReturn = (row) =>
     row.sale.payment.method === 'cash' ||
+    (row.sale.payment.method === 'multiple' &&
+      req.query?.cashRows === '1' &&
+      require('./mobile-digital-refunds').cashOnly(row.sale.payment)) ||
     (req.query?.digital === '1' &&
+      ['upi', 'split'].includes(row.sale.payment.method) &&
       require('./mobile-digital-refunds').refundable(row.sale.payment) &&
       row.sale.payment.gatewayId === c.config.gateway?.id);
   const refunds =
@@ -1352,6 +1438,16 @@ async function receipts(req) {
       method: row.sale.payment.method,
       ...(row.sale.payment.status === 'verified'
         ? { verifiedUpi: row.sale.payment.reference }
+        : {}),
+      ...(row.sale.payment.method === 'multiple'
+        ? {
+            ...(req.query?.cashRows === '1' && canReturn(row) ? { cashRows: true } : {}),
+            tenders: row.sale.payment.rows.map(({ label, applied, change }) => ({
+              label,
+              applied,
+              change,
+            })),
+          }
         : {}),
       ...(row.sale.payment.method === 'split'
         ? { cashAmount: row.sale.payment.cashAmount, upiAmount: row.sale.payment.upiAmount }
