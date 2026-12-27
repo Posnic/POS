@@ -79,7 +79,7 @@ A controlled limit test then sent 1001 additional reads from one paired phone.
 It reached its own allowance (687 accepted, 314 throttled after earlier polls).
 All four peer phones still read successfully, and the throttled phone could
 still submit a new order successfully. The limit was retained, not removed.
-The 221 focused reservation, order and budget unit/database checks passed.
+The final 222 focused reservation, order and budget unit/database checks passed.
 
 Password-authenticated real HTTP sessions also passed concurrent submissions,
 existing-order additions and the controlled read-budget isolation test.
@@ -103,8 +103,26 @@ tokens or pairing grants are written to evidence. Optional browser inputs are
 `CAPTAIN_BUDGET_CHECK=1`. Set `CONCURRENCY_EVIDENCE` to a private JSON output
 path and run `node --test --test-force-exit api/tests/captain-concurrency.integration.cjs`.
 
-Still required: final-revision Windows recheck, hosted preview, deployed revision
-and workflow verification, BrowserStack native testing and LAN/cloud comparison. The develop site is
+Final runtime revision `94aeaabd57cb7d28b5db1e900745503c0e62836d`
+also passed on the actual isolated Windows source Electron app through the
+computer's private IPv4 interface. Ten orders were submitted in 2/3/5-session
+batches, replays kept the same sale IDs, and each bill contained one item and
+total 100. The selected order was verified on screen and the test signed out.
+This exercised the till's handset-facing server path, but used one host interface,
+not five physical phones or a carrier/Wi-Fi network switch.
+
+Twenty additional simultaneous five-staff batches on the develop candidate
+accepted all 100 first submissions. Exact replays created no extra sales or KOT
+rounds; every batch retained five sales, one round line each and total 100.
+Run this bounded check with `CAPTAIN_STRESS_ROUNDS=20`.
+
+The old/new API and stable/pilot browser comparisons independently reproduced
+the old API's write failure with both Captain versions. The corrected API
+passed with both. The pilot also passed busy-floor testing with password grants.
+An APK-only rollout therefore cannot fix the reservation defect.
+
+Still required: hosted preview, deployed revision and workflow verification,
+and BrowserStack authenticated native testing. The develop site is
 reachable again, but recent deployment jobs fail at synthetic Business read
 grant seeding; a reachable login page does not prove the latest revision.
 

@@ -459,6 +459,66 @@ test(
           for (const context of contexts) await context.close();
         }
       }
+      const stressRounds = Number(process.env.CAPTAIN_STRESS_ROUNDS || 0);
+      assert.ok(Number.isInteger(stressRounds) && stressRounds >= 0 && stressRounds <= 20);
+      for (let round = 0; round < stressRounds; round++) {
+        const batch = Array.from({ length: 5 }, (_, index) => ({
+          _id: new ObjectId(),
+          branch_id: branch,
+          license,
+          tableorder_value: `ST${round}N${index}`,
+          capacity: 4,
+          max_capacity: 4,
+        }));
+        await db.collection('tableorder').insertMany(batch);
+        const bodies = batch.map((table) => ({
+          branch: String(branch),
+          kiosk_table_no: table.tableorder_value,
+          kiosk_table_id: String(table._id),
+          person_count: 2,
+          idempotencyKey: crypto.randomUUID(),
+          items: [
+            {
+              item_id: String(item),
+              line_id: crypto.randomUUID(),
+              item_quantity: 1,
+              item_price: 100,
+            },
+          ],
+        }));
+        const first = await Promise.all(
+          bodies.map((body, index) => request(tokens[index], '/sales/qrOrder', body))
+        );
+        observations.push({
+          scenario: 'repeated-five-staff',
+          round,
+          statuses: first.map((r) => r.status),
+          messages: first.map((r) => r.json.message),
+        });
+        assert.ok(
+          first.every((r) => r.status === 200 && r.json.type === 'success'),
+          `Concurrent batch ${round} failed`
+        );
+        const repeated = await Promise.all(
+          bodies.map((body, index) => request(tokens[index], '/sales/qrOrder', body))
+        );
+        assert.deepEqual(
+          repeated.map((r) => r.json.data?.sale_id),
+          first.map((r) => r.json.data?.sale_id)
+        );
+        const saved = await db
+          .collection('sales')
+          .find({ table_number: { $in: batch.map((t) => t.tableorder_value) } })
+          .toArray();
+        assert.equal(saved.length, 5);
+        assert.ok(
+          saved.every(
+            (s) =>
+              s.sales_total === 100 &&
+              apiRequire('./src/helpers/kitchen-rounds').rounds(s).length === 1
+          )
+        );
+      }
       if (process.env.CAPTAIN_BUDGET_CHECK === '1') {
         const statuses = [];
         for (let start = 0; start < 1001; start += 5) {
