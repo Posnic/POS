@@ -1,5 +1,6 @@
 'use strict';
 
+const { catalogue, parentOf } = require('../utils/linked-catalogue');
 const { ObjectId } = require('mongodb');
 const { branchScope, withWriteLock } = require('../utils/item-barcodes');
 const { plan, exportRow, indexItems, prices } = require('../utils/linked-variants');
@@ -59,14 +60,18 @@ function exportItems(items, itemId) {
   const rows = [];
   for (const members of families.values()) {
     if (selected && !members.includes(selected)) continue;
-    const owner = members.find((i) => i.variant_catalog_parent);
+    if (members.some((i) => i.unresolvedParent))
+      throw new Error(
+        'Resolve the missing or conflicting parent identity before exporting this group.'
+      );
+    const owner = members.find(parentOf);
     const anchor =
       owner || selected || members.find((i) => key(i.itemid) && skus.get(key(i.itemid)) === i);
     if (!anchor) throw new Error('Resolve duplicate or missing SKUs before exporting variants.');
     for (const member of members) {
       const row = exportRow(member, anchor);
       if (owner) {
-        const parent = owner.variant_catalog_parent;
+        const parent = parentOf(owner);
         Object.assign(row, {
           item_sku: parent.sku,
           item_barcode: parent.barcode,
@@ -251,7 +256,8 @@ async function execute(repo, body, ctx) {
     await repo.getCollection('branches')
   ).findOne({ _id: branchId, license: licenseId });
   if (!branch) throw new Error('Select an active branch.');
-  const items = await collection.find(filter, { projection }).sort({ _id: 1 }).toArray();
+  const documents = await repo.readLinkedCatalogue(licenseId, branchId, projection);
+  const { items, retired } = catalogue(documents, branchId);
   if (body.mode === 'repair') {
     const pending = items.filter(
       (i) =>
@@ -337,7 +343,8 @@ async function execute(repo, body, ctx) {
     items,
     [String(licenseId), String(branchId), String(ctx.loggedUserId)],
     categories,
-    seed
+    seed,
+    retired
   );
   const token = checksum && seed + '.' + checksum;
   for (const op of operations) {

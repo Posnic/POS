@@ -40,8 +40,14 @@ Writes are sequential. If processing stops, earlier successful rows remain saved
 
 Use one active branch with item read and write permission. Shared items and automatic cross-branch sharing require separate review. Limits are 5,000 records per batch subject to the shop limit, 10 MB per CSV, 200 columns, 1 to 32 attributes per combination, 200 characters per field and ten integer plus five fractional digits. Split larger catalogues. For a large family, create the first members together and append later batches using the same group SKU.
 
+## Deleted combinations
+
+Deleted combinations stay deleted. When the first member was deleted and its saved parent identity is unique in this branch, export keeps Item_SKU, parent_name and Item_Barcode on the surviving options. The export uses a surviving member for group_sku. Use a fresh export for targeted child updates. Parent-only edits and create replay are blocked for that group. Use append with a fresh child SKU for a genuinely new combination.
+
+Do not reuse a deleted parent code, even after the last option is removed. Conflicting parent records or missing identity evidence require review. Never recreate a group to recover a missing option.
+
 ## Design references
 
-[WooCommerce's CSV guide](https://woocommerce.com/document/product-csv-importer-exporter/) explains mapping and parent SKU links. Posnic stores parent metadata on the first member of a linked group. Keep this member active to retain the parent identity.
+[WooCommerce's CSV guide](https://woocommerce.com/document/product-csv-importer-exporter/) explains mapping and parent SKU links. Posnic stores parent metadata on the first member of a linked group. The importer can read a deleted member’s retained group identity without reactivating it.
 
 [Shopify's product CSV guide](https://help.shopify.com/en/manual/products/import-export/using-csv) explains dependencies between option columns and variant identity. Here a conflicting identity stops preview. [Shopify's inventory CSV guide](https://help.shopify.com/en/manual/products/inventory/getting-started-with-inventory/inventory-csv) distinguishes expected and desired stock per location. This workflow checks the active branch and compares the saved quantity before applying an adjustment.

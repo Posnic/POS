@@ -134,3 +134,40 @@ test("explicit parent, barcode, collisions and saved-group append", () => {
   assert.equal(run([{ ...update, item_sku: "P02" }], db).token, null);
   assert.equal(run([{ ...rows[0], sku: "" }], db).token, null);
 });
+
+test("deleted parent identity survives only in its original unambiguous branch group", () => {
+  const { catalogue } = require("../api/src/utils/linked-catalogue");
+  const rows = [
+    ...sample,
+    { ...sample[0], attributes: [{ axis: "Colour", value: "Red" }] },
+  ].map((r) => ({ ...r, item_sku: "P2" }));
+  const docs = saved(valid(rows)).map((x) => ({ ...x, branch_id: "north" }));
+  docs[0].del_status = 1;
+  const resolve = (documents, input) => {
+    const { items, retired } = catalogue(structuredClone(documents), "north");
+    return plan(input, items, "scope", new Map(), "abc", retired);
+  };
+  assert.equal(resolve(docs, rows).token, null);
+  const edit = [
+    { action: "update", item_sku: "P2", sku: docs[1].itemid, selling_price: 0 },
+  ];
+  assert.deepEqual(resolve(docs, edit).operations[0].patch, {
+    selling_price: 0,
+  });
+  assert.equal(resolve(docs.slice(1), rows).token, null);
+  assert.equal(
+    resolve([...docs, { ...docs[0], _id: "duplicate" }], edit).token,
+    null,
+  );
+  assert.equal(
+    resolve([{ ...docs[0], branch_id: "south" }, ...docs.slice(1)], edit).token,
+    null,
+  );
+  assert.equal(
+    resolve(
+      [docs[0]],
+      rows.map((r) => ({ ...r, product: "Unrelated" })),
+    ).token,
+    null,
+  );
+});
