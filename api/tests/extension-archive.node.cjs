@@ -51,7 +51,7 @@ function zip(entries) {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...local, directory, end]);
 }
-function signedEntries(extra = []) {
+function signedEntries(extra = [], consent = false) {
   const metadata = {
     id: 'posnic.example',
     version: '1.0.0',
@@ -62,6 +62,14 @@ function signedEntries(extra = []) {
     commands: { 'payment.confirmCash': ['write'] },
     requiredCapabilities: ['namespace.commands.v1'],
   };
+  if (consent) {
+    metadata.requiredCapabilities.push('access.consent.v1');
+    metadata.accessPolicy = {
+      version: 1, destinations: [],
+      permissions: [{id:'state.read', required:true, purpose:'Read records for this shop.'}],
+      commands: {'payment.confirmCash':['state.read']},
+    };
+  }
   const entries = [
     { name: 'extension.json', body: Buffer.from(JSON.stringify(metadata)) },
     { name: 'state.json', body: Buffer.from('{}') },
@@ -86,7 +94,7 @@ test('a signed compressed ZIP verifies completely without extracting or executin
   assert.match(result.packageDigest, /^[a-f0-9]{64}$/);
 });
 
-for (const privateRelease of [false, true]) test((privateRelease ? 'private' : 'public') + ' published update downloads, verifies and queues an installed extension without changing its current pointer', async (t) => {
+for (const [privateRelease, consent] of [[false,false],[true,false],[true,true]]) test((consent ? 'permissioned private' : privateRelease ? 'private' : 'public') + (consent ? ' update waits for approval before queuing' : ' update queues without changing its current pointer'), async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-feed-install-'));
   const originalFetch = global.fetch;
   const names = ['POSNIC_EXTENSIONS_ROOT','POSNIC_EXTENSIONS_PUBLIC_KEY','POSNIC_EXTENSION_UPDATE_FEED','POSNIC_EXTENSION_CLOUD_CONFIG'];
@@ -99,7 +107,7 @@ for (const privateRelease of [false, true]) test((privateRelease ? 'private' : '
   process.env.POSNIC_EXTENSIONS_ROOT = root;
   process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = keys.publicKey.export({type:'spki',format:'pem'});
   process.env.POSNIC_EXTENSION_UPDATE_FEED = 'https://updates.example.test/feed';
-  const bytes = zip(signedEntries());
+  const bytes = zip(signedEntries([], consent));
   const data = {schemaVersion:1,expiresAt:new Date(Date.now()+86400000).toISOString(),extensions:[{id:'posnic.example',version:'1.0.0',url:'https://updates.example.test/package.zip',sha256:AssetUpdater.hash(bytes),posnicVersions:'>=1.0.0'}],appReleases:[]};
   delete process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
   if (privateRelease) {
@@ -121,6 +129,14 @@ for (const privateRelease of [false, true]) test((privateRelease ? 'private' : '
   assert.equal(fs.existsSync(path.join(root,'.activation-request.json')),false);
   data.extensions[0].sha256=AssetUpdater.hash(bytes);
   const result=await updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry);
+  if (consent) {
+    assert.equal(result.restartRequired, false);
+    assert.equal(result.accessReview.permissions[0].id, 'state.read');
+    assert.match(result.packageDigest, /^[a-f0-9]{64}$/);
+    assert.equal(fs.existsSync(path.join(root,'.activation-request.json')),false);
+    assert.equal(fs.readFileSync(path.join(root,'posnic.example','current'),'utf8'),'0.9.0');
+    return;
+  }
   assert.equal(result.restartRequired,true);
   assert.equal(fs.readFileSync(path.join(root,'posnic.example','current'),'utf8'),'0.9.0');
   const pending=JSON.parse(fs.readFileSync(path.join(root,'.activation-request.json')));
