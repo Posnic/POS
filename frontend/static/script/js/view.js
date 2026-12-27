@@ -197,7 +197,19 @@ function initialiseDashboardSelects() {
         return;
     }
     const delayed = controls.filter('#items_new select[multiple]');
-    controls.not(delayed).select2();
+    controls.not(delayed).each(function () {
+        const field = $(this);
+        // In a hidden pane Select2 measures zero and falls back to 100%.
+        // Avoid a layout flush per field. Respect custom widths and adapters.
+        if (this.matches('select:not([multiple])') && this.closest('.page_loader')?.style.display === 'none' &&
+            !this.style.width && field.data('width') == null && !field.data('select2')) {
+            field.select2({ width: 'style' });
+            const container = field.data('select2')?.$container?.[0];
+            if (container) container.style.width = '100%';
+        } else {
+            field.select2();
+        }
+    });
     if (!delayed.length) return;
     const observer = new MutationObserver(() => {
         if (editor.style.display === 'none') return;
