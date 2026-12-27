@@ -368,14 +368,53 @@ test('blocked draft exposes review latest order directly without resending accep
   assert.ok(h.app.state.draft.intent);
   modal.querySelector('[data-action=reviewPendingOrder]').click();await flush();
   assert.equal(h.w.document.querySelector('dialog'),null);
-  assert.equal(h.app.state.draft.intent,undefined);
-  assert.equal(h.app.state.draft.items.length,0);
+  assert.equal(h.app.state.draft,null);
+  assert.equal(h.app.state.sale._id,h.sale._id);
+  assert.equal(h.app.state.sale.items.length,2);
   assert.equal(h.calls.filter(c=>c.method==='post').length,posts);
-  await h.click('discard');assert.equal(h.app.state.draft,null);
+  assert.equal(h.w.document.activeElement.dataset.action,'add');
   assert.equal(h.sale.items.length,2);
  } finally {setup.failure=false;h.close();}
 });
 
+
+test('review ignores unrelated bills and gives only remaining dishes a fresh request key',async t=>{
+    const h=await draftRound(t);
+    const {app,w,sale}=h;
+    h.search()({item_id:'rice',selling_price:12,item_name:'Rice'},1,()=>{});
+    w.PosnicPro.post=(_o,_done,fail)=>fail({responseJSON:{message:'Offline'}});
+    await h.click('send');
+    const before=JSON.stringify(app.state.draft);
+    const {key,items}=app.state.draft;
+    const accepted={line_id:items[0].line_id,item_quantity:1,item_id:'new',item_name:'Naan',item_price:10};
+    const latest={...sale,items:[...sale.items,accepted]};
+    for(const invalid of [{...latest,_id:'other'},{...latest,items:null}]){
+        w.PosnicPro.get=(_o,done)=>done({type:'success',data:invalid});
+        await h.click('rebase');
+        assert.equal(JSON.stringify(app.state.draft),before);
+        assert.equal(app.state.sale._id,sale._id);
+    }
+    w.PosnicPro.get=(_o,done)=>done({type:'success',data:latest});
+    await h.click('rebase');
+    assert.notEqual(app.state.draft.key,key);
+    assert.equal(app.state.draft.intent,undefined);
+    assert.equal(app.state.draft.items.length,1);
+    assert.equal(app.state.draft.items[0].name,'Rice');
+    assert.equal(w.document.activeElement.id,'kv2-search');
+});
+
+test('a settled bill found during recovery never exposes open ticket controls',async t=>{
+    const h=await draftRound(t);
+    h.w.PosnicPro.post=(_o,_done,fail)=>fail({responseJSON:{message:'Offline'}});
+    await h.click('send');
+    const line=h.app.state.draft.items[0];
+    h.sale.items.push({line_id:line.line_id,item_quantity:line.quantity});
+    h.sale.payment_status='Paid';
+    await h.click('rebase');
+    assert.equal(h.app.state.draft,null);
+    assert.equal(h.app.state.sale,null);
+    assert.equal(h.w.document.querySelector('[data-action=add]'),null);
+});
 
 test('seating rejection unlocks the retained round after reading the current sale', async () => {
  const h=setup();

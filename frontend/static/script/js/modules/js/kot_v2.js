@@ -797,17 +797,45 @@
             Number(saved.unit_price ?? saved.item_base_price ?? saved.item_price ?? 0) * line.quantity,
         );
     }
+    function acceptsRound(sale) {
+        return sale.payment_status === 'Unpaid' && sale.sale_process === 'KOT' &&
+            !Object.hasOwn(sale, 'floor_closed_at') &&
+            !['pending', 'rejected', 'cancelled'].includes(sale.order_state);
+    }
     async function reviewLatestOrder() {
         const d = state.draft;
         if (!d.saleId) { pendingSendReview(); return; }
         const latest = await api('get', 'sales/' + d.saleId);
-        const accepted = new Set((latest.items || []).map((l) => l.line_id));
-        d.items = d.items.filter((l) => !accepted.has(l.line_id));
-        delete d.intent;
-        state.sale = latest;
+        if (state.draft !== d || activeScope !== scopeKey()) return;
+        if (String(latest?._id) !== String(d.saleId) || !Array.isArray(latest.items)) {
+            throw new Error(P.i18n.t('lang_order', 'Order') + ' · ' + P.i18n.t('lang_unavailable', 'Unavailable'));
+        }
+        // Never resurrect an accepted line even if another till has since edited its quantity.
+        const accepted = new Set(latest.items.map(line => line.line_id).filter(Boolean));
+        const remaining = d.items.filter(line => !accepted.has(line.line_id));
+        const open = acceptsRound(latest);
+        state.sale = open ? latest : null;
+        state.selected = open ? d.saleId : null;
+        if (!open) state.sales = state.sales.filter(sale => String(sale._id) !== String(d.saleId));
+        if (remaining.length) {
+            d.items = remaining;
+            delete d.intent;
+            d.key = id();
+        } else {
+            state.draft = null;
+            emptyRound = null;
+        }
         persist();
-        render();
-        notify('Latest order loaded. Review the remaining dishes before sending.');
+        render(!open);
+        if (remaining.length) {
+            root()?.querySelector('#kv2-search')?.focus();
+            notify('Latest order loaded. Review the remaining dishes before sending.');
+        } else {
+            // Reviewing an already recorded round must never submit or print it again.
+            if (fromTableFinder()) focusFinderTicket();
+            else root()?.querySelector('[data-action="add"]')?.focus();
+            notify(P.i18n.t('lang_order', 'Order') + ' · ' + P.i18n.t('lang_saved', 'Saved.'));
+        }
     }
     function pendingSendReview(afterRecovery) {
         if (!state.draft?.intent) return false;
@@ -970,9 +998,7 @@
                 // A current revision must still be the bill and destination the operator reviewed.
                 if (state.draft !== d || String(sale?._id) !== String(d.saleId) ||
                     String(sale.table_number || '') !== String(d.table || '') ||
-                    sale.payment_status !== 'Unpaid' || sale.sale_process !== 'KOT' ||
-                    Object.hasOwn(sale, 'floor_closed_at') ||
-                    ['pending', 'rejected', 'cancelled'].includes(sale.order_state)) {
+                    !acceptsRound(sale)) {
                     throw new Error(P.i18n.t('lang_order', 'Order') + ' · ' +
                         P.i18n.t('lang_unavailable', 'Unavailable') + ' · ' +
                         P.i18n.t('lang_refresh_orders', 'Refresh orders'));
@@ -1040,15 +1066,7 @@
             if (d.saleId && ['order_changed', 'The seating group changed. Refresh this order.'].includes(error.message)) {
                 // This is an explicit refusal, not an unknown network outcome.
                 // Reconcile accepted line IDs before unlocking the remaining draft.
-                const latest = await api('get', 'sales/' + d.saleId);
-                const accepted = new Set((latest.items || []).map(line => line.line_id));
-                d.items = d.items.filter(line => !accepted.has(line.line_id));
-                delete d.intent;
-                d.key = id();
-                state.sale = latest;
-                persist();
-                render();
-                notify('Latest order loaded. Review the remaining dishes before sending.');
+                if (state.draft === d) await reviewLatestOrder();
                 return;
             }
             // Pricing validation happens before any order write. Unlike a lost response,

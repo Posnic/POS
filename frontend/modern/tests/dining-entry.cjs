@@ -448,14 +448,29 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await snap('retry');
     assert.ok(await page.evaluate(()=>{
         const probe=window.roundProbe;
-        probe.restore();
         return probe.requests[0]===probe.requests[1];
     }));
-    await page.click('.kv2-editor [data-action="rebase"]');
-    await idleRound();
-    assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0].quantity),2);
-    console.log('STATE round search and moved table blocked, busy shortcut ignored, same request retried and reviewed');
-
+    // Simulate an accepted write becoming visible after both responses were lost.
+    const savedLine=await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0]);
+    const recorded={item_id:savedLine.product_id,line_id:savedLine.line_id,item_quantity:2,
+        item_price:savedLine.price,item_name:savedLine.name};
+    const changed=await tickets.updateOne({_id:target.insertedId},{$push:{items:recorded}});
+    assert.equal(changed.modifiedCount,1);
+    try{
+        await page.click('.kv2-editor [data-action="rebase"]');
+        await idleRound();
+        await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
+        assert.deepEqual(await page.evaluate(()=>{
+            const {sale,draft}=window.PosnicPro.kot_v2.state;
+            return [sale._id,sale.items.at(-1).line_id,draft,window.roundProbe.requests.length];
+        }),[String(target.insertedId),savedLine.line_id,null,2]);
+    }finally{
+        await page.evaluate(()=>window.roundProbe.restore());
+        await tickets.updateOne({_id:target.insertedId},{$pull:{items:{line_id:savedLine.line_id}}});
+    }
+    console.log('STATE round confirmed on review, ticket focused without another send');
+    await page.click(addRound);
+    await page.waitForSelector('#kv2-search:focus');
     await page.click('.kv2-editor header [data-action="discard"]');
     await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
     assert.deepEqual(await tickets.findOne({_id:target.insertedId}),selectedOrder);
