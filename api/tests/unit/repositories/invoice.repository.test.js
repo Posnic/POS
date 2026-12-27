@@ -94,10 +94,10 @@ describe('InvoiceRepository', () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
     mockCollection.findOne.mockResolvedValue({
       invoice_due_days: 15,
+      time_zone: 'Pacific/Auckland',
       invoice_terms: 'Payment within 15 days.',
       quote_default_bank_details: 'HDFC0001234 / 50100234567890',
     });
-    const before = Date.now();
     const r = await repo.upsertInvoice(
       { items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] },
       '',
@@ -130,9 +130,10 @@ describe('InvoiceRepository', () => {
     expect(doc.sale_id).toBeNull();
     expect(doc.terms).toBe('Payment within 15 days.');
     expect(doc.bank_details).toBe('HDFC0001234 / 50100234567890');
-    const days = (doc.due_date.getTime() - before) / 86400000;
-    expect(days).toBeGreaterThan(14.9);
-    expect(days).toBeLessThan(15.1);
+    const date = require('moment-timezone')
+      .tz(doc.created_date, 'Pacific/Auckland')
+      .add(15, 'days');
+    expect(doc.due_date.toISOString()).toBe(date.format('YYYY-MM-DD') + 'T00:00:00.000Z');
     expect(String(doc.branch_id)).toBe(BRANCH);
     expect(String(doc.license)).toBe(LICENSE);
   });
@@ -384,6 +385,46 @@ describe('InvoiceRepository', () => {
     expect(
       InvoiceRepository.isOverdue({ status: 'unpaid', due_date: new Date('2026-12-01') }, now)
     ).toBe(false);
+  });
+
+  test.each([
+    ['America/New_York', '2026-03-09T03:59:59.999Z', '2026-03-08', false],
+    ['America/New_York', '2026-03-09T04:00:00Z', '2026-03-09', true],
+    ['Pacific/Kiritimati', '2026-03-08T10:00:00Z', '2026-03-09', true],
+    ['America/Los_Angeles', '2026-03-08T10:00:00Z', '2026-03-08', false],
+    ['Asia/Kolkata', '2026-03-08T18:29:59Z', '2026-03-08', false],
+    ['Asia/Kolkata', '2026-03-08T18:30:00Z', '2026-03-09', true],
+  ])('due through the whole branch day in %s at %s', async (time_zone, instant, day, late) => {
+    jest.useFakeTimers().setSystemTime(new Date(instant));
+    try {
+      const context = { ...ctx, branchSettings: { time_zone } };
+      const bill = { status: 'partial', due_date: new Date('2026-03-08') };
+      mockCollection.findOne.mockResolvedValueOnce(bill);
+      mockCollection.find.mockReturnValue(mkFindChain([bill]));
+      mockCollection.aggregate.mockReturnValue({ toArray: async () => [] });
+      const detail = await repo.getInvoice(INVOICE, context);
+      expect(detail.data.is_overdue).toBe(late);
+      const { bucket } = require('../../../src/services/ai-assist-receivables');
+      const local = require('moment-timezone').tz(instant, time_zone);
+      expect(bucket(bill.due_date, local, true)).toBe(late ? 2 : 1);
+      expect(bucket('2026-03-08', local, true)).toBe(late ? 2 : 1);
+      expect(bucket(null, local, true)).toBe(6);
+      const list = await repo.listInvoices({}, context);
+      expect(list.data[0].is_overdue).toBe(late);
+      await repo.listInvoices({ status: 'overdue' }, context);
+      const cutoff = mockCollection.find.mock.calls[1][0].due_date.$lt;
+      expect(cutoff).toEqual(new Date(day));
+      expect((await repo.summary(context)).status).toBe(true);
+      const group = mockCollection.aggregate.mock.calls[0][0][1].$group;
+      for (const field of ['overdue_count', 'overdue_total']) {
+        expect(group[field].$sum.$cond[0]).toEqual({
+          $and: [{ $eq: [{ $type: '$due_date' }, 'date'] }, { $lt: ['$due_date', cutoff] }],
+        });
+      }
+      expect(mockRequestedCollections).not.toContain('branches');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('the list answers Overdue as a query on issued + owed + due date, and only whitelisted sorts reach Mongo', async () => {

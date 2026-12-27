@@ -37,6 +37,15 @@ const BaseModel = require('../models/base.model');
 const { ObjectId } = require('mongodb');
 const { ensureIndexOnce } = require('../db/ensure-index');
 const docMath = require('../services/document-math');
+const moment = require('moment-timezone');
+
+// A due date encodes a calendar label in its UTC fields. Compare with
+// the branch's calendar label, not the instant of local or UTC midnight.
+function businessDay(branch, now = new Date()) {
+  const zone = branch?.time_zone || process.env.DEFAULT_TIMEZONE;
+  const day = moment.tz(now, typeof zone === 'string' && moment.tz.zone(zone) ? zone : 'UTC');
+  return new Date(Date.UTC(day.year(), day.month(), day.date()));
+}
 
 const STATUSES = Object.freeze(['draft', 'unpaid', 'partial', 'paid', 'cancelled']);
 /* Still authoring: the numbers may change. Once the sale exists they may not -
@@ -95,6 +104,7 @@ class InvoiceRepository extends BaseModel {
             currency_digits: 1,
             invoice_prefix: 1,
             invoice_due_days: 1,
+            time_zone: 1,
             invoice_terms: 1,
             quote_default_payment_method: 1,
             quote_default_bank_details: 1,
@@ -184,11 +194,21 @@ class InvoiceRepository extends BaseModel {
     );
   }
 
+  async _today(wall, context) {
+    // Counter requests already carry the authorized branch settings.
+    const branch = context.branchSettings || (await this._defaults(wall));
+    return businessDay(branch);
+  }
+
   /* Overdue is a reading of the document, never a stored state. */
   static isOverdue(doc, now = new Date()) {
     if (!doc || !OWED.includes(doc.status)) return false;
     const due = doc.due_date ? new Date(doc.due_date) : null;
-    return !!(due && !Number.isNaN(due.getTime()) && due < now);
+    return !!(
+      due &&
+      !Number.isNaN(due.getTime()) &&
+      due < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    );
   }
 
   static _decorate(doc, now = new Date()) {
@@ -480,7 +500,8 @@ class InvoiceRepository extends BaseModel {
           .slice(0, 1500);
       if (!doc.due_date) {
         const days = InvoiceRepository._dueDaysOf(defaults);
-        doc.due_date = new Date(now.getTime() + days * 86400000);
+        doc.due_date = businessDay(defaults, now);
+        doc.due_date.setUTCDate(doc.due_date.getUTCDate() + days);
       }
 
       doc.invoice_id = await this._nextInvoiceId(
@@ -617,7 +638,7 @@ class InvoiceRepository extends BaseModel {
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       const filter = { ...wall, counter_removed: { $ne: true } };
       if (params.invoiceId) filter._id = new ObjectId(params.invoiceId);
-      const now = new Date();
+      const today = await this._today(wall, context);
       if (params.customerId) {
         if (!ObjectId.isValid(String(params.customerId))) throw new Error('Invalid customer');
         filter.customer_id = {
@@ -630,7 +651,7 @@ class InvoiceRepository extends BaseModel {
       } else if (status === 'overdue') {
         /* the read-time fact, as a query: owed and past due */
         filter.status = { $in: OWED };
-        filter.due_date = { $lt: now };
+        filter.due_date = { $lt: today };
       } else if (status === 'owed') {
         filter.status = { $in: OWED };
       }
@@ -717,7 +738,7 @@ class InvoiceRepository extends BaseModel {
 
       return {
         status: true,
-        data: rows.map((r) => InvoiceRepository._decorate(r, now)),
+        data: rows.map((r) => InvoiceRepository._decorate(r, today)),
         meta: {
           total,
           page,
@@ -741,7 +762,10 @@ class InvoiceRepository extends BaseModel {
       const wall = this._wall(context);
       if (!wall) return { status: false, data: null, message: 'Branch ID not found' };
       const collection = await this.getCollection(this.collectionName);
-      const now = new Date();
+      const today = await this._today(wall, context);
+      const overdue = {
+        $and: [{ $eq: [{ $type: '$due_date' }, 'date'] }, { $lt: ['$due_date', today] }],
+      };
       const rows = await collection
         .aggregate([
           { $match: { ...wall, status: { $in: OWED } } },
@@ -751,11 +775,11 @@ class InvoiceRepository extends BaseModel {
               owed_count: { $sum: 1 },
               owed_total: { $sum: { $ifNull: ['$balance', '$total'] } },
               overdue_count: {
-                $sum: { $cond: [{ $lt: ['$due_date', now] }, 1, 0] },
+                $sum: { $cond: [overdue, 1, 0] },
               },
               overdue_total: {
                 $sum: {
-                  $cond: [{ $lt: ['$due_date', now] }, { $ifNull: ['$balance', '$total'] }, 0],
+                  $cond: [overdue, { $ifNull: ['$balance', '$total'] }, 0],
                 },
               },
             },
@@ -793,7 +817,9 @@ class InvoiceRepository extends BaseModel {
         counter_removed: { $ne: true },
       });
       if (!doc) return { status: false, data: null, message: 'Invoice not found' };
-      return { status: true, data: InvoiceRepository._decorate(doc), message: 'success' };
+      const today =
+        OWED.includes(doc.status) && doc.due_date ? await this._today(wall, context) : undefined;
+      return { status: true, data: InvoiceRepository._decorate(doc, today), message: 'success' };
     } catch (error) {
       console.error('Error in InvoiceRepository.getInvoice:', error);
       return { status: false, data: null, message: error.message };

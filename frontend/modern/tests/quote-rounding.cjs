@@ -90,6 +90,19 @@ exports.exercise = async (
     });
     const doc = await ledger.findOne({ ...scope, [kind + '_id']: issued.number });
     assert.equal(doc.total, total);
+    // Give the two synthetic drafts consecutive calendar labels in the issuing branch.
+    if (invoice && !manual) {
+      const today = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: session.invoiceAccess.zone,
+      }).format(new Date());
+      const due = new Date(today + 'T00:00:00Z');
+      if (label === 'up') due.setUTCDate(due.getUTCDate() - 1);
+      const seeded = await ledger.updateOne(
+        { ...scope, _id: doc._id, status: 'draft' },
+        { $set: { due_date: due } }
+      );
+      assert.equal(seeded.matchedCount, 1);
+    }
     assert.equal(doc.charges.length, 1);
     assert.equal(doc.charges[0].source, manual ? 'manual' : 'rounding');
     assert.equal(doc.charges[0].computed * doc.charges[0].sign, manual ? 3 : rounding);
@@ -131,6 +144,40 @@ exports.exercise = async (
         await press('Enter');
         await wait('#invoice-browser h2:focus');
         await wait('#invoice-browser .qb-detail dl');
+        if (!manual) {
+          const state = await page.$eval('#invoice-browser .qb-detail', (el) => el.innerText);
+          const overdue = await page.evaluate(
+            (data) =>
+              new Promise((resolve, reject) =>
+                window.PosnicPro.get(
+                  {
+                    url: 'sales/keyboard-preview',
+                    data,
+                  },
+                  (result) => resolve(result.rows.map((row) => row.number)),
+                  (xhr) => reject(Error(String(xhr.status)))
+                )
+              ),
+            {
+              kind: 'invoices',
+              register_id: session.registerId,
+              expectedUser: session.user,
+              expectedBranch: session.branch,
+              status: 'overdue',
+              search: issued.number,
+            }
+          );
+          assert.equal(overdue.includes(issued.number), label === 'up');
+          assert.match(
+            state,
+            label === 'up' ? /Overdue|தவணை மீறியது/ : /Due date|செலுத்த வேண்டிய தேதி/
+          );
+          console.log(
+            'STATE invoice branch date',
+            session.invoiceAccess.zone,
+            label === 'up' ? 'overdue yesterday' : 'due today'
+          );
+        }
         await snap('issued-' + label);
         const saved = await ledger.findOne({ ...scope, _id: doc._id });
         assert.deepEqual([saved.status, saved.balance], ['unpaid', total]);

@@ -59,14 +59,18 @@ const bands = [
   'No due date',
 ];
 const isOverdueBand = (age) => age >= 2 && age <= 5;
-function bucket(value, now) {
+function bucket(value, now, invoiceDate = false) {
   if (!value) return 6;
-  const due =
-    typeof value === 'string'
+  // Invoice dates are calendar labels, even when stored as BSON dates.
+  // Preserve timestamp behavior for standalone sales and supplier bills.
+  const due = invoiceDate
+    ? moment.utc(value, moment.ISO_8601, true)
+    : typeof value === 'string'
       ? moment.tz(value, moment.ISO_8601, true, now.tz())
       : moment.tz(value, now.tz());
   if (!due.isValid()) return 6;
-  const days = now.diff(due.startOf('day'), 'days');
+  const today = invoiceDate ? moment.utc(now.format('YYYY-MM-DD')) : now;
+  const days = today.diff(due.startOf('day'), 'days');
   return days < 0 ? 0 : days === 0 ? 1 : days <= 30 ? 2 : days <= 60 ? 3 : days <= 90 ? 4 : 5;
 }
 
@@ -415,7 +419,7 @@ async function invoiceSummary(req, model) {
     if (group.digits !== digits) throw invalid();
     group.count++;
     group.total += BigInt(due);
-    if (isOverdueBand(bucket(doc.due_date, now.clone().startOf('day')))) {
+    if (isOverdueBand(bucket(doc.due_date, now, true))) {
       group.late++;
       group.overdue += BigInt(due);
     }
@@ -635,7 +639,7 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
       continue;
     }
     if (!due) continue;
-    const age = bucket(invoice?.due_date ?? sale.due_date, now);
+    const age = bucket(invoice?.due_date ?? sale.due_date, now, invoice?.due_date != null);
     if (overdueOnly && !isOverdueBand(age)) continue;
     ids.add(id);
     const key = JSON.stringify([currency, setting.currencyDigits]);
