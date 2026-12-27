@@ -280,10 +280,12 @@ async function run(){
             const deniedRead=process.argv.includes('--write-only');
             assert.equal(!!await page.$('#parked'),!deniedRead);
             assert.equal(!!await page.$('#hold-sale'),!deniedRead);
-            const result=await page.evaluate(expectedBranch=>new Promise(resolve=>window.PosnicPro.get({
-                url:'sales/getLatestSales',data:{type:'hold',search:'Guest',expectedBranch},quietStatuses:[403]
-            },()=>resolve(200),xhr=>resolve(xhr.status))),deniedRead?session.branch:'000000000000000000000000');
-            assert.equal(result,403);
+            for(const query of [{search:'Guest'},{holdId:'000000000000000000000001'}]){
+                const result=await page.evaluate((expectedBranch,fields)=>new Promise(resolve=>window.PosnicPro.get({
+                    url:'sales/getLatestSales',data:{type:'hold',...fields,expectedBranch},quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status))),deniedRead?session.branch:'000000000000000000000000',query);
+                assert.equal(result,403);
+            }
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
             return;

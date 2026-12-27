@@ -1295,6 +1295,17 @@ describe('SalesController', () => {
     });
   });
   describe('getLatestSales', () => {
+    test('a hold preview cannot omit or change the expected branch', async () => {
+      BaseModel.license = VALID_ID;
+      for (const expectedBranch of [undefined, 'another branch']) {
+        const res = mockRes();
+        const query = { type: 'hold', holdId: VALID_ID, expectedBranch };
+        await ctrl.getLatestSales(mockReq({ query }), res);
+        expect(res.status).toHaveBeenCalledWith(403);
+      }
+      expect(salesService.getLatestSales).not.toHaveBeenCalled();
+    });
+
     test('hold continuation requires the expected branch and exposes only 20 rows', async () => {
       BaseModel.license = VALID_ID;
       const query = { type: 'hold', before: '' };

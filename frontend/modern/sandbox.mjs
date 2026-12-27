@@ -405,6 +405,20 @@ async function start(client) {
             hold(draft,total,key){
                 return submit(draft,total,key,null);
             },
+            async previewHold(id){
+                check();
+                const response=await new Promise((resolve,reject)=>client.get({
+                    url:'sales/getLatestSales',data:{type:'hold',holdId:id,expectedBranch:session.branch},timeout:15000
+                },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
+                check();
+                const [sale]=response?.data===0?[]:JSON.parse(response.data);
+                if(sale?.sales_document_id!==id || sale.sale_process!=='Hold' || !Array.isArray(sale.items) ||
+                    !sale.items.length || sale.items.some(item=>!item.item_name || !Number.isFinite(item.item_quantity))){
+                    throw Error('Invalid parked sale');
+                }
+                return {id,number:sale.sales_id,customer:sale.customer_name || t('lang_walk_in_customer','Walk-in customer'),
+                    items:sale.items,total:sale.total_amount};
+            },
             async parked(search='',before=''){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({

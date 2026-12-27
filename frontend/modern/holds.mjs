@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,resumeClassic,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -78,10 +78,22 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
                 button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
                 button.dir='auto';
                 button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
-                rows.append(button);
+                const row=document.createElement('div');
+                row.className='parked-entry';
+                row.append(button);
+                if(hold && previewHold && !reviewHold && entry.number_of_items>0){
+                    const inspect=document.createElement('button');
+                    inspect.type='button';
+                    inspect.textContent=t('lang_items','Items');
+                    inspect.setAttribute('aria-haspopup','dialog');
+                    inspect.setAttribute('aria-label',[inspect.textContent,entry.sales_id,entry.customer_name].filter(Boolean).join(' · '));
+                    inspect.onclick=()=>inspectHold(entry.sales_document_id,inspect);
+                    row.append(inspect);
+                }
+                rows.append(row);
             }
             if(focusNext){
-                (rows.children[start] || rows.lastElementChild || search).focus();
+                (rows.children[start]?.firstElementChild || rows.lastElementChild?.firstElementChild || search).focus();
             }
         }catch{
             if(sequence===version && list.open){
@@ -111,22 +123,30 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     });
     on(list,'keydown',e=>{
         if(e.isComposing || e.altKey || e.ctrlKey || e.metaKey)return;
-        const index=Array.prototype.indexOf.call(rows.children,e.target);
+        const row=e.target.closest('.parked-entry');
+        const index=Array.prototype.indexOf.call(rows.children,row);
         if(e.target===more && e.key==='ArrowUp'){
             e.preventDefault();
-            rows.lastElementChild?.focus();
+            rows.lastElementChild?.firstElementChild.focus();
             return;
         }
         if(e.target!==search && index<0)return;
-        if(e.key==='Enter' && e.target===search){
+        if(row && (e.key==='ArrowRight' || e.key==='ArrowLeft')){
             e.preventDefault();
-            if(!e.repeat)rows.firstElementChild?.focus();
+            const forward=(e.key==='ArrowRight')===(getComputedStyle(row).direction==='ltr');
+            (forward?row.lastElementChild:row.firstElementChild).focus();
+        }else if(e.key==='Enter' && e.target===search){
+            e.preventDefault();
+            if(!e.repeat)rows.firstElementChild?.firstElementChild.focus();
         }else if(e.key==='ArrowDown' || e.key==='ArrowUp'){
             e.preventDefault();
             const next=index+(e.key==='ArrowDown'?1:-1);
             if(next<0)search.focus();
             else if(next===rows.childElementCount && !more.hidden)more.focus();
-            else rows.children[next]?.focus();
+            else if(rows.children[next]){
+                const column=row && e.target!==row.firstElementChild?1:0;
+                (rows.children[next].children[column] || rows.children[next].firstElementChild).focus();
+            }
         }
     });
     on(get('#close-parked'),'click',()=>list.close());
@@ -310,11 +330,17 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         get('#resume-title').textContent=info.pricing?reviewChanges:t('lang_resume_this_sale','Resume this sale');
         chosen={info,key:crypto.randomUUID()};
         get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
+        const quantity=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
             const row=document.createElement('li');
-            row.textContent=[new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.item_quantity),
-                line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
-            if(Number.isFinite(line.total_amount))row.append(' · '+money(line.total_amount));
+            const product=document.createElement('bdi');
+            product.textContent=[quantity.format(line.item_quantity),line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
+            row.append(product);
+            if(Number.isFinite(line.total_amount)){
+                const price=document.createElement('bdi');
+                price.textContent=money(line.total_amount);
+                row.append(price);
+            }
             return row;
         }));
         detail.querySelector('dt').textContent=info.trackingChanged?
@@ -456,6 +482,37 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             }
         }
     });
+    // Inspect without leaving the result list. Native modal focus restoration
+    // keeps the current query, loaded pages and selected line intact.
+    async function inspectHold(id,trigger){
+        if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
+        trigger.focus();
+        const request=++sequence;
+        trigger.setAttribute('aria-busy','true');
+        message.textContent=t('lang_loading_3','Loading…');
+        try{
+            const info=await previewHold(id);
+            if(request!==sequence || !list.open || open.disabled || !rows.contains(trigger))return;
+            message.textContent=t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(rows.childElementCount);
+            if(document.activeElement!==trigger)return;
+            present({...info,eligible:false,canCancel:false});
+            detail.classList.add('parked-preview');
+            detail.querySelector('ul').scrollTop=0;
+            get('#resume-title').textContent=t('lang_item_details','Item Details');
+            detail.querySelector('dt').textContent=t('lang_total','Total');
+            edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
+            get('#resume-help').textContent='';
+            detail.showModal();
+            detail.scrollTop=0;
+            const lines=detail.querySelector('ul');
+            lines.tabIndex=lines.scrollHeight>lines.clientHeight?0:-1;
+            leave.focus({preventScroll:true});
+        }catch{
+            if(request===sequence && list.open)message.textContent=words.load_failed;
+        }finally{
+            trigger.removeAttribute('aria-busy');
+        }
+    }
     function classic(id){location.assign('dashboard.html#/sales/'+id+'/hold');}
     async function resume(id){
         if(open.disabled || !list.open)return;
@@ -502,9 +559,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         if(chosen.info.pricing && !collect.hidden){
             present(original);
             adjust.focus();
-        }else{detail.close();open.focus();}
+        }else{detail.close();if(!list.open)open.focus();}
     });
-    on(edit,'click',()=>classic(chosen.info.id));
+    on(edit,'click',()=>resumeClassic?resumeClassic(chosen.info.id):classic(chosen.info.id));
     on(collect,'click',async()=>{
         if(!chosen || saving || collect.hidden || !detail.open)return;
         const {info,key}=chosen;

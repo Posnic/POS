@@ -3707,7 +3707,7 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
  * @returns {Promise<Array>} list of simplified latest sale rows
  */
 const getLatestSales = async (
-  { branchId, licenseId, holdOnly, holdSearch, holdBefore },
+  { branchId, licenseId, holdOnly, holdSearch, holdBefore, holdId },
   { SaleModel } = {}
 ) => {
   const Model = getModel(SaleModel);
@@ -3744,7 +3744,14 @@ const getLatestSales = async (
 
   // Opt-in keyset pagination. One extra visible row tells the caller whether
   // to offer another page without counting every hold or skipping new arrivals.
-  const paged = holdOnly && holdBefore !== undefined;
+  const preview = holdOnly && holdId !== undefined;
+  if (preview) {
+    if (!branchMatch.length || !licenseId || typeof holdId !== 'string' || !/^[a-f0-9]{24}$/i.test(holdId)) {
+      return [];
+    }
+    baseFilter._id = new mongoose.Types.ObjectId(holdId);
+  }
+  const paged = holdOnly && !preview && holdBefore !== undefined;
   if (paged) {
     if (!branchMatch.length || !licenseId) return [];
     if (holdBefore !== '') {
@@ -3787,6 +3794,16 @@ const getLatestSales = async (
           : 0;
 
     return {
+      ...(preview
+        ? {
+            items: (Array.isArray(sale.items) ? sale.items : []).map((line) => ({
+              item_name: typeof line?.item_name === 'string' ? line.item_name : '',
+              item_unit: typeof line?.item_unit === 'string' ? line.item_unit : '',
+              item_quantity: Number(line?.item_quantity),
+              total_amount: line?.total_amount == null ? null : Number(line.total_amount),
+            })),
+          }
+        : {}),
       sales_document_id: sale._id?.toString?.() || '',
       sales_id: sale.sales_id || sale.invoice_number || '',
       customer_name: sale.customer_name || '',

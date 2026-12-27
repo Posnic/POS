@@ -3050,6 +3050,26 @@ describe('SalesService', () => {
   // ── getLatestSales ────────────────────────────────────────────────────────
 
   describe('getLatestSales', () => {
+    test('only a scoped exact hold preview includes display fields for each line', async () => {
+      const item = { item_name: 'Tea', item_unit: 'Pc', item_quantity: '2', total_amount: 18, cost: 3 };
+      salesRepository.aggregate.mockResolvedValue([{ _id: BRANCH_ID, items: [item] }]);
+      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true };
+      const [summary] = await salesService.getLatestSales(options);
+      expect(summary).not.toHaveProperty('items');
+      const holdId = String(BRANCH_ID);
+      const [preview] = await salesService.getLatestSales({ ...options, holdId });
+      const pipeline = salesRepository.aggregate.mock.calls[1][0];
+      expect(String(pipeline[0].$match._id)).toBe(holdId);
+      expect(pipeline[0].$match.sale_process.$in).toEqual(['Hold']);
+      expect(pipeline[0].$match.license).toBe(LICENSE_ID);
+      expect(pipeline[0].$match.$or).toHaveLength(2);
+      expect(preview.items).toEqual([{ item_name: 'Tea', item_unit: 'Pc', item_quantity: 2, total_amount: 18 }]);
+      for (const override of [{ holdId: '' }, { holdId: [] }, { branchId: null }, { licenseId: null }]) {
+        expect(await salesService.getLatestSales({ ...options, holdId, ...override })).toEqual([]);
+      }
+      expect(salesRepository.aggregate).toHaveBeenCalledTimes(2);
+    });
+
     test('parked continuation scopes older visible records and rejects invalid cursors', async () => {
       salesRepository.aggregate.mockResolvedValue([]);
       const options = {

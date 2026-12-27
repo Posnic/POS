@@ -941,7 +941,16 @@
 .modern-sale #apply-note kbd { display:inline-block; margin-inline:6px; font:inherit; font-size:.85em; }
 .modern-sale #remove-note { width:100%; }
 .modern-sale .cart-heading h1 { margin-inline-end: auto; }
-.modern-sale #parked-list div button { width: 100%; text-align: start; overflow-wrap: anywhere; margin-block-end: 10px; }
+.modern-sale .parked-entry {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) fit-content(35%);
+    gap: 8px;
+    margin-block-end: 10px;
+}
+.modern-sale .parked-entry button { min-inline-size: 0; overflow-wrap: anywhere; }
+.modern-sale .parked-entry button:first-child { text-align: start; }
+.modern-sale .parked-entry button:only-child { grid-column: 1 / -1; }
+.modern-sale .parked-entry button[aria-busy=true] { cursor: progress; }
 .modern-sale #park-cart { inline-size: min(28em,95vw); overflow-wrap: anywhere; }
 .modern-sale #hold-adjustments:not(:empty) { display: grid; gap: 6px; }
 .modern-sale #hold-adjustments button {
@@ -965,7 +974,24 @@
 .modern-sale #resume-hold #cancel-parked { margin-block-start: 1rem; inline-size: 100%; }
 .modern-sale #resume-hold #cancel-parked-actions button { flex: 1 1 100%; overflow-wrap: anywhere; }
 .modern-sale #resume-hold #resume-title { overflow-wrap: anywhere; }
-.modern-sale #resume-hold ul { padding-inline-start: 1.4em; }
+.modern-sale #resume-hold ul { padding: 0; }
+.modern-sale #resume-hold li {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) fit-content(45%);
+    gap: 12px;
+    padding-block: 8px;
+}
+.modern-sale #resume-hold li + li { border-block-start: var(--edge); }
+.modern-sale #resume-hold li bdi + bdi { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Preserve native focus restoration and the scroll anchor in the underlying list. */
+.modern-sale:has(.parked-preview[open]) #parked-list { opacity: 0; }
+.modern-sale .parked-preview::backdrop { background: transparent; }
+.modern-sale .parked-preview[open] { display: flex; flex-direction: column; max-height: 92dvh; }
+.modern-sale .parked-preview > * { flex-shrink: 0; }
+.modern-sale .parked-preview > ul { margin-block: 8px; overflow: auto; min-block-size: 3em; flex-shrink: 1; }
+.modern-sale .parked-preview > footer { flex-wrap: wrap; }
+.modern-sale .parked-preview #held-customer { margin-block: 0; }
+.modern-sale .parked-preview #held-alert:empty { display:none; }
 .modern-sale #resume-hold footer .primary { flex-basis: 100%; }
 
 .modern-sale #resume-hold [hidden] { display: none; }

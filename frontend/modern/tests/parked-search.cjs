@@ -22,13 +22,15 @@ module.exports=async(page,{db})=>{
     const total=items.reduce((sum,item)=>sum+item.total_amount,0);
     const sample={branch_id:branch._id,license:branch.license,sale_process:'Hold',
         customer_name:'Lea + Co.',sales_id:'H-9012',items,sales_total:total,items_total:total,number_of_items:2,payment_status:"Unpaid",sales_description:"Collect at counter",date:new Date(),updated_date:new Date(),created_date:new Date()};
-    const chosen=id(),cleared=id();
+    const chosen=id(),cleared=id(),other=id(),completed=id();
+    const longItems=Array.from({length:24},(_,i)=>({...items[0],item_name:'抹茶 · قهوة · கோப்பை · '+i}));
     await sales.insertMany([
         {...sample,_id:chosen},
         {...sample,_id:cleared},
-        {...sample,branch_id:id()},
+        {...sample,_id:other,branch_id:id()},
         {...sample,license:id()},
-        {...sample,sale_process:'Add'},
+        {...sample,_id:completed,sale_process:'Add'},
+        {...sample,customer_name:'Long basket',sales_id:'L-601',items:longItems,number_of_items:24,sales_total:24*items[0].total_amount},
         ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i}))
     ]);
     await db.collection('settings').insertOne({_id:'parked-clear:'+cleared,kind:'parked_sale_clearance',license:branch.license});
@@ -44,7 +46,7 @@ module.exports=async(page,{db})=>{
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/keyboard-sale.html',{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#parked',{visible:true});
-    const row='#parked-list > div > button', box='#parked-list input';
+    const row='#parked-list .parked-entry > button:first-child', box='#parked-list input';
     const waitCount=n=>page.waitForFunction((sel,count)=>document.querySelectorAll(sel).length===count,{timeout:12000},row,n);
     const press=key=>page.keyboard.press(key);
     const snap=name=>process.env.BOARD&&page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
@@ -66,7 +68,32 @@ module.exports=async(page,{db})=>{
         await page.waitForSelector('#parked:enabled');
         await chord('p');
         await waitCount(20);
+        const read=holdId=>page.evaluate((id,branchId)=>new Promise(resolve=>PosnicPro.get({
+            url:'sales/getLatestSales',data:{type:'hold',holdId:id,expectedBranch:branchId}
+        },r=>resolve(r.data),()=>resolve('error'))),String(holdId),String(branch._id));
+        for(const blocked of [cleared,other,completed])assert.equal(await read(blocked),0);
+        await page.setViewport({width:960,height:600});
+        await page.keyboard.type('Long basket');
+        await waitCount(1);
+        await page.click('#parked-list .parked-entry button[aria-haspopup]');
+        await page.waitForSelector('#resume-hold[open]',{visible:true});
+        assert.equal(await page.$$eval('#resume-hold ul li',els=>els.length),24);
+        assert.ok(await page.$eval('#leave-hold',el=>{
+            const r=el.getBoundingClientRect();
+            return r.bottom<=innerHeight && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;
+        }));
+        await page.keyboard.down('Shift');
+        await press('Tab');
+        await page.keyboard.up('Shift');
+        await press('End');
+        await page.waitForFunction(()=>{
+            const list=document.querySelector('#resume-hold ul');
+            return list.scrollTop>0 && list.scrollTop+list.clientHeight>=list.scrollHeight-1;
+        });
+        await snap('long-items');
         await press('Escape');
+        await page.click('#close-parked');
+        await page.setViewport({width:1366,height:768});
         await page.click('#open-guide');
         await page.click('#edit-keys');
         await page.click('#key-action');
@@ -98,7 +125,7 @@ module.exports=async(page,{db})=>{
             assert.ok(await page.$eval(box,e=>e===document.activeElement));
             await press('ArrowDown');
             await press('ArrowDown');
-            assert.ok(await page.$eval(row,e=>e.nextElementSibling===document.activeElement));
+            assert.ok(await page.$eval(row,e=>e.parentElement.nextElementSibling.firstElementChild===document.activeElement));
             await press('ArrowUp');
             await press('ArrowUp');
             assert.ok(await page.$eval(box,e=>e===document.activeElement));
@@ -125,6 +152,24 @@ module.exports=async(page,{db})=>{
             assert.ok(await page.$$eval(row,els=>els[20]===document.activeElement && new Set(els.map(el=>el.innerText)).size===24));
             assert.ok(await page.$eval('#more-parked',el=>el.hidden));
             await snap('older-'+layout);
+            const position=await page.$eval('#parked-list > div',el=>el.scrollTop);
+            await press('ArrowRight');
+            assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-haspopup')),'dialog');
+            if(layout==='grid')await page.evaluate(()=>document.activeElement.click());
+            else await press('Enter');
+            await page.waitForSelector('#resume-hold[open]',{visible:true,timeout:10000});
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'leave-hold');
+            assert.match(await page.$eval('#held-customer',el=>el.textContent),/Guest 3$/);
+            assert.match(await page.$eval('#resume-hold ul',el=>el.innerText),/2 Pc × Croissant/);
+            assert.equal(await page.$eval('#collect-held',el=>el.hidden),true);
+            await snap('items-'+layout);
+            if(layout==='keyboard')await press('Escape');
+            else await page.click('#leave-hold');
+            await page.waitForSelector('#resume-hold[open]',{hidden:true});
+            assert.equal(await page.$eval(box,el=>el.value),'Guest');
+            assert.equal(await page.$eval('#parked-list > div',el=>el.scrollTop),position);
+            await press('ArrowLeft');
+            assert.ok(await page.$$eval(row,els=>els[20]===document.activeElement && els.length===24));
             await page.focus(box);
             await page.keyboard.down('Control');
             await press('a');
