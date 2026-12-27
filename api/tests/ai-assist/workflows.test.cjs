@@ -82782,6 +82782,8 @@ test('Earnings terminology answers definitions without turning them into outlet 
   cloud=enabled;
   for(const [q,pattern] of [
    ['What is the difference between gross and net profit?',/^Gross profit is .+cost of goods sold\.\nNet profit .+cash book expenses/],
+   ['Difference between gross and net profit',/^Gross profit .+\nNet profit /],
+   ['Gross profit meaning',/^Gross profit is /],
    ['Gross profit vs. net profit',/^Gross profit is .+\nNet profit /],
    ['How is net profit calculated?',/^Net profit .+damaged returns/],
    ['What does COGS mean?',/^Cost of goods sold/],

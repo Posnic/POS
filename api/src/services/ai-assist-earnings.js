@@ -539,8 +539,8 @@ function terminology(question) {
     .replace(/^(gross|net) (and|vs\.?|versus|&) (net|gross) (profit|margin)$/, '$1 $4 $2 $3 $4');
   const terms = subject.split(/ (?:and|vs\.?|versus|&) /);
   if (terms.length > 2 || !terms.every((term) => definitions.has(term))) return null;
-  if (!phrase && !/^(?:the )?difference between | (?:vs\.?|versus) | meaning$/.test(text))
-    return null;
+  const comparison = /^(?:the )?difference between /.test(text) || / (?:vs\.?|versus) /.test(text);
+  if (!phrase && !comparison && !text.endsWith(' meaning')) return null;
   return [...new Set(terms)].map((term) => definitions.get(term)).join('\n');
 }
 module.exports = { terminology, refineBasis, intents, read, checkExport, permitted };
