@@ -78343,6 +78343,91 @@ test('Community inventory help follows the prior comparison without returning an
   }
 });
 
+test('stock dialogue goes from directions to a fresh list and depleted items without placing an order', async () => {
+  await setMode('ask');
+  const id = await item('COLA', { name: 'Coke', available_quantity: 2, reorder_point: 5 });
+  await item('EMPTY', { name: 'Empty', available_quantity: 0, reorder_point: 4 });
+  await item('FULL', { name: 'Surplus', available_quantity: 6, reorder_point: 5 });
+  await item('OUTSIDE', {
+    name: 'Elsewhere',
+    branch_id: otherBranch,
+    available_quantity: 0,
+    reorder_point: 5,
+  });
+  const first = await ask('how to find low stock ?');
+  assert.match(first.answer, /Open Low Stock/);
+  const follow = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  const list = await follow('show me');
+  assert.equal(list.intent, 'low_stock');
+  assert.deepEqual(list.presentation.rows.map((r) => r[0]).sort(), ['Coke', 'Empty']);
+  const depleted = await follow('only the ones that ran out');
+  assert.equal(depleted.intent, 'out_of_stock');
+  assert.deepEqual(
+    depleted.presentation.rows.map((r) => r[0]),
+    ['Empty']
+  );
+  const help = await follow('how do i order more?');
+  assert.match(help.answer, /Restock/);
+  assert.ok(help.answer.split('\n').length <= 3);
+  await follow('Show me the list');
+  await db
+    .collection('items')
+    .updateOne({ _id: id }, { $set: { name: 'Cola', available_quantity: 4 } });
+  await item('ALT', { name: 'Coke', available_quantity: 1, reorder_point: 4 });
+  const why = await follow('why is Coke on this list?');
+  assert.match(why.answer, /Cola.*4 on hand.*\n1 below the alert level of 5/);
+  const quantity = await follow('how many more should i order?');
+  assert.match(quantity.answer, /2 whole units.*above the alert/);
+  assert.ok(!quantity.action && !quantity.proposal && !quantity.cash_review);
+  await db.collection('items').updateOne({ _id: id }, { $set: { available_quantity: 5 } });
+  assert.match(
+    (await follow('How many more to get above the alert?')).answer,
+    /1 whole unit would/
+  );
+  await follow('Sales today');
+  assert.notEqual((await follow('show me')).intent, 'low_stock');
+  assert.equal(await db.collection('receiving').countDocuments(scope), 0);
+});
+test('stock dialogue rechecks permissions, distinguishes duplicate names and preserves qualifiers', async (t) => {
+  const users = db.collection('users'),
+    key = { _id: cashier },
+    prior = await users.findOne(key);
+  t.after(() => users.updateOne(key, { $set: { access: prior.access } }));
+  await setMode('read');
+  await users.updateOne(key, { $set: { 'access.item.read': true } });
+  await item('XA', { name: 'Coke', available_quantity: 2, reorder_point: 4 });
+  for (const q of ['how many coke do i have left?', 'coke stock pls']) {
+    const r = await ask(q);
+    assert.match(r.answer, /Coke.*2 on hand/);
+  }
+  const guide = await post(
+    'ask',
+    { question: 'how can i check stock running low' },
+    { bearer: staffToken }
+  );
+  await users.updateOne(key, { $set: { 'access.item.read': false } });
+  await post(
+    'ask',
+    { question: 'show me', conversation_id: guide.conversation_id },
+    { bearer: staffToken, status: 403 }
+  );
+  await item('XB', { name: 'Coke', available_quantity: 1, reorder_point: 3 });
+  const list = await ask('Show low stock');
+  const which = await post('ask', {
+    question: 'why is Coke on this list?',
+    conversation_id: list.conversation_id,
+  });
+  assert.match(which.answer, /exact SKU/);
+  const stock = require('../../src/services/ai-assist-stock-snapshot');
+  for (const q of [
+    'show me tomorrow',
+    'only the ones that ran out in Chennai',
+    'only the ones that ran out and order 20',
+    'how do i order more for outlet 2?',
+  ])
+    assert.equal(stock.refinement(q), undefined);
+});
+
 test('stock refinements reject stale context, mixed requests and unspecified subsets',()=>{
   const stock=require('../../src/services/ai-assist-stock-snapshot');
   const previous={intent:'low_stock',scope:{branch_id:'A'},link:'#/lowstockitems'};

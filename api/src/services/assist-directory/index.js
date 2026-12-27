@@ -121,16 +121,14 @@ function directionDestination(question) {
     return 'low stock';
   return destination ? subject : null;
 }
-function mobileReport(question, user) {
-  const destination = directionDestination(question);
+function mobileReport(question, user, destination = directionDestination(question)) {
   if (!destination) return null;
   const guide = workflows.find((w) => w.aliases.includes(destination));
   const access = pageAccess.get(guide?.page);
   if (!user || !access || !guide?.mobileReport) return null;
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
-function pageDirections(question, user, features) {
-  const destination = directionDestination(question);
+function pageDirections(question, user, features, destination = directionDestination(question)) {
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
     if (guide)
