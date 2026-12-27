@@ -7,7 +7,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -45,6 +45,24 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     const more=get('#more-parked');
     more.textContent=t('lang_load_more','Load more');
     const ordinaryHint=list.querySelector('p').textContent;
+    const unspecified=t('lang_receipt_unspecified_currency','* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'));
+    const formats=new Map();
+    function parkedMoney({currencyCode:code,currencyDigits:places}){
+        if(code===undefined || (code===currency && places===digits))return money;
+        const key=code+'-'+places;
+        if(!formats.has(key)){
+            const format=new Intl.NumberFormat(locale,{
+                ...(code?{style:'currency',currency:code,currencyDisplay:'code'}:{}),
+                minimumFractionDigits:places??0,maximumFractionDigits:places??4
+            });
+            formats.set(key,code?format.format:value=>format.format(value)+'*');
+        }
+        return formats.get(key);
+    }
+    function showing(count){
+        return t('lang_showing','Showing')+' '+counts.format(count)+
+            (rows.querySelector('[data-unspecified]')?' · '+unspecified:'');
+    }
     const counts=new Intl.NumberFormat(locale);
     const finish=t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.');
     let focusFirst=false;
@@ -81,9 +99,6 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             const focusNext=before && document.activeElement===more;
             more.hidden=!next;
             list.querySelector('p').hidden=!count;
-            message.textContent=count
-                ? t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(count)
-                : search.value.trim()?t('lang_no_matches','No matches.'):words.empty;
             clearing?.(count>0 && !search.value.trim());
             for(const entry of entries){
                 const button=document.createElement('button');
@@ -92,7 +107,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 // whose name runs in the opposite direction to the interface.
                 const buyer=document.createElement('bdi'),amount=document.createElement('bdi');
                 buyer.textContent=entry.customer_name || t('lang_walk_in_customer','Walk-in customer');
-                amount.textContent=money(entry.total_amount);
+                amount.textContent=parkedMoney(entry)(entry.total_amount);
+                if(entry.currencyCode==='')amount.dataset.unspecified='';
                 amount.className='parked-amount';
                 const detail=document.createElement('small');
                 for(const value of [entry.sales_id,parkedTime(entry.parked_at)].filter(Boolean)){
@@ -122,6 +138,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 row.append(button);
                 rows.append(row);
             }
+            message.textContent=count?showing(count):search.value.trim()?t('lang_no_matches','No matches.'):words.empty;
             if(focusFirst && document.activeElement===search && !before){
                 rows.firstElementChild?.firstElementChild.focus();
             }else if(focusNext){
@@ -439,6 +456,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         get('#resume-title').textContent=info.pricing?reviewChanges:t('lang_resume_this_sale','Resume this sale');
         chosen={info,key:crypto.randomUUID()};
         get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
+        const formatAmount=parkedMoney(info);
         const quantity=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
             const row=document.createElement('li');
@@ -447,14 +465,14 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             row.append(product);
             if(Number.isFinite(line.total_amount)){
                 const price=document.createElement('bdi');
-                price.textContent=money(line.total_amount);
+                price.textContent=formatAmount(line.total_amount);
                 row.append(price);
             }
             return row;
         }));
         detail.querySelector('dt').textContent=info.trackingChanged?
             t('lang_hold_parked_total','Parked total'):t('lang_hold_cash_due','Cash due');
-        detail.querySelector('dd').textContent=money(info.total);
+        detail.querySelector('dd').textContent=formatAmount(info.total);
         leave.hidden=false;
         leave.textContent=info.pricing?t('lang_discard_edits','Discard edits'):back.textContent;
         edit.hidden=!!info.pricing || !!info.trackingChanged;
@@ -692,7 +710,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         try{
             const info=await previewHold(id);
             if(request!==sequence || !list.open || open.disabled || !rows.contains(trigger))return;
-            message.textContent=t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(rows.childElementCount);
+            message.textContent=showing(rows.childElementCount);
             if(document.activeElement!==trigger)return;
             present({...info,eligible:false,canCancel:false});
             detail.classList.add('parked-preview');
@@ -701,8 +719,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
             detail.querySelector('dt').textContent=t('lang_total','Total');
             edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
-            edit.hidden=inspectOnly || activeBasket;
-            get('#resume-help').textContent=edit.hidden?finish:'';
+            const mismatch=info.currencyCode && (info.currencyCode!==currency || info.currencyDigits!==digits);
+            edit.hidden=!!(inspectOnly || activeBasket || mismatch);
+            const difference=mismatch?[t('lang_read_only','Read only'),t('lang_currency','Currency'),
+                info.currencyCode===currency?formatAmount(1)+' ≠ '+money(1):info.currencyCode+' ≠ '+currency].join(' · '):'';
+            get('#resume-help').textContent=[difference,info.currencyCode===''?unspecified:'',
+                inspectOnly || activeBasket?finish:''].filter(Boolean).join(' · ');
             if(pendingCash.has(id)){
                 edit.hidden=true;
                 alert.textContent=t('lang_check_payment_status','Check payment status');

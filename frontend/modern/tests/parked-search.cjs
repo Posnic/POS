@@ -23,7 +23,7 @@ module.exports=async(page,{db})=>{
             total_amount:price*qty});
     }
     const total=items.reduce((sum,item)=>sum+item.total_amount,0);
-    const sample={branch_id:branch._id,license:branch.license,sale_process:'Hold',
+    const sample={branch_id:branch._id,license:branch.license,sale_process:'Hold',currencyCode:'INR',currencyDigits:2,
         customer_name:'Lea + Co.',sales_id:'H-9012',items,sales_total:total,items_total:total,number_of_items:2,payment_status:"Unpaid",sales_description:"Collect at counter",date:new Date(),updated_date:new Date(),created_date:new Date()};
     const chosen=id(),cleared=id(),other=id(),completed=id();
     const longItems=Array.from({length:24},(_,i)=>({...items[0],item_name:'抹茶 · قهوة · கோப்பை · '+i}));
@@ -36,6 +36,10 @@ module.exports=async(page,{db})=>{
         {...sample,_id:completed,sale_process:'Add'},
         {...sample,sales_description:'<em>المساء</em> · 夕方 · மாலை '.repeat(16),customer_name:'Long basket',sales_id:'L-601',items:longItems,number_of_items:24,sales_total:24*items[0].total_amount},
         ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i,
+            ...([3,23].includes(i)?{currencyCode:'KWD',currencyDigits:3,sales_total:total+.005,
+                items:items.map((line,index)=>index?line:{...line,total_amount:line.total_amount+.005})}:{}),
+            ...(i===21?{currencyCode:'JPY',currencyDigits:null}:{}),
+            ...(i===20?{currencyCode:null,currencyDigits:null}:{}),
             ...([4,22].includes(i)?{items:[],number_of_items:0,sales_total:0,items_total:0}:{})})),
         ...(process.argv.includes('--parked-layout')?[{...sample,
             customer_name:'مخبز الورد · Café Morgenstern · 東京店',sales_id:'HK-2048',sales_total:1234567.89}]:[])
@@ -294,6 +298,12 @@ module.exports=async(page,{db})=>{
             await press('ArrowUp');
             assert.ok(await page.$eval(box,e=>e===document.activeElement));
             await snap('first-'+layout);
+            const amounts=await page.$$eval('#parked-list .parked-amount',els=>els.slice(0,4).map(el=>el.textContent));
+            console.log('STATE parked currencies',amounts);
+            assert.match(amounts[0],/KWD\s*150\.005/);
+            assert.match(amounts[2],/JPY\s*150$/);
+            assert.equal(amounts[3],'150*');
+            assert.ok(await page.$eval('#parked-list [aria-live]',el=>el.textContent.includes('*')));
             await page.keyboard.sendCharacter('Gue');
             await press('ArrowDown');
             await page.keyboard.sendCharacter('st');
@@ -360,8 +370,12 @@ module.exports=async(page,{db})=>{
             await page.waitForSelector('#resume-hold[open]',{visible:true,timeout:10000});
             assert.equal(await page.evaluate(()=>document.activeElement.id),'leave-hold');
             assert.match(await page.$eval('#held-customer',el=>el.textContent),/Guest 3$/);
+            assert.match(await page.$eval('#resume-hold dd',el=>el.textContent),/KWD\s*150\.005/);
+            assert.match(await page.$eval('#resume-hold li',el=>el.innerText),/KWD\s*80\.005/);
             assert.match(await page.$eval('#resume-hold ul',el=>el.innerText),/2 Pc × Croissant/);
             assert.equal(await page.$eval('#collect-held',el=>el.hidden),true);
+            assert.equal(await page.$eval('#edit-held',el=>el.hidden),true);
+            assert.match(await page.$eval('#resume-help',el=>el.innerText),/KWD ≠ INR/);
             await snap('items-'+layout);
             if(layout==='keyboard')await press('Escape');
             else await page.click('#leave-hold');

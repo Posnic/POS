@@ -2816,6 +2816,23 @@ describe('SalesService', () => {
       expect(salesRepository.save).not.toHaveBeenCalled();
     });
 
+    test.each([['KWD', 3], ['INR', 3]])(
+      'prevents repricing a parked %s bill with %i decimals in a two-place INR outlet',
+      async (currencyCode, currencyDigits) => {
+        salesRepository.getById.mockResolvedValue({
+          _id: SALE_ID, sale_process: 'Hold', payment_status: 'Unpaid', currencyCode, currencyDigits,
+        });
+        const result = await salesService.processSale(
+          makeSaleData(), SALE_ID, 'Edit', makeContext({ branchSettings: { currencyCode: 'INR' } })
+        );
+        expect(result).toMatchObject({
+          status: false, data: { code: 'hold_changed', stillParked: true, currencyChanged: true },
+        });
+        expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
+        expect(salesRepository.save).not.toHaveBeenCalled();
+      }
+    );
+
     test.each(['199.99', '200.01', '', null, undefined, 'invalid', '1e101'])(
       'refuses parked cash when displayed total %p differs before register or stock writes',
       async (sales_total) => {
@@ -3130,6 +3147,27 @@ describe('SalesService', () => {
   // ── getLatestSales ────────────────────────────────────────────────────────
 
   describe('getLatestSales', () => {
+    test.each([
+      [{ currencyCode: 'KWD', currencyDigits: 3 }, 'KWD', 3],
+      [{ currency_code: 'JPY' }, 'JPY', 0],
+      [{ currencyCode: 'USD', currencyDigits: 4 }, 'USD', 4],
+      [{ currencyCode: 'USD', currencyDigits: 8 }, 'USD', 2],
+      [{ currencyCode: 'invalid', currencyDigits: -1 }, '', undefined],
+      [{}, '', undefined],
+    ])('keeps the recorded denomination on the parked list and review %j', async (fields, code, digits) => {
+      salesRepository.aggregate.mockResolvedValue([{ _id: BRANCH_ID, ...fields, sales_total: 15.005 }]);
+      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true };
+      for (const query of [{ holdBefore: '' }, { holdId: String(BRANCH_ID) }]) {
+        const [row] = await salesService.getLatestSales({ ...options, ...query });
+        expect(row.currencyCode).toBe(code);
+        expect(row.currencyDigits).toBe(digits);
+        expect(row.total_amount).toBe(15.005);
+      }
+      const [recent] = await salesService.getLatestSales(options);
+      expect(recent).not.toHaveProperty('currencyCode');
+      expect(recent).not.toHaveProperty('currencyDigits');
+    });
+
     test('only a scoped exact hold preview includes display fields for each line', async () => {
       const item = { item_name: 'Tea', item_unit: 'Pc', item_quantity: '2', total_amount: 18, cost: 3 };
       salesRepository.aggregate.mockResolvedValue([

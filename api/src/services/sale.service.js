@@ -483,6 +483,21 @@ const processSale = async (
         };
       }
     }
+    // An edit is repriced in the outlet's currency. Never reinterpret an
+    // unpaid hold as a different denomination, even from an older open tab.
+    if (existingSale?.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid') {
+      const original = parkedDenomination(existingSale);
+      const outlet = require('../utils/currency').counterPolicy(counterBranch || {});
+      if (original.currencyCode && (
+        original.currencyCode !== outlet.currencyCode || original.currencyDigits !== outlet.currencyDigits
+      )) {
+        return {
+          status: false,
+          data: { code: 'hold_changed', stillParked: true, currencyChanged: true },
+          message: 'The parked currency differs from this outlet. Check the currency settings before editing.',
+        };
+      }
+    }
     const paymentBranch = existingSale
       ? await getBranchById(existingSale.branch_id || context.branchId)
       : null;
@@ -3901,6 +3916,18 @@ function plainCashHold(sale) {
     sale.idempotency_key && plainCashBasket(sale);
 }
 
+function parkedDenomination(sale) {
+  const { currencyCode, currencyDigits } = require('../utils/currency').policy({
+    currencyCode: sale.currencyCode || sale.currency_code,
+    currencyDigits: sale.currencyDigits ?? sale.currency_digits,
+  });
+  const places = sale.currencyDigits ?? sale.currency_digits;
+  // Preserve recorded decimal places even if a legacy sale has no code.
+  return currencyCode || (Number.isInteger(places) && places >= 0 && places <= 4)
+    ? { currencyCode, currencyDigits }
+    : { currencyCode: '' };
+}
+
 function plainCashBasket(sale) {
   return sale.channel === 'pos' && sale.sale_method === 'Live-Order' &&
     sale.updated_date instanceof Date && Number.isFinite(+sale.updated_date) &&
@@ -4022,7 +4049,10 @@ const getLatestSales = async (
           ? sale.items.length
           : 0;
 
+    // Parked list and detail must agree even after the branch changes currency.
+    // Keep older recent-sales responses unchanged and never convert the amount.
     return {
+      ...(paged || preview ? parkedDenomination(sale) : {}),
       ...(preview
         ? {
             ...(plainCashHold(sale) ? {

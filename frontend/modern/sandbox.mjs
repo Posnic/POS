@@ -477,6 +477,7 @@ async function start(client) {
                 return {id,number:sale.sales_id,customer:sale.customer_name || t('lang_walk_in_customer','Walk-in customer'),
                     cashRevision:sale.items.length>0 && sale.cashReview?.currency===session.currency &&
                         sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
+                    currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits,
                     items:sale.items,total:sale.total_amount,parkedAt:sale.parked_at,
                     note:typeof sale.sale_note==='string'?sale.sale_note.trim():''};
             },
