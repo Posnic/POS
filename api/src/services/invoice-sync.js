@@ -421,6 +421,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       {
         $set: {
           partial_balance: round2(before.paid_amount + amount),
+          ...(sale.external_sale?.paymentBasis === 'customer-credit'
+            ? { paid_amount: round2(before.paid_amount + amount) }
+            : {}),
           payment_pending: balance,
           payment_status: balance > 0 ? 'Partialy Paid' : 'Paid',
           updated_date: entry.date,
