@@ -27,6 +27,7 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
     licenseId,
     user: { _id: actor, username: 'cashier', usertype: 'staff' },
     getCollection: async (name) => {
+      if (name === 'branches') return BaseModel.database.collection(name);
       if (name === 'users') return BaseModel.database.collection(name);
       assert.equal(name, 'cashregister');
       return shifts;
@@ -41,6 +42,8 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       register_name: 'Training',
     });
   const register = new ObjectId();
+  const branches = BaseModel.database.collection('branches');
+  await branches.insertOne({ _id: branchId, license: licenseId, cash_register_enable: true });
   const users = BaseModel.database.collection('users');
   await users.insertOne({ _id: actor, license: licenseId, registers: [register] });
   await t.test('register assignment is enforced at open even with a stale chooser', async () => {
@@ -79,6 +82,18 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       assert.equal((await validate('one')).status, true);
     }
   );
+  await t.test('disabled and removed drawers cannot be opened or resumed', async () => {
+    const before = await shifts.findOne(key);
+    for (const state of [
+      { cash_register_enable: false },
+      { cash_register_enable: true, register: [] },
+    ]) {
+      await branches.updateOne({ _id: branchId }, { $set: state });
+      assert.equal((await open(register, 'two')).statusCode, 403);
+      assert.deepEqual(await shifts.findOne(key), before);
+    }
+    await branches.updateOne({ _id: branchId }, { $unset: { register: '' } });
+  });
   await t.test('imported shifts cannot be used, transferred or closed', async () => {
     for (const src of ['remote', 'other-till']) {
       await shifts.updateOne(key, { $set: { _syncMeta: { src } } });
@@ -116,7 +131,8 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
     wrapped.createIndex = shifts.createIndex.bind(shifts);
     return new RegisterRepository({
       ...model,
-      getCollection: async (name) => (name === 'users' ? users : wrapped),
+      getCollection: async (name) =>
+        name === 'cashregister' ? wrapped : model.getCollection(name),
     });
   }
   await t.test('one resume wins and the float and audit trail survive', async () => {

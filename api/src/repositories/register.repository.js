@@ -668,6 +668,21 @@ class RegisterRepository {
 
       if (isReplica(document))
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+      const branches = await this.model.getCollection('branches');
+      const branch = await branches.findOne(
+        { _id: branchIdToSave, license: licenseToSave },
+        { projection: { register: 1, cash_register_enable: 1 } }
+      );
+      if (
+        !branch ||
+        branch.cash_register_enable === false ||
+        (Array.isArray(branch.register) &&
+          !branch.register.some(
+            (row) => String(row.register_id || row.id || row._id) === String(registerId)
+          ))
+      )
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';

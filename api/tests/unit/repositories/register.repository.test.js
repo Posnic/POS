@@ -178,7 +178,11 @@ describe('RegisterRepository', () => {
       getCollection: jest
         .fn()
         .mockImplementation(async (name) =>
-          name === 'users' ? { findOne: async () => ({ usertype: 'admin' }) } : col
+          name === 'users'
+            ? { findOne: async () => ({ usertype: 'admin' }) }
+            : name === 'branches'
+              ? { findOne: async () => ({ cash_register_enable: true }) }
+              : col
         ),
       getSelectFields: jest.fn().mockReturnValue({}),
     };
