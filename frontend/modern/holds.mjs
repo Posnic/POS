@@ -1,3 +1,4 @@
+import { mountLineFinder } from './line-finder.mjs';
 import { rowTarget } from './row-navigation.mjs';
 import { chargeTotal } from './charges.mjs';
 import { tipLabel } from './tips.mjs';
@@ -435,7 +436,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     on(collect,'keydown',event=>{
         if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
     });
+    const finder=mountLineFinder({dialog:detail,area:detail.querySelector('ul'),on,t,locale,
+        prefix:'held',selector:'li',label:i=>chosen.info.items[i].item_name});
     function present(info){
+        finder.hide();
         tender.hidden=true;
         given.disabled=collect.disabled=false;
         given.value='';
@@ -713,6 +717,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             if(document.activeElement!==trigger)return;
             present({...info,eligible:false,canCancel:false});
             detail.classList.add('parked-preview');
+            if(info.items.length>=6)finder.show();
             detail.querySelector('ul').scrollTop=0;
             get('#resume-title').textContent=t('lang_item_details','Item Details');
             detail.querySelector('dt').textContent=t('lang_total','Total');
@@ -774,7 +779,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     // Native dialog cancellation may become non-cancelable on repeated Escape.
     // Keep keyboard navigation within the editor until its own Back action.
     on(detail,'keydown',e=>{
-        if(e.key!=='Escape' || e.isComposing || detail.querySelector('.sale-keytip'))return;
+        if(e.defaultPrevented || e.key!=='Escape' || e.isComposing || detail.querySelector('.sale-keytip'))return;
         if(!saving && !cancelActions.hidden){
             e.preventDefault();
             if(!e.repeat)keep.click();

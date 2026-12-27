@@ -1,3 +1,4 @@
+import { mountLineFinder } from './line-finder.mjs';
 import { refundLabels } from './refund.labels.mjs';
 import { mountExchange } from './exchange.mjs';
 import { decimalValue } from './weight.mjs';
@@ -80,75 +81,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     }
     // Search within this receipt only. Keep selected quantities in their
     // original order and visible when the cashier looks for another item.
-    const finder=document.createElement('div');
-    finder.className='refund-find';
-    const search=add(finder,'input','');
-    search.id='refund-find';
-    search.type='search';
-    search.dir='auto';
-    search.autocomplete='off';
-    search.placeholder=t('lang_search_items','Search items');
-    search.setAttribute('aria-label',search.placeholder);
-    search.setAttribute('aria-keyshortcuts','Control+f Meta+f');
-    const position=add(finder,'output','');
-    const prev=add(finder,'button','↑'),next=add(finder,'button','↓');
-    next.id='refund-next';
-    prev.type=next.type='button';
-    prev.setAttribute('aria-label',t('lang_previous','Previous'));
-    next.setAttribute('aria-label',t('lang_next','Next'));
-    let matches=[],index=0,lastLine,selectionReview;
-    function highlight(delta=0){
-        matches[index]?.removeAttribute('data-match');
-        if(!matches.length){
-            position.textContent=search.value.trim()?t('lang_no_matches_found','No matches found'):'';
-            return;
-        }
-        index=(index+delta+matches.length)%matches.length;
-        position.textContent=number(index+1)+' / '+number(matches.length);
-        const row=matches[index];
-        row.setAttribute('data-match','');
-        row.scrollIntoView({block:'nearest'});
-    }
-    function findLines(){
-        matches[index]?.removeAttribute('data-match');
-        const term=search.value.trim().normalize().toLocaleLowerCase(locale);
-        index=0;
-        matches=!term?[]:Array.from(area.querySelectorAll('.refund-line')).filter((row,i)=>
-            lineLabel(review.lines[i]).normalize().toLocaleLowerCase(locale).includes(term));
-        prev.disabled=next.disabled=matches.length<2;
-        highlight();
-    }
-    on(window,'resize',()=>{
-        if(!dialog.open || !finder.isConnected)return;
-        const row=document.activeElement?.closest('.refund-line')||matches[index];
-        row?.scrollIntoView({block:'nearest'});
-    });
-    on(search,'input',findLines);
-    on(prev,'click',()=>highlight(-1));
-    on(next,'click',()=>highlight(1));
-    on(dialog,'keydown',event=>{
-        if(busy || !finder.isConnected || event.defaultPrevented || event.isComposing || event.altKey)return;
-        if(event.ctrlKey || event.metaKey){
-            if(event.key.toLowerCase()==='f' && !event.shiftKey){
-                event.preventDefault();
-                search.focus();
-                search.select();
-            }
-            return;
-        }
-        if(event.target!==search)return;
-        if(event.key==='Enter'){
-            event.preventDefault();
-            const input=matches[index]?.querySelector('input');
+    let lastLine,selectionReview;
+    const finder=mountLineFinder({dialog,area,on,t,locale,prefix:'refund',selector:'.refund-line',
+        label:i=>lineLabel(review.lines[i]),
+        enter(row){
+            const input=row?.querySelector('input');
             input?.focus();
             input?.select();
-        }else if(event.key==='ArrowDown' || event.key==='ArrowUp'){
-            event.preventDefault();
-            highlight(event.key==='ArrowDown'?1:-1);
-        }else if(event.key==='Escape' && search.value){
-            event.preventDefault();
-            search.value='';
-            findLines();
         }
     });
     on(area,'focusin',event=>{
@@ -156,8 +95,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     });
 
     function lock(value) {
-        search.disabled=value;
-        prev.disabled=next.disabled=value || matches.length<2;
+        finder.lock(value);
         busy=value;
         back.disabled=value;
         if(swap)swap.disabled=value;
@@ -166,8 +104,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         dialog.setAttribute('aria-busy',String(value));
     }
     function show(step,message,action) {
-        finder.remove();
-        matches=[];
+        finder.hide();
         state=step;
         if(swap)swap.hidden=step!=='select'||!review?.canExchange;
         area.replaceChildren();
@@ -255,11 +192,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             selectionReview=review;
             lastLine=null;
         }
-        if(review.lines.length>=6){
-            area.before(finder);
-            search.value='';
-            findLines();
-        }
+        if(review.lines.length>=6)finder.show();
         if(client.cashOnly && review.history.length){
             const details=add(area,'details','');
             const heading=add(details,'summary',words.priorReturns+' · ');
