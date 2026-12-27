@@ -11540,6 +11540,24 @@ $(function () {
                 once.on('click',()=>refresh(null));
             }
             if(r.tool==='diagnose_printer')PosnicPro.assistPrinter.show(feed,r,()=>request('printer/sample',{}),()=>access.cloud && access.mode!=='read' && revision===turn);
+            if(r.tool==='about' && document.getElementById('posnic_about_dialog') && PosnicPro.versionBadge?.show){
+                $('<button type="button" class="assist-choose-file" data-assist-about>')
+                    .text($('.posnic-about-link').first().text().trim()||i18n.t('lang_about_posnic','About Posnic'))
+                    .on('click',function(){
+                        const source=this;
+                        $('#posnic_about_dialog').one('hidden.bs.modal',()=>{if(source.isConnected)source.focus();});
+                        PosnicPro.versionBadge.show();
+                    }).appendTo(feed);
+            }
+            // Reuse the dashboard's runtime and branding decision. Never take
+            // an account URL from a chat message or follow it automatically.
+            if(r.tool==='cloud_account'){
+                const account=document.getElementById('posnic_account');
+                const available=()=>account?.isConnected && account.closest('#posnic_account_item')?.style.display==='' &&
+                    PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'));
+                if(available())$('<button type="button" class="assist-choose-file" data-assist-account>')
+                    .text(account.textContent.trim()).on('click',()=>{if(available())account.click();}).appendTo(feed);
+            }
             if(r.tool==='support')$('<button type="button" class="assist-choose-file" data-assist-support>').append('<lang class="lang_help_feedback">Help &amp; feedback</lang>').appendTo(feed);
             if(['attach','photo','sheet','pdf'].includes(r.tool)){
                 const actions=$('<div class="assist-file-actions">').appendTo(feed);
