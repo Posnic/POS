@@ -82809,3 +82809,21 @@ test('Earnings terminology keeps a follow-up about actual profit on the report p
  assert.equal(definition.intent,'help');
  assert.doesNotMatch(definition.answer,/155|170|INR/);
 });
+
+test('Default tax directions distinguish setup from a rate lookup or an edit',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const q='How do I set my default tax rate?';
+ for(const state of [true,false]){
+  cloud=state;
+  for(const question of [q,'Where can I change the default tax for new products?','How to configure a default tax rate for new items?']){
+   const r=await ask(question);
+   assert.equal(r.mode,'directory',r.answer);
+   assert.match(r.answer,/Tax.*General.*Tax Defaults\.\n.*new items.*Save/);
+   assert.ok(!r.action&&!r.proposal&&!r.metrics);
+  }
+  const restricted=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(restricted.answer,/Ask your shop admin/);
+ }
+ for(const question of ['What is my default tax rate?', 'Set my default tax to 5%', 'How do I set tax on one invoice line?', 'How do I change the default tax for Coke?'])
+   assert.equal(directory.pageDirections(question),null,question);
+});

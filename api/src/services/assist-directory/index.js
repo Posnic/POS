@@ -148,6 +148,13 @@ function directionDestination(question) {
     )
   )
     return 'customer list export';
+  if (
+    task !== topic &&
+    /^(?:set|set up|configure|change|edit|update|enable|choose|select) (?:(?:a|my|our|the) )?default tax(?: rate)?(?: for new (?:items|products))?$/.test(
+      task
+    )
+  )
+    return 'new item tax defaults';
   const branch = branchDirections(topic);
   if (branch) return branch;
   if (
