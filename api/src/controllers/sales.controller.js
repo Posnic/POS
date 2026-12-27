@@ -1452,6 +1452,11 @@ class SalesController extends BaseController {
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       context.exactParkedCash = req.exactParkedCash === true;
+      if (context.exactParkedCash && req.cashReceivedMinor !== undefined) {
+        const money = require('../utils/currency').counterPolicy(context.branchSettings);
+        if (money.currencyDigits !== req.cashReceivedDigits) return res.sendStatus(409);
+        context.cashReceivedMinor = req.cashReceivedMinor;
+      }
       const result = payload.paid_bill_correction
         ? await require('../services/paid-bill-edit').amend(req, payload, context)
         : await salesService.processSale(payload, id, 'Edit', context);

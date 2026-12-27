@@ -264,7 +264,8 @@ async function keyboardSale(req, res, next, operation) {
           'paid_bill_corrections.0': { $exists: false },
           'payment_corrections.0': { $exists: false },
         }] },
-        { projection: { sales_id: 1, sales_total: 1, multi_payment: 1, payment_mode: 1, '_syncMeta.src': 1 } }
+        { projection: { sales_id: 1, sales_total: 1, cash_received: 1, change_due: 1,
+          multi_payment: 1, payment_mode: 1, '_syncMeta.src': 1 } }
       );
       if (!sale || require('../utils/register-authority').isReplica(sale)) return res.sendStatus(409);
       const rows = require('../helpers/sale-payment-summary').rows(sale);
@@ -288,7 +289,8 @@ async function keyboardSale(req, res, next, operation) {
         if (!matched) return res.sendStatus(409);
       }
       return res.json({ saleId, bill: sale.sales_id, total: sale.sales_total,
-        currency: currencyCode, digits: money.currencyDigits, paid: true });
+        currency: currencyCode, digits: money.currencyDigits, paid: true,
+        received: sale.cash_received, change: sale.change_due });
     }
     if (reviewShift) {
       // Never present an intermediate payment or use the branch's current
@@ -517,7 +519,21 @@ async function keyboardSale(req, res, next, operation) {
           held.updated_date.toISOString() !== revision || held.sales_total !== total ||
           held.currencyCode !== currency || held.currencyDigits !== digits ||
           (held.salesperson_credit && branch.sales_team_enable !== true)) return res.sendStatus(409);
-      // Reconstruct from the scoped record. Never accept edits or tender details here.
+      // Only the amount handed over is editable. The original bill stays
+      // the net posting, and the sale service calculates the change.
+      const received = req.body.received;
+      if (received !== undefined) {
+        if (typeof received !== 'number' || !Number.isFinite(received) || received < total)
+          return res.sendStatus(409);
+        try {
+          const minor = require('../utils/currency').toMinor(received, money);
+          if (minor / money.factor !== received) return res.sendStatus(409);
+          req.cashReceivedMinor = minor;
+          req.cashReceivedDigits = digits;
+        } catch {
+          return res.sendStatus(409);
+        }
+      }
       req.exactParkedCash = true;
       req.body = {
         expected_hold_revision: revision, sales_total: total, payment_mode: 'Cash',

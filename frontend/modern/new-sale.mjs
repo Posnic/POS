@@ -996,7 +996,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         }
         return text=>{for(const node of messages)if(node?.isConnected)node.textContent=text;};
     }
-    const holdControls=(hold || parked) && mountHolds(root,{t,notes,showPaymentStatus,cashRecovery,previewHold,resumeClassic,parkedZone,
+    const holdControls=(hold || parked) && mountHolds(root,{t,notes,showPaymentStatus,cashRecovery,
+        amounts,scaleMoney,cashCount,loadDenominations,signal:life.signal,previewHold,resumeClassic,parkedZone,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,

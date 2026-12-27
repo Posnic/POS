@@ -508,14 +508,15 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     };
 }
 
-export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
+export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
+    host=given.closest('#change-panel'),id='cash-count',confirm='#confirm',feedback='change-result'}){
     const details=document.createElement('details');
-    details.id='cash-count';
+    details.id=id;
     const summary=document.createElement('summary');
     summary.textContent=cashLabels(t).denominations;
     const fields=document.createElement('fieldset');
     details.append(summary,fields);
-    given.closest('#change-panel').append(details);
+    host.append(details);
     // Keep the next Tab inside the count while the branch values are in flight.
     const status=document.createElement('div');
     status.setAttribute('role','status');
@@ -590,7 +591,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
             invalid.select();
             return;
         }
-        dialog.querySelector('#confirm:enabled')?.focus();
+        dialog.querySelector(confirm+':enabled')?.focus();
     });
     on(fields,'input',()=>{
         if(given.disabled)return;
@@ -602,7 +603,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
             input.setAttribute('aria-invalid',String(!valid));
             // Only the first error is named in the shared live region.
             if(!valid && firstError){
-                input.setAttribute('aria-describedby','change-result');
+                input.setAttribute('aria-describedby',feedback);
                 firstError=false;
             }else input.removeAttribute('aria-describedby');
             sum+=valid?count/scaleMoney*Number(input.dataset.minor):NaN;
@@ -615,6 +616,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
     const lock=new MutationObserver(()=>{ fields.disabled=given.disabled; });
     lock.observe(given,{attributes:true,attributeFilter:['disabled']});
     return {
+        reset,
         error(){
             const invalid=firstInvalid();
             if(!invalid)return '';

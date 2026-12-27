@@ -145,6 +145,21 @@ module.exports=async(page,{db},reload=false)=>{
             const registers=db.collection('cashregister');
             const shift=await registers.findOne({register_status:'Opened'});
             if(process.argv.includes('--shift-roundtrip'))assert.ok(shift);
+            if(process.argv.includes('--held-change')){
+                const input={expectedBranch:String(held.branch_id),expectedUser:String(held.created_by_id),
+                    revision:held.updated_date.toISOString(),currency:held.currencyCode,digits:held.currencyDigits,
+                    total:held.sales_total,...(shift?{register_id:String(shift._id)}:{})};
+                for(const received of [39.99,40.001,null,'100']){
+                    const status=await page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
+                        url,data:JSON.stringify(data),quietStatuses:[400,409]
+                    },()=>resolve(200),xhr=>resolve(xhr.status))),
+                    {url:'sales/keyboard-held-cash/'+held._id,data:{...input,received}});
+                    assert.equal(status,409);
+                }
+                assert.deepEqual(await sales.findOne({}),held);
+                if(shift)assert.deepEqual(await registers.findOne({_id:shift._id}),shift);
+                console.log('STATE invalid amount and short cash refused before settlement');
+            }
             let attempts=0;
             page.on('request',r=>{if(r.url().includes('/sales/keyboard-held-cash/'))attempts++});
             const submit=async()=>{
@@ -166,6 +181,34 @@ module.exports=async(page,{db},reload=false)=>{
             await page.click(inspect);
             await wait('#collect-held');
             await snap('ready');
+            const overpay=process.argv.includes('--held-change');
+            if(overpay){
+                await page.focus('#held-given');
+                await page.keyboard.type('30');
+                await page.keyboard.press('Enter');
+                assert.ok(await page.$('#held-given:focus'));
+                assert.ok(await page.$('#collect-held:disabled'));
+                assert.match(await page.$eval('#held-change',el=>el.innerText),/10.00/);
+                await snap('short');
+                await page.keyboard.press('Tab');
+                assert.ok(await page.$('#held-count summary:focus'));
+                await page.keyboard.press('Enter');
+                const hundred='#held-count input[data-minor="10000"]';
+                await wait(hundred);
+                await page.focus(hundred);
+                await page.keyboard.type('1');
+                assert.match(await page.$eval('#held-change',el=>el.innerText),/60.00/);
+                await snap('counted');
+                assert.ok(await page.$eval('#held-count fieldset',el=>el.scrollHeight<=el.clientHeight+1 &&
+                    el.scrollWidth<=el.clientWidth+1));
+                assert.ok(await page.$eval('#resume-hold',el=>el.scrollHeight<=el.clientHeight+1));
+                await page.keyboard.down('Enter');
+                await page.keyboard.down('Enter');
+                await page.keyboard.up('Enter');
+                assert.ok(await page.$('#collect-held:focus'));
+                assert.equal(attempts,1);
+                assert.equal((await sales.findOne({})).payment_status,'Unpaid');
+            }
             if(dropCash){
                 await page.focus('#collect-held');
                 await page.keyboard.press('Enter');
@@ -243,6 +286,9 @@ module.exports=async(page,{db},reload=false)=>{
             assert.equal(bill.payment_status,'Paid');
             assert.equal(bill.payment_mode,'Cash');
             assert.equal(bill.sales_total,held.sales_total);
+            assert.equal(bill.cash_received,overpay?100:40);
+            assert.equal(bill.change_due,overpay?60:0);
+            if(overpay)assert.match(await page.evaluate(()=>document.body.innerText),/Change to return.*60.00/i);
             assert.equal(bill.sales_description,'Collect Monday');
             assert.equal(bill.salesperson_credit?.code,'S014');
             assert.equal((await stock.findOne({_id:initial._id})).available_quantity,after.available_quantity);
@@ -252,6 +298,7 @@ module.exports=async(page,{db},reload=false)=>{
                 const register=await registers.findOne({_id:shift._id});
                 const rows=register.register_sales.filter(row=>String(row.sales_id)===String(held._id));
                 assert.equal(rows.length,1);
+                assert.equal(rows[0].register_amount,40);
                 assert.equal(register.parked_checkout_locks?.length||0,0);
                 console.log('STATE register one entry',Object.keys(rows[0]));
             }

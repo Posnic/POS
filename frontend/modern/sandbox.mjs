@@ -188,6 +188,10 @@ async function start(client) {
     // Device-local references only. Never persist a replayable payment request.
     const cashPrefix=['posnic.parked.cash.v1',session.branch,session.user,session.registerId||'-',
         session.currency,session.digits,''].join('.');
+    function expectedChange(received,total){
+        const scale=10**session.digits;
+        return (Math.round(received*scale)-Math.round(total*scale))/scale;
+    }
     const cashRecovery={
         pending(){
             check();
@@ -195,20 +199,24 @@ async function start(client) {
             for(const key of Object.keys(localStorage)){
                 if(!key.startsWith(cashPrefix))continue;
                 const id=key.slice(cashPrefix.length);
-                const {number,total}=JSON.parse(localStorage.getItem(key));
+                const {number,total,received}=JSON.parse(localStorage.getItem(key));
                 if(!/^[a-f0-9]{24}$/.test(id) || typeof number!=='string' || !number ||
                     !Number.isFinite(total) || total<=0)throw Error();
-                entries.push({id,number,total});
+                if(received!==undefined && (!Number.isFinite(received) || received<total))throw Error();
+                entries.push({id,number,total,received});
             }
             return entries;
         },
-        async verify({id,number,total}){
+        async verify({id,number,total,received}){
             check();
             const data=await catalogue({kind:'held-cash-status',saleId:id,
                 expectedUser:session.user,expectedBranch:session.branch});
             check();
             if(data.paid!==true || data.saleId!==id || data.bill!==number || data.total!==total ||
                 data.currency!==session.currency || data.digits!==session.digits)throw Error();
+            if(received!==undefined && (data.received!==received ||
+                data.change!==expectedChange(received,total)))throw Error();
+            return data.change;
         },
         clear({id}){
             check();
@@ -436,18 +444,20 @@ async function start(client) {
                 return submit(draft,total,key,null);
             },
             cashRecovery,
-            async settleHold({id,number,cashRevision,total}){
+            async settleHold({id,number,cashRevision,total,received}){
                 check();
                 const key=cashPrefix+id;
                 if(!cashRevision || localStorage.getItem(key)!==null)throw Error();
-                localStorage.setItem(key,JSON.stringify({number,total}));
+                localStorage.setItem(key,JSON.stringify({number,total,received}));
                 try{
                     const result=await post('sales/keyboard-held-cash/'+id,{
                         ...shift,expectedBranch:session.branch,expectedUser:session.user,
-                        currency:session.currency,digits:session.digits,revision:cashRevision,total
+                        currency:session.currency,digits:session.digits,revision:cashRevision,total,received
                     });
                     check();
-                    if(result?.data?._id!==id || !result.data.sale_number)throw Error();
+                    if(result?.data?._id!==id || !result.data.sale_number ||
+                        (received!==undefined && (result.data.cash_received!==received ||
+                            result.data.change_due!==expectedChange(received,total))))throw Error();
                     localStorage.removeItem(key);
                     return result.data;
                 }catch(error){

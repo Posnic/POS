@@ -1008,6 +1008,35 @@
 .modern-sale :is(#resume-hold,#parked-list) :is(li,p,button) { max-inline-size:100%; overflow-wrap:anywhere; }
 .modern-sale #resume-hold dl { grid-template-columns:minmax(0,1fr) minmax(0,max-content); gap:6px; }
 .modern-sale #resume-hold dd { overflow-wrap:anywhere; }
+.modern-sale #resume-hold:has(#held-tender:not([hidden])) { width: min(34rem,95vw); }
+.modern-sale #held-tender {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(8em,45%);
+    align-items: center;
+    gap: 6px 12px;
+    flex-shrink: 0;
+    padding: 6px;
+}
+.modern-sale #held-tender > input { min-width: 0; width: 100%; font-size: 1.12em; text-align: end; }
+.modern-sale #held-tender :is(output,details) { grid-column: 1 / -1; min-width: 0; }
+.modern-sale #held-tender output { font-weight: 700; text-align: end; }
+.modern-sale #held-tender input[aria-invalid=true] + output { color: var(--theme-danger-color,currentColor); }
+.modern-sale #resume-hold:has(#held-count[open]) { width: min(44rem,95vw); padding-block: 16px; }
+.modern-sale #resume-hold:has(#held-tender:not([hidden])) dl { margin-block: 0; }
+.modern-sale #resume-hold:has(#held-tender:not([hidden])) #resume-help { margin-block: 6px 12px; }
+.modern-sale #resume-hold #held-tender:not([hidden]) ~ footer .primary { flex: 1 1 auto; }
+.modern-sale #held-count fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    max-block-size: max(100px,24dvh);
+    overflow: auto;
+    background: var(--theme-body-bg);
+    border-radius: 10px;
+}
+.modern-sale #held-count fieldset label { min-inline-size: 0; overflow-wrap: anywhere; }
+.modern-sale #held-count fieldset input { min-inline-size: 0; }
+.modern-sale #held-count > div:empty { display: none; }
+.modern-sale #held-count summary { min-block-size: 44px; }
 .modern-sale #resume-hold #held-alert:not(:empty) {
     border-inline-start:4px solid var(--theme-primary-color);
     padding-inline-start:10px;

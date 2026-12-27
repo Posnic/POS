@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -342,6 +342,11 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
         <footer><button type="button" id="cancel-held-edit">Cancel</button>
         <button type="submit" class="primary">Review changes</button></footer></form>
         <dl><dt>Cash due</dt><dd></dd></dl>
+        <section id="held-tender" hidden>
+            <label for="held-given"></label>
+            <input id="held-given" inputmode="decimal" autocomplete="off" aria-describedby="held-change">
+            <output id="held-change" for="held-given" aria-live="polite"></output>
+        </section>
         <p id="resume-help"></p><p id="held-alert" role="alert"></p>
         <footer><button id="leave-hold">Back</button><button id="edit-held">Edit in Classic</button>
         <button id="collect-held" class="primary">Confirm cash</button></footer>
@@ -366,7 +371,40 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
     const pendingLabel=t('lang_hold_release_pending','Cancellation unconfirmed. Do not take payment. Check with the till that parked this sale.');
     cancel.textContent=t('lang_hold_cancel_action','Cancel hold');
     let chosen,original;
+    const tender=get('#held-tender'),given=get('#held-given'),feedback=get('#held-change');
+    tender.querySelector('label').textContent=t('lang_cash_received','Cash received');
+    const count=cashRecovery && loadDenominations && cashCount?.({
+        given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog:detail,
+        host:tender,id:'held-count',confirm:'#collect-held',feedback:'held-change'
+    });
+    if(count)on(signal,'abort',count.dispose);
+    const changeLabel=t('lang_captain_change_to_return','Change to return');
+    function checkTender(){
+        if(tender.hidden || !chosen || saving)return false;
+        const change=amounts.change(given.value,chosen.info.total);
+        collect.disabled=change===null || change<0;
+        given.setAttribute('aria-invalid',String(collect.disabled));
+        feedback.textContent=change===null?count?.error() || t('lang_enter_a_valid_amount','Enter a valid amount.'):
+            change<0?t('lang_balance_due_2','Balance due')+' · '+money(-change):
+            change>0?changeLabel+' · '+money(change):t('lang_exact_amount','Exact amount');
+        return !collect.disabled;
+    }
+    on(given,'input',checkTender);
+    on(given,'focus',()=>given.select());
+    on(given,'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey)return;
+        event.preventDefault();
+        if(!event.repeat && checkTender())collect.focus();
+    });
+    on(collect,'keydown',event=>{
+        if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
+    });
     function present(info){
+        tender.hidden=true;
+        given.disabled=collect.disabled=false;
+        given.value='';
+        count?.reset();
         if(!info.pricing)original=info;
         const stamp=get('#held-time'),note=get('#held-note');
         stamp.textContent=parkedTime(info.parkedAt);
@@ -588,10 +626,11 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
                 notice.textContent=t('lang_loading_3','Loading…');
                 action.setAttribute('aria-disabled','true');
                 try{
-                    await cashRecovery.verify(info);
+                    const change=await cashRecovery.verify(info);
                     if(!panel.open || !panel.isConnected)return;
                     cashRecovery.clear(info);
-                    const paid=[t('lang_paid','Paid'),t('lang_cash_title','Cash')].join(' · ');
+                    const paid=[t('lang_paid','Paid'),t('lang_cash_title','Cash'),
+                        ...(change>0?[changeLabel,money(change)]:[])].join(' · ');
                     const result=[label,paid].join(' · ');
                     const amount=document.createElement('strong');
                     amount.textContent=money(info.total);
@@ -647,7 +686,13 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
             }else if(!recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
                 collect.hidden=false;
                 collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
-                get('#resume-help').textContent=t('lang_captain_confirm_received','Confirm only after receiving the money.');
+                if(amounts && cashRecovery){
+                    tender.hidden=false;
+                    given.value=amounts.format(info.total);
+                    collect.textContent=t('lang_modern_confirm_cash','Confirm cash')+' · '+money(info.total);
+                    checkTender();
+                }
+                get('#resume-help').textContent=t('lang_have_you_received_the_cash','Have you received the cash?');
             }
             detail.showModal();
             detail.scrollTop=0;
@@ -720,6 +765,11 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
         if(!chosen || saving || collect.hidden || !detail.open)return;
         const {info,key}=chosen;
         if(info.cashRevision && (inspectOnly || activeBasket || pendingCash.has(info.id)))return;
+        if(!tender.hidden){
+            if(!checkTender())return;
+            info.received=amounts.parse(given.value)/scaleMoney;
+            given.disabled=true;
+        }
         cancel.hidden=true;
         saving=leave.disabled=edit.disabled=adjust.disabled=collect.disabled=true;
         busy(true,unknown);
@@ -729,10 +779,12 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
             chosen=null;
             detail.close();
             if(info.cashRevision)list.close();
-            saved([t('lang_paid','Paid'),info.number,money(info.total)].join(' · '),!!info.pricing,result);
+            const message=[t('lang_paid','Paid'),info.number,money(info.total)];
+            if(result?.change_due>0)message.push(changeLabel,money(result.change_due));
+            saved(message.join(' · '),!!info.pricing,result);
         }catch(cause){
             if(info.cashRevision){
-                collect.hidden=edit.hidden=true;
+                tender.hidden=collect.hidden=edit.hidden=true;
                 get('#resume-help').textContent='';
                 if(cause.status===409 || cause.status===403){
                     alert.textContent=cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
