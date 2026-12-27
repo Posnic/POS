@@ -55411,6 +55411,25 @@ test('daily operating costs separate money out from sales, credits and other out
   }
 });
 
+test('empty audit replies distinguish missing history from checked expenses and no price changes',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true,'access.user.read':true,'access.sales.read':true}});
+  const overrides=await ask('Find instances where prices were changed by hand too often.');
+  assert.match(overrides.answer,/No manual price changes were recorded/);
+  const q='Identify unnecessary or unusually high expenses this month';
+  const empty=await ask(q);
+  assert.equal(empty.answer,'No recorded Money Out entries for this period.');
+  const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const expenses=db.collection('expenses'),current={...scope,date:now.toDate(),amount:20,type:'debit',category:'Fuel'};
+  await expenses.insertOne({...current});
+  const unassessed=await ask(q);
+  assert.match(unassessed.answer,/enough history/);
+  await expenses.insertMany([16,19,21].map(amount=>({...current,amount,date:now.clone().subtract(1,'day').toDate()})));
+  const clean=await ask(q);
+  assert.match(clean.answer,/No expenses reached twice/);
+  for(const reply of [empty,unassessed,clean])assert(!reply.expense_export&&!reply.presentation);
+});
+
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),expenses=db.collection('expenses');
