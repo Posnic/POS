@@ -449,6 +449,9 @@ function rankingAnswer(result, period, countBills = false) {
 
 function answer(result, period) {
   const outletCount = new Set(result.outlets.map((row) => row.branch_id)).size;
+  const windowLabel = ['week', 'month', 'year'].includes(period)
+    ? 'this ' + period
+    : String(period).replace(/_/g, ' ');
   const tables = new Map();
   for (const row of result.outlets) {
     if (!tables.has(row.currency))
@@ -459,7 +462,7 @@ function answer(result, period) {
         title: 'Branch sales · ' + (row.currency || 'Outlet currency'),
         columns: ['Branch', 'Sales', 'Bills', 'Average bill'],
         rows: [],
-        note: 'Average bill uses recorded sales after returns. Unsynced receipts are excluded.',
+        note: 'Sales and averages reflect partial returns. Fully returned bills are excluded. If a bill has no currency, the outlet currency applies.',
       });
     const amount = toMinor(row.amount, { currencyDigits: row.digits });
     const average = row.transactions
@@ -479,7 +482,7 @@ function answer(result, period) {
       ]);
   }
   return {
-    answer: `Sales by outlet for ${String(period).replace(/_/g, ' ')}: ${outletCount} assigned outlet${outletCount === 1 ? '' : 's'} in this shop. All outlets use the same report window (${result.timezone}). Totals are grouped by receipt currency. Receipts without a currency use the outlet setting. These are records currently available in this installation, so an offline outlet's unsynced sales are not included. Completed and partially returned sales are included; fully returned sales are excluded.`,
+    answer: `Sales by outlet · ${windowLabel}\n${outletCount} assigned outlet${outletCount === 1 ? '' : 's'} · excludes unsynced sales.`,
     presentations: [...tables.values()],
     metrics: result.outlets.map((row) => ({
       label: `${row.outlet} (${row.currency || 'Currency not configured'})`,
