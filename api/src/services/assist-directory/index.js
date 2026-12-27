@@ -44,6 +44,7 @@ function directionQuestion(question) {
     .replace(/^please /, '')
     .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
     .replace(/^where s /, 'where is ')
+    .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
     .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
     .replace(/ please$/, '')
     .replace(/ (?:in|on) posnic$/, '')
@@ -93,7 +94,13 @@ function permittedDirections(user, route, text, workflow, features) {
 function directionDestination(question) {
   const topic = directionQuestion(question);
   if (
-    /^how (?:to|(?:do|can) (?:i|we)) (?:restock|replenish) (?:an? (?:item|product)|items|products)$/.test(
+    /^(?:what (?:happens|will happen) if (?:i|we) (?:close|shut|dismiss) (?:the |my )?restock basket|if (?:i|we) (?:close|shut|dismiss) (?:the |my )?restock basket what (?:happens|will (?:happen|occur)))$/.test(
+      topic
+    )
+  )
+    return 'close restock basket';
+  if (
+    /^how (?:to|(?:do|can) (?:i|we)) (?:restock|replenish|add (?:more )?stock to) (?:an? (?:item|product)|items|products)$/.test(
       topic
     )
   )

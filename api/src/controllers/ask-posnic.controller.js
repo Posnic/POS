@@ -2889,6 +2889,7 @@ class AskPosnicController {
       if (
         req.assistAccess?.cloud === false &&
         (saleRequest ||
+          questionIntent === 'sale_checkout_action' ||
           manualPair ||
           manualQuantity ||
           manualDiscount ||
