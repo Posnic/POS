@@ -363,3 +363,38 @@ test('review lists submitted tenders without inventing cash handed over',t=>{
   [['lang_cash','lang_card','lang_upi'],['lang_card','lang_upi'],['lang_card']]);
  assert.equal(a.calls.length,0);
 });
+
+test('only an explicit till handoff offers the next sale after confirmation',t=>{
+ for(const handoff of [false,true]){
+  const a=app(true,'https://shop.test/dashboard.html'+(handoff?'?reviewPending=1':'')+'#/sales/new');
+  t.after(()=>a.dom.window.close());
+  if(!handoff)a.recovery.show();
+  a.recovery.retry(a.entry);
+  a.calls[0][1]({type:'success',data:{_id:'private-id',sale_number:'T-10'}});
+  const doc=a.w.document,link=doc.querySelector('#recovery-new-sale');
+  assert.equal(!!link,handoff);
+  if(!handoff)continue;
+  assert.equal(doc.activeElement,link);
+  assert.equal(link.href,'https://shop.test/keyboard-sale.html');
+  assert.equal(doc.querySelector('#recovered-sale-number').textContent,'T-10');
+  assert.ok(!doc.querySelector('dialog').textContent.includes('private-id'));
+  assert.equal(link.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'Enter',repeat:true,cancelable:true})),false);
+  assert.equal(a.calls.length,1);
+ }
+});
+
+test('another pending order or a rejected retry never shows a saved confirmation',t=>{
+ for(const state of ['multiple','hidden','failed','closed']){
+  const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+  t.after(()=>a.dom.window.close());
+  if(state==='multiple'||state==='hidden'){
+   const other=a.journal.save({idempotencyKey:'two',items:[]});
+   if(state==='hidden')a.journal.setHidden(other,true);
+  }
+  a.recovery.retry(a.entry);
+  if(state==='closed')a.w.document.querySelector('dialog').close();
+  if(state==='failed')a.calls[0][2]();
+  else a.calls[0][1]({type:'success',data:{_id:'one'}});
+  assert.equal(a.w.document.querySelector('#recovery-new-sale'),null);
+ }
+});

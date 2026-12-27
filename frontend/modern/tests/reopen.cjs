@@ -12,6 +12,8 @@ module.exports=async function reopen(page,db,open){
     const pending=()=>page.evaluate(()=>Object.keys(localStorage)
         .filter(k=>k.startsWith('posnic.order-journal.v1:'))
         .map(k=>JSON.parse(localStorage.getItem(k))).filter(x=>x.state==='pending'));
+    const layout=process.argv.includes('--modern')?'modern':process.argv.includes('--touch')?'grid':'keyboard';
+    await page.select('.layout-choice',layout);
     await press('F2');await page.keyboard.type('Cro');await press('Enter');
     await page.waitForSelector('#kb-save:enabled');
     await press('F9');await page.waitForSelector('#cash-given',{visible:true});
@@ -109,5 +111,17 @@ module.exports=async function reopen(page,db,open){
     assert.deepEqual(await counts(),[1,1]);
     const sale=await db.collection('sales').findOne({});
     assert.deepEqual([sale.cash_received,sale.change_due],[100,split?85:60]);
+    await page.waitForSelector('#recovery-new-sale:focus',{visible:true,timeout:10000});
+    assert.equal(await page.$eval('#desktop-recovery-title',el=>el.textContent),tamil.lang_submission_saved);
+    assert.equal(await page.$eval('#recovered-sale-number',el=>el.textContent),String(sale.sales_id));
+    await shot('pending-confirmed');
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),press('Enter')]);
+    await page.waitForSelector('#product-query:focus',{visible:true,timeout:15000});
+    assert.equal(await page.$eval('.layout-choice',el=>el.value),layout);
+    await page.keyboard.type('Cro');await press('Enter');
+    await page.waitForSelector('#kb-save:enabled',{timeout:12000});
+    assert.deepEqual(await counts(),[1,1]);
+    await shot('pending-next');
+    console.log('Next item accepted after recovery in',layout);
     console.log('Offline reopen, localized handoff, one intentional retry and one sale and stock entry passed');
 };

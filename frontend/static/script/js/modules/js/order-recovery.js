@@ -1,7 +1,7 @@
 /* Review uncertain submissions using the original payload and request ID. */
 (function () {
     'use strict';
-    var busy = new Set(), dialog, renderedOrders;
+    var busy = new Set(), dialog, renderedOrders, fromTill = false;
     function t(key, fallback) { return String(PosnicPro.i18n ? PosnicPro.i18n.t(key, fallback) : fallback).replace(/&nbsp;/g, ' '); }
     function node(tag, text, className) {
         var el = document.createElement(tag);
@@ -59,6 +59,7 @@
                     if (saved.state !== 'pending') return;
                     busy.add(key); render();
                     PosnicPro.post(params, function (response) {
+                        var completed=false;
                         try {
                             if (response.type !== 'success') throw new Error(response.message || t('lang_submission_save_failed','Could not save the order.'));
                             PosnicPro.sales.submissionJournal().confirm(entry, response);
@@ -70,9 +71,15 @@
                                 entry.payload.register_id === PosnicPro.sales.saleRegisterId()) {
                                 PosnicPro.sales.openPaidDrawer(response.data);
                             }
-                            PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
+                            completed=fromTill && dialog.open && entries().length===0;
+                            if (!completed) PosnicPro.alert('success', response.message || t('lang_submission_saved','Order saved'));
                         } catch (error) { PosnicPro.alert('error', error.message); }
-                        finally { busy.delete(key); render(); refresh(); }
+                        finally {
+                            busy.delete(key);
+                            if (completed) showConfirmation(holding,response.data.sale_number);
+                            else render();
+                            refresh();
+                        }
                     }, function (xhr) {
                         var rejection;
                         try {
@@ -205,6 +212,49 @@
         });
         return button;
     }
+    function closeButton() {
+        var close=text('lang_close','Close','button','btn btn-outline-secondary');
+        close.type='button';
+        close.style.cssText='min-height:44px;color:inherit;background:transparent;border-color:currentColor;';
+        close.addEventListener('click',function(){dialog.close();});
+        return close;
+    }
+    // Keep the receipt number visible until a deliberate return to the till.
+    // A hidden request, rejection or cross-tab change is never a confirmation.
+    function showConfirmation(holding,number) {
+        renderedOrders=signature([]);
+        var heading=holding ? text('lang_hold_saved','Sale held','h4')
+            : text('lang_submission_saved','Order saved','h4');
+        heading.id='desktop-recovery-title';
+        heading.setAttribute('role','status');
+        var result=node('div');
+        result.style.cssText='display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:16px';
+        result.appendChild(heading);
+        if (!holding && (typeof number==='string' || typeof number==='number') && number!=='') {
+            var receipt=node('bdi',String(number));
+            receipt.id='recovered-sale-number';
+            receipt.style.fontWeight='600';
+            result.appendChild(receipt);
+        }
+        var actions=node('div');
+        actions.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap';
+        var next=node('a',undefined,'btn btn-primary');
+        next.href='keyboard-sale.html';
+        next.id='recovery-new-sale';
+        next.setAttribute('aria-describedby',heading.id+(receipt?' '+receipt.id:''));
+        next.style.cssText='display:inline-flex;align-items:center;justify-content:center;gap:16px;min-height:44px;flex:1;flex-wrap:wrap';
+        var hint=node('kbd','Enter');
+        hint.setAttribute('aria-hidden','true');
+        hint.style.cssText='background:transparent;color:inherit;border:1px solid currentColor';
+        next.append(text('lang_new_sale','New sale','span'),hint);
+        next.addEventListener('keydown',function(event){
+            if (event.key==='Enter' && event.repeat) event.preventDefault();
+        });
+        actions.append(next,closeButton());
+        dialog.replaceChildren(result,actions);
+        if(PosnicPro.i18n && PosnicPro.i18n.apply)PosnicPro.i18n.apply(dialog);
+        next.focus();
+    }
     function render(rejection) {
         if (!dialog) return;
         renderedOrders=undefined;
@@ -279,10 +329,7 @@
             });
             if (hidden.length) dialog.appendChild(archive);
         } catch(error) { dialog.appendChild(node('p',error.message,'text-danger')); }
-        var close=text('lang_close','Close','button','btn btn-outline-secondary');
-        close.type='button';
-        close.style.cssText='min-height:44px;color:inherit;background:transparent;border-color:currentColor;';
-        close.addEventListener('click',function(){dialog.close();});
+        var close=closeButton();
         // One visible request needs only one action row. Keep Close outside
         // the list for multiple or hidden requests and preserve tab order.
         if (singleActions) close.style.marginInlineStart = 'auto';
@@ -293,6 +340,7 @@
         if(!dialog){
             dialog=node('dialog');dialog.id='desktop-order-recovery';dialog.setAttribute('aria-labelledby','desktop-recovery-title');
             dialog.style.cssText='width: min(600px, calc(100% - 32px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;border:1px solid var(--theme-border-color,#adb5bd);color:var(--theme-text-primary,#222);background:var(--theme-card-bg,#fff);border-radius:12px;padding:clamp(12px,3vh,24px);';
+            dialog.addEventListener('close',function(){fromTill=false;});
             document.body.appendChild(dialog);
         }
         render();if(!dialog.open)dialog.showModal();
@@ -313,6 +361,7 @@
             url.searchParams.delete('reviewPending');
             window.history.replaceState(window.history.state,'',url.href);
             if(!button.hidden && !document.querySelector('dialog[open]')){
+                fromTill=true;
                 show();
                 focusTitle();
             }

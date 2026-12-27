@@ -108,6 +108,18 @@ module.exports=async(page,{db},reload=false)=>{
         assert.deepEqual(await sales.findOne({}),held);
         assert.deepEqual(await stock.findOne({_id:initial._id}),after);
         if(reload){
+            await wait('#recovery-new-sale:focus');
+            assert.equal(await page.$eval('#desktop-recovery-title',el=>el.textContent),'Sale held');
+            assert.equal(await page.$('#recovered-sale-number'),null);
+            await snap('held-confirmed');
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.click('#recovery-new-sale')]);
+            await wait('#product-query:focus');
+            await page.click('#parked');
+            await wait('#parked-list div button');
+            assert.equal(paid,0);
+            assert.equal(attempts.length,2);
+            assert.deepEqual(await sales.findOne({}),held);
+            await snap('held-after-return');
             console.log('Unpaid hold recovery after reload passed');
             return;
         }
