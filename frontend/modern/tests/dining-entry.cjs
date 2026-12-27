@@ -447,6 +447,13 @@ module.exports = async function diningEntry(page,{db,origin}) {
     };
     const idleRound=()=>page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy,{timeout:8000});
     const submitRound='.kv2-editor [data-action="send"]';
+    const discardRound='.kv2-editor [data-action="discard"]';
+    assert.equal((await page.$$(discardRound)).length,1);
+    await page.click(discardRound);
+    await page.waitForSelector('dialog.kv2-dialog [type=submit]:focus',{timeout:5000});
+    await page.keyboard.press('Enter');
+    await idleRound();
+    assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0].quantity),2);
     await page.$eval('#kv2-search',el=>{el.value='Coffee';el.focus();});
     await sendRound();
     await idleRound();
@@ -500,7 +507,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
     console.log('STATE round confirmed on review, ticket focused without another send');
     await page.click(addRound);
     await page.waitForSelector('#kv2-search:focus');
-    await page.click('.kv2-editor header [data-action="discard"]');
+    await page.click('.kv2-editor footer [data-action="discard"]');
     await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
     assert.deepEqual(await tickets.findOne({_id:target.insertedId}),selectedOrder);
     console.log('STATE F2 and Add items focused search, keyboard quantity two, empty Escape and explicit discard restored K-204');
