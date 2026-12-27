@@ -12,7 +12,7 @@ const { sortControl, validSort } = require('./ai-assist-table-controls');
 const series = require('./ai-assist-series-contract');
 const groups = {
   Customers:
-    'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers multiMethodCustomers returningCustomers customerStatement customerPurchases customerSuggestions customer',
+    'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers distinctBuyers unconvertedCustomers multiMethodCustomers returningCustomers customerStatement customerPurchases customerSuggestions customer',
   Inventory:
     'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock lowStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
   Products:

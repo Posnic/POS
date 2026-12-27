@@ -82595,3 +82595,32 @@ test('catalog cash handoff drops the pending quantity after a different question
   assert.equal(await db.collection('assist_cash_reviews').countDocuments(),pending);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('customer coverage separates distinct buyers from accounts without purchases at this outlet',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users'),customers=db.collection('customers'),sales=db.collection('sales');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  // The shared in-memory suite resets sales but retains previously created customers.
+  await customers.deleteMany({license});
+  const people=['Ada','Ada','Bea','Cal','Dev','Eli','Walk-in','Fran','Gary','Hana','Ian'].map(name=>({...scope,name,_id:new ObjectId()}));
+  people[7].license=new ObjectId();people[8].is_deleted=true;
+  await customers.insertMany(people);
+  const bill=(i,extra={})=>({...scope,customer_id:people[i]._id,customer_name:people[i].name,sale_process:'Add',payment_status:'Paid',date:new Date(),sales_total:100,...extra});
+  await sales.insertMany([bill(0),bill(0,{customer_id:String(people[0]._id)}),bill(1,{customer_id:String(people[1]._id)}),
+    bill(2,{payment_status:'Cancelled'}),bill(3,{branch_id:otherBranch}),bill(4,{license:new ObjectId()}),bill(5,{sale_process:'FullReturn'}),
+    bill(6),bill(7),bill(8),bill(9,{date:new Date(Date.now()-86400000)}),bill(10,{training:true}),bill(0,{customer_id:null})]);
+  const questions=['How many distinct customers visited today?','How many different customers came in today?','Count unique buyers yesterday','Which customers have never purchased anything?','Who are the customers who haven’t made any purchases yet?'];
+  for(const [i,question] of questions.entries()){
+    const reply=await ask(question);
+    assert.equal(reply.intent,i<3?'distinct_buyers':'unconverted_customers',reply.answer);
+    if(i<3){
+      assert.match(reply.answer,i===2?/^1 distinct buyer here/:/^2 distinct buyers here/);
+      assert.ok(!reply.customer_ids&&!reply.presentation);
+    }else{
+      assert.deepEqual(reply.presentation?.rows,[['Bea',0],['Cal',0],['Dev',0],['Eli',0],['Ian',0]]);
+      assert.deepEqual(reply.customer_ids,[2,3,4,5,10].map(n=>String(people[n]._id)));
+    }
+  }
+  for(const question of [questions[0],questions[3]])await post('ask',{question},{bearer:staffToken,status:403});
+  const {visitIntent}=require('../../src/services/ai-assist-customer-visits');
+  for(const q of ['Message customers who never purchased anything','How many distinct customers visited today across all branches?','Which customers have never purchased anything this month?'])assert.equal(visitIntent(q),undefined);
+});
