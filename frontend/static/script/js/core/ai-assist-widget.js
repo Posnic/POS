@@ -6143,6 +6143,7 @@ $(function () {
                 const title=$('<strong class="assist-refund-title">').appendTo(details);
                 const status=$('<p role="status" tabindex="-1">').attr('id','assist-refund-'+(++refundStatusIndex)).appendTo(details);
                 const receipts=$('<div class="assist-record-actions assist-refund-receipts" hidden>').appendTo(details);
+                const splitNote=$('<p hidden>').attr('id',status[0].id+'-split').insertBefore(receipts);
                 let form, confirm;
                 function focusReview(target=status){
                     if(!active() || !details.is(':visible'))return;
@@ -6166,6 +6167,10 @@ $(function () {
                     let checking=false,submitted=false;
                     const button=confirm=$('<button type="button" class="assist-inline-action">')
                         .text('Record refund · '+amount).insertBefore(receipts);
+                    if(quote.split_payment===true){
+                        splitNote.text(i18n.t('lang_split_payment', 'Split payment')+' · '+i18n.t('lang_assist_return_funds', 'Recording a return does not transfer funds. Verify repayment separately.')).prop('hidden',false).insertBefore(button);
+                        button.attr('aria-describedby',splitNote[0].id);
+                    }else splitNote.prop('hidden',true);
                     const recovery={check,focus:()=>{
                         details[0].scrollIntoView({block:'center'});
                         (button.prop('disabled')?status.attr('tabindex','-1'):button)[0].focus({preventScroll:true});
@@ -6279,6 +6284,7 @@ $(function () {
                     }
                 });
                 function previewError(error){
+                    splitNote.prop('hidden',true);
                     status.text(error.message);
                     if(error.status!==409)return;
                     form?.remove();confirm?.remove();

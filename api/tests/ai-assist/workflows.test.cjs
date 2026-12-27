@@ -43417,6 +43417,54 @@ test('archive from chat withdraws an exact outlet SKU and preserves refunds, sto
     nativeRestore:restore.status},null,2));
 });
 
+test('split payment return status distinguishes original tenders from repayment', async () => {
+  const sales = db.collection('sales');
+  const { insertedId } = await sales.insertOne({
+    ...scope,
+    sales_id: 'SPLIT-123',
+    date: new Date(Date.now() - 3000),
+    payment_status: 'Paid',
+    sale_process: 'PartialReturn',
+  });
+  for (const [multi_payment, split] of [
+    [{ Cash: 40, Card: 50 }, true],
+    [
+      [
+        { method: 'Cash', amount: 40 },
+        { method: 'Card', amount: '50.00' },
+      ],
+      true,
+    ],
+    [{ Cash: 90, Card: 0 }, false],
+    [
+      [
+        { method: 'Cash', amount: 40 },
+        { method: 'cash', amount: 50 },
+      ],
+      false,
+    ],
+    [{ Cash: 90, Card: 'invalid' }, false],
+  ]) {
+    await sales.updateOne({ _id: insertedId }, { $set: { multi_payment } });
+    const before = await sales.findOne({ _id: insertedId });
+    const r = await ask('Was the last sale refunded?');
+    assert.equal(r.intent, 'return_status');
+    assert.match(r.answer, /Partial return recorded/);
+    assert.equal(r.answer.includes('Verify repayment separately'), split);
+    assert.ok(!r.action && !r.refund_request);
+    assert.deepEqual(await sales.findOne({ _id: insertedId }), before);
+  }
+});
+
+test('split payment return status in Community explains how to verify without reading a receipt', async () => {
+  cloud = false;
+  const r = await ask('Was the last sale refunded?');
+  assert.equal(r.intent, 'help');
+  assert.equal(r.answer.split('\n').length, 2);
+  assert.match(r.answer, /Sales History.*\nVerify repayment separately/);
+  assert.ok(!r.receipt_context && !r.action && !r.refund_request && !r.metrics);
+});
+
 test('recorded return status includes final returns and enforces receipt history scope',async()=>{
   const sales=db.collection('sales');
   const bill={...scope,sales_id:'LOCAL-123',payment_status:'Paid',sale_process:'Add',date:new Date(Date.now()-3000)};
@@ -79099,6 +79147,7 @@ test('mixed tax split checkout reconciles the bill discount, payment retry and p
   const route='receipts/'+bill._id+'/refund-';
   const preview=await post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
   assert.equal(preview.return_amount,42.48);
+  assert.equal(preview.split_payment,true);
   assert.deepEqual(await stock(),[5,7]);
   const confirm=()=>post(route+'confirm',{review_id:preview.review_id});
   await confirm();

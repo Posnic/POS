@@ -496,6 +496,7 @@
   "lang_assist_report_changed": "Report changed",
   "lang_assist_response_time": "Response received in {time}",
   "lang_assist_response_wait": "Waiting for response",
+  "lang_assist_return_funds": "Recording a return does not transfer funds. Verify repayment separately.",
   "lang_assist_reuse_question": "Reuse question",
   "lang_assist_sales_export_changed": "Sales changed or the download is incomplete. Run the sales report again.",
   "lang_assist_sales_trend_inconsistent": "Sales trend unavailable. The reporting periods or totals could not be verified. Run the report again.",
