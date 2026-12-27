@@ -1256,12 +1256,35 @@ async function hiddenMenuItems(req, question, prefs) {
   return { ...data, conversation_id };
 }
 
+// A target is supplied by the operator, not the outlet's reorder point.
+function stockTarget(text) {
+  const match =
+    /^(?:how many (.+?) (?:are we |are you )?short of (\S+)(?: are we)?|(?:we are|we['’]re) short by how many (.+?) (?:compared to|out of) (\S+))$/i.exec(
+      text
+    );
+  if (!match) return;
+  const name = match[1] || match[3];
+  const qty = standaloneQuantity((match[2] || match[4]).toLowerCase());
+  if (
+    !Number.isFinite(qty) ||
+    qty <= 0 ||
+    name.length > 120 ||
+    /[,;+\n]|\b(?:sales|bills|orders|invoices|customers|payments|days|staff|employees|branches|and|or|yesterday|today)\b/i.test(
+      name
+    )
+  )
+    return;
+  return { name, qty };
+}
+
 async function fromChat(req, question, prefs, selected) {
   let text = question
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const target = readPrice && stockTarget(text);
+  if (target) text = 'Check availability for ' + target.qty + ' ' + target.name;
   if (readPrice && hiddenMenuList(text)) return hiddenMenuItems(req, question, prefs);
   const simulation =
     readPrice && (taxComparison.parse(text, true) || (await clarification.request(req, text)));
@@ -1298,6 +1321,7 @@ async function fromChat(req, question, prefs, selected) {
     if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
     const { price, unit, includesTax } = priceReference(text);
     const stock =
+      target ||
       check ||
       remainingStock(text) ||
       onHandItem(text) ||
@@ -1315,7 +1339,12 @@ async function fromChat(req, question, prefs, selected) {
         : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
-    if (subject === 'alternatives' || alternatives) {
+    if (target) {
+      data.answer =
+        'Open Inventory → Items and check the quantity on hand.\nSubtract it from ' +
+        target.qty +
+        ' to see how many more you need.';
+    } else if (subject === 'alternatives' || alternatives) {
       data.answer =
         'Open Inventory → Items and look for another variant.\nCheck its pack size, price and available quantity at this outlet.';
     } else if (comparison?.mode === 'gross') {
@@ -1512,7 +1541,12 @@ async function fromChat(req, question, prefs, selected) {
       ? follow.lines
       : onHand && !/,|\s+and\s+/i.test(query)
         ? '1 x ' + onHand
-        : await chatLines(req, query, { forSale: true, deferChoices: true, channel: 'pos' });
+        : await chatLines(req, query, {
+            forSale: true,
+            deferChoices: true,
+            channel: 'pos',
+            stockTarget: !!target,
+          });
   const stockLanguage = local?.language || selected?.stockLanguage;
   const labels = onHand && inventoryLanguage.labels(req, prefs, stockLanguage);
   const threshold = follow?.threshold || selected?.threshold;
@@ -1629,6 +1663,16 @@ async function fromChat(req, question, prefs, selected) {
           rows,
         },
       };
+      if (target && rows.length === 1) {
+        const [label, needed, available, status] = rows[0];
+        response.answer = response.summary =
+          label +
+          ' · ' +
+          status +
+          (typeof available === 'number'
+            ? '\n' + available + ' on hand. Target ' + needed + '.'
+            : '');
+      }
       if (local?.quantity !== undefined && items.length === 1)
         inventoryLanguage.quantityReport(response, items[0].item, req, prefs, stockLanguage);
       const options = await stockAlternatives(
