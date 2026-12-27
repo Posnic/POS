@@ -574,6 +574,15 @@ function customerInvoices(question) {
     'iu'
   ).exec(rest);
   if (owned || requested) {
+    // A date after "from" or "for" belongs to the outlet report, not a customer.
+    if (requested) {
+      const range = 'from ' + requested[2];
+      if (
+        require('./ask-posnic.service').allTime.test(range) ||
+        require('./ai-assist-largest-bill').hasExplicitWindow(range)
+      )
+        return null;
+    }
     const customer = result(owned ? owned[1] : requested[2], day);
     const count = require('./ai-assist-largest-bill').reportQuantity(
       owned ? owned[2] : requested[1]

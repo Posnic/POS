@@ -5761,6 +5761,15 @@ test('an unfamiliar question runs the model-selected read tool against the real 
   assert.equal(result.interpreted_by,'model');assert.equal(result.intent,'receipt_average');
   assert.match(result.answer,/82.00/);
 });
+test('receipt counts keep shop-wide periods out of customer lookup',()=>{
+  const {customerInvoices}=require('../../src/services/ask-posnic-routing');
+  for(const period of ['all time','all-time','lifetime','the beginning','March 2025','May 12, 2025']){
+    assert.equal(customerInvoices('Show last 3 receipts from '+period),null,period);
+  }
+  assert.equal(customerInvoices('Show last 3 receipts from May').name,'May');
+  assert.equal(customerInvoices('Show last 3 receipts from Lee yesterday').name,'Lee');
+});
+
 test('customer receipt counts and lifetime spend retain customer and outlet through follow-ups',async t=>{
   const moment=require('moment-timezone');
   const zone=moment.tz('Asia/Kolkata').hour() ? 'Asia/Kolkata' : 'America/New_York';
