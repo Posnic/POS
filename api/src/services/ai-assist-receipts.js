@@ -683,6 +683,28 @@ async function currentRefundTurn(req, turn, id, fence) {
 function supportsConditions(req) {
   return req.body?.client?.surface !== 'mobile' || req.body.client.refund_conditions === true;
 }
+// A split on the original receipt does not identify how a refund was paid.
+// Read both saved payment formats without exposing tender names or amounts.
+function splitPayment(sale) {
+  const saved = sale.multi_payment;
+  if (!saved || typeof saved !== 'object') return false;
+  const entries = Array.isArray(saved)
+    ? saved.map((row) => [row?.method, row?.amount])
+    : Object.entries(saved);
+  const methods = new Set();
+  for (const [method, amount] of entries) {
+    if (
+      typeof method !== 'string' ||
+      !method.trim() ||
+      !['number', 'string'].includes(typeof amount)
+    )
+      continue;
+    const value = Number(amount);
+    if (Number.isFinite(value) && value > 0) methods.add(method.trim().toLowerCase());
+  }
+  return methods.size > 1;
+}
+
 async function previewRefund(req, res) {
   res.set('Cache-Control', 'private, no-store');
   if (!ObjectId.isValid(req.params.id))
@@ -877,6 +899,7 @@ async function previewRefund(req, res) {
     type: 'success',
     data: {
       ...quote,
+      ...(splitPayment(sale) ? { split_payment: true } : {}),
       expected_version: receipt_version,
       items: reviewItems,
       ...(reviewId ? { review_id: reviewId } : {}),
@@ -2070,6 +2093,7 @@ async function recordedReturnStatus(req, prefs, tamil) {
     projection: {
       sales_id: 1,
       sale_process: 1,
+      multi_payment: 1,
       'items_return._id': 1,
       'return_refund_lock.token': 1,
       refund_reconciliation_pending: 1,
@@ -2117,9 +2141,13 @@ async function recordedReturnStatus(req, prefs, tamil) {
       String(sale.sales_id || sale._id) +
       ' · ' +
       label[state] +
-      (tamil
-        ? ' வரைவு அல்லது பணம் திருப்பிய நிலையை இது உறுதிப்படுத்தாது.'
-        : ' I can’t confirm a draft or whether payment reached the customer.'),
+      (['partial', 'full'].includes(state) && splitPayment(sale)
+        ? tamil
+          ? '\nபணம் பல முறைகளில் பெறப்பட்டது. திருப்பிச் செலுத்தியதைத் தனியாகச் சரிபார்க்கவும்.'
+          : '\nSplit payment. Verify repayment separately.'
+        : tamil
+          ? ' வரைவு அல்லது பணம் திருப்பிய நிலையை இது உறுதிப்படுத்தாது.'
+          : ' I can’t confirm a draft or whether payment reached the customer.'),
   };
 }
 

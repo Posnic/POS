@@ -1,8 +1,4 @@
 'use strict';
-const dashboard = require('../controllers/dashboard.controller');
-const drafts = require('./ask-posnic-sale-draft.service');
-const { activeCatalog, sellableCatalog, catalogMatches } = require('./ask-posnic-catalog');
-
 const units = 'one two three four five six seven eight nine'.split(' ');
 const small = [
   ...units,
@@ -45,7 +41,7 @@ const measuredLine = new RegExp(
 );
 function measure(text) {
   const hit = measuredLine.exec(text);
-  const units = hit && drafts.sellingUnit(hit[3]);
+  const units = hit && require('./ask-posnic-sale-draft.service').sellingUnit(hit[3]);
   if (units && ['kg', 'l'].includes(units[0]))
     return { quantity: measures.get(hit[1].toLowerCase()), query: hit[2], units };
 }
@@ -96,6 +92,14 @@ const separator = new RegExp(
   '(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
   'i'
 );
+const basketSeparator = new RegExp(
+  '(?:[,;]\\s*(?:and\\s+)?|\\s+and\\s+)(?=(?:' +
+    numeric +
+    '|' +
+    spokenQuantity +
+    ')(?:\\s*[x×])?\\s+)',
+  'i'
+);
 const packageSize =
   /\b(\d+(?:\.\d+)?)\s*-?\s*(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
 const unitNames = {
@@ -123,8 +127,12 @@ function spokenNumber(value) {
 async function chatLines(
   req,
   text,
-  { deferChoices = false, forSale = false, channel, lookupItem } = {}
+  { deferChoices = false, forSale = false, channel, lookupItem, stockTarget = false } = {}
 ) {
+  const dashboard = require('../controllers/dashboard.controller');
+  const drafts = require('./ask-posnic-sale-draft.service');
+  const { activeCatalog, sellableCatalog, catalogMatches } = require('./ask-posnic-catalog');
+
   let model, items;
   const cache = new Map();
   async function lookup(query) {
@@ -180,7 +188,7 @@ async function chatLines(
       !forSale ||
       channel !== 'pos' ||
       Number(qty) <= 1 ||
-      !/^[a-z][a-z -]*[a-z]{3}s$/i.test(query) ||
+      (!/^[a-z][a-z -]*[a-z]{3}s$/i.test(query) && !(stockTarget && /^[a-z]{3}s$/i.test(query))) ||
       /(?:ss|us|is)$/i.test(query)
     )
       return;
@@ -434,6 +442,16 @@ module.exports = {
   cartQuantity,
   chatLines,
   spokenNumber,
+  // A new receipt needs a leading quantity on every line. Unlike an edit,
+  // a trailing number may be part of the product name.
+  splitCountedBasket(text) {
+    return text.split(basketSeparator).map((part) => {
+      const row = counted.exec(part.trim());
+      if (!row || /^an?$/i.test(row[1])) return null;
+      const qty = Number(normalizedNumber(row[1]));
+      return Number.isFinite(qty) && qty > 0 ? { qty, name: row[3].trim() } : null;
+    });
+  },
   adjacentCount: (prefix) => adjacentCount.exec(prefix)?.[1],
   standaloneQuantity(text) {
     const match = standaloneCount.exec(text);

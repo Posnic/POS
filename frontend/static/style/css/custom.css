@@ -1164,6 +1164,14 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     .page_loader:not(.config-embedded-page) > #containerbar > .breadcrumbbar {
         margin-top:max(78px, calc(var(--posnic-header-height, 70px) + 4px)) !important;
     }
+    /* The recovery notice already clears the fixed toolbar. Keep subsequent
+       notices and page headings in flow until the owner removes it. */
+    #offline_recovery_notice ~ .demo-data-bar {
+        top: auto;
+    }
+    #offline_recovery_notice ~ .page_loader:not(.config-embedded-page) > #containerbar > .breadcrumbbar {
+        margin-top: 0 !important;
+    }
 }
 #dailyreport_new .daily-report-title { white-space:nowrap; margin:0 0 12px; }
 .page_padding{

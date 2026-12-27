@@ -172,6 +172,9 @@
   "Already issued": [
     "src/services/cashback.service.js"
   ],
+  "Already printed": [
+    "src/repositories/print-job.repository.js"
+  ],
   "Already redeemed": [
     "src/services/loyalty.service.js"
   ],
@@ -312,6 +315,9 @@
   ],
   "Bill saved. Restore the missing stock history without taking payment again.": [
     "src/services/sale.service.js"
+  ],
+  "Bills": [
+    "src/services/ai-assist-largest-bill.js"
   ],
   "Birthday sending permission required": [
     "src/services/customer-messaging-options.js"
@@ -617,6 +623,12 @@
   ],
   "Check the saved refund before continuing.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Check the selected counter and print attempt.": [
+    "src/repositories/print-job.repository.js"
+  ],
+  "Check the selected counter.": [
+    "src/repositories/print-job.repository.js"
   ],
   "Check the selected customer.": [
     "src/models/setting.model.js"
@@ -1397,6 +1409,9 @@
   ],
   "Financial reports require access at the original outlet.": [
     "src/services/ai-assist-tax-statement.js"
+  ],
+  "Find the order in Sales History and check for an existing invoice.\\nChat conversion requires Posnic Cloud. Do not enter the sale again.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Finish pending history before applying more changes.": [
     "src/services/linked-variants.js"
@@ -2334,6 +2349,9 @@
   "Open order not found": [
     "src/repositories/sale.repository.js"
   ],
+  "Open the quotation and choose More → Create invoice.\\nCheck the draft before issuing it. No invoice was created here.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Open your register in Classic first.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
@@ -2411,6 +2429,9 @@
   ],
   "PIN must be 4 to 8 digits": [
     "src/services/authorization.service.js"
+  ],
+  "Paid bills": [
+    "src/services/ai-assist-largest-bill.js"
   ],
   "Password mismatch": [
     "src/controllers/users.controller.js",
@@ -3093,6 +3114,9 @@
   "Select a branch first.": [
     "src/routes/billing-outlets.routes.js"
   ],
+  "Select an assigned register for this computer before checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Select an outlet and purchase.": [
     "src/models/receiving.model.js"
   ],
@@ -3646,6 +3670,9 @@
   "This bill is unavailable for refund. Review Sales History.": [
     "src/repositories/sale.repository.js",
     "src/services/ai-assist-receipts.js"
+  ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",
@@ -4242,6 +4269,12 @@
   ],
   "Which product should I add?": [
     "src/services/ai-assist-cash-sales.js"
+  ],
+  "Which product should I compare? Give its full name or SKU.": [
+    "src/services/ask-posnic-routing.js"
+  ],
+  "Which supplier balance should I check? Give the full supplier name.": [
+    "src/services/ask-posnic-routing.js"
   ],
   "Wish and quotes retrieved successfully": [
     "src/models/dashboard.model.js"

@@ -7774,6 +7774,8 @@ PosnicPro.sales.calculation = {
         outputVal = Math.round(outputVal * scale) / scale;
         $('#sales_new_grand_total').number(outputVal, digits);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
+        $('#bill_discount_adjust').prop('hidden', !(outputVal > 0 && PosnicPro.sales.SaleAction === 'add'
+            && PosnicPro.sales.saleProcess !== 'KOT' && !PosnicPro.sales.paymentOnlyMode));
         // Update customer display with extra discount
         var isPercent = !$('#percentIcon').hasClass('d-none');
         var extraDiscAmount = (inputValue > 0) ? (isPercent ? grand_total * (inputValue / 100) : inputValue) : 0;
@@ -12361,7 +12363,7 @@ PosnicPro.sales.quickSale = (function () {
  * capture-phase listener beats the x-editable's own direct binding.
  */
 document.addEventListener('click', function (e) {
-    var t = e.target.closest && e.target.closest('#extraDisc, #percentIcon, #rupeeIcon, #click_discount_description');
+    var t = e.target.closest && e.target.closest('#extraDisc, #percentIcon, #rupeeIcon, #click_discount_description, #bill_discount_adjust');
     if (!t) { return; }
     if (PosnicPro.sales.SaleAction === 'add' && PosnicPro.sales.saleProcess !== 'KOT') return;
     if (PosnicPro._discountApproved) { PosnicPro._discountApproved = false; return; }
@@ -13905,6 +13907,101 @@ $('#tendered_amount').on('keyup keydown', function () {
     PosnicPro.sales.calculateDenominations(Number(tenderedAmountInput));
 });
 // Denomination render_mode click handler moved to initDenominationCounter function
+// Bill discount calculator. The sale stores one discount, so preview the
+// equivalent fixed amount and leave validation and approval to checkout.
+(function () {
+    const dialog = document.getElementById('bill_discount_dialog');
+    if (!dialog) return;
+    const extra = $('#bill_extra'), target = $('#bill_target'), apply = $('#bill_apply');
+    const sales = PosnicPro.sales;
+    let original, digits, scale, edited;
+    const minor = value => Math.round(Number(value) * scale);
+    const format = value => (value / scale).toFixed(digits);
+    const money = value => $('.display-currency').first().text().trim() + ' ' + format(value);
+    function snapshot() {
+        return {
+            branch: PosnicPro.local.get('branch_id_set'), user: PosnicPro.local.get('userid'),
+            customer: $('#sales_new_customer_name').val(), rows: $('#sales_new_items_table tbody').text(),
+            quantities: $('#sales_new_items_table tbody input').map(function () { return [this.id, this.value]; }).get(),
+            base: Number($('#grand_total').val()), payable: minor(sales.extraDiscount.sale_new_tot),
+            percent: !$('#percentIcon').hasClass('d-none'), value: $('#extraDisc').text(),
+            promos: sales.calculation.billLevelDiscount(), fees: sales.chargesTotal() + sales.chargesTax(),
+            round: PosnicPro.roundoff === true, precision: sales.currencyDigits
+        };
+    }
+    function available() {
+        return sales.SaleAction === 'add' && !sales.paymentOnlyMode && sales.saleProcess !== 'KOT'
+            && !$('#extraDisc').prop('disabled') && !$('#extraDisc').hasClass('editable-disabled') && !$('input#extraDisc').length;
+    }
+    $('#bill_discount_adjust').on('click', function () {
+        if (!available() || dialog.open) return;
+        digits = Number(sales.currencyDigits ?? 2);
+        scale = 10 ** digits;
+        original = snapshot();
+        if (!(original.payable > 0)) return;
+        $('#bill_current').text(money(original.payable));
+        extra.val('');
+        target.val(format(original.payable));
+        $('#bill_combined').text('?');
+        $('#bill_invalid, #bill_changed').prop('hidden', true);
+        apply.prop('disabled', true);
+        dialog.showModal();
+        extra.trigger('focus');
+    });
+    function preview() {
+        const fromExtra = edited === extra[0];
+        const other = fromExtra ? target : extra;
+        const raw = edited.value.trim().replace(',', '.');
+        const amount = /^(?:\d+|\d*\.\d+)$/.test(raw) && (raw.split('.')[1] || '').length <= digits
+            ? minor(raw) : NaN;
+        const due = fromExtra ? original.payable - amount : amount;
+        const availableGoods = minor(original.base - original.promos);
+        const fixed = minor(original.base - original.promos + original.fees) - due;
+        const valid = Number.isSafeInteger(fixed) && fixed > 0 && fixed <= availableGoods
+            && due > 0 && due < original.payable && (!original.round || due % scale === 0);
+        other.val(valid ? format(fromExtra ? due : original.payable - due) : '');
+        $('#bill_combined').text(valid ? money(fixed) : '?');
+        $('#bill_invalid').prop('hidden', valid || !raw);
+        apply.prop('disabled', !valid);
+        return valid ? { due, fixed } : null;
+    }
+    extra.add(target).on('input', function () { edited = this; preview(); });
+    function setDiscount(value, percent) {
+        $('#percentIcon').toggleClass('d-none', !percent);
+        $('#rupeeIcon').toggleClass('d-none', percent);
+        $('#extraDisc').editable('setValue', value).text(value);
+        sales.calculation.extraDiscoundCalculation();
+    }
+    apply.on('click', function () {
+        const change = preview();
+        if (!change) return;
+        if (available() && JSON.stringify(original) === JSON.stringify(snapshot())) {
+            setDiscount(format(change.fixed), false);
+            if (minor(sales.extraDiscount.sale_new_tot) === change.due) {
+                dialog.close();
+                return;
+            }
+            // A dependent charge changed. Never silently accept a different total.
+            setDiscount(original.value, original.percent);
+        }
+        $('#bill_changed').prop('hidden', false);
+        extra.add(target).prop('disabled', true);
+        apply.prop('disabled', true);
+        $('#bill_cancel').trigger('focus');
+    });
+    $('#bill_cancel').on('click', () => dialog.close());
+    $(dialog).on('close', function () {
+        extra.add(target).prop('disabled', false);
+        $('#bill_discount_adjust').trigger('focus');
+    }).on('keydown keyup keypress', function (event) {
+        event.stopPropagation();
+        if (event.type === 'keydown' && event.key === 'Enter' && event.target.tagName === 'INPUT') {
+            event.preventDefault();
+            if (!apply.prop('disabled')) apply.trigger('click');
+        }
+    });
+})();
+// End bill discount calculator
 $('#extraDisc').on('change', function () {
     PosnicPro.sales.calculation.extraDiscoundCalculation();
 });

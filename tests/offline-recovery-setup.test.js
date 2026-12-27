@@ -43,6 +43,36 @@ function paste(w, input, text) {
   return event;
 }
 
+test('the recovery notice takes over toolbar clearance until removed', async () => {
+  const { dom, doc } = page('profile', (method, url, body, ok) => {
+    ok({ data: { offline: true, eligible: true, remaining: 0 } });
+  });
+  try {
+    const host = doc.querySelector('.rightbar');
+    host.innerHTML = '<div class="demo-data-bar"></div>' + read('frontend/modules/sales_write.html') +
+      read('frontend/modules/sales_read.html');
+    const style = doc.createElement('style');
+    style.textContent = read('frontend/static/style/css/custom.css');
+    doc.head.appendChild(style);
+    const rules = Array.from(style.sheet.cssRules)
+      .filter(rule => rule.conditionText === 'screen')
+      .flatMap(rule => Array.from(rule.cssRules))
+      .filter(rule => rule.selectorText?.includes('#offline_recovery_notice'));
+    const matches = (element, prop) => rules.find(rule => element.matches(rule.selectorText))?.style.getPropertyValue(prop);
+    const headings = host.querySelectorAll('.page_loader > #containerbar > .breadcrumbbar');
+    assert.equal(headings.length, 2);
+    await flush();
+    assert.equal(matches(host.querySelector('.demo-data-bar'), 'top'), 'auto');
+    for (const heading of headings) assert.match(matches(heading, 'margin-top'), /^0(px)?$/);
+    assert.equal(matches(host.querySelector('.contentbar > .breadcrumbbar'), 'margin-top'), undefined);
+    host.querySelector('#sales').classList.add('config-embedded-page');
+    assert.equal(matches(headings[1], 'margin-top'), undefined);
+    doc.getElementById('offline_recovery_notice').remove();
+    assert.equal(matches(headings[0], 'margin-top'), undefined);
+    assert.equal(matches(host.querySelector('.demo-data-bar'), 'top'), undefined);
+  } finally { dom.window.close(); }
+});
+
 test('owner can replace and save codes; account text is inert and codes disappear on close', async () => {
   let posted;
   const data = sample(); data.recoveryAccount = '<img src=x onerror=alert(1)>';

@@ -349,6 +349,7 @@ const processSale = async (
     // Apply the outlet policy only to counter sales, after idempotent replay.
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
     const counterBranch = context.branchSettings;
     const outletUnavailable = {
       status: false,
@@ -357,6 +358,17 @@ const processSale = async (
       data: missingItemOutcome,
     };
     if (counter && context.outletUnavailable) return outletUnavailable;
+    if (
+      (counter || counterHold) &&
+      require('node:process').env.POSNIC_MANAGED_PROFILE &&
+      (!data.register_id || counterBranch?.cash_register_enable === false)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Select an assigned register for this computer before checkout.',
+      };
+    }
     let quickDocument;
     if (data.quick_sale) {
       const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
@@ -387,7 +399,6 @@ const processSale = async (
     const paymentBranch = existingSale
       ? await getBranchById(existingSale.branch_id || context.branchId)
       : null;
-    const counterHold = context.counterCheckout && id === '' && process === 'Hold';
     // The general checkout endpoint records an unpaid counter order as
     // Add, then Edit. It may have no shift if registers were off at
     // creation. The counter must check outlet policy again at payment.
@@ -633,6 +644,7 @@ const processSale = async (
 
     // Iterate Items (Validation + Calc)
     const couponLines = [];
+    let quantityRule;
     for (const item of items) {
       const itemQuantity = parseFloat(item.item_quantity);
       const itemId = item.item_id;
@@ -1155,6 +1167,7 @@ const processSale = async (
           status: false,
           message: 'The cart or offer changed. Apply the coupon again before payment.',
         };
+      quantityRule = result.data.quantityRule;
       data.coupon_discount_value = result.data.discount;
       if (result.data.singleUseCoupon) context.singleUseCoupon = result.data.singleUseCoupon;
     }
@@ -1370,6 +1383,30 @@ const processSale = async (
     const currencyPolicy = counter
       ? currency.counterPolicy(context.branchSettings)
       : currency.policy(context.branchSettings);
+    let couponPricing;
+    if (quantityRule && couponDiscountValue > 0) {
+      try {
+        const weights = require('./coupon-quantity').discountWeights(quantityRule, couponLines);
+        const merchandise = Math.max(0, salesTotalForDoc - (Number(context.outletCharge) || 0));
+        couponPricing = require('./coupon.service').allocation(
+          couponLines.map((line, i) => ({
+            line_id: itemsale[i].line_id,
+            id: line.id,
+            item_quantity: line.qty,
+            total: line.total,
+          })),
+          couponDiscountValue,
+          currencyPolicy,
+          merchandise,
+          weights
+        );
+      } catch {
+        return {
+          status: false,
+          message: 'The cart or offer changed. Apply the coupon again before payment.',
+        };
+      }
+    }
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;
     if (
@@ -1527,6 +1564,21 @@ const processSale = async (
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
     if (settlingTheBill && (pendingCounterOrder || resumingParked) && !paymentBranch)
       return outletUnavailable;
+    // Outlet settings can change after an order was created. A managed
+    // counter still needs an assigned register to collect payment.
+    if (
+      settlingTheBill &&
+      pendingCounterOrder &&
+      context.counterCheckout &&
+      require('node:process').env.POSNIC_MANAGED_PROFILE &&
+      (!data.register_id || paymentBranch?.cash_register_enable === false)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Select an assigned register for this computer before checkout.',
+      };
+    }
     const deferredPayment = settlingTheBill && pendingCounterOrder && !resumingParked;
     if (
       deferredPayment &&
@@ -1789,6 +1841,9 @@ const processSale = async (
       loyalty_redeem_value: loyaltyRedeemValue,
       coupon_code: couponCode,
       coupon_discount_value: couponDiscountValue,
+      ...(couponPricing || existingSale?.coupon_pricing
+        ? { coupon_pricing: couponPricing || null }
+        : {}),
       // Tip captured at tender (standard POS tip line). Metadata beside the
       // bill: never part of sales_total, tax or drawer expectations (tip-jar
       // model); reported per employee via the labour report. An Edit that does
