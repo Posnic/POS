@@ -1,5 +1,168 @@
 // Shared by Classic and Modern. The sale API validates the selection again.
 (function (host) {
+  function pickerLabels(t){
+      return {
+          choose_seller:t('lang_choose_seller','Choose salesperson'),
+          seller_query:t('lang_seller_query','Name, code or badge'),
+          move:t('lang_move','Move'),
+          seller_unassign:t('lang_seller_unassign','Leave unassigned'),
+          seller_me:t('lang_seller_me','Me'),
+          seller_scheduled:t('lang_seller_scheduled','Scheduled'),
+          seller_required:t('lang_seller_required','Seller required · Cashier stays signed in.'),
+          seller_optional:t('lang_seller_optional','Cashier stays signed in.'),
+          seller_short_query:t('lang_seller_short_query','Name, code or badge')
+      };
+  }
+
+  // Keep the input focused for both scanners and keyboards. The shared picker
+  // owns identity, permission checks, confirmation and barcode resolution.
+  let sequence=0;
+  function sellerSearch({picker,input,message,clear,choose,scan,t,locale,reportBadgeError}){
+      let sellerText, select, number, mode, language;
+      function translate(){
+          language=locale || document.documentElement.lang || 'en';
+          sellerText=pickerLabels(t);
+          number=new Intl.NumberFormat(language);
+          select=t('lang_select','Select');
+          const title=sellerText.choose_seller;
+          header.querySelector('strong').textContent=title;
+          picker.setAttribute('aria-label',title);
+          list.setAttribute('aria-label',title);
+          cancel.textContent=t('lang_close','Close');
+          cancel.append(' ',node('kbd','Esc'));
+          cancel.setAttribute('aria-label',t('lang_close_salesperson_selector','Close salesperson selector'));
+          input.setAttribute('aria-label',sellerText.seller_query);
+          keys.textContent='↑ ↓ '+sellerText.move+'　Enter '+select;
+          clear.textContent=sellerText.seller_unassign;
+          hint.textContent=mode==='required'?sellerText.seller_required:sellerText.seller_optional;
+      }
+      const id='seller-options-'+(++sequence);
+      const node=(tag,text='',cls='')=>{
+          const el=document.createElement(tag);
+          el.textContent=text;
+          el.className=cls;
+          return el;
+      };
+      picker.classList.add('seller-search');
+      const header=picker.querySelector('header');
+      const cancel=header.querySelector('button');
+      picker.querySelector('p').remove();
+      const search=node('label','','seller-query');
+      search.innerHTML='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>';
+      input.spellcheck=false;
+      input.dir='auto';
+      input.setAttribute('role','combobox');
+      input.setAttribute('aria-autocomplete','list');
+      input.setAttribute('aria-controls',id);
+      input.setAttribute('aria-expanded','false');
+      search.append(input);
+      const guide=node('section','','seller-guide');
+      const count=node('small');
+      count.setAttribute('role','status');
+      count.dir='ltr';
+      const keys=node('small');
+      guide.append(count,keys);
+      const list=node('section','','seller-options');
+      list.id=id;
+      list.setAttribute('role','listbox');
+      const help=node('section','','seller-help');
+      const hint=node('span');
+      help.append(hint,clear);
+      picker.append(search,guide,list,message,help);
+      translate();
+      const fold=s=>s.normalize('NFC').toLocaleLowerCase(language);
+      let roster=[],people=[],matches=[],active=-1,current,locked=true;
+      function indexRoster(){
+          people=roster.map(person=>({person,name:person.name,code:person.code,
+              nameKey:fold(person.name),codeKey:fold(person.code),self:person.self,scheduled:person.scheduled}));
+      }
+      function move(index){
+          list.children[active]?.setAttribute('aria-selected','false');
+          active=matches.length?Math.max(0,Math.min(index,matches.length-1)):-1;
+          const item=list.children[active];
+          if(!item){input.removeAttribute('aria-activedescendant');return;}
+          item.setAttribute('aria-selected','true');
+          input.setAttribute('aria-activedescendant',item.id);
+          item.scrollIntoView?.({block:'nearest'});
+      }
+      function draw(){
+          if(!picker.open)return;
+          const query=fold(input.value.trim());
+          list.replaceChildren();
+          matches=locked?[]:people.filter(p=>p.nameKey.includes(query)||p.codeKey.includes(query));
+          count.textContent=number.format(matches.length)+' / '+number.format(people.length);
+          const fragment=document.createDocumentFragment();
+          for(const [index,p] of matches.entries()){
+              const option=node('div');
+              option.id=id+'-'+index;
+              option.setAttribute('role','option');
+              option.setAttribute('aria-selected','false');
+              const name=node('bdi',p.name);
+              const start=p.nameKey.indexOf(query);
+              if(query && start>=0 && p.nameKey.length===p.name.length){
+                  name.replaceChildren(p.name.slice(0,start),node('mark',p.name.slice(start,start+query.length)),
+                      p.name.slice(start+query.length));
+              }
+              if(p.self)name.append(' · '+sellerText.seller_me);
+              if(p.scheduled)name.append(' · '+sellerText.seller_scheduled);
+              const code=node('bdi',p.code);
+              code.dir='ltr';
+              option.append(name,code,node('span',select+' ↵'));
+              option.onclick=()=>{ if(!locked&&picker.open)choose(p.person); };
+              fragment.append(option);
+          }
+          if(!locked&&!matches.length)fragment.append(node('p',t('lang_no_matches','No matches.')));
+          list.append(fragment);
+          const exact=query?matches.findIndex(p=>p.codeKey===query):matches.findIndex(p=>p.person.id===current);
+          move(exact);
+      }
+      input.oninput=draw;
+      input.onkeydown=event=>{
+          if(event.isComposing||!['Enter','ArrowUp','ArrowDown'].includes(event.key))return;
+          event.preventDefault();
+          event.stopPropagation();
+          if(locked)return;
+          if(event.key!=='Enter')return move(active+(event.key==='ArrowDown'?1:-1));
+          if(event.repeat)return;
+          const raw=input.value.trim();
+          if(/^PNSELL1-/i.test(raw))return scan(raw);
+          if(matches[active])choose(matches[active].person);
+      };
+      return {
+          load(rows,assignment){
+              mode=assignment;
+              roster=rows;
+              indexRoster();
+          },
+          reportBadgeError,
+          set selected(person){
+              current=person?.id;
+              reportBadgeError?.('');
+          },
+          set disabled(value){
+              locked=value;
+              input.readOnly=value;
+              list.setAttribute('aria-busy',String(value));
+              draw();
+          },
+          open(){
+              const previousLanguage=language;
+              translate();
+              if(language!==previousLanguage)indexRoster();
+              input.placeholder=picker.clientWidth<360?sellerText.seller_short_query:
+                  sellerText.seller_query;
+              input.setAttribute('aria-expanded','true');
+              draw();
+          },
+          close(){
+              input.setAttribute('aria-expanded','false');
+              input.removeAttribute('aria-activedescendant');
+              matches=[];
+              list.replaceChildren();
+          }
+      };
+  }
+
   host.salespersonPicker = function (mount, client, previous, focusItems, translate, view) {
     const t = typeof translate === "function" ? translate :
       (key, text) => host.PosnicPro?.i18n?.t?.(key, text) || text;
@@ -11,9 +174,6 @@
       people = [],
       invalid = false;
     const input = document.createElement("input");
-    input.placeholder = "Scan badge or type code";
-    input.setAttribute("aria-label", input.placeholder);
-    if (!view) input.className = "form-control";
     input.autocomplete = "off";
     const message = document.createElement("small");
     message.setAttribute("role", "status");
@@ -31,7 +191,6 @@
     const clear = document.createElement("button");
     clear.type = "button";
     clear.className = "seller-clear";
-    clear.textContent = "Leave unassigned";
     clear.hidden = true;
     clear.onclick = () => {
       selectPerson(null);
@@ -45,55 +204,6 @@
       close();
       focusItems?.();
     }
-    // Classic keeps its native control. Modern supplies the roster view only.
-    function classicRoster() {
-      const select = document.createElement("select");
-      select.className = "form-control";
-      select.setAttribute("aria-label", "Salesperson");
-      const entry = document.createElement("div");
-      const applyCode = document.createElement("button");
-      applyCode.type = "button";
-      applyCode.textContent = "Apply";
-      applyCode.onclick = () => scan(input.value);
-      entry.append(input, applyCode);
-      picker.append(entry, select, message, clear);
-      select.add(new Option("Loading salespeople…", ""));
-      select.setAttribute("title", "Salesperson");
-      select.onchange = () => choose(people.find((x) => x.code === select.value));
-      input.onkeydown = (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.stopPropagation();
-          scan(input.value);
-        }
-      };
-      return {
-        set selected(person) { select.value = person?.code || ""; },
-        set disabled(value) { select.disabled = value; },
-        load() {
-          select.replaceChildren(
-            new Option(
-              mode === "required"
-                ? "Choose salesperson"
-                : "Salesperson · Unassigned",
-              "",
-            ),
-          );
-          people.forEach((p) =>
-            select.add(
-              new Option(
-                p.name +
-                  " · " +
-                  p.code +
-                  (p.self ? " (Me)" : "") +
-                  (p.scheduled ? " · Scheduled" : ""),
-                p.code,
-              ),
-            ),
-          );
-        },
-      };
-    }
     // Only an explicit scan in this dialog can be cancelled by dismissing it.
     // An item-field badge remains authoritative even if checkout opens the dialog.
     let dialogScan;
@@ -101,13 +211,11 @@
       scan(code);
       if (pending && mode) dialogScan = generation;
     }
-    const control = view
-      ? view({ picker, input, message, clear, choose, scan: scanInDialog, t })
-      : classicRoster();
+    const control = (view || sellerSearch)({ picker, input, message, clear, choose, scan: scanInDialog, t });
     control.disabled = true;
     const close = () => {
       if (!picker.open) return;
-      if (view && pending && dialogScan === generation) {
+      if (pending && dialogScan === generation) {
         generation++;
         pending = false;
         control.disabled = false;
@@ -119,7 +227,7 @@
       picker.close();
     };
     picker.querySelector("button").onclick = close;
-    if (view) picker.addEventListener("keydown", (event) => {
+    picker.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();
         event.stopPropagation();
@@ -139,14 +247,7 @@
     function openPicker() {
       if (!mount.isConnected || mount.hidden) return;
       if (!picker.open) picker.showModal();
-      if (view) {
-        control.open();
-        input.focus();
-        return;
-      }
-      const r = trigger.getBoundingClientRect();
-      picker.style.left = Math.max(8, Math.min(innerWidth - picker.offsetWidth - 8, r.right - picker.offsetWidth)) + "px";
-      picker.style.top = Math.max(8, r.bottom + 8 + picker.offsetHeight < innerHeight ? r.bottom + 8 : r.top - picker.offsetHeight - 8) + "px";
+      control.open();
       input.focus();
     }
     trigger.onclick = openPicker;
@@ -235,7 +336,7 @@
       code = String(code || "").trim();
       if (!mount.contains(trigger)) return;
       if (!code) {
-        message.textContent = "Enter a code or choose a salesperson.";
+        message.textContent = t("lang_choose_seller", "Choose salesperson");
         input.focus();
         return;
       }
@@ -292,7 +393,7 @@
         if (!mount.contains(trigger)) return;
         if (!res.data?.people) return error(t("lang_seller_unavailable", "Sales Team unavailable. Reload the sale."));
         ({ people, mode } = res.data);
-        const browsing = view && picker.open;
+        const browsing = picker.open;
         control.load(people, mode);
         control.disabled = false;
         const earlyScan = queuedBadge;
@@ -337,4 +438,5 @@
       label: () => selected?.name || t("lang_seller_none", "Unassigned"),
     };
   };
+  host.salespersonPicker.search = sellerSearch;
 })(window);

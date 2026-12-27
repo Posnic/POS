@@ -9278,6 +9278,64 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
     }
 }
 
+/* Classic keeps its toolbar. The roster uses the same search semantics as the other tills. */
+#classic-salesperson dialog.seller-search {
+    inset: 0;
+    margin: auto;
+    width: min(460px, calc(100vw - 20px));
+    max-height: calc(100dvh - 20px);
+    padding: 16px;
+    text-align: start;
+    white-space: normal;
+}
+#classic-salesperson .seller-search :is(header, .seller-guide, .seller-help) {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+}
+#classic-salesperson .seller-search button {
+    min-height: 44px; padding: 6px 10px; font: inherit; color: inherit;
+    border-radius: 6px; background: transparent; border: 1px solid var(--theme-border-color);
+}
+#classic-salesperson .seller-search :is(button:focus-visible, .seller-query:focus-within) {
+    outline: 2px solid var(--theme-primary-color); outline-offset: 2px;
+}
+#classic-salesperson .seller-query {
+    display: flex; align-items: center; gap: 10px; padding-inline: 12px; margin: 12px 2px;
+    border-radius: 6px; border: 1px solid var(--theme-border-color);
+}
+#classic-salesperson .seller-query input {
+    padding: 0; border: 0; outline: 0; box-shadow: none; background: transparent;
+    font: inherit; color: inherit; flex: 1; min-width: 0; height: 44px;
+}
+#classic-salesperson .seller-search .seller-query input::placeholder {
+    color: var(--theme-text-primary) !important;
+    opacity: 1;
+    font-weight: 400;
+}
+#classic-salesperson .seller-search small { margin: 0; color: inherit; }
+#classic-salesperson .seller-options {
+    max-height: min(242px, 38dvh); overflow: auto; overscroll-behavior: contain;
+    margin-block: 10px; border-block: 1px solid var(--theme-border-color);
+}
+#classic-salesperson [role=option] {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 48px;
+    padding: 6px 12px; overflow-wrap: anywhere; cursor: pointer;
+}
+#classic-salesperson [role=option] bdi:first-child { flex: 1 1 8em; font-weight: 600; }
+#classic-salesperson [role=option] bdi:first-child:dir(ltr) { text-align: left; }
+#classic-salesperson [role=option] bdi:nth-child(2) { font: normal 14px Consolas, monospace; }
+#classic-salesperson [role=option] span { display: none; }
+#classic-salesperson .seller-query:focus-within { border-color: currentColor; box-shadow: 0 0 0 1px currentColor; }
+#classic-salesperson [role=option]:hover, #classic-salesperson .seller-search button:hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+}
+#classic-salesperson [aria-selected=true] {
+    background: color-mix(in srgb, var(--theme-primary-color) 14%, transparent);
+    border-inline-start: 3px solid currentColor; padding-inline-start: 9px;
+}
+#classic-salesperson mark {
+    background: transparent; text-decoration: underline; color: inherit; padding: 0;
+}
+
 /* Keep all recorded amounts visible without scrolling across a narrow receipt. */
 #sales_view .invoice-summary td { font-variant-numeric: tabular-nums; }
 #sales_view .display-currency { unicode-bidi: isolate; }

@@ -5,13 +5,13 @@ const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const source=fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/salesperson.js'),'utf8');
 const badge='PNSELL1-00000000-0000-4000-8000-000000000154';
-function setup(view){
+function setup(view, extra=[]){
     const {window}=new JSDOM('<main></main>',{runScripts:'outside-only'});
     window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
     window.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new window.Event('close'));};
     window.eval(source);
     const mount=window.document.querySelector('main');
-    const people=[{id:'1',code:'S014',name:'Meena'},{id:'2',code:'S015',name:'Maya'}];
+    const people=[{id:'1',code:'S014',name:'Meena'},{id:'2',code:'S015',name:'Maya'},...extra];
     let resolve;
     const picker=window.salespersonPicker(mount,{
         get(_,done){done({data:{mode:'optional',people}});},
@@ -24,21 +24,17 @@ function setup(view){
 test('reselecting the same seller keeps the original badge credit',()=>{
     const {window,mount,picker}=setup();
     mount.querySelector('.seller-trigger').click();
-    const select=mount.querySelector('select');
-    select.value='S014';
-    select.dispatchEvent(new window.Event('change'));
+    mount.querySelector('[role=option]').click();
     assert.equal(picker.value(),badge);
     assert.equal(picker.valid(),true);
 });
 test('Classic replacement and clear require confirmation',()=>{
     const {window,mount,picker}=setup();
-    const select=mount.querySelector('select');
     let calls=0;
     window.confirm=()=>++calls>1;
     function choose(){
         mount.querySelector('.seller-trigger').click();
-        select.value='S015';
-        select.dispatchEvent(new window.Event('change'));
+        mount.querySelectorAll('[role=option]')[1].click();
     }
     choose();
     assert.equal(picker.value(),badge);
@@ -72,4 +68,38 @@ test('Escape discards a delayed dialog badge without suppressing an item-field b
     assert.equal(picker.valid(),false);
     reply('2');
     assert.equal(picker.value(),second);
+});
+
+test('Classic keyboard search browses a large roster and cancels a delayed dialog scan',()=>{
+    const extra=Array.from({length:18},(_,i)=>({id:'extra'+i,code:'C'+i,name:'Counter '+i}));
+    const {window,mount,picker,reply}=setup(null,extra);
+    const input=mount.querySelector('[role=combobox]');
+    const open=()=>mount.querySelector('.seller-trigger').click();
+    const type=value=>{
+        input.value=value;
+        input.dispatchEvent(new window.Event('input'));
+    };
+    const press=key=>input.dispatchEvent(new window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    const rows=()=>mount.querySelectorAll('[role=option]');
+    window.confirm=()=>true;
+    open();
+    assert.equal(rows().length,20);
+    type('UnTeR 1');
+    assert.equal(rows().length,9);
+    press('ArrowDown');
+    assert.equal(input.getAttribute('aria-activedescendant'),rows()[1].id);
+    press('Enter');
+    assert.equal(picker.value(),'C10');
+    open();
+    type('C17');
+    press('Escape');
+    assert.equal(picker.value(),'C10');
+    open();
+    type(badge);
+    press('Enter');
+    assert.equal(picker.value(),'!invalid');
+    press('Escape');
+    reply('1');
+    assert.equal(picker.value(),'C10');
+    assert.equal(picker.valid(),true);
 });

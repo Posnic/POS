@@ -58,7 +58,7 @@ module.exports=async(page,{db})=>{
             console.log('Late settings mounted one seller picker');
         }
         await page.waitForSelector(trigger,{visible:true});
-        await page.waitForSelector(classic?'#classic-salesperson select:enabled':'.seller-query input:not([readonly])');
+        await page.waitForSelector(classic?'#classic-salesperson .seller-query input:not([readonly])':'.seller-query input:not([readonly])');
         if(layout==='keyboard'){
             await page.waitForFunction(()=>document.querySelector('#product-query').placeholder.includes('seller badge'));
             // Toggling a mode returns focus to the scanner and closes More actions.

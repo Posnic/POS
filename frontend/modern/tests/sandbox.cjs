@@ -74,7 +74,8 @@ async function run(){
         const customerDisplay=process.argv.includes('--customer-display');
         const settleHold=process.argv.includes('--hold-settle');
         const holdRetry=settleHold || process.argv.includes('--hold-retry') || process.argv.includes('--hold-reload');
-        if(scanSeller || customerDisplay || holdRetry || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        if(scanSeller || customerDisplay || holdRetry || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))
+            await require('./seller.cjs').seed(fixture.db,process.argv.includes('--classic-notes'));
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
