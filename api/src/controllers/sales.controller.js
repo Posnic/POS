@@ -1459,6 +1459,7 @@ class SalesController extends BaseController {
       if (!filter.$and.length) delete filter.$and;
       const provenance = require('../helpers/sales-history-provenance')(req.query);
       if (provenance.length) filter.$and = [...(filter.$and || []), ...provenance];
+      await require('../helpers/mobile-receipt-search')(req.db, filter, validBranchIds);
       const result = await salesService.listSales(filter, options, { SaleModel });
 
       const docs = Array.isArray(result?.results) ? result.results : [];
