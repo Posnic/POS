@@ -210,7 +210,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             for(const id of ['new-customer','edit-sale-customer'])move(get('#'+id),customerGroup);
             move(get('#seller-selection'),heading);
             move(get('#sale-note'),tools,more);
-            move(get('#hold-sale'),heading);
+            move(get('#hold-sale'),heading,get('.line-count'));
             move(get('.total'),foot,save);
             move(get('#open-customer-display'),menu);
             move(get('#scan-camera'),menu);

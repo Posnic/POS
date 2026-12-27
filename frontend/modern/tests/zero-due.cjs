@@ -20,6 +20,14 @@ module.exports=async function zeroDue(page,{db}){
     if(layout==='grid')await page.setViewport({width:1024,height:768,hasTouch:true});
     await wait('.layout-choice');
     await page.select('.layout-choice',layout);
+    const checkHoldSlot=async full=>{
+        if(layout==='grid')return;
+        const slot=full?'#hold-sale':'#parked', inactive=full?'#parked':'#hold-sale';
+        await wait(slot+':enabled');
+        assert.equal(await page.$eval(inactive,el=>el.checkVisibility()),false);
+        return page.$eval(slot,el=>el.getBoundingClientRect().left);
+    };
+    const parkedLeft=await checkHoldSlot(false);
     const activate=async selector=>layout==='grid'?page.tap(selector):page.click(selector);
     if(keyboard){
         await wait('#product-query');
@@ -43,6 +51,7 @@ module.exports=async function zeroDue(page,{db}){
     await page.keyboard.type('40');
     await page.waitForFunction(()=>document.querySelector('.total output')?.textContent.includes('₹0.00') &&
         document.querySelector('#review:enabled'),{timeout:15000});
+    assert.equal(await checkHoldSlot(true),parkedLeft);
     const caption=selector=>page.$eval(selector,el=>el.firstChild.nodeValue);
     if(layout!=='grid'){
         assert.equal(await caption('#kb-save'),pack.lang_save_title);
@@ -118,6 +127,7 @@ module.exports=async function zeroDue(page,{db}){
     assert.ok(text.includes(pack.lang_modern_recorded) && text.includes(pack.lang_modern_no_payment_due));
     if(layout!=='grid')assert.equal(await caption('#kb-save'),pack.lang_save_title+' · '+pack.lang_cash);
     assert.equal(reads,preview?2:0);
+    assert.equal(await checkHoldSlot(false),parkedLeft);
     await shot('zero-saved');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);

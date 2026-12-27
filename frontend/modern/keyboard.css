@@ -125,6 +125,16 @@
 .keyboard-sale #sale-cart .lines>div>button:last-child:is(.edit-weight+button){grid-column:5;grid-row:1;font-size:.75em}
 .keyboard-sale #sale-cart .cart-heading .line-count:empty{display:block;background:none}
 .keyboard-sale #sale-cart .cart-heading{flex-wrap:wrap}
+/* Parked opens only before adding a line. Keep Hold in that same position
+   during pricing and edits, including when a review temporarily disables it. */
+.keyboard-sale #sale-cart .cart-heading:has(.line-count:empty) #hold-sale,
+.keyboard-sale #sale-cart .cart-heading:has(.line-count:not(:empty)) #parked { display:none; }
+@media (max-width:1179px) {
+    .modern-sale.keyboard-sale > header { padding-block:8px; }
+    .modern-sale.keyboard-sale > header #open-guide bdi { display:none; }
+    .modern-sale.keyboard-sale > header #open-guide svg { display:block; margin:auto; }
+    .modern-sale.keyboard-sale > header #open-guide { min-width:44px; min-height:44px; }
+}
 .keyboard-sale #sale-cart .kb-tools{flex-wrap:wrap;gap:6px 12px}
 .keyboard-sale #sale-cart .kb-foot{flex-wrap:wrap}
 .keyboard-sale #sale-cart .kb-foot button:disabled{opacity:1;color:var(--kb-muted);background:var(--kb-wash);border-style:dashed}
