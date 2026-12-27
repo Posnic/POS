@@ -48,7 +48,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const editing=english?'0–9 Type quantity · + − or ← → Adjust · Esc Scan next':
         digits+' '+t('lang_qty','Qty')+' · '+adjust+' · Esc '+t('lang_scan_next','Scan next');
     help.setAttribute('aria-live','polite');
-    get('.line-count').after(help);
+    const shortHelp=make('span','kb-short-help','');
+    shortHelp.setAttribute('aria-hidden','true');
+    get('.line-count').after(help,shortHelp);
     const last=make('div','kb-last');
     last.setAttribute('aria-live','polite');
     const changedName=make('bdi','','—'), counts=make('bdi','kb-counts');
@@ -466,6 +468,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const paging=onLine && lines.scrollHeight>lines.clientHeight;
         const text=onLine ? (paging?keys('PgUp PgDn')+' · ':'')+editing : instructions;
         if(help.textContent!==text)help.textContent=text;
+        const brief=onLine?keys('0–9 · + − · Esc'):keys('↑ ↓ · 0–9 · + −');
+        if(shortHelp.textContent!==brief)shortHelp.textContent=brief;
+        if(shortHelp.title!==text)shortHelp.title=text;
+        help.classList.add('kb-guidance');
     }
     const clearQuery=make('button','clear-query',t('lang_assist_clear_search','Clear search'));
     clearQuery.type='button';
@@ -480,7 +486,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         search.focus();
         search.select();
         if(!search.value.trim())return true;
-        if(active())help.textContent=clearQuery.textContent+' · Esc';
+        if(active()){
+            help.classList.remove('kb-guidance');
+            help.textContent=clearQuery.textContent+' · Esc';
+        }
         else get('#scan-notice').replaceChildren(clearQuery,' · Esc');
         return true;
     }
@@ -490,6 +499,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(unfinishedSearch())return true;
         if(!active())return false;
         if(pricing && review.disabled){
+            help.classList.remove('kb-guidance');
             help.textContent=t('lang_loading_2','Loading...')+' · '+t('lang_desktop_retry','Try again')+' '+key;
             return true;
         }

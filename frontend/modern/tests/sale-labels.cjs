@@ -37,6 +37,18 @@ module.exports=async function saleLabels(page){
             assert.ok(!result.label.includes(labels.lang_save));
             assert.ok(result.visible&&!result.clipped);
         }
+        await page.setViewport({width:1024,height:600});
+        await page.select('.layout-choice','modern');
+        await page.keyboard.press('F2');
+        await page.keyboard.press('ArrowUp');
+        await page.waitForSelector('.lines > div:focus-within');
+        assert.ok(await page.$eval('#hold-sale',(el,label)=>el.title===label &&
+            el.textContent.includes(label) && el.getBoundingClientRect().height>=44,labels.lang_hold_sale));
+        assert.ok(await page.$eval('.lines',el=>el.clientHeight>=180));
+        if(process.env.BOARD)await page.screenshot({path:path.join(process.env.BOARD,locale+'-short.png')});
+        await page.keyboard.press('Escape');
+        await page.select('.layout-choice','keyboard');
+        await page.setViewport({width:1024,height:768});
         const remap=async reset=>{
             await page.click('#open-guide');
             await page.click('#edit-keys');

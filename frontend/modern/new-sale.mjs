@@ -1051,7 +1051,12 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     });
     if (holdControls) {
         get('#parked').textContent = t('lang_parked_title', 'Parked');
-        if(hold)get('#hold-sale').textContent = t('lang_hold_sale', 'Hold');
+        if(hold){
+            const park=get('#hold-sale');
+            const label=document.createElement('span');
+            label.textContent=park.title=t('lang_hold_sale','Hold');
+            park.replaceChildren(label);
+        }
     }
     if (balance) {
         get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');

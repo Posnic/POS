@@ -458,9 +458,29 @@
     .modern-sale.keyboard-sale #product-query { min-height:48px; padding-block:8px; font-size:1.15em; }
     .modern-sale.keyboard-sale .kb-last { min-height:48px; }
 }
-@media (min-width:960px) and (max-height:540px) {
+/* Keep customer and seller on the same row on short tills. Retain full
+   accessible labels and never condense a warning or recovery instruction. */
+.modern-sale .kb-short-help { display:none; }
+@media (min-width:960px) and (max-width:1179px) and (max-height:640px) {
+    .modern-sale.keyboard-sale #sale-cart .cart-heading { padding-block:5px; gap:5px; }
+    .modern-sale.keyboard-sale #sale-cart .cart-heading :is(#hold-sale,#choose-customer,#new-customer,.seller-trigger) {
+        min-width:44px; min-height:44px;
+    }
+    .modern-sale.keyboard-sale #sale-cart #hold-sale::before {
+        content:""; display:inline-block; box-sizing:border-box; width:12px; height:14px;
+        border-inline:4px solid currentColor; vertical-align:middle;
+    }
+    .modern-sale.keyboard-sale #sale-cart #hold-sale span,
+    .modern-sale.keyboard-sale #sale-cart .kb-line-help.kb-guidance {
+        position:absolute; clip-path:inset(100%); width:1px; height:1px; overflow:hidden;
+    }
+    .modern-sale.keyboard-sale #sale-cart .line-count:not(:empty) + .kb-guidance + .kb-short-help {
+        display:block; color:var(--kb-muted); font-size:.85em;
+    }
+}
+@media (min-width:960px) and (max-height:640px) {
     .modern-sale.keyboard-sale header { min-height:48px; padding-block:4px; }
-    .modern-sale.keyboard-sale #sale-cart .cart-heading { padding-block:2px; column-gap:6px; }
+    .modern-sale.keyboard-sale #sale-cart .cart-heading { padding-block:5px; column-gap:6px; }
     .modern-sale.keyboard-sale #sale-cart .kb-cols { min-height:30px; padding-block:3px; }
     .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results {
         margin-block-start:0;
