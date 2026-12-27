@@ -1648,7 +1648,7 @@ if ($wrapper.length) {
                 if (PosnicPro.printSettings) PosnicPro.printSettings.mount(Object.assign({},data,{
                     invoices_enable: data.invoices_enable === undefined ? true : data.invoices_enable,
                     quotes_enable: data.quotes_enable === undefined ? true : data.quotes_enable
-                }));
+                }), { preserveDraft: true });
                 if (PosnicPro.kotPrint) PosnicPro.kotPrint.loadSettings();
 
                 $('.print_store_name').text(data.branch_name);

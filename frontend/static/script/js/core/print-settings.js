@@ -5,7 +5,15 @@
     var state, featureState = {}, queues = [], loading, extensionProfiles = [], activeProfile = 'sales';
     var documentPapers = { a4: 'A4', a5: 'A5', letter: 'US Letter', '100x150': '100 × 150 mm', '102x152': '102 × 152 mm (4 × 6 in)', '80mm': '80 mm roll', '80mm-512': '80 mm roll · narrow print (512 dots)', '58mm': '58 mm roll', custom: 'Custom size' };
     function definitions() { return [{ id: 'report', label: PosnicPro.i18n.t('lang_report_title', 'Reports'), paperSize: 'a4', methods: ['pdf','save-pdf'] }, {id:'product-label',label:PosnicPro.i18n.t('lang_product_labels', 'Product labels'),paperSize:'custom',methods:['html','pdf','save-pdf']}].concat(extensionProfiles); }
-    function documentValue(id) {
+    // Only persisted destinations may be used by live receipts and documents.
+    // Rebuilding the form must not publish a draft to get() or printDocument().
+    var formState, edited = false, revision = 0, discovery = 0;
+    function markEdited() {
+        edited = true;
+        revision++;
+        $('#document-print-settings [data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes'));
+    }
+    function documentValue(id, model = state || fromLocal()) {
         var def = definitions().find(function (v) { return v.id === id; });
         var legacy = {};
         if (/:shipping-label$/.test(id)) {
@@ -19,7 +27,7 @@
                 legacy = {paperSize:layout.paper === 'a4' ? 'a4' : 'custom',widthMm:layout.width || 50,heightMm:layout.height || 30,printerName:window.localStorage.getItem('posnic.shelf-label-printer.' + (layout.paper || 'roll')) || ''};
             } catch (_) {}
         }
-        return Object.assign({ printerName: '', paperSize: def ? def.paperSize : 'a4', method: def ? def.methods[0] : 'html', copies: 1, landscape: false, scaling: 'shrink', ...(id === 'product-label' ? {widthMm:50,heightMm:30} : {}) }, legacy, (state || fromLocal()).documents && (state || fromLocal()).documents[id]);
+        return Object.assign({ printerName: '', paperSize: def ? def.paperSize : 'a4', method: def ? def.methods[0] : 'html', copies: 1, landscape: false, scaling: 'shrink', ...(id === 'product-label' ? {widthMm:50,heightMm:30} : {}) }, legacy, model.documents?.[id]);
     }
     var sheets = { a4: 'A4', a5: 'A5', letter: 'US Letter' };
     var papers = Object.assign({ '58mm': '58 mm thermal', '80mm': '80 mm thermal', '112mm': '112 mm thermal' }, sheets);
@@ -277,7 +285,7 @@
         (window.PosnicItemText ? window.PosnicItemText.languages : []).forEach(function (code) {
             try { words[code] = new Intl.DisplayNames([code], { type: 'language' }).of(code); } catch (_) { words[code] = code; }
         });
-        var policy = state.itemLanguages || {};
+        var policy = formState.itemLanguages || {};
         return '<div class="form-row mb-2"><div class="col-sm-6"><label for="print-item-receipt">' + esc(PosnicPro.i18n.t('lang_item_receipt_language', 'Receipt item language')) + '</label>' + select(words, policy.receipt || '', 'id="print-item-receipt"') + '</div><div class="col-sm-6"><label for="print-item-kot">' + esc(PosnicPro.i18n.t('lang_item_kitchen_language', 'Kitchen item language')) + '</label>' + select(words, policy.kot || '', 'id="print-item-kot"') + '</div></div><label class="small"><input type="checkbox" id="print-item-bilingual"' + (policy.bilingual ? ' checked' : '') + '> ' + esc(PosnicPro.i18n.t('lang_item_bilingual_receipt', 'Also show original item names on receipts')) + '</label><p class="small text-muted">' + esc(PosnicPro.i18n.t('lang_item_print_language_help', 'Missing translations use the original name. Customer menu descriptions are never printed.')) + '</p>';
     }
     function cancelDetection(row) {
@@ -354,7 +362,7 @@
         suggestMedia(row,Object.assign({},device,details));
     }
     function purchaseForm() {
-        var v=state.documents?.purchase || {}, printers={default:'System default'};
+        var v=formState.documents?.purchase || {}, printers={default:'System default'};
         queues.forEach(function(q){printers[q.name]=q.name;});
         if(v.printerName && !printers[v.printerName]) printers[v.printerName]=v.printerName+' (Unavailable)';
         var sizes={'':'Use current shop settings','58mm':'58 mm thermal','80mm':'80 mm thermal','112mm':'112 mm thermal',a4:'A4 sheet'};
@@ -407,7 +415,7 @@
     }
     function documentForm(def) {
         var methods = { html: 'HTML · printer driver', pdf: PosnicPro.i18n.t('lang_print_route_pdf_driver', 'PDF · printer driver'), 'save-pdf': PosnicPro.i18n.t('lang_print_route_pdf_file', 'PDF · save to file'), exact: PosnicPro.i18n.t('lang_print_route_thermal_image', 'Exact layout · thermal image (ESC/POS)') };
-        var v = documentValue(def.id), choices = { '': 'Choose a printer' }, choicesMethods = {};
+        var v = documentValue(def.id, formState), choices = { '': 'Choose a printer' }, choicesMethods = {};
         queues.forEach(function (p) { choices[p.name] = p.displayName || p.name; });
         if (v.printerName && !choices[v.printerName]) choices[v.printerName] = v.printerName + ' (Unavailable)';
         def.methods.forEach(function (m) { choicesMethods[m] = methods[m]; });
@@ -490,12 +498,14 @@
         host.find('[data-print-panel]').each(function () { $(this).toggleClass('print-panel-inactive', $(this).attr('data-print-panel') !== id); });
         host.find('[data-print-tab]').each(function () { var yes = $(this).attr('data-print-tab') === id; $(this).attr('aria-pressed', String(yes)).toggleClass('active', yes); });
     }
-    function render() {
+    function render(model = state) {
+        formState = model;
+        discovery++;
         var host = $('#document-print-settings');
         printChoices?.disconnect();
         releaseChoices(host);
         // Keep existing receipt and invoice contracts; organize their controls by document.
-        var rows = $('<tbody>').html(state.sales.map(function (v, i) { return row('sales',v,i); }).join('') + row('invoice',state.invoice) + row('quotation',state.quotation)).children();
+        var rows = $('<tbody>').html(formState.sales.map(function (v, i) { return row('sales',v,i); }).join('') + row('invoice',formState.invoice) + row('quotation',formState.quotation)).children();
         var groups = ['sales','invoice','quotation'], labels = { sales: 'Sales receipts', purchase:'Purchases', invoice: 'Invoices', quotation: 'Quotations' };
         var pages = groups.map(function (kind) {
             var content = $('<tbody>').append(rows.filter('[data-profile="' + kind + '"]')).html();
@@ -806,7 +816,7 @@
         selectPanel(host.find('[data-print-tab]').filter(function(){return this.dataset.printTab===activeProfile && !this.hidden;}).length ? activeProfile : 'sales');
     }
     function collect() {
-        var next = { sales: [], invoice: state.invoice, quotation: state.quotation, documents: Object.assign({}, state.documents || {}), itemLanguages: { receipt: $('#print-item-receipt').val() || '', kot: $('#print-item-kot').val() || '', bilingual: $('#print-item-bilingual').prop('checked') === true } };
+        var next = { sales: [], invoice: formState.invoice, quotation: formState.quotation, documents: Object.assign({}, formState.documents || {}), itemLanguages: { receipt: $('#print-item-receipt').val() || '', kot: $('#print-item-kot').val() || '', bilingual: $('#print-item-bilingual').prop('checked') === true } };
         var purchase=purchaseDraft($('#document-print-settings'));
         if(purchase) next.documents.purchase=purchase;
         else delete next.documents.purchase;
@@ -814,7 +824,7 @@
             var el = $(this), kind = el.attr('data-profile');
             if (el.prop('hidden')) return;
             if(!desktop() && kind!=='sales'){
-                next[kind]=Object.assign({},state[kind],{paperSize:el.find('[data-setting="paper"]').val()});
+                next[kind]=Object.assign({},formState[kind],{paperSize:el.find('[data-setting="paper"]').val()});
                 return;
             }
             var copies = Number(el.find('[data-setting="copies"]').val());
@@ -829,7 +839,7 @@
             else next[kind] = { printerName: name, paperSize: paper, copies: copies, ...(el.find('[data-setting="output"]').val() === 'save-pdf' ? {method:'save-pdf'} : {}) };
         });
         $('#document-print-settings [data-doc-profile]').each(function () {
-            var el = $(this); if (!(state.documents && state.documents[el.attr('data-doc-profile')]) && el.attr('data-doc-profile') !== activeProfile && !el.data('edited')) return; var val = function (key) { return el.find('[data-doc-setting="' + key + '"]').val(); };
+            var el = $(this); if (!formState.documents?.[el.attr('data-doc-profile')] && el.attr('data-doc-profile') !== activeProfile && !el.data('edited')) return; var val = function (key) { return el.find('[data-doc-setting="' + key + '"]').val(); };
             next.documents[el.attr('data-doc-profile')] = { printerName: val('printerName') || '', paperSize: val('paperSize'), method: val('method'), copies: Number(val('copies')), landscape: val('orientation') === 'landscape', scaling: val('scaling') };
             if (val('paperSize') === 'custom') Object.assign(next.documents[el.attr('data-doc-profile')], {widthMm:Number(val('widthMm')),heightMm:Number(val('heightMm'))});
         });
@@ -843,12 +853,19 @@
         var labels = window.PosnicShelfLabels, prefs = labels.readPlacement('doc-roll-');
         return {prefs:prefs, layout:labels.rollPlacement(profile.widthMm, profile.heightMm, profile.printerName, false, prefs)};
     }
+    let saving = false;
     async function save() {
+        if (saving) return false;
         var host = $('#document-print-settings'), button = host.find('[data-print-save]');
         if (host.find('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]').toArray().some(el=>$(el).data('lookup')?.pending)) {
             host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_reading_the_printer_wait_for_the_size_or_c', 'Reading the printer. Wait for the size or choose it manually before saving.'));
             return false;
         }
+        // The shared Auto Print flow may already own the disabled save button.
+        const submitted = revision, wasDisabled = button.prop('disabled');
+        const discard = host.find('[data-reset-print]');
+        saving = true;
+        discard.prop('disabled', true);
         button.prop('disabled', true);
         try {
             var next = collect(), api = window.electronAPI && window.electronAPI.printer;
@@ -861,6 +878,9 @@
             }
             mirror(next);
             if (placement) window.PosnicShelfLabels.savePlacement(label.printerName, placement.prefs);
+            formState = next;
+            if (submitted !== revision) return true;
+            edited = false;
             host.find('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]').each(function(){
                 $(this).removeData('autoCustom').removeData('paperEdited');
                 cancelDetection($(this));
@@ -868,25 +888,50 @@
             host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_settings_saved', 'Print settings saved.'));
             return true;
         } catch (error) { host.find('[data-print-status]').text(error.message); return false; }
-        finally { button.prop('disabled', false); }
+        finally {
+            saving = false;
+            discard.prop('disabled', false);
+            button.prop('disabled', wasDisabled);
+        }
     }
-    async function mount(data) {
+    let mountId = 0, formScope;
+    function printerScope() {
+        return JSON.stringify(['username', 'branch_id_set'].map(key => PosnicPro.local.get(key)));
+    }
+    async function mount(data, {preserveDraft = false} = {}) {
         features(data);
         var host = $('#document-print-settings');
         if (!host.length) return;
+        const scope = printerScope(), request = ++mountId;
+        if (formScope !== undefined && formScope !== scope) {
+            printChoices?.disconnect();
+            releaseChoices(host);
+            host.empty();
+            edited = false;
+            revision++;
+        }
+        const stale = () => request !== mountId || scope !== printerScope() ||
+            (preserveDraft && edited && formScope === scope && host.find('[data-profile]').length);
+        if (stale()) return;
+        discovery++;
         try {
             await ready();
+            if (stale()) return;
             var api = window.electronAPI && window.electronAPI.printer;
-            queues = api && api.list ? await api.list() : [];
-            queues = Array.isArray(queues) ? queues : [];
-            if (api && api.getDefault && !queues.some(function (q) { return q.isDefault; })) {
+            const found = api && api.list ? await api.list() : [];
+            const devices = Array.isArray(found) ? found : [];
+            if (api && api.getDefault && !devices.some(function (q) { return q.isDefault; })) {
                 try {
                     var chosen = await api.getDefault();
-                    queues.forEach(function (q) { q.isDefault = q.name === (chosen && chosen.name || chosen); });
+                    devices.forEach(function (q) { q.isDefault = q.name === (chosen && chosen.name || chosen); });
                 } catch (_) { /* Resolve again at dispatch. */ }
             }
+            if (stale()) return;
+            queues = devices;
+            formScope = scope;
+            edited = false;
             render();
-        } catch (_) { state = fromLocal(); queues = []; render(); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_load_failed', 'Could not read printers. Refresh to try again.')); }
+        } catch (_) { if (stale()) return; formScope = scope; edited = false; state = fromLocal(); queues = []; render(); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_load_failed', 'Could not read printers. Refresh to try again.')); }
         host.off('.documentPrint').on('click.documentPrint', '[data-print-save]', function () {
             var editor=PosnicPro.receiptDesignerEditor;
             return editor?.behaviourChanged?.() ? editor.saveBehaviour() : save();
@@ -1080,17 +1125,33 @@
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
                 finally { button.prop('disabled', false); }
             })
-            .on('change.documentPrint', 'select,input', function () { if($(this).is('[data-model],[data-document-picker]')) return; $(this).closest('[data-doc-profile]').data('edited',true); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
+            .on('input.documentPrint change.documentPrint', 'select,input', function () { if($(this).is('[data-model],[data-document-picker]')) return; $(this).closest('[data-doc-profile]').data('edited',true); markEdited(); })
             .on('change.documentPrint', '[data-doc-setting="paperSize"]', function () { $(this).closest('[data-doc-profile]').find('[data-custom-paper]').prop('hidden',this.value !== 'custom'); })
             .on('click.documentPrint', '[data-print-refresh]', async function () {
-                try { state = collect(); var api = window.electronAPI && window.electronAPI.printer; queues = api && api.list ? await api.list() : []; render(); }
-                catch (error) { host.find('[data-print-status]').text(error.message); }
+                const request = ++discovery;
+                try {
+                    const api = window.electronAPI?.printer;
+                    const devices = api?.list ? await api.list() : [];
+                    if (request !== discovery || !this.isConnected) return;
+                    const draft = collect();
+                    queues = devices;
+                    render(draft);
+                    if (edited) markEdited();
+                } catch (error) {
+                    if (request === discovery) host.find('[data-print-status]').text(error.message);
+                }
             })
             .on('click.documentPrint', '[data-print-add]', function () {
-                try { state = collect(); if (state.sales.length >= 10) return; state.sales.push({ name: 'default', pageSize: '80mm', copies: 1, printMode:'driver' }); render(); }
+                try {
+                    const draft = collect();
+                    if (draft.sales.length >= 10) return;
+                    draft.sales.push({ name: 'default', pageSize: '80mm', copies: 1, printMode:'driver' });
+                    render(draft);
+                    markEdited();
+                }
                 catch (error) { host.find('[data-print-status]').text(error.message); }
             })
-            .on('click.documentPrint', '[data-print-remove]', function () { const row = $(this).closest('tr'); releaseChoices(row); row.remove(); selectPanel(activeProfile); });
+            .on('click.documentPrint', '[data-print-remove]', function () { const row = $(this).closest('tr'); releaseChoices(row); row.remove(); selectPanel(activeProfile); markEdited(); });
     }
     function printSample(target) {
         var format = target.pageSize.replace('mm', '');
@@ -1102,7 +1163,7 @@
         (list || []).filter(function (v) { return v.enabled !== false && v.installed !== false; }).forEach(function (extension) {
             (extension.printProfiles || []).forEach(function (p) { extensionProfiles.push(Object.assign({}, p, { id: extension.id + ':' + p.id, extensionName: extension.displayName })); });
         });
-        if (state && $('#document-print-settings [data-profile]').length) { state = collect(); render(); }
+        if (state && $('#document-print-settings [data-profile]').length) { render(collect()); if (edited) markEdited(); }
     }
     function resolveDocument(value) {
         var id = value.printProfileId || (value.printExtensionId && value.printPurpose ? value.printExtensionId + ':' + value.printPurpose : '');

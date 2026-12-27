@@ -131,6 +131,111 @@ function page(t, desktop = true) {
   return { w, $, store, settings: w.PosnicPro.printSettings, saved: () => clone(saved) };
 }
 
+test('printer form rebuilds never redirect live jobs before a successful save', async t => {
+  const p = page(t);
+  const api = p.w.electronAPI.printer;
+  await p.settings.mount({invoices_enable:true});
+  const sales = () => p.$('[data-profile="sales"] [data-setting="printer"]');
+  const invoice = () => p.$('[data-profile="invoice"] [data-setting="printer"]');
+  sales().val('Office').trigger('change');
+  invoice().val('Estimates').trigger('change');
+  p.$('[data-print-add]').trigger('click');
+  assert.equal(sales().length, 2);
+  assert.equal(sales().first().val(), 'Office');
+  assert.deepEqual(Array.from(p.settings.get('sales'), q => q.name), ['Counter']);
+  assert.equal(p.settings.get('invoice').printerName, 'Office');
+  p.$('[data-print-remove]').last().trigger('click');
+  p.settings.configureExtensions([]);
+  assert.equal(invoice().val(), 'Estimates');
+  assert.equal(p.settings.get('invoice').printerName, 'Office');
+  const save = api.saveDocumentSettings;
+  api.saveDocumentSettings = async () => ({success:false,error:'Printer unavailable'});
+  assert.equal(await p.settings.save(), false);
+  assert.equal(p.settings.get('sales')[0].name, 'Counter');
+  assert.equal(p.settings.get('invoice').printerName, 'Office');
+  api.saveDocumentSettings = save;
+  assert.equal(await p.settings.save(), true);
+  assert.equal(p.settings.get('sales')[0].name, 'Office');
+  assert.equal(p.settings.get('invoice').printerName, 'Estimates');
+});
+
+test('printer discovery retains edits made while waiting and respects discard', async t => {
+  const p = page(t);
+  const api = p.w.electronAPI.printer;
+  await p.settings.mount({});
+  const printer = () => p.$('[data-profile="sales"] [data-setting="printer"]');
+  const list = api.list;
+  let finish;
+  api.list = () => new Promise(resolve => { finish = resolve; });
+  printer().val('Office').trigger('change');
+  p.$('[data-print-refresh]').trigger('click');
+  assert.equal(p.settings.get('sales')[0].name, 'Counter');
+  printer().val('Estimates').trigger('change');
+  finish(await list());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(printer().val(), 'Estimates');
+  assert.equal(p.settings.get('sales')[0].name, 'Counter');
+  assert.equal(p.$('[data-print-status]').text(), 'Unsaved changes');
+  p.$('[data-print-refresh]').trigger('click');
+  api.list = list;
+  p.$('[data-reset-print]').trigger('click');
+  await new Promise(resolve => setImmediate(resolve));
+  finish([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(printer().val(), 'Counter');
+  assert.equal(printer().find('option[value="Office"]').length, 1);
+});
+
+test('automatic same-branch settings reload preserves a draft but a branch change clears it', async t => {
+  const p = page(t);
+  const open = () => p.settings.mount({}, {preserveDraft:true});
+  const copies = () => p.$('[data-profile=sales] [data-setting=copies]');
+  p.store.branch_id_set='A';
+  await open();
+  copies().val('3').trigger('input');
+  await open();
+  assert.equal(copies().val(), '3');
+  assert.equal(p.settings.get('sales')[0].copies, 1);
+  p.store.branch_id_set='B';
+  const loading = open();
+  assert.equal(copies().length, 0);
+  await loading;
+  assert.equal(copies().val(), '1');
+});
+
+test('a combined Auto Print save can submit printer settings with its shared button disabled', async t => {
+  const p = page(t);
+  await p.settings.mount({});
+  p.$('[data-profile=sales] [data-setting=copies]').val('2').trigger('change');
+  // receiptDesignerEditor.saveBehaviour owns the button over both writes.
+  const button = p.$('[data-print-save]').prop('disabled', true);
+  assert.equal(await p.settings.save(), true);
+  assert.equal(p.saved().sales[0].copies, 2);
+  assert.equal(button.prop('disabled'), true);
+});
+
+test('a slow save does not mark subsequent edits saved or permit a duplicate submission', async t => {
+  const p = page(t);
+  await p.settings.mount({});
+  const copies = p.$('[data-profile=sales] [data-setting=copies]');
+  const api=p.w.electronAPI.printer, write=api.saveDocumentSettings;
+  let finish, calls=0;
+  api.saveDocumentSettings = next => new Promise(resolve => {
+    calls++;
+    finish = () => resolve(write(next));
+  });
+  copies.val('2').trigger('change');
+  const saving = p.settings.save();
+  copies.val('3').trigger('input');
+  assert.equal(await p.settings.save(),false);
+  finish();
+  assert.equal(await saving,true);
+  assert.equal(calls,1);
+  assert.equal(p.settings.get('sales')[0].copies,2);
+  assert.equal(copies.val(),'3');
+  assert.equal(p.$('[data-print-status]').text(),'Unsaved changes');
+});
+
 test('hidden receipt and sheet previews size without reading computed styles', async t => {
   const p = page(t);
   p.$('#document-print-settings').hide();
@@ -385,6 +490,10 @@ test('extension settings disappear on disable and use independent document routi
   form.find('[data-doc-setting="copies"]').val('2');
   assert.equal(await p.settings.save(),true);
   await p.settings.mount({invoices_enable:true});
+  p.$('[data-doc-profile="sample.shipping:label"] [data-doc-setting="printerName"]').val('Counter').trigger('change');
+  p.settings.configureExtensions([extension]);
+  assert.equal(p.$('[data-doc-profile="sample.shipping:label"] [data-doc-setting="printerName"]').val(), 'Counter');
+  assert.equal(p.settings.documentProfile('sample.shipping:label').printerName, 'Office');
   await p.settings.printDocument('sample.shipping:label','<p>Last digits 7890</p>');
   assert.equal(jobs[0].printerName,'Office');
   assert.equal(jobs[0].copies,2);
