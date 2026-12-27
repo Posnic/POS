@@ -289,7 +289,7 @@ async function read(req, model, intent, period, question) {
     ? !checked && !missing
       ? 'No recorded Money Out entries for this period.'
       : !checked
-        ? 'There isn’t enough history to compare these expenses.\nEach category needs three prior entries and a positive median.'
+        ? 'Not enough history to compare.\nEach category needs 3 prior entries and a positive median.'
         : !rows.length && !missing
           ? 'No expenses reached twice the previous category median.\nChecked ' +
             checked +
