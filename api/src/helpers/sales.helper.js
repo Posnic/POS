@@ -1069,6 +1069,9 @@ const formatSaleListEntry = (saleDoc, { receipt = false } = {}) => {
     customer_phone: doc.customer_phone || customer?.phone || '',
     customer_email: doc.customer_email || customer?.email || '',
     sale_process: doc.sale_process || doc.status || 'Add',
+    ...(!receipt && (doc.sale_process === 'KOT' || doc.floor_lifecycle === true)
+      ? { table_quantity: require('./kitchen-rounds').tableQuantity(doc) }
+      : {}),
     payment_mode: doc.payment_mode || '',
     payment_status: mapPaymentStatusForUi(doc.payment_status || ''),
     payment_description: doc.payment_description || doc.notes || '',

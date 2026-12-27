@@ -541,3 +541,32 @@ test('ticket arrival leaves shortcuts scoped to the title and respects interveni
     await flush();
     assert.equal(returns,1);
 });
+
+test('a table lost between list and detail offers Escape instead of order actions',async t=>{
+    for(const change of [{payment_status:'Paid'},{floor_closed_at:new Date()},{order_state:'rejected'},
+        {order_state:'cancelled'},{_id:'other'},{dine_type:'Take away'}]){
+        const h=setup();
+        t.after(()=>h.close());
+        const {w,app}=h,doc=w.document;
+        w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+        const get=w.PosnicPro.get;
+        w.PosnicPro.get=(o,done,fail)=>o.url==='sales/'+h.sale._id?
+            done({type:'success',data:{...h.sale,...change}}):get(o,done,fail);
+        app.showDataTablePage(h.sale._id);
+        Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{value:doc.body,configurable:true});
+        await flush();
+        const title=doc.querySelector('.kv2-unavailable h2');
+        assert.equal(title?.textContent,'Order · Unavailable');
+        assert.equal(doc.activeElement,title);
+        assert.equal(doc.querySelector('.kv2-order button'),null);
+        assert.equal(app.state.selected,null);
+        assert.equal(app.state.sale,null);
+        assert.equal(app.state.sales.length,0);
+        let returns=0;
+        w.history.back=()=>returns++;
+        title.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        await flush();
+        assert.equal(returns,1);
+        assert.ok(h.calls.every(call=>call.method==='get'));
+    }
+});

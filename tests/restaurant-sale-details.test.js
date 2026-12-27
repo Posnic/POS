@@ -51,3 +51,21 @@ test('table preview is limited to two active dishes without kitchen or payment m
   assert.deepEqual(tablePreview({items}),{dishes,more:true});
   assert.deepEqual(tablePreview(sale()),{dishes:[{name:'Tea',quantity:2}],more:false});
 });
+
+test('floor counts every current portion even when the finder only shows two dishes',()=>{
+  const {tableQuantity,tablePreview}=require('../api/src/helpers/kitchen-rounds');
+  const ticket={items:[
+    {name:'Soup',item_quantity:2},
+    {name:'Rice',quantity:'1.5'},
+    {name:'Tea',sale_inline_item_qty:3},
+    {name:'Cancelled',quantity:3,status:'CANCELLED'},
+    {name:'Removed',item_quantity:1,cancelled:true},
+    {name:'Returned',quantity:4,return:true},
+    {name:'Bad',item_quantity:'Infinity'},
+    null
+  ]};
+  assert.equal(tablePreview(ticket).dishes.length,2);
+  assert.equal(tableQuantity(ticket),6.5);
+  assert.equal(tableQuantity({items:[{quantity:1,cancelled:true}]}),0);
+  assert.equal(tableQuantity({}),0);
+});

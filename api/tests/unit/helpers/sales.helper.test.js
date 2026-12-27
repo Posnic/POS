@@ -37,6 +37,23 @@ describe('sales.helper', () => {
     expect(helper.roundToTwo('12.345')).toBe(12.35);
   });
 });
+test('table counts exclude cancellations without changing receipt rows or ordinary sales', () => {
+  const ticket = {
+    _id: 'ticket',
+    sale_process: 'KOT',
+    items: [
+      { item_name: 'Tea', item_quantity: 2 },
+      { item_name: 'Cake', item_quantity: 3, cancelled: true },
+    ],
+  };
+  expect(helper.formatSaleListEntry(ticket).table_quantity).toBe(2);
+  expect(helper.formatSaleListEntry(ticket, { receipt: true })).not.toHaveProperty('table_quantity');
+  const retail = { ...ticket, sale_process: 'Add' };
+  expect(helper.formatSaleListEntry(retail)).not.toHaveProperty('table_quantity');
+  expect(helper.formatSaleListEntry({ ...retail, floor_lifecycle: true }).table_quantity).toBe(2);
+  expect(ticket.items).toHaveLength(2);
+});
+
 test('the desktop KOT list keeps distinct Captain preparation IDs', () => {
   const { formatSaleListEntry } = require('../../../src/helpers/sales.helper');
   const result = formatSaleListEntry({

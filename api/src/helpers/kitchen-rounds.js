@@ -43,6 +43,13 @@ function tablePreview(sale) {
   return dishes.length ? { dishes, more: false } : undefined;
 }
 
+function tableQuantity(sale) {
+  return currentItems(sale).reduce((total, line) => {
+    const count = quantity(line);
+    return Number.isFinite(count) ? total + count : total;
+  }, 0);
+}
+
 function rounds(sale, { descriptions = true } = {}) {
   const result = [];
   const current = new Map();
@@ -305,4 +312,4 @@ function cancellations(sale, now = Date.now()) {
       : [];
   });
 }
-module.exports = { rounds, activeRounds, tickets, cancellations, progress, tablePreview };
+module.exports = { rounds, activeRounds, tickets, cancellations, progress, tablePreview, tableQuantity };

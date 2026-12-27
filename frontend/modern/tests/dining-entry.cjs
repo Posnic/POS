@@ -350,4 +350,34 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await tickets.countDocuments(),count);
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     console.log('STATE Escape and Back edge click both returned to the same unpaid order');
+
+    // Simulate a second till closing only our fixture after the finder has listed it.
+    const closedAt=new Date();
+    const fixture={_id:target.insertedId,branch_id:shop._id,license:shop.license,payment_status:'Unpaid'};
+    const closed=await tickets.updateOne({...fixture,floor_closed_at:{$exists:false}},{$set:{floor_closed_at:closedAt}});
+    assert.equal(closed.modifiedCount,1);
+    try{
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        const unavailable='.kv2-unavailable h2:focus';
+        await page.waitForSelector(unavailable,{timeout:90000});
+        assert.equal(await page.$('.kv2-order button'),null);
+        await page.keyboard.press('Enter');
+        assert.ok(await page.$(unavailable));
+        const quantities=await page.$$eval('.kv2-table[data-sale] strong',labels=>labels.map(label=>[
+            label.textContent.trim(),label.nextElementSibling.textContent
+        ]));
+        assert.match(quantities.find(([label])=>label==='12')?.[1] || '',/^4 items/);
+        assert.match(quantities.find(([label])=>label==='11')?.[1] || '',/^2 items/);
+        console.log('STATE floor excludes cancelled lines and includes dishes beyond the preview');
+        await snap('closed-ticket');
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Escape')]);
+        await page.waitForSelector('.table-orders div button:focus');
+        assert.equal(await page.$eval('#table-query',el=>el.value),'k-204');
+        assert.equal(await page.$(rows),null);
+        assert.equal(await tickets.countDocuments(),count);
+        console.log('STATE closed ticket blocked actions and returned to the filtered finder without substitution');
+    }finally{
+        const restored=await tickets.updateOne({...fixture,floor_closed_at:closedAt},{$unset:{floor_closed_at:''}});
+        assert.equal(restored.modifiedCount,1);
+    }
 };
