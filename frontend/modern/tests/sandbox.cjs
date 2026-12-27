@@ -349,7 +349,7 @@ async function run(){
             return;
         }
         if(process.argv.includes('--basket-fields')){
-            await require('./basket-fields.cjs')(page,fixture);
+            await require('./basket-fields.cjs')(page,fixture,session);
             assert.deepEqual(errors,[]);
             return;
         }

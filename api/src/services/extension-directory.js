@@ -2,6 +2,18 @@
 const access = require('../utils/branch-access');
 const runtime = require('./extension-runtime');
 
+function readableView(req, item) {
+  return item.view && access.allowed(req.user, item.permissionModule || 'extensions', 'read');
+}
+
+// Check only host support and staff access here. Resolve current branch
+// installation and lifecycle on demand, never during an item scan.
+function supportsBasketDetails(req, registry = runtime) {
+  return !req.isApiKey && registry.list().some((item) =>
+    item.basketDetails?.length && readableView(req, item)
+  );
+}
+
 async function visibleExtensions(req, registry = runtime) {
   if (req.isApiKey) access.fail('Extension staff session required.', 403);
   const scope = await access.context(req);
@@ -31,10 +43,9 @@ async function visibleExtensions(req, registry = runtime) {
     .list()
     .filter(
       (item) =>
-        item.view &&
         enabled.get(item.id) === item.packageDigest &&
         (canManage || !disabled.has(item.id)) &&
-        access.allowed(req.user, item.permissionModule || 'extensions', 'read')
+        readableView(req, item)
     )
     .map((item) => ({
       id: item.id,
@@ -58,4 +69,4 @@ async function basketFieldsFor(req, registry = runtime) {
   return require('./extension-ui-contributions').basketFields.filter((field) => requested.has(field));
 }
 
-module.exports = { visibleExtensions, basketFieldsFor };
+module.exports = { visibleExtensions, basketFieldsFor, supportsBasketDetails };

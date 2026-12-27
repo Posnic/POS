@@ -90,7 +90,7 @@ test('basket field requests require a signed view and only accept named host val
 });
 
 test('basket contributions require current staff permission and matching branch package', async () => {
-  const { basketFieldsFor } = require('../api/src/services/extension-directory');
+  const { basketFieldsFor, supportsBasketDetails } = require('../api/src/services/extension-directory');
   const licenseId = 'ab'.repeat(12), branchId = 'cd'.repeat(12);
   const registry = { list: () => [{ id: 'example.pick', view: {}, packageDigest: 'a', basketDetails: ['barcode'] }] };
   const req = { tenantContext: { licenseId, branchId }, user: { usertype: 'cashier' },
@@ -103,8 +103,12 @@ test('basket contributions require current staff permission and matching branch 
           ? [{ extensionId: 'example.pick', packageDigest: 'a' }] : [] };
       }
     }) } };
+  assert.equal(supportsBasketDetails(req, registry), false);
   assert.deepEqual(await basketFieldsFor(req, registry), []);
   req.user.access = { extensions: { read: true } };
+  assert.equal(supportsBasketDetails(req, registry), true);
+  assert.equal(supportsBasketDetails({ ...req, isApiKey: true }, registry), false);
+  assert.equal(supportsBasketDetails(req, { list: () => [{ ...registry.list()[0], view: null }] }), false);
   assert.deepEqual(await basketFieldsFor(req, registry), ['barcode']);
   assert.deepEqual(await basketFieldsFor(req, { list: () => [{ ...registry.list()[0], packageDigest: 'b' }] }), []);
   await assert.rejects(basketFieldsFor({ ...req, isApiKey: true }, registry), { status: 403 });

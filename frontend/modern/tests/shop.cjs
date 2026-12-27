@@ -13,13 +13,18 @@ exports.start = async function ({restricted=false}={}) {
         process.env[key] = randomBytes(length).toString('hex');
     const mongo = await MongoMemoryServer.create({instance:{launchTimeout:60000}});
     process.env.MONGODB_URI = mongo.getUri('new_sale_review');
-    let server;
+    let server,packages,release;
     async function close() {
         server?.closeAllConnections();
         if (server) await new Promise(resolve => server.close(resolve));
         await api('./src/models/base.model').closeConnection();
         await mongoose.disconnect();
         await mongo.stop();
+        await release?.();
+        if(packages){
+            packages.dispose();
+            console.log('Removed synthetic basket packages',packages.bytes);
+        }
     }
     try {
         await mongoose.connect(process.env.MONGODB_URI);
@@ -31,7 +36,7 @@ exports.start = async function ({restricted=false}={}) {
         await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test Bakery',sales_prefix:'T',
             enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,
-            usertype:restricted||writeOnly||noReprint||process.argv.includes('--no-customers')?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
+            usertype:restricted||writeOnly||noReprint||process.argv.includes('--basket-no-access')||process.argv.includes('--no-customers')?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:!writeOnly},
                 ...(noReprint?{pos:{reprint_receipt:false}}:{}),
                 ...(!restricted && !writeOnly && process.argv.includes('--sale-tools') && process.argv.includes('--quick-stock-owner')
@@ -68,14 +73,18 @@ exports.start = async function ({restricted=false}={}) {
         }
         const app=api('./app');
         if(process.argv.includes('--basket-fields')){
-            const registry=api('./src/services/extension-runtime');
-            const {uiContributions}=api('./src/services/extension-ui-contributions');
-            for(const [id,fields] of [['example.pick',['barcode','unit-price']],['example.total',['unit-price','line-total']]]){
-                const packageDigest=(id==='example.pick'?'a':'b').repeat(64);
-                registry.registerVerified({id,view:{},plan(){throw Error('unexpected invocation')},
-                    ...uiContributions({basketDetails:{version:1,fields}},true)},packageDigest);
-                await db.collection('extension_installations').insertOne({license,branch_id:branch,enabled:true,extensionId:id,packageDigest});
-            }
+            packages=require('./basket-packages.cjs')();
+            const result=await api('./src/services/extension-package-loader').initializeInstalledExtensions({
+                root:packages.root,publicKey:packages.publicKey
+            });
+            release=result.release;
+            const assert=require('node:assert/strict');
+            assert.deepEqual(result.failures,[]);
+            assert.deepEqual(result.loaded.sort(),packages.rows.map(row=>row.extensionId));
+            const rows=packages.rows.map(row=>({...row,license,branch_id:branch,enabled:true}));
+            await db.collection('extension_installations').insertMany([
+                ...rows,{...rows[0],branch_id:new ObjectId()},{...rows[1],license:new ObjectId()}
+            ]);
         }
         server=app.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');

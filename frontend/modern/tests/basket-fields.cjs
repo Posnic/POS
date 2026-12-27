@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-module.exports=async function basketFields(page,{db}){
+module.exports=async function basketFields(page,{db},session){
     assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
     const press=key=>page.keyboard.press(key);
@@ -22,6 +22,18 @@ module.exports=async function basketFields(page,{db}){
     };
     const fields=()=>page.$$eval('.basket-details [data-field]',cells=>cells.map(c=>c.dataset.field));
     await open();
+    if(process.argv.includes('--basket-no-access')){
+        assert.equal(Object.hasOwn(session,'basketDetailsAvailable'),false);
+        assert.equal(await page.$('.basket-details'),null);
+        assert.equal((await page.$$('#basket-matches [role=option]')).length,1);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/staff.png'});
+        await press('Enter');
+        await wait('.lines > div:focus-within');
+        assert.deepEqual(requests,[]);
+        console.log('Cashier without extension read access used basket search without a field request');
+        return;
+    }
+    assert.equal(session.basketDetailsAvailable,true);
     await wait('.basket-details dd');
     const value=key=>page.$eval('.basket-details [data-field='+key+'] dd',el=>el.textContent);
     assert.match(await value('unit-price'),/40[.]00/);
@@ -45,7 +57,8 @@ module.exports=async function basketFields(page,{db}){
     await wait('.basket-details dd');
     assert.deepEqual(await fields(),['unit-price','line-total']);
     await press('Escape');
-    await db.collection('extension_installations').updateOne({extensionId:'example.total'},{$set:{enabled:false}});
+    await db.collection('extension_installations').updateOne({license,branch_id,extensionId:'example.total'},{$set:{enabled:false}});
+    await db.collection('extension_installations').updateOne({license,branch_id,extensionId:'example.pick'},{$set:{enabled:false}});
     const response=page.waitForResponse(details);
     await open();
     assert.deepEqual((await (await response).json()).fields,[]);

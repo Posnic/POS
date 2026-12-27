@@ -812,7 +812,7 @@ async function keyboardSale(req, res, next, operation) {
       return res.json({
         ...(firstPricing ? { firstPricing } : {}),
         ...(kind === 'tiles' && start === 0 &&
-          require('../services/extension-runtime').list().some((item) => item.basketDetails?.length)
+          require('../services/extension-directory').supportsBasketDetails(req)
           ? { basketDetailsAvailable: true } : {}),
         branch: String(branchId),
         user: String(scope.userId),
