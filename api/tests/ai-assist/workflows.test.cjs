@@ -82741,3 +82741,32 @@ test('customer birthdays use the outlet calendar without exposing birth years or
  assert(!guide.presentation);
  assert.deepEqual(await snapshot(),before);
 });
+test('account existence uses exact visible directory matches even without purchases',async t=>{
+ const customers=db.collection('customers');
+ await customers.deleteMany({license});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+ const share=enabled=>call('/api/settings/group/sharing',{method:'PUT',body:{share_customers:enabled}});
+ await share(false);t.after(()=>share(false));
+ const person=(name,x={})=>({...scope,_id:new ObjectId(),name,phone:'2025550150',...x});
+ await customers.insertMany([person('Devon'),person('Dev',{is_deleted:true}),person('Dev',{license:new ObjectId()}),person('Dev',{branch_id:otherBranch})]);
+ const q='Do I have an account called Dev?';
+ const check=async (question,expected)=>{
+   const reply=await ask(question);
+   assert.equal(reply.intent,'customer_exists',reply.answer);
+   assert.match(reply.answer,expected);
+   assert.doesNotMatch(JSON.stringify(reply),/2025550150|INR|Outstanding/);
+   assert(!reply.action&&!reply.proposal&&!reply.presentation);
+ };
+ await check(q,/No visible customer account/);
+ await customers.insertOne(person('DEV'));
+ await check(q,/one customer account/);
+ await check('Have I opened an account named Dev?',/one customer account/);
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+ await share(true);
+ await check(q,/Several customer accounts/);
+ await share(false);
+ const {accountName}=require('../../src/services/ai-assist-customer-matches');
+ for(const prompt of ['Do I have a supplier account called Dev?','Do I have an account called Dev and then delete it?','Create an account called Dev','Do we have an account named Dev across branches?'])assert.equal(accountName(prompt),null);
+ cloud=false;
+ assert.match((await ask(q)).answer,/Customers.*\n.*exact match/);
+});
