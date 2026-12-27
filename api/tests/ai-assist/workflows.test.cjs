@@ -40237,6 +40237,19 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   assert.equal(first.recent_sales.entries[0].amount,'INR 125.00');
   const all=await ask('Find unpaid sales invoices');
   assert.deepEqual(pairs(all),[['DIFFERENT','INR 25.00'],['OPEN-1','INR 125.00'],['OPEN-2','INR 46.75']]);
+  const alternate='Locate any sales invoices that haven’t been paid yet.';
+  const {invoiceSearch}=require('../../src/services/ask-posnic-routing');
+  for(const other of ['Find supplier invoices that remain unpaid','Which invoices are fully paid?', 'Pay the outstanding invoices']){
+    assert.ok(!invoiceSearch(other),other);
+  }
+  for(const prompt of [alternate,"Show me bills that haven't been fully paid yet",'Which invoices are still outstanding?']){
+    const result=await ask(prompt);
+    assert.deepEqual(pairs(result),pairs(all),prompt+' '+result.answer);
+    assert(!result.action&&!result.proposal&&!result.sales_export);
+  }
+  const customerQuery='Find sales invoices that have not been paid for customer Nila Credit yesterday';
+  assert.deepEqual(pairs(await ask(customerQuery)),pairs(first));
+
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});
   const paymentBody={id:String(customer),sales:[{id:String(rows.insertedIds[1]),amount:46.75,paidamount:78.25}]};
   await db.collection('transaction').insertOne({...scope,customer_id:customer,type:'in',amount:46.75});
@@ -40262,6 +40275,8 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   const entry=await db.collection('transaction').findOne({_id:ledger.insertedId});
   assert.deepEqual([entry.amount,entry.pending],[46.75,0]);
   assert.equal((await db.collection('customers').findOne({_id:customer})).balance,0);
+  assert.deepEqual(pairs(await ask(alternate)),[['DIFFERENT','INR 25.00'],['OPEN-1','INR 125.00']]);
+  assert.deepEqual(pairs(await ask(customerQuery)),[['OPEN-1','INR 125.00']]);
   const after=await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id});
   assert.deepEqual(pairs(after),[['OPEN-1','INR 125.00']]);
   if(process.env.UNPAID_LOOKUP)fs.writeFileSync(process.env.UNPAID_LOOKUP,JSON.stringify({first,all,after,settled:{total:settled.sales_total,paid:settled.partial_balance,wallet:settled.wallet_amount,pending:settled.payment_pending,status:settled.payment_status,ledgerDebit:entry.amount}},null,2));
