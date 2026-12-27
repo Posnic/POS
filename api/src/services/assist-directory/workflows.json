@@ -1,6 +1,16 @@
 [
   {
     "page": "sales",
+    "aliases": ["credit card receipts"],
+    "guide": "Open Sales History for the period.\nCheck for Credit Card payments, including split bills."
+  },
+  {
+    "page": "sales",
+    "aliases": ["customer credit receipts"],
+    "guide": "Open Sales History for the period.\nLook for sales recorded as Credit."
+  },
+  {
+    "page": "sales",
     "aliases": ["customer payment methods"],
     "guide": "Open Sales History for the period.\nCompare payment methods on each customer’s bills."
   },

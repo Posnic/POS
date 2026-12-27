@@ -329,6 +329,30 @@ function receiptTender(question) {
   return names[0];
 }
 
+// Credit sales are bills marked Credit. A generic Card tender cannot tell us
+// whether a customer used credit or debit. Match only explicit, positive
+// credit-card portions and display the full receipt total, including splits.
+function creditReceipts(kind) {
+  if (kind === 'customer') return [{ $match: { payment_mode: /^credit$/i } }];
+  const method = { $convert: { input: '$$this.k', to: 'string', onError: '', onNull: '' } };
+  const amount = { $convert: { input: '$$this.v', to: 'decimal', onError: null, onNull: null } };
+  const eligible = {
+    $and: [
+      { $regexMatch: { input: method, regex: /^\s*credit[ -]card\s*$/i } },
+      { $gt: [amount, 0] },
+    ],
+  };
+  const portions = { $map: { input: reportPaymentEntries(), in: eligible } };
+  return [{ $match: { payment_status: /^paid$/i, $expr: { $anyElementTrue: [portions] } } }];
+}
+
+function creditHeading(kind, count, when, more) {
+  const caption = kind === 'card' ? 'Bills with credit card payments' : 'Customer credit sales';
+  return (
+    (count ? caption : 'No ' + caption.toLowerCase()) + ' · ' + when + (more ? ' (latest 50)' : '')
+  );
+}
+
 function receiptsByTender(tender, collections, net) {
   const entries = storedPaymentEntries();
   const modes = tender === 'card' ? ['card', 'credit card', 'debit card'] : [tender];
@@ -740,6 +764,7 @@ async function read(
   )
     tenderQuestion = '';
   const customerProduct = invoiceSelector?.field === 'product' && recent?.customerInvoices;
+  if (recent?.creditKind) tenderQuestion = '';
   const tender = recent?.correctedCustomer
     ? recent.tender
     : customerProduct
@@ -1141,7 +1166,11 @@ async function read(
       delete row.receiptAmount;
     }
   }
-  const tenderStages = tender ? receiptsByTender(tender, collections, net) : [];
+  const tenderStages = recent?.creditKind
+    ? creditReceipts(recent.creditKind)
+    : tender
+      ? receiptsByTender(tender, collections, net)
+      : [];
   const pipeline = [
     ...(resolvedEmployeeId
       ? [
@@ -1363,7 +1392,7 @@ async function read(
           ' · Current sale details' +
           (tender ? ' · ' + when : '')
         : null;
-    const heading = list.printed
+    const defaultHeading = list.printed
       ? entries.length
         ? 'Last confirmed bill in the print queue'
         : 'No completed bill print matches a posted sale at this outlet for ' +
@@ -1405,6 +1434,9 @@ async function read(
                   (more ? 'latest 50' : rows.length) +
                   ')'
                 : 'No recorded sales for ' + when + '.';
+    const heading = list.creditKind
+      ? creditHeading(list.creditKind, entries.length, when, more)
+      : defaultHeading;
     return {
       period: range.period,
       scope: {
@@ -1432,6 +1464,7 @@ async function read(
           ? { latest: count }
           : {}),
         ...(list.periodList &&
+        !list.creditKind &&
         !customerList &&
         !invoiceSelector &&
         !tender &&
@@ -1446,7 +1479,7 @@ async function read(
       ...((list.single || customerList || invoiceSelector) && entries.length === 1
         ? { receipt_context: entries[0].id }
         : {}),
-      ...(list.periodList && !customerList && !invoiceSelector
+      ...(list.periodList && !list.creditKind && !customerList && !invoiceSelector
         ? { sales_export: { tender, empty: !entries.length } }
         : {}),
       answer: [

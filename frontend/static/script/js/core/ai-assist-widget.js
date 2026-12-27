@@ -5795,7 +5795,7 @@ $(function () {
         $('<strong>').text(report.heading).appendTo(card);
         if(report.printed && report.printNote) $('<small>').css({display:'block',marginTop:'4px'}).text(report.printNote).appendTo(card);
         const wrap=$('<div class="assist-transactions-scroll">').appendTo(card);
-        const invoiceRows=report.outstanding||report.entries.some(row=>row.invoiceNumber);
+        const invoiceRows=report.periodList||report.outstanding||report.entries.some(row=>row.invoiceNumber);
         if(invoiceRows)wrap.addClass('assist-invoice-receipts');
         const table=$('<table>').appendTo(wrap), head=$('<tr>').appendTo($('<thead>').appendTo(table));
         for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList && !report.outstanding?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total'),...(report.outstanding?[i18n.t('lang_balance_due_2','Balance due')]:[])])$('<th scope="col">').text(label).appendTo(head);
@@ -11330,6 +11330,8 @@ $(function () {
                     /^Compare (\d{1,3}(?:\.\d{1,2})?)% as tax$/.exec(r.suggestions[0])?.[1];
                 const quoteChoice=quoteRate && Number(quoteRate)<=100 &&
                     r.suggestions[1]==='Compare '+quoteRate+'% as discount';
+                const creditMenu=r.intent==='help' && r.credit_choice?.kind==='menu' && r.suggestions.length===3;
+                if(creditMenu)choices.attr({role:'group','aria-label':r.answer});
                 if(quoteChoice)choices.attr({'data-quote-percentage':'',role:'group','aria-label':r.answer});
                 const cashierPicker=r.intent==='employee_sales' && r.employee_options?.length &&
                     r.suggestions.every(prompt=>r.employee_options.some(o=>o.name===prompt));
@@ -11379,6 +11381,13 @@ $(function () {
                         if(revision!==turn||conversation!==r.conversation_id||sending)return;
                         if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
                         if((profileSwitch||contact||cashierPicker) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if(creditMenu){
+                            if(queue.length || editing || !choices[0].isConnected ||
+                                r.credit_choice.branch!==String(PosnicPro.local.get('branch_id_set')))return;
+                            choices.remove();
+                            input.trigger('focus');
+                            enqueue({text:prompt,cards:[]});renderQueue();drain();return;
+                        }
                         if(quoteChoice){
                             if(queue.length || !choices[0].isConnected ||
                                 r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;

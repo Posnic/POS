@@ -52413,6 +52413,68 @@ test('supplier review rechecks '+change+' while loading '+kind,async t=>{
   assert.match(evidence.cache,/no-store/);
 });
 
+test('credit transaction choices preserve outlet periods, distinguish card tenders and never post a transaction',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true,'access.receiving.read':true}});
+  const records=db.collection('receivings');
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const doc=(receiving_id,extra={})=>({...scope,date:start.toDate(),supplier_name:'Garden Supply',payment_mode:'On account',receiving_status:'Received',total_amount:170,items_total:170,paid_amount:0,balance:170,payment_status:'unpaid',receiving_id,...extra});
+  const rows=[doc('On-account'),doc('Later-paid',{paid_amount:170,balance:0,payment_status:'paid'}),
+    doc('Cash',{payment_mode:'Cash'}),doc('Other',{branch_id:otherBranch}),doc('Deleted',{is_deleted:true}),
+    doc('Training',{training:true}),doc('Outside',{license:new ObjectId()}),doc('Void',{receiving_status:'Cancelled'}),
+    doc('Prior',{date:start.clone().subtract(1,'ms').toDate()})];
+  await records.insertMany(rows);
+  const purchases=()=>records.find(scope).sort({_id:1}).toArray();
+  const receipts=db.collection('sales');
+  const receipt=(sales_id,payment_mode,extra={})=>({...scope,sales_id,payment_mode,date:start.toDate(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items_total:100,sales_total:100,paid_amount:100,...extra});
+  const bills=[receipt('CARD','Credit Card'),receipt('SPLIT','Split',{multi_payment:{Cash:50,'Credit Card':50}}),
+    receipt('GENERIC','Card'),receipt('DEBIT','Debit Card'),receipt('LEDGER','Credit',{paid_amount:0,payment_status:'Unpaid'}),
+    receipt('OLD','Credit Card',{date:start.clone().subtract(1,'ms').toDate()}),receipt('VOID','Credit Card',{payment_status:'Cancelled'}),
+    receipt('ZERO','Cash',{multi_payment:{Cash:100,'Credit Card':0}}),receipt('CROSS','Credit',{branch_id:otherBranch}),
+    receipt('OUTSIDE','Credit Card',{license:new ObjectId()}),receipt('TRAINING','Credit Card',{training:true})];
+  await receipts.insertMany(bills);
+  const snapshot=()=>Promise.all([purchases(),receipts.find({_id:{$in:bills.map(r=>r._id)}}).sort({_id:1}).toArray()]),before=await snapshot();
+
+  const query='Identify all transactions paid with credit during this month.';
+  const options=['Supplier purchases on account','Customer credit sales','Credit card payments'];
+  for(const [i,choice] of options.entries()){
+    const menu=await ask(query);
+    assert.deepEqual(menu.suggestions,options);
+    const reply=question=>post('ask',{question,conversation_id:menu.conversation_id});
+    const r=await reply(choice);
+    assert.equal(r.period,'month',JSON.stringify(r.answer));
+    assert(!r.action&&!r.proposal&&!r.sales_export&&!r.presentation?.paymentRows);
+    const prior=await reply('last month');
+    assert.equal(prior.period,'last_month',prior.answer);
+    if(i===0){
+      assert.deepEqual(r.presentation.rows.map(row=>row[0]).sort(),['Later-paid','On-account']);
+      assert.deepEqual(prior.presentation.rows.map(row=>row[0]),['Prior']);
+    }else{
+      assert.equal(r.intent,'recent_sales');
+      assert.deepEqual(r.recent_sales.entries.map(x=>x.receipt).sort(),i===1?['LEDGER']:['CARD','SPLIT']);
+      assert.deepEqual(prior.recent_sales.entries.map(x=>x.receipt),i===1?[]:['OLD']);
+      assert(!prior.sales_export);
+    }
+  }
+  for(const text of ['the first one','on account last month']){
+    const menu=await ask(query);
+    const result=await post('ask',{conversation_id:menu.conversation_id,question:text});
+    assert.equal(result.period,text.startsWith('the')?'month':'last_month');
+  }
+  const menu=await ask(query);
+  await post('ask',{conversation_id:menu.conversation_id,question:'how to find low stock ?'});
+  const unrelated=await post('ask',{conversation_id:menu.conversation_id,question:'the first one'});
+  assert(!unrelated.credit_choice&&!unrelated.scope?.on_account);
+  const users=db.collection('users');
+  const actor=await users.findOne({_id:owner});
+  try{
+    const restricted=await ask(query);
+    await users.updateOne({_id:owner},{$set:{'access.sales.read':false}});
+    await post('ask',{question:options[2],conversation_id:restricted.conversation_id},{status:403});
+  }finally{await users.updateOne({_id:owner},{$set:{access:actor.access}});}
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('on account purchases use original payment terms and the outlet calendar without offering settlement',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true,'access.receiving.read':true}});
