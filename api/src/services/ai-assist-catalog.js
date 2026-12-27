@@ -1867,7 +1867,8 @@ async function cancel(req, res) {
 async function reviewStatus(req, question, prefs) {
   if (
     !req.assistAccess.cloud ||
-    !req.body.conversation_id ||
+    typeof req.body.conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
     req.body.cart_review ||
     req.body.checkout_draft
   )
@@ -1900,7 +1901,7 @@ async function reviewStatus(req, question, prefs) {
   const rows = (await Base.getDb()).collection('assist_proposals');
   const filter = {
     ...reviewFilter(req, id),
-    conversation_id: req.body.conversation_id,
+    conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
     'op.kind': last.catalog_kind,
   };
   if (discard) await discardPending(rows, filter);
