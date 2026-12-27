@@ -1,5 +1,5 @@
 // Search the rendered document locally, preserving line order, amounts and focus.
-export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,enter}){
+export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,enter,reveal=row=>row.scrollIntoView({block:'nearest'})}){
     const number=new Intl.NumberFormat(locale,{useGrouping:false}).format;
     function add(parent,tag,text){
         const node=document.createElement(tag);
@@ -34,21 +34,21 @@ export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,e
         position.textContent=number(index+1)+' / '+number(matches.length);
         const row=matches[index];
         row.setAttribute('data-match','');
-        row.scrollIntoView({block:'nearest'});
+        reveal(row);
     }
     function findLines(){
         matches[index]?.removeAttribute('data-match');
         const term=search.value.trim().normalize().toLocaleLowerCase(locale);
         index=0;
         matches=!term?[]:Array.from(area.querySelectorAll(selector)).filter((row,i)=>
-            label(i).normalize().toLocaleLowerCase(locale).includes(term));
+            label(i,row).normalize().toLocaleLowerCase(locale).includes(term));
         prev.disabled=next.disabled=matches.length<2;
         highlight();
     }
     on(window,'resize',()=>{
         if(!dialog.open || !finder.isConnected)return;
         const row=(area.contains(document.activeElement) && document.activeElement.closest(selector)) || matches[index];
-        row?.scrollIntoView({block:'nearest'});
+        if(row)reveal(row);
     });
     on(search,'input',findLines);
     on(prev,'click',()=>highlight(-1));
@@ -56,7 +56,7 @@ export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,e
     on(dialog,'keydown',event=>{
         if(search.disabled || !finder.isConnected || event.defaultPrevented || event.isComposing || event.altKey)return;
         if(event.ctrlKey || event.metaKey){
-            if(event.key.toLowerCase()==='f' && !event.shiftKey){
+            if(event.key.toLowerCase()==='f' && !event.shiftKey && finder.getClientRects().length){
                 event.preventDefault();
                 search.focus();
                 search.select();

@@ -1,3 +1,4 @@
+import { mountLineFinder } from './line-finder.mjs';
 import { receiptAmount } from './receipt-picker.mjs';
 import { previewMessage } from './invoice-message.mjs';
 import { offerDecision } from './quote-decision.mjs';
@@ -40,6 +41,15 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const form=get('form'), fields=form.elements, input=get('input[type=search]');
     const heading=get('h2'), alert=get('[role=alert]'), status=get('[role=status]');
     const list=get('.qb-rows'), detail=get('.qb-detail'), footer=get('footer'),retry=get('#'+kind+'-retry');
+    const finder=mountLineFinder({dialog:panel,area:detail,on,t,locale,prefix:kind+'-item',
+        selector:'dt[data-document-item]',label:(_i,row)=>row.querySelector('bdi').textContent,
+        reveal(row){
+            // Narrow invoices stack the price below the product. Keep the
+            // product visible first if a description exceeds the viewport.
+            row.nextElementSibling.scrollIntoView({block:'nearest'});
+            row.scrollIntoView({block:'nearest'});
+        }
+    });
     const invoiceStates={
         collecting:t('lang_invoice_check_payment','Check payment status'),
         pending:t('lang_assist_unconfirmed_checkout','Unconfirmed checkout'),
@@ -173,6 +183,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         retry.focus();
     }
     function showList(){
+        finder.hide();
         ++generation;
         parentQuote=undefined;
         heading.textContent=client.localOnly?open.textContent+' · '+t('lang_desktop_installation','This installation'):open.textContent;
@@ -506,6 +517,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         detail.append(group);
     }
     async function showDocument(id,linked=false){
+        finder.hide();
         const remote=id.startsWith(kind+'s:');
         parentQuote=linked?id:undefined;
         detail.replaceChildren();
@@ -550,13 +562,16 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 const cell=node('dd','');
                 cell.append(figure);
                 lines.append(term,cell);
+                return term;
             };
             for(const item of q.items){
                 const notes=[number.format(item.qty)+' × '+amount(item.price),item.description];
                 if(item.discount)notes.push(t('lang_line_discount','Line discount')+' '+amount(item.discount));
                 if(item.tax && item.taxType)notes.push((item.taxType==='exclusive'?
                     t('lang_invoice_tax_added','Tax added'):t('lang_invoice_tax_included','Tax included'))+' '+amount(item.tax));
-                row(item.name,item.total,notes.filter(Boolean).join(' · '));
+                const term=row('',item.total,notes.filter(Boolean).join(' · '));
+                term.prepend(node('bdi',item.name));
+                term.setAttribute('data-document-item','');
             }
             if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);
             if(q.discount)row(invoices||linked?t('lang_invoice_discount','Invoice discount'):t('lang_quote_discount','Quote discount'),-q.discount);
@@ -781,6 +796,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             });
             status.textContent='';
             detail.hidden=false;
+            if(q.items.length>=6)finder.show();
             detail.scrollTop=0;
             heading.focus();
         }catch(error){
@@ -927,6 +943,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     });
     on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();returnToList();}});
     on(panel,'close',()=>{
+        finder.hide();
         generation++;
         list.replaceChildren();
         detail.replaceChildren();

@@ -20,10 +20,12 @@ async function run(){
         if(process.argv.includes('--scan-draft'))await branches.updateOne({branch_name:'Test Bakery'},
             {$set:{invoices_enable:true,quotes_enable:true}});
         if(process.argv.includes('--paired-invoices'))process.env.POSNIC_SYNC_PAIRED='1';
-        const counterInvoices=process.argv.includes('--counter-invoices') && require('./counter-invoices.cjs');
+        const documentLines=process.argv.includes('--document-lines');
+        const counterInvoices=(documentLines || process.argv.includes('--counter-invoices')) && require('./counter-invoices.cjs');
         const invoices=counterInvoices && await counterInvoices.seed(fixture.db);
-        const counterQuotes=process.argv.includes('--counter-quotes') && require('./counter-quotes.cjs');
+        const counterQuotes=(documentLines || process.argv.includes('--counter-quotes')) && require('./counter-quotes.cjs');
         const quotes=counterQuotes && await counterQuotes.seed(fixture.db);
+        if(documentLines)await require('./document-lines.cjs').seed(fixture.db,quotes[0],invoices[0]);
         const paymentEditor=process.argv.includes('--payment-editor');
         const settingsTools=process.argv.includes('--settings-tools');
         if(paymentEditor || settingsTools){
@@ -270,6 +272,11 @@ async function run(){
         const session=await first.json();
         if(process.argv.includes('--zero-due')){
             await require('./zero-due.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(documentLines){
+            await require('./document-lines.cjs').exercise(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }
