@@ -352,9 +352,15 @@ async function receiptContext(access, user, query, id) {
     query.receiptFacts === '1' &&
     process.env.POSNIC_BUSINESS_RECEIPT_FACTS === '1' &&
     process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1';
+  const context = await access.contextFor(user, { reporting: true, customers });
+  const { moduleAccessAllowed } = require('../utils/access-resolver');
+  const receiptItemRead = moduleAccessAllowed(user, 'item', 'read');
   return {
-    ...(await access.contextFor(user, { reporting: true, customers })),
-    receiptItemRead: require('../utils/access-resolver').moduleAccessAllowed(user, 'item', 'read'),
+    ...context,
+    receiptItemRead,
+    capabilities: receiptItemRead
+      ? context.capabilities
+      : context.capabilities.filter((capability) => capability !== 'items.read'),
   };
 }
 module.exports = { readReceipts, receiptContext };

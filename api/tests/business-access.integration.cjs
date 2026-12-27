@@ -2180,6 +2180,14 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
   assert.equal(open.order.online.fulfilment, 'delivery');
   assert.deepEqual(open.lines, [{ name: 'Tea', unit: 'plate', quantity: 1 }]);
   assert.doesNotMatch(JSON.stringify([list, open]), /DO-NOT-SEND/);
+  await permissions({ 'access.item.read': false });
+  const restrictedOrder = await read(
+    { receiptFacts: undefined, orders: 'only' },
+    String(placed.insertedIds[0])
+  );
+  assert.equal(restrictedOrder.lines, null);
+  assert.equal(restrictedOrder.order.online.fulfilment, 'delivery');
+  await permissions({ 'access.item.read': true });
   await get(orders + '&cursor=' + first.nextCursor, 400);
   await get('sales/' + placed.insertedIds[5] + range + '&orders=only', 404);
   await get('sales/' + rows[0]._id + range + '&orders=only', 404);
