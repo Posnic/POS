@@ -7741,6 +7741,30 @@ test('receipt footer reviews preserve literal wording and check the outlet permi
   await call(route,{method:'PATCH',body:{footer:'Changed'},status:403});
   assert.equal((await db.collection('branches').findOne({_id:branch})).footer_print,footer);
 });
+test('catalog import guidance distinguishes all columns from a price update and keeps Community local', async () => {
+  const prompts = [
+    'Import all products from this Excel file.',
+    'Create multiple products from an uploaded supplier catalogue.',
+  ];
+  for (const q of prompts) {
+    const r = await ask(q);
+    assert.equal(r.tool, 'sheet');
+    assert.match(
+      r.answer,
+      /CSV or XLSX.*Review 18 item import columns\..*\n.*stock.*prices.*Approve import/
+    );
+    assert.equal(r.answer.split('\n').length, 2);
+  }
+  cloud = false;
+  subscriptionState = 'community';
+  for (const q of prompts) {
+    const r = await ask(q);
+    assert.ok(!r.tool && !r.action);
+    assert.match(r.answer, /Inventory → Items → Import.*CSV Sample.*\n.*stock.*prices.*CSV/);
+  }
+  assert.equal(await db.collection('items').countDocuments(scope), 0);
+});
+
 test('Community gets import instructions and guide links, and cannot upload files',async()=>{
   cloud=false;const reply=await ask('How do I import items?');
   assert.match(reply.answer,/Items/);assert.ok(reply.guides.some(g=>g.url.includes('/items/import-export/')));

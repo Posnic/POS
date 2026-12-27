@@ -672,7 +672,7 @@ async function answer(req, question, prefs) {
       data.tool = 'pdf';
     } else {
       data.answer =
-        'Use the 18-column Items CSV template from Inventory → Items → Import. In AI Assist you can validate CSV or Excel first, review the numbers of new and existing items, then approve the import. Matching names and SKUs can update stock and prices.';
+        'Choose a CSV or XLSX in the Items template, then select Review 18 item import columns.\nCheck stock and prices for new and matching items before choosing Approve import.';
       data.tool = 'sheet';
     }
     if (mobile && req.assistAccess.cloud && data.tool === 'sheet') {
@@ -715,7 +715,7 @@ async function answer(req, question, prefs) {
             : 'New Sale for a retail sale') +
           ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
         : data.tool === 'sheet'
-          ? 'Open Inventory → Items → Import. Download CSV Sample, fill in the template, then select the reviewed CSV to start importing. Matching names and SKUs can replace stock and prices.'
+          ? 'Open Inventory → Items → Import. Choose Download CSV Sample and fill it in.\nMatching names and SKUs can replace stock and prices. Check them before selecting the CSV.'
           : 'To work with a file in chat, choose it from your device using + in Cloud.';
       delete data.tool;
       data.answer += ' Chat attachments are available with Cloud.';
