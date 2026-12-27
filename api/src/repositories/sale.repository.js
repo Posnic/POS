@@ -5701,6 +5701,32 @@ class SalesRepository {
           0,
           round(paid - priorPaid - returnItemsTotalAmount, currencyDigits)
         );
+      } else if (
+        recordedTotal > 0 &&
+        ['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase()) &&
+        netMerchandise === recordedTotal &&
+        (cashMatches || (hasTender && tenderTotal === recordedTotal)) &&
+        !saleDocument.delivery_fee &&
+        !saleDocument.charges?.length &&
+        !roundOffCheck &&
+        history.every(
+          (entry) => Number.isFinite(entry?.itemsTotalAmount) && entry.itemsTotalAmount >= 0
+        )
+      ) {
+        // Rounding the remaining lines again can disagree with the drawer.
+        // Use confirmed refunds for the balance. Only carry a single unit
+        // of rounding into the final refund on a paid merchandise receipt.
+        const refunded = history.reduce((sum, entry) => sum + entry.itemsTotalAmount, 0);
+        const available = Math.max(0, round(recordedTotal - refunded, currencyDigits));
+        const proposed = Math.max(0, round(returnItemsTotalAmount, currencyDigits));
+        const residue = round(available - proposed, currencyDigits);
+        returnItemsTotalAmount =
+          itemsTotalAmount > 0 &&
+          sumLines(itemsSale) === 0 &&
+          Math.abs(residue) <= 1 / 10 ** currencyDigits
+            ? available
+            : Math.min(available, proposed);
+        remainingPaidTotal = round(available - returnItemsTotalAmount, currencyDigits);
       }
       const roundOffValue =
         promotionValue > 0 || hasVerifiedLowerPayment
