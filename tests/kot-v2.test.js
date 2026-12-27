@@ -570,3 +570,21 @@ test('a table lost between list and detail offers Escape instead of order action
         assert.ok(h.calls.every(call=>call.method==='get'));
     }
 });
+
+test('the selected bill keeps its public order number without exposing a database ID',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app,sale}=h, doc=w.document;
+    sale.sales_id='K-204 <b>مطعم</b>';
+    app.showDataTablePage(sale._id);
+    await flush();
+    const heading=()=>doc.querySelector('.kv2-order header h2');
+    assert.equal(heading().querySelector('bdi').textContent,sale.sales_id);
+    assert.equal(heading().querySelector('b'),null);
+    assert.equal(doc.querySelector('.kv2-table .kv2-reference'),null);
+    assert.equal(doc.querySelector('.kv2-order header small').textContent.includes('·  ·'),false);
+    delete sale.sales_id;
+    await app.refresh();
+    assert.equal(heading().querySelector('.kv2-reference'),null);
+    assert.equal(heading().textContent.includes(sale._id),false);
+});

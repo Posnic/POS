@@ -425,3 +425,20 @@
     padding:1px 4px;
     font-size:.9em;
 }
+
+#kot_v2 .kv2-reference {
+    display:block;
+    max-inline-size:100%;
+    font-size:.875rem;
+    font-weight:600;
+    line-height:1.4;
+    overflow-wrap:anywhere;
+    font-variant-numeric:tabular-nums;
+}
+#kot_v2 .kv2-order > header > div:first-child { min-inline-size:0; overflow-wrap:anywhere; }
+#kot_v2 .kv2-order h2:has(.kv2-reference) {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:2px 12px;
+}

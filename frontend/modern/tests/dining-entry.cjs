@@ -122,7 +122,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
         ...(i===11?[{item_name:'Toast',item_quantity:1},{item_name:'Water',item_quantity:1}]:[])
     ];
     await tickets.insertMany([...Array.from({length:12},(_,i)=>({
-        table_number:i+1,sales_id:'K-'+(205+i),items:dishes(i)
+        table_number:i===5 ? base.table_number : i+1,sales_id:'K-'+(205+i),items:dishes(i)
     })),
         {payment_status:'Paid'},{payment_status:'Cancelled'},{order_state:'rejected'},
         {floor_closed_at:now},{dine_type:'Take away'},{branch_id:new shop._id.constructor()},
@@ -222,7 +222,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.keyboard.press('Escape');
     await page.keyboard.type('tIo [');
     await page.waitForFunction(()=>document.querySelector('.table-orders nav a')?.textContent.includes('Patio'));
-    assert.equal(await page.$$eval(rows,els=>els.length),1);
+    assert.equal(await page.$$eval(rows,els=>els.length),2);
+    await page.keyboard.press('ArrowDown');
+    await focusOrder('K-210');
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
     await page.keyboard.press('Escape');
@@ -238,6 +240,10 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
     const ticketTitle='.kv2-order header h2';
+    assert.ok(await page.$eval(ticketTitle+' .kv2-reference bdi',el=>el.textContent.endsWith('K-204')));
+    const references=await page.$$eval('.kv2-table .kv2-reference bdi',els=>els.map(el=>el.textContent.slice(-5)).sort());
+    assert.deepEqual(references,['K-204','K-210']);
+    console.log('STATE shared table distinguished two orders and the selected header matched K-204');
     await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
     await page.keyboard.press('Enter');
     assert.ok(await page.$(ticketTitle+':focus'));
@@ -253,6 +259,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return parseFloat(getComputedStyle(heading).outlineWidth)>=2 &&
             hint?.textContent==='Esc' && parseFloat(getComputedStyle(hint).marginInlineStart)>=6;
     }));
+    assert.ok(await page.$eval('.kv2-grid .kv2-table.selected',el=>{
+        const rect=el.getBoundingClientRect(),area=el.parentElement.getBoundingClientRect();
+        return el.querySelector('.kv2-reference bdi')?.textContent.endsWith('K-204') &&
+            rect.top>=area.top-1 && rect.bottom<=area.bottom+1 &&
+            [rect.top+6,rect.bottom-6].every(y=>el.contains(document.elementFromPoint(rect.left+rect.width/2,y)));
+    }),'Selected bill should be visible in the floor grid');
     await snap('chosen');
     const geometry=await page.evaluate(()=>{
         const row=document.querySelector('.kv2-line');
@@ -352,6 +364,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
     console.log('STATE Escape and Back edge click both returned to the same unpaid order');
 
     // Simulate a second till closing only our fixture after the finder has listed it.
+    const other=await tickets.findOne({branch_id:shop._id,license:shop.license,
+        table_number:base.table_number,sales_id:/K-210$/,floor_closed_at:{$exists:false}});
+    assert.ok(other);
     const closedAt=new Date();
     const fixture={_id:target.insertedId,branch_id:shop._id,license:shop.license,payment_status:'Unpaid'};
     const closed=await tickets.updateOne({...fixture,floor_closed_at:{$exists:false}},{$set:{floor_closed_at:closedAt}});
@@ -375,7 +390,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         assert.equal(await page.$eval('#table-query',el=>el.value),'k-204');
         assert.equal(await page.$(rows),null);
         assert.equal(await tickets.countDocuments(),count);
-        console.log('STATE closed ticket blocked actions and returned to the filtered finder without substitution');
+        assert.deepEqual(await tickets.findOne({_id:other._id}),other);
+        console.log('STATE closed ticket returned to the filtered finder and left the other bill unchanged');
     }finally{
         const restored=await tickets.updateOne({...fixture,floor_closed_at:closedAt},{$unset:{floor_closed_at:''}});
         assert.equal(restored.modifiedCount,1);
