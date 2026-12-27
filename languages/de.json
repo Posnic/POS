@@ -6438,6 +6438,7 @@
   "lang_hold_empty": "Keine geparkten Verkäufe.",
   "lang_hold_load_failed": "Laden fehlgeschlagen. Aktualisieren Sie die Liste.",
   "lang_hold_reserve": "Ware ohne Zahlung reservieren. Unter „Geparkt“ fortsetzen.",
+  "lang_held_order_changed": "Dieser Verkauf wurde geändert",
   "lang_hold_saved": "Verkauf geparkt",
   "lang_hold_unpaid": "Keine Zahlung erhalten",
   "lang_hold_retry": "Erneut zurückstellen",

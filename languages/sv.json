@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Inga parkerade köp.",
   "lang_hold_load_failed": "Listan kunde inte läsas in. Uppdatera den.",
   "lang_hold_reserve": "Reservera varor utan betalning. Fortsätt från parkerade köp.",
+  "lang_held_order_changed": "Den här försäljningen har ändrats",
   "lang_hold_saved": "Köpet parkerat",
   "lang_hold_unpaid": "Ingen betalning mottagen",
   "lang_hold_retry": "Parkera på nytt",

@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Žiadne odložené predaje.",
   "lang_hold_load_failed": "Zoznam sa nepodarilo načítať. Obnovte ho.",
   "lang_hold_reserve": "Rezervujte tovar bez platby. Pokračujte z odložených predajov.",
+  "lang_held_order_changed": "Tento predaj sa zmenil",
   "lang_hold_saved": "Predaj odložený",
   "lang_hold_unpaid": "Bez platby",
   "lang_hold_retry": "Znova odložiť",

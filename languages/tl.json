@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Walang nakabinbing benta.",
   "lang_hold_load_failed": "Hindi ma-load ang listahan. I-refresh ito.",
   "lang_hold_reserve": "Ilaan ang mga produkto nang walang singil. Ituloy mula sa mga nakabinbing benta.",
+  "lang_held_order_changed": "Nagbago ang bentang ito",
   "lang_hold_saved": "Nakabinbin ang benta",
   "lang_hold_unpaid": "Walang tinanggap na bayad",
   "lang_hold_retry": "Subukang ipagpaliban muli",

@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "ਕੋਈ ਰੋਕੀ ਵਿਕਰੀ ਨਹੀਂ।",
   "lang_hold_load_failed": "ਸੂਚੀ ਲੋਡ ਨਹੀਂ ਹੋਈ। ਤਾਜ਼ਾ ਕਰੋ।",
   "lang_hold_reserve": "ਪੈਸੇ ਲਏ ਬਿਨਾਂ ਸਾਮਾਨ ਰਾਖਵਾਂ ਰੱਖੋ। ਰੋਕੀਆਂ ਵਿਕਰੀਆਂ ਤੋਂ ਜਾਰੀ ਰੱਖੋ।",
+  "lang_held_order_changed": "ਇਸ ਵਿਕਰੀ ਵਿੱਚ ਬਦਲਾਅ ਹੋਇਆ ਹੈ",
   "lang_hold_saved": "ਵਿਕਰੀ ਰੋਕੀ ਗਈ",
   "lang_hold_unpaid": "ਪੈਸੇ ਨਹੀਂ ਲਏ",
   "lang_hold_retry": "ਮੁੜ ਰੋਕੋ",

@@ -2808,7 +2808,10 @@ describe('SalesService', () => {
         'Edit',
         makeContext()
       );
-      expect(result).toMatchObject({ status: false, data: { code: 'hold_changed' } });
+      expect(result).toMatchObject({
+        status: false,
+        data: { code: 'hold_changed', stillParked: sale_process === 'Hold' && payment_status === 'Unpaid' },
+      });
       expect(mockRegisterRepositoryInstance.beginParkedCheckout).not.toHaveBeenCalled();
       expect(salesRepository.save).not.toHaveBeenCalled();
     });

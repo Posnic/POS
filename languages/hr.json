@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Nema prodaja na čekanju.",
   "lang_hold_load_failed": "Učitavanje nije uspjelo. Osvježite popis.",
   "lang_hold_reserve": "Rezervirajte robu bez naplate. Nastavite iz prodaja na čekanju.",
+  "lang_held_order_changed": "Ova je prodaja izmijenjena",
   "lang_hold_saved": "Prodaja na čekanju",
   "lang_hold_unpaid": "Bez naplate",
   "lang_hold_retry": "Ponovno odgodi",

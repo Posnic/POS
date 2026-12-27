@@ -428,7 +428,10 @@ const processSale = async (
       ) {
         return {
           status: false,
-          data: { code: 'hold_changed' },
+          data: {
+            code: 'hold_changed',
+            stillParked: existingSale?.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid',
+          },
           message: 'This parked sale changed. Reopen it and check any payment before continuing.',
         };
       }

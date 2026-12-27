@@ -6404,6 +6404,7 @@
   "lang_hold_empty": "होल्डमा कुनै बिक्री छैन।",
   "lang_hold_load_failed": "सूची लोड भएन। रिफ्रेस गर्नुहोस्।",
   "lang_hold_reserve": "पैसा नलिई सामान छुट्याउनुहोस्। रोकिएका बिक्रीबाट जारी राख्नुहोस्।",
+  "lang_held_order_changed": "यो बिक्रीमा परिवर्तन भएको छ",
   "lang_hold_saved": "बिक्री रोकियो",
   "lang_hold_unpaid": "पैसा लिइएन",
   "lang_hold_retry": "फेरि रोक्नुहोस्",

@@ -56,7 +56,9 @@ module.exports=async(page,fixture)=>{
     if(process.argv.includes('--hold-stale')){
         // A second operator changes the held order without changing its value.
         const changed=new Date(Math.max(Date.now(),Number(held.updated_date)+1000));
-        await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed}});
+        const paidElsewhere=process.argv.includes('--hold-already-paid');
+        await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed,
+            ...(paidElsewhere?{payment_status:'Paid',sale_process:'Edit',payment_pending:0,paid_amount:held.sales_total}:{})}});
         const expected=await sales.findOne({_id:held._id});
         const register=fixture.db.collection('cashregister');
         const payments=async()=>register.find({},{projection:{register_sales:1,parked_checkout_locks:1}}).toArray();
@@ -68,8 +70,31 @@ module.exports=async(page,fixture)=>{
         console.log('STATE stale hold',reply.status(),(await sales.findOne({_id:held._id})).payment_status);
         assert.equal(reply.status(),409);
         assert.equal((await reply.json()).data.code,'hold_changed');
-        await page.waitForFunction(()=>document.body.innerText.includes('Reopen'));
+        const prompt='#changed-hold[open]';
+        await page.waitForSelector(prompt+' button:first-child:focus',{visible:true,timeout:8000});
+        assert.equal(await page.$eval(prompt+' button:last-child',el=>el.textContent),paidElsewhere?'Sales history':'Reload');
+        assert.ok(await page.$eval(prompt+' button:first-child',el=>parseFloat(getComputedStyle(el).outlineWidth)>=2));
+        assert.equal(await page.$('.toast-error'),null);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/stale.png'});
+        let attempts=0;
+        page.on('request',r=>{if(new URL(r.url()).pathname==='/sales/'+held._id && r.method()==='PUT')attempts++;});
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#changed-hold-review:focus',{visible:true,timeout:6000});
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/review.png'});
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(prompt+' button:first-child:focus',{visible:true,timeout:6000});
+        await page.keyboard.press('Tab');
+        assert.ok(await page.$eval(prompt+' button:last-child',el=>el===document.activeElement));
+        if(paidElsewhere){
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(()=>location.hash==='#/sales' && !document.querySelector('#changed-hold[open]'));
+            await page.waitForSelector('#sales',{visible:true,timeout:20000});
+        }else{
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:45000}),page.keyboard.press('Enter')]);
+            await page.waitForFunction(()=>document.querySelector('#sales_description')?.value==='Collect tomorrow',{timeout:45000});
+        }
+        assert.equal(attempts,0);
+        console.log('STATE recovery without replay',paidElsewhere?'history':'reload');
         assert.deepEqual(await sales.findOne({_id:held._id}),expected);
         assert.deepEqual(await payments(),previous);
         assert.equal(await available(),before);

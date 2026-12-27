@@ -2293,6 +2293,7 @@
   "lang_hold_retry": "Retry same hold",
   "lang_hold_sale": "Hold Sale",
   "lang_hold_sale_2": "Hold sale",
+  "lang_held_order_changed": "This sale has changed",
   "lang_hold_saved": "Sale held",
   "lang_hold_unknown": "Hold status unknown. Retry this hold before starting another sale.",
   "lang_hold_unpaid": "No payment taken",

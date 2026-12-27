@@ -6546,6 +6546,7 @@
   "lang_hold_empty": "Geen geparkeerde verkopen.",
   "lang_hold_load_failed": "Laden mislukt. Vernieuw de lijst.",
   "lang_hold_reserve": "Reserveer artikelen zonder af te rekenen. Ga verder via geparkeerde verkopen.",
+  "lang_held_order_changed": "Deze verkoop is gewijzigd",
   "lang_hold_saved": "Verkoop geparkeerd",
   "lang_hold_unpaid": "Geen betaling ontvangen",
   "lang_hold_retry": "Opnieuw parkeren",

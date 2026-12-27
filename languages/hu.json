@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Nincs félretett eladás.",
   "lang_hold_load_failed": "Sikertelen betöltés. Frissítse a listát.",
   "lang_hold_reserve": "Foglalja le az árut fizetés nélkül. Folytassa a függő eladásoknál.",
+  "lang_held_order_changed": "Ez az értékesítés megváltozott",
   "lang_hold_saved": "Eladás függőben",
   "lang_hold_unpaid": "Nem történt fizetés",
   "lang_hold_retry": "Újra félretesz",

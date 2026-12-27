@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Ootel müüke pole.",
   "lang_hold_load_failed": "Laadimine nurjus. Värskendage loendit.",
   "lang_hold_reserve": "Broneerige kaup ilma makseta. Jätkake ootel müükide loendist.",
+  "lang_held_order_changed": "Seda müüki on muudetud",
   "lang_hold_saved": "Müük ootel",
   "lang_hold_unpaid": "Makset ei võetud",
   "lang_hold_retry": "Pane uuesti ootele",

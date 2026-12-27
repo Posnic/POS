@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "אין מכירות בהמתנה.",
   "lang_hold_load_failed": "הטעינה נכשלה. יש לרענן את הרשימה.",
   "lang_hold_reserve": "הפריטים יישמרו ללא גבייה. אפשר להמשיך מרשימת המכירות בהמתנה.",
+  "lang_held_order_changed": "המכירה הזו השתנתה",
   "lang_hold_saved": "המכירה בהמתנה",
   "lang_hold_unpaid": "לא נגבה תשלום",
   "lang_hold_retry": "ניסיון חוזר להשהיה",

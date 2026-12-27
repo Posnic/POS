@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "કોઈ વેચાણ બાકી રાખેલ નથી.",
   "lang_hold_load_failed": "યાદી લોડ થઈ નથી. રિફ્રેશ કરો.",
   "lang_hold_reserve": "ચુકવણી લીધા વિના માલ અનામત રાખો. રોકેલાં વેચાણમાંથી આગળ વધો.",
+  "lang_held_order_changed": "આ વેચાણમાં ફેરફાર થયો છે",
   "lang_hold_saved": "વેચાણ રોક્યું",
   "lang_hold_unpaid": "પૈસા લીધા નથી",
   "lang_hold_retry": "ફરી સ્થગિત કરો",

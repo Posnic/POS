@@ -6438,6 +6438,7 @@
   "lang_hold_empty": "Nessuna vendita in sospeso.",
   "lang_hold_load_failed": "Caricamento non riuscito. Aggiorna l’elenco.",
   "lang_hold_reserve": "Riserva gli articoli senza incassare. Riprendi dalle vendite sospese.",
+  "lang_held_order_changed": "Questa vendita è stata modificata",
   "lang_hold_saved": "Vendita sospesa",
   "lang_hold_unpaid": "Nessun incasso",
   "lang_hold_retry": "Riprova la sospensione",

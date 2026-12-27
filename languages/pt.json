@@ -6438,6 +6438,7 @@
   "lang_hold_empty": "Nenhuma venda em espera.",
   "lang_hold_load_failed": "Não foi possível carregar a lista. Atualize a página.",
   "lang_hold_reserve": "Reserve os itens sem cobrar. Retome nas vendas em espera.",
+  "lang_held_order_changed": "Esta venda foi alterada",
   "lang_hold_saved": "Venda em espera",
   "lang_hold_unpaid": "Sem cobrança",
   "lang_hold_retry": "Tentar suspender novamente",

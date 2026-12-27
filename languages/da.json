@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Ingen salg på pause.",
   "lang_hold_load_failed": "Listen kunne ikke indlæses. Opdater den.",
   "lang_hold_reserve": "Reservér varerne uden betaling. Fortsæt fra salg i bero.",
+  "lang_held_order_changed": "Dette salg er ændret",
   "lang_hold_saved": "Salg sat i bero",
   "lang_hold_unpaid": "Ingen betaling modtaget",
   "lang_hold_retry": "Prøv at parkere igen",

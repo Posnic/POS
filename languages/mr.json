@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "स्थगित विक्री नाही.",
   "lang_hold_load_failed": "यादी लोड झाली नाही. रिफ्रेश करा.",
   "lang_hold_reserve": "पैसे न घेता माल राखून ठेवा. थांबवलेल्या विक्रीतून पुढे जा.",
+  "lang_held_order_changed": "या विक्रीत बदल झाला आहे",
   "lang_hold_saved": "विक्री थांबवली",
   "lang_hold_unpaid": "पैसे घेतले नाहीत",
   "lang_hold_retry": "पुन्हा स्थगित करा",

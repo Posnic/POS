@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "Bekleyen satış yok.",
   "lang_hold_load_failed": "Liste yüklenemedi. Listeyi yenileyin.",
   "lang_hold_reserve": "Ödeme almadan ürünleri ayırın. Bekleyen satışlardan devam edin.",
+  "lang_held_order_changed": "Bu satış değiştirildi",
   "lang_hold_saved": "Satış beklemede",
   "lang_hold_unpaid": "Ödeme alınmadı",
   "lang_hold_retry": "Tekrar beklemeye al",

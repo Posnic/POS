@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Nu există vânzări în așteptare.",
   "lang_hold_load_failed": "Lista nu a putut fi încărcată. Reîmprospătați lista.",
   "lang_hold_reserve": "Rezervați produsele fără plată. Continuați din vânzările în așteptare.",
+  "lang_held_order_changed": "Această vânzare a fost modificată",
   "lang_hold_saved": "Vânzare în așteptare",
   "lang_hold_unpaid": "Fără încasare",
   "lang_hold_retry": "Reîncearcă suspendarea",

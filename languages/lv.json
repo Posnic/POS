@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Nav atliktu darījumu.",
   "lang_hold_load_failed": "Neizdevās ielādēt. Atsvaidziniet sarakstu.",
   "lang_hold_reserve": "Rezervējiet preces bez maksājuma. Turpiniet no atlikto darījumu saraksta.",
+  "lang_held_order_changed": "Šis pārdošanas darījums ir mainīts",
   "lang_hold_saved": "Darījums atlikts",
   "lang_hold_unpaid": "Maksājums nav saņemts",
   "lang_hold_retry": "Atlikt vēlreiz",

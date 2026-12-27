@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Ni odloženih prodaj.",
   "lang_hold_load_failed": "Seznama ni bilo mogoče naložiti. Osvežite ga.",
   "lang_hold_reserve": "Rezervirajte izdelke brez plačila. Nadaljujte iz odloženih prodaj.",
+  "lang_held_order_changed": "Ta prodaja je bila spremenjena",
   "lang_hold_saved": "Prodaja odložena",
   "lang_hold_unpaid": "Brez plačila",
   "lang_hold_retry": "Ponovno odloži",

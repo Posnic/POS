@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Engar sölur í bið.",
   "lang_hold_load_failed": "Ekki tókst að hlaða listanum. Endurnýjaðu hann.",
   "lang_hold_reserve": "Taktu vörur frá án greiðslu. Haltu áfram úr sölu í bið.",
+  "lang_held_order_changed": "Þessari sölu hefur verið breytt",
   "lang_hold_saved": "Sala í bið",
   "lang_hold_unpaid": "Engin greiðsla",
   "lang_hold_retry": "Reyna aftur að setja í bið",

@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Ei odottavia myyntejä.",
   "lang_hold_load_failed": "Lataus epäonnistui. Päivitä luettelo.",
   "lang_hold_reserve": "Varaa tuotteet ilman maksua. Jatka odottavista myynneistä.",
+  "lang_held_order_changed": "Tätä myyntiä on muutettu",
   "lang_hold_saved": "Myynti odottaa",
   "lang_hold_unpaid": "Ei maksua",
   "lang_hold_retry": "Yritä keskeytystä uudelleen",

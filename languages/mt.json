@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "M’hemmx bejgħ pendenti.",
   "lang_hold_load_failed": "Il-lista ma setgħetx titgħabba. Aġġornaha.",
   "lang_hold_reserve": "Irriżerva l-istokk bla ħlas issa. Kompli mill-bejgħ pendenti.",
+  "lang_held_order_changed": "Dan il-bejgħ inbidel",
   "lang_hold_saved": "Bejgħ pendenti",
   "lang_hold_unpaid": "Ma sar ebda ħlas",
   "lang_hold_retry": "Erġa’ poġġi fl-istennija",

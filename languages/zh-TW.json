@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "目前沒有掛單。",
   "lang_hold_load_failed": "無法載入清單，請重新整理。",
   "lang_hold_reserve": "預留商品，暫不收款。可從掛單清單繼續。",
+  "lang_held_order_changed": "此銷售單已變更",
   "lang_hold_saved": "已掛單",
   "lang_hold_unpaid": "未收款",
   "lang_hold_retry": "重試掛單",

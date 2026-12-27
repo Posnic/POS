@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "保留中の販売はありません。",
   "lang_hold_load_failed": "読み込めませんでした。一覧を更新してください。",
   "lang_hold_reserve": "支払いなしで商品を確保します。保留一覧から再開できます。",
+  "lang_held_order_changed": "この販売内容は変更されました",
   "lang_hold_saved": "取引を保留しました",
   "lang_hold_unpaid": "未入金",
   "lang_hold_retry": "再度保留する",

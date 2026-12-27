@@ -21,6 +21,15 @@ test('the European and additional language packs exist with honest review metada
   assert.equal(new Set(config.LANGUAGES.map(l => l.code)).size, config.LANGUAGES.length);
 });
 
+test('changed parked sales have a recovery prompt in every checkout language', () => {
+  const keys = ['lang_held_order_changed', 'lang_not_saved', 'lang_check_payment_status',
+    'lang_discard_unsaved_changes', 'lang_back_title', 'lang_reload', 'lang_sales_history'];
+  for (const { code } of config.LANGUAGES) {
+    const pack = code === 'en' ? english : require('../languages/' + code + '.json');
+    for (const key of keys) assert.ok(pack[key]?.trim(), code + ' ' + key);
+  }
+});
+
 test('shared window titles keep the replaceable brand across language packs', () => {
   for (const { code } of config.LANGUAGES) {
     const pack = code === 'en' ? english : require('../languages/' + code + '.json');

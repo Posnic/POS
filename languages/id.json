@@ -6438,6 +6438,7 @@
   "lang_hold_empty": "Tidak ada penjualan tertunda.",
   "lang_hold_load_failed": "Gagal memuat. Segarkan daftar.",
   "lang_hold_reserve": "Cadangkan stok tanpa pembayaran. Lanjutkan dari penjualan tertunda.",
+  "lang_held_order_changed": "Penjualan ini telah berubah",
   "lang_hold_saved": "Penjualan ditunda",
   "lang_hold_unpaid": "Tanpa pembayaran",
   "lang_hold_retry": "Coba tunda lagi",

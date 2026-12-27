@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "Tiada jualan ditangguhkan.",
   "lang_hold_load_failed": "Gagal memuatkan senarai. Muat semula.",
   "lang_hold_reserve": "Tempah stok tanpa bayaran. Sambung dari jualan tertangguh.",
+  "lang_held_order_changed": "Jualan ini telah berubah",
   "lang_hold_saved": "Jualan ditangguhkan",
   "lang_hold_unpaid": "Tiada bayaran diterima",
   "lang_hold_retry": "Cuba tangguh semula",

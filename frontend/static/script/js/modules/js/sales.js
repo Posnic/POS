@@ -135,6 +135,7 @@ PosnicPro.sales = {
         $('#customer_current_balance').val();
         $('#Partial_amount').val();
         $('#table_return_page,#table_sale_page').find('table').removeAttr('id');
+        PosnicPro.sales.clearChangedHold();
         PosnicPro.sales.EditRecentSaleParams = [];
         var myobj = document.getElementById("table_return_page");
         myobj.remove();
@@ -2301,7 +2302,84 @@ PosnicPro.sales = {
         }
         PosnicPro.sales.customerViewDisplay();
     },
+    clearChangedHold: function () {
+        const review = document.getElementById('changed-hold-review');
+        if (review) {
+            review.previousElementSibling?.classList.remove('d-none');
+            review.remove();
+        }
+        document.getElementById('changed-hold')?.close();
+    },
+    // A 409 belongs to this particular open order. Keep the edits available
+    // for comparison and prevent every Pay shortcut from retrying the old version.
+    reviewChangedHold: function () {
+        const sales = PosnicPro.sales;
+        const bill = sales.EditRecentSaleParams;
+        if (!bill?.changedHold || bill.changedHold.id !== sales.editSaleId) return false;
+        const root = document.getElementById('sales_new');
+        if (!root || root.querySelector('#changed-hold[open]')) return true;
+        root.querySelector('#changed-hold')?.remove();
+        const text = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+        let review = root.querySelector('#changed-hold-review');
+        const pay = root.querySelector('.salesBalanceAmount .custom_balance');
+        if (!review && pay) {
+            review = document.createElement('button');
+            review.type = 'button';
+            review.id = 'changed-hold-review';
+            review.className = 'btn btn-primary';
+            review.style.cssText = 'min-height:44px;white-space:normal;max-width:100%';
+            review.textContent = text('lang_review_changes','Review changes');
+            review.onclick = () => sales.reviewChangedHold();
+            pay.classList.add('d-none');
+            pay.after(review);
+        }
+        const dialog = document.createElement('dialog');
+        dialog.id = 'changed-hold';
+        dialog.setAttribute('aria-labelledby', 'changed-hold-title');
+        dialog.setAttribute('aria-describedby', 'changed-hold-status changed-hold-question');
+        dialog.style.cssText = 'width:min(440px,calc(100% - 24px));max-height:92dvh;overflow:auto;overflow-wrap:anywhere;padding:clamp(16px,3vw,26px);border:1px solid var(--theme-border-color);border-radius:12px;color:var(--theme-text-primary);background:var(--theme-card-bg)';
+        dialog.innerHTML = '<strong id="changed-hold-title" style="display:block;font-size:1.3em"></strong>' +
+            '<p id="changed-hold-status" class="my-3"></p><p id="changed-hold-question"></p>' +
+            '<footer style="display:flex;gap:12px;flex-wrap:wrap"><button type="button" class="btn btn-outline-primary" autofocus></button>' +
+            '<button type="button" class="btn btn-primary"></button></footer>';
+        const [back, refresh] = dialog.querySelectorAll('button');
+        const route = location.hash;
+        const canReload = bill.changedHold.stillParked && route === '#/sales/' + sales.editSaleId + '/hold';
+        dialog.querySelector('strong').textContent = text('lang_held_order_changed','This sale has changed');
+        dialog.querySelector('#changed-hold-status').textContent = text('lang_not_saved','Not saved') +
+            ' · ' + text('lang_check_payment_status','Check payment status');
+        dialog.querySelector('#changed-hold-question').textContent = text('lang_discard_unsaved_changes','Discard unsaved changes?');
+        back.textContent = text('lang_back_title','Back');
+        refresh.textContent = canReload ? text('lang_reload','Reload') : text('lang_sales_history','Sales history');
+        for (const button of [back, refresh]) {
+            button.style.cssText = 'min-height:44px;flex:1 1 auto;white-space:normal;outline-offset:3px';
+            button.onfocus = () => { button.style.outline = '3px solid var(--theme-text-primary)'; };
+            button.onblur = () => { button.style.outline = ''; };
+        }
+        dialog.onkeydown = event => {
+            event.stopPropagation();
+            if (event.repeat && ['Enter',' '].includes(event.key)) event.preventDefault();
+        };
+        back.onclick = () => dialog.close();
+        refresh.onclick = () => {
+            if (bill !== sales.EditRecentSaleParams || location.hash !== route) return dialog.close();
+            if (canReload) location.reload();
+            else { dialog.close(); location.hash = '#/sales'; }
+        };
+        dialog.onclose = () => {
+            if (!dialog.isConnected) return;
+            dialog.remove();
+            if (bill === sales.EditRecentSaleParams && location.hash === route) {
+                (review || root.querySelector('#sales_new_item_name'))?.focus();
+            }
+        };
+        root.append(dialog);
+        dialog.showModal();
+        back.focus();
+        return true;
+    },
     openTenderModel: function (methodsReady, focusTender) {
+        if (PosnicPro.sales.reviewChangedHold()) return false;
         const digits = PosnicPro.sales.currencyDigits ?? 2;
         if (window.location.hash === '#/sales/new' && !$('#sales_new_customer_id').val() &&
             String($('#sales_new_customer_name').val() || '').trim() &&
@@ -5199,6 +5277,7 @@ PosnicPro.sales.addSale = {
 /*********** THIS FUNCTION HANDLE THE EDIT ,RETURN AND EXCHANGE SALES ORDER ***********/
 PosnicPro.sales.editSale = {
     cartOrderSubmit: function (payment) {
+        if (PosnicPro.sales.reviewChangedHold()) return false;
         var salesAction = (PosnicPro.sales.refundSaleAction === true) ? 'return' : 'edit';
 
         // Table mandatory when table options enabled (edit / exchange)
@@ -5608,6 +5687,7 @@ PosnicPro.sales.editSale = {
 
             PosnicPro.sales._editDiscountRetried = false;
             var completingParkedSale = PosnicPro.sales.EditRecentSaleParams.sale_process === 'Hold' && !isKotEditFlow;
+            if (completingParkedSale) paramsEdit.quietStatuses = [409];
             var submitEditSale = function () {
             PosnicPro.request(paramsEdit, function (response) {
                 if (response.type === 'success') {
@@ -5801,7 +5881,9 @@ PosnicPro.sales.editSale = {
                         });
                     return;
                 }
-                PosnicPro.alert(response.type, response.message);
+                const changed = xhr.status === 409 && response.data?.code === 'hold_changed' &&
+                    savedBill === PosnicPro.sales.EditRecentSaleParams && savedBill.sale_process === 'Hold';
+                if (!changed) PosnicPro.alert(response.type, response.message);
 
                 // Reset payment-only flags and close tender appropriately on error
                 if (PosnicPro.sales.paymentOnlyMode === true) {
@@ -5814,6 +5896,10 @@ PosnicPro.sales.editSale = {
                     $("#infobar-settings-sidebar-tender-details").removeClass("sidebarview");
                 }
                 loader.find(".loadingSpinner:first").remove();
+                if (changed) {
+                    savedBill.changedHold = {id: SalesDocumentId, stillParked: response.data.stillParked === true};
+                    PosnicPro.sales.reviewChangedHold();
+                }
             });
             };
             var savedBill = PosnicPro.sales.EditRecentSaleParams;
@@ -8086,6 +8172,7 @@ PosnicPro.sales.setSaleDefaults = function () {
     PosnicPro.sales.salesId = '';
     PosnicPro.sales.refundSaleAction = false;
     PosnicPro.sales.refundSaleId = '';
+    PosnicPro.sales.clearChangedHold();
     PosnicPro.sales.EditRecentSaleParams = [];
     PosnicPro.sales.SaleAction = 'add';
     PosnicPro.sales.salesExchange = false;
@@ -8184,6 +8271,7 @@ PosnicPro.sales.setDefaults = function () {
     PosnicPro.sales.salesId = '';
     PosnicPro.sales.refundSaleAction = false;
     PosnicPro.sales.refundSaleId = '';
+    PosnicPro.sales.clearChangedHold();
     PosnicPro.sales.EditRecentSaleParams = [];
     PosnicPro.sales.SaleAction = 'add';
     PosnicPro.sales.salesExchange = false;
@@ -9408,6 +9496,7 @@ PosnicPro.sales.recentMenu = {
             return Object.assign({}, charge);
         });
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
+        PosnicPro.sales.clearChangedHold();
         PosnicPro.sales.EditRecentSaleParams = {
             recorded_bill: Object.freeze({
                 sales_total: result.sales_total,

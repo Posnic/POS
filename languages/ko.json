@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "보류 중인 판매가 없습니다.",
   "lang_hold_load_failed": "불러오지 못했습니다. 목록을 새로 고치세요.",
   "lang_hold_reserve": "결제 없이 재고를 확보합니다. 보류 판매에서 다시 시작하세요.",
+  "lang_held_order_changed": "이 판매 내역이 변경되었습니다",
   "lang_hold_saved": "판매 보류됨",
   "lang_hold_unpaid": "결제 없음",
   "lang_hold_retry": "보류 재시도",

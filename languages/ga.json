@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "Níl aon díolachán ar feitheamh.",
   "lang_hold_load_failed": "Theip ar an luchtú. Athnuaigh an liosta.",
   "lang_hold_reserve": "Cuir earraí in áirithe gan íocaíocht. Lean ar aghaidh ó dhíolacháin ar feitheamh.",
+  "lang_held_order_changed": "Athraíodh an díolachán seo",
   "lang_hold_saved": "Díol ar feitheamh",
   "lang_hold_unpaid": "Gan íocaíocht",
   "lang_hold_retry": "Cuir ar feitheamh arís",

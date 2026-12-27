@@ -6360,6 +6360,7 @@
   "lang_hold_empty": "کوئی فروخت روکی نہیں گئی۔",
   "lang_hold_load_failed": "فہرست لوڈ نہیں ہو سکی۔ تازہ کریں۔",
   "lang_hold_reserve": "پیسے لیے بغیر سامان محفوظ کریں۔ روکی گئی فروخت سے جاری رکھیں۔",
+  "lang_held_order_changed": "اس فروخت میں تبدیلی ہوئی ہے",
   "lang_hold_saved": "فروخت روک دی گئی",
   "lang_hold_unpaid": "پیسے نہیں لیے گئے",
   "lang_hold_retry": "دوبارہ روکنے کی کوشش کریں",

@@ -6357,6 +6357,7 @@
   "lang_hold_empty": "فروشی در انتظار نیست.",
   "lang_hold_load_failed": "بارگیری نشد. فهرست را تازه کنید.",
   "lang_hold_reserve": "کالا را بدون دریافت وجه رزرو کنید. از فروش‌های معلق ادامه دهید.",
+  "lang_held_order_changed": "این فروش تغییر کرده است",
   "lang_hold_saved": "فروش معلق شد",
   "lang_hold_unpaid": "وجهی دریافت نشد",
   "lang_hold_retry": "تلاش دوباره برای تعلیق",
