@@ -116,8 +116,8 @@
         }
         return time;
     }
-    function amount(entry, locale) {
-        var raw=String(entry.payload.sales_total), money=entry.money;
+    function amount(entry, locale, value) {
+        var raw=String(value), money=entry.money;
         // Older requests have no currency snapshot. Never guess from the current branch.
         if (!money || !Number.isInteger(money.digits) || money.digits<0 || money.digits>6 ||
             typeof money.currency!=='string' || !/^[A-Z]{3}$/.test(money.currency) || !/^-?\d+(\.\d+)?$/.test(raw)) return raw;
@@ -127,6 +127,41 @@
         }
         return new Intl.NumberFormat(locale,{style:'currency',currency:money.currency,
             minimumFractionDigits:money.digits,maximumFractionDigits:money.digits}).format(Number(raw));
+    }
+    // Describe the original request only. A split tender can include a tip,
+    // so merchandise total is never the basis for cash change.
+    function cashSummary(entry, locale) {
+        var bill=entry.payload, money=entry.money, payments=bill.multi_payment;
+        if (!money || !Number.isInteger(money.digits) || money.digits<0 || money.digits>6 ||
+            typeof money.currency!=='string' || !/^[A-Z]{3}$/.test(money.currency) ||
+            entry.operation==='hold' || bill.table_number || bill.sale_method==='Table-Order' ||
+            (bill.sale_process || 'Add')!=='Add' || bill.cash_received==null ||
+            [bill.wallet_check,bill.unpaid,bill.partial_check].some(function(flag){return String(flag)==='true';}) ||
+            !payments || typeof payments!=='object' || Array.isArray(payments)) return;
+        var methods=Object.keys(payments);
+        if (!methods.includes('Cash') || methods.some(function(key){
+            return key!=='Cash' && key.trim().toLowerCase()==='cash';
+        })) return;
+        var factor=Math.pow(10,money.digits);
+        function minor(value) {
+            if (typeof value!=='number' || !Number.isFinite(value) || value<=0) return;
+            var units=Math.round(value*factor);
+            if (Number.isSafeInteger(units) && units<1e15 && units/factor===value) return units;
+        }
+        var received=minor(bill.cash_received), cash=minor(payments.Cash);
+        if (!received || !cash || received<cash) return;
+        var row=node('div');
+        row.className='recovery-cash';
+        row.style.cssText='display:flex;flex-wrap:wrap;gap:4px 16px;margin-block:0 12px;font-variant-numeric:tabular-nums';
+        function field(key,label,value) {
+            var pair=node('span');
+            pair.append(text(key,label,'span'),': ',node('bdi',amount(entry,locale,value)));
+            row.appendChild(pair);
+        }
+        if (methods.length>1) field('lang_cash','Cash',payments.Cash);
+        field('lang_cash_received','Cash received',bill.cash_received);
+        field('lang_captain_change_to_return','Change to return',(received-cash)/factor);
+        return row;
     }
     function focusTitle() {
         var heading=dialog.querySelector('#desktop-recovery-title');
@@ -201,12 +236,17 @@
                 } else section.appendChild(list);
                 var total=node('p');
                 total.append(text('lang_total','Total','span'),': ');
-                total.appendChild(node('bdi',amount(entry,locale)));
+                total.appendChild(node('bdi',amount(entry,locale,entry.payload.sales_total)));
                 section.appendChild(total);
                 if (entry.hidden) {
                     section.appendChild(visibilityButton(entry));
                     archive.appendChild(section);
                     return;
+                }
+                var tender=cashSummary(entry,locale);
+                if (tender) {
+                    total.style.marginBottom='4px';
+                    section.appendChild(tender);
                 }
                 var actions=node('div');
                 actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;';

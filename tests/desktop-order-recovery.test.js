@@ -317,3 +317,34 @@ test('a single submission keeps Close on the same row after Retry and Hide',t=>{
  assert.equal(a.calls.length,0);
  assert.equal(a.journal.pending().length,1);
 });
+
+test('review uses the submitted cash portion for split change and keeps the journal intact',t=>{
+ const a=app();
+ t.after(()=>a.dom.window.close());
+ const payload={idempotencyKey:'split',sales_total:14.115,multi_payment:{Cash:4.115,UPI:12},cash_received:10};
+ a.journal.save(payload,{currency:'KWD',digits:3});
+ const before=a.journal.pending();
+ a.w.PosnicPro.local={get:key=>key==='language_code'?'ar':undefined};
+ a.recovery.show();
+ const cash=a.w.document.querySelector('.recovery-cash');
+ const format=new Intl.NumberFormat('ar',{style:'currency',currency:'KWD'});
+ assert.deepEqual([...cash.querySelectorAll('bdi')].map(n=>n.textContent),[4.115,10,5.885].map(n=>format.format(n)));
+ assert.deepEqual(a.journal.pending(),before);
+ assert.equal(a.calls.length,0);
+});
+
+test('review omits ambiguous, unpaid and unrepresentable cash figures',t=>{
+ const a=app();
+ t.after(()=>a.dom.window.close());
+ const money={currency:'USD',digits:2};
+ const bill={sales_total:3,multi_payment:{Cash:3},cash_received:5};
+ a.journal.saveHold({...bill,idempotencyKey:'held'},money);
+ a.journal.save({...bill,idempotencyKey:'legacy'});
+ [{cash_received:2},{cash_received:3.333},{cash_received:null},{cash_received:'5x'},
+  {multi_payment:{Cash:2,' cash':1}},{multi_payment:{Card:3}},{unpaid:true},
+  {partial_check:'true'},{wallet_check:true},{table_number:'2'},{sale_process:'Edit'}]
+ .forEach((change,i)=>a.journal.save({...bill,...change,idempotencyKey:'case-'+i},money));
+ a.recovery.show();
+ assert.equal(a.w.document.querySelectorAll('.recovery-cash').length,0);
+ assert.equal(a.calls.length,0);
+});

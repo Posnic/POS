@@ -15,6 +15,8 @@ module.exports=async function reopen(page,db,open){
     await press('F2');await page.keyboard.type('Cro');await press('Enter');
     await page.waitForSelector('#kb-save:enabled');
     await press('F9');await page.waitForSelector('#cash-given',{visible:true});
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+    await page.keyboard.type('100');
     await press('Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
     await page.setOfflineMode(true);
@@ -71,6 +73,9 @@ module.exports=async function reopen(page,db,open){
     const tamil=require('../../../languages/ta.json');
     await page.waitForFunction((title,button)=>document.querySelector('#desktop-recovery-title').textContent===title &&
         document.activeElement.textContent===button,{timeout:10000},tamil.lang_pending_submissions,tamil.lang_retry);
+    const cash=await page.$$eval('#desktop-order-recovery .recovery-cash bdi',els=>els.map(el=>el.textContent));
+    assert.deepEqual(cash,[100,60].map(n=>new Intl.NumberFormat('ta',{style:'currency',currency:'INR'}).format(n)));
+    assert.ok((await page.$eval('.recovery-cash',el=>el.textContent)).includes(tamil.lang_captain_change_to_return));
     await shot('pending-review');
     const request=page.waitForRequest(r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST',{timeout:10000});
     await press('Enter');
@@ -78,5 +83,7 @@ module.exports=async function reopen(page,db,open){
     await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden,{timeout:12000});
     assert.equal((await pending()).length,0);
     assert.deepEqual(await counts(),[1,1]);
+    const sale=await db.collection('sales').findOne({});
+    assert.deepEqual([sale.cash_received,sale.change_due],[100,60]);
     console.log('Offline reopen, localized handoff, one intentional retry and one sale and stock entry passed');
 };
