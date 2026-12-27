@@ -416,20 +416,23 @@ PosnicPro.kothistory = {
             ['pending','cancelled','rejected'].includes(sale.order_state) ||
             !Array.isArray(sale.items) || !sale.items.length) return unavailable();
 
-        const label = $('<label>').text(t('lang_note_reason','Note / reason')).appendTo(footer);
+        const label = $('<label>').text(options.requireReason ? t('lang_reason_required','Reason (required)') :
+            t('lang_note_reason','Note / reason')).appendTo(footer);
         const reason = $('<textarea maxlength="200" rows="1" dir="auto">').appendTo(label);
         if (options.requireReason) {
-            reason.prop('required',true).on('input',()=>reason[0].setCustomValidity(''));
-            label.prepend('* ');
+            reason.attr('name','reason').prop('required',true).on('input',()=>reason[0].setCustomValidity(''));
         }
         if (options.reasons?.length) {
+            const warning = $('<span role="alert">').insertAfter(reason);
+            reason.on('input',()=>warning.empty());
             const templates = $('<details>').appendTo(footer);
             $('<summary>').text(t('lang_template','Template')).appendTo(templates);
             for (const value of options.reasons) {
                 $('<button type="button">').text(value).on('click',()=>{
-                    reason.val(value).trigger('input');
+                    const error = options.appendTemplate(reason[0],value);
                     templates.prop('open',false);
                     reason.trigger('focus');
+                    warning.text(error);
                 }).appendTo(templates);
             }
         }
@@ -439,7 +442,7 @@ PosnicPro.kothistory = {
             if (!ticket[0].open || this.viewLoading || confirm.prop('disabled')) return;
             if (!valid()) return unavailable();
             if (options.requireReason && !reason.val().trim()) {
-                reason[0].setCustomValidity(t('lang_note_reason','Note / reason') + ' *');
+                reason[0].setCustomValidity(t('lang_a_reason_is_required','A reason is required'));
                 reason[0].reportValidity();
                 return;
             }

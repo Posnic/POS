@@ -641,6 +641,44 @@ test('partial cancellation preserves the kitchen note without exposing cooking c
  }finally{h.close();}
 });
 
+test('reason shortcuts follow the operator language and keep a hand-written explanation',async t=>{
+ const h=setup();
+ t.after(()=>h.close());
+ const P=h.w.PosnicPro,doc=h.w.document;
+ const keys=['lang_kot_reason_customer_request','lang_kot_reason_entry_error','lang_kot_reason_duplicate_order',
+    'lang_item_unavailable','lang_kot_reason_customer_left'];
+ const packs=fs.readdirSync('languages').filter(file=>file.endsWith('.json') && (!file.startsWith('_') || file==='_english.json'));
+ assert.ok(packs.includes('ar.json') && packs.includes('ta.json') && packs.includes('zh-TW.json'));
+ h.app.showDataTablePage();await flush();await h.click('table');
+ let options;
+ P.kothistory={cancel:(_id,_origin,_valid,_refresh,config)=>options=config};
+ for(const file of packs){
+    const pack=JSON.parse(fs.readFileSync('languages/'+file,'utf8'));
+    const labels=keys.map(key=>pack[key]);
+    assert.ok(labels.every(label=>label?.trim() && label.length<=200),file);
+    assert.equal(new Set(labels).size,5,file);
+    P.i18n.t=(key,fallback)=>pack[key]||fallback;
+    options=null;
+    await h.click('actions');await h.click('cancel');
+    assert.deepEqual(Array.from(options.reasons),labels,file);
+ }
+ const ar=JSON.parse(fs.readFileSync('languages/ar.json','utf8'));
+ P.i18n.t=(key,fallback)=>ar[key]||fallback;
+ await h.click('cancelLine');
+ const d=doc.querySelector('dialog'),field=d.querySelector('[name=reason]');
+ const shortcut=d.querySelector('[data-template]');
+ assert.equal(shortcut.textContent,ar[keys[0]]);
+ field.value='Table 12';
+ shortcut.click();shortcut.click();
+ assert.equal(field.value,'Table 12\n'+ar[keys[0]]);
+ field.value='x'.repeat(199);
+ shortcut.click();
+ assert.equal(field.value,'x'.repeat(199));
+ assert.match(d.querySelector('[role=alert]').textContent,/\/200/);
+ assert.equal(doc.activeElement,field);
+ assert.ok(!h.calls.some(c=>c.method==='put'||c.method==='post'));
+});
+
 test('cancellation reason shortcut fills the reason without submitting the order',async()=>{
  const h=setup();try{h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('cancelLine');
  const d=h.w.document.querySelector('dialog');d.querySelector('[data-template="Item unavailable"]').click();

@@ -195,7 +195,23 @@ module.exports = async function diningEntry(page,{db,origin}) {
                 await page.click(dialog+' summary');
                 await page.focus(dialog+' details button');
                 await page.keyboard.press('Enter');
-                assert.equal(await page.$eval(dialog+' textarea:focus',el=>el.value),'Customer requested');
+                const reason=dialog+' textarea';
+                assert.equal(await page.$eval(reason+':focus',el=>el.value),'Customer requested');
+                await page.type(reason,'\nTable 6');
+                await page.click(dialog+' summary');
+                await page.click(dialog+' details button');
+                assert.equal(await page.$eval(reason,el=>el.value),'Customer requested\nTable 6');
+                await page.click(dialog+' summary');
+                await page.click(dialog+' details button:nth-of-type(3)');
+                assert.equal(await page.$eval(reason,el=>el.value),'Customer requested\nTable 6\nDuplicate order');
+                await page.type(reason,'x'.repeat(200));
+                const full=await page.$eval(reason,el=>el.value);
+                assert.equal(full.length,200);
+                await page.click(dialog+' summary');
+                await page.click(dialog+' details button:nth-of-type(4)');
+                assert.equal(await page.$eval(reason+':focus',el=>el.value),full);
+                assert.match(await page.$eval(dialog+' [role=alert]',el=>el.textContent),/\/200/);
+                console.log('STATE quick reasons retained typed text, skipped duplicates and refused overflow');
             }
             await page.keyboard.press('Escape');
             await page.waitForSelector(trigger+':focus');

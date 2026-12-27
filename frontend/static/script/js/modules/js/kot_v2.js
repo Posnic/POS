@@ -97,7 +97,27 @@
     function notify(message) {
         P.alert('info', message);
     }
-    const cancellationReasons = ['Customer requested', 'Entered by mistake', 'Duplicate order', 'Item unavailable', 'Customer left'];
+    const cancellationReasons = () => [
+        P.i18n.t('lang_kot_reason_customer_request','Customer requested'),
+        P.i18n.t('lang_kot_reason_entry_error','Entered by mistake'),
+        P.i18n.t('lang_kot_reason_duplicate_order','Duplicate order'),
+        P.i18n.t('lang_item_unavailable','Item unavailable'),
+        P.i18n.t('lang_kot_reason_customer_left','Customer left'),
+    ];
+    // Preserve the operator's own words. Repeating a shortcut never repeats a line.
+    function appendTemplate(field, value) {
+        const text = field.value.trim() ? field.value : '';
+        if (text.split('\n').some(line => line.trim() === value)) return '';
+        const next = text + (text && !text.endsWith('\n') ? '\n' : '') + value;
+        if (next.length > field.maxLength) {
+            const label = field.name === 'reason' ? P.i18n.t('lang_note_reason','Note / reason') :
+                P.i18n.t('lang_kot_workspace_note','Kitchen note');
+            return label + ' · ' + next.length + '/' + field.maxLength;
+        }
+        field.value = next;
+        field.dispatchEvent(new Event('input', {bubbles:true}));
+        return '';
+    }
     const templates = (values, name) =>
         '<div class="kv2-templates">' +
         values
@@ -200,20 +220,10 @@
             if (b) {
                 const field = d.querySelector('[name=' + b.dataset.field + ']');
                 const choices = b.closest('.kv2-note-templates');
-                if (choices) {
-                    const value = b.dataset.template;
-                    if (!field.value.split('\n').some(line => line.trim() === value)) {
-                        const next = field.value + (field.value && !field.value.endsWith('\n') ? '\n' : '') + value;
-                        if (next.length > field.maxLength) {
-                            d.querySelector('[role=alert]').textContent =
-                                P.i18n.t('lang_kot_workspace_note','Kitchen note') + ' · ' + next.length + '/' + field.maxLength;
-                            field.focus();
-                            return;
-                        }
-                        field.value = next;
-                    }
-                    choices.open = false;
-                    d.querySelector('[role=alert]').textContent = '';
+                if (choices || field.name === 'reason' || field.name === 'note') {
+                    const error = appendTemplate(field,b.dataset.template);
+                    d.querySelector('[role=alert]').textContent = error;
+                    if (!error && choices) choices.open = false;
                 } else field.value = b.dataset.template;
                 field.focus();
             }
@@ -1679,7 +1689,7 @@ default: return text; } };
         if (!original) throw new Error('Refresh the order before editing.');
         dialog(
             (cancelling ? PosnicPro.i18n.t('lang_cancel_item', 'Cancel item: ') : PosnicPro.i18n.t('lang_edit_title', 'Edit ')) + line.name,
-            `<label>Quantity for this round<input name="qty" type="number" min="${line.served}" step="1" required value="${cancelling ? line.served : line.quantity}"></label>${cancelling ? "" : `<label>Kitchen note<textarea name="note" maxlength="500">${esc(line.note)}</textarea></label>${templates(['No onion', 'Less spicy', 'Less oil'], 'note')}`}<label>Reason for reducing or removing<textarea name="reason" maxlength="200" ${cancelling ? 'required' : ''}></textarea></label>${templates(cancellationReasons, 'reason')}`,
+            `<label>Quantity for this round<input name="qty" type="number" min="${line.served}" step="1" required value="${cancelling ? line.served : line.quantity}"></label>${cancelling ? "" : `<label>Kitchen note<textarea name="note" maxlength="500">${esc(line.note)}</textarea></label>${templates(['No onion', 'Less spicy', 'Less oil'], 'note')}`}<label>Reason for reducing or removing<textarea name="reason" maxlength="200" ${cancelling ? 'required' : ''}></textarea></label>${templates(cancellationReasons(), 'reason')}`,
             async (f) => {
                 const qty = Number(f.get('qty')),
                     note = cancelling ? line.note : String(f.get('note'));
@@ -2114,7 +2124,7 @@ default: return text; } };
                                         root()?.querySelector('.kv2-order [data-action="actions"]');
                                     (retry || root()?.querySelector('[data-action="refresh"]'))?.focus();
                                 });
-                            }, {reasons:cancellationReasons, requireReason:true});
+                            }, {reasons:cancellationReasons(), appendTemplate, requireReason:true});
                         }
                     });
                 };
