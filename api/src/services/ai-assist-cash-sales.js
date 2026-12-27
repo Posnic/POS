@@ -307,7 +307,7 @@ function deferredBasket(question) {
 // An explicit review request is never a tender, hold or payment instruction.
 function cashReviewRequest(question) {
   const match =
-    /^(?:(?:can|could|would) you |please )?(?:make|prepare|create|start) (?:a |the )?cash (?:bill|sale) for (.+?)(?:,? and (?:leave|keep) (?:it|the bill) for review| for (?:my )?review(?: only)?)$/i.exec(
+    /^(?:(?:can|could|would) you |please )?(?:make|prepare|create|start) (?:a |the )?cash (?:bill|sale) for (.+?)(?:,? and (?:(?:leave|keep) (?:it|the bill)|set (?:it|the bill) aside) for (?:review|checking)| for (?:my )?review(?: only)?)$/i.exec(
       question.trim().replace(/[?.!]+$/, '')
     );
   if (
@@ -1353,6 +1353,7 @@ async function propose(
     const linesText =
       bundle?.lines ??
       (await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText, {
+        shortPlurals: Boolean(reviewOnly),
         deferChoices: true,
         forSale: true,
         channel: 'pos',

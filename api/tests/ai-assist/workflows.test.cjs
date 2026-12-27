@@ -82895,3 +82895,29 @@ test('Basket questions prepare a cash review only on explicit request and cancel
  }
  assert.deepEqual(await snapshot(),before);
 });
+
+test('Basket questions respect exact plural items and access for stock, estimates and reviews',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,stock_management:true}});
+ await item('T-A',{name:'Tea',selling_price:20,tax:0,available_quantity:4,track_inventory:true});
+ const price='Could you give me a price for three teas without creating an invoice?';
+ const enough='Can we get five teas for this order?';
+ const bill='Could you create a cash bill for two teas and set it aside for checking?';
+ for(const [name,stock,total] of [['Tea',4,20],['Teas',8,31]]){
+  if(name==='Teas')await item('T-B',{name,selling_price:total,tax:0,available_quantity:stock,track_inventory:true});
+  const estimate=await ask(price);
+  assert.equal(estimate.intent,'price_estimate');
+  assert.equal(estimate.presentation.rows[0][3],'INR '+(3*total).toFixed(2));
+  assert.deepEqual((await ask(enough)).presentation.rows,[[name,5,stock,stock===4?'Short by 1':'Available']]);
+  const review=await ask(bill);
+  assert.equal(review.receipt_summary.review_items,true);
+  assert.equal(review.receipt_summary.total,2*total);
+  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false,'access.sales.read':false,'access.sales.write':false}});
+ for(const question of [price,enough,bill])await post('ask',{question},{bearer:staffToken,status:403});
+});

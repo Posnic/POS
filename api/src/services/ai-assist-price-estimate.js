@@ -1259,18 +1259,26 @@ async function hiddenMenuItems(req, question, prefs) {
 // A spoken quantity can follow the item. Keep the entire item name and
 // validate the requested count before passing it to the stock calculator.
 function orderCoverage(text) {
+  const order =
+    /^(?:can|could) (?:we|i) (?:get|supply|provide|fill|cover) (.+?) for (?:this|the|that|my|our) order$/i.exec(
+      text
+    );
+  const counted = order && countedItem(order[1]);
   const match =
+    !order &&
     /^(?:is there|do (?:we|you|i) have|have (?:we|you) got) enough (?:stock of )?(.+?) for (?:an? order of )?(.+)$/i.exec(
       text
     );
-  if (!match) return;
-  const name = match[1].trim();
-  const qty = standaloneQuantity(match[2].toLowerCase().replace(/ (?:units?|pieces?)$/, ''));
+  if (!counted && !match) return;
+  const name = (counted ? counted.name : match[1]).trim();
+  const qty = counted
+    ? counted.quantity
+    : standaloneQuantity(match[2].toLowerCase().replace(/ (?:units?|pieces?)$/, ''));
   if (
     !validQuantity(qty) ||
     !name ||
     name.length > 120 ||
-    /[,;+\n]|\b(?:it|this|that|them|stock|items?|products?|orders?|sales?|payments?|branches?|outlets?|and|or|except|today|tomorrow|yesterday)\b/i.test(
+    /[,;+\n]|\b(?:it|this|that|them|stock|items?|products?|orders?|sales?|payments?|branches?|outlets?|and|or|except|if|unless|without|at|reserve|hold|sell|pay|today|tomorrow|yesterday)\b/i.test(
       name
     )
   )
@@ -1613,7 +1621,7 @@ async function fromChat(req, question, prefs, selected) {
             forSale: true,
             deferChoices: true,
             channel: 'pos',
-            stockTarget: !!target,
+            shortPlurals: Boolean(target || estimate),
           });
   const stockLanguage = local?.language || selected?.stockLanguage;
   const labels = onHand && inventoryLanguage.labels(req, prefs, stockLanguage);
