@@ -1682,15 +1682,63 @@ default: return text; } };
             );
         return modal;
     }
-    function editLine(lineId, cancelling = false) {
+    function floorReviewContext(sale, trigger) {
+        const scope = scopeKey(), route = location.hash, user = P.local.get('userid');
+        const valid = () => state.sale === sale && !state.draft && trigger.isConnected &&
+            scopeKey() === scope && location.hash === route && P.local.get('userid') === user &&
+            (!P.aclLoaded?.() || (P.checkAccess('sales','read') && P.checkAccess('sales','write')));
+        const finish = success => {
+            if (success) P.restaurantFeedback?.play('cancelled');
+            run(async () => {
+                const restore = document.activeElement === trigger;
+                await refresh();
+                if (!restore || location.hash !== route || scopeKey() !== scope ||
+                    document.activeElement !== document.body) return;
+                const retry = String(state.sale?._id) === String(sale._id) &&
+                    root()?.querySelector('.kv2-order [data-action="actions"]');
+                (retry || root()?.querySelector('[data-action="refresh"]'))?.focus();
+            });
+        };
+        return {valid, finish};
+    }
+    function reviewFloorCancellation(sale, trigger, context, reason) {
+        const {valid, finish} = context;
+        const options = {reasons:cancellationReasons(), appendTemplate, requireReason:true};
+        if (!P.kothistory?.cancel || !valid() || P.kothistory.viewLoading ||
+            document.getElementById('kot-history-detail'))
+            throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
+        if (reason === undefined) return P.kothistory.cancel(sale._id, trigger, valid, finish, options);
+        // Keep the exact revision used to decide that the basket would be empty.
+        // A late addition must invalidate consent, never expand its scope.
+        if (!sale.order_revision || !(Date.parse(sale.order_revision)>0))
+            throw new Error(P.i18n.t('lang_refresh_orders','Refresh orders'));
+        P.kothistory.showHistoryTicket(sale, trigger, valid, {refresh:finish,options:{...options,reason}});
+    }
+    function editLine(trigger, cancelling = false) {
+        const lineId = trigger.dataset.line;
         const sale = state.sale,
             line = sale.restaurant_details.rounds.flatMap((r) => r.items).find((l) => l.id === lineId),
             original = originalLine(sale, line);
         if (!original) throw new Error('Refresh the order before editing.');
-        dialog(
-            (cancelling ? PosnicPro.i18n.t('lang_cancel_item', 'Cancel item: ') : PosnicPro.i18n.t('lang_edit_title', 'Edit ')) + line.name,
-            `<label>Quantity for this round<input name="qty" type="number" min="${line.served}" step="1" required value="${cancelling ? line.served : line.quantity}"></label>${cancelling ? "" : `<label>Kitchen note<textarea name="note" maxlength="500">${esc(line.note)}</textarea></label>${templates(['No onion', 'Less spicy', 'Less oil'], 'note')}`}<label>Reason for reducing or removing<textarea name="reason" maxlength="200" ${cancelling ? 'required' : ''}></textarea></label>${templates(cancellationReasons(), 'reason')}`,
+        const context = floorReviewContext(sale,trigger);
+        const t = (key,fallback)=>P.i18n.t(key,fallback);
+        const save = t('lang_save_changes','Save changes');
+        const modal = dialog(
+            (cancelling ? t('lang_cancel_item','Cancel item:') : t('lang_edit_title','Edit')) + ' ' + line.name,
+            '<label>' + esc(t('lang_quantity','Quantity')) + ' · <bdi dir="ltr" data-quantity-change></bdi>' +
+            '<input name="qty" type="number" min="' + esc(line.served) + '" step="1" required value="' +
+            esc(cancelling ? line.served : line.quantity) + '"></label>' +
+            '<strong role="status" data-last-dish hidden></strong>' +
+            (cancelling ? '' : '<label>' + esc(t('lang_kot_workspace_note','Kitchen note')) +
+                '<textarea name="note" maxlength="500">' + esc(line.note) + '</textarea></label>' +
+                noteTemplates(['No onion', 'Less spicy', 'Less oil'])) +
+            '<details class="kv2-note-templates" data-reason-panel><summary>' +
+            esc(t('lang_reason_for_change','Reason for this change')) + '</summary>' +
+            '<label><span data-reason-label></span><textarea name="reason" dir="auto" maxlength="200"></textarea></label>' +
+            '<details class="kv2-note-templates"><summary>' + esc(t('lang_template','Template')) +
+            '</summary>' + templates(cancellationReasons(), 'reason') + '</details></details>',
             async (f) => {
+                if (!context.valid()) throw new Error(t('lang_unavailable','Unavailable'));
                 const qty = Number(f.get('qty')),
                     note = cancelling ? line.note : String(f.get('note'));
                 if (!Number.isInteger(qty) || qty < line.served || qty < 0) throw new Error('Check the quantity.');
@@ -1704,7 +1752,7 @@ default: return text; } };
                     return;
                 }
                 if (qty < line.quantity && !String(f.get('reason')).trim())
-                    throw new Error('Enter a reason for reducing the quantity.');
+                    throw new Error(t('lang_a_reason_is_required','A reason is required'));
                 // Older clients share one bill line across multiple kitchen rounds.
                 // Their reduction contract removes the newest outstanding portion first.
                 const shared = sale.restaurant_details.rounds
@@ -1724,16 +1772,41 @@ default: return text; } };
                         return edit;
                     })
                     .filter((l) => l.quantity > 0);
-                // Cancelling the final dish closes the order through the audited cancellation path.
+                if (!items.length) {
+                    reviewFloorCancellation(sale,trigger,context,String(f.get('reason')));
+                    return;
+                }
                 await api('post', 'sales/updateOrder', {
-                    ...P.kotWorkspace.editPayload(sale, items.length ? items : sale.items.map(i => P.kot.editLine(i))),
-                    ...(!items.length ? {status: 'cancelled'} : {}),
+                    ...P.kotWorkspace.editPayload(sale, items),
                     change_reason: f.get('reason'),
                 });
                 await refresh();
             },
-            'Save changes',
+            save,
         );
+        const quantity = modal.querySelector('[name=qty]');
+        const warning = modal.querySelector('[data-last-dish]');
+        modal.querySelector('footer [data-close]').textContent = t('lang_back','Back');
+        const panel = modal.querySelector('[data-reason-panel]');
+        const reason = panel.querySelector('[name=reason]');
+        const updateImpact = () => {
+            const reducing = cancelling || quantity.valueAsNumber < line.quantity;
+            modal.querySelector('[data-quantity-change]').textContent =
+                line.quantity + (quantity.value && quantity.valueAsNumber !== Number(line.quantity) ? ' → ' + quantity.value : '');
+            if (reducing || reason.value) panel.open = true;
+            else if (reason.required) panel.open = false;
+            panel.querySelector('summary').hidden = reducing;
+            reason.required = reducing;
+            panel.querySelector('[data-reason-label]').textContent = reducing ?
+                t('lang_reason_required','Reason (required)') : t('lang_note_reason','Note / reason');
+            const last = quantity.valueAsNumber === 0 && Number(original.item_quantity) === Number(line.quantity) &&
+                !sale.items.some(i=>i!==original && Number(i.item_quantity)>0);
+            warning.hidden = !last;
+            warning.textContent = last ? t('lang_cancel_whole_order','Cancel the whole order') + ' · ' + (sale.sales_id || sale._id) : '';
+            modal.querySelector('[type=submit]').textContent = last ? t('lang_review_change','Review change') : save;
+        };
+        quantity.addEventListener('input',updateImpact);
+        updateImpact();
     }
     function taxBreakdown(sale) {
         const groups = new Map();
@@ -2050,8 +2123,8 @@ default: return text; } };
                     await refresh();
                     });
                 }
-            } else if (a === 'cancelLine') editLine(b.dataset.line, true);
-            else if (a === 'editLine') editLine(b.dataset.line);
+            } else if (a === 'cancelLine') editLine(b, true);
+            else if (a === 'editLine') editLine(b);
             else if (a === 'customer') customer();
             else if (a === 'notes') await P.kotWorkspace.notes(s._id);
             else if (a === 'move' || a === 'merge') await P.kotWorkspace.move(s._id, a === 'merge');
@@ -2105,27 +2178,8 @@ default: return text; } };
                         else if (v.dataset.action === 'handover') await P.kotWorkspace.handover(s._id);
                         else if (v.dataset.action === 'split') await P.kotWorkspace.split(paymentTable(s));
                         else if (v.dataset.action === 'transfer') await P.kotWorkspace.transfer(s._id);
-                        else if (v.dataset.action === 'cancel') {
-                            const user = P.local.get('userid');
-                            const valid = () => state.sale === s && !state.draft && b.isConnected &&
-                                scopeKey() === actionScope && location.hash === actionRoute &&
-                                P.local.get('userid') === user && (!P.aclLoaded?.() ||
-                                    (P.checkAccess('sales','read') && P.checkAccess('sales','write')));
-                            if (!P.kothistory?.cancel || !valid())
-                                throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
-                            P.kothistory.cancel(s._id, b, valid, success => {
-                                if (success) P.restaurantFeedback?.play('cancelled');
-                                run(async () => {
-                                    const restore = document.activeElement === b;
-                                    await refresh();
-                                    if (!restore || location.hash !== actionRoute || scopeKey() !== actionScope ||
-                                        document.activeElement !== document.body) return;
-                                    const retry = String(state.sale?._id) === String(s._id) &&
-                                        root()?.querySelector('.kv2-order [data-action="actions"]');
-                                    (retry || root()?.querySelector('[data-action="refresh"]'))?.focus();
-                                });
-                            }, {reasons:cancellationReasons(), appendTemplate, requireReason:true});
-                        }
+                        else if (v.dataset.action === 'cancel')
+                            reviewFloorCancellation(s, b, floorReviewContext(s,b));
                     });
                 };
             }

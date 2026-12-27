@@ -185,7 +185,40 @@ module.exports = async function diningEntry(page,{db,origin}) {
             await page.keyboard.press('Enter');
             return (await reply).json();
         };
+        const reviewLast=async action=>{
+            const control='.kv2-order [data-action='+action+']';
+            await page.focus(control);
+            await page.keyboard.press('Enter');
+            const editor='.kv2-dialog[open]';
+            const qty=editor+' [name=qty]';
+            await page.waitForSelector(qty+':focus',{timeout:5000});
+            assert.equal(await page.$eval(qty,el=>el.value),action==='editLine'?'2':'0');
+            assert.equal(await page.$eval(editor+' [data-reason-panel]',el=>el.open),action==='cancelLine');
+            assert.equal(await page.$eval(editor+' footer [data-close]',el=>el.textContent),'Back');
+            await page.keyboard.press('1');
+            assert.ok(await page.$(editor+' [data-last-dish][hidden]'));
+            await page.keyboard.press('Backspace');
+            await page.keyboard.press('0');
+            assert.ok(await page.$(editor+' [data-last-dish]:not([hidden])'));
+            assert.equal(await page.$eval(editor+' [data-quantity-change]',el=>el.textContent),'2 → 0');
+            assert.ok(await page.$(editor+' [data-reason-panel][open] textarea:required'));
+            assert.equal(await page.$eval(editor+' [type=submit]',el=>el.textContent),'Review change');
+            await page.type(editor+' [name=reason]','Wrong table');
+            if(action==='cancelLine')await snap('line-edit');
+            await page.focus(editor+' [type=submit]');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(dialog+' header button:focus',{timeout:5000});
+            assert.equal(await page.$eval(dialog+' textarea',el=>el.value),'Wrong table');
+            assert.equal((await tickets.findOne(filter)).sale_process,'KOT');
+            assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[]);
+        };
         try{
+            if(floorReview){
+                await reviewLast('editLine');
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('.kv2-order [data-action=editLine]:focus',{timeout:5000});
+                console.log('STATE last dish edit reviewed and kept with focus restored');
+            }
             await open();
             await snap('table-review');
             if(floorReview){
@@ -219,7 +252,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
             await page.keyboard.press('Enter');
             await page.waitForSelector(trigger+':focus');
             assert.equal((await tickets.findOne(filter)).sale_process,'KOT');
-            await open();
+            if(floorReview)await reviewLast('cancelLine');
+            else await open();
             await tickets.updateOne(filter,{$set:{updated_date:new Date(),sales_total:90},
                 $push:{items:{...line,line_id:'second',item_name:'Late addition',item_quantity:1}}});
             assert.equal((await cancel()).message,'order_changed');

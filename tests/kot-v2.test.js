@@ -589,13 +589,58 @@ test('required guests cannot be omitted in the dine-in picker and takeaway stays
  }finally{setup.guestsRequired=false;h.close();}
 });
 
-test('cancel item requires a reason and cancelling the last dish uses audited order cancellation',async()=>{
- const h=setup();try{h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('cancelLine');
- const d=h.w.document.querySelector('dialog'),form=d.querySelector('form');assert.equal(d.querySelector('[name=qty]').value,'0');assert.equal(d.querySelector('[name=reason]').required,true);assert.equal(d.querySelector('[name=note]'),null);assert.equal(d.querySelector('[data-template="No onion"]'),null);assert.equal(d.querySelectorAll('[data-template]').length,5);
- form.dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.calls.filter(c=>c.method==='post').length,0);
- d.querySelector('[name=reason]').value='Customer changed their mind';form.dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
- const sent=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(sent.body.status,'cancelled');assert.equal(sent.body.change_reason,'Customer changed their mind');assert.equal(sent.body.items[0].quantity,2);
- }finally{h.close();}
+test('zeroing the last dish from edit or cancel requires review of that exact revision',async t=>{
+ const h=setup();
+ t.after(()=>h.close());
+ const doc=h.w.document,P=h.w.PosnicPro;
+ h.w.eval(fs.readFileSync('frontend/static/script/js/modules/js/kothistory.js','utf8'));
+ P.posCan=()=>true;
+ h.sale.order_revision=h.sale.updated_date;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ for(const action of ['editLine','cancelLine']){
+    await h.click(action);
+    const d=doc.querySelector('dialog'),qty=d.querySelector('[name=qty]');
+    const warning=d.querySelector('[data-last-dish]'),submit=d.querySelector('[type=submit]');
+    assert.equal(qty.value,action==='cancelLine'?'0':'2');
+    assert.equal(warning.hidden,action!=='cancelLine');
+    assert.equal(d.querySelector('[data-reason-panel]').open,action==='cancelLine');
+    assert.equal(d.querySelector('footer [data-close]').textContent,'Back');
+    assert.equal(d.querySelector('[name=note]')===null,action==='cancelLine');
+    assert.equal(d.querySelectorAll('[data-field=reason]').length,5);
+    assert.ok(!d.querySelector('[data-field=reason]').closest('details').open);
+    qty.value='1';qty.dispatchEvent(new h.w.Event('input'));
+    assert.ok(warning.hidden);assert.equal(submit.textContent,'Save changes');
+    assert.equal(d.querySelector('[data-quantity-change]').textContent,'2 → 1');
+    assert.ok(d.querySelector('[data-reason-panel]').open);
+    assert.ok(d.querySelector('[name=reason]').required);
+    qty.value='0';qty.dispatchEvent(new h.w.Event('input'));
+    assert.ok(!warning.hidden);assert.equal(submit.textContent,'Review change');
+    submit.click();await flush();
+    assert.ok(d.open);assert.equal(doc.querySelector('#kot-history-detail'),null);
+    d.querySelector('[name=reason]').value='Customer changed their mind';
+    submit.click();await flush();
+    const ticket=doc.querySelector('#kot-history-detail');
+    assert.equal(ticket.querySelector('textarea').value,'Customer changed their mind');
+    assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').length,0);
+    if(action==='editLine')ticket.querySelector('header button').click();
+    else ticket.querySelector('[data-confirm-cancel]').click();
+    await flush();
+ }
+ const sent=h.calls.filter(c=>c.url==='sales/updateOrder');
+ assert.equal(sent.length,1);assert.equal(sent[0].body.status,'cancelled');
+ assert.equal(sent[0].body.seen_at,h.sale.order_revision);
+ assert.equal(sent[0].body.change_reason,'Customer changed their mind');assert.equal(sent[0].body.items[0].quantity,2);
+});
+test('a switched ticket cannot be reduced or cancelled from a previous dish editor',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('cancelLine');
+ const d=h.w.document.querySelector('dialog');
+ d.querySelector('[name=reason]').value='Duplicate';
+ d.querySelector('[name=qty]').value='1';
+ h.app.state.sale={...h.sale,_id:'other'};
+ d.querySelector('[type=submit]').click();await flush();
+ assert.equal(d.querySelector('[role=alert]').textContent,'Unavailable');
+ assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').length,0);
 });
 test('cancelling one dish preserves the other dishes and sends the reason',async()=>{
  const h=setup();try{h.sale.items.push({item_id:'rice',line_id:'rice',item_quantity:1,item_price:50});h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('cancelLine');

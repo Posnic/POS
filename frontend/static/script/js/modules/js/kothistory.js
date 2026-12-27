@@ -420,7 +420,7 @@ PosnicPro.kothistory = {
             t('lang_note_reason','Note / reason')).appendTo(footer);
         const reason = $('<textarea maxlength="200" rows="1" dir="auto">').appendTo(label);
         if (options.requireReason) {
-            reason.attr('name','reason').prop('required',true).on('input',()=>reason[0].setCustomValidity(''));
+            reason.val(options.reason || '').attr('name','reason').prop('required',true).on('input',()=>reason[0].setCustomValidity(''));
         }
         if (options.reasons?.length) {
             const warning = $('<span role="alert">').insertAfter(reason);
