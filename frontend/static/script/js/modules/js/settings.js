@@ -1131,7 +1131,6 @@ PosnicPro.settings = {
                  * allows one, every time this screen loaded.
                  */
                 PosnicPro.settings.showTableOrderLimit(data.table_order_limit ?? 1);
-                PosnicPro.settings.loadRestaurantRequirements();
                 $('#staff_shifts_enable').prop('checked', data.staff_shifts_enable !== false);
                 $('#sales_team_enable').prop('checked', data.sales_team_enable === true);
                 $('#staff_tips_enable').prop('checked', data.staff_tips_enable === true);
@@ -1702,7 +1701,15 @@ if ($wrapper.length) {
                 PosnicPro.stocklogs.viewLowStockDashboard();
                 PosnicPro.getBranchDropdownOption();
                 PosnicPro.denom.denomTable();
-                PosnicPro.tableOrders.tableOrdersTable();
+                // Direct tickets read the active floor separately. The setup list
+                // also closes open sidebars. Load it only when leaving ticket
+                // entry or when Settings opens and re-reads this branch.
+                const ticketOnly = window.location.hash.startsWith('#/kot_v2/') &&
+                    document.getElementById('settings')?.style.display === 'none';
+                if (!ticketOnly) {
+                    PosnicPro.settings.loadRestaurantRequirements();
+                    PosnicPro.tableOrders.tableOrdersTable();
+                }
                 /* Razorpay can only be offered once the shop's key is stored.
                    The switch was simply greyed out, which tells a shopkeeper
                    nothing about why or where to fix it - so the reason shows

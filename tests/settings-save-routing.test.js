@@ -7,6 +7,37 @@ const { JSDOM } = require('jsdom');
 const { blockAt } = require('./helpers/source-lookup');
 const source = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/settings.js'), 'utf8');
 
+test('a direct kitchen bill skips only the hidden table editor and keeps cash denominations', t => {
+    const dom = new JSDOM('<section id="settings" style="display:none"></section>', {
+        runScripts: 'outside-only', url: 'http://localhost/#/kot_v2/abc'
+    });
+    const w = dom.window;
+    t.after(() => w.close());
+    const calls = [];
+    w.PosnicPro = {
+        denom: { denomTable: () => calls.push('cash') },
+        settings: { loadRestaurantRequirements: () => calls.push('requirements') },
+        tableOrders: { tableOrdersTable: () => calls.push('tables') }
+    };
+    const view = blockAt(source, '    viewSettings: function (');
+    const start = view.indexOf('PosnicPro.denom.denomTable();');
+    const end = view.indexOf('/* Razorpay', start);
+    assert.ok(start > 0 && end > start);
+    const load = w.eval('(function(){' + view.slice(start, end) + '})');
+    for (const [hash, display, expected] of [
+        ['#/kot_v2/abc', 'none', ['cash']],
+        ['#/kot_v2/abc', 'block', ['cash', 'requirements', 'tables']],
+        ['#/settings/tableorder', 'block', ['cash', 'requirements', 'tables']],
+        ['#/sales/new', 'none', ['cash', 'requirements', 'tables']]
+    ]) {
+        w.document.querySelector('#settings').style.display = display;
+        w.location.hash = hash;
+        calls.length = 0;
+        load();
+        assert.deepEqual(calls, expected);
+    }
+});
+
 test('printer settings and receipt design links open their own nested tabs', t => {
     const dom = new JSDOM(`<div id="settings"><div id="v-pills-general"></div>
         <div id="core_settings_tabs"><a href="#core-tab-print"></a></div>

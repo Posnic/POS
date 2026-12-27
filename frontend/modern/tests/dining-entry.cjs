@@ -300,6 +300,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
     // Confirm before the debounced response reaches the input.
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
+    const ticketURL=page.url();
     const ticketTitle='.kv2-order header h2';
     assert.ok(await page.$eval(ticketTitle+' .kv2-reference bdi',el=>el.textContent.endsWith('K-204')));
     const references=await page.$$eval('.kv2-table .kv2-reference bdi',els=>els.map(el=>el.textContent.slice(-5)).sort());
@@ -518,6 +519,10 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(reports.same,true);
     assert.equal(reports.count,1);
     assert.deepEqual(reports.selected,[String(shop._id)]);
+    const setupRequests=()=>page.evaluate(()=>performance.getEntriesByType('resource')
+        .map(entry=>new URL(entry.name).pathname)
+        .filter(path=>/\/(captain\/v1\/table-settings|setting\/getTableOrderAll)$/.test(path)));
+    assert.deepEqual(await setupRequests(),[],'ticket entry must not load the table editor');
     const edge=await page.$eval(back,b=>{
         const box=b.getBoundingClientRect();
         return {x:box.right-6,y:box.top+box.height/2,width:box.width};
@@ -576,4 +581,18 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const restored=await tickets.updateOne({...fixture,floor_closed_at:closedAt},{$unset:{floor_closed_at:''}});
         assert.equal(restored.modifiedCount,1);
     }
+    // Returning to Settings after a direct ticket must still fetch the active outlet.
+    await page.goto(ticketURL,{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'),{timeout:90000});
+    await page.evaluate(()=>{window.location.hash='#/settings/tableorder';});
+    await page.waitForFunction(()=>document.querySelector('#v-pills-tableorder')?.classList.contains('active') &&
+        document.querySelector('#save_restaurant_requirements')?.disabled===false &&
+        performance.getEntriesByType('resource').some(entry=>new URL(entry.name).pathname.endsWith('/setting/getTableOrderAll')) &&
+        Array.isArray(window.PosnicPro.tableOrders.allData),{timeout:45000});
+    const requests=await setupRequests();
+    assert.ok(requests.some(path=>path.endsWith('/setting/getTableOrderAll')));
+    assert.ok(requests.some(path=>path.endsWith('/captain/v1/table-settings')));
+    assert.equal(await page.evaluate(()=>window.PosnicPro.local.get('branch_id_set')),String(shop._id));
+    assert.equal(await tickets.countDocuments(),count);
+    console.log('STATE ticket skipped table editor, Settings restored requirements and table list for active branch');
 };
