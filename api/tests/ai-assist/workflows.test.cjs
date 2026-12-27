@@ -56830,10 +56830,10 @@ test('register count edits preserve one cash amount through refresh, close and A
   t.after(async()=>{
     if(!indexed && await registers.indexExists(index))await registers.dropIndex(index);
   });
-  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1}});
+  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1,register:1,cash_register_enable:1}});
   t.after(async()=>{
     const patch={$set:{},$unset:{}};
-    for(const name of ['currency','currencyCode','currencyDigits']){
+    for(const name of ['currency','currencyCode','currencyDigits','register','cash_register_enable']){
       if(Object.hasOwn(original,name))patch.$set[name]=original[name];
       else patch.$unset[name]='';
     }
@@ -56846,6 +56846,7 @@ test('register count edits preserve one cash amount through refresh, close and A
     await registers.deleteMany(scope);
     await branches.updateOne({_id:branch},{$set:{currency:currencyCode,currencyCode,currencyDigits}});
     const register_id=new ObjectId(),_id=new ObjectId();
+    await branches.updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id,register_name:'Corner'}]}});
     await registers.insertOne({...scope,_id,register_id,register_name:'Corner',current_user_id:owner,
       register_status:'Opened',register_opendate:new Date(),currencyCode,currencyDigits,opening_float:expected,
       countedAmount:[{paymenttype:'Cash',value:1}],register_sales:[],cashInOutDetail:[]});
@@ -56915,11 +56916,11 @@ test('register currency follows the session from live cash through close and var
   const index='one_open_session_per_register';
   const exists=await db.listCollections({name:'cashregister'}).hasNext();
   const indexed=exists && await registers.indexExists(index);
-  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1,register:1}});
+  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1,register:1,cash_register_enable:1}});
   t.after(async()=>{
     if(!indexed && await registers.indexExists(index))await registers.dropIndex(index);
     const restore={$set:{},$unset:{}};
-    for(const key of ['currency','currencyCode','currencyDigits','register']){
+    for(const key of ['currency','currencyCode','currencyDigits','register','cash_register_enable']){
       if(Object.hasOwn(original,key))restore.$set[key]=original[key];
       else restore.$unset[key]='';
     }
@@ -56941,7 +56942,7 @@ test('register currency follows the session from live cash through close and var
     const [opening_float,cash,refund,split,cashin_amount,cashout_amount]=parts;
     const register_Id=String(new ObjectId());
     // Exercise a configured till regardless of earlier tests' outlet settings.
-    await branches.updateOne({_id:branch},{$set:{register:[{register_id:new ObjectId(register_Id),register_name:'Main'}]}});
+    await branches.updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id:new ObjectId(register_Id),register_name:'Main'}]}});
     const opened=await repo.registeraddInsert({register_Id,register_name:'Main',opening_float});
     assert.equal(opened.status,true);
     const _id=new ObjectId(opened.data);
