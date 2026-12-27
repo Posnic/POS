@@ -185,6 +185,36 @@ async function start(client) {
         sellerClient=client;
     }
     const shift=session.registerId?{register_id:session.registerId}:{};
+    // Device-local references only. Never persist a replayable payment request.
+    const cashPrefix=['posnic.parked.cash.v1',session.branch,session.user,session.registerId||'-',
+        session.currency,session.digits,''].join('.');
+    const cashRecovery={
+        pending(){
+            check();
+            const entries=[];
+            for(const key of Object.keys(localStorage)){
+                if(!key.startsWith(cashPrefix))continue;
+                const id=key.slice(cashPrefix.length);
+                const {number,total}=JSON.parse(localStorage.getItem(key));
+                if(!/^[a-f0-9]{24}$/.test(id) || typeof number!=='string' || !number ||
+                    !Number.isFinite(total) || total<=0)throw Error();
+                entries.push({id,number,total});
+            }
+            return entries;
+        },
+        async verify({id,number,total}){
+            check();
+            const data=await catalogue({kind:'held-cash-status',saleId:id,
+                expectedUser:session.user,expectedBranch:session.branch});
+            check();
+            if(data.paid!==true || data.saleId!==id || data.bill!==number || data.total!==total ||
+                data.currency!==session.currency || data.digits!==session.digits)throw Error();
+        },
+        clear({id}){
+            check();
+            localStorage.removeItem(cashPrefix+id);
+        }
+    };
     // Only an explicit review from More requests a document price.
     function documentClient(access,invoice){
         if(!access)return undefined;
@@ -405,16 +435,25 @@ async function start(client) {
             hold(draft,total,key){
                 return submit(draft,total,key,null);
             },
-            async settleHold({id,cashRevision,total}){
+            cashRecovery,
+            async settleHold({id,number,cashRevision,total}){
                 check();
-                if(!cashRevision)throw Error('Review the parked sale.');
-                const result=await post('sales/keyboard-held-cash/'+id,{
-                    ...shift,expectedBranch:session.branch,expectedUser:session.user,
-                    currency:session.currency,digits:session.digits,revision:cashRevision,total
-                });
-                check();
-                if(result?.data?._id!==id || !result.data.sale_number)throw Error('Check Sales history.');
-                return result.data;
+                const key=cashPrefix+id;
+                if(!cashRevision || localStorage.getItem(key)!==null)throw Error();
+                localStorage.setItem(key,JSON.stringify({number,total}));
+                try{
+                    const result=await post('sales/keyboard-held-cash/'+id,{
+                        ...shift,expectedBranch:session.branch,expectedUser:session.user,
+                        currency:session.currency,digits:session.digits,revision:cashRevision,total
+                    });
+                    check();
+                    if(result?.data?._id!==id || !result.data.sale_number)throw Error();
+                    localStorage.removeItem(key);
+                    return result.data;
+                }catch(error){
+                    if(error.status===409 || error.status===403)localStorage.removeItem(key);
+                    throw error;
+                }
             },
             async previewHold(id){
                 check();

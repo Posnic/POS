@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,showPaymentStatus,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -129,6 +129,7 @@ export function mountHolds(root,{notes,showPaymentStatus,t=(_,fallback)=>fallbac
         inspectOnly=activeBasket;
         list.querySelector('p').textContent=inspectOnly?t('lang_read_only','Read only')+' · '+finish:ordinaryHint;
         search.value='';
+        readPendingCash();
         list.showModal();
         search.focus();
         load();
@@ -522,9 +523,81 @@ export function mountHolds(root,{notes,showPaymentStatus,t=(_,fallback)=>fallbac
             }
         }
     });
-    // Inspect without leaving the result list. Native modal focus restoration
-    // keeps the current query, loaded pages and selected line intact.
-    const pendingCash=new Set();
+    const pendingCash=new Map();
+    let recoveryUnavailable=false;
+    const checkCash=document.createElement('button');
+    checkCash.type='button';
+    checkCash.id='check-held-cash';
+    checkCash.hidden=true;
+    checkCash.textContent=t('lang_check_payment_status','Check payment status');
+    if(cashRecovery)list.querySelector('footer').prepend(checkCash);
+    function readPendingCash(){
+        if(!cashRecovery)return;
+        try{
+            const entries=cashRecovery.pending();
+            pendingCash.clear();
+            for(const info of entries)pendingCash.set(info.id,info);
+            recoveryUnavailable=false;
+        }catch{recoveryUnavailable=true;}
+        checkCash.hidden=!pendingCash.size && !recoveryUnavailable;
+    }
+    readPendingCash();
+    if(!checkCash.hidden)showPaymentStatus?.([t('lang_parked_title','Parked'),checkCash.textContent].join(' · '));
+    on(checkCash,'click',()=>{
+        readPendingCash();
+        if(checkCash.hidden){search.focus();return;}
+        const panel=document.createElement('dialog');
+        panel.className='parked-preview cash-review';
+        panel.setAttribute('aria-labelledby','cash-review-title');
+        panel.innerHTML='<h2 id="cash-review-title"></h2><p role="status"></p><section></section><footer><button></button></footer>';
+        panel.querySelector('h2').textContent=checkCash.textContent;
+        const close=panel.querySelector('footer button'),notice=panel.querySelector('p');
+        close.textContent=back.textContent;
+        close.onclick=()=>panel.close();
+        panel.onclose=()=>{
+            panel.remove();
+            readPendingCash();
+            if(list.open && checkCash.hidden)search.focus();
+        };
+        const warning=[t('lang_payment_unknown','Payment unknown'),t('lang_sales_history','Sales history')].join(' · ');
+        if(recoveryUnavailable)notice.textContent=warning;
+        for(const info of pendingCash.values()){
+            const action=document.createElement('button');
+            const label=[info.number,money(info.total)].join(' · ');
+            action.textContent=label;
+            action.onclick=async()=>{
+                if(panel.getAttribute('aria-busy'))return;
+                panel.setAttribute('aria-busy','true');
+                notice.textContent=t('lang_loading_3','Loading…');
+                action.setAttribute('aria-disabled','true');
+                try{
+                    await cashRecovery.verify(info);
+                    if(!panel.open || !panel.isConnected)return;
+                    cashRecovery.clear(info);
+                    const paid=[t('lang_paid','Paid'),t('lang_cash_title','Cash')].join(' · ');
+                    const result=[label,paid].join(' · ');
+                    const amount=document.createElement('strong');
+                    amount.textContent=money(info.total);
+                    const bill=document.createElement('bdi');
+                    bill.textContent=info.number;
+                    notice.replaceChildren(bill,amount,paid);
+                    if(!activeBasket)showPaymentStatus?.(result);
+                    action.remove();
+                    close.focus();
+                }catch{
+                    if(panel.open)notice.textContent=label+' · '+warning;
+                }finally{
+                    panel.removeAttribute('aria-busy');
+                    action.removeAttribute('aria-disabled');
+                }
+            };
+            panel.querySelector('section').append(action);
+        }
+        root.append(panel);
+        panel.showModal();
+        if(pendingCash.size===1 && !recoveryUnavailable)panel.querySelector('section button').click();
+    });
+
     // A lost reply can leave a paid ticket in the old list. Refresh on
     // either Back or Escape without replaying the payment or opening Classic.
     on(detail,'close',()=>{
@@ -554,7 +627,7 @@ export function mountHolds(root,{notes,showPaymentStatus,t=(_,fallback)=>fallbac
             if(pendingCash.has(id)){
                 edit.hidden=true;
                 alert.textContent=t('lang_check_payment_status','Check payment status');
-            }else if(!edit.hidden && info.cashRevision && settleHold){
+            }else if(!recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
                 collect.hidden=false;
                 collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
                 get('#resume-help').textContent=t('lang_captain_confirm_received','Confirm only after receiving the money.');
@@ -648,7 +721,8 @@ export function mountHolds(root,{notes,showPaymentStatus,t=(_,fallback)=>fallbac
                     alert.textContent=cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
                         t('lang_about_unavailable','Unavailable');
                 }else{
-                    pendingCash.add(info.id);
+                    pendingCash.set(info.id,info);
+                    checkCash.hidden=false;
                     alert.textContent=t('lang_payment_unknown','Payment unknown')+' · '+t('lang_check_payment_status','Check payment status');
                     showPaymentStatus?.([info.number,money(info.total),alert.textContent].join(' · '));
                 }

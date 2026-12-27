@@ -990,6 +990,12 @@
 .modern-sale .parked-preview > * { flex-shrink: 0; }
 .modern-sale .parked-preview > ul { margin-block: 8px; overflow: auto; min-block-size: 3em; flex-shrink: 1; }
 .modern-sale .parked-preview > footer { flex-wrap: wrap; }
+.modern-sale .cash-review :is(button,p) { overflow-wrap: anywhere; max-inline-size: 100%; }
+.modern-sale .cash-review section { display: grid; gap: 8px; overflow: auto; flex-shrink: 1; }
+.modern-sale .cash-review section:empty { display: none; }
+.modern-sale .cash-review section button { margin: 5px; min-block-size: 44px; }
+.modern-sale .cash-review p strong { display: block; font-size: 1.6em; font-variant-numeric: tabular-nums; margin-block: 6px; }
+.modern-sale .cash-review footer { margin-block-start: 12px; }
 .modern-sale .parked-preview #held-customer { margin-block: 0; }
 .modern-sale .parked-preview #held-time { overflow-wrap: anywhere; margin-block-start: 4px; }
 .modern-sale .parked-preview #held-note {

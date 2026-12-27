@@ -186,6 +186,49 @@ module.exports=async(page,{db},reload=false)=>{
                 assert.match(text,/check payment status/i);
                 assert.doesNotMatch(text,/no payment taken/i);
                 console.log('STATE dropped 200, refreshed list and payment warning');
+                await snap('after-loss');
+                await page.reload({waitUntil:'domcontentloaded'});
+                await wait('#product-query');
+                await page.click('#parked');
+                await wait('#check-held-cash');
+                await page.focus('#check-held-cash');
+                await snap('review-recovered');
+                const panel='dialog[aria-labelledby=cash-review-title][open] ';
+                if(shift){
+                    // Synthetic register only. A matching sale with two postings needs review.
+                    const filter={_id:shift._id};
+                    const original=await registers.findOne(filter);
+                    const posting=original.register_sales.find(r=>String(r.sales_id)===String(held._id));
+                    assert.ok(posting);
+                    try{
+                        await registers.updateOne(filter,{$push:{register_sales:posting}});
+                        const conflict=page.waitForResponse(r=>r.url().includes('held-cash-status'));
+                        await page.keyboard.press('Enter');
+                        assert.equal((await conflict).status(),409);
+                        await page.waitForFunction(()=>document.querySelector('#cash-review-title')?.parentNode
+                            .querySelector('[role=status]').textContent.includes('Payment unknown'));
+                        await snap('conflict');
+                        await page.keyboard.press('Escape');
+                        await wait('#check-held-cash:focus');
+                        console.log('STATE duplicate register row withheld confirmation');
+                    }finally{
+                        await registers.updateOne(filter,{$set:{register_sales:original.register_sales}});
+                    }
+                }
+                const response=page.waitForResponse(r=>r.url().includes('held-cash-status'));
+                await page.keyboard.press('Enter');
+                const read=await response;
+                console.log('STATE read after reload',read.status());
+                assert.equal(read.status(),200);
+                await wait(panel+'footer button:focus');
+                assert.equal(await page.$eval(panel+'bdi',el=>el.innerText),held.sales_id);
+                assert.match(await page.$eval(panel+'p',el=>el.innerText),/paid · cash/i);
+                await snap('verified');
+                await page.keyboard.press('Escape');
+                await wait('#parked-list input:focus');
+                assert.equal(await page.$('#check-held-cash:not([hidden])'),null);
+                await page.click('#close-parked');
+                console.log('STATE confirmed after reload without a new payment');
             }else{
                 assert.equal(await submit(),200);
                 await wait('#product-query:focus');
@@ -208,7 +251,7 @@ module.exports=async(page,{db},reload=false)=>{
                 assert.equal(register.parked_checkout_locks?.length||0,0);
                 console.log('STATE register one entry',Object.keys(rows[0]));
             }
-            await snap(dropCash?'after-loss':'paid');
+            await snap(dropCash?'after-check':'paid');
             console.log('STATE cash settlement passed');
             return;
         }

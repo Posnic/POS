@@ -184,9 +184,11 @@ async function keyboardSale(req, res, next, operation) {
     const { register_id, items } = (req.method === 'GET' ? req.query : req.body) || {};
     const reviewShift =
       operation === 'sale' && req.method === 'GET' && req.query.kind === 'register-summary';
+    const reviewCash =
+      operation === 'sale' && req.method === 'GET' && req.query.kind === 'held-cash-status';
     const canReadSales = sales.checkPermission('sales', 'read', req.user);
     const canReviewShift = canReadSales && req.user.access?.sale?.read !== false;
-    if (reviewShift) {
+    if (reviewShift || reviewCash) {
       res.set('Cache-Control', 'no-store');
       if (!canReviewShift) return res.sendStatus(403);
       if (
@@ -238,6 +240,55 @@ async function keyboardSale(req, res, next, operation) {
           code: 'REGISTER_REQUIRED',
           message: 'Open your register in Classic first.',
         });
+    }
+    if (reviewCash) {
+      // Confirm only a completed local cash edit by this cashier. Absence,
+      // a pending register posting or a correction never proves nonpayment.
+      const { saleId } = req.query;
+      if (!validId(saleId) || (!register && register_id)) return res.sendStatus(409);
+      const id = new ObjectId(saleId);
+      const sessions = require('../utils/session-filter.util');
+      const filter = await sessions.applySessionFilterToSalesFilters(req, {});
+      const { SALE_STATUS } = require('../constants');
+      const sale = await db.collection('sales').findOne(
+        { $and: [filter, {
+          _id: id, license, branch_id: branchId, updated_by_id: new ObjectId(scope.userId),
+          cashregister_id: { $in: register ? [register._id, String(register._id)] : [null, ''] },
+          sale_process: 'Edit', payment_status: 'Paid', payment_mode: 'Cash',
+          currencyCode, currencyDigits: money.currencyDigits,
+          is_deleted: { $ne: true },
+          status: { $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED] },
+          payment_correction_pending: { $exists: false },
+          return_refund_lock: { $exists: false },
+          'return_refund_transactions.0': { $exists: false },
+          'paid_bill_corrections.0': { $exists: false },
+          'payment_corrections.0': { $exists: false },
+        }] },
+        { projection: { sales_id: 1, sales_total: 1, multi_payment: 1, payment_mode: 1, '_syncMeta.src': 1 } }
+      );
+      if (!sale || require('../utils/register-authority').isReplica(sale)) return res.sendStatus(409);
+      const rows = require('../helpers/sale-payment-summary').rows(sale);
+      if (rows.length !== 1 || rows[0].method !== 'Cash' || rows[0].amount !== sale.sales_total)
+        return res.sendStatus(409);
+      if (register) {
+        const matched = await db.collection('cashregister').findOne(
+          { _id: register._id, license, branch_id: branchId, ...localRegister,
+            register_status: 'Opened', lock_device_id: scope.deviceId,
+            current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+            'parked_checkout_locks.sale': { $ne: id },
+            $expr: { $eq: [1, { $size: { $filter: {
+              input: { $ifNull: ['$register_sales', []] }, as: 'row',
+              cond: { $in: [{ $ifNull: ['$$row.sales_id', '$$row.sale_id'] }, [id, saleId]] },
+            } } }] },
+            register_sales: { $elemMatch: {
+              sales_id: id, register_amount: sale.sales_total, register_paymentmode: 'Cash',
+            } } },
+          { projection: { _id: 1 } }
+        );
+        if (!matched) return res.sendStatus(409);
+      }
+      return res.json({ saleId, bill: sale.sales_id, total: sale.sales_total,
+        currency: currencyCode, digits: money.currencyDigits, paid: true });
     }
     if (reviewShift) {
       // Never present an intermediate payment or use the branch's current
