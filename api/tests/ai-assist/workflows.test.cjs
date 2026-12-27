@@ -23942,6 +23942,27 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   },null,2));
 });
 
+test('branch settings give concise directions without modifying the outlet',async()=>{
+  await setMode('ask');
+  const branches=db.collection('branches'),before=await branches.findOne({_id:branch});
+  for(const [question,field] of [
+    ['Where do I set the currency for my shop?', 'Currency'],
+    ['How can I change the currency settings in my store?', 'Currency'],
+    ['How do I change my business address in the system?', 'Printing Address'],
+    ['Where can I update my business address?', 'Address'],
+    ['How do I add a second branch?', 'New'],
+    ['Can you tell me the steps to set up another branch location?', 'New'],
+    ['Where do I change my timezone?', 'Time Zone'],
+    ['How can I update my timezone setting?', 'Time Zone'],
+  ]){
+    const reply=await ask(question);
+    assert.match(reply.answer,/^Open Branches .*\n[^\n]+$/);
+    assert(reply.answer.includes(field));
+    assert(!reply.action&&!reply.presentation&&!reply.proposal);
+  }
+  assert.deepEqual(await branches.findOne({_id:branch}),before);
+});
+
 test('UPI setup explains the branch setting without reporting sales or changing payment details',async()=>{
   await setMode('ask');
   const branches=db.collection('branches'),before=await branches.findOne({_id:branch});
