@@ -121,7 +121,17 @@ async function checkExport(req, res) {
   return res.json({ type: 'success', data: { rows, check } });
 }
 
-async function read(req, model, intent, period, current, previous, explain = false, daily = null) {
+async function read(
+  req,
+  model,
+  intent,
+  period,
+  current,
+  previous,
+  explain = false,
+  daily = null,
+  includeSales = null
+) {
   if (!permitted(req.user, intent, false))
     return assistant.answerOverview('profit', { financials: false }, period);
   const { branchId, licenseId } = req.tenantContext;
@@ -308,6 +318,48 @@ async function read(req, model, intent, period, current, previous, explain = fal
           row.tax && fmt(row.tax),
           row.damage_loss && fmt(row.damage_loss)
         );
+      if (
+        includeSales &&
+        !previous &&
+        ['gross_profit', 'profit'].includes(intent) &&
+        report.presentation
+      ) {
+        // Both figures come from one currency group and the same receipt snapshot.
+        const money = require('../utils/currency');
+        const paid = money.fromMinor(
+          money.toMinor(String(row.revenue), currency) + money.toMinor(String(row.tax), currency),
+          currency
+        );
+        const [salesLabel, profitLabel, when] =
+          includeSales === 'es'
+            ? ['Ventas', 'Ganancia bruta', period === 'today' ? 'Hoy' : 'Ayer']
+            : includeSales === 'pt'
+              ? ['Vendas', 'Lucro bruto', period === 'today' ? 'Hoje' : 'Ontem']
+              : [
+                  'Recorded sales',
+                  gross ? 'Gross profit' : 'Net profit',
+                  ['week', 'month', 'year'].includes(period)
+                    ? 'this ' + period
+                    : period.replace(/_/g, ' '),
+                ];
+        const amount = fmt(paid);
+        const unit = code ? code + ' ' : '';
+        report.answer =
+          when[0].toUpperCase() +
+          when.slice(1) +
+          ' · ' +
+          salesLabel +
+          ' ' +
+          unit +
+          amount +
+          '\n' +
+          profitLabel +
+          ' ' +
+          unit +
+          fmt(gross ? row.gross_profit : row.net_profit);
+        report.metrics.unshift({ label: salesLabel, value: amount });
+        report.presentation.rows.unshift([salesLabel, amount]);
+      }
       for (const view of report.presentations || [report.presentation])
         if (view) {
           view.currencyDigits = digits;
@@ -334,6 +386,13 @@ async function read(req, model, intent, period, current, previous, explain = fal
         check: fingerprint(branchId, current, gross, rows),
       };
   }
+  if (
+    includeSales &&
+    !previous &&
+    ['gross_profit', 'profit'].includes(intent) &&
+    result.metrics?.length
+  )
+    result.paired_sales = true;
   result.includes_cash_book = include;
   return result;
 }
