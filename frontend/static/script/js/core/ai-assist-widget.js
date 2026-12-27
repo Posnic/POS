@@ -11594,6 +11594,11 @@ $(function () {
                         });
                 });
             }
+            if(r.intent==='catalog_status' && /^[a-f0-9]{24}$/i.test(r.cancelled_review)){
+                feed.find('[data-catalog-review]').filter(function(){
+                    return this.dataset.catalogReview===r.cancelled_review;
+                }).remove();
+            }
             if(r.proposal){
                 if(r.batch_size!==undefined && !batchReviews.has(r)){
                     line('The full product list could not be displayed. Request a new review before saving.');
@@ -11637,6 +11642,7 @@ $(function () {
                     approval=count===1?'Approve 1 price change':'Approve all '+count+' price changes';
                 }
                 const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
+                review.attr('data-catalog-review',r.proposal);
                 if(r.catalog_kind==='quantity_coupon'){
                     if(/^[a-f0-9]{24}$/i.test(r.supersedes)){
                         feed.find('[data-quantity-review]').filter(function(){

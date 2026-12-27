@@ -5896,6 +5896,56 @@ test('catalog tax dialogue limits shorthand to direct tax reads and respects set
   await post('ask', { question: 'what is the default tax?' }, { bearer: staffToken, status: 403 });
 });
 
+test('catalog review status cancels only a pending edit and refuses a stale approval', async () => {
+  const { read } = await taxCorrectionFixture();
+  const first = await ask('add coke to the items price 40rs plus tax');
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  const before = await read();
+  const change = await chat('change its tax to 5%');
+  assert.match((await chat('what did you change?')).answer, /18% to 5% is awaiting approval/);
+  assert.equal((await chat('cancel that')).cancelled_review, change.proposal);
+  assert.equal((await chat('discard it')).cancelled_review, change.proposal);
+  await post('reviews/' + change.proposal + '/confirm', {}, { status: 409 });
+  assert.match((await chat('did you save it?')).answer, /Review cancelled/);
+  assert.deepEqual(await read(), before);
+});
+test('catalog review status reports a confirmed edit without silently reversing it', async () => {
+  const { read } = await taxCorrectionFixture();
+  const first = await ask('add coke to the items price 40rs plus tax');
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  const change = await chat('change its tax to 5%');
+  await post('reviews/' + change.proposal + '/confirm');
+  assert.match((await chat('what did you change?')).answer, /tax changed from 18% to 5%/);
+  assert.match((await chat('undo that')).answer, /new change/);
+  assert.equal((await read()).tax, 5);
+  await db
+    .collection('assist_proposals')
+    .updateOne({ _id: new ObjectId(change.proposal) }, { $set: { expires: new Date(0) } });
+  assert.match((await chat('did you save it?')).answer, /verify/);
+  await chat('what is the sales today ?');
+  assert.notEqual((await chat('what changed?')).intent, 'catalog_status');
+});
+
+test('catalog review status distinguishes default creation, selling price and purchase cost', async () => {
+  const { read } = await taxCorrectionFixture();
+  const first = await ask('add coke to the items price 40rs plus tax');
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  assert.equal((await chat('did you save it?')).answer, first.answer);
+  for (const [prompt, kind] of [
+    ['change its price to 50rs', 'price'],
+    ['set its purchase cost to 22', 'cost'],
+  ]) {
+    await chat('we have coke already ?');
+    const change = await chat(prompt);
+    assert.equal(change.catalog_kind, kind);
+    const receipt = await post('reviews/' + change.proposal + '/confirm');
+    const result = await chat('what was changed?');
+    assert.equal(result.intent, 'catalog_status');
+    assert.equal(result.answer, receipt.answer);
+  }
+  assert.equal((await read()).selling_price, 50);
+});
+
 test('item tax correction binds the recent product, rate and component fields without changing the outlet default',async()=>{
  const {standard,reduced,items,fields,read}=await taxCorrectionFixture();
  const created=await ask('add coke to the items price 40rs plus tax');
