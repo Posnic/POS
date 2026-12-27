@@ -279,3 +279,34 @@ test('line shares conserve the discount at the shop precision', () => {
     2, 1, 2,
   ]);
 });
+
+test('quantity allocation follows qualifying units and the cheapest free line, even across split prices', () => {
+  const CouponService = require('../../../src/services/coupon.service');
+  const { discountWeights, quote } = require('../../../src/services/coupon-quantity');
+  const id = '123456789012345678901234';
+  const lines = [
+    { id, unit: 'each', qty: 2, total: 80 },
+    { id, unit: 'each', qty: 1, total: 30 },
+    { id, unit: 'case', qty: 1, total: 400 },
+    { id: 'other', qty: 3, total: 270 },
+  ];
+  const shares = (rule) => {
+    const weights = discountWeights(rule, lines);
+    const { discount } = quote(rule, lines);
+    const receipt = lines.map((line, i) => ({
+      ...line,
+      line_id: 'L' + i,
+      item_quantity: line.qty,
+    }));
+    return CouponService.allocation(receipt, discount, { currencyDigits: 2 }, undefined, weights);
+  };
+  const free = shares({ kind: 'free', minimum: 2, free: 1, item: id });
+  expect(free.lineDiscountMinor).toEqual([0, 3000, 0, 0]);
+  expect(free.receipt.map((r) => r.paid)).toEqual([8000, 0, 40000, 27000]);
+  expect(shares({ kind: 'percent', minimum: 3, percent: 10 }).lineDiscountMinor).toEqual([
+    800, 300, 0, 2700,
+  ]);
+  expect(
+    shares({ kind: 'selection', minimum: 1, percent: 15, items: [id] }).lineDiscountMinor
+  ).toEqual([1200, 450, 6000, 0]);
+});

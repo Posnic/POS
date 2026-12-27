@@ -10751,6 +10751,7 @@ $(function () {
             !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
         const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
         feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices,.assist-purchase-choices,.assist-basket-choices').remove();
+        feed.find('[data-quote-percentage]').remove();
         const revision=turn;sending=true;line(label||question,true,!!local);
         const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
@@ -11309,6 +11310,11 @@ $(function () {
                 },'reports/item-options').trigger('focus').trigger('select');
             }else if(r.suggestions?.length){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
+                const quoteRate=r.intent==='price_estimate_help' && r.suggestions.length===2 &&
+                    /^Compare (\d{1,3}(?:\.\d{1,2})?)% as tax$/.exec(r.suggestions[0])?.[1];
+                const quoteChoice=quoteRate && Number(quoteRate)<=100 &&
+                    r.suggestions[1]==='Compare '+quoteRate+'% as discount';
+                if(quoteChoice)choices.attr({'data-quote-percentage':'',role:'group','aria-label':r.answer});
                 const cashierPicker=r.intent==='employee_sales' && r.employee_options?.length &&
                     r.suggestions.every(prompt=>r.employee_options.some(o=>o.name===prompt));
                 if(cashierPicker)choices.attr({role:'group','aria-label':'Choose a cashier'});
@@ -11357,6 +11363,13 @@ $(function () {
                         if(revision!==turn||conversation!==r.conversation_id||sending)return;
                         if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
                         if((profileSwitch||contact||cashierPicker) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if(quoteChoice){
+                            if(queue.length || !choices[0].isConnected ||
+                                r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                            choices.remove();
+                            input.trigger('focus');
+                            enqueue({text:prompt});renderQueue();drain();return;
+                        }
                         if(profileSwitch || cashierPicker){
                             if(queue.length)return;
                             if(cashierPicker){
@@ -11581,6 +11594,11 @@ $(function () {
                         });
                 });
             }
+            if(r.intent==='catalog_status' && /^[a-f0-9]{24}$/i.test(r.cancelled_review)){
+                feed.find('[data-catalog-review]').filter(function(){
+                    return this.dataset.catalogReview===r.cancelled_review;
+                }).remove();
+            }
             if(r.proposal){
                 if(r.batch_size!==undefined && !batchReviews.has(r)){
                     line('The full product list could not be displayed. Request a new review before saving.');
@@ -11624,6 +11642,15 @@ $(function () {
                     approval=count===1?'Approve 1 price change':'Approve all '+count+' price changes';
                 }
                 const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
+                review.attr('data-catalog-review',r.proposal);
+                if(r.catalog_kind==='quantity_coupon'){
+                    if(/^[a-f0-9]{24}$/i.test(r.supersedes)){
+                        feed.find('[data-quantity-review]').filter(function(){
+                            return this.dataset.quantityReview===r.supersedes;
+                        }).remove();
+                    }
+                    review.attr('data-quantity-review',r.proposal);
+                }
                 const notice=$('<div role="status" class="assist-decision-status">').appendTo(review);
                 const route='reviews/'+encodeURIComponent(r.proposal);
                 const lock=busy=>{

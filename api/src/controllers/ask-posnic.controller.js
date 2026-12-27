@@ -1146,6 +1146,12 @@ class AskPosnicController {
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
       // An exact page lookup needs help access, not a read of saved schedules.
       const directions = require('../services/assist-directory').pageDirections(question);
+      const catalogStatus = await require('../services/ai-assist-catalog').reviewStatus(
+        req,
+        question,
+        preferences
+      );
+      if (catalogStatus) return res.json({ type: 'success', data: catalogStatus });
       // An item's alert level is a stock read, even when scheduling is enabled.
       const estimates = require('../services/ai-assist-price-estimate');
       if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {
@@ -1585,11 +1591,15 @@ class AskPosnicController {
       const drafts = require('../services/ask-posnic-inventory-drafts.service');
       const reorderRequest = drafts.reference(question);
       const budgetRequest = require('../services/ai-assist-purchase-budget').matches(question);
-      let namedOrder = !budgetRequest && inventoryChat.supplierOrder(question);
+      const buyOffer =
+        /^(?:(?:please|can you|could you|would you)\s+)*buy\s+.+?\bget\s+\w+ free\b/i.test(
+          question.trim()
+        );
+      let namedOrder = !buyOffer && !budgetRequest && inventoryChat.supplierOrder(question);
       const cost = inventoryChat.unitCost(question);
       let purchase = namedOrder
         ? namedOrder.lines
-        : !budgetRequest && inventoryChat.purchaseLine(question);
+        : !buyOffer && !budgetRequest && inventoryChat.purchaseLine(question);
       const quantityReply = require('../services/ai-assist-order-lines').startsWithQuantity(
         question
       );
@@ -2084,7 +2094,14 @@ class AskPosnicController {
         );
       let requestedProduct = reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
+      const categoryFollowup = require('../services/ai-assist-category-followup');
+      const categoryRequest =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        preferences.store_conversations &&
+        categoryFollowup.parse(question);
       const contextNeeded =
+        categoryRequest ||
         changeProduct ||
         requestedProduct?.relative ||
         !!totalPrompt ||
@@ -2097,11 +2114,19 @@ class AskPosnicController {
       const priorAnswer = contextNeeded
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
-            requireLastMessage: !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
+            requireLastMessage:
+              !!categoryRequest || !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
           }))
         : null;
+      const categoryReply =
+        categoryRequest && (await categoryFollowup.resolve(req, categoryRequest, priorAnswer));
+      if (categoryReply?.status)
+        return res
+          .status(categoryReply.status)
+          .json({ type: 'error', message: categoryReply.message });
       const followup =
         selectedReport ||
+        categoryReply ||
         stockFollowup ||
         (totalPrompt &&
           daily.totalFollowup(
@@ -2313,7 +2338,16 @@ class AskPosnicController {
       }
       if (platform.capabilityAllowed(preferences, 'help', req.user)) {
         const directory = require('../services/assist-directory');
-        const answer = await directory.answer(req, question);
+        const guideDestination = stockLanguage.restockDirections(
+          stockRequest,
+          lastStockTurn,
+          String(req.tenantContext.branchId)
+        )
+          ? 'low stock'
+          : undefined;
+        const answer = guideDestination
+          ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
+          : await directory.answer(req, question);
         const guide =
           !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
@@ -2336,7 +2370,7 @@ class AskPosnicController {
             conversation_id &&
             req.assistAccess.cloud &&
             platform.capabilityAllowed(preferences, 'insights', req.user) &&
-            directory.mobileReport(question, req.user);
+            directory.mobileReport(question, req.user, guideDestination);
           const localized =
             guide?.answer ||
             (await require('../services/ai-assist-feature-guides').localized(
@@ -2354,7 +2388,8 @@ class AskPosnicController {
             'assistant',
             guide
               ? { ...data, stock_guide: guide.topic }
-              : directory.mobileReport(question, req.user)?.prompt === 'Show low stock'
+              : directory.mobileReport(question, req.user, guideDestination)?.prompt ===
+                  'Show low stock'
                 ? { ...data, stock_guide: 'low' }
                 : data
           );
@@ -2472,6 +2507,12 @@ class AskPosnicController {
         stockFollowup && !stockFollowup.stockComparison ? stockFollowup.intent : undefined
       );
       if (catalogReview) return res.json({ type: 'success', data: catalogReview });
+      const defaultTax = await require('../services/ai-assist-catalog').defaultTaxRead(
+        req,
+        question,
+        preferences
+      );
+      if (defaultTax) return res.json({ type: 'success', data: defaultTax });
       const estimate = await require('../services/ai-assist-price-estimate').fromChat(
         req,
         question,
@@ -2633,6 +2674,7 @@ class AskPosnicController {
       let op =
         (await catalog.resumeAvailability(req, question)) ||
         catalog.parse(question) ||
+        (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
         (await catalog.resumePrice(req, question)) ||
         (await require('../services/ai-assist-budget-coupon').follow(req, question)) ||
@@ -3074,13 +3116,13 @@ class AskPosnicController {
       let customerName =
         lookup?.customer ||
         invoiceCustomer ||
-        (!requestedViews && routing.namedRevenue(question)) ||
+        (!categoryReply && !requestedViews && routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
           ? { name: previous.customer_name, id: previous.customer_id }
           : null);
       let employee =
         followup.employee ||
-        (!requestedViews && employeeDirectory.salesRequest(question)) ||
+        (!categoryReply && !requestedViews && employeeDirectory.salesRequest(question)) ||
         (followup.intent === 'employee_sales' && previous?.employee_name
           ? { name: previous.employee_name, id: previous.employee_id }
           : null);
@@ -3113,7 +3155,11 @@ class AskPosnicController {
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
       const rankingScope =
         intent === 'top_items' &&
-        (rankingHours ||
+        ((followup.categorySelection && {
+          category: followup.categorySelection,
+          period: followup.period,
+        }) ||
+          rankingHours ||
           language.receiptProduct(question) ||
           language.quantityLeaderScope(question));
       if (
@@ -3692,6 +3738,21 @@ class AskPosnicController {
       const conversationId = await platform.saveMessage(req, req.body?.conversation_id, 'user', {
         question,
       });
+      if (followup.categorySummary && intent === 'category_performance') {
+        const data = {
+          intent,
+          period,
+          mode: 'direct',
+          conversation_id: conversationId,
+          answer: followup.categorySummary,
+          scope: priorAnswer.scope,
+          ranking_export: priorAnswer.ranking_export,
+          source: 'Sale line categories',
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', { intent, period, report: data.source });
+        return res.json({ type: 'success', data });
+      }
       if (
         followup.clarification ||
         /^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question)
