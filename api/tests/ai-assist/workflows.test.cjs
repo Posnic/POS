@@ -14569,6 +14569,9 @@ test('short page directions distinguish how to find stock from a live stock requ
     cloud=edition;
     for(const [question,pattern] of [
       ['Where is the reorder list?',/^Open Low Stock/],
+      ['Where is the list of items below their reorder levels?',/below the reorder point/],
+      ['Where can we see a list of products at their reorder points?',/equal to the reorder point/],
+      ['How do I find the list of items at or below their stock alert levels?',/^Open Low Stock/],
       ['Where can I check items below reorder level?',/below the reorder point/],
       ['Where can we see products at their reorder points?',/equal to the reorder point/],
       ['How can I restock an item?',/^Open Low Stock/],
@@ -14611,7 +14614,7 @@ test('short page directions distinguish how to find stock from a live stock requ
   }
   assert.equal((await ask('Show low stock')).intent,'low_stock');
   const directory=require('../../src/services/assist-directory');
-  for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
+  for(const question of ['How do I change the low stock alert?', 'Where is the list of products below their reorder levels at Outlet 2?', 'Where is the list of items below minimum stock yesterday?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
     assert.equal(await directory.answer({},question),null);
 });
 test('mobile report directions offer live stock only in the active authorized outlet',async()=>{
@@ -82770,4 +82773,59 @@ test('account existence uses exact visible directory matches even without purcha
  for(const prompt of ['Do I have a supplier account called Dev?','Do I have an account called Dev and then delete it?','Create an account called Dev','Do we have an account named Dev across branches?'])assert.equal(accountName(prompt),null);
  cloud=false;
  assert.match((await ask(q)).answer,/Customers.*\n.*exact match/);
+});
+
+test('Earnings terminology answers definitions without turning them into outlet totals',async()=>{
+ const {terminology}=require('../../src/services/ai-assist-earnings');
+ for(const q of ['Gross profit','What is my net profit?','What is gross profit today?', 'Show gross and net profit this month','Why did net profit drop?', 'Explain net profit by product','Define gross profit and send it to Lee'])assert.equal(terminology(q),null,q);
+ for(const enabled of [true,false]){
+  cloud=enabled;
+  for(const [q,pattern] of [
+   ['What is the difference between gross and net profit?',/^Gross profit is .+cost of goods sold\.\nNet profit .+cash book expenses/],
+   ['Difference between gross and net profit',/^Gross profit .+\nNet profit /],
+   ['Gross profit meaning',/^Gross profit is /],
+   ['Gross profit vs. net profit',/^Gross profit is .+\nNet profit /],
+   ['How is net profit calculated?',/^Net profit .+damaged returns/],
+   ['What does COGS mean?',/^Cost of goods sold/],
+   ['Explain gross and net margins',/^Gross margin .+\nNet margin /],
+  ]){
+   const r=await ask(q);
+   assert.equal(r.intent,'help',q+' '+r.answer);
+   assert.match(r.answer,pattern);
+   assert.ok(!r.metrics&&!r.period&&!r.presentation);
+  }
+ }
+});
+
+test('Earnings terminology keeps a follow-up about actual profit on the report path',async t=>{
+ await useDailyReportClock(t);
+ const date=new Date();
+ const sale={...scope,date,sale_process:'Add',payment_status:'Paid',sales_total:220,tax:10,total_companyprice:40};
+ await db.collection('sales').insertMany([sale,{...sale,branch_id:otherBranch}]);
+ await db.collection('expenses').insertOne({...scope,date,amount:15});
+ const {conversation_id}=await ask('Gross vs net profit');
+ const report=question=>post('ask',{question,conversation_id});
+ assert.match((await report('Show gross profit today')).answer,/170\.00/);
+ assert.match((await report('Show net profit today')).answer,/155\.00/);
+ const definition=await report('What is net profit?');
+ assert.equal(definition.intent,'help');
+ assert.doesNotMatch(definition.answer,/155|170|INR/);
+});
+
+test('Default tax directions distinguish setup from a rate lookup or an edit',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const q='How do I set my default tax rate?';
+ for(const state of [true,false]){
+  cloud=state;
+  for(const question of [q,'Where can I change the default tax for new products?','How to configure a default tax rate for new items?']){
+   const r=await ask(question);
+   assert.equal(r.mode,'directory',r.answer);
+   assert.match(r.answer,/Tax.*General.*Tax Defaults\.\n.*new items.*Save/);
+   assert.ok(!r.action&&!r.proposal&&!r.metrics);
+  }
+  const restricted=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(restricted.answer,/Ask your shop admin/);
+ }
+ for(const question of ['What is my default tax rate?', 'Set my default tax to 5%', 'How do I set tax on one invoice line?', 'How do I change the default tax for Coke?'])
+   assert.equal(directory.pageDirections(question),null,question);
 });

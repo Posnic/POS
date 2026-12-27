@@ -2475,7 +2475,11 @@ class AskPosnicController {
         });
         return res.json({ type: 'success', data: { ...data, setting_status: state } });
       }
-      if (conversation.outsideScope(question)) {
+      const definition =
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        require('../services/ai-assist-earnings').terminology(question);
+      if (definition || conversation.outsideScope(question)) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
             .status(403)
@@ -2483,7 +2487,11 @@ class AskPosnicController {
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        const data = { ...conversation.scopeReply(), intent: 'help', conversation_id };
+        const data = {
+          ...(definition ? { answer: definition } : conversation.scopeReply()),
+          intent: 'help',
+          conversation_id,
+        };
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }

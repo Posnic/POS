@@ -148,6 +148,13 @@ function directionDestination(question) {
     )
   )
     return 'customer list export';
+  if (
+    task !== topic &&
+    /^(?:set|set up|configure|change|edit|update|enable|choose|select) (?:(?:a|my|our|the) )?default tax(?: rate)?(?: for new (?:items|products))?$/.test(
+      task
+    )
+  )
+    return 'new item tax defaults';
   const branch = branchDirections(topic);
   if (branch) return branch;
   if (
@@ -205,7 +212,11 @@ function directionDestination(question) {
     .replace(/^lowstock\b/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
-  const stock = require('../ai-assist-stock-snapshot').stockCondition(subject);
+  // Strip the list prefix only for stock navigation. The whole condition
+  // still needs to match, including any remaining outlet or date qualifier.
+  const stock = require('../ai-assist-stock-snapshot').stockCondition(
+    subject.replace(/^list of /, '')
+  );
   if (stock?.below) return 'items below minimum stock';
   if (stock?.exact) return 'items at minimum stock';
   if (
