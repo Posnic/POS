@@ -806,6 +806,41 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         button.dataset.id=q.id;
         return button;
     }
+    const applied=node('div','');
+    applied.className='qb-applied';
+    form.append(applied);
+    function showFilters(){
+        const values=[];
+        for(const name of ['state','sort','from','to']){
+            const field=fields[name];
+            if(!field.value || (name==='sort' && field.value==='recent'))continue;
+            const label=field.selectedOptions ? field.selectedOptions[0].textContent :
+                field.labels[0].querySelector('span').textContent+' · '+when(field.value,validity);
+            values.push({name,label});
+        }
+        // Keep focus when a pending search refreshes an unchanged set of filters.
+        if(values.length===applied.childElementCount && values.every(({name,label},i)=>
+            applied.children[i].dataset.field===name && applied.children[i].firstChild.textContent===label))return;
+        applied.replaceChildren(...values.map(({name,label})=>{
+            const button=node('button','');
+            button.type='button';
+            button.dataset.field=name;
+            button.setAttribute('aria-label',t('lang_remove','Remove')+' '+label);
+            const icon=node('span','×');
+            icon.setAttribute('aria-hidden','true');
+            button.append(node('bdi',label),icon);
+            return button;
+        }));
+    }
+    on(applied,'click',event=>{
+        const button=event.target.closest('button');
+        if(!button)return;
+        const index=Array.from(applied.children).indexOf(button);
+        const name=button.dataset.field;
+        fields[name].value=name==='sort'?'recent':'';
+        void load();
+        (applied.children[index] || applied.lastElementChild || input).focus();
+    });
     // A scanner or fast typist can finish before the search delay expires.
     // Queue navigation only for the current query. Never queue an open action.
     let loadingPage,steps=0;
@@ -813,8 +848,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     async function load(target=1,focus=false,position=0){
         cancelSearch();
         const request=begin();
-        const filters=[fields.from.value,fields.to.value,fields.state.value,fields.sort.value!=='recent'].filter(Boolean).length;
-        get('summary').textContent=t('lang_filter','Filter')+(filters?' ('+number.format(filters)+')':'');
+        showFilters();
         list.replaceChildren();
         footer.hidden=true;
         const from=fields.from.value,to=fields.to.value;
@@ -856,7 +890,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             next.disabled=!meta.hasMore;
             footer.hidden=!rows.length && page===1;
             get('footer span').textContent=number.format(page)+(meta.pages?' / '+number.format(meta.pages):'');
-            status.textContent=rows.length?'':invoices?t('lang_modern_invoices_empty','No matching invoices.'):t('lang_modern_quotes_empty','No matching quotes.');
+            status.textContent=rows.length?'':invoices?t('lang_modern_invoices_empty',t('lang_no_records','No matching invoices.')):
+                t('lang_modern_quotes_empty',t('lang_no_records','No matching quotes.'));
             if(steps && document.activeElement===input && rows.length)
                 list.children[Math.min(steps,rows.length)-1].focus();
             else if(focus)(list.firstElementChild || input).focus();

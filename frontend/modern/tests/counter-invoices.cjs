@@ -117,6 +117,7 @@ exports.exercise=async(page,{db},session,docs)=>{
     assert.equal(await page.$eval(list,e=>e.childElementCount),10);
     assert.match(await page.$eval(list,e=>e.innerText),/JPY\s*41(?![.])/);
     await snap('invoices-first-page');
+    await require('./document-filters.cjs')(page,'invoice');
     await require('./document-pages.cjs')(page,'invoice');
     await page.click('#invoice-browser footer button:last-child');
     await page.waitForFunction(list=>document.querySelector(list).childElementCount===2,{},list);

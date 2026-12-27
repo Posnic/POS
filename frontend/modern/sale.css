@@ -1461,6 +1461,15 @@
     gap:8px;
     align-items:end;
 }
+.modern-sale .qb-applied { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px; }
+.modern-sale .qb-applied:empty, .modern-sale details[open] ~ .qb-applied { display:none; }
+.modern-sale .qb-applied button {
+    display:flex; align-items:center; gap:10px; max-width:100%; min-height:44px;
+    padding:6px 12px; background:var(--soft); color:var(--ink); text-align:start;
+    white-space:normal; overflow-wrap:anywhere;
+}
+.modern-sale .qb-applied button:is(:hover,:focus-visible) { border-color:var(--accent); }
+.modern-sale .qb-applied button span { font-size:1.25em; }
 .modern-sale :is(#quote-browser,#invoice-browser) .qb-source {
     grid-column:1/-1;
     display:grid;
