@@ -284,13 +284,22 @@ async function read(req, model, intent, period, question) {
   const baseline = scope.previous_from
     ? ' Previous period ' + day(prior) + ' – ' + day(scope.previous_to) + '.'
     : '';
+  // Empty results can mean no debits, no usable comparison, or a clean review.
   const answer = review
-    ? rows.length +
-      ' flagged among ' +
-      checked +
-      ' assessed. ' +
-      missing +
-      ' lacked a reliable baseline.'
+    ? !checked && !missing
+      ? 'No recorded Money Out entries for this period.'
+      : !checked
+        ? 'Not enough history to compare.\nEach category needs 3 prior entries and a positive median.'
+        : !rows.length && !missing
+          ? 'No expenses reached twice the previous category median.\nChecked ' +
+            checked +
+            (checked === 1 ? ' expense.' : ' expenses.')
+          : rows.length +
+            ' flagged among ' +
+            checked +
+            ' assessed. ' +
+            missing +
+            ' lacked a reliable baseline.'
     : summary.length
       ? 'Cash Book expenses for ' + label + '\n' + summary.join('\n')
       : 'No recorded Money Out entries for this period.';

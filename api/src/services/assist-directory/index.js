@@ -86,7 +86,10 @@ function permittedDirections(user, route, text, workflow, features) {
   }
   if (
     workflow?.readOnlyGuide &&
-    !workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission))
+    (!workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission)) ||
+      (workflow.posPermission &&
+        user.access?.pos?.[workflow.posPermission] === false &&
+        !require('../../utils/account-authority').moduleAdminType(user.usertype || user.role)))
   )
     return workflow.readOnlyGuide;
   return text;
@@ -374,4 +377,11 @@ function needsDirections(question) {
     ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
   );
 }
-module.exports = { answer, supportGuide, needsDirections, pageDirections, mobileReport };
+module.exports = {
+  answer,
+  supportGuide,
+  needsDirections,
+  pageDirections,
+  mobileReport,
+  canNavigate,
+};

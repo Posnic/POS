@@ -1464,7 +1464,12 @@ class AskPosnicController {
           (communityPurchases && (await supplierPrices.guideFollowup(req, question))));
       const purchaseHelp =
         !req.body.checkout_draft &&
-        (deliveryService.guidance(question, communityPurchases) ||
+        (deliveryService.guidance(
+          question,
+          communityPurchases,
+          req.user,
+          req.assistFeatureValues
+        ) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
           supplierBalances.guidance(question, communityPurchases) ||
@@ -1481,7 +1486,9 @@ class AskPosnicController {
           intent: 'help',
           mode: 'purchase_guide',
           answer: purchaseHelp,
-          link: '#/purchaseorders',
+          ...(require('../services/assist-directory').canNavigate(req.user, 'purchaseorders')
+            ? { link: '#/purchaseorders' }
+            : {}),
           conversation_id,
         };
         const savedGuide =
