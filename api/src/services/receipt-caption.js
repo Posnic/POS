@@ -22,13 +22,28 @@ function valid(message) {
     )
   );
 }
+// Use the same outlet day and date order as the invoice PDF.
+function saleDay(value, branch) {
+  if (!value) return null;
+  const moment = require('moment-timezone');
+  const { branchTimezone, MONGO_FORMATS, DEFAULT_ORDER } = require('../utils/date-preference');
+  const date = moment(new Date(value)).locale('en');
+  if (!date.isValid()) return null;
+  const zone = branchTimezone(branch);
+  if (moment.tz.zone(zone)) date.tz(zone);
+  const order = String(branch?.client_dateformat || '')
+    .trim()
+    .toLowerCase();
+  return date.format((Object.hasOwn(MONGO_FORMATS, order) ? order : DEFAULT_ORDER).toUpperCase());
+}
+
 function render(message, sale, branch) {
   if (!valid(message)) return null;
   const name = branch.branch_name || branch.name || sale.branch_name || '';
   const values = {
     customer_name: sale.customer_name || sale.customer?.name || 'Valued Customer',
     sale_id: sale.sales_id || sale._id,
-    sale_date: sale.date && new Date(sale.date).toLocaleDateString(),
+    sale_date: message.includes('{sale_date}') ? saleDay(sale.date, branch) : null,
     total_amount: sale.sales_total ?? sale.items_total,
     company_name: name,
     branch_name: name,

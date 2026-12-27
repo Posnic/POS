@@ -129,3 +129,17 @@ test('receipt fields are rendered once without interpreting customer names or du
   for (const invalid of ['{items_list}', '{unrecognized}', '{sale_id', ' '])
     expect(captions.valid(invalid)).toBe(false);
 });
+
+test.each([
+  ['Asia/Kolkata', 'dd/mm/yyyy', '28/12/2026'],
+  ['America/New_York', 'mm/dd/yyyy', '12/27/2026'],
+  ['Asia/Kathmandu', 'yyyy/mm/dd', '2026/12/28'],
+  ['Asia/Kolkata', 'unknown', '28/12/2026'],
+])('receipt template uses the sale day in %s with %s', (time_zone, client_dateformat, day) => {
+  const captions = require('../../../src/services/receipt-caption');
+  const outlet = { time_zone, client_dateformat };
+  const bill = { date: '2026-12-27T18:31:00Z' };
+  expect(captions.render('Invoice {sale_date}', bill, outlet)).toBe('Invoice ' + day);
+  expect(captions.render('Invoice {sale_date}', { date: 'invalid' }, outlet)).toBeNull();
+  expect(captions.render('Invoice {sale_date}', {}, outlet)).toBeNull();
+});
