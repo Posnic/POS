@@ -92,7 +92,26 @@ function paymentEntry(text) {
   );
 }
 
+function creditPurchases(question) {
+  return /^(?:(?:can|could|would) you )?(?:(?:list|find|show|identify)(?: me)? (?:all |the )?)?(?:(?:supplier )?purchases (?:made |bought )?on (?:credit|account)|(?:credit|on[ -]account) purchases)(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?[?.!]*$/i.test(
+    question.trim().replace(/\s+/g, ' ')
+  );
+}
+
 function guidance(question, community, user, features) {
+  if (community && creditPurchases(question))
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'on account purchases'
+    );
+  if (
+    /^(?:list|identify|show|find)(?: me)? (?:all |the )?transactions paid (?:with|on) credit(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?[?.!]*$/i.test(
+      question.trim()
+    )
+  )
+    return 'Do you mean supplier purchases on account, customer credit sales or credit card payments?';
   const text = question
     .trim()
     .replace(/[.!?]$/, '')
@@ -502,6 +521,7 @@ async function chatPayment(req, question) {
   });
   if (
     prior?.intent !== 'supplier_balances' ||
+    prior.scope?.on_account ||
     prior.scope?.branch_id !== platform.scope(req).branch_id
   )
     return;
@@ -517,6 +537,73 @@ async function chatPayment(req, question) {
     }),
     selectedId: Array.isArray(displayed) && position > 0 ? displayed[position - 1] : undefined,
   };
+}
+
+// Original receipt terms survive settlement. A remaining balance alone
+// cannot tell us whether a supplier extended credit at purchase time.
+async function onAccount(req, question, prefs) {
+  if (!canRead(req, prefs)) fail('Receiving and financial access are required.', 403);
+  const { licenseId, branchId } = req.tenantContext;
+  const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch) fail('Choose an available outlet.', 403);
+  const timezone = branchTimezone(branch);
+  const calendar = require('./ask-posnic.service');
+  const period = calendar.periodFrom(question);
+  const { start_date, end_date } = calendar.dateRange(period, timezone);
+  const docs = await req.db
+    .collection('receivings')
+    .find(
+      {
+        ...(await paymentScope(req.tenantContext)),
+        payment_mode: /^on account$/i,
+        date: { $gte: new Date(start_date), $lte: new Date(end_date) },
+      },
+      { projection: { date: 1, receiving_id: 1, supplier_name: 1 } }
+    )
+    .sort({ date: -1, _id: -1 })
+    .limit(51)
+    .maxTimeMS(15000)
+    .toArray();
+  const shown = docs.slice(0, 50);
+  const label = (d) => moment(d).tz(timezone).format('YYYY-MM-DD');
+  const dates =
+    label(start_date) === label(end_date)
+      ? 'on ' + label(start_date)
+      : 'from ' + label(start_date) + ' through ' + label(end_date);
+  const answer =
+    (docs.length > 50
+      ? 'Latest 50 purchases'
+      : docs.length + (docs.length === 1 ? ' purchase' : ' purchases')) +
+    ' on account ' +
+    dates +
+    '.';
+  const data = {
+    intent: 'supplier_balances',
+    mode: 'direct',
+    answer,
+    summary: answer,
+    period,
+    scope: { branch_id: String(branchId), timezone, on_account: true },
+    presentation: {
+      version: 1,
+      title: 'Purchases on account',
+      layout: 'priceComparison',
+      paginate: true,
+      columns: ['Purchase', 'Supplier', 'Date'],
+      rows: shown.map((r) => [
+        String(r.receiving_id || r._id),
+        String(r.supplier_name || 'Unassigned'),
+        label(r.date),
+      ]),
+      orderIds: shown.map((r) => String(r._id)),
+      note: 'Includes purchases marked On account even if later paid. Open a purchase to review payments.',
+    },
+  };
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', { ...data, balance_refs: [] });
+  return data;
 }
 
 async function fromChat(req, question, prefs, payment, target = payment?.target) {
@@ -1081,6 +1168,8 @@ async function confirm(req, res) {
 
 module.exports = {
   chatTarget,
+  creditPurchases,
+  onAccount,
   guidance,
   savedAccess,
   reconcile,

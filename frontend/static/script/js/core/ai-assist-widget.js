@@ -2742,7 +2742,8 @@ $(function () {
                             if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setOpen(false);
                         });
                     } else if (column === 0 && typeof orderId === 'string' && /^[a-f0-9]{24}$/i.test(orderId)) {
-                        $('<a>').attr('href','#/purchaseorders/'+orderId).text(value).appendTo(cell);
+                        const target = intent === 'supplier_balances' && scope?.on_account ? '#/receivings/' : '#/purchaseorders/';
+                        $('<a>').attr('href',target+orderId).text(value).appendTo(cell);
                         if(view.paymentRows?.[index]===true)supplierPayment(cell,orderId,scope,card,view);
                     } else if (column === 0 && typeof itemId === 'string' && /^[a-f0-9]{24}$/i.test(itemId)) {
                         $('<a>').attr('href', '#/items/' + itemId).text(value).appendTo(cell);

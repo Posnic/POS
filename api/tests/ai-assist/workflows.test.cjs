@@ -52403,6 +52403,35 @@ test('supplier review rechecks '+change+' while loading '+kind,async t=>{
   assert.match(evidence.cache,/no-store/);
 });
 
+test('on account purchases use original payment terms and the outlet calendar without offering settlement',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true,'access.receiving.read':true}});
+  const records=db.collection('receivings');
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const doc=(receiving_id,extra={})=>({...scope,date:start.toDate(),supplier_name:'Garden Supply',payment_mode:'On account',receiving_status:'Received',total_amount:170,items_total:170,paid_amount:0,balance:170,payment_status:'unpaid',receiving_id,...extra});
+  const rows=[doc('On-account'),doc('Later-paid',{paid_amount:170,balance:0,payment_status:'paid'}),
+    doc('Cash',{payment_mode:'Cash'}),doc('Other',{branch_id:otherBranch}),doc('Deleted',{is_deleted:true}),
+    doc('Training',{training:true}),doc('Outside',{license:new ObjectId()}),doc('Void',{receiving_status:'Cancelled'}),
+    doc('Prior',{date:start.clone().subtract(1,'ms').toDate()})];
+  await records.insertMany(rows);
+  const snapshot=()=>records.find(scope).sort({_id:1}).toArray(),before=await snapshot();
+
+  const questions=["Find purchases made on credit this month.","List supplier purchases on account this month.","Show credit purchases last month.","Identify all transactions paid with credit during this month."];
+  for(const [i,question] of questions.entries()){
+    const reply=await ask(question);
+    if(i===3){
+      assert.match(reply.answer,/supplier purchases on account, customer credit sales or credit card payments/);
+      assert(!reply.presentation&&!reply.link);
+      continue;
+    }
+    assert.equal(reply.intent,'supplier_balances');
+    assert.deepEqual(reply.presentation.rows.map(row=>row[0]).sort(),i===2?['Prior']:['Later-paid','On-account']);
+    assert(!reply.presentation.paymentRows&&!reply.action&&!reply.proposal&&!reply.scope.signature);
+    assert.equal(reply.scope.on_account,true);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  assert.deepEqual(await snapshot(),before);
+});
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);

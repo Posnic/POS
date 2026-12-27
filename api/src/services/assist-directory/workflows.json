@@ -18,6 +18,11 @@
   },
   {
     "page": "purchaseorders",
+    "aliases": ["on account purchases"],
+    "guide": "Open Purchases and check the receipts.\nLook for On account, including bills paid later."
+  },
+  {
+    "page": "purchaseorders",
     "aliases": ["supplier payment entry"],
     "actionAccess": [["pos", "supplier_bill_pay"]],
     "readOnlyGuide": "Open the order in Purchases.\nAsk someone with supplier payment access to record it.",
