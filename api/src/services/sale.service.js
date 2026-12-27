@@ -416,6 +416,23 @@ const processSale = async (
     // Resolve the stored order and its outlet before acquiring a session.
     // Never drop the session from an edit of a paid or partially paid bill.
     const existingSale = id !== '' ? await salesRepository.getById(id) : null;
+    // A parked order may change without changing the amount due. Compare the
+    // exact revision supplied by the edit screen before claiming a register.
+    if (id && submittedPayload.expected_hold_revision !== undefined) {
+      const revision = new Date(existingSale?.updated_date || existingSale?.created_date || 0);
+      if (
+        existingSale?.sale_process !== 'Hold' ||
+        existingSale.payment_status !== 'Unpaid' ||
+        !Number.isFinite(revision.getTime()) ||
+        submittedPayload.expected_hold_revision !== revision.toISOString()
+      ) {
+        return {
+          status: false,
+          data: { code: 'hold_changed' },
+          message: 'This parked sale changed. Reopen it and check any payment before continuing.',
+        };
+      }
+    }
     const paymentBranch = existingSale
       ? await getBranchById(existingSale.branch_id || context.branchId)
       : null;
@@ -2596,6 +2613,8 @@ const processSale = async (
       // absence rather than requiring that synthesized default in MongoDB.
       doc.$where = { ...(doc.$where || {}) };
       for (const field of [
+        // Bind the write to the first read, even if a later edit keeps the same total.
+        ...(existingSale?.sale_process === 'Hold' ? ['updated_date', 'sales_description'] : []),
         'payment_correction_pending',
         'cashregister_id',
         'payment_corrections',

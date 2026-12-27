@@ -53,6 +53,29 @@ module.exports=async(page,fixture)=>{
         console.log('STATE cash entry reachable while catalogue pending and after refresh');
     }
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/tender.png'});
+    if(process.argv.includes('--hold-stale')){
+        // A second operator changes the held order without changing its value.
+        const changed=new Date(Math.max(Date.now(),Number(held.updated_date)+1000));
+        await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed}});
+        const expected=await sales.findOne({_id:held._id});
+        const register=fixture.db.collection('cashregister');
+        const payments=async()=>register.find({},{projection:{register_sales:1,parked_checkout_locks:1}}).toArray();
+        const previous=await payments();
+        const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/'+held._id &&
+            r.request().method()==='PUT',{timeout:15000});
+        await page.keyboard.press('Enter');
+        const reply=await response;
+        console.log('STATE stale hold',reply.status(),(await sales.findOne({_id:held._id})).payment_status);
+        assert.equal(reply.status(),409);
+        assert.equal((await reply.json()).data.code,'hold_changed');
+        await page.waitForFunction(()=>document.body.innerText.includes('Reopen'));
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/stale.png'});
+        assert.deepEqual(await sales.findOne({_id:held._id}),expected);
+        assert.deepEqual(await payments(),previous);
+        assert.equal(await available(),before);
+        console.log('STATE stale hold preserved, no payment or stock changes');
+        return;
+    }
     await page.keyboard.press('Enter');
     let sale;
     for(let i=0;i<100;i++){

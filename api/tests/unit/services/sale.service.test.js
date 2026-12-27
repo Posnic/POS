@@ -2790,6 +2790,29 @@ describe('SalesService', () => {
       }
     );
 
+    test.each([
+      ['Hold', 'Unpaid', '2026-01-01T00:00:00.001Z'],
+      ['Hold', 'Unpaid', null],
+      ['Hold', 'Paid', '2026-01-01T00:00:00.000Z'],
+      ['Edit', 'Unpaid', '2026-01-01T00:00:00.000Z'],
+    ])('rejects stale parked checkout %s %s %s before claiming the register', async (sale_process, payment_status, expected_hold_revision) => {
+      salesRepository.getById.mockResolvedValue({
+        _id: SALE_ID,
+        updated_date: new Date('2026-01-01T00:00:00Z'),
+        sale_process,
+        payment_status,
+      });
+      const result = await salesService.processSale(
+        { ...makeSaleData(), expected_hold_revision },
+        SALE_ID,
+        'Edit',
+        makeContext()
+      );
+      expect(result).toMatchObject({ status: false, data: { code: 'hold_changed' } });
+      expect(mockRegisterRepositoryInstance.beginParkedCheckout).not.toHaveBeenCalled();
+      expect(salesRepository.save).not.toHaveBeenCalled();
+    });
+
     test.each(['Hold', 'KOT', 'Add', 'Edit'])(
       'unpaid %s reserves the receiving register before payment',
       async (sale_process) => {
@@ -2802,6 +2825,8 @@ describe('SalesService', () => {
           set: jest.fn(),
           sales_id: 'SALE-7',
           sale_process,
+          updated_date: new Date('2026-01-01T00:00:00Z'),
+          sales_description: 'Collect today',
           payment_status: 'Unpaid',
           cashregister_id: source,
         };
@@ -2827,6 +2852,12 @@ describe('SalesService', () => {
             entry: expect.objectContaining({ register_amount: 200, register_paymentmode: 'Cash' }),
           })
         );
+        if (sale_process === 'Hold') {
+          expect(doc.$where).toMatchObject({
+            updated_date: doc.updated_date,
+            sales_description: doc.sales_description,
+          });
+        }
         expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(
           salesRepository.save.mock.invocationCallOrder[0]
         );

@@ -1463,7 +1463,7 @@ class SalesController extends BaseController {
         return this.error(
           res,
           result.message || ERROR_MESSAGES.SALES_NOT_UPDATED,
-          result.accessRejected ? 403 : 400,
+          result.accessRejected ? 403 : result.data?.code === 'hold_changed' ? 409 : 400,
           result.data
         );
       }

@@ -5551,6 +5551,10 @@ PosnicPro.sales.editSale = {
             }
             
             var dataEdit = {
+                // The revision belongs to the order opened by this cashier, never a
+                // value refreshed by the payment dialog or an approval retry.
+                expected_hold_revision: PosnicPro.sales.EditRecentSaleParams.sale_process === 'Hold'
+                    ? PosnicPro.sales.EditRecentSaleParams.recorded_bill?.updated_date : undefined,
                 salesperson_code: PosnicPro.sales.seller?.value(),
                 sale_process: sale_process,
                 date: PosnicPro.sales.checkoutDate(),
