@@ -228,6 +228,8 @@ const processSale = async (
   let finishCaptainEdit;
   let finishCapacityEdit;
   let savedRegisterBill;
+  let quoteClaim;
+  let preserveQuote = false;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -298,6 +300,18 @@ const processSale = async (
     }
 
     const savedAnswer = async (saleId, saleNumber, duplicate = false, tender = {}) => {
+      if (duplicate && data.source_quote_id && ObjectId.isValid(String(data.source_quote_id))) {
+        try {
+          await require('./quote-checkout').recover(
+            await BaseModel.getDb(),
+            { branch_id: branchId, license: licenseId },
+            new ObjectId(String(data.source_quote_id)),
+            new ObjectId(String(saleId))
+          );
+        } catch {
+          console.warn('Quotation conversion pending reconciliation.');
+        }
+      }
       if (data.create_customer_on_save === true)
         await require('./sale-customer').finish(
           await BaseModel.getDb(),
@@ -416,6 +430,13 @@ const processSale = async (
     // Resolve the stored order and its outlet before acquiring a session.
     // Never drop the session from an edit of a paid or partially paid bill.
     const existingSale = id !== '' ? await salesRepository.getById(id) : null;
+    if (
+      data.source_quote_id &&
+      (!ObjectId.isValid(String(data.source_quote_id)) ||
+        (id !== '' && String(existingSale?.source_quote_id) !== String(data.source_quote_id)) ||
+        (id === '' && (extensionStock || context.invoiceBookingId || data.source_invoice_id)))
+    )
+      return { status: false, message: 'The quotation changed. Review it before continuing.' };
     // A parked order may change without changing the amount due. Compare the
     // exact revision supplied by the edit screen before claiming a register.
     if (id && submittedPayload.expected_hold_revision !== undefined) {
@@ -2108,7 +2129,7 @@ const processSale = async (
         : existingSale?.source_quote_id
           ? { source_quote_id: existingSale.source_quote_id }
           : {}),
-      ...(data.quote_price_honoured !== undefined
+      ...(id === '' && data.source_quote_id && data.quote_price_honoured !== undefined
         ? { quote_price_honoured: String(data.quote_price_honoured) === 'true' }
         : existingSale?.quote_price_honoured !== undefined
           ? { quote_price_honoured: existingSale.quote_price_honoured }
@@ -2344,6 +2365,15 @@ const processSale = async (
       }
       return complete;
     };
+    if (id === '' && finalSaleData.source_quote_id) {
+      quoteClaim = await require('./quote-checkout').reserve(
+        await BaseModel.getDb(),
+        { branch_id: branchId, license: licenseId },
+        finalSaleData.source_quote_id
+      );
+      if (!quoteClaim)
+        return { status: false, message: 'The quotation changed. Review it before continuing.' };
+    }
     if (id === '' && !extensionStock) {
       for (const request of stockRequests.values()) {
         let reserved;
@@ -2514,9 +2544,9 @@ const processSale = async (
           }
           beforeInsert = creditReservation.beginInsert;
         }
-        let reservedSaleId;
+        let reservedSaleId = quoteClaim?.saleId;
         if (data.register_id && !parking) {
-          reservedSaleId = finalSaleData._id || new ObjectId();
+          reservedSaleId ??= finalSaleData._id || new ObjectId();
           checkout = await registerRepository.reserveCheckout({
             registerId: data.register_id,
             branchId,
@@ -2541,6 +2571,7 @@ const processSale = async (
               pointsRejected: true,
             });
         }
+        if (quoteClaim) preserveQuote = true;
         result = await salesRepository.createSaleUnique(
           finalSaleData,
           async () => {
@@ -2551,6 +2582,12 @@ const processSale = async (
           },
           { beforeInsert, reservedSaleId }
         );
+        if (quoteClaim) {
+          // A failed stamp after a successful insert cannot undo a sale.
+          await quoteClaim.finish().catch(() => {
+            console.warn('Quotation conversion pending reconciliation.');
+          });
+        }
       } catch (error) {
         const insertRefused =
           error.code === 11000 ||
@@ -2558,6 +2595,14 @@ const processSale = async (
           error.name === 'ValidationError' ||
           error.pointsRejected ||
           error.reservationInterrupted;
+        if (quoteClaim && insertRefused) preserveQuote = false;
+        if (quoteClaim && preserveQuote && !checkout) {
+          return {
+            status: false,
+            stockUncertain: true,
+            message: 'Check Sales History and the register before retrying this payment.',
+          };
+        }
         if (insertRefused) context.pointsClaim?.rejectInsert();
         if (checkout) {
           if (insertRefused) {
@@ -3294,6 +3339,11 @@ const processSale = async (
         : {}),
     };
   } finally {
+    if (quoteClaim && !preserveQuote) {
+      await quoteClaim.release().catch(() => {
+        console.warn('Quotation release pending reconciliation.');
+      });
+    }
     if (finishCapacityEdit) {
       try {
         await finishCapacityEdit();

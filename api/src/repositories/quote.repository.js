@@ -200,7 +200,7 @@ class QuoteRepository extends BaseModel {
           return { status: false, data: null, message: 'Invalid quote id' };
         }
         const result = await collection.updateOne(
-          { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE } },
+          { _id: new ObjectId(String(id)), ...wall, sale_pending: null, status: { $in: EDITABLE } },
           { $set: doc }
         );
         if (!result.matchedCount) {
@@ -521,7 +521,13 @@ class QuoteRepository extends BaseModel {
       // Match the reviewed revision in the write, including on standalone tills.
       const transitionIfCurrent = async (fields, message) => {
         const changed = await collection.updateOne(
-          { _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null },
+          {
+            _id: doc._id,
+            ...wall,
+            sale_pending: null,
+            status: doc.status,
+            updated_date: doc.updated_date ?? null,
+          },
           { $set: { ...fields, updated_date: new Date() } }
         );
         if (!changed.matchedCount) {
@@ -618,6 +624,7 @@ class QuoteRepository extends BaseModel {
           {
             _id: doc._id,
             ...wall,
+            sale_pending: null,
             status: doc.status,
             ...(data.quote_version !== undefined ? { updated_date: data.quote_version } : {}),
           },
@@ -698,7 +705,7 @@ class QuoteRepository extends BaseModel {
       }
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall },
+        { _id: new ObjectId(String(id)), ...wall, sale_pending: null },
         {
           $set: {
             share: {
@@ -715,7 +722,12 @@ class QuoteRepository extends BaseModel {
       /* A shared quote has been SENT - open/draft move on; anything else
          (sent already, accepted, history) is left exactly as it is. */
       await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall, status: { $in: ['open', 'draft'] } },
+        {
+          _id: new ObjectId(String(id)),
+          ...wall,
+          sale_pending: null,
+          status: { $in: ['open', 'draft'] },
+        },
         { $set: { status: 'sent', sent_date: new Date() } }
       );
       return { status: true, data: { rev: Number(share.rev) || 1 }, message: 'Share recorded' };
@@ -734,7 +746,12 @@ class QuoteRepository extends BaseModel {
         return { status: false, data: null, message: 'Invalid quote id' };
       }
       const collection = await this.getCollection(this.collectionName);
-      const editable = { _id: new ObjectId(String(id)), ...wall, status: { $in: EDITABLE } };
+      const editable = {
+        _id: new ObjectId(String(id)),
+        ...wall,
+        sale_pending: null,
+        status: { $in: EDITABLE },
+      };
       // Counter retries use the original _id. Atomically erase the document
       // while retaining only its scoped key, so even an in-flight insert
       // cannot recreate a deleted offer. Classic-only quotes keep hard delete.

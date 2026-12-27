@@ -80,6 +80,8 @@ module.exports = {
       const q = await quotes.getQuote(req.params.quoteId, ctx);
       if (!q.status) return fail(res, q.message, 404);
       const quote = q.data;
+      if (quote.sale_pending)
+        return fail(res, 'The quotation changed. Review it before continuing.', 409);
       await req.assistConversionClaim?.verify();
       if (quote.status === 'invoiced' && quote.invoice_id) {
         return ok(

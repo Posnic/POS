@@ -1,0 +1,106 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const api = require('node:module').createRequire(
+  require('node:path').resolve(__dirname, '../api/package.json')
+);
+const { MongoMemoryServer } = api('mongodb-memory-server');
+const { MongoClient, ObjectId } = api('mongodb');
+const checkout = require('../api/src/services/quote-checkout');
+const Quote = require('../api/src/repositories/quote.repository');
+
+test('a quote has one checkout owner on the issuing ledger', async (t) => {
+  const server = await MongoMemoryServer.create();
+  const client = new MongoClient(server.getUri());
+  t.after(async () => {
+    try {
+      await client.close();
+    } finally {
+      await server.stop();
+    }
+  });
+  await client.connect();
+  const db = client.db('quote_checkout');
+  const quotes = db.collection('quotes');
+  const scope = { branch_id: new ObjectId(), license: new ObjectId() };
+  const context = { branchId: scope.branch_id, licenseId: scope.license };
+  const repo = Object.create(Quote.prototype);
+  repo.collectionName = 'quotes';
+  repo.getCollection = async (name) => db.collection(name);
+  const seed = async (fields) =>
+    (await quotes.insertOne({ ...scope, status: 'open', updated_date: new Date(), ...fields }))
+      .insertedId;
+  const reserve = (id) => checkout.reserve(db, scope, id);
+  const read = (id) => quotes.findOne({ _id: id });
+  await t.test(
+    'one winner, no conflicting invoice, share, close, conversion or delete',
+    async () => {
+      const id = await seed();
+      const claims = (await Promise.all(Array.from({ length: 16 }, () => reserve(id)))).filter(
+        Boolean
+      );
+      assert.equal(claims.length, 1);
+      const [claim] = claims;
+      for (const [action, data] of [
+        ['cancel', {}],
+        ['invoice', { invoice_id: new ObjectId() }],
+        ['convert', { sale_id: new ObjectId() }],
+      ]) {
+        assert.equal((await repo.transition(id, action, data, context)).status, false);
+      }
+      assert.equal((await repo.recordShare(id, { key: 'example' }, context)).status, false);
+      assert.equal((await repo.deleteQuote(id, context)).status, false);
+      assert.deepEqual((await read(id)).sale_pending, claim.saleId);
+      await claim.release();
+      const retry = await reserve(id);
+      await claim.release();
+      assert.deepEqual((await read(id)).sale_pending, retry.saleId);
+      await db.collection('sales').insertOne({ ...scope, _id: retry.saleId, source_quote_id: id });
+      await retry.finish();
+      assert.equal(await reserve(id), null);
+      assert.equal(
+        (await repo.transition(id, 'convert', { sale_id: retry.saleId }, context)).status,
+        true
+      );
+      assert.equal((await read(id)).sale_pending, undefined);
+    }
+  );
+  await t.test('unknown result stays pending until an exact committed sale is found', async () => {
+    const id = await seed({ status: 'accepted' });
+    const claim = await reserve(id);
+    assert.equal(await reserve(id), null);
+    const bill = { _id: claim.saleId, ...scope, source_quote_id: id };
+    for (const field of ['branch_id', 'license', 'source_quote_id']) {
+      await db
+        .collection('sales')
+        .replaceOne({ _id: claim.saleId }, { ...bill, [field]: new ObjectId() }, { upsert: true });
+      assert.equal(await reserve(id), null);
+      assert.equal((await read(id)).status, 'accepted');
+    }
+    await db.collection('sales').replaceOne({ _id: claim.saleId }, bill);
+    assert.equal(await reserve(id), null);
+    assert.deepEqual((await read(id)).converted_sale_id, claim.saleId);
+    assert.equal((await read(id)).status, 'converted');
+  });
+  await t.test(
+    'reject other branches, closed documents and unlinked earlier conversions',
+    async () => {
+      for (const fields of [
+        { branch_id: new ObjectId() },
+        { license: new ObjectId() },
+        { status: 'cancelled' },
+        { counter_removed: true },
+        { invoice_id: new ObjectId() },
+        { converted_sale_id: new ObjectId() },
+      ]) {
+        assert.equal(await reserve(await seed(fields)), null);
+      }
+      for (const name of ['invoices', 'sales']) {
+        const id = await seed();
+        await db.collection(name).insertOne({ ...scope, source_quote_id: id });
+        assert.equal(await reserve(id), null);
+        assert.equal((await read(id)).sale_pending, undefined);
+      }
+    }
+  );
+});

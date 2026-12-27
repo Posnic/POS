@@ -833,6 +833,10 @@ const saleSchema = new mongoose.Schema(
       type: Date,
     },
 
+    // Keep the link in the strict write schema as well as the read projection.
+    source_quote_id: { type: mongoose.Schema.Types.ObjectId },
+    quote_price_honoured: { type: Boolean },
+
     // The invoice this sale was recorded from (INVOICING_MODULE_DESIGN).
     // Same lesson as invoice_key: the schema is strict, so an undeclared
     // field is stripped without a word and the invoice never learns it was
@@ -1172,6 +1176,10 @@ saleSchema.pre('save', async function () {
  * Sales History's whitelisted sorts (bill total, item count, business date)
  * each walk one of these; created_date already rides the default listing.
  */
+saleSchema.index(
+  { source_quote_id: 1, license: 1, branch_id: 1 },
+  { partialFilterExpression: { source_quote_id: { $exists: true } } }
+);
 saleSchema.index(
   { source_invoice_id: 1, license: 1, branch_id: 1 },
   { partialFilterExpression: { source_invoice_id: { $exists: true } } }
