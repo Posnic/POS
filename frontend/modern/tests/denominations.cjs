@@ -89,6 +89,27 @@ module.exports=async function count(page,db){
     assert.equal(await page.$eval('#cash-given',e=>e.value),'1900.00');
     assert.match(await page.$eval('#change-result',e=>e.textContent),/1,860/);
     assert.equal(await page.$eval('#cash-count input',e=>e.hasAttribute('aria-describedby')),false);
+    const size=page.viewport();
+    try{
+        for(const [width,height] of [[1366,768],[1024,768],[960,601],[960,600],[960,480],[800,480],[760,480],[390,740]]){
+            await page.setViewport({width,height});
+            await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+            const targets=await page.evaluate(()=>{
+                const dialog=document.querySelector('#cash');
+                const controls=['dl dd:last-child','#cash-given','#change-result','#confirm','#cancel',
+                    ...Array.from(dialog.querySelectorAll('#cash-count label'),(_,i)=>'#cash-count label:nth-of-type('+(i+1)+') input')];
+                const clipped=controls.filter(selector=>{
+                    const el=dialog.querySelector(selector),r=el.getBoundingClientRect();
+                    return r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight || !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                });
+                return {clipped,overflow:dialog.scrollWidth-dialog.clientWidth,scroll:dialog.scrollHeight-dialog.clientHeight};
+            });
+            console.log('STATE counted',width,height,JSON.stringify(targets));
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/count-'+width+'-'+height+'.png'});
+            assert.deepEqual(targets.clipped,[],width+'x'+height);
+            assert.ok(targets.overflow<=1 && targets.scroll<=1,JSON.stringify(targets));
+        }
+    }finally{await page.setViewport(size);}
     let payments=0;
     page.on('request',request=>{
         if(request.method()==='POST' && new URL(request.url()).pathname==='/sales')payments++;
