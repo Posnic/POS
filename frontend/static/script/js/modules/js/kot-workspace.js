@@ -294,6 +294,36 @@
         let intent = JSON.parse(localStorage.getItem(key) || 'null'), editing = null;
         const d = dialog('Transfer items', sale);
         d.classList.add('kot-transfer-dialog');
+        // A table can have more than one open bill.
+        if (sale.sales_id) {
+            const code = document.createElement('bdi');
+            code.textContent = sale.sales_id;
+            d.querySelector('.kot-action-context').append(' · ', P.i18n.t('lang_order', 'Order'), ' ', code);
+        }
+        let picker;
+        function releasePicker() {
+            if (picker?.data('select2')) picker.off('.transfer').select2('destroy');
+            picker = null;
+        }
+        d.addEventListener('close', releasePicker, {once:true});
+        function destinationPicker() {
+            const field = d.querySelector('select[name=table]');
+            field.disabled = !destinations.length;
+            if (field.disabled || !window.jQuery?.fn?.select2) return;
+            const label = text('Choose a destination table');
+            picker = window.jQuery(field);
+            picker.select2({width:'100%', minimumResultsForSearch:0,
+                dropdownParent:window.jQuery(d), dir:getComputedStyle(d).direction});
+            const trigger = field.nextElementSibling.querySelector('.select2-selection');
+            trigger.setAttribute('aria-label', label);
+            picker.on('change.transfer', update);
+            picker.on('select2:open.transfer', () => {
+                const search = d.querySelector('.select2-search__field');
+                search?.setAttribute('aria-label',label);
+                search?.focus();
+            });
+            trigger.focus();
+        }
         d.querySelector('footer [data-close]').textContent = text('Close');
         const section = d.querySelector('section'), submit = d.querySelector('[type=submit]');
         const back = document.createElement('button'); back.type = 'button'; back.hidden = true; back.textContent = P.i18n.t('lang_back_title', 'Back');
@@ -303,7 +333,7 @@
         function update() {
             lines.forEach((line, i) => {
                 const qty = d.querySelector('[name=qty' + i + ']'), served = d.querySelector('[name=served' + i + ']');
-                d.querySelector('[data-transfer-row="' + i + '"]').classList.toggle('selected', Number(qty.value) > 0);
+                d.querySelector('[data-transfer-row="' + i + '"]').toggleAttribute('data-transferring', Number(qty.value) > 0);
                 if (served) {
                     const count = Math.max(0, Math.min(Number(line.quantity), Number(qty.value) || 0));
                     served.min = Math.max(0, count - (Number(line.quantity) - Number(line.served)));
@@ -315,6 +345,7 @@
                 d.querySelector('[data-step="' + i + ':1"]').disabled = Number(qty.value) >= Number(line.quantity);
             });
             const items = lineValues();
+            submit.disabled = !destinations.length || !items.length || !section.querySelector('[name=table]').value;
             d.querySelector('[data-transfer-count]').textContent = text('Quantity') + ': ' + Number(items.reduce((n,l) => n + l.quantity, 0).toFixed(3));
         }
         function edit() {
@@ -324,7 +355,8 @@
                 '<div class="kot-transfer-list">' + lines.map((line,i) => '<article data-transfer-row="' + i + '"><div class="kot-transfer-name"><strong>' + esc(line.name) + '</strong><small>' + esc(text('Quantity')) + ': ' + esc(line.quantity) + ' · ' + esc(text('Served')) + ': ' + esc(line.served || 0) + '</small></div><div class="kot-transfer-stepper"><button type="button" data-step="' + i + ':-1" aria-label="' + esc(text('Decrease quantity') + ' · ' + line.name) + '">−</button><input aria-label="' + esc(text('Quantity') + ' · ' + line.name) + '" name="qty' + i + '" type="number" min="0" max="' + esc(line.quantity) + '" step="0.001" value="0" required><button type="button" data-step="' + i + ':1" aria-label="' + esc(text('Increase quantity') + ' · ' + line.name) + '">+</button></div>' +
                 (line.served ? '<label class="kot-transfer-served">' + esc(text('Served quantity to transfer')) + '<input name="served' + i + '" type="number" min="0" max="' + esc(line.served) + '" step="0.001" value="0" required></label>' : '') + '</article>').join('') + '</div><p data-transfer-count role="status"></p>';
             if (editing) for (const [name,value] of editing) { const field = d.querySelector('[name="' + name + '"]'); if (field) field.value = value; }
-            section.oninput = update;
+            destinationPicker();
+            section.oninput = section.onchange = update;
             section.onclick = event => {
                 const control = event.target.closest('[data-step]'); if (!control) return;
                 const [index,delta] = control.dataset.step.split(':').map(Number), input = d.querySelector('[name=qty' + index + ']');
@@ -333,7 +365,8 @@
             update();
         }
         function review(value) {
-            section.oninput = section.onclick = null;
+            releasePicker();
+            section.oninput = section.onchange = section.onclick = null;
             const target = destinations.find(t => t.id === intent.destination.primaryId);
             const money = n => value.currencySymbol + (n / Math.pow(10, value.currencyDigits)).toFixed(value.currencyDigits);
             section.innerHTML = direction(target ? text('Table') + ' ' + target.tableorder_value : '') + '<div class="kot-transfer-review">' + intent.items.map(item => '<p><strong>' + esc(item.quantity + ' × ' + lines.find(l => l.id === item.id)?.name) + '</strong>' + (item.servedQuantity ? '<small>' + esc(text('Served')) + ': ' + esc(item.servedQuantity) + '</small>' : '') + '</p>').join('') + '</div><div class="kot-transfer-totals"><p>' + esc(text('Remaining on this order')) + '<strong>' + esc(money(value.source.totalMinor)) + '</strong></p><p>' + esc(text('Transfer total')) + '<strong>' + esc(money(value.destination.totalMinor)) + '</strong></p></div>';
@@ -345,7 +378,7 @@
         d.querySelector('form').onsubmit = async event => {
             event.preventDefault();
             if (submit.disabled || !d.querySelector('form').reportValidity()) return;
-            submit.disabled = true; back.disabled = true; d.querySelector('[role=alert]').textContent = '';
+            submit.disabled = true; back.disabled = true; section.inert = true; d.querySelector('[role=alert]').textContent = '';
             try {
                 if (!intent) {
                     const form = new FormData(d.querySelector('form')), items = lineValues();
@@ -354,13 +387,15 @@
                     editing = [...form.entries()];
                     intent = { branchId: branch(), orderId: saleId, requestId: requestId(), revision: preview.revision, items, destination: { tableIds: [form.get('table')], primaryId: form.get('table'), guests: Number(form.get('guests')) } };
                     review(preview);
+                    back.disabled = false;
+                    back.focus();
                 } else {
                     localStorage.setItem(key, JSON.stringify(intent)); back.hidden = true;
                     await request('post', 'captain/v1/tables/transfer/complete', intent);
                     localStorage.removeItem(key); d.close(); refresh();
                 }
             } catch (error) { d.querySelector('[role=alert]').textContent = error.message; }
-            finally { submit.disabled = false; back.disabled = false; }
+            finally { section.inert = false; submit.disabled = false; back.disabled = false; }
         };
     }
     async function handover(saleId) {
@@ -483,9 +518,10 @@
     const style = document.createElement('style');
     style.textContent = '.kot-workspace-tools{padding:16px;background:#f6f8fc;border:1px solid #e1e7f0;border-radius:12px;margin:12px 15px}.kot-workspace-actions{display:flex;flex-wrap:wrap;gap:8px}.kot-workspace-kitchen{margin-top:16px}.kot-workspace-kitchen summary{cursor:pointer;font-weight:600}.kot-workspace-round{padding-top:14px}.kot-workspace-line{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid #e1e7f0}.kot-workspace-line>div{flex:1;min-width:0}.kot-workspace-line small{display:block;overflow-wrap:anywhere}.kot-workspace-dialog{width:min(640px,94vw);max-height:90vh;border:1px solid #dce3ed;border-radius:16px;padding:0;color:#17314f;background:#fff;box-shadow:0 24px 80px #10203c33}.kot-workspace-dialog::backdrop{background:#14243866}.kot-workspace-dialog form{display:flex;flex-direction:column;max-height:88vh}.kot-workspace-dialog header,.kot-workspace-dialog footer{display:flex;gap:12px;align-items:center;padding:18px 24px;border-bottom:1px solid #e1e7f0}.kot-workspace-dialog h3{flex:1;margin:0;font-size:20px}.kot-workspace-dialog section{padding:20px 24px;overflow:auto}.kot-workspace-dialog label{display:block;margin:0 0 16px}.kot-workspace-dialog input:not([type=checkbox]),.kot-workspace-dialog textarea,.kot-workspace-dialog select{display:block;width:100%;min-height:42px;padding:10px;border:1px solid #c7d3e3;border-radius:8px;margin-top:6px;color:inherit;background:#fff;font:inherit}.kot-workspace-dialog input:focus,.kot-workspace-dialog textarea:focus,.kot-workspace-dialog select:focus{outline:2px solid #0969da;outline-offset:2px}.kot-workspace-dialog button{min-height:40px;border:1px solid #ccd7e6;border-radius:8px;padding:8px 16px;background:#fff;color:inherit;cursor:pointer}.kot-workspace-dialog .primary{background:#0969da;color:#fff;border-color:#0969da}.kot-workspace-dialog footer{justify-content:flex-end;border-top:1px solid #e1e7f0}.kot-workspace-dialog fieldset{border:1px solid #e1e7f0;border-radius:10px;padding:16px;margin:16px 0}.kot-workspace-dialog legend{font-size:16px;width:auto;padding:0 8px}.kot-workspace-dialog .fields{display:grid;grid-template-columns:1fr 2fr;gap:16px}.kot-workspace-dialog [role=alert]{color:#b42318;margin:0;padding:0 24px}.kot-workspace-dialog .check{display:flex;gap:8px;align-items:center}#kot_details_panel{min-width:0}#kot_tables_grid>*{min-width:0}#kot_table_details .btn-group{flex-wrap:wrap}#kot_table_details .kot-item table{table-layout:auto}@media(max-width:767px){.kot-workspace-line{flex-wrap:wrap}.kot-workspace-line>div{flex-basis:100%}}';
     style.textContent += '.kot-workspace-dialog{background:var(--theme-card-bg,#fff);color:var(--theme-text-primary,#17314f);border-color:var(--theme-border-color,#dce3ed)}.kot-workspace-dialog input:not([type=checkbox]),.kot-workspace-dialog textarea,.kot-workspace-dialog select,.kot-workspace-dialog button{background:var(--theme-card-bg,#fff);border-color:var(--theme-border-color,#dce3ed)}.kot-workspace-dialog .primary{background:var(--theme-btn-primary-bg,#0969da);border-color:var(--theme-btn-primary-bg,#0969da);color:var(--theme-btn-primary-text,#fff)}.kot-workspace-dialog header,.kot-workspace-dialog footer{border-color:var(--theme-border-color,#dce3ed)}.kot-workspace-dialog button:disabled{opacity:.5;cursor:default}.kot-merge-source,.kot-merge-preview{display:flex;flex-direction:column;gap:6px;border:1px solid var(--theme-border-color,#dce3ed);border-radius:10px;padding:14px;margin-bottom:16px;background:var(--theme-table-header-bg,#f7f9fc)}.kot-merge-preview{border-color:var(--theme-primary-color,#0969da)}.kot-merge-preview[hidden]{display:none}.kot-merge-source span,.kot-merge-preview span,.kot-merge-help{font-size:13px;color:var(--theme-text-muted,#66758a)}.kot-merge-source strong,.kot-merge-preview strong{font-size:19px}.kot-merge-help{line-height:1.5;margin:10px 0 0}';
-    style.textContent += '.kot-workspace-dialog,.kot-workspace-dialog *{box-sizing:border-box}.kot-action-context{display:block;font-size:13px;font-weight:500;margin-top:7px;color:var(--theme-text-muted,#66758a)}.kot-transfer-dialog{width:min(740px,94vw)}.kot-transfer-dialog [hidden]{display:none!important}.kot-transfer-fields{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:18px}.kot-transfer-list article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 14px;padding:13px 8px;border-bottom:1px solid var(--theme-border-color,#dce3ed);border-radius:6px}.kot-transfer-list article.selected{background:var(--theme-table-row-hover,#eef5ff)}.kot-transfer-name{min-width:0;overflow-wrap:anywhere}.kot-transfer-name strong{display:block;font-size:14px}.kot-transfer-name small{display:block;font-size:12px;color:var(--theme-text-muted,#66758a);margin-top:5px}.kot-transfer-stepper{display:flex;align-items:center;gap:5px}.kot-transfer-dialog .kot-transfer-stepper input{width:68px;min-height:38px;margin:0;text-align:center;padding:6px}.kot-transfer-stepper button{min-width:36px;min-height:38px;padding:5px;font-size:19px}.kot-transfer-dialog .kot-transfer-served{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;font-size:12px;color:var(--theme-text-muted,#66758a)}.kot-transfer-dialog .kot-transfer-served input{width:68px;min-height:34px;padding:5px;margin:0;text-align:center}.kot-transfer-direction{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px;border:1px solid var(--theme-border-color,#dce3ed);border-radius:10px;background:var(--theme-table-header-bg,#f7f9fc);margin-bottom:12px}.kot-transfer-direction span{font-size:12px;color:var(--theme-text-muted,#66758a)}.kot-transfer-direction strong{display:block;margin-top:4px;font-size:18px;color:var(--theme-text-primary,#17314f)}.kot-transfer-review p{margin:0;padding:12px 0;border-bottom:1px solid var(--theme-border-color,#dce3ed)}.kot-transfer-review small{display:block;margin-top:5px}.kot-transfer-totals p{display:flex;justify-content:space-between;gap:10px}.kot-transfer-dialog [data-transfer-count]{font-size:13px;text-align:right;margin:14px 0 0}.kot-transfer-dialog footer{flex-shrink:0}.kot-transfer-dialog section{min-height:0}@media(max-width:480px){.kot-transfer-dialog section{padding:14px}.kot-transfer-fields{gap:10px;grid-template-columns:minmax(0,1fr) 80px}.kot-transfer-list article{grid-template-columns:1fr}.kot-transfer-stepper{justify-self:end}.kot-transfer-dialog footer{padding:12px;gap:8px}}';
+    style.textContent += '.kot-workspace-dialog,.kot-workspace-dialog *{box-sizing:border-box}.kot-action-context{display:block;font-size:13px;font-weight:500;margin-top:7px;color:var(--theme-text-muted,#66758a)}.kot-transfer-dialog{width:min(740px,94vw)}.kot-transfer-dialog [hidden]{display:none!important}.kot-transfer-fields{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:18px}.kot-transfer-list article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 14px;padding:13px 8px;border-bottom:1px solid var(--theme-border-color,#dce3ed);border-radius:6px}.kot-transfer-list article[data-transferring]{background:var(--theme-card-bg,#fff);color:var(--theme-text-primary,#17314f);border-inline-start:4px solid var(--theme-primary-color,#125b42);padding-inline-start:4px}.kot-transfer-name{min-width:0;overflow-wrap:anywhere}.kot-transfer-name strong{display:block;font-size:14px}.kot-transfer-name small{display:block;font-size:12px;color:var(--theme-text-muted,#66758a);margin-top:5px}.kot-transfer-stepper{display:flex;align-items:center;gap:5px}.kot-transfer-dialog .kot-transfer-stepper input{width:68px;min-height:44px;margin:0;text-align:center;padding:6px}.kot-transfer-stepper button{min-width:44px;min-height:44px;padding:5px;font-size:19px}.kot-transfer-dialog .kot-transfer-served{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;font-size:12px;color:var(--theme-text-muted,#66758a)}.kot-transfer-dialog .kot-transfer-served input{width:68px;min-height:34px;padding:5px;margin:0;text-align:center}.kot-transfer-direction{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px;border:1px solid var(--theme-border-color,#dce3ed);border-radius:10px;background:var(--theme-table-header-bg,#f7f9fc);margin-bottom:12px}.kot-transfer-direction span{font-size:12px;color:var(--theme-text-muted,#66758a)}.kot-transfer-direction strong{display:block;margin-top:4px;font-size:18px;color:var(--theme-text-primary,#17314f)}.kot-transfer-review p{margin:0;padding:12px 0;border-bottom:1px solid var(--theme-border-color,#dce3ed)}.kot-transfer-review small{display:block;margin-top:5px}.kot-transfer-totals p{display:flex;justify-content:space-between;gap:10px}.kot-transfer-dialog [data-transfer-count]{font-size:13px;text-align:right;margin:14px 0 0}.kot-transfer-dialog footer{flex-shrink:0}.kot-transfer-dialog section{min-height:0}@media(max-width:480px){.kot-transfer-dialog section{padding:14px}.kot-transfer-fields{gap:10px;grid-template-columns:minmax(0,1fr) 80px}.kot-transfer-list article{grid-template-columns:1fr}.kot-transfer-stepper{justify-self:end}.kot-transfer-dialog footer{padding:12px;gap:8px}}';
     style.textContent += '.kot-workspace-dialog.kot-guests-dialog{width:min(460px,calc(100vw - 32px))}.kot-guests-dialog .kot-action-context{font-size:15px;margin-top:8px;color:var(--theme-text-primary,#183153)}.kot-guest-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:22px}.kot-guest-presets button{min-height:48px;font-size:18px}.kot-guest-presets button[aria-pressed=true]{background:var(--theme-primary,#0667ed);color:#fff;border-color:var(--theme-primary,#0667ed)}.kot-guest-count{display:flex;align-items:flex-end;justify-content:center;gap:12px}.kot-guest-count label{width:110px;margin:0;text-align:center}.kot-guest-count input{text-align:center;font-size:22px;height:48px;appearance:textfield}.kot-guest-count input::-webkit-inner-spin-button{appearance:none}.kot-guest-count button{width:48px;height:48px;font-size:22px;flex:none}.kot-guests-dialog [role=alert]:empty{display:none}';
         style.textContent += '.kot-handover-dialog section{min-height:0}.kot-handover-dialog header,.kot-handover-dialog footer{flex-shrink:0}.kot-staff-help{font-size:14px;color:var(--theme-text-muted,#66758a);margin:0 0 12px}.kot-staff-list{max-height:320px;overflow:auto;display:grid;gap:8px;padding:3px}.kot-handover-dialog .kot-staff-choice{display:flex;align-items:center;gap:12px;margin:0;padding:14px;border:1px solid var(--theme-border-color,#dce3ed);border-radius:10px;cursor:pointer}.kot-staff-choice:hover,.kot-staff-choice:has(input:checked){background:var(--theme-table-row-hover,#eef5ff);border-color:#0969da}.kot-handover-dialog .kot-staff-choice input[type=radio]{width:18px;height:18px;min-height:18px;margin:0;padding:0;flex:none;accent-color:#0969da}.kot-staff-choice span{min-width:0;overflow-wrap:anywhere}.kot-staff-choice strong{font-size:16px}.kot-staff-choice small{display:block;margin-top:4px;font-size:13px;color:var(--theme-text-muted,#66758a)}.kot-handover-dialog [hidden]{display:none!important}';
+    style.textContent += '.kot-transfer-dialog .kot-action-context{overflow-wrap:anywhere}.kot-transfer-fields .select2-container{margin-top:6px}.kot-transfer-dialog .select2-selection--single{display:flex;align-items:center;min-height:46px;height:auto;border-radius:8px}.kot-transfer-dialog .select2-selection--single .select2-selection__rendered{white-space:normal;overflow-wrap:anywhere}.kot-transfer-dialog .select2-selection--single .select2-selection__arrow{height:100%}.kot-transfer-dialog .select2-results__option{min-height:44px;overflow-wrap:anywhere}.kot-transfer-dialog .select2-results__options{max-height:min(180px,30vh)}';
     document.head.append(style);
     const layout = document.createElement('style');
     layout.textContent = '#kot_tables_grid .kot-table-box{aspect-ratio:auto!important;min-height:74px!important;margin-bottom:0!important}#kot_tables_grid .kot-table-box h2{font-size:26px!important;color:#125b42!important}#kot_table_details .kot-item>div>div:last-child{flex-wrap:wrap;gap:12px}#kot_table_details .kot-item .btn{min-height:38px}#infobar-settings-sidebar-table-selection.sidebarview,#infobar-settings-sidebar-table-selection.sidebarshow{width:min(1040px,100vw)}#infobar-settings-sidebar-table-selection .contentbar-new{padding:24px}#infobar-settings-sidebar-table-selection .card{border-radius:14px;box-shadow:none}#infobar-settings-sidebar-table-selection .card-header{background:transparent;text-align:left!important}#infobar-settings-sidebar-table-selection .table_select{height:64px!important;border-width:1px!important}#infobar-settings-sidebar-table-selection .table_select>div{border:0!important}#infobar-settings-sidebar-table-selection .person_select{height:56px!important;flex-direction:row!important;gap:8px}#infobar-settings-sidebar-table-selection .person_select>div{display:none}#infobar-settings-sidebar-table-selection #custom_table_input,#infobar-settings-sidebar-table-selection #kot_custom_person_input{height:56px!important}#infobar-settings-sidebar-table-selection #kot_order_next_btn{background:#0869da;color:#fff;border-color:#0869da;min-height:44px}@media(max-width:767px){#kot_tables_grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}#infobar-settings-sidebar-table-selection .contentbar-new{padding:12px}}';

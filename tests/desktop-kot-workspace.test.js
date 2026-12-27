@@ -64,7 +64,15 @@ test('transfer is read-only until the reviewed amounts are confirmed',async()=>{
   const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'7',status:'available'}]}:{_id:'sale',restaurant_details:{rounds:[{items:[{id:'c0i0',name:'Tea',quantity:2,served:0}]}]}}}),post:(o,done)=>{
     requests.push({url:o.url,body:JSON.parse(o.data)});done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});
   }});
-  await app.transfer('sale');w.document.querySelector('[name=table]').value='destination';w.document.querySelector('[name=qty0]').value='1';
+  await app.transfer('sale');
+  const button=w.document.querySelector('[type=submit]');
+  const quantity=w.document.querySelector('[name=qty0]');
+  assert.equal(button.disabled,true);
+  quantity.value='1';quantity.dispatchEvent(new w.Event('input',{bubbles:true}));
+  assert.equal(button.disabled,true);
+  const table=w.document.querySelector('[name=table]');
+  table.value='destination';table.dispatchEvent(new w.Event('change',{bubbles:true}));
+  assert.equal(button.disabled,false);
   const submit=()=>w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));
   submit();await flush();assert.equal(requests.length,1);assert.ok(requests[0].url.endsWith('/preview'));assert.equal(w.localStorage.length,0);
   assert.match(w.document.querySelector('dialog').textContent,/₹10\.00/);
@@ -121,7 +129,10 @@ test('compact transfer bounds quantities, reviews direction and supports editing
  await app.transfer('sale');assert.equal(w.document.querySelector('.kot-action-context').textContent,'Table 66');
  const plus=w.document.querySelector('[data-step="0:1"]');plus.click();plus.click();plus.click();
  assert.equal(w.document.querySelector('[name=qty0]').value,'2');assert.equal(w.document.querySelector('[name=served0]').value,'1');
- w.document.querySelector('[name=table]').value='destination';
+ const destination=w.document.querySelector('[name=table]');
+ destination.value='destination';
+ destination.dispatchEvent(new w.Event('change',{bubbles:true}));
+ assert.equal(w.document.querySelector('[type=submit]').disabled,false);
  w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await flush();
  assert.match(w.document.querySelector('.kot-transfer-direction').textContent,/Table 66.*Table 33/);
  assert.match(w.document.querySelector('.kot-transfer-review').textContent,/2 × Tea/);

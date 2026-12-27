@@ -855,18 +855,82 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const actions='.kv2-order [data-action=actions]';
     const moveDialog='.kot-transfer-dialog[open]';
     const beforeTransfer=await tickets.findOne({_id:target.insertedId});
-    await page.focus(actions);
-    await page.keyboard.press('Enter');
-    await page.waitForSelector('#kv2-actions-menu [data-action=details]:focus');
-    for(let step=0;step<3;step++)await page.keyboard.press('ArrowDown');
-    assert.ok(await page.$('#kv2-actions-menu [data-action=transfer]:focus'));
-    await page.keyboard.press('Enter');
-    await page.waitForSelector(moveDialog,{visible:true,timeout:10000});
-    assert.ok(await page.$(moveDialog+' [data-transfer-row]'));
-    await snap('transfer-review');
-    await page.keyboard.press('Escape');
-    await page.waitForSelector(actions+':focus',{timeout:5000});
-    assert.deepEqual(await tickets.findOne({_id:target.insertedId}),beforeTransfer);
+    const available=Array.from({length:13},(_,index)=>({
+        _id:new shop._id.constructor(),license:shop.license,branch_id:shop._id,
+        tableorder_value:'Garden '+(index+1)
+    }));
+    try {
+        await tables.insertMany(available);
+        await page.focus(actions);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#kv2-actions-menu [data-action=details]:focus');
+        for(let step=0;step<3;step++)await page.keyboard.press('ArrowDown');
+        assert.ok(await page.$('#kv2-actions-menu [data-action=transfer]:focus'));
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(moveDialog,{visible:true,timeout:10000});
+        assert.ok(await page.$(moveDialog+' [data-transfer-row]'));
+        assert.equal(await page.$eval(moveDialog+' .kot-action-context bdi',el=>el.textContent),beforeTransfer.sales_id);
+        const picker=moveDialog+' .select2-selection';
+        const search=moveDialog+' .select2-search__field';
+        const options=moveDialog+' .select2-results__option[aria-selected]';
+        await page.waitForSelector(picker+':focus',{timeout:5000});
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(search+':focus',{timeout:5000});
+        assert.ok((await page.$$(options)).length>=13);
+        await page.keyboard.type('rDeN 12');
+        await page.waitForFunction(selector=>document.querySelectorAll(selector).length===1,{},options);
+        await snap('transfer-find');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(picker+':focus',{timeout:5000});
+        const destination=()=>page.$eval(moveDialog+' select[name=table]',el=>el.value);
+        assert.equal(await destination(),'');
+        await page.click(picker);
+        await page.waitForSelector(search+':focus',{timeout:5000});
+        await page.keyboard.type('rDeN 1');
+        await page.keyboard.press('ArrowDown');
+        const highlighted=await page.$eval(moveDialog+' .select2-results__option--highlighted',el=>el.textContent);
+        await page.keyboard.press('Enter');
+        const selected=await destination();
+        const targetTable=available.find(t=>String(t._id)===selected);
+        assert.ok(targetTable && highlighted.endsWith(targetTable.tableorder_value));
+        assert.ok(await page.$(moveDialog+' [type=submit]:disabled'));
+        await page.click(moveDialog+' [data-step="0:1"]');
+        assert.ok(await page.$(moveDialog+' [type=submit]:enabled'));
+        const minimum=await page.$eval(moveDialog+' [data-transferring]',row=>{
+            function luminance(rgb){
+                const [r,g,b]=rgb.match(/[0-9.]+/g).slice(0,3).map(v=>Number(v)/255)
+                    .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+                return .2126*r+.7152*g+.0722*b;
+            }
+            return Math.min(...Array.from(row.querySelectorAll('strong,button,input'),el=>{
+                let background=el;
+                while(getComputedStyle(background).backgroundColor==='rgba(0, 0, 0, 0)')background=background.parentElement;
+                const a=luminance(getComputedStyle(el).color),b=luminance(getComputedStyle(background).backgroundColor);
+                return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+            }));
+        });
+        console.log('STATE selected dish and quantity minimum contrast',minimum);
+        await snap('transfer-review');
+        assert.ok(minimum>=4.5);
+        const preview=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tables/transfer/preview'));
+        await page.click(moveDialog+' [type=submit]');
+        const response=await preview;
+        if(!response.ok())throw new Error('Transfer preview '+response.status()+' '+(await response.json()).message);
+        await page.waitForSelector(moveDialog+' .kot-transfer-totals',{timeout:5000});
+        assert.ok(await page.$eval(moveDialog+' .kot-transfer-direction',(node,name)=>
+            node.textContent.includes(name),targetTable.tableorder_value));
+        await snap('transfer-totals');
+        assert.ok(await page.$(moveDialog+' footer button:focus:not([type=submit]):not([data-close])'));
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(picker+':focus',{timeout:5000});
+        assert.equal(await destination(),selected);
+        assert.equal(await page.$eval(moveDialog+' [name=qty0]',el=>el.value),'1');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(actions+':focus',{timeout:5000});
+        assert.deepEqual(await tickets.findOne({_id:target.insertedId}),beforeTransfer);
+    } finally {
+        await tables.deleteMany({license:shop.license,branch_id:shop._id,_id:{ $in:available.map(row=>row._id) }});
+    }
     await page.focus(ticketTitle);
     console.log('STATE Transfer items opened dish selection, Escape restored Actions and preserved the order');
 
