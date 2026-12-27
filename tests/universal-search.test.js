@@ -83,6 +83,31 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(display(), undefined);
   w.PosnicPro.palette.close();
   d.documentElement.dataset.receiptDemo = 'true';
+  const layouts = () => matches('sale layout').filter(row => row.textContent.includes('Sale layout · '));
+  for(const [label,layout] of [['Keyboard sales','keyboard'],['Touch','grid'],['Modern','modern']]){
+    const row=layouts().find(el=>el.textContent.includes(label));
+    assert.ok(row,label);
+    row.click();
+    assert.equal(opened,'keyboard-sale.html#layout='+layout);
+  }
+  for (const query of ['modern till','touch till','keyboard till']) {
+    assert.equal(matches(query).length,1);
+    w.PosnicPro.palette.close();
+  }
+  opened=undefined;
+  const stale=layouts()[0];
+  w.PosnicPro.userACL.sales.write=false;
+  stale.click();
+  assert.equal(opened,undefined);
+  w.PosnicPro.userACL.sales.write=true;
+  const modernSale=matches('new sale modern').find(row=>row.textContent.includes('Sale layout · Modern'));
+  assert.ok(modernSale);
+  modernSale.click();
+  assert.equal(opened,'keyboard-sale.html#layout=modern');
+  w.matchMedia=()=>({matches:false});
+  assert.deepEqual(layouts().map(row=>row.firstElementChild.textContent),['Sale layout · Touch']);
+  w.PosnicPro.palette.close();
+  delete w.matchMedia;
   const returns = () => matches('cash refund').find(row => row.textContent.includes('Return items'));
   w.PosnicPro.posCan = action => action === 'refund';
   assert.equal(returns(), undefined);
@@ -100,8 +125,12 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.userACL.sales.write = false;
   assert.equal(display(), undefined);
   w.PosnicPro.palette.close();
+  assert.equal(layouts().length,0);
+  w.PosnicPro.palette.close();
   w.PosnicPro.userACL.sales.write = true;
   delete d.documentElement.dataset.receiptDemo;
+  assert.equal(layouts().length,0);
+  w.PosnicPro.palette.close();
   w.open = previousOpen;
   d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
   assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));

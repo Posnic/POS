@@ -2,6 +2,12 @@
 
 Open Search beside Add in the POS header, or press Ctrl/Cmd+K. Search uses the current shop, staff permissions, active branch and effective module settings. Opening a create result navigates to the normal form. Submitting the form remains an explicit action.
 
+## Choosing a sale layout in the demo
+
+With Sales write access, press Ctrl/Cmd+K and type **sale layout**. Select **Keyboard sales**, **Touch** or **Modern** and press Enter. The till opens separately, leaving the original screen in place. Below 960 CSS pixels only Touch fits. The selected theme stays in use.
+
+These links choose a layout for that visit. Use the layout selector in the till to remember a choice on this device. A normal New Sale search continues to open the existing sales form. The regular shop and server access rules are unchanged.
+
 ## Adding a route or setting
 
 Use the normal translated sidebar or Add-menu link, with the destination module and permission. The palette reads the menu labels, their routes and the link visibility rules. For a setting, put a label with a matching for/id on its control in the owning settings pane. The pane route and label are indexed together. For a destination that has no menu link, register it in the command palette with its permission, destination and useful aliases. Operations that change data must still use the destination's own authorization and submit flow.

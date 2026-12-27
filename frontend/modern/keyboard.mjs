@@ -26,10 +26,16 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     header.prepend(toggle);
     const scope=bindings.profile();
     const storage=scope && 'posnic.sale.layout.v1.'+scope;
+    // Display the default without writing a choice on the user's behalf.
+    toggle.value='keyboard';
     try {
         const saved=storage && localStorage.getItem(storage);
-        if(saved==='keyboard' || saved==='modern')toggle.value=saved;
+        if(labels.choices.some(([value])=>value===saved))toggle.value=saved;
     } catch {}
+    // An explicit launch is local to this tab. A normal launch still restores the
+    // operator's choice, and changing the selector supersedes the launch link.
+    const launch=labels.choices.find(([value])=>location.hash==='#layout='+value);
+    if(launch)toggle.value=launch[0];
     const active=()=>toggle.value!=='grid' && wide.matches;
     const english=/^en(?:-|$)/i.test(locale||'en');
     // Key sequences keep their physical order in a right-to-left sentence.
@@ -251,6 +257,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     on(toggle,'change',()=>{
         try { if(storage)localStorage.setItem(storage,toggle.value); } catch {}
+        if(launch && location.hash==='#layout='+launch[0]){
+            try { history.replaceState(history.state,'',location.pathname+location.search); } catch {}
+        }
         layout();
     });
     on(wide,'change',layout);

@@ -54,17 +54,23 @@
       visible: () => aclCan('plan', 'read'),
       run: () => window.open('customersearch.html', '_blank', 'noopener'),
     },
-    {
-      name: 'Keyboard sales',
+    ...[
+      ['keyboard', 'Keyboard sales', 'lang_keyboard_sales', 'keyboard till quick cash barcode scanner'],
+      ['grid', 'Touch', 'lang_touch_layout', 'touch till touchscreen grid product tiles'],
+      ['modern', 'Modern', 'lang_modern_layout', 'modern till catalogue basket'],
+    ].map(([layout, label, key, terms]) => ({
+      name: 'Sale layout · ' + label,
+      create: true,
       group: 'Sales',
-      keywords: 'keyboard till quick new sale touch modern cash barcode',
-      visible: function () {
-        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('sales', 'write');
+      layoutLabel: () => PosnicPro.i18n.t('lang_sale_layout', 'Sale layout') + ' · ' + PosnicPro.i18n.t(key, label),
+      commandPhrases: () => ['sale layout', PosnicPro.i18n.t('lang_sale_layout', 'Sale layout'), (layout === 'grid' ? 'touch' : layout) + ' till'],
+      keywords: 'new sale layout ' + terms,
+      visible: () => document.documentElement.dataset.receiptDemo === 'true' && aclCan('sales', 'write') &&
+        (layout === 'grid' || window.matchMedia?.('(min-width:960px)').matches !== false),
+      run() {
+        if (this.visible()) window.open('keyboard-sale.html#layout=' + layout, '_blank', 'noopener');
       },
-      run: function () {
-        window.open('keyboard-sale.html', '_blank', 'noopener');
-      },
-    },
+    })),
     {
       name: 'Return items', nameKey: 'lang_modern_return_items', group: 'Sales',
       keywords: 'keyboard till return items cash refund receipt number touch modern',
@@ -307,6 +313,11 @@
       const labels = [entry.name, ...(entry.phrases || [])];
       if (entry.hash && !entry.control && !entry.extension) labels.push(entry.hash.replace(/[/_-]/g, ' '));
       for (const label of labels) register(action, label, entry);
+      // An explicit workspace command has no record lookup. A late response
+      // must not change the focused destination just before Enter.
+      if (typeof entry.commandPhrases === 'function') {
+        for (const label of entry.commandPhrases()) register('command', label, entry);
+      }
     }
     for (const [hash, labels] of Object.entries(primaryLists)) {
       const destination = entries.find((entry) => entry.hash === hash && !entry.control);
@@ -320,6 +331,8 @@
   }
   function explicitAction(query) {
     const terms = words(query);
+    const commands = actionsByPhrase.get('command ' + terms.join(' '));
+    if (commands && [...commands].some(entry => tab === 'All' || entry.group === tab)) return commands;
     const action = terms.find((term) => term === 'view' || term === 'new');
     return action && terms.length > 1 ? actionsByPhrase.get(action + ' ' + phraseKey(query)) : undefined;
   }
@@ -511,7 +524,7 @@
     if (pagesOnly) return [...list.values()];
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
-        name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
+        name: action.layoutLabel ? action.layoutLabel() : action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
         group: action.group || 'Settings' });
     for (const label of document.querySelectorAll('#v-pills-tabContent label[for]')) {
       const pane = label.closest('[role=tabpanel][id^="v-pills-"]');

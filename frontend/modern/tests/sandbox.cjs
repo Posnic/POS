@@ -144,6 +144,12 @@ async function run(){
             assert.deepEqual(await page.evaluate(()=>PosnicPro.sales.defaultDenominations()),[1,2,5,10,20,50,100,200,500]);
         }
         process.env.DEMO_MODE='true';
+        if(process.argv.includes('--layout-entry')){
+            await page.reload({waitUntil:'domcontentloaded'});
+            await require('./layout-entry.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
         if(process.argv.includes('--dining-entry')){
