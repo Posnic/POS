@@ -34418,6 +34418,7 @@ test('Community checkout requests keep quantity guidance local to the previous s
 test('Community checkout requests give short manual steps without starting a sale',async()=>{
   cloud=false;
   for(const [question,expected] of [
+    ['Make a receipt for five Pepsi and three chip packs.',/New Sale.*items.*\n.*No sale was saved/],
     ['Create a bill for 5 Pepsi and 3 packets of chips.',/New Sale.*items.*\n.*No sale was saved/],
     ['Apply a 10% discount and complete the sale.',/New Sale.*10%.*\n.*approval.*Nothing was charged/],
     ['Apply a customer-specific discount.',/New Sale.*select the customer.*\nRe-add.*saved prices/],
