@@ -55,6 +55,73 @@ test('floor service uses localized counts, isolated progress and a dish-specific
  assert.equal(doc.querySelector('[data-action=serveAll]').textContent.trim(),ar.lang_serve_all);
 });
 
+test('service separates allergy tags and free text from ordinary preparation notes',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document,line=h.sale.restaurant_details.rounds[0].items[0];
+ Object.assign(line,{course:'Dessert',note:'No sugar',allergies:['milk','tree-nuts'],allergy_note:'بدون <nuts>'});
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const warning=doc.querySelector('.kv2-line .kv2-allergy');
+ assert.equal(warning.textContent,'Allergy note · milk · tree-nuts · بدون <nuts>');
+ assert.equal(warning.querySelectorAll('bdi').length,3);
+ assert.equal(warning.querySelector('nuts'),null);
+ assert.equal(doc.querySelector('.kv2-line small').textContent,'No sugar · Dessert');
+ line.allergies=[];line.allergy_note='';await h.app.refresh();
+ assert.equal(doc.querySelector('.kv2-allergy'),null);
+});
+
+test('a lost held-course reply checks the actual line before reporting Sent and never serves it',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document,P=h.w.PosnicPro,line=h.sale.restaurant_details.rounds[0].items[0];
+ line.held=true;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const fired=[];
+ P.post=(options,_done,fail)=>{
+    fired.push(options.url);
+    line.held=false;
+    fail({status:0});
+ };
+ const action=doc.querySelector('[data-action=serve]');
+ action.focus();action.click();await flush();
+ assert.deepEqual(fired,['sales/fireKitchenItems']);
+ assert.equal(line.served,0);
+ assert.ok(h.effects.includes('sent'));
+ assert.ok(!h.effects.includes('served'));
+ assert.equal(doc.activeElement.dataset.action,'pending');
+ assert.equal(doc.querySelector('[data-held]'),null);
+});
+
+test('a lost release and failed refresh leave a read-only retry, including after filtering',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const doc=h.w.document,P=h.w.PosnicPro,line=h.sale.restaurant_details.rounds[0].items[0];
+ line.held=true;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ const fired=[],get=P.get;
+ P.post=(options,_done,fail)=>{fired.push(options.url);fail({status:0});};
+ P.get=(_options,_done,fail)=>fail({status:0});
+ await h.click('serve');
+ await h.click('pending');
+ const action=()=>doc.querySelector('[data-action=serve]');
+ assert.equal(action().textContent,'Refresh orders');
+ await h.click('serve');
+ assert.equal(action().textContent,'Refresh orders');
+ P.get=get;
+ await h.click('serve');
+ assert.equal(action().textContent,'Send now');
+ assert.deepEqual(fired,['sales/fireKitchenItems']);
+ assert.ok(!h.effects.includes('sent')&&!h.effects.includes('served'));
+});
+
+test('a different dish cannot confirm an interrupted send even with the same round index',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const P=h.w.PosnicPro,line=h.sale.restaurant_details.rounds[0].items[0];
+ line.held=true;
+ h.app.showDataTablePage();await flush();await h.click('table');
+ P.post=(_options,_done,fail)=>{line.held=false;line.line_key='new';fail({status:0});};
+ await h.click('serve');
+ assert.ok(!h.effects.includes('sent')&&!h.effects.includes('served'));
+ assert.ok(!h.errors.some(msg=>msg.startsWith('Sent')));
+});
+
 test('pending portions include held dishes but bulk service never fires them',async t=>{
  const h=setup();t.after(()=>h.close());
  const doc=h.w.document,lines=h.sale.restaurant_details.rounds[0].items;

@@ -376,6 +376,11 @@
     gap: 8px;
 }
 #kot_v2 .kv2-line>div { min-width:0; overflow-wrap:anywhere; }
+#kot_v2 .kv2-line .kv2-allergy {
+    margin-block-start:4px; padding-inline-start:6px;
+    border-inline-start:3px solid var(--theme-danger-color,#f04438);
+    color:var(--theme-text-primary,inherit); line-height:1.4;
+}
 #kot_v2 .kv2-line>span { grid-column:4; grid-row:1; text-align:end; }
 #kot_v2 .kv2-line>button {
     min-height:44px; min-width:44px; font-size:13px; white-space:normal; overflow-wrap:anywhere;

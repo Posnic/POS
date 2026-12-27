@@ -699,12 +699,16 @@
     }
     setInterval(updateElapsed, 15000);
     document.addEventListener('visibilitychange', updateElapsed);
+    // A held line with an uncertain reply may only refresh its ticket. A
+    // newly read ticket owns fresh line objects and restores normal actions.
+    const checkRelease = new WeakSet();
     function serveButton(line) {
         const t = (key,fallback)=>P.i18n.t(key,fallback);
         const numbers = floorLocale().numbers;
         const done = line.remaining <= 0;
         const progress = '\u2066' + numbers.format(line.served) + '/' + numbers.format(line.quantity) + '\u2069';
         const label = done ? '✓ ' + t('lang_kot_workspace_served','Served') :
+            checkRelease.has(line) ? t('lang_refresh_orders','Refresh orders') :
             line.held ? t('lang_send_now','Send now') :
             line.quantity === 1 ? t('lang_kot_workspace_serve','Mark served') :
             t('lang_kot_serve_portion','Serve') + ' ' + numbers.format(Math.min(1,line.remaining)) + ' · ' + progress;
@@ -721,6 +725,14 @@
         return button(label + (state.pending?' ✓':''),'pending','aria-pressed="' + state.pending + '"') +
             button(all,'serveAll',ready?'':'disabled hidden');
     }
+    function dishInstructions(line) {
+        const prep = [line.note,line.course].filter(Boolean);
+        const allergies = [...(Array.isArray(line.allergies) ? line.allergies : []),line.allergy_note].filter(Boolean);
+        const list = values => values.map(value=>'<bdi>' + esc(value) + '</bdi>').join(' · ');
+        return (prep.length ? '<small>' + list(prep) + '</small>' : '') +
+            (allergies.length ? '<div class="kv2-allergy"><strong>' +
+                esc(P.i18n.t('lang_kot_workspace_allergy','Allergy note')) + '</strong> · ' + list(allergies) + '</div>' : '');
+    }
     function roundHTML(sale) {
         const rounds = sale.restaurant_details?.rounds || [];
         return (
@@ -728,7 +740,7 @@
                 .map((r, i) => {
                     const lines = r.items.filter((l) => !state.pending || l.remaining > 0);
                     if (!lines.length) return '';
-                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(l.quantity)}</b><div><strong>${esc(l.name)}</strong><small>${esc([l.note, l.allergy_note, l.course].filter(Boolean).join(' · '))}</small></div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
+                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(l.quantity)}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
                 })
                 .join('') ||
             '<p class="kv2-empty"><lang class="lang_no_pending_portions">No pending portions.</lang></p>'
@@ -2012,6 +2024,9 @@ default: return text; } };
     }
     async function serveFeedback(control, action) {
         const label = control.innerHTML;
+        const held = control.hasAttribute('data-held') && state.sale.restaurant_details.rounds
+            .flatMap(round=>round.items).find(line=>line.id === control.dataset.line && line.held);
+        const checking = held && checkRelease.has(held);
         const keyboard = document.activeElement === control;
         const order = state.sale?._id, route = location.hash, scope = scopeKey();
         const sameOrder = () => state.sale?._id === order && location.hash === route && scopeKey() === scope;
@@ -2025,20 +2040,47 @@ default: return text; } };
         control.classList.add('kv2-serving');
         control.textContent = PosnicPro.i18n.t('lang_loading_3', 'Loading…');
         try {
-            await action();
+            let failure;
+            if (!checking) {
+                try { await action(); }
+                catch (error) {
+                    if (!held) throw error;
+                    failure = error;
+                }
+            }
             if (!sameOrder()) return;
             try {
                 await refresh();
             } catch {
                 if (sameOrder()) {
-                    P.alert('error',P.i18n.t('lang_saved','Saved.') + ' ' +
-                        P.i18n.t('lang_refresh_failed_try_again','Refresh failed. Try again.'));
-                    if (restore()) root()?.querySelector('[data-action="refresh"]')?.focus();
+                    if (held) {
+                        checkRelease.add(held);
+                        render();
+                    }
+                    const status = failure || checking ? P.i18n.t('lang_could_not_confirm','Could not confirm those dishes') :
+                        P.i18n.t('lang_saved','Saved.');
+                    const message = held ? status + ' · ' + P.i18n.t('lang_refresh_orders','Refresh orders') :
+                        status + ' ' + P.i18n.t('lang_refresh_failed_try_again','Refresh failed. Try again.');
+                    P.alert('error',message);
+                    if (restore()) {
+                        const row = held && Array.from(root().querySelectorAll('[data-action="serve"][data-held]'))
+                            .find(button=>button.dataset.line === held.id);
+                        (row || root()?.querySelector('[data-action="refresh"]'))?.focus();
+                    }
                 }
                 return;
             }
             if (!sameOrder()) return;
-            P.restaurantFeedback?.play('served');
+            if (held) {
+                const current = state.sale.restaurant_details?.rounds?.flatMap(round=>round.items)
+                    .find(line=>line.id === held.id && line.line_key === held.line_key && line.product === held.product);
+                if (!current || current.held || current.quantity <= 0) {
+                    if (restore()) root()?.querySelector('[data-action="pending"]')?.focus();
+                    throw failure || new Error(P.i18n.t('lang_could_not_confirm','Could not confirm those dishes'));
+                }
+                notify(P.i18n.t('lang_sent_2','Sent') + ' · ' + esc(current.name));
+            }
+            P.restaurantFeedback?.play(held ? 'sent' : 'served');
             const updated = Array.from(root().querySelectorAll('[data-action]')).find((el) =>
                 el.dataset.action === control.dataset.action && el.dataset.line === control.dataset.line);
             const refreshed = root().querySelector('.kv2-lines');

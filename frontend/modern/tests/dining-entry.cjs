@@ -146,7 +146,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
     const count=await tickets.countDocuments();
     await visit(true,409);
-    const serviceReview=process.argv.includes('--review-service');
+    const releaseReview=process.argv.includes('--review-release');
+    const serviceReview=releaseReview || process.argv.includes('--review-service');
     const floorReview=serviceReview || process.argv.includes('--review-floor-cancel');
     if(floorReview || process.argv.includes('--review-table-cancel')){
         // Only the loopback synthetic ticket created above can be cancelled.
@@ -155,7 +156,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const line={...base.items[0],item_id:new shop._id.constructor(),item_description:'No sugar'};
         const ticket=await tickets.findOne(filter);
         const initial=floorReview?{...line,item_quantity:3,total_amount:90,item_subtotal:90}:line;
+        if(releaseReview)Object.assign(initial,{held:true,course:'Dessert',seat:2,allergies:['milk'],allergy_note:'No nuts'});
         await tickets.updateOne(filter,{$set:{table_number:table,items:[initial],sales_total:floorReview?90:60,
+            ...(releaseReview?{changes:[{timestamp:now,items:[{...initial,process:'add'}]}]}:{}),
             updated_date:new Date(Date.now()-5000)}});
         const trigger=floorReview?'.kv2-order [data-action=actions]':'[data-cancel-ticket-id="'+target.insertedId+'"]';
         const dialog='#kot-history-detail[open]';
@@ -167,6 +170,63 @@ module.exports = async function diningEntry(page,{db,origin}) {
             const pending='.kv2-order [data-action=pending]';
             const all='.kv2-order [data-action=serveAll]';
             const id=await page.$eval(service,el=>el.dataset.line);
+            if(releaseReview){
+                assert.ok(await page.$(service+'[data-held]'));
+                assert.ok(await page.$(all+'[hidden]'));
+                await page.evaluate(()=>{
+                    const p=window.PosnicPro;
+                    const probe=window.fireProbe={post:p.post,get:p.get,calls:0,failRead:false};
+                    p.post=function(options,done,fail){
+                        if(options.url!=='sales/fireKitchenItems')return probe.post.apply(this,arguments);
+                        probe.calls++;
+                        return probe.post.call(this,options,result=>{
+                            if(result.type!=='success')return done(result);
+                            probe.failRead=true;
+                            fail({status:0});
+                        },fail);
+                    };
+                    p.get=function(options,done,fail){
+                        if(probe.failRead&&options.url==='captain/v1/tables'){
+                            probe.failRead=false;
+                            return fail({status:0});
+                        }
+                        return probe.get.apply(this,arguments);
+                    };
+                });
+                try{
+                    await page.focus(service);
+                    await page.keyboard.press('Enter');
+                    await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('Refresh orders'),
+                        {timeout:9000},service);
+                    const accepted=await tickets.findOne(filter);
+                    assert.equal(accepted.changes.filter(change=>change.action==='fire').length,1);
+                    assert.equal(accepted.items[0].held,false);
+                    assert.equal(accepted.changes.at(-1).items[0].source_round_line,id);
+                    assert.equal(accepted.changes.at(-1).items[0].allergy_note,'No nuts');
+                    assert.ok(await page.$(service+':focus'));
+                    const warning='.kv2-order .kv2-allergy';
+                    assert.match(await page.$eval(warning,el=>el.innerText),/Allergy note.*milk.*No nuts/s);
+                    assert.deepEqual(accepted.changes.at(-1).items[0].allergies,['milk']);
+                    await snap('release-check');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(pending+':focus',{timeout:9000});
+                    assert.equal(await page.evaluate(()=>window.fireProbe.calls),1);
+                    assert.ok(await page.$(service+':not([data-held])'));
+                    assert.equal(await page.$eval(service,el=>el.dataset.line),id);
+                    const recovered=await tickets.findOne(filter);
+                    assert.equal(recovered.changes.length,2);
+                    assert.equal(recovered.kitchen_service?.[id]?.quantity||0,0);
+                    assert.equal(recovered.sales_total,90);
+                    assert.match(await page.$eval(warning,el=>el.innerText),/Allergy note.*milk.*No nuts/s);
+                    await snap('release-sent');
+                    console.log('STATE held release recovered after lost reply and read, one fire, no serving, allergy preserved');
+                }finally{
+                    await page.evaluate(()=>{
+                        const p=window.PosnicPro;
+                        p.post=window.fireProbe.post;p.get=window.fireProbe.get;delete window.fireProbe;
+                    });
+                }
+            }
             const presses=[];
             const observe=request=>{
                 if(new URL(request.url()).pathname.endsWith('/sales/serveKitchenItems') && request.method()==='POST')
