@@ -2215,7 +2215,11 @@ class AskPosnicController {
         req.body.conversation_id &&
         preferences.store_conversations &&
         categoryFollowup.parse(question);
+      const compareFollowup = /^(?:please )?compare(?: it| that| this)? (?:with|to|against) /i.test(
+        question
+      );
       const contextNeeded =
+        compareFollowup ||
         categoryRequest ||
         changeProduct ||
         requestedProduct?.relative ||
@@ -2230,7 +2234,11 @@ class AskPosnicController {
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
             requireLastMessage:
-              !!categoryRequest || !!totalPrompt || !!requestedProduct?.relative || !!changeProduct,
+              compareFollowup ||
+              !!categoryRequest ||
+              !!totalPrompt ||
+              !!requestedProduct?.relative ||
+              !!changeProduct,
           }))
         : null;
       const categoryReply =
@@ -2243,6 +2251,7 @@ class AskPosnicController {
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
+        require('../services/ai-assist-income-language').periodComparison(question, priorAnswer) ||
         stockFollowup ||
         (totalPrompt &&
           daily.totalFollowup(
@@ -3248,6 +3257,14 @@ class AskPosnicController {
       const saleLines = question.match(
         /^(?:sell|(?:add|create|make|prepare) (?:a |one )?sale (?:for|of))\s+(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
       );
+      if (
+        followup.comparisonBranch &&
+        followup.comparisonBranch !== String(req.tenantContext.branchId)
+      )
+        return res.status(409).json({
+          type: 'error',
+          message: 'Run the report again in this outlet before comparing periods.',
+        });
       if (followup.receiptBranch && followup.receiptBranch !== String(req.tenantContext.branchId))
         return res
           .status(409)
@@ -3844,9 +3861,15 @@ class AskPosnicController {
             ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
             : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
         }
-        if (intent === 'cost_of_goods_sold' && (data.cloud_offer === 'signup' || unverifiedCloud)) {
-          data.answer = earnings.permitted(req.user, intent)
-            ? 'On the Dashboard, check the period on the Profit card.\nCost of goods shows the recorded cost of items sold in that period.'
+        if (
+          (intent === 'cost_of_goods_sold' ||
+            followup.comparison_metric === 'cost_of_goods_sold') &&
+          (data.cloud_offer === 'signup' || unverifiedCloud)
+        ) {
+          data.answer = earnings.permitted(req.user, 'cost_of_goods_sold')
+            ? intent === 'comparison'
+              ? 'On the Dashboard, check Cost of goods on the Profit card.\nCompare the same portion of each period for this outlet.'
+              : 'On the Dashboard, check the period on the Profit card.\nCost of goods shows the recorded cost of items sold in that period.'
             : 'Ask a manager with financial and sales access to check Cost of goods on the Dashboard.';
         }
         if (data.cloud_offer === 'signup' && intent === 'tax') {
@@ -5968,7 +5991,13 @@ class AskPosnicController {
             : explainProfit || /profit/i.test(question)
               ? 'profit'
               : 'sales');
-        if (!dashboardController.canSeeFinancials(req.user))
+        if (!dashboardController.canSeeFinancials(req.user)) {
+          if (metric === 'cost_of_goods_sold')
+            return res.status(403).json({
+              type: 'error',
+              message: 'Your role cannot view the cost of goods sold.',
+              data: null,
+            });
           return res.status(403).json({
             type: 'error',
             message:
@@ -5977,6 +6006,7 @@ class AskPosnicController {
                 : 'Your role cannot view profit.',
             data: null,
           });
+        }
         const currentStart = new Date(filtered.start_date);
         const currentEnd = new Date(filtered.end_date);
         const moment = require('moment-timezone');

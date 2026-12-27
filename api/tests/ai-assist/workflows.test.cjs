@@ -76977,6 +76977,52 @@ test('sold cost separates recorded sale costs from stock value, tax, expenses an
   }
 });
 
+test('adjacent cost comparisons preserve measure, calendar cutoff, currency and current permissions', async t => {
+  await useReportTestZone(t,'Asia/Kolkata');
+  const {bill}=await seedEarnings();
+  const mixed=await ask('Compare COGS last month');
+  assert.equal(mixed.comparison_metric,'cost_of_goods_sold');
+  assert.deepEqual(mixed.metrics.map(m=>m.value),['73.00','10.00','63.00','2.123','0.000','2.123']);
+  assert.match(mixed.answer,/USD .*missing/);
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const yesterday=start.clone().subtract(1,'day');
+  await db.collection('sales').insertMany([
+    bill(88,35,3,{date:start.toDate()}),
+    bill(74,41,4,{date:yesterday.toDate()}),
+    bill(900,650,0,{date:yesterday.toDate(),branch_id:otherBranch}),
+  ]);
+  const first=await ask('Show COGS today');
+  const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+  for(const result of [await follow('compare with yesterday'),await ask('Compare cost of sales today vs yesterday'),
+    await ask('Compare cost of goods sold yesterday with today')]){
+    assert.equal(result.intent,'comparison');
+    assert.equal(result.comparison_metric,'cost_of_goods_sold');
+    assert.deepEqual(result.metrics.map(m=>m.value),['35.00','41.00','-6.00']);
+    assert.deepEqual(result.presentation.rows,[['Previous period',41],['Current period',35]]);
+    assert.equal(result.scope.from,start.toISOString());
+    assert.equal(result.scope.previous_from,yesterday.toISOString());
+    assert.equal(Date.parse(result.scope.to)-Date.parse(result.scope.previous_to),86400000);
+    assert(!result.action&&!result.proposal);
+  }
+  const gross=await ask('Show gross profit today');
+  const change=await post('ask',{question:'compare it with yesterday',conversation_id:gross.conversation_id});
+  assert.equal(change.comparison_metric,'gross_profit');
+  assert.equal((await ask('Compare sales today vs yesterday')).comparison_metric,'sales');
+  const nested=await follow('last month');
+  assert.equal(nested.comparison_metric,'cost_of_goods_sold');
+  assert.equal(nested.period,'last_month');
+  for(const result of [await follow('compare with yesterday'),await ask('Compare cost of sales for Tea today vs yesterday'),
+    await ask('Compare cost of sales for July'),await ask('Compare COGS this month with last week')]){
+    assert.equal(result.intent,'clarification');
+    assert(!result.metrics?.length&&!result.presentation);
+  }
+  const active=await ask('Show COGS today');
+  await db.collection('users').updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier','access.sales.read':false}});
+  const denied=await post('ask',{question:'compare with yesterday',conversation_id:active.conversation_id},{status:403,envelope:true});
+  assert.match(denied.message,/cannot view the cost of goods sold/);
+  assert.equal(denied.data,null);
+});
+
 test('sold cost guidance points to the visible dashboard label without providing figures offline', async () => {
   cloud=false;
   for (const state of ['unknown','community']) {

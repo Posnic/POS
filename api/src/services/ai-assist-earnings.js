@@ -193,6 +193,39 @@ async function read(
       const fmt = (v) => v.toFixed(digits);
       if (costOnly) {
         const label = 'Cost of goods sold';
+        if (previous) {
+          const before = fmt(prior.cogs);
+          const after = fmt(row.cogs);
+          const change = fmt(row.cogs - prior.cogs);
+          const suffix = codes.size > 1 ? ' · ' + code : '';
+          return {
+            answer:
+              prefix +
+              label +
+              (before === after
+                ? ' stayed at ' + after
+                : ' changed from ' + before + ' to ' + after) +
+              '.',
+            metrics: [
+              { label: 'Current cost of goods sold' + suffix, value: after },
+              { label: 'Previous cost of goods sold' + suffix, value: before },
+              { label: 'Change' + suffix, value: change },
+            ],
+            presentation: {
+              version: 1,
+              title: label + ' · ' + code,
+              columns: ['Period', label],
+              chartColumn: 1,
+              currencyDigits: digits,
+              rows: [
+                ['Previous period', Number(before)],
+                ['Current period', Number(after)],
+              ],
+              stats: [['Change', change]],
+            },
+            source: 'Cost of goods sold period comparison',
+          };
+        }
         const when = ['week', 'month', 'year'].includes(period)
           ? 'this ' + period
           : period.replace(/_/g, ' ');
