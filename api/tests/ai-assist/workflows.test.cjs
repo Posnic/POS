@@ -9165,6 +9165,20 @@ test('last weekday sales use outlet midnight and preserve the requested report a
   const first=await ask('Show sales for last Sunday only.');
   assert.equal(first.intent,'recorded_total');
   assert.match(first.answer,/Sunday .*INR 115\.00 across 2 bills/);
+  for(const [question,intent,expected] of [
+    ['show me those bills','recent_sales',/Sunday .*\(2\)/],
+    ['how much was the average bill?','receipt_average',/57\.50/],
+    ['and gross profit?','gross_profit',/91\.00/],
+    ['what were the costs that day?','cost_of_goods_sold',/20\.00/],
+    ['show the bills for that day','recent_sales',/Sunday .*\(2\)/],
+    ['and total sales?','recorded_total',/115\.00/],
+  ]){
+    const next=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.equal(next.intent,intent,question);
+    assert.match(next.answer,expected);
+    assert.equal(Date.parse(next.scope.from),sunday.valueOf());
+    assert.equal(Date.parse(next.scope.to),sunday.clone().endOf('day').valueOf());
+  }
   for(const [i,day] of days.entries()){
     const result=await post('ask',{question:'and last '+day.format('dddd')+'?',conversation_id:first.conversation_id});
     assert.equal(result.intent,'recorded_total');

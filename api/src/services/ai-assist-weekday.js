@@ -42,13 +42,53 @@ function clean(input) {
     .replace(/[?.!]+$/, '')
     .replace(/ only$/, '');
 }
+function sameDayMeasure(text) {
+  const subject = text
+    .replace(
+      /^(?:and |what about |how about |how much was |what were |what was |show me |show |list |give me )/,
+      ''
+    )
+    .replace(/^(?:those|the|our) /, '')
+    .replace(/ (?:for |on )?that day$/, '');
+  if (/^(?:bills|receipts|invoices|transactions)$/.test(subject)) return 'recent_sales';
+  if (/^costs?$/.test(subject) && /that day$/.test(text)) return 'cost_of_goods_sold';
+  return measures.find(([, pattern]) => pattern.test(subject))?.[0];
+}
 function needsContext(input) {
-  return onlyDay.test(clean(input));
+  const text = clean(input);
+  return onlyDay.test(text) || Boolean(sameDayMeasure(text));
 }
 function request(input, previous) {
   const text = clean(input);
   const match = weekday.exec(text);
   if (!match) {
+    if (
+      previous?.weekday_report &&
+      previous.scope?.branch_id &&
+      measures.some(([key]) => key === previous.intent)
+    ) {
+      const intent = sameDayMeasure(text);
+      if (intent) {
+        const scope = previous.scope;
+        const day = moment(scope.from).tz(scope.timezone);
+        if (
+          !scope.timezone ||
+          !scope.from ||
+          !scope.to ||
+          !day.isValid() ||
+          day.valueOf() !== day.clone().startOf('day').valueOf() ||
+          Date.parse(scope.to) !== day.clone().endOf('day').valueOf()
+        )
+          return { clarification: 'Choose a complete day for this report.' };
+        return {
+          intent,
+          weekday: day.day(),
+          weekdayScope: scope,
+          receiptBranch: scope.branch_id,
+          ...(intent === 'recent_sales' && { recent: { periodList: true } }),
+        };
+      }
+    }
     const bare = bareDay.exec(text);
     if (!bare) return;
     const day = days.find((d) => d.slice(0, 3).toLowerCase() === bare[1].slice(0, 3));
@@ -96,9 +136,16 @@ function request(input, previous) {
 }
 // "Last Sunday" on a Sunday refers to seven days ago. Local midnight
 // boundaries must follow the outlet calendar, including clock changes.
-function windowFor(index, zone, now = new Date()) {
+function windowFor(index, zone, now = new Date(), scope) {
+  if (scope && scope.timezone !== zone)
+    throw Object.assign(
+      new Error('Run the report again in this outlet before comparing periods.'),
+      { statusCode: 409 }
+    );
   const today = moment(now).tz(zone).startOf('day');
-  const day = today.clone().subtract((today.day() - index + 7) % 7 || 7, 'days');
+  const day = scope
+    ? moment(scope.from).tz(zone)
+    : today.clone().subtract((today.day() - index + 7) % 7 || 7, 'days');
   return {
     start_date: day.toDate(),
     end_date: day.clone().endOf('day').toDate(),

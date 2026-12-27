@@ -4789,7 +4789,12 @@ class AskPosnicController {
         return res.json({ type: 'success', message: 'Answer', data });
       }
       const weekdayRange = byWeekday
-        ? weekdayReports.windowFor(followup.weekday, model.timeZone)
+        ? weekdayReports.windowFor(
+            followup.weekday,
+            model.timeZone,
+            new Date(),
+            followup.weekdayScope
+          )
         : null;
       let measureRange, measureContext;
       if (

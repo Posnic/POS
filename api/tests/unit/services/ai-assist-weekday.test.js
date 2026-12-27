@@ -22,3 +22,23 @@ test('a weekday does not swallow a named person, product or recurring schedule',
     expect(request(q)).toBeUndefined();
   }
 });
+
+test('a later question uses the saved calendar day even after the week changes', () => {
+  const scope = {
+    branch_id: 'one',
+    timezone: 'Asia/Kolkata',
+    from: '2026-12-19T18:30:00Z',
+    to: '2026-12-20T18:29:59.999Z',
+  };
+  const result = request('and gross profit?', {
+    intent: 'recorded_total',
+    weekday_report: true,
+    scope,
+  });
+  expect(result.receiptBranch).toBe('one');
+  expect(
+    windowFor(result.weekday, scope.timezone, new Date('2027-01-05T10:00Z'), result.weekdayScope)
+      .label
+  ).toBe('Sunday 2026-12-20');
+  expect(() => windowFor(result.weekday, 'UTC', new Date(), result.weekdayScope)).toThrow();
+});
