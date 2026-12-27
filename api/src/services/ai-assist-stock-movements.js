@@ -77,6 +77,12 @@ function refine(change, previous, branch) {
 
 function query(question) {
   const { text, when } = splitWindow(question);
+  if (
+    /^(?:(?:which|what) (?:items?|products?|skus?) (?:got|were|are|have been|were marked as) (?:damaged|broken)|(?:show|list|find)(?: me)? (?:the |all )?(?:damaged (?:items|products|stock)|(?:inventory |stock )?damage (?:entries|history|report|records)))$/i.test(
+      text
+    )
+  )
+    return { item: '', direction: 'damage', when: when || 'today' };
   const review = require('./ai-assist-stock-outliers').parse(text);
   if (review) return { ...review, when: when || 'today' };
   const transfer =
@@ -298,6 +304,25 @@ async function answer(
   if (direction === 'outliers') {
     result.stock_direction = direction;
     subject = 'unusual stock adjustments';
+  } else if (direction === 'damage') {
+    result.stock_direction = direction;
+    subject = 'damage entries';
+    // Spoilage approvals use the mobile damage writer even for expiry and storage
+    // issues. Only the two structured damage reasons identify physical damage.
+    filter.$and = [
+      ...(filter.$and || []),
+      {
+        $or: [
+          { process: /^Damage$/i },
+          { process: /^(?:Mobile inventory|Quick Stock) damage$/i, spoilage_reference: null },
+          {
+            process: /^Mobile inventory damage$/i,
+            spoilage_reference: { $ne: null },
+            note: /^(?:Transit|Handling) damage(?::|$)/i,
+          },
+        ],
+      },
+    ];
   } else if (direction) {
     const processes = {
       incoming: ['Transfer In'],
@@ -420,9 +445,15 @@ async function answer(
     filter,
     !direction && !!item && tracking
   );
+  const periodLabel =
+    direction === 'damage' && ['week', 'month', 'year'].includes(range.label)
+      ? 'this ' + range.label
+      : range.label;
   const coverage = tracking
     ? ''
-    : ' Stock management or logging is off for this outlet. Some quantity changes may have no ledger entry.';
+    : direction === 'damage'
+      ? '\nStock management or logging is off. Entries may be missing.'
+      : ' Stock management or logging is off for this outlet. Some quantity changes may have no ledger entry.';
   if (!logs.length)
     return {
       ...result,
@@ -431,7 +462,7 @@ async function answer(
         subject +
         ' for ' +
         (item ? item + ' during ' : '') +
-        range.label +
+        periodLabel +
         '.' +
         coverage,
     };
@@ -443,7 +474,14 @@ async function answer(
   const complete = logs.length <= exportLimit && !logs.some((log) => log.oversized);
   const visible = complete ? logs : logs.slice(0, 50);
   const showNotes = visible.some((log) => typeof log.note === 'string' && log.note.trim());
-  const columns = ['Outlet time', 'Item', 'Movement', 'Before', 'After', 'Change'];
+  const columns = [
+    'Outlet time',
+    'Item',
+    direction === 'damage' ? 'Type' : 'Movement',
+    'Before',
+    'After',
+    'Change',
+  ];
   if (showNotes) columns.push('Note');
   const rows = visible.map((log) => [
     dates.format(log.date),
@@ -470,7 +508,7 @@ async function answer(
     result.ledger_export = { ...selection, count: rows.length, check, digest: hash };
     if (exportData) Object.assign(exportData, { check, columns, rows });
   }
-  let summary = 'Rows are newest first.';
+  let summary = direction === 'damage' ? 'See Stock Logs for reversals.' : 'Rows are newest first.';
   let stats;
   if (balances) {
     if (balances.gaps === 0) {
@@ -509,7 +547,7 @@ async function answer(
       title +
       ' for ' +
       (item ? item + ' · ' : '') +
-      range.label +
+      periodLabel +
       '. ' +
       (logs.length > 50
         ? 'Showing the latest 50' + (balances ? ' of ' + balances.count : '') + '. '
@@ -538,7 +576,7 @@ async function exportLedger(req, preferences, ticket) {
       when
     ) ||
     (item !== null && (typeof item !== 'string' || !/^[a-f\d]{24}$/.test(item))) ||
-    ![null, 'incoming', 'outgoing', 'both'].includes(direction) ||
+    ![null, 'incoming', 'outgoing', 'both', 'damage'].includes(direction) ||
     typeof check !== 'string' ||
     !/^[a-f\d]{64}$/.test(check)
   )
