@@ -51,6 +51,17 @@ async function install(id, scope, registry = runtime) {
     if (verified.metadata.id !== id || verified.metadata.version !== entry.version)
       throw new Error('Published extension identity does not match its package.');
     const staged = await stageExtensionArchive(bytes, config);
+    // Consent is bound to the signed package digest, including for an update.
+    // Use the same approval endpoint as a manually staged archive.
+    if (staged.accessReview) {
+      return {
+        id: staged.id,
+        version: staged.version,
+        packageDigest: staged.packageDigest,
+        accessReview: staged.accessReview,
+        restartRequired: false,
+      };
+    }
     const pending = queue.queue({ ...config, id: staged.id, version: staged.version, scope });
     feed.cache(config.root, result.envelope, source.publicKey);
     return { id: pending.id, version: pending.version, restartRequired: true };
