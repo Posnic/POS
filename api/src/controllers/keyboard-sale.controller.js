@@ -452,6 +452,32 @@ async function keyboardSale(req, res, next, operation) {
       req.user.access?.sales?.write === true &&
       canPos(req.user, 'refund') &&
       !(Number(req.user.access?.pos?.refund_max_amount) > 0);
+    if (operation === 'heldCash') {
+      if (!canReviewShift) return res.sendStatus(403);
+      const { expectedUser, expectedBranch, currency, digits, revision, total } = req.body;
+      const { id } = req.params;
+      if (!validId(id) || expectedUser !== String(scope.userId) ||
+          expectedBranch !== String(branchId) || currency !== currencyCode ||
+          digits !== money.currencyDigits || (register_id && !register)) return res.sendStatus(409);
+      const [held] = await service.getLatestSales(
+        { branchId, licenseId: license, holdOnly: true, holdId: id }, { forCash: true }
+      );
+      if (!held || String(held.branch_id) !== expectedBranch ||
+          held.updated_date.toISOString() !== revision || held.sales_total !== total ||
+          held.currencyCode !== currency || held.currencyDigits !== digits ||
+          (held.salesperson_credit && branch.sales_team_enable !== true)) return res.sendStatus(409);
+      // Reconstruct from the scoped record. Never accept edits or tender details here.
+      req.exactParkedCash = true;
+      req.body = {
+        expected_hold_revision: revision, sales_total: total, payment_mode: 'Cash',
+        multi_payment: { Cash: total }, register_id: register_id || '',
+        sales_description: held.sales_description, customer_name: held.customer_name,
+        salesperson_code: held.salesperson_credit?.code || '',
+        items: held.items.map(({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price }) =>
+          ({ item_id, item_name, item_quantity, item_unit, sale_inline_item_price })),
+      };
+      return next();
+    }
     const invoice = operation === 'invoice';
     const cartDocument = invoice || operation === 'quotation';
     let documentId;
@@ -879,6 +905,7 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.heldCash = (req, res, next) => keyboardSale(req, res, next, 'heldCash');
 module.exports.invoice = (req, res, next) => keyboardSale(req, res, next, 'invoice');
 module.exports.quotation = (req, res, next) => keyboardSale(req, res, next, 'quotation');
 module.exports.pendingPoints = (req, res, next) => keyboardSale(req, res, next, 'pendingPoints');

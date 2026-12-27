@@ -1451,6 +1451,7 @@ class SalesController extends BaseController {
       context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
+      context.exactParkedCash = req.exactParkedCash === true;
       const result = payload.paid_bill_correction
         ? await require('../services/paid-bill-edit').amend(req, payload, context)
         : await salesService.processSale(payload, id, 'Edit', context);

@@ -490,6 +490,15 @@ router.post(
   '/keyboard-points-recovery',
   require('../controllers/keyboard-sale.controller').recoverPoints
 );
+router.post(
+  '/keyboard-held-cash/:id',
+  ensureValidSaleIdParam,
+  require('../controllers/keyboard-sale.controller').heldCash,
+  validateUpdateSale,
+  handleValidationErrors,
+  prepareUpdateSalePayload,
+  bindController(salesController.update)
+);
 router.post('/keyboard-receipt', require('../controllers/keyboard-sale.controller').receipt);
 router.post('/keyboard-return-review', require('../controllers/keyboard-sale.controller').review);
 router.post('/keyboard-return', require('../controllers/keyboard-sale.controller').record);

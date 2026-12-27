@@ -405,6 +405,17 @@ async function start(client) {
             hold(draft,total,key){
                 return submit(draft,total,key,null);
             },
+            async settleHold({id,cashRevision,total}){
+                check();
+                if(!cashRevision)throw Error('Review the parked sale.');
+                const result=await post('sales/keyboard-held-cash/'+id,{
+                    ...shift,expectedBranch:session.branch,expectedUser:session.user,
+                    currency:session.currency,digits:session.digits,revision:cashRevision,total
+                });
+                check();
+                if(result?.data?._id!==id || !result.data.sale_number)throw Error('Check Sales history.');
+                return result.data;
+            },
             async previewHold(id){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({
@@ -417,6 +428,8 @@ async function start(client) {
                     throw Error('Invalid parked sale');
                 }
                 return {id,number:sale.sales_id,customer:sale.customer_name || t('lang_walk_in_customer','Walk-in customer'),
+                    cashRevision:sale.cashReview?.currency===session.currency &&
+                        sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
                     items:sale.items,total:sale.total_amount,parkedAt:sale.parked_at,
                     note:typeof sale.sale_note==='string'?sale.sale_note.trim():''};
             },

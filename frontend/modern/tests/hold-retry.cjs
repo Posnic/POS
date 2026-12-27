@@ -128,6 +128,60 @@ module.exports=async(page,{db},reload=false)=>{
         await wait('#parked-list div button');
         await snap('held');
         console.log('Held retry passed');
+        if(process.argv.includes('--hold-cash')){
+            const inspect='#parked-list div button[aria-haspopup]';
+            await page.click(inspect);
+            await wait('#leave-hold:focus');
+            await snap('review');
+            assert.ok(await page.$('#collect-held:not([hidden])'),JSON.stringify([held.currencyCode,held.currencyDigits,held.idempotency_key?.length]));
+            const registers=db.collection('cashregister');
+            const shift=await registers.findOne({register_status:'Opened'});
+            if(process.argv.includes('--shift-roundtrip'))assert.ok(shift);
+            let attempts=0;
+            page.on('request',r=>{if(r.url().includes('/sales/keyboard-held-cash/'))attempts++});
+            const submit=async()=>{
+                const response=page.waitForResponse(r=>r.url().includes('/sales/keyboard-held-cash/'));
+                await page.focus('#collect-held');
+                await page.keyboard.press('Enter');
+                await page.$eval('#collect-held',button=>button.click());
+                const result=await response;
+                console.log('STATE cash',result.status(),(await result.json().catch(()=>({}))).message);
+                return result.status();
+            };
+            await sales.updateOne({_id:held._id},{$set:{updated_date:new Date(),sales_description:'Collect Monday'}});
+            assert.equal(await submit(),409);
+            await wait('#leave-hold:focus');
+            assert.equal((await sales.findOne({})).payment_status,'Unpaid');
+            assert.equal(attempts,1);
+            if(shift)assert.deepEqual(await registers.findOne({_id:shift._id}),shift);
+            await page.click('#leave-hold');
+            await page.click(inspect);
+            await wait('#collect-held');
+            await snap('ready');
+            assert.equal(await submit(),200);
+            await wait('#product-query:focus');
+            const bill=await sales.findOne({});
+            assert.equal(await sales.countDocuments(),1);
+            assert.deepEqual(bill._id,held._id);
+            assert.equal(bill.payment_status,'Paid');
+            assert.equal(bill.payment_mode,'Cash');
+            assert.equal(bill.sales_total,held.sales_total);
+            assert.equal(bill.sales_description,'Collect Monday');
+            assert.equal(bill.salesperson_credit?.code,'S014');
+            assert.equal((await stock.findOne({_id:initial._id})).available_quantity,after.available_quantity);
+            assert.equal(attempts,2);
+            assert.equal(paid,0);
+            if(shift){
+                const register=await registers.findOne({_id:shift._id});
+                const rows=register.register_sales.filter(row=>String(row.sales_id)===String(held._id));
+                assert.equal(rows.length,1);
+                assert.equal(register.parked_checkout_locks?.length||0,0);
+                console.log('STATE register one entry',Object.keys(rows[0]));
+            }
+            await snap('paid');
+            console.log('STATE cash settlement passed');
+            return;
+        }
         let lookups=0;
         page.on('request',request=>{
             if(new URL(request.url()).pathname==='/sales-team/lookup')lookups++;

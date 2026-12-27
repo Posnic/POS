@@ -1575,7 +1575,7 @@ const processSale = async (
       };
 
     const currency = require('../utils/currency');
-    const currencyPolicy = counter
+    const currencyPolicy = counter || counterHold || context.exactParkedCash
       ? currency.counterPolicy(context.branchSettings)
       : currency.policy(context.branchSettings);
     // Use the same amount for cash change, shortfall and tender validation.
@@ -1667,6 +1667,20 @@ const processSale = async (
       paymentStatus = 'Unpaid';
       paymentPending = effectiveDue;
     }
+
+    if (context.exactParkedCash && (
+      !plainCashHold(existingSale) || paymentStatus !== 'Paid' ||
+      currencyPolicy.currencyCode !== existingSale.currencyCode ||
+      currencyPolicy.currencyDigits !== existingSale.currencyDigits ||
+      itemsale.length !== existingSale.items.length ||
+      itemsale.some((line, index) => {
+        const saved = existingSale.items[index];
+        return ['item_id', 'item_name', 'item_unit', 'item_quantity', 'unit_price',
+          'total_amount', 'tax', 'track_inventory'].some(field => line[field] !== saved[field]) ||
+          line.unit_conversion?.factor !== 1;
+      })
+    )) return { status: false, message: 'Review the parked sale in Classic.',
+      data: { code: 'hold_changed', stillParked: true } };
 
     // A hold revision protects the stored order, not the amount displayed
     // at the till. Single-method checkouts may have no split to validate.
@@ -2190,6 +2204,10 @@ const processSale = async (
         }
       } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
     }
+    if (context.exactParkedCash &&
+        updateData.salesperson_credit?.id !== existingSale.salesperson_credit?.id)
+      return { status: false, message: 'Review the salesperson in Classic.',
+        data: { code: 'hold_changed', stillParked: true } };
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (
       id === '' &&
@@ -3752,6 +3770,32 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
   return salesByProduct;
 };
 
+// Exact cash has no editor. Only offer it for ordinary counter lines
+// whose saved quantities, prices and tender can be reproduced losslessly.
+function plainCashHold(sale) {
+  return sale.sale_process === 'Hold' && sale.payment_status === 'Unpaid' &&
+    sale.channel === 'pos' && sale.sale_method === 'Live-Order' && sale.idempotency_key &&
+    sale.updated_date instanceof Date && Number.isFinite(+sale.updated_date) &&
+    sale.currencyCode && Number.isFinite(sale.sales_total) && sale.sales_total > 0 &&
+    sale.payment_pending === sale.sales_total && !sale.payment_mode && !sale.multi_payment?.length &&
+    !sale.customer_id && sale.customer_name === 'Walk-In-Customer' && !sale.customer_phone &&
+    !sale.customer_creation_pending && !sale.customer_email && !sale.customer_address &&
+    !sale.partial_check && !sale.wallet_amount && !sale.tip_amount && !sale.charges?.length &&
+    !sale.table_id && !sale.dine_type && !sale.kitchen_required && !sale.was_kot_proceeded &&
+    !sale.fulfilment && !sale.channel_partner && !sale.venue && !sale.delivery_fee &&
+    !sale.coupon_code && !sale.loyalty_redeem_points && !sale.discount && !sale.extra_discount &&
+    !sale.tax && !sale.sales_round_off && !sale.items_return?.length &&
+    Array.isArray(sale.items) && sale.items.length > 0 &&
+    new Set(sale.items.map(line => line?.item_id)).size === sale.items.length &&
+    sale.items.every(line => line?.pricing?.source === 'catalogue' &&
+      !line.pricing.modifier_delta && !line.item_description && !line.item_status &&
+      !line.return && !line.tax && !line.sale_inline_discount_value && !line.item_discount &&
+      line.unit_conversion?.factor === 1 && line.unit_conversion.base_unit === line.item_unit &&
+      Number.isSafeInteger(line.item_quantity) && line.item_quantity > 0 &&
+      line.unit_price > 0 && line.item_price === line.unit_price &&
+      line.sale_inline_item_price === line.unit_price && Number.isFinite(line.total_amount));
+}
+
 /**
  * Fetch the latest 6 sales for a branch, mirroring the legacy
  * getLatestSales controller behaviour but keeping DB access in
@@ -3764,7 +3808,7 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
  */
 const getLatestSales = async (
   { branchId, licenseId, holdOnly, holdSearch, holdBefore, holdId },
-  { SaleModel } = {}
+  { SaleModel, forCash = false } = {}
 ) => {
   const Model = getModel(SaleModel);
 
@@ -3841,6 +3885,8 @@ const getLatestSales = async (
 
   const sales = await salesRepository.aggregate(pipeline, { SaleModel: Model });
 
+  if (forCash) return preview ? sales.filter(plainCashHold) : [];
+
   const latestSales = sales.map((sale) => {
     const numberOfItems =
       typeof sale.number_of_items === 'number'
@@ -3852,6 +3898,13 @@ const getLatestSales = async (
     return {
       ...(preview
         ? {
+            ...(plainCashHold(sale) ? {
+              cashReview: {
+                revision: sale.updated_date.toISOString(),
+                currency: sale.currencyCode,
+                digits: sale.currencyDigits,
+              },
+            } : {}),
             // Only the scoped item preview needs the cashier's sale note.
             // Keep payment references and free text out of the list response.
             sale_note: typeof sale.sales_description === 'string' ? sale.sales_description.trim() : '',

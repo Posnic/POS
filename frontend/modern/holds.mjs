@@ -86,10 +86,14 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
                 detail.textContent=[entry.sales_id,parkedTime(entry.parked_at)].filter(Boolean).join(' · ');
                 button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
                 button.dir='auto';
-                if(inspectOnly){
+                if(inspectOnly || pendingCash.has(entry.sales_document_id)){
                     button.setAttribute('aria-haspopup','dialog');
                     button.onclick=()=>inspectHold(entry.sales_document_id,button);
-                }else button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
+                }else button.onclick=()=>{
+                    if(!button.isConnected || !rows.contains(button))return;
+                    if(pendingCash.has(entry.sales_document_id))inspectHold(entry.sales_document_id,button);
+                    else resume(entry.sales_document_id);
+                };
                 const row=document.createElement('div');
                 row.className='parked-entry';
                 row.append(button);
@@ -520,6 +524,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     });
     // Inspect without leaving the result list. Native modal focus restoration
     // keeps the current query, loaded pages and selected line intact.
+    const pendingCash=new Set();
     async function inspectHold(id,trigger){
         if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
         trigger.focus();
@@ -539,6 +544,14 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
             edit.hidden=inspectOnly || activeBasket;
             get('#resume-help').textContent=edit.hidden?finish:'';
+            if(pendingCash.has(id)){
+                edit.hidden=true;
+                alert.textContent=t('lang_check_payment_status','Check payment status');
+            }else if(!edit.hidden && info.cashRevision && settleHold){
+                collect.hidden=false;
+                collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
+                get('#resume-help').textContent=t('lang_captain_confirm_received','Confirm only after receiving the money.');
+            }
             detail.showModal();
             detail.scrollTop=0;
             const lines=detail.querySelector('ul');
@@ -609,6 +622,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     on(collect,'click',async()=>{
         if(!chosen || saving || collect.hidden || !detail.open)return;
         const {info,key}=chosen;
+        if(info.cashRevision && (inspectOnly || activeBasket || pendingCash.has(info.id)))return;
         cancel.hidden=true;
         saving=leave.disabled=edit.disabled=adjust.disabled=collect.disabled=true;
         busy(true,unknown);
@@ -617,8 +631,21 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             unknown=false;
             chosen=null;
             detail.close();
+            if(info.cashRevision)list.close();
             saved([t('lang_paid','Paid'),info.number,money(info.total)].join(' · '),!!info.pricing,result);
         }catch(cause){
+            if(info.cashRevision){
+                collect.hidden=edit.hidden=true;
+                get('#resume-help').textContent='';
+                if(cause.status===409 || cause.status===403){
+                    alert.textContent=cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
+                        t('lang_about_unavailable','Unavailable');
+                }else{
+                    pendingCash.add(info.id);
+                    alert.textContent=t('lang_payment_unknown','Payment unknown')+' · '+t('lang_check_payment_status','Check payment status');
+                }
+                return;
+            }
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             alert.textContent=unknown?t('lang_modern_sale_unknown','Sale status unknown. Do not collect payment again. Retry the same sale.'):cause.message;
             if(unknown){
