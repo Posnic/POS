@@ -74,6 +74,7 @@ test('a shift synced before disconnection publishes its offline journal and clos
   const Register = require('../src/repositories/register.repository');
   const license = new ObjectId(),
     user = new ObjectId();
+  await source.collection('users').insertOne({ _id: user, license, activate: true, usertype: 'cashier' });
   await source.collection('branches').insertOne({ _id: branchId, license, currency: 'INR' });
   const repo = new Register({
     branchId,
@@ -305,6 +306,7 @@ test('a shift synced before disconnection publishes its offline journal and clos
   assert.equal(await push(), 1);
   assert.equal(await pull(), 1);
   const edge = client.db('register_destination');
+  await edge.collection('users').insertOne({ _id: user, license, activate: true, usertype: 'cashier' });
   await edge.collection('branches').insertOne({ _id: branchId, license, currency: 'INR' });
   const other = new Register({
     branchId,
@@ -324,6 +326,7 @@ test('a shift synced before disconnection publishes its offline journal and clos
   // writes. Exercise that fork separately without changing the replica marker.
   const offline = client.db('register_offline');
   const offlineSync = syncClient.db(offline.databaseName);
+  await offline.collection('users').insertOne({ _id: user, license, activate: true, usertype: 'cashier' });
   await offline.collection('branches').insertOne({ _id: branchId, license, currency: 'INR' });
   await offline.collection(collection).insertOne(await source.collection(collection).findOne(thirdId));
   const restored = new Register({
