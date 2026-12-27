@@ -50,7 +50,7 @@
       const search=node('label','','seller-query');
       search.innerHTML='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>';
       input.spellcheck=false;
-      input.dir='auto';
+      input.dir=document.documentElement.dir || 'ltr';
       input.setAttribute('role','combobox');
       input.setAttribute('aria-autocomplete','list');
       input.setAttribute('aria-controls',id);
@@ -76,26 +76,20 @@
           people=roster.map(person=>({person,name:person.name,code:person.code,
               nameKey:fold(person.name),codeKey:fold(person.code),self:person.self,scheduled:person.scheduled}));
       }
-      function move(index){
-          list.children[active]?.setAttribute('aria-selected','false');
-          active=matches.length?Math.max(0,Math.min(index,matches.length-1)):-1;
-          const item=list.children[active];
-          if(!item){input.removeAttribute('aria-activedescendant');return;}
-          item.setAttribute('aria-selected','true');
-          input.setAttribute('aria-activedescendant',item.id);
-          item.scrollIntoView?.({block:'nearest'});
-      }
-      function draw(){
-          if(!picker.open)return;
-          const query=fold(input.value.trim());
-          list.replaceChildren();
-          matches=locked?[]:people.filter(p=>p.nameKey.includes(query)||p.codeKey.includes(query));
-          count.textContent=number.format(matches.length)+' / '+number.format(people.length);
+      // Keep entry fast for large rosters. Extend either edge on demand
+      // without assuming a fixed row height for translated or wrapped names.
+      const batch=32;
+      let first=0, end=0, query='', scrolled=false;
+      list.style.overflowAnchor='none';
+      function render(from,to,prepend=false){
           const fragment=document.createDocumentFragment();
-          for(const [index,p] of matches.entries()){
+          for(let index=from;index<to;index++){
+              const p=matches[index];
               const option=node('div');
               option.id=id+'-'+index;
               option.setAttribute('role','option');
+              option.setAttribute('aria-posinset',String(index+1));
+              option.setAttribute('aria-setsize',String(matches.length));
               option.setAttribute('aria-selected','false');
               const name=node('bdi',p.name);
               const start=p.nameKey.indexOf(query);
@@ -111,10 +105,52 @@
               option.onclick=()=>{ if(!locked&&picker.open)choose(p.person); };
               fragment.append(option);
           }
-          if(!locked&&!matches.length)fragment.append(node('p',t('lang_no_matches','No matches.')));
-          list.append(fragment);
+          if(prepend){
+              const height=list.scrollHeight;
+              list.prepend(fragment);
+              list.scrollTop+=list.scrollHeight-height;
+          }else list.append(fragment);
+          first=Math.min(first,from);
+          end=Math.max(end,to);
+      }
+      function extend(){
+          if(!picker.open || !matches.length || !list.clientHeight)return;
+          scrolled=list.scrollTop>0;
+          if(first && list.scrollTop<list.clientHeight)
+              render(Math.max(0,first-batch),first,true);
+          if(end<matches.length && list.scrollHeight-list.scrollTop<2*list.clientHeight)
+              render(end,Math.min(matches.length,end+batch));
+      }
+      list.addEventListener('scroll',extend);
+      function move(index,reset=false){
+          list.children[active-first]?.setAttribute('aria-selected','false');
+          active=matches.length?Math.max(0,Math.min(index,matches.length-1)):-1;
+          if(active<0){input.removeAttribute('aria-activedescendant');return;}
+          if(active<first)render(Math.max(0,first-batch),first,true);
+          if(active>=end)render(end,Math.min(matches.length,end+batch));
+          const item=list.children[active-first];
+          item.setAttribute('aria-selected','true');
+          input.setAttribute('aria-activedescendant',item.id);
+          // A scroll write after replacing rows forces synchronous layout.
+          // Most keystrokes already leave the first match at the top.
+          if(!reset || scrolled || active>0){
+              item.scrollIntoView?.({block:'nearest'});
+              scrolled=active>0;
+          }
+      }
+      function draw(){
+          if(!picker.open)return;
+          input.dir=input.value?'auto':document.documentElement.dir || 'ltr';
+          query=fold(input.value.trim());
+          matches=locked?[]:people.filter(p=>p.nameKey.includes(query)||p.codeKey.includes(query));
+          count.textContent=number.format(matches.length)+' / '+number.format(people.length);
           const exact=query?matches.findIndex(p=>p.codeKey===query):matches.findIndex(p=>p.person.id===current);
-          move(exact);
+          list.replaceChildren();
+          active=-1;
+          first=end=Math.max(0,Math.min(exact-batch/2,matches.length-batch));
+          render(first,Math.min(first+batch,matches.length));
+          if(!locked&&!matches.length)list.append(node('p',t('lang_no_matches','No matches.')));
+          move(exact,true);
       }
       input.oninput=draw;
       input.onkeydown=event=>{

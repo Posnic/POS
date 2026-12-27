@@ -38,6 +38,7 @@ module.exports=async(page,{db},reload=false)=>{
         }
         await channel.send('Fetch.continueRequest',{requestId});
     });
+    let restoreRoster;
     try{
         await wait('#product-query');
         await page.select('.layout-choice','keyboard');
@@ -408,6 +409,8 @@ module.exports=async(page,{db},reload=false)=>{
             console.log('STATE cash settlement passed');
             return;
         }
+        const large=process.argv.includes('--large-roster') && require('./large-roster.cjs');
+        if(large)restoreRoster=await large.expand(db);
         let lookups=0;
         page.on('request',request=>{
             if(new URL(request.url()).pathname==='/sales-team/lookup')lookups++;
@@ -428,6 +431,13 @@ module.exports=async(page,{db},reload=false)=>{
         assert.equal(paid,0);
         await snap('restored');
         console.log('Restored parked seller, quantity and total with one roster lookup');
+        if(large){
+            await large.exercise(page,snap);
+            assert.equal(lookups,1);
+            assert.deepEqual(await sales.findOne({}),held);
+            assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+            assert.equal(paid,0);
+        }
         if(process.argv.includes('--classic-notes')){
             await require('./classic-notes.cjs')(page,snap);
             assert.equal(lookups,1);
@@ -441,5 +451,8 @@ module.exports=async(page,{db},reload=false)=>{
         console.log('STATE failure',await page.evaluate(()=>document.body.innerText.slice(-420)));
         await snap('hold-error');
         throw error;
-    }finally{await channel.send('Fetch.disable');await channel.detach();}
+    }finally{
+        try{await restoreRoster?.();}
+        finally{await channel.send('Fetch.disable');await channel.detach();}
+    }
 };
