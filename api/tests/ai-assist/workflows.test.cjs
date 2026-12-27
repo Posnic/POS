@@ -5815,6 +5815,20 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog tax dialogue keeps manual prices readable with and without currency',async()=>{
+  cloud=false;
+  const before=await db.collection('items').countDocuments(scope);
+  for(const [question,amount] of [
+    ['Create Lime Soda at 55 including GST.',/55 in shop currency with inclusive tax/],
+    ['add coke to the items price 40rs plus tax',/INR 40 with exclusive tax/]
+  ]){
+    const r=await ask(question);
+    assert.match(r.answer,amount);
+    assert.doesNotMatch(r.answer,/undefined|null|NaN/);
+    assert(!r.proposal&&!r.action);
+  }
+  assert.equal(await db.collection('items').countDocuments(scope),before);
+});
 test('catalog tax dialogue binds an explicit local price to the outlet without guessing a pack size',async t=>{
   const {items}=await taxCorrectionFixture();
   const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
