@@ -2943,6 +2943,28 @@ body:has(> #ai-assist-chat:not([hidden])) > #posnic-desktop-fab{display:none}
     width:100%; min-width:0; border:1px solid #b8c5d2; border-radius:8px;
     min-height:42px; padding:8px; background:Canvas; color:CanvasText; font:inherit;
 }
+#ai-assist-chat .assist-open-purchase {min-width:0;}
+#ai-assist-chat .assist-open-purchase .select2-selection--single {
+    height:auto; min-height:44px; padding:7px 0; border-radius:8px;
+    background:Canvas; color:CanvasText; border:1px solid #b8c5d2;
+}
+#ai-assist-chat .assist-open-purchase .select2-selection__rendered {color:inherit;padding-right:28px;}
+#ai-assist-chat .assist-open-purchase .select2-selection__arrow {top:50%;transform:translateY(-50%);}
+#ai-assist-chat .assist-open-purchase > .select2-container--open:not(.select2) {
+    position:static!important;display:block;width:100%;
+}
+#ai-assist-chat .assist-open-purchase .select2-dropdown {
+    position:static; width:100%!important; border:1px solid #b8c5d2;
+    background:Canvas; color:CanvasText; border-radius:8px; margin-top:4px;
+}
+#ai-assist-chat .assist-open-purchase .select2-search__field {
+    width:100%;min-height:42px;border-radius:6px;background:Canvas;color:CanvasText;font:inherit;
+}
+#ai-assist-chat .assist-open-purchase .select2-results__options {max-height:min(200px,30vh);}
+#ai-assist-chat .assist-open-purchase .select2-results__option {padding:10px;min-height:44px;white-space:normal;}
+#ai-assist-chat .assist-open-purchase .select2-results__option[aria-selected=true] {background:#e2edff;color:#132948;}
+#ai-assist-chat .assist-open-purchase .select2-results__option--highlighted[aria-selected] {background:#0959bd;color:white;}
+#ai-assist-chat .assist-open-purchase :is(.select2-selection,.select2-search__field):focus-visible {outline:2px solid #1469cc;outline-offset:1px;}
 #ai-assist-chat .assist-delivery form {display:grid; gap:12px; margin:0;}
 #ai-assist-chat .assist-delivery .assist-record-actions {margin:0; flex-wrap:wrap;}
 #ai-assist-chat .assist-delivery > .assist-record-actions button {

@@ -44,6 +44,38 @@ describe('tenant context', () => {
     expect(idString(objectId)).toBe(BRANCH);
   });
 
+  test('suspension filters apply to both lookups only for session-scoped installations', async () => {
+    const saved = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    const managed = process.env.POSNIC_MANAGED_PROFILE;
+    try {
+      delete process.env.POSNIC_MANAGED_PROFILE;
+      process.env.POSNIC_SESSION_BRANCH_LICENSE = LICENSE;
+      for (const license of [LICENSE, OTHER_BRANCH]) {
+        const db = makeDb();
+        mongoose.connection.db = db;
+        await attachTenantContext({ session: {} }, { _id: USER, license, branch_id: BRANCH });
+        for (const name of ['branches', 'users']) {
+          const idx = db.collection.mock.calls.findIndex(([collection]) => collection === name);
+          const [criteria] = db.collection.mock.results[idx].value.findOne.mock.calls[0];
+          if (license === LICENSE) {
+            expect(criteria).toMatchObject({
+              is_active: { $ne: false },
+              isActive: { $ne: false },
+              disabled: { $ne: true },
+              activate: { $ne: false },
+            });
+          } else {
+            expect(criteria).not.toHaveProperty('is_active');
+          }
+        }
+      }
+    } finally {
+      if (saved === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      else process.env.POSNIC_SESSION_BRANCH_LICENSE = saved;
+      if (managed !== undefined) process.env.POSNIC_MANAGED_PROFILE = managed;
+    }
+  });
+
   test('uses an explicit query branch and the authenticated license', async () => {
     const req = {
       session: { selectedBranchId: BRANCH },

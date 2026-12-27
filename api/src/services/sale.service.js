@@ -644,6 +644,7 @@ const processSale = async (
 
     // Iterate Items (Validation + Calc)
     const couponLines = [];
+    let quantityRule;
     for (const item of items) {
       const itemQuantity = parseFloat(item.item_quantity);
       const itemId = item.item_id;
@@ -1166,6 +1167,7 @@ const processSale = async (
           status: false,
           message: 'The cart or offer changed. Apply the coupon again before payment.',
         };
+      quantityRule = result.data.quantityRule;
       data.coupon_discount_value = result.data.discount;
       if (result.data.singleUseCoupon) context.singleUseCoupon = result.data.singleUseCoupon;
     }
@@ -1381,6 +1383,30 @@ const processSale = async (
     const currencyPolicy = counter
       ? currency.counterPolicy(context.branchSettings)
       : currency.policy(context.branchSettings);
+    let couponPricing;
+    if (quantityRule && couponDiscountValue > 0) {
+      try {
+        const weights = require('./coupon-quantity').discountWeights(quantityRule, couponLines);
+        const merchandise = Math.max(0, salesTotalForDoc - (Number(context.outletCharge) || 0));
+        couponPricing = require('./coupon.service').allocation(
+          couponLines.map((line, i) => ({
+            line_id: itemsale[i].line_id,
+            id: line.id,
+            item_quantity: line.qty,
+            total: line.total,
+          })),
+          couponDiscountValue,
+          currencyPolicy,
+          merchandise,
+          weights
+        );
+      } catch {
+        return {
+          status: false,
+          message: 'The cart or offer changed. Apply the coupon again before payment.',
+        };
+      }
+    }
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;
     if (
@@ -1815,6 +1841,9 @@ const processSale = async (
       loyalty_redeem_value: loyaltyRedeemValue,
       coupon_code: couponCode,
       coupon_discount_value: couponDiscountValue,
+      ...(couponPricing || existingSale?.coupon_pricing
+        ? { coupon_pricing: couponPricing || null }
+        : {}),
       // Tip captured at tender (standard POS tip line). Metadata beside the
       // bill: never part of sales_total, tax or drawer expectations (tip-jar
       // model); reported per employee via the labour report. An Edit that does

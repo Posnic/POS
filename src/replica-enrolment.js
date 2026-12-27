@@ -62,12 +62,28 @@ function verifyResume(saved, deviceId, policy) {
   if (!saved || saved.deviceId!==deviceId || !isDeepStrictEqual(saved.devicePolicy,policy)) conflict();
 }
 
+// The local format contains only ASCII identifiers, integers, fixed keys
+// and JSON punctuation. Reject escapes, whitespace and non-ASCII bytes.
+// Encode only characters from this alphabet, never a response body.
+const bindingAlphabet='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"{}[]:,';
+function encodeBinding(record) {
+  const text=JSON.stringify(record);
+  if (!text || text.length>65536) conflict();
+  const bytes=Buffer.alloc(text.length);
+  for (let i=0;i<text.length;i++) {
+    const index=bindingAlphabet.indexOf(text[i]);
+    if (index<0) conflict();
+    bytes[i]=bindingAlphabet.charCodeAt(index);
+  }
+  if (!isDeepStrictEqual(JSON.parse(bytes.toString('ascii')),record)) conflict();
+  return bytes;
+}
+
 // Keep the identity within the desktop connector's read limit. Commit the
 // binding before activating the agent and never replace an existing profile.
 function persistBinding(fs,file,tenantDb,deviceId,policy) {
   const expected=profileBinding(tenantDb,deviceId,policy);
-  const data=Buffer.from(JSON.stringify(expected),'utf8');
-  if (data.length>65536) conflict();
+  const data=encodeBinding(expected);
   const flags=require('node:fs').constants;
   let fd,created=false;
   try {
@@ -87,6 +103,7 @@ function persistBinding(fs,file,tenantDb,deviceId,policy) {
     if (!stat.isFile() || stat.size<1n || stat.size>65536n) conflict();
     const bytes=Buffer.alloc(Number(stat.size));
     if (fs.readSync(fd,bytes,0,bytes.length,0)!==bytes.length) conflict();
+    if (created && !bytes.equals(data)) conflict();
     const saved=JSON.parse(bytes.toString('utf8'));
     if (saved?.tenantDb!==expected.tenantDb ||
         ((hasAssignment(saved) || policy) && !isDeepStrictEqual(saved,expected))) conflict();

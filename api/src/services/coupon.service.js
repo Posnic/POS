@@ -474,7 +474,7 @@ class CouponService {
 
   // Keep the original currency precision and distribute the discount in minor units.
   // Cumulative rounding makes every line add back to the recorded discount.
-  static allocation(lines, discount, money, paid) {
+  static allocation(lines, discount, money, paid, weights) {
     const Money = require('../utils/currency');
     const amounts = lines.map((line) =>
       Money.toMinor(line.total ?? line.item_total ?? line.total_amount, money)
@@ -483,13 +483,27 @@ class CouponService {
     const off = Money.toMinor(discount, money);
     if (!Number.isSafeInteger(gross) || amounts.some((n) => n < 0) || off < 1 || off > gross)
       throw new Error('Coupon must be reviewed');
+    // Proportion the recorded discount only over eligible values. Carry
+    // sub-cent free-unit values until the final receipt currency rounding.
+    const basis = weights
+      ? weights.map((value) => Money.toMinor(value, { currencyDigits: 4 }))
+      : amounts;
+    const totalWeight = basis.reduce((sum, n) => sum + BigInt(n), 0n);
+    let capacity = amounts.reduce((sum, n, i) => sum + (basis[i] > 0 ? n : 0), 0);
+    if (basis.length !== amounts.length || totalWeight <= 0n || capacity < off)
+      throw new Error('Coupon must be reviewed');
     let through = 0n,
       allocated = 0;
-    const shares = amounts.map((amount) => {
-      through += BigInt(amount);
-      const cumulative = Number((through * BigInt(off) + BigInt(gross) / 2n) / BigInt(gross));
-      const share = cumulative - allocated;
-      allocated = cumulative;
+    const shares = amounts.map((amount, i) => {
+      if (!basis[i]) return 0;
+      capacity -= amount;
+      through += BigInt(basis[i]);
+      const cumulative = Number((through * BigInt(off) + totalWeight / 2n) / totalWeight);
+      const share = Math.min(
+        amount,
+        Math.max(0, off - capacity - allocated, cumulative - allocated)
+      );
+      allocated += share;
       return share;
     });
     // Exclude delivery and other non-merchandise fees from the refundable amount.

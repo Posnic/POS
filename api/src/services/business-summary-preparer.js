@@ -83,6 +83,7 @@ async function prepareDesktopSummary(
               ...fields,
               items: 1,
               business_item_origin: 1,
+              coupon_pricing: 1,
               return_refund_transactions: 1,
               'items_return.returnArray.returnValue': 1,
             }

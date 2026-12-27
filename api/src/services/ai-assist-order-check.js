@@ -8,6 +8,7 @@ const { reviewScopes, reviewSources } = require('./purchase-visibility');
 const { ObjectId } = require('mongodb');
 const { branchTimezone } = require('../utils/date-preference');
 const moment = require('moment-timezone');
+const { snapshot, toMinor } = require('../utils/currency');
 
 function discovery(question) {
   return (
@@ -56,10 +57,62 @@ function units(value) {
 }
 const key = (value) => (/^[a-f0-9]{24}$/i.test(String(value)) ? String(value).toLowerCase() : null);
 
+// The POS tolerance is half a currency unit, per receipt. Keep the invoice's
+// stored precision and never infer a historical currency from today's outlet.
+function invoiceDetail(receipt, reference, issues) {
+  if (receipt.invoice_total_declared == null) return reference + ' invoice total missing';
+  const saved = snapshot(receipt);
+  const money = {
+    currencyCode: saved.currencyCode,
+    currencyDigits: Math.max(2, saved.currencyDigits),
+  };
+  const factor = 10 ** money.currencyDigits;
+  const format = (minor) => {
+    const digits = String(minor).padStart(money.currencyDigits + 1, '0');
+    return digits.slice(0, -money.currencyDigits) + '.' + digits.slice(-money.currencyDigits);
+  };
+  const amount = (value) => {
+    if (number(value) === null) return null;
+    if (
+      typeof value === 'string' &&
+      /[1-9]/.test((value.split('.')[1] || '').slice(money.currencyDigits))
+    )
+      return null;
+    try {
+      const minor = toMinor(value, money);
+      return minor / factor === Number(value) ? minor : null;
+    } catch {
+      return null;
+    }
+  };
+  const declared = amount(receipt.invoice_total_declared);
+  const recorded = amount(receipt.total_amount);
+  if (declared === null || recorded === null) {
+    issues.add('Verify invoice amount');
+    return reference + ' invoice amount unverified';
+  }
+  const delta = declared - recorded;
+  if (Math.abs(delta) > factor / 2) issues.add('Invoice total differs');
+  const code = money.currencyCode ? money.currencyCode + ' ' : '';
+  const difference = delta
+    ? ' (' + format(Math.abs(delta)) + (delta > 0 ? ' higher)' : ' lower)')
+    : '';
+  return (
+    reference +
+    ' recorded ' +
+    code +
+    format(recorded) +
+    ', invoiced ' +
+    format(declared) +
+    difference
+  );
+}
+
 function reconcile(po) {
   const lines = new Map(),
     issues = new Set(),
-    references = [];
+    references = [],
+    invoices = [];
   function line(id, label) {
     const k = key(id);
     if (!k) {
@@ -95,13 +148,7 @@ function reconcile(po) {
     references.push(r.receiving_id || String(r._id));
     if (!key(po.supplier_id) || !key(r.supplier_id)) issues.add('Verify supplier ID');
     else if (key(po.supplier_id) !== key(r.supplier_id)) issues.add('Supplier differs');
-    if (r.invoice_total_declared != null) {
-      const a = number(r.invoice_total_declared),
-        b = number(r.total_amount);
-      if (a === null || b === null) issues.add('Verify invoice amount');
-      else if (Math.abs(Math.round(a * 100) - Math.round(b * 100)) > 50)
-        issues.add('Invoice total differs');
-    }
+    invoices.push(invoiceDetail(r, references.at(-1), issues));
     if (
       !['Open', 'Ordered', 'Partial', 'Received', 'PartialReturn', 'FullReturn', 'Closed'].includes(
         r.receiving_status
@@ -151,7 +198,8 @@ function reconcile(po) {
       ],
       review: true,
     };
-  const differences = [];
+  const differences = invoices;
+  const missing = po.links.some((r) => r.invoice_total_declared == null);
   for (const row of lines.values()) {
     if (row.invalid) continue;
     if (!row.costs.size) issues.add('Unordered product');
@@ -179,10 +227,11 @@ function reconcile(po) {
       po.po_id || String(po._id),
       po.supplier_name || 'Unknown',
       references.join(', ') || '—',
-      [...issues].join(' · ') || 'Matched',
+      [...issues].join(' · ') || (missing ? 'Receipts agree · Invoice unchecked' : 'Matched'),
       differences.join('; ') || '—',
     ],
     review: issues.size > 0,
+    unchecked: missing && !issues.size,
   };
 }
 
@@ -278,6 +327,8 @@ async function read(req, question, preferences, kind, prior) {
                     items_return: 1,
                     receiving_status: 1,
                     invoice_total_declared: 1,
+                    currencyCode: 1,
+                    currencyDigits: 1,
                     total_amount: 1,
                   },
                 },
@@ -298,6 +349,7 @@ async function read(req, question, preferences, kind, prior) {
       return { ...result, id: String(po._id) };
     });
     const flagged = checked.filter((x) => x.review);
+    const unchecked = checked.filter((x) => x.unchecked).length;
     const visible = kind === 'order_exceptions' ? flagged : checked;
     data.answer = orders.length
       ? 'Checked ' +
@@ -305,8 +357,11 @@ async function read(req, question, preferences, kind, prior) {
         (orders.length === 1 ? ' purchase order. ' : ' purchase orders. ') +
         flagged.length +
         (flagged.length === 1 ? ' needs review. ' : ' need review. ') +
-        (orders.length - flagged.length) +
-        ' matched.'
+        (orders.length - flagged.length - unchecked) +
+        ' matched.' +
+        (unchecked
+          ? '\nMissing invoice totals on ' + unchecked + (unchecked === 1 ? ' order.' : ' orders.')
+          : '')
       : 'No issued purchase orders found at this outlet.';
     if (requested) {
       const date = (v) => moment.tz(v, scope.timezone).format('YYYY-MM-DD');
@@ -530,4 +585,24 @@ async function fromChat(req, question, preferences, kind, prior) {
   return data;
 }
 const intents = [...performance.intents, 'order_match', 'order_exceptions'];
-module.exports = { savedAccess, discovery, intent, canRead, fromChat, checkExport, intents };
+function guidance(question, community) {
+  const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
+  if (!community && !how.test(question)) return null;
+  const kind = intent(question.replace(how, ''));
+  if (kind === 'order_match')
+    return 'Open the order in Purchases and check its receipts.\nCompare the supplier invoice with each purchase total.';
+  if (kind === 'order_exceptions')
+    return 'In Purchases, compare ordered and received quantities.\nCheck the supplier, unit costs and invoice total.';
+  return null;
+}
+
+module.exports = {
+  guidance,
+  savedAccess,
+  discovery,
+  intent,
+  canRead,
+  fromChat,
+  checkExport,
+  intents,
+};

@@ -1,5 +1,6 @@
 'use strict';
 
+const { couponStages } = require('./ai-assist-receipt-allocation');
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 const {
   recordedDecimal: decimal,
@@ -72,9 +73,13 @@ async function read(model, sales, match) {
           is_training: { $ne: true },
         },
       },
+      ...couponStages(),
+      // Use the same remaining amounts as the product ranking. Older bills
+      // without a saved allocation retain their separate bill adjustments.
       {
         $project: {
           items: lines,
+          allocated: '$allocationMatches',
           code: salesCurrencyGroup(recordedCode(fallback)),
           digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
           bill: receiptAmountExpression(),
@@ -82,8 +87,15 @@ async function read(model, sales, match) {
             $and: [
               { $gt: [{ $size: lines }, 0] },
               valid,
+              { $or: [{ $not: ['$hasLinePayments'] }, '$allocationMatches'] },
               { $not: [pendingRefund()] },
-              { $or: [{ $ne: ['$sale_process', 'PartialReturn'] }, matchesReturn] },
+              {
+                $or: [
+                  { $ne: ['$sale_process', 'PartialReturn'] },
+                  '$allocationMatches',
+                  matchesReturn,
+                ],
+              },
             ],
           },
         },
@@ -110,10 +122,11 @@ async function read(model, sales, match) {
             },
           },
           label: { $max: '$label' },
+          allocated: { $max: '$allocated' },
           digits: { $max: '$digits' },
           minDigits: { $min: '$digits' },
           units: { $sum: quantity('$items') },
-          amount: { $sum: amount('$items') },
+          amount: { $sum: { $cond: ['$allocated', '$items.allocatedAmount', amount('$items')] } },
           bills: { $sum: { $cond: ['$first', 1, 0] } },
           payable: {
             $sum: {
@@ -152,6 +165,7 @@ async function read(model, sales, match) {
       throw new Error('Inconsistent receipt precision');
     bucket.digits = digits;
     const minor = toMinor(String(entry.amount), currency);
+    if (entry.allocated) bucket.allocated = true;
     bucket.total += minor;
     bucket.payable += toMinor(String(entry.payable), currency);
     bucket.missing += entry.missing;
@@ -282,7 +296,9 @@ function answer({ groups }, period, preferPareto = false) {
   }
   if (views.length)
     notes.push(
-      'Based on sale lines before bill-level discounts and charges. Categories reflect the original receipts.'
+      groups.some((group) => group.allocated)
+        ? 'Includes recorded line discounts. Other bill adjustments are shown separately.'
+        : 'Based on sale lines before bill-level discounts and charges. Categories reflect the original receipts.'
     );
   return {
     answer: notes.length
