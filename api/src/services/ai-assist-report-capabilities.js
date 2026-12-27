@@ -30,7 +30,7 @@ const reportCapabilities = {
     intent: 'overdue_customers',
     permission: 'receivableReportAllowed',
     description:
-      'List customers with past-due bills and overdue totals only. No message drafts or date filters.',
+      'List customers with past-due bills and overdue totals, optionally over a specified number of days past due. No message drafts or calendar date filters.',
   },
   customerBalances: {
     intent: 'customer_balances',
@@ -101,6 +101,12 @@ const reportCapabilities = {
     permission: 'visitReportAllowed',
     description:
       'Count distinct identified customers with purchases at this outlet in one calendar period. Excludes foot traffic and new registrations.',
+  },
+  customerBirthdays: {
+    intent: 'customer_birthdays',
+    permission: 'visitReportAllowed',
+    description:
+      'Review customer birthdays today, tomorrow, this month or next month. Day and month only. No ages, contact details, messages or campaigns.',
   },
   unconvertedCustomers: {
     intent: 'unconverted_customers',

@@ -152,7 +152,111 @@ async function withoutPurchases(req) {
   };
 }
 
+function birthdayPeriod(question) {
+  const request = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  const match =
+    /^(?:(?:can|could|would) you )?(?:(?:show|list|find)(?: me)?(?: all| the)?|which|who are(?: the)?|how many) (?:(?:customers|clients|shoppers)(?: (?:who )?(?:have|with)(?: a| their)?| whose)? birthdays?|(?:customer|client) birthdays)(?: (?:fall|falling))?(?: (?:in|for|on))? (today|tomorrow|this month|next month)$/i.exec(
+      request
+    );
+  return match?.[1].toLowerCase();
+}
+
+// Date-only birthdays keep their recorded day regardless of the outlet offset.
+// Only names and month/day leave the report. Never add ages or contact fields.
+async function birthdayReport(req, question, now) {
+  const period = birthdayPeriod(question);
+  if (!period)
+    return {
+      answer: 'Choose today, tomorrow, this month or next month for customer birthdays.',
+      metrics: [],
+    };
+  const target = now.clone();
+  if (period === 'tomorrow') target.add(1, 'day');
+  if (period === 'next month') target.add(1, 'month');
+  const month = period.endsWith('month');
+  const suffix = target.format(month ? 'MM' : 'MM-DD');
+  const visible = await customerFilter(req.tenantContext, {
+    name: namedAccount,
+    date_of_birth: {
+      $type: 'string',
+      $regex: month ? '^[0-9]{4}-' + suffix + '-[0-9]{2}$' : '^[0-9]{4}-' + suffix + '$',
+      $lte: now.format('YYYY-MM-DD'),
+    },
+  });
+  const [result] = await req.db
+    .collection('customers')
+    .aggregate(
+      [
+        { $match: visible },
+        {
+          $match: {
+            $expr: {
+              $eq: [
+                {
+                  $dateToString: {
+                    format: '%Y-%m-%d',
+                    date: {
+                      $dateFromString: {
+                        dateString: '$date_of_birth',
+                        format: '%Y-%m-%d',
+                        onError: null,
+                        onNull: null,
+                      },
+                    },
+                  },
+                },
+                '$date_of_birth',
+              ],
+            },
+          },
+        },
+        { $project: { name: 1, day: { $substrBytes: ['$date_of_birth', 8, 2] } } },
+        {
+          $facet: {
+            total: [{ $count: 'n' }],
+            rows: [{ $sort: { day: 1, name: 1, _id: 1 } }, { $limit: 500 }],
+          },
+        },
+      ],
+      { maxTimeMS: 15000, allowDiskUse: true }
+    )
+    .toArray();
+  const count = result.total[0]?.n || 0;
+  const label = month ? 'in ' + target.format('MMMM') : 'on ' + target.format('D MMMM');
+  const answer = count
+    ? count + ' customer ' + (count === 1 ? 'birthday ' : 'birthdays ') + label + '.'
+    : 'No recorded customer birthdays ' + label + '.';
+  return {
+    answer,
+    summary: answer,
+    metrics: [],
+    ...(count
+      ? {
+          presentation: {
+            version: 1,
+            title: 'Customer birthdays',
+            layout: 'visitHistory',
+            paginate: true,
+            columns: ['Customer', 'Birthday'],
+            rows: result.rows.map((row) => [
+              row.name,
+              Number(row.day) + ' ' + target.format('MMM'),
+            ]),
+            stats: [['Customers', count]],
+            note:
+              (count > 500 ? 'Showing the first 500. ' : '') +
+              'Only visible accounts with a valid recorded birthday are included.',
+          },
+        }
+      : {}),
+  };
+}
+
 function visitIntent(question) {
+  if (birthdayPeriod(question)) return 'customer_birthdays';
   const buyerIntent = buyerQuery(question);
   if (buyerIntent) return buyerIntent;
   if (multiMethodRequest(question)) return 'multi_method_customers';
@@ -240,6 +344,7 @@ function visitWindow(question, now, inactive) {
 
 async function read(req, intent, question, zone, selected) {
   const now = moment.tz(zone);
+  if (intent === 'customer_birthdays') return birthdayReport(req, question, now);
   const distinct = intent === 'distinct_buyers';
   if (distinct || intent === 'unconverted_customers') {
     if (buyerQuery(question) !== intent)
