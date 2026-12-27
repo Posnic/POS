@@ -55672,6 +55672,7 @@ test('hourly gross profit reconciles tax returns costs and scoped statement down
 });
 
 test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const {receipts,expenses,bill}=await seedEarnings();
   const runs=[];
   for (const question of ['Calculate gross profit last month','Calculate net profit last month','Prepare a financial performance summary for the business owner last month']){
@@ -55687,6 +55688,8 @@ test('earnings statement separates gross net tax and expenses by currency across
   for (const run of runs.slice(1)) assert.deepEqual(run.reply.metrics.map(m=>m.value),['48.25','0.900']);
   const basisCases=[
     ['What did we earn before operating expenses last month?','gross_profit'],
+    ['How much did I really make after all costs last month?','profit'],
+    ['How much did we actually make after deducting all costs last month?','profit'],
     ["How much did we make in profit from last month's sales before paying other costs?",'gross_profit'],
     ["How much did we make in profit from last month's sales after paying other costs?",'profit'],
     ['What was our profit last month before we take any expenses into account?','gross_profit'],
@@ -55755,6 +55758,9 @@ test('earnings statement separates gross net tax and expenses by currency across
   const actual=await ask('What is my actual net profit this month?');
   assert.equal(actual.period,'month');
   assert.deepEqual(actual.metrics,[{label:'Net profit',value:'45.00'}]);
+  const afterCosts=await ask('How much did I really make after all costs this month?');
+  assert.equal(afterCosts.intent,'profit');
+  assert.deepEqual(afterCosts.metrics,actual.metrics);
   const sales=db.collection('sales');
   const download=reply=>({report_branch:String(branch),from:reply.scope.from,to:reply.scope.to,...reply.earnings_export});
   const route='reports/earnings';
