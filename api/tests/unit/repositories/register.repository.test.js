@@ -559,8 +559,10 @@ describe('RegisterRepository', () => {
   });
 
   describe('registercloseUpdate', () => {
+    const owner = { current_user_id: FAKE_USER, lock_device_id: 'unknown' };
     test('an unbalanced split keeps the session open', async () => {
       col.findOne.mockResolvedValue({
+        ...owner,
         register_sales: [{ multi_payment: { cash: 1 }, register_amount: 2 }],
       });
       expect((await repo.registercloseUpdate({ cash_register_id: FAKE_ID })).statusCode).toBe(409);
@@ -568,7 +570,7 @@ describe('RegisterRepository', () => {
     });
 
     test('closes register', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      col.findOne.mockResolvedValue({ ...owner, _id: FAKE_ID });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);
@@ -578,6 +580,7 @@ describe('RegisterRepository', () => {
 
     test('persists expected/counted/over_short from the session at close', async () => {
       col.findOne.mockResolvedValue({
+        ...owner,
         _id: FAKE_ID,
         register_status: REGISTER_STATUS.OPENED,
         opening_float: '100',
@@ -627,6 +630,7 @@ describe('RegisterRepository', () => {
 
     test('a blind close (nothing counted) stores expected with null counted', async () => {
       col.findOne.mockResolvedValue({
+        ...owner,
         _id: FAKE_ID,
         register_status: REGISTER_STATUS.OPENED,
         opening_float: 100,
