@@ -11154,6 +11154,7 @@ $(function () {
                         r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
                     const swaps=new Map(choices.map(o=>[o.original,o.id]));
                     const lines=basket.map(row=>row.qty+' x @item:'+(swaps.get(row.id)||row.id)).join('\n');
+                    if(host[0].contains(document.activeElement))input.trigger('focus');
                     send(question,null,[],null,question,null,!event.originalEvent?.detail,null,route,
                         {basketSelection:{enquiry:'availability',lines}});
                 };

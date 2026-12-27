@@ -34442,6 +34442,72 @@ test('checkout keeps the displayed basket through tax and stock reads until the 
  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
 });
 
+test('community basket checks give two lines of manual stock guidance', async () => {
+  cloud = false;
+  for (const [question, expected] of [
+    ['Identify whether the requested products are available.', /Inventory/],
+    ['Recommend alternative products when stock is unavailable.', /pack size/],
+  ]) {
+    const reply = await ask(question);
+    assert.equal(reply.intent, 'help');
+    assert.match(reply.answer, expected);
+    assert.equal(reply.answer.split('\n').length, 2);
+    assert.ok(!reply.replacements && !reply.presentation && !reply.cash_review);
+  }
+});
+
+test('replacement suggestions preserve an unchanged checkout while adding another product', async (t) => {
+  await setMode('ask');
+  const group = {
+    variant_parent_name: 'Cooler',
+    selling_price: 40,
+    available_quantity: 10,
+    unit: 'bottle',
+    track_inventory: true,
+  };
+  const product = await item('QCOLA', { ...group, name: 'Cola' });
+  const alt = await item('QLIGHT', { ...group, name: 'Cola Light', selling_price: 35 });
+  await db
+    .collection('ask_posnic_preferences')
+    .updateOne(
+      { license: String(license) },
+      { $addToSet: { allowed_actions: { $each: ['sale_checkout', 'sale_draft'] } } },
+      { upsert: true }
+    );
+  const person = (await db.collection('customers').insertOne({ ...scope, name: 'Basket guest' })).insertedId;
+  const outlets = db.collection('branches');
+  const before = await outlets.findOneAndUpdate({ _id: branch }, { $set: { default_customer: person } });
+  t.after(async () => {
+    await outlets.updateOne({ _id: branch }, Object.hasOwn(before, 'default_customer')
+      ? { $set: { default_customer: before.default_customer } }
+      : { $unset: { default_customer: '' } });
+    await db.collection('customers').deleteOne({ _id: person });
+  });
+  const initial = await ask('Create a bill for 5 Cola.');
+  const basket = await post('checkout/preview', { lines_text: initial.action.lines_text });
+  const checkout_draft = {
+    branch_id: String(branch),
+    lines_text: basket.payload.lines.map((l) => l.qty + ' x ' + l.item_id).join('\n'),
+  };
+  const follow = (question) =>
+    post('ask', { question, conversation_id: initial.conversation_id, checkout_draft });
+  await db.collection('items').updateOne({ _id: product }, { $set: { available_quantity: 2 } });
+  const question = 'Recommend alternative products when stock is unavailable.';
+  const result = await follow(question);
+  assert.equal(result.checkout_draft_active, true, result.answer);
+  assert.match(result.answer, /Cola Light/);
+  assert.equal(result.replacements.options[0].id, String(alt));
+  await db.collection('items').updateOne({ _id: alt }, { $set: { available_quantity: 1 } });
+  const none = await follow(question);
+  assert.match(none.answer, /No eligible variant/);
+  assert.equal(none.replacements, undefined);
+  await db.collection('items').updateOne({ _id: alt }, { $set: { available_quantity: 10 } });
+  assert.equal((await follow(question)).checkout_draft_active, true);
+  const choice = await follow('Add another product to the current bill.');
+  assert.equal(choice.intent, 'cart_item_choice', choice.answer);
+  assert.equal(await db.collection('sales').countDocuments(scope), 0);
+});
+
 test('an unsubmitted checkout supplies exact quantities to tax, availability and shortage questions',async()=>{
  await setMode('ask');
  const customer=new ObjectId();

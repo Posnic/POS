@@ -1220,7 +1220,13 @@ async function fromChat(req, question, prefs, selected) {
   if (!req.assistAccess.cloud) {
     if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
     const { price, unit, includesTax } = priceReference(text);
-    const stock = check || remainingStock(text) || onHandItem(text);
+    const stock =
+      check ||
+      remainingStock(text) ||
+      onHandItem(text) ||
+      subject === 'availability' ||
+      subject === 'alternatives' ||
+      alternatives;
     if (!stock && !unit && subject !== 'price' && !(price && includesTax)) return null;
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -1232,7 +1238,10 @@ async function fromChat(req, question, prefs, selected) {
         : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
-    if (comparison?.mode === 'gross') {
+    if (subject === 'alternatives' || alternatives) {
+      data.answer =
+        'Open Inventory → Items and look for another variant.\nCheck its pack size, price and available quantity at this outlet.';
+    } else if (comparison?.mode === 'gross') {
       data.answer =
         'For a tax-inclusive amount, divide the total by 1 plus the tax rate as a decimal.\nSubtract that result from the total to get the tax.';
     } else if (comparison?.mode === 'percent' || comparison?.mode === 'discount') {
@@ -1561,6 +1570,20 @@ async function fromChat(req, question, prefs, selected) {
           const planned = options.find((o) => o.original === row.id && o.recommended);
           if (planned) row.recommended = planned.id;
         }
+        if (wantsAlternatives) {
+          const first = options[0];
+          const price = require('../utils/currency').format(first.price, branch);
+          response.answer = response.summary =
+            'Try ' +
+            first.to +
+            ' for ' +
+            first.from +
+            '.\n' +
+            first.qty +
+            ' × ' +
+            price +
+            ' at catalog price.';
+        }
         replacements = {
           basket: context.map(({ id, qty }) => ({ id, qty })),
           options: options.map(({ original, id, from, to, qty, recommended }) => ({
@@ -1589,8 +1612,7 @@ async function fromChat(req, question, prefs, selected) {
           },
         ];
       } else if (wantsAlternatives && (!follow?.shortagesOnly || short || held)) {
-        response.presentation.note =
-          'No in-stock variant from the same product family could be recommended for this quantity.';
+        response.answer = response.summary = 'No eligible variant found for this quantity.';
       }
     } else {
       const draft = await drafts.prepare(model, { lines_text: lines }, true, 'pos', {
@@ -1767,10 +1789,11 @@ async function fromChat(req, question, prefs, selected) {
         taxComparison.suggestion(comparison, s.replace(/^Calculate the total for /, ''))
       );
   }
+  // Suggestions leave the current order intact. Keep the draft only while every
+  // line still matches the original item and quantity in order.
   if (
     follow?.checkout &&
     Array.isArray(context) &&
-    !replacements &&
     ['price_estimate', 'item_availability'].includes(response.intent) &&
     context.map(({ qty, id }) => qty + ' x ' + id).join('\n') === req.body.checkout_draft.lines_text
   )
