@@ -384,7 +384,9 @@ class SalesRepository {
 
   async paginate(filter, options, { SaleModel } = {}) {
     const Model = this.getModel(SaleModel);
-    return Model.paginate(filter, options);
+    // The list formatter validates transfer allocations against the stored
+    // amounts. Hydrating missing monetary aliases adds defaults to that input.
+    return Model.paginate(filter, { ...options, lean: true });
   }
 
   async getLegacyDetails(id, { SaleModel, snapshot, sessionDates } = {}) {

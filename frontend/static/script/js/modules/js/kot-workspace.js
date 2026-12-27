@@ -286,12 +286,19 @@
         });
     }
     async function transfer(saleId) {
+        const branchId = branch(), operator = P.local.get('userid'), route = location.hash;
+        const current = () => branch() === branchId && P.local.get('userid') === operator && location.hash === route;
         const [sale, floor] = await Promise.all([request('get', 'sales/' + saleId), request('get', 'captain/v1/tables', { branchId: branch() })]);
-        if (!floor.canMerge) throw new Error(text('Permission is required'));
+        if (!current()) return;
+        if (!floor.canMerge || String(sale._id) !== String(saleId)) throw new Error(text('Permission is required'));
         const lines = (sale.restaurant_details?.rounds?.flatMap(r => r.items) || []).filter(line => Number(line.quantity) > 0);
         const destinations = floor.tables.filter(t => t.status === 'available' && String(t.tableorder_value) !== String(sale.table_number));
-        const key = 'posnic.kot.transfer:' + location.origin + ':' + branch() + ':' + saleId;
-        let intent = JSON.parse(localStorage.getItem(key) || 'null'), editing = null;
+        const key = 'posnic.kot.transfer:' + location.origin + ':' + branchId + ':' + saleId;
+        const retryHint = text('Retry the saved transfer to confirm its result');
+        let saved = localStorage.getItem(key);
+        let intent = JSON.parse(saved || 'null'), editing = null;
+        if (saved && (!intent?.requestId || intent.orderId !== saleId || intent.branchId !== branchId))
+            throw new Error(text('Please retry'));
         const d = dialog('Transfer items', sale);
         d.classList.add('kot-transfer-dialog');
         // A table can have more than one open bill.
@@ -373,10 +380,16 @@
             back.hidden = false; submit.textContent = text('Confirm transfer');
         }
         back.onclick = () => { if (localStorage.getItem(key)) return; intent = null; d.querySelector('[role=alert]').textContent = ''; edit(); };
-        if (intent) { section.textContent = text('Retry the saved transfer to confirm its result'); submit.textContent = text('Retry'); } else edit();
-        // Only confirm writes; a saved request is immutable after an uncertain result.
+        if (intent) { section.textContent = retryHint; submit.textContent = text('Retry'); } else edit();
+        // Retry the identical operation. Never replace a recovery opened by another window.
         d.querySelector('form').onsubmit = async event => {
             event.preventDefault();
+            if (!d.open || !current()) { d.close(); return; }
+            if (localStorage.getItem(key) !== saved) {
+                submit.disabled = true;
+                d.querySelector('[role=alert]').textContent = P.i18n.t('lang_unavailable', 'Unavailable');
+                return;
+            }
             if (submit.disabled || !d.querySelector('form').reportValidity()) return;
             submit.disabled = true; back.disabled = true; section.inert = true; d.querySelector('[role=alert]').textContent = '';
             try {
@@ -384,18 +397,41 @@
                     const form = new FormData(d.querySelector('form')), items = lineValues();
                     if (!items.length) throw new Error(P.i18n.t('lang_enter_a_quantity_for_at_least_one_line', 'Enter a quantity for at least one line.'));
                     const preview = await request('post', 'captain/v1/tables/transfer/preview', { branchId: branch(), orderId: saleId, items });
+                    if (!d.open || !current()) { d.close(); return; }
                     editing = [...form.entries()];
-                    intent = { branchId: branch(), orderId: saleId, requestId: requestId(), revision: preview.revision, items, destination: { tableIds: [form.get('table')], primaryId: form.get('table'), guests: Number(form.get('guests')) } };
+                    intent = { branchId, orderId: saleId, requestId: requestId(), revision: preview.revision, items, destination: { tableIds: [form.get('table')], primaryId: form.get('table'), guests: Number(form.get('guests')) } };
                     review(preview);
                     back.disabled = false;
                     back.focus();
                 } else {
-                    localStorage.setItem(key, JSON.stringify(intent)); back.hidden = true;
-                    await request('post', 'captain/v1/tables/transfer/complete', intent);
-                    localStorage.removeItem(key); d.close(); refresh();
+                    if (!saved) {
+                        localStorage.setItem(key, JSON.stringify(intent));
+                        saved = JSON.stringify(intent);
+                    }
+                    back.hidden = true;
+                    const result = await request('post', 'captain/v1/tables/transfer/complete', intent);
+                    if (result?.state !== 'completed' || result.requestId !== intent.requestId ||
+                        result.sourceId !== intent.orderId || !result.destinationId)
+                        throw new Error(retryHint);
+                    if (localStorage.getItem(key) === saved) localStorage.removeItem(key);
+                    d.close();
+                    if (current()) refresh();
                 }
-            } catch (error) { d.querySelector('[role=alert]').textContent = error.message; }
-            finally { section.inert = false; submit.disabled = false; back.disabled = false; }
+            } catch (error) {
+                const alert = d.querySelector('[role=alert]');
+                alert.textContent = error.message;
+                if (saved) {
+                    submit.textContent = text('Retry');
+                    if (error.message === text('Please retry')) alert.textContent = retryHint;
+                    else if (error.message !== retryHint && section.textContent !== retryHint)
+                        alert.append(' ', retryHint);
+                }
+            } finally {
+                section.inert = false;
+                submit.disabled = false;
+                back.disabled = false;
+                if (saved && d.open && current()) submit.focus();
+            }
         };
     }
     async function handover(saleId) {

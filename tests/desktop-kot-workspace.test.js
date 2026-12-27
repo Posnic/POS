@@ -62,7 +62,9 @@ test('a table move retries the same durable request after an uncertain completio
 test('transfer is read-only until the reviewed amounts are confirmed',async()=>{
   const requests=[];
   const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'7',status:'available'}]}:{_id:'sale',restaurant_details:{rounds:[{items:[{id:'c0i0',name:'Tea',quantity:2,served:0}]}]}}}),post:(o,done)=>{
-    requests.push({url:o.url,body:JSON.parse(o.data)});done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});
+    requests.push({url:o.url,body:JSON.parse(o.data)});
+    if(o.url.endsWith('/complete'))return done({state:'completed',sourceId:'sale',destinationId:'other',requestId:JSON.parse(o.data).requestId});
+    done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:1000},destination:{totalMinor:1000}}});
   }});
   await app.transfer('sale');
   const button=w.document.querySelector('[type=submit]');
@@ -143,11 +145,50 @@ test('compact transfer bounds quantities, reviews direction and supports editing
 
 test('uncertain item transfer keeps its saved intent and cannot go back to change quantities',async()=>{
  const requests=[];let fail=true;
- const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'33',status:'available'}]}:{_id:'sale',table_number:'66',restaurant_details:{rounds:[{items:[{id:'i',name:'Tea',quantity:1,served:0}]}]}}}),post:(o,done,bad)=>{requests.push({url:o.url,body:JSON.parse(o.data)});if(o.url.endsWith('/complete')&&fail)bad({responseJSON:{message:'Offline'}});else done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:0},destination:{totalMinor:1000}}});}});
+ const {dom,w,app}=setup({get:(o,done)=>done({type:'success',data:o.url.includes('tables')?{canMerge:true,tables:[{id:'destination',tableorder_value:'33',status:'available'}]}:{_id:'sale',table_number:'66',restaurant_details:{rounds:[{items:[{id:'i',name:'Tea',quantity:1,served:0}]}]}}}),post:(o,done,bad)=>{requests.push({url:o.url,body:JSON.parse(o.data)});if(o.url.endsWith('/complete')&&fail)bad({responseJSON:{message:'Offline'}});
+ else if(o.url.endsWith('/complete'))return done({state:'completed',sourceId:'sale',destinationId:'other',requestId:JSON.parse(o.data).requestId});
+ else done({type:'success',data:{revision:'rev',currencySymbol:'₹',currencyDigits:2,source:{totalMinor:0},destination:{totalMinor:1000}}});}});
  await app.transfer('sale');w.document.querySelector('[name=table]').value='destination';w.document.querySelector('[data-step="0:1"]').click();
  const submit=()=>w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));submit();await flush();submit();await flush();
  const back=[...w.document.querySelectorAll('footer button')].find(b=>b.textContent==='Back');assert.equal(back.hidden,true);back.click();assert.equal(w.document.querySelector('[name=qty0]'),null);assert.equal(w.localStorage.length,1);
+ assert.equal(w.document.activeElement.textContent,'Retry');
+ assert.match(w.document.querySelector('[role=alert]').textContent,/Offline.*Retry the saved transfer/);
  fail=false;submit();await flush();assert.deepEqual(requests[1].body,requests[2].body);assert.equal(w.localStorage.length,0);dom.window.close();
+});
+
+test('a saved transfer stays intact on a mismatched reply, competing window or branch switch',async t=>{
+ const sent=[];
+ let branch='branch';
+ const {dom,w,app}=setup({
+   local:{get:k=>k==='branch_id_set'?branch:'user'},
+   get:(o,done)=>done(o.url.includes('tables')?{canMerge:true,tables:[]}:{_id:'sale'}),
+   post:(o,done)=>{
+     sent.push(JSON.parse(o.data));
+     done({state:'completed',requestId:'different',sourceId:'sale',destinationId:'other'});
+   }
+ });
+ t.after(()=>dom.window.close());
+ const key='posnic.kot.transfer:'+w.location.origin+':branch:sale';
+ const saved=JSON.stringify({branchId:branch,orderId:'sale',requestId:'unchanged'});
+ w.localStorage.setItem(key,saved);
+ await app.transfer('sale');
+ const click=async()=>{w.document.querySelector('[type=submit]').click();await flush();};
+ await click();
+ assert.equal(sent.length,1);
+ assert.equal(w.localStorage.getItem(key),saved);
+ assert.ok(w.document.querySelector('dialog').open);
+ w.localStorage.setItem(key,'another-window');
+ await click();
+ assert.equal(sent.length,1);
+ assert.equal(w.localStorage.getItem(key),'another-window');
+ w.document.querySelector('dialog').close();
+ w.localStorage.setItem(key,saved);
+ await app.transfer('sale');
+ branch='other';
+ await click();
+ assert.equal(sent.length,1);
+ assert.equal(w.localStorage.getItem(key),saved);
+ assert.equal(w.document.querySelector('dialog'),null);
 });
 
 test('transfer with no free destination explains the empty state and cannot submit',async()=>{

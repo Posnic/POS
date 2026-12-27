@@ -47,6 +47,7 @@ const paginate = (schema) => {
    * @param {string} [options.sortBy] - Sorting criteria using the format: sortField:(desc|asc). Multiple sorting criteria should be separated by commas (,)
    * @param {string|number} [options.limit] - Maximum number of results per page (default = 10)
    * @param {string|number} [options.page] - Current page (default = 1)
+   * @param {boolean} [options.lean] - Return stored fields without model defaults (default = false)
    * @returns {Promise<QueryResult>}
    */
   schema.statics.paginate = async function (filter, options) {
@@ -102,6 +103,7 @@ const paginate = (schema) => {
       });
     }
 
+    if (options.lean === true) docsPromise = docsPromise.lean();
     docsPromise = docsPromise.exec();
 
     return Promise.all([countPromise, docsPromise]).then((values) => {

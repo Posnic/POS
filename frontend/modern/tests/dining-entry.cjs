@@ -855,9 +855,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const actions='.kv2-order [data-action=actions]';
     const moveDialog='.kot-transfer-dialog[open]';
     const beforeTransfer=await tickets.findOne({_id:target.insertedId});
+    const recoverTransfer=process.argv.includes('--transfer-recovery');
+    let reservedTable;
     const available=Array.from({length:13},(_,index)=>({
         _id:new shop._id.constructor(),license:shop.license,branch_id:shop._id,
-        tableorder_value:'Garden '+(index+1)
+        tableorder_value:(recoverTransfer?'QA '+String(target.insertedId).slice(-6)+' ':'')+'Garden '+(index+1)
     }));
     try {
         await tables.insertMany(available);
@@ -877,7 +879,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.keyboard.press('Enter');
         await page.waitForSelector(search+':focus',{timeout:5000});
         assert.ok((await page.$$(options)).length>=13);
-        await page.keyboard.type('rDeN 12');
+        await page.keyboard.type(recoverTransfer?available[11].tableorder_value.toLowerCase():'rDeN 12');
         await page.waitForFunction(selector=>document.querySelectorAll(selector).length===1,{},options);
         await snap('transfer-find');
         await page.keyboard.press('Escape');
@@ -886,7 +888,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
         assert.equal(await destination(),'');
         await page.click(picker);
         await page.waitForSelector(search+':focus',{timeout:5000});
-        await page.keyboard.type('rDeN 1');
+        await page.keyboard.type(recoverTransfer?available[0].tableorder_value.toLowerCase():'rDeN 1');
         await page.keyboard.press('ArrowDown');
         const highlighted=await page.$eval(moveDialog+' .select2-results__option--highlighted',el=>el.textContent);
         await page.keyboard.press('Enter');
@@ -925,11 +927,93 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.waitForSelector(picker+':focus',{timeout:5000});
         assert.equal(await destination(),selected);
         assert.equal(await page.$eval(moveDialog+' [name=qty0]',el=>el.value),'1');
+        if(recoverTransfer){
+            // Dedicated loopback run. Discard only the first successful reply,
+            // after the real server has committed both sides of the transfer.
+            reservedTable=targetTable;
+            const submit=moveDialog+' [type=submit]';
+            await page.click(submit);
+            await page.waitForSelector(moveDialog+' .kot-transfer-totals');
+            const order=String(target.insertedId);
+            const key='posnic.kot.transfer:'+origin+':'+shop._id+':'+order;
+            const scope={license:shop.license,branch_id:shop._id};
+            const stock=db.collection('stocklogs');
+            const initialStock=await stock.countDocuments(scope);
+            await page.evaluate(()=>{
+                const p=window.PosnicPro;
+                const original=p.post;
+                const probe=window.transferProbe={original,calls:[]};
+                p.post=function(options,done,fail){
+                    if(options.url!=='captain/v1/tables/transfer/complete')return original.apply(this,arguments);
+                    probe.calls.push(options.data);
+                    return original.call(this,options,result=>{
+                        if(probe.calls.length===1 && result.state==='completed'){
+                            probe.committed=result;
+                            fail({status:0});
+                        }else done(result);
+                    },fail);
+                };
+            });
+            try{
+                const complete=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tables/transfer/complete'));
+                const first=complete();
+                await page.click(submit);
+                const reply=await first;
+                if(!reply.ok())throw new Error('Transfer '+reply.status()+' '+(await reply.json()).error.message);
+                await page.waitForSelector(submit+':enabled',{timeout:7000});
+                const result=await page.evaluate(()=>window.transferProbe.committed);
+                assert.equal(result.sourceId,order);
+                assert.equal(result.sourceClosed,false);
+                const saved=await page.evaluate(k=>localStorage.getItem(k),key);
+                assert.equal(JSON.parse(saved).requestId,result.requestId);
+                assert.equal(await page.$eval(submit+':focus',el=>el.textContent),'Retry');
+                await snap('transfer-interrupted');
+                const second=complete();
+                const refreshed=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales' &&
+                    r.request().method()==='GET',{timeout:20000});
+                await page.keyboard.press('Enter');
+                const receipt=await second;
+                assert.deepEqual(await receipt.json(),result);
+                const after=await refreshed;
+                assert.equal(after.status(),200);
+                const orders=(await after.json()).data.list;
+                for(const id of [result.sourceId,result.destinationId]){
+                    const rows=orders.filter(row=>row._id===id);
+                    assert.equal(rows.length,1);
+                    assert.equal(Number(rows[0].sales_total),30);
+                }
+                await page.waitForSelector(moveDialog,{hidden:true,timeout:7000});
+                await page.waitForFunction(name=>[...document.querySelectorAll('.kv2-table')].some(
+                    el=>el.textContent.includes(name)),{timeout:12000},targetTable.tableorder_value);
+                await snap('transfer-saved');
+                assert.deepEqual(await page.evaluate(()=>window.transferProbe.calls),[saved,saved]);
+                assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),null);
+                const source=await tickets.findOne({...scope,_id:target.insertedId});
+                const targets=await tickets.find({...scope,table_number:targetTable.tableorder_value}).toArray();
+                assert.equal(targets.length,1);
+                const [dest]=targets;
+                assert.equal(String(dest._id),result.destinationId);
+                for(const doc of [source,dest]){
+                    assert.equal(doc.captain_payment_plan,undefined);
+                    assert.equal(doc.captain_transfer_operations.length,1);
+                    assert.equal(doc.items.length,1);
+                    assert.equal(doc.items[0].item_quantity,1);
+                    assert.equal(doc.sales_total,30);
+                }
+                assert.equal(source.sales_total+dest.sales_total,beforeTransfer.sales_total);
+                assert.equal(await stock.countDocuments(scope),initialStock);
+                console.log('STATE lost transfer response recovered, same request twice, one destination, two unlocked orders of 30 each, stock unchanged');
+                if(desktop)await tickets.updateOne({...scope,_id:dest._id},{$set:{floor_closed_at:new Date()}});
+                return;
+            }finally{
+                await page.evaluate(()=>{window.PosnicPro.post=window.transferProbe.original;delete window.transferProbe;});
+            }
+        }
         await page.keyboard.press('Escape');
         await page.waitForSelector(actions+':focus',{timeout:5000});
         assert.deepEqual(await tickets.findOne({_id:target.insertedId}),beforeTransfer);
     } finally {
-        await tables.deleteMany({license:shop.license,branch_id:shop._id,_id:{ $in:available.map(row=>row._id) }});
+        await tables.deleteMany({license:shop.license,branch_id:shop._id,_id:{ $in:available.filter(row=>row!==reservedTable).map(row=>row._id) }});
     }
     await page.focus(ticketTitle);
     console.log('STATE Transfer items opened dish selection, Escape restored Actions and preserved the order');
