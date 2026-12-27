@@ -179,6 +179,39 @@ test('only pages with extra dishes offer expansion, Space keeps the ticket and E
     assert.equal(query('nav a'),null);
 });
 
+test('directional review reads only the chosen bill and allows opening it after confirmation',async ctx=>{
+    const {doc,next,query,key}=await setup(ctx);
+    const proto=doc.defaultView.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;this.querySelector('button').focus();};
+    proto.close=function(){this.open=false;this.dispatchEvent(new doc.defaultView.Event('close'));};
+    (await next()).send(['A','B'],false,[],{dishes:[{name:'Tea',quantity:1}]});
+    const link=query('nav a:last-child');
+    const opened=[];
+    link.addEventListener('click',event=>{event.preventDefault();opened.push(link.hash);});
+    for (const rtl of [false,true]){
+        doc.documentElement.dir=rtl?'rtl':'ltr';
+        link.focus();
+        const arrow=rtl?'ArrowLeft':'ArrowRight';
+        key(rtl?'ArrowRight':'ArrowLeft');
+        assert.equal(query('dialog'),null);
+        assert.equal(key(arrow),false);
+        const request=await next();
+        assert.equal(request.ticket,'B');
+        assert.ok(query('dialog footer button').disabled);
+        request.done({branch:'a',user:'u',ticket:'B',table:'B',order:'S-B',dishes:[{name:'Tea',quantity:1}]});
+        assert.equal(doc.activeElement,query('dialog ol'));
+        assert.equal(query('dialog footer button').disabled,false);
+        if(!rtl){
+            query('dialog header button').click();
+            assert.equal(doc.activeElement,link);
+            assert.deepEqual(opened,[]);
+        } else {
+            key('Enter');
+            assert.deepEqual(opened,['#/kot_v2/B']);
+        }
+    }
+});
+
 test('long order retries keep the same ticket and ignore closed or cross-branch replies',async ctx=>{
     const {doc,next,query,change}=await setup(ctx);
     const proto=doc.defaultView.HTMLDialogElement.prototype;

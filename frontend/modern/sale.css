@@ -2094,17 +2094,20 @@
 .table-orders footer { align-items:center; justify-content:space-between; flex-wrap:wrap; }
 .table-orders footer bdi { font-variant-numeric:tabular-nums; }
 .table-orders button { overflow-wrap:anywhere; max-inline-size:100%; }
-.table-orders nav:not(.show-dishes) > button { display:none; }
-.table-orders nav.show-dishes {
-    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch;
+.table-orders nav:has(> button) {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,max-content); align-items:stretch;
 }
-.table-orders nav.show-dishes > a:not(:has(+ button)) { grid-column:1/-1; }
-.table-orders nav.show-dishes > button { margin-block:.25rem; align-self:center; }
-.table-orders nav.show-dishes > a:has(+ button) { min-inline-size:0; }
-@media (max-width:36rem) {
-    .table-orders nav.show-dishes { grid-template-columns:minmax(0,1fr) minmax(0,max-content); }
-    .table-orders nav.show-dishes > button { max-inline-size:28vw; padding-inline:.35rem; }
+.table-orders nav > a:not(:has(+ button)) { grid-column:1/-1; }
+.table-orders nav > a:has(+ button) { min-inline-size:0; padding-inline-end:1rem; }
+.table-orders nav > button {
+    align-self:center; margin-block:4px; max-inline-size:min(28vw,10rem); padding-inline:.45rem;
 }
+.table-orders .table-dishes footer { margin-block-start:.75rem; }
+.table-dishes footer button {
+    display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap;
+    gap:.25rem .65rem; margin-inline-start:auto; font-weight:600;
+}
+.table-dishes footer span { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .table-dishes {
     box-sizing:border-box; inline-size:min(32rem,94vw); padding:1rem;
     color:inherit; background:var(--theme-card-bg); border:1px solid currentColor;
@@ -2116,7 +2119,9 @@
 .table-dishes header strong > bdi { display:block; text-align:match-parent; }
 .table-dishes header strong > bdi + bdi { font-size:.9em; font-weight:400; }
 .table-dishes header strong bdi bdi { display:inline-block; max-inline-size:100%; }
-.table-dishes li bdi:last-child { text-align:match-parent; }
+.table-dishes li bdi:last-child {
+    justify-self:start; min-inline-size:0; max-inline-size:100%; overflow-wrap:anywhere;
+}
 .table-dishes ol {
     margin:.85rem 0 0; padding:0 .5rem; overflow:auto; max-block-size:58vh;
     overscroll-behavior:contain; scrollbar-gutter:stable;

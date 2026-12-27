@@ -12,6 +12,7 @@ export function tableOrders(main,primary,client,owner,t){
     };
     const header=add('header',box);
     const heading=add('label',header,t('lang_table_orders','Table orders'));
+    const previewKey=()=>document.documentElement.dir==='rtl'?'ArrowLeft':'ArrowRight';
     const keys=add('kbd',heading,'/   ↑ ↓   Enter');
     keys.dir='ltr';
     heading.htmlFor='table-query';
@@ -53,7 +54,7 @@ export function tableOrders(main,primary,client,owner,t){
     main.append(box);
     let timer,serial=0,start=0,pending=false,enter=false,unique=false;
     let review;
-    function reviewItems(row,source){
+    function reviewItems(row,source,link){
         if(!sameScope() || review?.open)return;
         const generation=serial;
         const dialog=review=add('dialog',box);
@@ -73,6 +74,23 @@ export function tableOrders(main,primary,client,owner,t){
         lines.tabIndex=0;
         const retry=add('button',dialog,t('lang_retry','Retry'));
         retry.onclick=read;
+        const actions=add('footer',dialog);
+        const count=add('span',actions);
+        const open=add('button',actions);
+        add('bdi',open,t('lang_open','Open'));
+        open.disabled=true;
+        open.setAttribute('aria-keyshortcuts','Enter');
+        add('kbd',open,'Enter').dir='ltr';
+        open.onclick=()=>{
+            if(!current() || generation!==serial || !link.isConnected || open.disabled)return;
+            dialog.close();
+            link.click();
+        };
+        lines.onkeydown=event=>{
+            if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
+            event.preventDefault();
+            if(!event.repeat)open.click();
+        };
         dialog.addEventListener('close',()=>{
             dialog.remove();
             if(review!==dialog)return;
@@ -115,6 +133,8 @@ export function tableOrders(main,primary,client,owner,t){
                 }
                 lines.replaceChildren(items);
                 lines.hidden=false;
+                count.textContent=t('lang_lines','Lines')+' · '+numbers.format(data.dishes.length);
+                open.disabled=false;
                 note.textContent='';
                 if(document.activeElement===close)lines.focus({preventScroll:true});
             },failed);
@@ -129,6 +149,8 @@ export function tableOrders(main,primary,client,owner,t){
     input.addEventListener('blur',()=>{enter=false;});
     function reset(){
         if(review?.open)review.close();
+        keys.dir='ltr';
+        keys.textContent='/   ↑ ↓   Enter';
         clearTimeout(timer);
         serial++;
         pending=enter=unique=false;
@@ -180,6 +202,22 @@ export function tableOrders(main,primary,client,owner,t){
                     });
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
                     if(row.preview?.dishes?.length){
+                        link.setAttribute('aria-keyshortcuts',previewKey());
+                        link.addEventListener('focus',()=>{
+                            keys.dir='auto';
+                            keys.textContent=link.title;
+                        });
+                        link.addEventListener('blur',()=>{
+                            keys.dir='ltr';
+                            keys.textContent='/   ↑ ↓   Enter';
+                        });
+                        link.title=t('lang_all_items','All items')+' '+(previewKey()==='ArrowLeft'?'←':'→');
+                        link.addEventListener('keydown',event=>{
+                            if(event.key!==previewKey() || event.isComposing || event.altKey || event.ctrlKey ||
+                                event.metaKey || event.shiftKey || event.defaultPrevented)return;
+                            event.preventDefault();
+                            if(!event.repeat && token===serial)reviewItems(row,link,link);
+                        });
                         const summary=add('small',link);
                         const {more}=row.preview;
                         const dishes=more?row.preview.dishes.slice(0,2):row.preview.dishes;
@@ -203,7 +241,7 @@ export function tableOrders(main,primary,client,owner,t){
                         const all=add('button',list,t('lang_all_items','All items'));
                         all.setAttribute('aria-haspopup','dialog');
                         all.setAttribute('aria-label',[all.textContent,row.table,row.order].join(' · '));
-                        all.onclick=()=>reviewItems(row,all);
+                        all.onclick=()=>reviewItems(row,all,link);
                     }
                 }
                 status.textContent=data.rows.length?'':start || input.value.trim()?

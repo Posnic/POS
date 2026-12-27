@@ -141,6 +141,21 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const aligned=await page.$$eval(rows+' small',els=>new Set(els.map(el=>el.getBoundingClientRect().left)).size);
     assert.equal(aligned,1);
     await snap('occupied');
+    const sheet='.table-dishes[open]';
+    const allItems='.table-orders nav > button';
+    const startUrl=page.url();
+    assert.ok(await page.$eval(allItems,el=>{
+        const r=el.getBoundingClientRect();
+        return r.width>=44 && r.height>=44 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }));
+    const pointerStart=Date.now();
+    await page.click(allItems);
+    await page.waitForSelector(sheet+' ol:focus');
+    console.log('STATE direct long ticket review ms',Date.now()-pointerStart);
+    assert.equal(await page.$$eval(sheet+' li',els=>els.length),15);
+    assert.equal(page.url(),startUrl);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(allItems+':focus');
     const itemsToggle='.table-orders header button';
     await page.click(itemsToggle);
     assert.equal(await page.$eval(rows+' small',el=>el.innerText),'2 × Cappuccino · 1 × Toast · 1 × Water');
@@ -151,8 +166,6 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return Math.abs(quantity.getBoundingClientRect().top-water.querySelector('bdi').getBoundingClientRect().top)<2;
     }));
     await snap('dishes');
-    const allItems='.table-orders nav > button';
-    const sheet='.table-dishes[open]';
     assert.equal(await page.$$eval(allItems,buttons=>buttons.length),1);
     const read=page.waitForResponse(r=>new URL(r.url()).searchParams.has('ticket') &&
         new URL(r.url()).pathname==='/sales/keyboard-preview');
@@ -167,6 +180,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.waitForSelector(sheet+' ol:focus');
     assert.equal(await page.$$eval(sheet+' li',els=>els.length),15);
     assert.equal(await page.$eval(sheet+' li:last-child bdi:last-child',el=>el.textContent),'Sparkling water');
+    assert.match(await page.$eval(sheet+' footer span',el=>el.textContent),/15$/);
     await snap('all-dishes');
     await page.keyboard.press('End');
     await page.waitForFunction(()=>document.querySelector('.table-dishes ol').scrollTop>0);
@@ -209,6 +223,20 @@ module.exports = async function diningEntry(page,{db,origin}) {
         });
         await page.setViewport({width:320,height:800});
         await snap('orders-rtl');
+        await page.$eval('.table-orders nav > button',button=>button.previousElementSibling.focus());
+        await page.keyboard.press('ArrowLeft');
+        await page.waitForSelector(sheet+' ol:focus');
+        assert.ok(await page.$eval(sheet,dialog=>{
+            const button=dialog.querySelector('footer button').getBoundingClientRect();
+            const label=dialog.querySelector('footer button bdi').getBoundingClientRect();
+            const key=dialog.querySelector('footer kbd').getBoundingClientRect();
+            const names=Array.from(dialog.querySelectorAll('li bdi:last-child'),el=>Math.round(el.getBoundingClientRect().right));
+            return dialog.scrollWidth<=dialog.clientWidth && button.height>=44 && button.bottom<=innerHeight &&
+                label.left-key.right>=6 && new Set(names).size===1;
+        }));
+        await snap('review-rtl');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(rows+':focus');
         await page.click(itemsToggle);
         assert.ok(await page.$eval(rows,el=>el.innerText.includes('Water') && el.scrollWidth<=el.clientWidth));
         await page.click(allItems);
@@ -493,6 +521,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     await snap('resumed');
     console.log('STATE Back restored the same filtered order without a write');
+    const reviewStart=Date.now();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector(sheet+' ol:focus');
+    console.log('STATE keyboard ticket review ms',Date.now()-reviewStart);
+    assert.ok(await page.$eval(sheet+' header strong',el=>el.textContent.includes('K-204')));
+    assert.ok(await page.$eval(sheet+' footer button',b=>!b.disabled));
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     const readyAt=Date.now();
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'),{timeout:90000});
