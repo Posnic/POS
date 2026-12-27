@@ -2742,9 +2742,20 @@ async function details(req, res) {
     .collection('items')
     .findOne(
       { ...outlet(req), _id: new ObjectId(req.params.id), is_deleted: { $ne: true } },
-      { projection: { name: 1, itemid: 1, selling_price: 1, available_quantity: 1, tax: 1 } }
+      {
+        projection: {
+          name: 1,
+          itemid: 1,
+          selling_price: 1,
+          available_quantity: 1,
+          track_inventory: 1,
+          tax: 1,
+        },
+      }
     );
   if (!item) fail('Item unavailable in this outlet.');
+  item.track_inventory = String(item.track_inventory) === 'true';
+  if (!item.track_inventory) delete item.available_quantity;
   return res.json({ type: 'success', data: item });
 }
 

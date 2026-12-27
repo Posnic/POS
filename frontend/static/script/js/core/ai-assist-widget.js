@@ -6539,13 +6539,15 @@ $(function () {
                 for(const [label,value] of [
                     [i18n.t('lang_sku','SKU'),item.itemid],
                     [i18n.t('lang_selling_price','Selling Price'),item.selling_price],
-                    [i18n.t('lang_stock','Stock'),item.available_quantity],
+                    [i18n.t('lang_stock','Stock'),item.track_inventory===false?i18n.t('lang_not_tracked','Not tracked'):item.available_quantity],
                     [i18n.t('lang_tax','Tax :'),item.tax!=null && String(item.tax).trim()!==''?item.tax+'%':null]
                 ]){
                     if(value==null||value==='')continue;
                     $('<dt>').text(label).appendTo(list);
                     $('<dd>').text(value).appendTo(list);
                 }
+                host[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+                card[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             }catch(error){if(revision===turn)line(error.message);}
         });
     }
