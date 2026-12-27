@@ -14129,7 +14129,9 @@ console.log('Weight machine integration loaded in sales.js');
 
 // Function to open register from sales page modal
 PosnicPro.sales.openRegisterFromSales = function () {
-    let registerName = $('#sales_choose_register_model').find(":selected").text();
+    const option = $('#sales_choose_register_model option:selected')[0];
+    if (!option || option.disabled) return false;
+    let registerName = option.dataset.name || option.text;
     let registerId = $('#sales_choose_register_model option:selected').val();
     
     if (!registerId) {
@@ -14140,6 +14142,7 @@ PosnicPro.sales.openRegisterFromSales = function () {
     let registerNameType = {
         register_name: registerName,
         register_Id: registerId,
+        resume_session_id: option.dataset.session || undefined,
         opening_float: $('#sales_opening_float').val()
     };
     

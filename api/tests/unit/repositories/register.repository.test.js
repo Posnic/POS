@@ -171,7 +171,7 @@ describe('RegisterRepository', () => {
       fields: { register_name: {}, register_status: {} },
       branchId: FAKE_BRANCH,
       licenseId: FAKE_LICENSE,
-      user: { _id: FAKE_USER, username: 'admin', firstname: 'Admin' },
+      user: { _id: FAKE_USER, username: 'admin', firstname: 'Admin', usertype: 'admin' },
       branchName: 'Main Branch',
       timeZone: 'Asia/Kolkata',
       loggedUserId: FAKE_USER,

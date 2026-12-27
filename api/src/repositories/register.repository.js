@@ -1,3 +1,5 @@
+const registerLinkId = require('../utils/register-link');
+const { localRegister, isReplica } = require('../utils/register-authority');
 const accountAuthority = require('../utils/account-authority');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
@@ -15,13 +17,28 @@ class RegisterRepository {
     this.model = model || new RegisterModel();
   }
 
-  async validateSessionOwner(registerId, userId, deviceId, { acquire = true } = {}) {
+  async validateSessionOwner(
+    registerId,
+    userId,
+    deviceId,
+    { acquire = true, branchId, licenseId } = {}
+  ) {
     if (!registerId || !ObjectId.isValid(registerId)) {
       return { status: false, message: ERROR_MESSAGES.INVALID_REGISTER_ID };
     }
     const collection = await this.model.getCollection('cashregister');
+    const branch = branchId || this.model.branchId || BaseModel.currentBranch;
+    const license = licenseId || this.model.licenseId || BaseModel.license;
+    if (!branch || !license || !userId)
+      return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
+    const scope = {
+      branch_id: new ObjectId(String(branch)),
+      license: new ObjectId(String(license)),
+    };
     const document = await collection.findOne({
+      ...scope,
       _id: new ObjectId(registerId),
+      ...localRegister,
       register_status: REGISTER_STATUS.OPENED,
     });
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
@@ -44,20 +61,26 @@ class RegisterRepository {
     }
 
     if (!document.lock_device_id && acquire) {
-      await collection.updateOne(
+      const acquired = await collection.updateOne(
         {
+          ...scope,
           _id: document._id,
+          current_user_id: document.current_user_id ?? null,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
-          lock_device_id: { $exists: false },
+          lock_device_id: document.lock_device_id ?? null,
         },
         {
+          $currentDate: { updated_date: true },
           $set: {
-            current_user_id: userId,
+            current_user_id: typeof userId === 'string' ? new ObjectId(userId) : userId,
             lock_device_id: String(deviceId || 'unknown'),
             lock_acquired_at: new Date(),
           },
         }
       );
+      if (!acquired.matchedCount)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
     }
     return { status: true, data: document };
   }
@@ -547,18 +570,37 @@ class RegisterRepository {
     try {
       const collection = await this.model.getCollection('cashregister');
 
-      let branchIdToSave = this.model.branchId || BaseModel.currentBranch;
-      if (typeof branchIdToSave === 'string' && ObjectId.isValid(branchIdToSave))
-        branchIdToSave = new ObjectId(branchIdToSave);
-      let licenseToSave = this.model.licenseId || BaseModel.license;
-      if (typeof licenseToSave === 'string' && ObjectId.isValid(licenseToSave))
-        licenseToSave = new ObjectId(licenseToSave);
-      let currentUserIdToSave = this.model.user?._id || BaseModel.loggedUser || null;
-      if (typeof currentUserIdToSave === 'string' && ObjectId.isValid(currentUserIdToSave))
-        currentUserIdToSave = new ObjectId(currentUserIdToSave);
-      const registerId = new ObjectId(data.register_Id);
+      // Only typed identifiers may reach membership, lock and session filters.
+      const identifier = (value) => {
+        const hex = value instanceof ObjectId ? value.toHexString() : value;
+        return typeof hex === 'string' && /^[0-9a-f]{24}$/i.test(hex)
+          ? new ObjectId(String(hex))
+          : null;
+      };
+      const branchIdToSave = identifier(this.model.branchId || BaseModel.currentBranch);
+      const licenseToSave = identifier(this.model.licenseId || BaseModel.license);
+      const currentUserIdToSave = identifier(this.model.user?._id || BaseModel.loggedUser);
+      const registerId = identifier(data.register_Id);
+      if (!branchIdToSave || !licenseToSave || !currentUserIdToSave || !registerId)
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const deviceId = String(data.lock_device_id || 'unknown');
+      const role = String(this.model.user?.usertype || this.model.user?.role || '').toLowerCase();
+      if (!accountAuthority.storeManagerType(role)) {
+        const users = await this.model.getCollection('users');
+        const actor = await users.findOne(
+          { _id: currentUserIdToSave, license: licenseToSave },
+          { projection: { registers: 1 } }
+        );
+        const links = actor?.registers;
+        if (
+          !actor ||
+          (links != null && !Array.isArray(links)) ||
+          (links?.length && !links.some((link) => registerLinkId(link) === String(registerId)))
+        )
+          return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      }
 
+      let indexConflict = false;
       if (typeof collection.createIndex === 'function') {
         try {
           await collection.createIndex(
@@ -571,11 +613,25 @@ class RegisterRepository {
           );
         } catch (indexError) {
           if (indexError?.code !== 11000) throw indexError;
-          console.error(
-            'Existing duplicate open register sessions must be closed:',
-            indexError.message
-          );
+          indexConflict = true;
         }
+      }
+
+      // Without the unique constraint, never insert or choose between duplicates.
+      // Unaffected single shifts can still resume while a manager reconciles.
+      if (indexConflict) {
+        const count = await collection.countDocuments({
+          register_id: registerId,
+          branch_id: branchIdToSave,
+          license: licenseToSave,
+          register_status: REGISTER_STATUS.OPENED,
+        });
+        if (count !== 1)
+          return {
+            status: false,
+            statusCode: 409,
+            message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          };
       }
 
       // Check if register is already opened
@@ -586,6 +642,15 @@ class RegisterRepository {
         register_status: REGISTER_STATUS.OPENED,
       });
 
+      if (
+        (indexConflict && !document) ||
+        (data.resume_session_id !== undefined &&
+          (!document || data.resume_session_id !== String(document._id)))
+      )
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
+
+      if (isReplica(document))
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
@@ -606,20 +671,58 @@ class RegisterRepository {
           };
         }
 
-        await collection.updateOne(
-          { _id: document._id, register_status: REGISTER_STATUS.OPENED },
+        const moved = !!document.lock_device_id && document.lock_device_id !== deviceId;
+        const acquiredAt = new Date();
+        const resumed = await collection.updateOne(
           {
+            _id: document._id,
+            register_id: registerId,
+            branch_id: branchIdToSave,
+            license: licenseToSave,
+            ...localRegister,
+            register_status: REGISTER_STATUS.OPENED,
+            current_user_id: document.current_user_id ?? null,
+            lock_device_id: document.lock_device_id ?? null,
+          },
+          {
+            ...(moved ||
+            !document.lock_device_id ||
+            !document.current_user_id ||
+            !document.lock_acquired_at
+              ? { $currentDate: { updated_date: true } }
+              : {}),
             $set: {
               current_user_id: currentUserIdToSave,
               lock_device_id: deviceId,
-              lock_acquired_at: document.lock_acquired_at || new Date(),
+              lock_acquired_at: moved ? acquiredAt : document.lock_acquired_at || acquiredAt,
             },
+            ...(moved
+              ? {
+                  $push: {
+                    device_transfers: {
+                      actor: currentUserIdToSave,
+                      from: document.lock_device_id,
+                      to: deviceId,
+                      at: acquiredAt,
+                    },
+                  },
+                }
+              : {}),
           }
         );
+
+        if (!resumed.matchedCount)
+          return {
+            status: false,
+            statusCode: 409,
+            message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          };
 
         return {
           status: true,
           data: String(document._id),
+          resumed: true,
+          transferred: moved,
           message: SUCCESS_MESSAGES.REGISTER_OPENED,
         };
       }
@@ -936,6 +1039,7 @@ class RegisterRepository {
           _id: cashRegisterRowId,
           branch_id: branchIdToMatch,
           license: licenseToMatch,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
         });
         if (session) {
@@ -976,6 +1080,7 @@ class RegisterRepository {
           _id: cashRegisterRowId,
           branch_id: branchIdToMatch,
           license: licenseToMatch,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           'payment_correction_locks.0': { $exists: false },
           payment_correction_revision:

@@ -755,6 +755,7 @@ class SalesController extends BaseController {
       roundOff: true,
       branchSettings: {},
       branchState: '',
+      counterCheckout: true,
       salesTeamCounter: true,
       seatingProtocol: true,
     });

@@ -1,0 +1,173 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+process.env.NODE_ENV = 'test';
+const BaseModel = require('../src/models/base.model');
+
+test('local shift ownership and simultaneous till handoff', async (t) => {
+  const mongo = await MongoMemoryServer.create();
+  const client = new MongoClient(mongo.getUri());
+  t.after(async () => {
+    BaseModel.database = null;
+    await client.close();
+    await mongo.stop();
+  });
+  await client.connect();
+  BaseModel.database = client.db('training');
+  const RegisterRepository = require('../src/repositories/register.repository');
+  const shifts = BaseModel.database.collection('cashregister');
+  const branchId = new ObjectId();
+  const licenseId = new ObjectId();
+  const actor = new ObjectId();
+  const model = {
+    branchId,
+    licenseId,
+    user: { _id: actor, username: 'cashier', usertype: 'staff' },
+    getCollection: async (name) => {
+      if (name === 'users') return BaseModel.database.collection(name);
+      assert.equal(name, 'cashregister');
+      return shifts;
+    },
+  };
+  const repo = new RegisterRepository(model);
+  const open = (id, device, target = repo) =>
+    target.registeraddInsert({
+      register_Id: String(id),
+      opening_float: '40',
+      lock_device_id: device,
+      register_name: 'Training',
+    });
+  const register = new ObjectId();
+  const users = BaseModel.database.collection('users');
+  await users.insertOne({ _id: actor, license: licenseId, registers: [register] });
+  await t.test('register assignment is enforced at open even with a stale chooser', async () => {
+    assert.equal((await open(new ObjectId(), 'denied')).statusCode, 403);
+    assert.equal(await shifts.countDocuments(), 0);
+  });
+  const first = await open(register, 'one');
+  assert.equal(first.status, true);
+  const key = { _id: new ObjectId(first.data) };
+  const validate = (device, scope, target = repo) =>
+    target.validateSessionOwner(first.data, actor, device, scope);
+  await t.test('wrong outlet, licence and cashier are refused', async () => {
+    assert.equal((await validate('one', { branchId: new ObjectId() })).status, false);
+    assert.equal((await validate('one', { licenseId: new ObjectId() })).status, false);
+    assert.equal(
+      (await repo.validateSessionOwner(first.data, new ObjectId(), 'one')).status,
+      false
+    );
+    assert.equal((await validate('one')).status, true);
+  });
+  await t.test('imported shifts cannot be used, transferred or closed', async () => {
+    for (const src of ['remote', 'other-till']) {
+      await shifts.updateOne(key, { $set: { _syncMeta: { src } } });
+      const before = await shifts.findOne(key);
+      assert.equal((await validate('one')).status, false);
+      assert.equal((await open(register, 'two')).status, false);
+      assert.equal(
+        (
+          await repo.registercloseUpdate({
+            cash_register_id: first.data,
+            request_user_role: 'manager',
+          })
+        ).status,
+        false
+      );
+      assert.deepEqual(await shifts.findOne(key), before);
+    }
+    await shifts.updateOne(key, { $unset: { _syncMeta: '' } });
+  });
+  // Both reads see exactly the same version. Only the database write decides the winner.
+  function simultaneous() {
+    let release,
+      count = 0;
+    const ready = new Promise((resolve) => {
+      release = resolve;
+    });
+    const wrapped = Object.create(shifts);
+    wrapped.findOne = async (filter) => {
+      const row = await shifts.findOne(filter);
+      if (++count === 2) release();
+      await ready;
+      return row;
+    };
+    wrapped.updateOne = shifts.updateOne.bind(shifts);
+    wrapped.createIndex = shifts.createIndex.bind(shifts);
+    return new RegisterRepository({
+      ...model,
+      getCollection: async (name) => (name === 'users' ? users : wrapped),
+    });
+  }
+  await t.test('one resume wins and the float and audit trail survive', async () => {
+    const race = simultaneous();
+    const results = await Promise.all(['two', 'three'].map((d) => open(register, d, race)));
+    assert.equal(results.filter((r) => r.status).length, 1);
+    const saved = await shifts.findOne(key);
+    assert.equal(saved.opening_float, 40);
+    assert.equal(saved.device_transfers.length, 1);
+    assert.equal(saved.device_transfers[0].from, 'one');
+    assert.equal(saved.device_transfers[0].to, saved.lock_device_id);
+    assert.equal((await validate('one')).status, false);
+    assert.equal((await validate(saved.lock_device_id)).status, true);
+  });
+  await t.test(
+    'preview leaves unclaimed shifts alone and one device acquires the lock',
+    async () => {
+      await shifts.updateOne(key, { $unset: { lock_device_id: '' } });
+      assert.equal((await validate('preview', { acquire: false })).status, true);
+      assert.equal((await shifts.findOne(key)).lock_device_id, undefined);
+      const race = simultaneous();
+      const results = await Promise.all(['four', 'five'].map((d) => validate(d, {}, race)));
+      assert.equal(results.filter((r) => r.status).length, 1);
+      const saved = await shifts.findOne(key);
+      assert.equal(saved.lock_device_id, results[0].status ? 'four' : 'five');
+      assert.equal(await shifts.countDocuments(), 1);
+    }
+  );
+
+  await t.test(
+    'a stale resume cannot reopen a closed drawer or claim a replacement shift',
+    async () => {
+      const stale = {
+        register_Id: String(register),
+        resume_session_id: first.data,
+        lock_device_id: 'six',
+      };
+      assert.equal(
+        (
+          await repo.registercloseUpdate({
+            cash_register_id: first.data,
+            request_user_role: 'manager',
+          })
+        ).status,
+        true
+      );
+      assert.equal((await repo.registeraddInsert(stale)).status, false);
+      assert.equal(await shifts.countDocuments(), 1);
+      const fresh = await open(register, 'replacement');
+      assert.equal(fresh.status, true);
+      assert.equal((await repo.registeraddInsert(stale)).status, false);
+      assert.equal(
+        (await shifts.findOne({ _id: new ObjectId(fresh.data) })).lock_device_id,
+        'replacement'
+      );
+    }
+  );
+
+  await t.test(
+    'duplicate open shifts block arbitrary handoff and new drawer creation',
+    async () => {
+      await shifts.dropIndex('one_open_session_per_register');
+      const row = await shifts.findOne({ lock_device_id: 'replacement' });
+      await shifts.insertOne({ ...row, _id: new ObjectId() });
+      assert.equal((await open(register, 'six')).status, false);
+      await users.updateOne({ _id: actor }, { $set: { registers: [] } });
+      assert.equal((await open(new ObjectId(), 'seven')).statusCode, 409);
+      assert.equal(await shifts.countDocuments({ lock_device_id: 'replacement' }), 2);
+      assert.equal(await shifts.countDocuments(), 3);
+    }
+  );
+});

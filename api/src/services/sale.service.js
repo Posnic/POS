@@ -146,6 +146,7 @@ const getBranchById = async (id) => {
 const enrichSaleContext = async (context = {}) => {
   const updated = { ...context };
   const rawBranchId = updated.branchId;
+  if (updated.counterCheckout) updated.outletUnavailable = true;
 
   if (!rawBranchId) {
     return updated;
@@ -161,6 +162,7 @@ const enrichSaleContext = async (context = {}) => {
 
     updated.roundOff = branchDoc.roundOff === true;
     updated.branchSettings = branchDoc;
+    if (updated.counterCheckout) updated.outletUnavailable = false;
     console.log(branchDoc.stock_management);
     // Use database stock_management setting
     updated.stockManagement = branchDoc.stock_management !== false;
@@ -335,7 +337,7 @@ const processSale = async (
         data.register_id,
         context.userId,
         context.deviceId,
-        ...(preview || preparePaidEdit ? [{ acquire: false }] : [])
+        { acquire: !(preview || preparePaidEdit), branchId, licenseId }
       );
       if (!registerSession.status) {
         return {
@@ -1298,6 +1300,28 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    // A stale chooser or a removed register assignment must not turn an
+    // enabled outlet into a register-free checkout. Quotes and unpaid orders
+    // do not post a tender.
+    const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterBranch = context.branchSettings;
+    if (
+      counter &&
+      !preview &&
+      (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid') &&
+      (context.outletUnavailable ||
+        (counterBranch?.cash_register_enable !== false &&
+          counterBranch?.register?.length &&
+          !data.register_id))
+    ) {
+      return {
+        status: false,
+        accessRejected: true,
+        data: { code: 'register_unavailable' },
+        message: 'Open or resume a register at this outlet before taking payment.',
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;

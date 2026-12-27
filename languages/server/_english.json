@@ -1685,6 +1685,9 @@
   "Only super admins can change the sale hard-delete setting": [
     "src/models/setting.model.js"
   ],
+  "Open or resume a register at this outlet before taking payment.": [
+    "src/services/sale.service.js"
+  ],
   "Open order not found": [
     "src/repositories/sale.repository.js"
   ],
