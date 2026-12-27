@@ -23,6 +23,24 @@ const toObjectId = (value) => {
   return ObjectId.isValid(normalized) ? new ObjectId(normalized) : null;
 };
 
+// Opt in one licence only while stateless clients migrate to explicit branch headers.
+function sessionBranches(licenseId) {
+  const target = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+  return Boolean(target && /^[a-f0-9]{24}$/.test(target) && idString(licenseId) === target);
+}
+
+// Keep legacy installations unchanged. Missing optional branch flags predate
+// suspension support. Any explicit suspension takes precedence.
+function activeAssignment(licenseId) {
+  if (!sessionBranches(licenseId)) return {};
+  return {
+    disabled: { $ne: true },
+    activate: { $ne: false },
+    isActive: { $ne: false },
+    is_active: { $ne: false },
+  };
+}
+
 const firstBranchFromUser = (user) => {
   const access = Array.isArray(user?.branch_access) ? user.branch_access : [];
   return (
@@ -80,6 +98,13 @@ const setActiveTenantContext = (req, { branchId, branchName, licenseId }) => {
     req.user.license = normalizedLicenseId;
   }
   if (req.session) {
+    if (
+      sessionBranches(normalizedLicenseId) &&
+      idString(req.session.selectedBranchId) !== normalizedBranchId.toString()
+    ) {
+      delete req.session.selectedRegisterId;
+      delete req.session.register_id;
+    }
     req.session.selectedBranchId = normalizedBranchId.toString();
     req.session.branch_id = normalizedBranchId.toString();
     req.session.branch_name = context.branchName;
@@ -159,12 +184,16 @@ async function attachTenantContext(req, user) {
   const [branch, persistedUser] = await Promise.all([
     db
       .collection('branches')
-      .findOne({ _id: branchId, license: licenseId }, { projection: { branch_name: 1 } }),
+      .findOne(
+        { _id: branchId, license: licenseId, ...activeAssignment(licenseId) },
+        { projection: { branch_name: 1 } }
+      ),
     userId
       ? db.collection('users').findOne(
           {
             _id: userId,
             license: licenseId,
+            ...activeAssignment(licenseId),
             ...(require('./account-authority').installationOwner(user)
               ? { usertype: 'super_admin' }
               : { 'branch_access.branch_id': branchId }),
@@ -198,7 +227,9 @@ async function attachTenantContext(req, user) {
   user.branch_id = branchId;
   user.branch_name = branchName;
   user.license = licenseId;
-  if (req.session) {
+  // A report or lookup for a different branch is scoped to that request.
+  // Only the explicit switch and login handlers may change the working till.
+  if (req.session && !sessionBranches(licenseId)) {
     req.session.selectedBranchId = branchId.toString();
     req.session.branch_id = branchId.toString();
     req.session.branch_name = branchName;
@@ -208,6 +239,8 @@ async function attachTenantContext(req, user) {
 }
 
 module.exports = {
+  sessionBranches,
+  activeAssignment,
   TenantContextError,
   attachTenantContext,
   idString,
