@@ -13746,12 +13746,19 @@ PosnicPro.sales.noteEdit = {
         var $open = $link.next('.note-inline');
         if ($open.length) { $open.find('input').focus(); return; }
 
+        var labelKey = $link.children('lang').attr('class');
+        var label = $link.children('lang').text().trim() || placeholder;
+        var saveLabel = PosnicPro.i18n.t('lang_save_note', 'Save note');
         var before = String($field.val() || '');
         var $wrap = $('<span class="note-inline"></span>');
         var $in = $('<input type="text" class="form-control form-control-sm note-inline-input">')
-            .attr({ maxlength: maxLen || 500, placeholder: placeholder || 'Add a note' })
+            .attr({ maxlength: maxLen || 500, placeholder: label, 'aria-label': label, dir: 'auto',
+                'data-t-placeholder': labelKey, 'data-t-aria-label': labelKey,
+                'data-en-placeholder': placeholder, 'data-en-aria-label': placeholder })
             .val(before);
-        var $ok = $('<a href="javascript:void(0)" class="note-inline-ok" title="Save note" data-t-title="lang_save_note"><i class="feather icon-check"></i></a>');
+        var $ok = $('<button type="button" class="note-inline-ok border-0 bg-transparent"><i class="feather icon-check"></i></button>')
+            .attr({ title: saveLabel, 'aria-label': saveLabel, 'data-t-title': 'lang_save_note', 'data-t-aria-label': 'lang_save_note',
+                'data-en-title': 'Save note', 'data-en-aria-label': 'Save note' });
         $wrap.append($in).append($ok);
         $link.hide().after($wrap);
 
@@ -13767,13 +13774,19 @@ PosnicPro.sales.noteEdit = {
                 PosnicPro.updateSaleNoteFlag(linkId, 'feather icon-edit-1', text);
             }
         };
-        // mousedown, not click: blur would fire first and close the editor
-        $ok.on('mousedown', function (e) { e.preventDefault(); close(true); });
-        $in.on('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); close(true); }
-            if (e.key === 'Escape') { e.preventDefault(); close(false); }
+        $ok.on('click', function () { close(true); $link.focus(); });
+        $wrap.on('keydown', function (e) {
+            if (e.isComposing || (e.originalEvent && e.originalEvent.isComposing) || e.which === 229) { return; }
+            if (e.key === 'Enter' || e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                close(e.key === 'Enter');
+                $link.focus();
+            }
         });
-        $in.on('blur', function () { setTimeout(function () { close(true); }, 120); });
+        $wrap.on('focusout', function (e) {
+            if (!this.contains(e.relatedTarget)) { close(true); }
+        });
         setTimeout(function () {
             $in.focus();
             var el = $in.get(0);
@@ -13791,7 +13804,7 @@ $(document).on('click', '#click_sales_description', function (e) {
 });
 $(document).on('click', '#click_discount_description', function (e) {
     e.preventDefault(); e.stopPropagation();
-    PosnicPro.sales.noteEdit.open('click_discount_description', 'discount_description', 'Why this discount?', 2500);
+    PosnicPro.sales.noteEdit.open('click_discount_description', 'discount_description', 'Discount note', 2500);
 });
 /*
  * Last line of defence before a save: a sale is always billed to someone,

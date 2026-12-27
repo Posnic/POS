@@ -9,35 +9,17 @@ $(document).ready(function () {
     $.fn.editable.defaults.mode = 'popup';
     $.fn.editableform.buttons = '<button type="submit" class="btn btn-success editable-submit btn-sm"><i class="feather icon-check"></i></button><button type="button" class="btn btn-danger editable-cancel btn-sm"><i class="feather icon-x"></i></button>';
 
-    // Glanceable flag on a note's edit link. Once text is set the pencil turns
-    // green and a check + short preview appears next to it (full text on hover);
-    // empty resets to the plain blue pencil. The old behaviour only tinted the
-    // tiny pencil, which was too subtle to notice that a note had been saved.
-    window.PosnicPro = window.PosnicPro || {};
-    /*
-     * A note chip in the sale action bar. Empty it reads as an invitation
-     * ("Payment note"); filled it turns green with a tick and a preview, and
-     * the full text is the tooltip. The label comes from data-label so the
-     * three chips are told apart at a glance - they used to be three pencils
-     * on three separate rows, each with its own heading taking a whole cell.
-     */
+    // Keep the original <lang> node so switching languages also updates
+    // filled notes. Only the operator's text belongs in the preview.
     PosnicPro.updateSaleNoteFlag = function (clickId, iconClass, text) {
         var $a = $('#' + clickId);
         if (!$a.length) { return; }
-        var label = $a.data('label') || '';
-        var esc = function (v) { return $('<div>').text(v == null ? '' : v).html(); };
-        var t = (text == null) ? '' : String(text).trim();
-        if (t.length > 0) {
-            var preview = t.length > 22 ? t.slice(0, 22) + '…' : t;
-            $a.attr('title', label ? label + ': ' + t : t)
-                .addClass('is-set')
-                .html('<i class="feather icon-check"></i> '
-                    + (label ? esc(label) + ' ' : '')
-                    + '<span class="note-set-flag">' + esc(preview) + '</span>');
-        } else {
-            $a.attr('title', label ? 'Add a ' + label.toLowerCase() : '')
-                .removeClass('is-set')
-                .html('<i class="' + iconClass + '"></i> ' + esc(label));
+        var note = String(text == null ? '' : text).trim();
+        $a.toggleClass('is-set', !!note).attr('title', note || null);
+        $a.children('i').attr('class', note ? 'feather icon-check' : iconClass);
+        $a.children('.note-set-flag').remove();
+        if (note) {
+            $('<span class="note-set-flag" dir="auto"></span>').text(note).appendTo($a);
         }
     };
 

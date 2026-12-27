@@ -428,6 +428,14 @@ module.exports=async(page,{db},reload=false)=>{
         assert.equal(paid,0);
         await snap('restored');
         console.log('Restored parked seller, quantity and total with one roster lookup');
+        if(process.argv.includes('--classic-notes')){
+            await require('./classic-notes.cjs')(page,snap);
+            assert.equal(await page.evaluate(()=>PosnicPro.sales.seller.value()),'S014');
+            assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
+            assert.deepEqual(await sales.findOne({}),held);
+            assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+            assert.equal(paid,0);
+        }
     }catch(error){
         console.log('STATE failure',await page.evaluate(()=>document.body.innerText.slice(-420)));
         await snap('hold-error');
