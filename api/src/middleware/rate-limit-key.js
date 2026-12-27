@@ -88,8 +88,9 @@ function perShopKey(req) {
 }
 
 // Automatic floor reads must not spend every other phone's or the till's
-// allowance when staff share a public IP. Only a server-signed paired session
-// gets its own read budget. Authentication, revocation and branch checks still
+// allowance when staff share a public IP. Only a server-signed handset identity
+// gets its own read budget, including password-signed-in phones. Authentication,
+// revocation and branch checks still
 // run at the route; this key never grants access. Login, pairing, writes and
 // unsigned callers retain the original shop/IP allowance.
 const captainFloorReads = new Set([
@@ -113,13 +114,18 @@ function perAvailabilityKey(req) {
     if (!secret) return base;
     const token = require('jsonwebtoken').verify(match[1], secret, { algorithms: ['HS256'] });
     if (
-      !/^[a-f0-9]{24}$/i.test(token.captain_session || '') ||
-      !/^captain-[a-f0-9]{40}$/i.test(token.device_id || '') ||
+      !/^[A-Za-z0-9_-]{6,64}$/.test(token.device_id || '') ||
       !/^[a-f0-9]{24}$/i.test(token.id || '') ||
-      !/^[a-f0-9]{24}$/i.test(token.branch_id || '')
+      (token.captain_session !== undefined && !/^[a-f0-9]{24}$/i.test(token.captain_session)) ||
+      (token.branch_id && !/^[a-f0-9]{24}$/i.test(token.branch_id))
     )
       return base;
-    return `${base}|captain-read:${token.captain_session}`;
+    // Reissuing a token or reapproving the same phone must not reset its budget.
+    const identity = require('crypto')
+      .createHash('sha256')
+      .update(JSON.stringify([token.id, token.device_id]))
+      .digest('hex');
+    return `${base}|captain-read:${identity}`;
   } catch {
     return base;
   }

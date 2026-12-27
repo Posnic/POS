@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const apiRequire = require('node:module').createRequire(
+  path.join(process.env.CAPTAIN_API_ROOT || path.resolve(__dirname, '..'), 'package.json')
+);
 const { once } = require('node:events');
 process.env.NODE_ENV = 'test';
 for (const key of ['JWT_SECRET', 'SESSION_SECRET', 'KIOSK_API_KEY'])
@@ -26,7 +29,7 @@ test(
       process.env.MONGODB_URI = mongo.getUri('captain_concurrency_synthetic');
       await mongoose.connect(process.env.MONGODB_URI, { maxPoolSize: 5 });
       db = mongoose.connection.db;
-      require('../src/models/base.model').database = db;
+      apiRequire('./src/models/base.model').database = db;
       const license = new ObjectId(),
         branch = new ObjectId(),
         managerId = new ObjectId();
@@ -37,6 +40,11 @@ test(
         usertype: 'owner',
         activate: true,
       };
+      const password = crypto.randomBytes(8).toString('hex');
+      const passwordHash = await require('bcryptjs').hash(
+        Buffer.from(password).toString('base64'),
+        10
+      );
       manager.branch_access = [{ branch_id: branch, branch_name: 'Concurrency QA' }];
       const staff = Array.from({ length: 5 }, (_, i) => ({
         _id: new ObjectId(),
@@ -47,6 +55,7 @@ test(
         username: `Concurrency QA ${i + 1}`,
         usertype: 'staff',
         authVersion: 2,
+        password: passwordHash,
         access: { sales: { read: true, write: true }, settings: { read: true } },
       }));
       await db.collection('users').insertMany([manager, ...staff]);
@@ -72,10 +81,10 @@ test(
         active: true,
         status: true,
       });
-      server = require('../app').listen(0, '127.0.0.1');
+      server = apiRequire('./app').listen(0, '127.0.0.1');
       await once(server, 'listening');
       const base = `http://127.0.0.1:${server.address().port}/api`;
-      const auth = require('../src/middleware/auth');
+      const auth = apiRequire('./src/middleware/auth');
       const managerToken = auth.signLegacyToken(manager, { session: {} }, branch, 900);
       async function request(token, endpoint, body, record = true) {
         const started = performance.now();
@@ -105,6 +114,23 @@ test(
       const tokens = [],
         grants = [];
       for (const user of staff) {
+        if (process.env.CAPTAIN_LOGIN_MODE === 'password') {
+          const signedIn = await request(
+            '',
+            '/users/kioskMobileLogin',
+            {
+              username: user.username,
+              password,
+              device: { device_id: crypto.randomUUID(), app: 'captain' },
+            },
+            false
+          );
+          assert.equal(signedIn.status, 200, signedIn.json.error?.message);
+          assert.ok(signedIn.json.token);
+          tokens.push(signedIn.json.token);
+          grants.push(signedIn.json);
+          continue;
+        }
         const code = await request(
           managerToken,
           '/captain/v1/pair-codes',
@@ -185,7 +211,7 @@ test(
           count,
           sales: stored.length,
           totals: stored.map((s) => s.sales_total),
-          rounds: stored.map((s) => require('../src/helpers/kitchen-rounds').rounds(s).length),
+          rounds: stored.map((s) => apiRequire('./src/helpers/kitchen-rounds').rounds(s).length),
         });
         if (
           stored.length !== count ||
@@ -195,7 +221,7 @@ test(
           failures.push(count);
         assert.ok(stored.every((s) => s.sales_total === 100));
         assert.ok(
-          stored.every((s) => require('../src/helpers/kitchen-rounds').rounds(s).length === 1)
+          stored.every((s) => apiRequire('./src/helpers/kitchen-rounds').rounds(s).length === 1)
         );
         // Normal busy-floor reads while the same branch already has running orders.
         for (let cycle = 0; cycle < 3; cycle++) {
@@ -282,7 +308,7 @@ test(
         .find({ table_number: /^QA-5-/ })
         .toArray();
       const roundCounts = edited.map(
-        (sale) => require('../src/helpers/kitchen-rounds').rounds(sale).length
+        (sale) => apiRequire('./src/helpers/kitchen-rounds').rounds(sale).length
       );
       observations.push({
         scenario: 'running-order-additions',
@@ -294,6 +320,7 @@ test(
       assert.ok(edited.every((s) => s.sales_total === 200));
       assert.ok(roundCounts.every((count) => count === 2));
       if (process.env.CAPTAIN_WEB_ROOT) {
+        const expectedFloor = await db.collection('sales').countDocuments({ branch_id: branch });
         const root = path.resolve(process.env.CAPTAIN_WEB_ROOT);
         const revision = process.env.CAPTAIN_WEB_SHA || 'HEAD';
         assert.match(revision, /^[a-zA-Z0-9._-]+$/);
@@ -391,7 +418,9 @@ test(
           );
           await Promise.all(
             pages.map(async (page) => {
-              await expect(page.locator('.floor-card')).toHaveCount(11, { timeout: 30000 });
+              await expect(page.locator('.floor-card')).toHaveCount(expectedFloor, {
+                timeout: 30000,
+              });
               await expect(page.locator('#tables-list')).toHaveAttribute('aria-busy', 'false', {
                 timeout: 30000,
               });
@@ -497,7 +526,7 @@ test(
         await new Promise((r) => webServer.close(r));
       }
       await mongoose.disconnect();
-      await require('../src/models/base.model').mongoClient?.close();
+      await apiRequire('./src/models/base.model').mongoClient?.close();
       await mongo?.stop();
     }
   }

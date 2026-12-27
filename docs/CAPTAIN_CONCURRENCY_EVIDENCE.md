@@ -56,9 +56,11 @@ can share one 1000-request / 15-minute budget indefinitely.
 ## Additional availability change under test
 
 Only the six named automatic Captain floor GET routes receive a read allowance
-scoped to a server-signed paired Captain session. They retain the existing
-1000 requests / 15-minute limit and shop/IP scope. Token renewal retains the
-same session allowance. Unsigned, expired, altered or foreign credentials,
+scoped to a server-signed user and handset identity. This covers QR pairing and
+password sign-in, which does not carry a pairing session or necessarily a chosen
+branch. They retain the existing 1000 requests / 15-minute limit and shop/IP
+scope. Token renewal and reapproval of the same phone retain its allowance.
+Unsigned, expired, altered or foreign credentials,
 password login, pairing, other reads and writes retain the existing key.
 The route still checks authentication, revocation, device and branch access;
 this preliminary budget identity does not authorize anything.
@@ -79,6 +81,19 @@ All four peer phones still read successfully, and the throttled phone could
 still submit a new order successfully. The limit was retained, not removed.
 The 221 focused reservation, order and budget unit/database checks passed.
 
+Password-authenticated real HTTP sessions also passed concurrent submissions,
+existing-order additions and the controlled read-budget isolation test.
+
+The isolated Local QA preview completed login, 2/3/5 distinct staff/device
+submissions, same-sale-ID replays, bill reads, logout and process shutdown.
+An actual Windows Electron source application exercised the same API workflow
+in an isolated synthetic shop. Its Table orders screen displayed ten orders,
+opened the selected order and total, and signed out successfully. This is source
+Electron execution, not installer/package acceptance. Initial test harness
+failures (new-shop setup dialog and a closed profile menu) were corrected and
+retained in private evidence. The 1200-pixel desktop view also exposes an
+existing narrow product-name column; this change does not modify that layout.
+
 ## Evidence and remaining verification
 
 Private local JSON, logs and screenshots are retained in the task evidence
@@ -88,9 +103,8 @@ tokens or pairing grants are written to evidence. Optional browser inputs are
 `CAPTAIN_BUDGET_CHECK=1`. Set `CONCURRENCY_EVIDENCE` to a private JSON output
 path and run `node --test --test-force-exit api/tests/captain-concurrency.integration.cjs`.
 
-Still required: hosted preview, deployed revision
-and workflow verification, actual isolated Windows till, BrowserStack native
-testing, existing-order writes and LAN/cloud comparison. The develop site is
+Still required: final-revision Windows recheck, hosted preview, deployed revision
+and workflow verification, BrowserStack native testing and LAN/cloud comparison. The develop site is
 reachable again, but recent deployment jobs fail at synthetic Business read
 grant seeding; a reachable login page does not prove the latest revision.
 
