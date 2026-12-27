@@ -535,11 +535,18 @@ PosnicPro.salesummaryreport = {
                         var label = card.find('.kanban-tag h5').text().trim();
                         groups.forEach(function (group, index) {
                             var money = salesReportMoney(group);
-                            var code = money.code || (groups.length > 1 ? '—' : '');
-                            var amount = (code ? code + ' ' : '') + money.format(value(group));
-                            if (index) target.append('<br>');
+                            var amount = (money.code ? money.code + ' ' : '') + money.format(value(group));
+                            if (index && !target.children().last().is('small')) target.append('<br>');
                             $('<bdi>').text(amount).appendTo(target);
-                            exportValue(label, amount);
+                            // Keep the sign numeric. A dash before a legacy amount resembles a loss.
+                            var rowLabel = label;
+                            if (!money.code) {
+                                var missing = PosnicPro.i18n.t('lang_currency_title', 'Currency') + ' · ' +
+                                    PosnicPro.i18n.t('lang_restaurant_not_recorded', 'Not recorded');
+                                $('<small class="d-block">').text(missing).appendTo(target);
+                                rowLabel += ' (' + missing + ')';
+                            }
+                            exportValue(rowLabel, amount);
                         });
                         if (count) {
                             var orders = card.find('h6 span[id]');

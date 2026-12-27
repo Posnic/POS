@@ -4,6 +4,37 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
+test('a missing sale currency never looks like a minus sign on the summary or its export', () => {
+  const { window: w } = new JSDOM(`
+    <input class="sale_branch_value" value="one"><input class="view_sale_report_daterange" value="1-2">
+    <section id="sale-summary-line"><div class="card"><div class="kanban-tag"><h5>Sales</h5></div>
+      <span id="sale_summary_incltaxval"></span></div></section>
+    <table id="sales-summary-export"><tbody></tbody></table>`, {runScripts:'outside-only'});
+  try {
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    const currencyGroups = [
+      {sales_include_tax:889.79},
+      {currencyCode:'INR',currencyDigits:2,sales_include_tax:1462},
+      {currencyCode:'',sales_include_tax:-5}
+    ];
+    w.PosnicPro = {
+      get: (_,done)=>done({type:'success',data:{currencyGroups}}),
+      local:{get:()=>''},
+      i18n:{t:key=>({lang_currency_title:'Währung',lang_restaurant_not_recorded:'Nicht erfasst'})[key]}
+    };
+    const source=fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/modules/js/report_sales.js'),'utf8');
+    w.eval(source.slice(0,source.indexOf('$(document).ready')));
+    w.PosnicPro.salesummaryreport.summaryreportTable();
+    const text=selector=>$(selector).toArray().map(el=>el.textContent);
+    const expected=['889.79','INR 1,462.00','-5.00'];
+    assert.deepEqual(text('#sale_summary_incltaxval bdi'),expected);
+    assert.deepEqual(text('#sale_summary_incltaxval small'),['Währung · Nicht erfasst','Währung · Nicht erfasst']);
+    assert.deepEqual(text('#sales-summary-export td:last-child').slice(0,3),expected);
+    assert.deepEqual(text('#sales-summary-export td:first-child').slice(0,3),
+      ['Sales (Währung · Nicht erfasst)','Sales','Sales (Währung · Nicht erfasst)']);
+  } finally { w.close(); }
+});
+
 test('Sales and Instant reports preserve each paid currency and precision on screen and in CSV', () => {
   const w = new JSDOM(`
     <input class="sale_branch_value" value="branch">
