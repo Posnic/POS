@@ -82,11 +82,29 @@ module.exports = function retirementGate(profile) {
       }
       if (msg.phase !== 'commit' || !ticket.verified || !(await clean()) ||
           !held() || hold !== ticket || !valid()) return 'blocked';
-      const fd = fs.openSync(marker, 'wx', 0o600);
+      // Keep the exclusive handle through write, flush and verification.
+      // An incomplete commit must keep admissions closed.
+      let fd;
+      try {
+        fd = fs.openSync(marker, 'wx+', 0o600);
+      } catch (error) {
+        if (error.code === 'EEXIST') locked = 'unverified';
+        throw error;
+      }
       locked = 'incomplete';
-      try { fs.writeFileSync(fd,key); fs.fsyncSync(fd); }
-      finally { fs.closeSync(fd); }
-      if (fs.readFileSync(marker,'utf8') !== key) return 'blocked';
+      try {
+        const expected = Buffer.from(key, 'ascii');
+        fs.writeFileSync(fd, expected);
+        fs.fsyncSync(fd);
+        const actual = Buffer.alloc(expected.length);
+        if (fs.readSync(fd, actual, 0, actual.length, 0) !== actual.length ||
+            !actual.equals(expected)) return 'blocked';
+        const saved = fs.fstatSync(fd, { bigint: true });
+        const entry = fs.lstatSync(marker, { bigint: true });
+        if (!saved.isFile() || !entry.isFile() || saved.dev !== entry.dev ||
+            saved.ino !== entry.ino || saved.size !== BigInt(expected.length) ||
+            entry.size !== saved.size) return 'blocked';
+      } finally { fs.closeSync(fd); }
       locked = key;
       return 'locked';
     } catch { return 'blocked'; }

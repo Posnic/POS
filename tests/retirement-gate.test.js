@@ -62,6 +62,35 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   assert.equal(await command('hold'),'held');
   assert.equal(await command('backup'),'verified');
   assert.equal(await command('commit',{id:randomUUID()}),'blocked');
+  // A short read must never acknowledge retirement. Keep admissions closed
+  // until the next startup can verify the durable marker independently.
+  const read=fs.readSync;
+  const stub=t.mock.method(fs,'readSync',function(fd,buffer,offset,length,position){
+    if (length===64 && position===0) return 0;
+    return read.apply(this,arguments);
+  });
+  try { assert.equal(await command('commit'),'blocked'); }
+  finally { stub.mock.restore(); }
+  assert.equal(await post('/lan'),423);
+  gate=gateFor(dir);
+  assert.equal(await command('inspect',{expiresAt:1}),'locked');
+  // A second instance started before the first committed must not overwrite
+  // an existing marker or resume admissions after exclusive creation fails.
+  const marker=path.join(dir,'retired-v1.lock');
+  const committed=fs.readFileSync(marker);
+  fs.unlinkSync(marker);
+  gate=gateFor(dir);
+  assert.equal(await command('hold'),'held');
+  assert.equal(await command('backup'),'verified');
+  fs.writeFileSync(marker,committed,{flag:'wx'});
+  assert.equal(await command('commit'),'blocked');
+  assert.deepEqual(fs.readFileSync(marker),committed);
+  assert.equal(await post('/desktop'),423);
+  // Reset the synthetic fixture for a successful first commit.
+  fs.unlinkSync(path.join(dir,'retired-v1.lock'));
+  gate=gateFor(dir);
+  assert.equal(await command('hold'),'held');
+  assert.equal(await command('backup'),'verified');
   assert.equal(await command('commit'),'locked');
   assert.equal(await post('/lan'),423);
   gate=gateFor(dir);
