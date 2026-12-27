@@ -157,6 +157,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const ticket=await tickets.findOne(filter);
         const initial=floorReview?{...line,item_quantity:3,total_amount:90,item_subtotal:90}:{...line};
         if(!floorReview)Object.assign(initial,{allergies:['milk'],allergy_note:'No nuts'});
+        // A saved pricing snapshot allows increases without a live catalogue
+        // record. Never send a pricing snapshot in the client update.
+        if(process.argv.includes('--review-table-retry'))initial.pricing={
+            version:1,item_id:String(line.item_id),selling_price:30,tax:0,tax_type:'exclusive',
+            catalogue_price:30,modifier_delta:0,channel:'counter',source:'catalogue'
+        };
         if(releaseReview)Object.assign(initial,{held:true,course:'Dessert',seat:2,allergies:['milk'],allergy_note:'No nuts'});
         await tickets.updateOne(filter,{$set:{table_number:table,items:[initial],sales_total:floorReview?90:60,
             ...((releaseReview || !floorReview)?{changes:[{timestamp:now,items:[{...initial,process:'add'}]}]}:{}),
@@ -178,6 +184,123 @@ module.exports = async function diningEntry(page,{db,origin}) {
                     node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
             }));
             await snap('kitchen-warning');
+            if(process.argv.includes('--review-table-retry')){
+                const modify='#kot_table_details .kot-modify-btn';
+                const retry='#kot_table_details [data-retry-dish-details]';
+                await page.evaluate(()=>{
+                    const p=window.PosnicPro;
+                    const ticketUrl='sales/'+document.querySelector('#kot_table_details .kot-modify-btn').dataset.saleId;
+                    const probe=window.tableReadProbe={get:p.get,reads:0};
+                    p.get=function(url,done,failed){
+                        if((typeof url==='string'?url:url?.url)===ticketUrl && ++probe.reads===1)return failed();
+                        return probe.get.apply(this,arguments);
+                    };
+                    p.kot.loadTableDetails(p.kot.currentTableNumber);
+                });
+                try{
+                    await page.waitForSelector(retry,{visible:true,timeout:8000});
+                    assert.ok(await page.$(modify+':disabled'));
+                    assert.ok(await page.$('#kot_table_details .kot-serve-all:disabled'));
+                    await page.focus(retry);
+                    await snap('table-retry');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(modify+':focus',{timeout:8000});
+                    assert.ok(await page.$(summary));
+                    assert.equal(await page.evaluate(()=>window.tableReadProbe.reads),2,'initial ticket read and one retry');
+                    await page.keyboard.press('Enter');
+                    const qty='#kot_table_details .qty-input';
+                    await page.waitForSelector(qty,{visible:true,timeout:5000});
+                    await page.focus(qty);
+                    await page.keyboard.press('End');
+                    await page.keyboard.press('Backspace');
+                    await page.keyboard.press('3');
+                    assert.ok(await page.$eval('.kot-total-amount',el=>el.textContent.endsWith('90.00')));
+                    assert.equal(await page.evaluate(()=>window.tableReadProbe.reads),2);
+                    assert.equal((await tickets.findOne(filter)).sales_total,60);
+                    await page.waitForSelector(trigger,{hidden:true,timeout:3000});
+                    await page.waitForSelector('.kot-order-actions',{hidden:true,timeout:3000});
+                    await snap('table-preview');
+                    const minimum=await page.evaluate(()=>{
+                        const light=css=>{
+                            const [r,g,b]=css.match(/[0-9.]+/g).slice(0,3).map(n=>n/255)
+                                .map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+                            return .2126*r+.7152*g+.0722*b;
+                        };
+                        const targets=['.kot-total-amount','.kot-item-price-display','.kot-update-btn','.kot-discard-btn'];
+                        return Math.min(...targets.map(selector=>{
+                            const el=document.querySelector('#kot_table_details '+selector);
+                            let parent=el;
+                            while(parent && getComputedStyle(parent).backgroundColor==='rgba(0, 0, 0, 0)')parent=parent.parentElement;
+                            const fg=light(getComputedStyle(el).color);
+                            const bg=parent?light(getComputedStyle(parent).backgroundColor):1;
+                            return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+                        }));
+                    });
+                    console.log('STATE minimum table edit text contrast',minimum);
+                    assert.ok(minimum>=4.5);
+                    assert.ok(await page.$eval(qty,el=>el.getAttribute('aria-label')?.includes('Tea')));
+                    const discard='.kot-discard-btn';
+                    await page.focus(discard);
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector('.kot-discard-review [data-keep]:focus');
+                    await page.keyboard.press('Enter');
+                    assert.ok(await page.$(discard+':focus'));
+                    assert.equal(await page.$eval(qty,el=>el.value),'3');
+                    await page.keyboard.press('Enter');
+                    await page.keyboard.press('Tab');
+                    assert.ok(await page.$('.kot-discard-review [data-discard]:focus'));
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(modify+':focus');
+                    await page.waitForSelector(trigger,{visible:true,timeout:3000});
+                    assert.ok(await page.$eval('.kot-total-amount',el=>el.textContent.endsWith('60.00')));
+                    assert.equal(await page.$eval(qty,el=>el.value),'2');
+                    assert.ok(await page.$(summary));
+                    assert.equal((await tickets.findOne(filter)).sale_process,'KOT');
+                    assert.equal(await page.evaluate(()=>window.tableReadProbe.reads),2);
+                    console.log('STATE Back retained draft, discard restored two portions and order actions without cancelling');
+                    console.log('STATE failed detail read, keyboard retry restored warning, draft 90 persisted 60, no quantity reads');
+                    await page.evaluate(()=>{
+                        const p=window.PosnicPro,probe=window.tableReadProbe;
+                        probe.afterSave=p.kotPrint.afterSave;
+                        probe.prints=[];
+                        p.kotPrint.afterSave=id=>probe.prints.push(id);
+                    });
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(qty,{visible:true,timeout:5000});
+                    await page.focus(qty);
+                    await page.keyboard.press('End');
+                    await page.keyboard.press('Backspace');
+                    await page.keyboard.press('3');
+                    const reviewedAt=(await tickets.findOne(filter)).updated_date.toISOString();
+                    const update='.kot-update-btn';
+                    await page.focus(update);
+                    const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                        r.request().method()==='PUT',{timeout:10000});
+                    await page.keyboard.press('Enter');
+                    const saved=await response;
+                    const payload=JSON.parse(saved.request().postData());
+                    assert.equal(payload.seen_at,reviewedAt);
+                    assert.ok(!payload.items[0].pricing);
+                    const result=await saved.json();
+                    assert.equal(result.type,'success',result.message);
+                    await page.waitForSelector(summary,{visible:true,timeout:10000});
+                    await page.waitForSelector(qty,{hidden:true,timeout:5000});
+                    const record=await tickets.findOne(filter);
+                    assert.equal(record.items[0].item_quantity,3);
+                    assert.equal(record.sales_total,90);
+                    assert.deepEqual(record.items[0].allergies,['milk']);
+                    assert.equal(record.items[0].allergy_note,'No nuts');
+                    assert.deepEqual(await page.evaluate(()=>window.tableReadProbe.prints),[String(target.insertedId)]);
+                    console.log('STATE saved three portions, one handoff, allergy preserved, total 90');
+                }finally{
+                    await page.evaluate(()=>{
+                        window.PosnicPro.get=window.tableReadProbe.get;
+                        if(window.tableReadProbe.afterSave)window.PosnicPro.kotPrint.afterSave=window.tableReadProbe.afterSave;
+                        delete window.tableReadProbe;
+                    });
+                }
+                return;
+            }
             const details='.kot-workspace-actions button:first-child';
             await page.focus(details);
             await page.keyboard.press('Enter');

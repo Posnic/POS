@@ -120,3 +120,58 @@ test('quantity selection cancels cleanly and repeated Enter cannot submit twice'
   assert.equal(calls, 1);
   x.close();
 });
+
+test('full table details retry once, ignore detached responses and keep focus', t=>{
+  const x=setup([saved]);t.after(x.close);
+  const {$,w}=x,kot=w.PosnicPro.kot;
+  const panel=$('<div id="kot_table_details">').appendTo('body');
+  const paint=()=>panel.html(kot.buildTableDetailsPanel('4',[{_id:'order',items:[saved]}],1));
+  const reads=[];
+  w.PosnicPro.get=(_,ok,fail)=>reads.push({ok,fail});
+  paint();kot.updateItemPricesOnLoad('order');
+  assert.equal($('.kot-modify-btn').prop('disabled'),true);
+  reads[0].fail();
+  const retry=$('[data-retry-dish-details]').trigger('focus');
+  retry.trigger('click').trigger('click');
+  assert.equal(reads.length,2);
+  reads[1].ok({type:'success',data:{_id:'order',items:[saved]}});
+  assert.equal($('.kot-modify-btn:focus').length,1);
+  assert.equal($('.kot-details-error').length,0);
+  kot.updateItemPricesOnLoad('order');paint();
+  reads[2].fail();
+  assert.equal($('.kot-details-error').length,0);
+});
+
+test('same product keeps separate line prices and fractional quantities with zero edit reads', t=>{
+  const first={...saved,item_price:20,selling_price:20,item_quantity:1.5};
+  const second={...first,line_id:'second',selling_price:40,item_quantity:2};
+  const x=setup([first,second]);t.after(x.close);
+  const {$,w}=x,kot=w.PosnicPro.kot;
+  const original='2026-12-27T12:00:00Z';
+  let reads=0,revision=original;
+  w.PosnicPro.local={get:()=>'$'};
+  w.PosnicPro.get=(_,ok)=>{reads++;ok({type:'success',data:{_id:'order',order_revision:revision,updated_date:'2026-12-27',items:[second,first]}});};
+  $('<div id="kot_table_details">').appendTo('body').html(kot.buildTableDetailsPanel('4',[{_id:'order',items:[first,second]}],1));
+  kot.initModifyUpdateHandlers();kot.updateItemPricesOnLoad('order');
+  assert.deepEqual(Array.from($('.kot-item-price-display'),node=>node.textContent),['$20.00','$40.00']);
+  $('.kot-modify-btn').trigger('click');
+  assert.equal($('.kot-total-amount').text(),'$110.00');
+  $('.qty-increase').first().trigger('click');
+  assert.equal($('.kot-total-amount').text(),'$130.00');
+  $('.qty-input').last().val('1.25').trigger('input');
+  assert.equal($('.kot-total-amount').text(),'$100.00');
+  $('.qty-input').last().val('').trigger('input');
+  $('.kot-update-btn').trigger('click');
+  assert.equal($('.qty-input:focus').attr('aria-invalid'),'true');
+  assert.equal(reads,1);
+  $('.qty-input').last().val('1.25').trigger('input');
+  revision='2026-12-27T12:01:00Z';
+  $('.kot-update-btn').trigger('click');
+  assert.equal(x.requests.length,0);
+  assert.equal($('.kot-update-btn').prop('disabled'),false);
+  revision=original;
+  $('.kot-update-btn').trigger('click');
+  assert.equal(x.requests.length,1);
+  assert.equal(x.requests[0].seen_at,original);
+  assert.deepEqual(x.requests[0].items.map(line=>line.quantity),[2.5,1.25]);
+});

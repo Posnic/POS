@@ -445,6 +445,7 @@ PosnicPro.kot = {
         PosnicPro.get(params, function (response) {
             if (PosnicPro.kot.currentTableNumber !== tableNumber) return;
             if (returnTo && !returnTo.valid()) return;
+            if (quiet && !returnTo && detailsPanel.find('.kot-update-btn:visible,.kot-discard-review:visible').length) return;
             if (quiet && (document.getElementById('kot-history-detail') || $('.modal.show:visible').length ||
                 (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))) return;
             if (quiet && (response.type !== 'success' || !response.data)) return;
@@ -504,6 +505,8 @@ PosnicPro.kot = {
                 var detailsHtml = PosnicPro.kot.buildTableDetailsPanel(tableNumber, kotList, kotCount);
                 console.log('Updating right panel HTML, length:', detailsHtml.length);
                 detailsPanel.html(detailsHtml);
+                PosnicPro.kot.initModifyUpdateHandlers();
+                kotList.forEach(kot => PosnicPro.kot.updateItemPricesOnLoad(kot._id, kot.updated_date));
                 console.log('Right panel updated successfully');
 
                 // Initialize tooltips
@@ -579,7 +582,7 @@ PosnicPro.kot = {
                     var discountValue = parseFloat(kot.extra_discount);
                     var discountText = discountType === 'percent'
                         ? discountValue + '%'
-                        : '₹' + discountValue.toFixed(2);
+                        : PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(discountValue));
                     var discountDesc = PosnicPro.escapeHtml(kot.discount_description || '');
                     discountHtml = `
                         <div style="font-size: 13px; color: #ffc107; margin-top: 4px; display: flex; align-items: center; gap: 6px;">
@@ -622,7 +625,7 @@ PosnicPro.kot = {
                                 <td style="padding: 6px 0; width: 30px;">${idx + 1}.</td>
                                 <td style="padding: 6px 0;" data-dish-line="${PosnicPro.escapeHtml(item.line_id || '')}">${displayName}</td>
                                 <td style="padding: 6px 0; text-align: right; width: 80px;">
-                                    <span class="kot-item-price-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="font-weight: 600; color: #28a745;">₹${itemPrice.toFixed(2)}</span>
+                                    <span class="kot-item-price-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="font-weight: 600; color: var(--theme-text-primary, #183047);">${PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(itemPrice))}</span>
                                 </td>
                                 <td style="padding: 6px 0; text-align: right; width: 140px;">
                                     <div class="kot-item-qty-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="display: inline-flex; align-items: center; justify-content: flex-end;">
@@ -633,7 +636,7 @@ PosnicPro.kot = {
                                             <button type="button" class="btn btn-light btn-sm qty-decrease" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity">
                                                 <i class="feather icon-minus" style="font-size: 10px;"></i>
                                             </button>
-                                            <input type="text" class="form-control form-control-sm qty-input" value="${itemQty}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
+                                            <input type="text" class="form-control form-control-sm qty-input" aria-label="${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_quantity','Quantity') + ' · ' + itemName)}" inputmode="decimal" value="${itemQty}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
                                             <button type="button" class="btn btn-light btn-sm qty-increase" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity">
                                                 <i class="feather icon-plus" style="font-size: 10px;"></i>
                                             </button>
@@ -669,10 +672,10 @@ PosnicPro.kot = {
                                             <i class="feather icon-users" style="font-size: 13px;"></i> PAX: ${pax}
                                         </span>
                                     </div>
-                                    <div class="kot-total-display" data-sale-id="${kot._id}" style="font-size: 18px; font-weight: 700; color: #28a745;">
-                                        Total: <span class="kot-total-amount">₹${total}</span>
+                                    <div class="kot-total-display" data-sale-id="${kot._id}" style="font-size: 18px; font-weight: 700; color: var(--theme-text-primary, #183047);">
+                                        <span class="kot-total-label">${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_total','Total'))}</span>: <span class="kot-total-amount">${PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(total))}</span>
                                     </div>
-                                    ${discountHtml}
+                                    ${hasDiscount ? '<div class="kot-saved-discount">' + discountHtml + '</div>' : ''}
                                 </div>
                             </div>
                             
@@ -710,7 +713,7 @@ PosnicPro.kot = {
                                       .kot-menu-tile { min-height: 64px; padding: 10px 12px; border: 2px solid #dee2e6; border-radius: 10px; background: #fff; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
                                       .kot-menu-tile:hover { border-color: #0d6efd; background: #f8f9ff; }
                                       .kot-menu-tile-name { font-size: 14px; font-weight: 600; color: #333; overflow-wrap: anywhere; }
-                                      .kot-menu-tile-price { font-size: 12px; font-weight: 600; color: #28a745; }
+                                      .kot-menu-tile-price { font-size: 12px; font-weight: 600; color: var(--theme-text-primary, #183047); }
                                     </style>
                                     <div class="kot-menu-pick" data-sale-id="${kot._id}" style="display: none;"></div>
                                     <div class="kot-search-results" data-sale-id="${kot._id}" style="display: none; position: absolute; z-index: 1000; background: white; border: 1px solid #dee2e6; border-radius: 6px; max-height: 200px; overflow-y: auto; width: 100%; margin-top: 2px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);"></div>
@@ -720,16 +723,22 @@ PosnicPro.kot = {
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
                                 <div class="btn-group btn-group-sm" role="group" style="gap: 8px; margin-right: 12px;">
                                     <button type="button" class="btn btn-outline-secondary kot-modify-btn" data-sale-id="${kot._id}">
-                                        <i class="feather icon-edit"></i> Modify
+                                        <i class="feather icon-edit" aria-hidden="true"></i> ${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_edit_kot','Edit KOT'))}
                                     </button>
                                     <button type="button" class="btn btn-success kot-update-btn" data-sale-id="${kot._id}" style="display: none;">
-                                        <i class="feather icon-check"></i> Update
+                                        <i class="feather icon-check" aria-hidden="true"></i> ${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_save_changes','Save changes'))}
                                     </button>
+                                    <button type="button" class="btn btn-outline-secondary kot-discard-btn" style="display:none">${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_discard_edits','Discard edits'))}</button>
+                                    <div class="kot-discard-review" style="display:none">
+                                        ${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_discard_unsaved_changes','Discard unsaved changes?'))}
+                                        <button type="button" class="btn btn-outline-primary" data-keep>${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_back','Back'))}</button>
+                                        <button type="button" class="btn btn-outline-danger" data-discard>${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_discard_edits','Discard edits'))}</button>
+                                    </div>
                                     <button type="button" class="btn btn-outline-danger" data-cancel-ticket-id="${kot._id}" onclick="PosnicPro.kot.cancelKOTFromList('${kot._id}', this)">
                                         <i class="feather icon-x"></i> Cancel
                                     </button>
                                 </div>
-                                <div class="btn-group btn-group-sm" role="group" style="gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+                                <div class="btn-group btn-group-sm kot-order-actions" role="group" style="gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
                                     ${discountButtonHtml}
                                     <!--
                                       THE BUTTON SAYS WHAT COMES OUT OF THE PRINTER.
@@ -771,59 +780,72 @@ PosnicPro.kot = {
             `;
         }
 
-        // ✅ Add event handlers after rendering
-        setTimeout(function() {
-            PosnicPro.kot.initModifyUpdateHandlers();
-            // Update prices on initial load for all KOTs
-            if (kotList && kotList.length > 0) {
-                kotList.forEach(function(kot) {
-                    console.log('Calling updateItemPricesOnLoad for KOT:', kot._id);
-                    PosnicPro.kot.updateItemPricesOnLoad(kot._id);
-                });
-            }
-        }, 500);
-
         return headerHtml + kotItemsHtml;
     },
 
-    updateItemPricesOnLoad: function(saleId) {
-        console.log('=== updateItemPricesOnLoad ===');
-        console.log('Sale ID:', saleId);
+    tableMoney: function(value) {
+        return (PosnicPro.local?.get('currencySign') || '') +
+            Number(value).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    },
 
-        // Fetch the full order details which includes item information with tax/discounts
-        PosnicPro.get('sales/' + saleId, function(response) {
-            console.log('Order API Response:', response);
-            
-            if (response.type === 'success' && response.data && response.data.items) {
-                if (PosnicPro.kotWorkspace) PosnicPro.kotWorkspace.mount(response.data);
-                var items = response.data.items;
-                console.log('Found', items.length, 'items in order');
-                
-                items.forEach(function(item) {
-                    var itemId = item.item_id || '';
-                    /* One sum, in _priceFrom. This path keeps its own inputs:
-                       item_price as a fallback and an untyped tax read as
-                       exclusive - see the note on _priceFrom. */
-                    var sellingPrice = parseFloat(item.selling_price || item.item_price || 0);
-                    var tax = parseFloat(item.tax || 0);
-                    var finalPrice = PosnicPro.kot._priceOfOrderLine(item);
-                    
-                    console.log('Item:', item.item_name, '- Selling Price:', sellingPrice, '- Tax:', tax, '- Final Price:', finalPrice);
-                    
-                    // Update the displayed price for this item
-                    var $priceDisplay = $('.kot-item-price-display[data-sale-id="' + saleId + '"][data-item-id="' + itemId + '"]');
-                    console.log('Found price display elements for', itemId, ':', $priceDisplay.length);
-                    $priceDisplay.text('₹' + finalPrice.toFixed(2));
-                    
-                    // Also update the data-item-price attribute for quantity controls
-                    $('.kot-item-qty-controls[data-sale-id="' + saleId + '"][data-item-id="' + itemId + '"]').attr('data-item-price', finalPrice.toFixed(2));
-                });
-            } else {
-                console.log('Failed to get order details or no items found');
+    updateItemPricesOnLoad: function(saleId, listedAt) {
+        const panel = $('#kot_table_details');
+        const root = panel.find('.kot-modify-btn').filter(function () {
+            return this.dataset.saleId === String(saleId);
+        }).closest('.kot-item');
+        if (!root.length || root.attr('aria-busy') === 'true') return;
+        const current = () => root[0].isConnected && panel[0].contains(root[0]);
+        const buttons = root.find('.kot-modify-btn,.kot-serve-all');
+        const retry = root.find('[data-retry-dish-details]');
+        const keyboard = retry.is(':focus');
+        root.attr('aria-busy','true');
+        buttons.prop('disabled',true);
+        retry.attr('aria-disabled','true').text(PosnicPro.i18n.t('lang_refreshing','Refreshing…'));
+        function failed() {
+            if (!current()) return;
+            root.removeAttr('aria-busy');
+            if (retry.length) {
+                retry.removeAttr('aria-disabled').text(PosnicPro.i18n.t('lang_retry','Retry'));
+                return;
             }
-        }, function(error) {
-            console.error('Order API Error:', error);
-        });
+            const status = $('<div role="alert" class="kot-details-error"></div>')
+                .text(PosnicPro.i18n.t('lang_refresh_failed_try_again','Refresh failed. Try again.') + ' ');
+            $('<button type="button" class="btn btn-outline-primary" data-retry-dish-details></button>')
+                .text(PosnicPro.i18n.t('lang_retry','Retry'))
+                .on('click', () => PosnicPro.kot.updateItemPricesOnLoad(saleId, listedAt)).appendTo(status);
+            root.find('.kot-total-display').after(status);
+        }
+        PosnicPro.get('sales/' + saleId, function(response) {
+            if (!current()) return;
+            const order = response?.data;
+            if (response?.type !== 'success' || String(order?._id || order?.id) !== String(saleId) ||
+                !Array.isArray(order?.items)) return failed();
+            if (listedAt && Date.parse(order.order_revision || order.updated_date) > Date.parse(listedAt)) {
+                PosnicPro.kot.loadTableDetails(PosnicPro.kot.currentTableNumber, true);
+                return failed();
+            }
+            // Never let two preparations of the same product overwrite each other.
+            const keyed = new Map(), legacy = new Map();
+            for (const item of order.items) {
+                const index = item.line_id ? keyed : legacy;
+                const key = String(item.line_id || item.item_id || '');
+                index.set(key,index.has(key) ? null : item);
+            }
+            root.find('.kot-item-qty-controls').each(function () {
+                const item = this.dataset.lineId ? keyed.get(this.dataset.lineId) : legacy.get(this.dataset.itemId);
+                if (!item || String(item.item_id || '') !== this.dataset.itemId) return;
+                const price = PosnicPro.kot._priceOfOrderLine(item);
+                if (!Number.isFinite(price)) return;
+                this.dataset.itemPrice = String(price);
+                $(this).closest('tr').find('.kot-item-price-display').text(PosnicPro.kot.tableMoney(price));
+            });
+            const restore = keyboard && retry.is(':focus');
+            root.data('kotSeenAt', order.order_revision || order.updated_date || order.created_date || '');
+            root.removeAttr('aria-busy').find('.kot-details-error').remove();
+            buttons.prop('disabled',false);
+            PosnicPro.kotWorkspace?.mount(order);
+            if (restore) root.find('.kot-modify-btn').trigger('focus');
+        }, failed);
     },
 
     initModifyUpdateHandlers: function() {
@@ -831,36 +853,58 @@ PosnicPro.kot = {
         $(document).off('click', '.kot-modify-btn').on('click', '.kot-modify-btn', function() {
             var saleId = $(this).data('sale-id');
             
-            // Show quantity controls for all items in this KOT
-            $('.kot-item-qty-display[data-sale-id="' + saleId + '"]').hide();
-            $('.kot-item-qty-controls[data-sale-id="' + saleId + '"]').css('display', 'inline-flex');
-            
-            // ✅ Show Add new item section
-            $('.kot-add-item-section[data-sale-id="' + saleId + '"]').show();
-            $('.kot-product-search[data-sale-id="' + saleId + '"]').trigger('focus');
-            
-            // Toggle buttons
-            $('.kot-modify-btn[data-sale-id="' + saleId + '"]').hide();
-            $('.kot-update-btn[data-sale-id="' + saleId + '"]').show();
-            
-            // ✅ Fetch and update current prices for all items
+            const root = $(this).closest('.kot-item');
+            if (root.data('originalTable')) return;
+            root.data('originalTable',root.find('table').first().clone());
+            root.data('originalTotal',root.find('.kot-total-display').clone());
+            root.find('[data-cancel-ticket-id],.kot-order-actions,.kot-workspace-tools,.kot-saved-discount,.kot-modify-btn,.kot-item-qty-display').hide();
+            root.find('.kot-item-qty-controls').css('display','inline-flex');
+            root.find('.kot-update-btn,.kot-discard-btn,.kot-add-item-section').show();
+            root.find('.kot-product-search').trigger('focus');
             PosnicPro.kot.updateTotalDisplay(saleId);
+        });
+
+        $(document).off('click.kotDraft','.kot-discard-btn').on('click.kotDraft','.kot-discard-btn',function () {
+            const root = $(this).closest('.kot-item');
+            if (!root.data('originalTable') || root.data('savingQuantity')) return;
+            root.find('.kot-discard-review').show().find('[data-keep]').trigger('focus');
+            root.find('.kot-discard-btn,.kot-update-btn').hide();
+        });
+        $(document).off('click.kotDraft','.kot-discard-review button').on('click.kotDraft','.kot-discard-review button',function () {
+            const root = $(this).closest('.kot-item');
+            if (!root.data('originalTable') || root.data('savingQuantity')) return;
+            root.find('.kot-discard-review').hide();
+            if (this.hasAttribute('data-keep')) {
+                root.find('.kot-discard-btn,.kot-update-btn').show();
+                root.find('.kot-discard-btn').trigger('focus');
+                return;
+            }
+            root.find('table').first().replaceWith(root.data('originalTable'));
+            root.find('.kot-total-display').replaceWith(root.data('originalTotal'));
+            root.removeData('originalTable originalTotal');
+            root.find('.kot-product-search').val('').prop('disabled',false).removeAttr('aria-activedescendant').attr('aria-expanded','false');
+            root.find('.kot-search-quantity').remove();
+            root.find('.kot-add-item-section,.kot-search-results,.kot-menu-pick').hide();
+            root.find('[data-cancel-ticket-id],.kot-order-actions,.kot-workspace-tools,.kot-saved-discount,.kot-modify-btn').show();
+            root.find('.kot-modify-btn').trigger('focus');
         });
 
         // Handle Update button click - save changes
         $(document).off('click', '.kot-update-btn').on('click', '.kot-update-btn', function() {
             var saleId = $(this).data('sale-id');
             
-            // ✅ Hide Add new item section
-            $('.kot-add-item-section[data-sale-id="' + saleId + '"]').hide();
-            
             PosnicPro.kot.saveQuantityChanges(saleId);
         });
+
+        $(document).off('input.kotPreview', '.kot-item-qty-controls .qty-input')
+            .on('input.kotPreview', '.kot-item-qty-controls .qty-input', function () {
+                PosnicPro.kot.updateTotalDisplay(this.closest('.kot-item-qty-controls').dataset.saleId);
+            });
 
         // Handle quantity increase
         $(document).off('click', '.qty-increase').on('click', '.qty-increase', function() {
             var input = $(this).siblings('.qty-input');
-            var currentVal = parseInt(input.val()) || 1;
+            var currentVal = Number(input.val()) || 1;
             input.val(currentVal + 1);
             
             // Update total display
@@ -871,7 +915,7 @@ PosnicPro.kot = {
         // Handle quantity decrease
         $(document).off('click', '.qty-decrease').on('click', '.qty-decrease', function() {
             var input = $(this).siblings('.qty-input');
-            var currentVal = parseInt(input.val()) || 1;
+            var currentVal = Number(input.val()) || 1;
             if (currentVal > 1) {
                 input.val(currentVal - 1);
                 
@@ -1191,7 +1235,7 @@ PosnicPro.kot = {
                     <td style="padding: 6px 0; width: 30px;">${rowIndex}.</td>
                     <td style="padding: 6px 0;">${PosnicPro.kot._escape(itemName)}</td>
                     <td style="padding: 6px 0; text-align: right; width: 80px;">
-                        <span class="kot-item-price-display" data-sale-id="${saleId}" data-item-id="${itemId}" style="font-weight: 600; color: #28a745;">₹${parseFloat(itemPrice).toFixed(2)}</span>
+                        <span class="kot-item-price-display" data-sale-id="${saleId}" data-item-id="${itemId}" style="font-weight: 600; color: var(--theme-text-primary, #183047);">${PosnicPro.escapeHtml(PosnicPro.kot.tableMoney(itemPrice))}</span>
                     </td>
                     <td style="padding: 6px 0; text-align: right; width: 140px;">
                         <div class="kot-item-qty-display" data-sale-id="${saleId}" data-item-id="${itemId}" style="display: none; align-items: center; justify-content: flex-end;">
@@ -1202,7 +1246,7 @@ PosnicPro.kot = {
                                 <button type="button" class="btn btn-light btn-sm qty-decrease" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity">
                                     <i class="feather icon-minus" style="font-size: 10px;"></i>
                                 </button>
-                                <input type="text" class="form-control form-control-sm qty-input" value="${quantity}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
+                                <input type="text" class="form-control form-control-sm qty-input" aria-label="${PosnicPro.escapeHtml(PosnicPro.i18n.t('lang_quantity','Quantity') + ' · ' + itemName)}" inputmode="decimal" value="${quantity}" min="1" style="width: 50px; text-align: center; padding: 2px 5px; height: 28px;">
                                 <button type="button" class="btn btn-light btn-sm qty-increase" style="border: 1px solid #ced4da; padding: 2px 8px;" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity">
                                     <i class="feather icon-plus" style="font-size: 10px;"></i>
                                 </button>
@@ -1226,73 +1270,17 @@ PosnicPro.kot = {
     },
 
     updateTotalDisplay: function(saleId) {
-        // Collect all items with current quantities from UI
-        var itemQuantities = {};
-        $('.kot-item-qty-controls[data-sale-id="' + saleId + '"]').each(function() {
-            var itemId = $(this).data('item-id');
-            var qty = parseFloat($(this).find('.qty-input').val()) || 0;
-            itemQuantities[itemId] = qty;
+        // Preview only. Saving still reconciles the full order on the server.
+        const total = $('.kot-total-display').filter(function () { return this.dataset.saleId === String(saleId); });
+        let amount = 0;
+        total.closest('.kot-item').find('.kot-item-qty-controls').each(function () {
+            const qty = Number($(this).find('.qty-input').val());
+            const valid = Number.isFinite(qty) && qty > 0 && qty <= 100000;
+            $(this).find('.qty-input').attr('aria-invalid',String(!valid));
+            amount += valid ? qty * Number(this.dataset.itemPrice) : NaN;
         });
-
-        // Fetch order details to get item prices with tax/discounts
-        PosnicPro.get('sales/' + saleId, function(response) {
-            var total = 0;
-            
-            if (response.type === 'success' && response.data && response.data.items) {
-                var items = response.data.items;
-                
-                // Create a map of existing items for quick lookup
-                var existingItemIds = {};
-                items.forEach(function(item) {
-                    var itemId = item.item_id || '';
-                    existingItemIds[itemId] = item;
-                });
-                
-                // Calculate total for all items (existing + newly added)
-                for (var itemId in itemQuantities) {
-                    var qty = itemQuantities[itemId];
-                    
-                    if (qty > 0) {
-                        var finalPrice = 0;
-                        
-                        // Check if this is an existing item in the order
-                        if (existingItemIds[itemId]) {
-                            var item = existingItemIds[itemId];
-                            
-                            // Calculate final price with discounts and taxes
-                            /* One sum, in _priceFrom. This path keeps its own inputs:
-                               item_price as a fallback and an untyped tax read as
-                               exclusive - see the note on _priceFrom. */
-                            finalPrice = PosnicPro.kot._priceOfOrderLine(item);
-                            
-                            console.log('Existing Item - Final Price:', finalPrice, '- Qty:', qty);
-                        } else {
-                            // This is a newly added item, get price from data attribute
-                            finalPrice = parseFloat($('.kot-item-qty-controls[data-sale-id="' + saleId + '"][data-item-id="' + itemId + '"]').data('item-price')) || 0;
-                            console.log('New Item - Price from data:', finalPrice, '- Qty:', qty);
-                        }
-                        
-                        // Update the displayed price for this item
-                        $('.kot-item-price-display[data-sale-id="' + saleId + '"][data-item-id="' + itemId + '"]').text('₹' + finalPrice.toFixed(2));
-                        
-                        total += (qty * finalPrice);
-                    }
-                }
-            }
-
-            console.log('Total calculated:', total);
-            // Update total display
-            $('.kot-total-display[data-sale-id="' + saleId + '"] .kot-total-amount').text('₹' + total.toFixed(2));
-        }, function() {
-            // On error, use stored prices from data attributes
-            var total = 0;
-            $('.kot-item-qty-controls[data-sale-id="' + saleId + '"]').each(function() {
-                var qty = parseInt($(this).find('.qty-input').val()) || 0;
-                var price = parseFloat($(this).data('item-price')) || 0;
-                total += (qty * price);
-            });
-            $('.kot-total-display[data-sale-id="' + saleId + '"] .kot-total-amount').text('₹' + total.toFixed(2));
-        });
+        total.find('.kot-total-label').text(PosnicPro.i18n.t('lang_subtotal','Subtotal'));
+        total.find('.kot-total-amount').text(Number.isFinite(amount) ? PosnicPro.kot.tableMoney(amount) : '—');
     },
 
     addProductToKOT: function(saleId, itemId) {
@@ -1438,17 +1426,33 @@ PosnicPro.kot = {
     },
 
     saveQuantityChanges: function(saleId) {
+        const root = $('.kot-update-btn').filter(function () { return this.dataset.saleId === String(saleId); }).closest('.kot-item');
+        if (!root.length || root.data('savingQuantity')) return;
+        const seenAt = root.data('kotSeenAt');
+        PosnicPro.kot.updateTotalDisplay(saleId);
+        const invalid = root.find('.qty-input[aria-invalid=true]').first();
+        if (invalid.length) {
+            invalid.trigger('focus');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_enter_a_valid_quantity','Enter a valid quantity'));
+            return;
+        }
         var loader = $(".loader-table-kot-detail");
         if (loader.length === 0) loader = $("body");
         
         var spinner = $("<div class='loadingSpinner' style='position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); z-index:9999;'></div>");
         if (loader.css('position') === 'static') loader.css('position', 'relative');
         loader.append(spinner);
+        root.data('savingQuantity',true);
+        root.find('.kot-update-btn,.kot-discard-btn').prop('disabled',true);
+        function finish() {
+            spinner.remove();
+            root.removeData('savingQuantity').find('.kot-update-btn,.kot-discard-btn').prop('disabled',false);
+        }
 
         // Get current order details
         PosnicPro.get('sales/' + saleId, function(response) {
             if (response.type !== 'success') {
-                spinner.remove();
+                finish();
                 PosnicPro.alert('error', response.message || 'Failed to load order');
                 return;
             }
@@ -1457,10 +1461,17 @@ PosnicPro.kot = {
             var items = [];
             var newTotal = 0;
 
-            // Collect updated quantities from inputs (both existing and new items)
-            $('.kot-item-qty-controls[data-sale-id="' + saleId + '"]').each(function() {
+            if (!root[0].isConnected || (seenAt && Date.parse(data.order_revision || data.updated_date || data.created_date) > Date.parse(seenAt))) {
+                finish();
+                if (root[0].isConnected) PosnicPro.alert('error', PosnicPro.i18n.t('lang_items_changed','Items changed') + ' · ' + PosnicPro.i18n.t('lang_refresh_orders','Refresh orders'));
+                return;
+            }
+            PosnicPro.kot.updateTotalDisplay(saleId);
+            const changed = root.find('.qty-input[aria-invalid=true]').first();
+            if (changed.length) { finish(); changed.trigger('focus'); return; }
+            root.find('.kot-item-qty-controls').each(function() {
                 var itemId = $(this).data('item-id');
-                var newQty = parseFloat($(this).find('.qty-input').val()) || 1;
+                var newQty = Number($(this).find('.qty-input').val());
                 var savedLineId = $(this).attr('data-line-id');
                 var savedLine = null;
                 
@@ -1509,6 +1520,7 @@ PosnicPro.kot = {
                 url: 'sales/updateOrder',
                 data: JSON.stringify({
                     order_id: data._id || data.id || saleId,
+                    seen_at: seenAt || data.order_revision || data.updated_date || data.created_date,
                     items: items,
                     total_amount: newTotal,
                     status: data.sale_status || 'pending',
@@ -1521,7 +1533,7 @@ PosnicPro.kot = {
             };
 
             PosnicPro.put(params, function(res) {
-                spinner.remove();
+                finish();
                 if (res.type === 'success') {
                     if (PosnicPro.kotPrint) PosnicPro.kotPrint.afterSave(saleId);
                     // Refresh KOT details
@@ -1537,12 +1549,12 @@ PosnicPro.kot = {
                     PosnicPro.alert(res.type, res.message);
                 }
             }, function(xhr) {
-                spinner.remove();
-                var err = JSON.parse(xhr.responseText || '{}');
+                finish();
+                var err = xhr?.responseJSON || {};
                 PosnicPro.alert('error', err.message || 'Could not update quantities. Please try again.');
             });
         }, function(xhr) {
-            spinner.remove();
+            finish();
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_failed_to_load_order_details', 'Failed to load order details'));
         });
     },

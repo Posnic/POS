@@ -667,3 +667,37 @@
 }
 #kot-history-detail [data-confirm-cancel] { border-inline-start:4px solid var(--theme-danger-color,#f04438); }
 #kot-history-detail header button { max-width:48%; }
+
+/* Linked table editor. Keep draft actions distinct from whole-order actions. */
+#kot_table_details .kot-item :is(div.kot-total-display,span.kot-item-price-display) {
+    color:var(--theme-text-primary,#183047)!important;
+    font-variant-numeric:tabular-nums;
+}
+#kot_table_details .kot-item :is(.kot-discard-btn,.kot-discard-review button,[data-retry-dish-details],.kot-update-btn) {
+    color:var(--theme-text-primary,#183047)!important;
+    background:var(--theme-card-bg,#fff)!important;
+    border:1px solid var(--theme-border-color,#ccd4de)!important;
+    border-radius:8px!important;
+    min-height:44px!important;
+    padding-inline:14px;
+}
+#kot_table_details .kot-item button.btn.kot-update-btn {
+    background:var(--theme-text-primary,#183047)!important;
+    color:var(--theme-card-bg,#fff)!important;
+}
+#kot_table_details .kot-item :is(.kot-discard-btn,.kot-discard-review button,[data-retry-dish-details],.kot-update-btn):hover {
+    border-color:currentColor!important;
+    text-decoration:underline;
+}
+#kot_table_details .kot-item :is(button,.qty-input):focus-visible {
+    outline:2px solid var(--theme-text-primary,#183047)!important;
+    outline-offset:2px;
+}
+#kot_table_details .kot-item .qty-input[aria-invalid=true] {
+    border:2px solid var(--theme-danger-color,#b42318)!important;
+}
+#kot_table_details .kot-details-error {
+    border-inline-start:3px solid var(--theme-danger-color,#b42318);
+    padding-inline-start:10px;
+    margin-block:8px;
+}
