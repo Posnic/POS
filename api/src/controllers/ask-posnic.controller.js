@@ -3199,7 +3199,10 @@ class AskPosnicController {
             'Open Sales Reports and compare the hourly sales amounts for the period. ' + answer;
         if (peakDay)
           answer = 'Open Sales Reports and compare the daily totals for the period. ' + answer;
-        if (state === 'community') {
+        if (cashLines?.reviewOnly && ['community', 'unknown'].includes(state))
+          answer =
+            'Open New Sale and add the requested items.\nReview the quantities and total before payment. No bill was saved.';
+        else if (state === 'community') {
           if (cashLines?.holdRequested)
             answer =
               'In New Sale, add the items and choose Park Sale.\nResume the bill from Parked when ready to pay.';
