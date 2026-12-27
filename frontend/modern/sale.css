@@ -1227,6 +1227,39 @@
     .modern-sale #receipt-picker li button > :is(time,bdi) { justify-self:start; text-align:start; }
     .modern-sale #receipt-picker .receipt-lines button { scroll-margin-block:12px; }
 }
+@media (min-width:960px) {
+    .modern-sale #receipt-picker { width:min(60rem,96vw); }
+    .modern-sale #receipt-picker form {
+        grid-template-columns:repeat(2,minmax(0,1fr)) fit-content(24%) fit-content(18%) fit-content(18%);
+        margin-block:8px;
+    }
+    .modern-sale #receipt-picker form>button { align-self:end; padding-inline:12px; overflow-wrap:anywhere; }
+    .modern-sale #receipt-picker details:not([open]) { grid-column:auto; }
+    .modern-sale #receipt-picker details[open] { grid-row:2; }
+    .modern-sale #receipt-picker[open] ol li > button {
+        grid-template-columns:auto minmax(0,22fr) minmax(0,27fr) minmax(0,28fr) minmax(0,23fr);
+        align-items:center;
+        min-height:50px;
+        padding-block:9px;
+        border-radius:8px;
+    }
+    .modern-sale #receipt-picker li > button[aria-expanded]::before { grid-area:1 / 1; }
+    .modern-sale #receipt-picker li > button > bdi:first-child { grid-area:1 / 2; }
+    .modern-sale #receipt-picker li > button > bdi:nth-child(2) { grid-area:1 / 5; }
+    .modern-sale #receipt-picker li > button > bdi:nth-child(3) { grid-area:1 / 3; }
+    .modern-sale #receipt-picker li > button > time { grid-area:1 / 4; text-align:start; }
+}
+@media (min-width:761px) and (min-height:640px) {
+    .modern-sale #receipt-picker[open] { display:flex; flex-direction:column; }
+    .modern-sale #receipt-picker[open] > :not(ol) { flex-shrink:0; }
+    .modern-sale #receipt-picker ol:not(:empty) {
+        overflow:auto;
+        min-height:9rem;
+        margin-block:6px;
+        padding:6px;
+        grid-auto-rows:max-content;
+    }
+}
 .modern-sale #receipt-lookup { width:min(26rem,95vw); overflow-wrap:anywhere; }
 .modern-sale #receipt-drawer-check:not([hidden]) {
     display:grid; gap:8px; margin-block-start:14px; padding-block-start:12px;

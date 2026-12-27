@@ -44,12 +44,45 @@ module.exports=async function checkout(page,db,session){
         const list='#receipt-picker';
         await wait(list+' li button');
         assert.equal(await page.$$eval(list+' li',els=>els.length),10);
+        const receiptPage=async(size,index)=>page.waitForFunction((size,index)=>{
+            const rows=document.querySelectorAll('#receipt-picker li > button');
+            return rows.length===size && rows[index]===document.activeElement;
+        },{timeout:5500},size,index);
+        if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'first-page.png')});
+        await press('ArrowDown');
+        await receiptPage(10,0);
+        await press('ArrowDown');
+        await receiptPage(10,1);
+        await press('PageDown');
+        await receiptPage(2,1);
+        await press('ArrowUp');
+        await receiptPage(2,0);
+        await press('PageUp');
+        await receiptPage(10,0);
+        // Opening the last visible receipt should expose the first item without
+        // requiring a mouse wheel or taking focus away from the receipt.
+        for(let i=1;i<10;i++)await press('ArrowDown');
+        await receiptPage(10,9);
+        await press('Enter');
+        await wait(list+' li:last-child .receipt-lines div');
+        const itemVisible=await page.$eval(list+' li:last-child .receipt-lines div',item=>{
+            const box=item.getBoundingClientRect(),area=item.closest('ol').getBoundingClientRect();
+            return box.top>=area.top && box.bottom<=area.bottom+1;
+        });
+        if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'last-row.png')});
+        assert.ok(itemVisible,'First receipt item below the last row must be visible');
+        await receiptPage(10,9);
+        await press('Enter');
+        for(let i=1;i<10;i++)await press('ArrowUp');
+        await press('ArrowUp');
+        await wait(list+' input[name=number]:focus');
         await page.click(list+' footer button:last-child');
         await page.waitForFunction(()=>document.querySelectorAll('#receipt-picker li').length===2,{timeout:5000});
         await page.click(list+' input[name=number]');await type('B.100');await press('Enter');
         await wait(list+' li button');
         assert.equal(await page.$$eval(list+' li',els=>els.length),1);
-        await tabTo(list+' li button');await press('Enter');
+        await receiptPage(1,0);
+        await press('Enter');
         await wait('#receipt-picker .receipt-lines div');
         if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'history.png')});
         assert.match(await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText),/2 × Croissant/);
@@ -86,6 +119,10 @@ module.exports=async function checkout(page,db,session){
             await page.click('#browse-receipts');
             await wait(list+' li button');
             await page.type(list+' input[name=customer]','ple 11');
+            await press('ArrowDown');
+            await receiptPage(1,0);
+            await press('ArrowUp');
+            await wait(list+' input[name=customer]:focus');
             await page.click(list+' .primary');
             await wait(list+' li button');
             assert.equal(await page.$$eval(list+' li',els=>els.length),1);

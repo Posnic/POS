@@ -47,9 +47,19 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     next.textContent=t('lang_next_page','Next page');
     const count=new Intl.NumberFormat(locale);
     const amount=(policy,value)=>receiptAmount(locale,policy,value,digits);
-    let version=0,page=1,retryPage;
+    for(const [button,key] of [[prev,'PageUp'],[next,'PageDown']]){
+        button.setAttribute('aria-keyshortcuts',key);
+        button.title=button.textContent+' · '+key;
+    }
+    let version=0,page=1,retryPage,requestedRow=0,searchField=fields.number;
+    const rowAt=index=>rows.children[index]?.firstElementChild;
+    for(const field of [fields.number,fields.customer]){
+        on(field,'focus',()=>{searchField=field;});
+        on(field,'blur',()=>{requestedRow=0;});
+    }
     function resetResults(){
         ++version;
+        requestedRow=0;
         retryPage=null;
         rows.replaceChildren();
         footer.hidden=true;
@@ -66,8 +76,9 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         get('button').focus();
         return true;
     }
-    async function query(target,restore){
+    async function query(target,restore,position=0){
         resetResults();
+        requestedRow=position;
         const current=version;
         status.textContent=t('lang_loading_3','Loading…');
         rows.setAttribute('aria-busy','true');
@@ -136,14 +147,18 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 info.append(t('lang_return_amount','Return amount')+' · ',value);
                                 detail.append(info);
                             }
-                            if(full)return;
-                            detail.append(...record.lines.map(line=>{
+                            if(!full)detail.append(...record.lines.map(line=>{
                                 const row=document.createElement('div');
                                 const product=document.createElement('bdi');
                                 product.textContent=line.name || '—';
                                 row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
                                 return row;
                             }));
+                            // Reveal the start of the receipt, even on the last row. A slow
+                            // response must not pull the cashier back to a previous receipt.
+                            if(document.activeElement===button)
+                                detail.firstElementChild?.scrollIntoView({block:'nearest'});
+                            if(full)return;
                             // A failed optional return check never hides a readable receipt.
                             if(returnAction){
                                 const start=await returnAction(record).catch(()=>null);
@@ -210,7 +225,9 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
             prev.disabled=page<=1;
             next.disabled=page>=result.total_pages;
             get('footer bdi').textContent=count.format(page)+' / '+count.format(result.total_pages);
-            if(!result.list.length && page>1)return query(1,restore);
+            if(!result.list.length && page>1)return query(1,restore,requestedRow);
+            if(requestedRow && document.activeElement===searchField)
+                rowAt(Math.min(requestedRow,rows.children.length)-1)?.focus();
             return current;
         }catch(reason){
             if(!dialog.open||version!==current||denied(reason))return;
@@ -221,11 +238,15 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
             if(document.activeElement===status || document.activeElement===document.body)
                 get('.primary').focus();
         }finally{
-            if(dialog.open&&version===current)rows.removeAttribute('aria-busy');
+            if(dialog.open && version===current){
+                requestedRow=0;
+                rows.removeAttribute('aria-busy');
+            }
         }
     }
     on(trigger,'click',()=>{
         form.hidden=false;
+        searchField=fields.number;
         form.reset();
         more.open=!!lookup && window.matchMedia('(min-width:541px)').matches;
         get('summary').textContent=labels.slice(2).join(' · ');
@@ -243,10 +264,46 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     on(get('form button'),'click',()=>{form.reset();get('summary').textContent=labels.slice(2).join(' · ');query(1);});
     // Editing a filter clears the failed page in resetResults. Retrying
     // unchanged filters must resume the page the cashier asked for.
-    on(form,'submit',event=>{event.preventDefault();query(retryPage??1);});
+    function searchRows(target,position=1){
+        searchField.focus({preventScroll:true});
+        if(rows.hasAttribute('aria-busy'))requestedRow=position;
+        else void query(target,undefined,position);
+    }
+    on(form,'submit',event=>{
+        event.preventDefault();
+        if(!event.isComposing)searchRows(retryPage??1);
+    });
     on(fields.sort,'change',()=>query(1));
-    on(prev,'click',()=>{status.focus();query(page-1);});
-    on(next,'click',()=>{status.focus();query(page+1);});
+    on(prev,'click',()=>searchRows(page-1));
+    on(next,'click',()=>searchRows(page+1));
+    on(dialog,'keydown',event=>{
+        if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || form.hidden)return;
+        const field=event.target===fields.number || event.target===fields.customer;
+        const item=event.target.closest('li > button');
+        const key=event.key;
+        // Leave dates, sorting and nested return or retry buttons alone.
+        if(key==='PageDown' || key==='PageUp'){
+            const forward=key==='PageDown';
+            if(footer.hidden || (!item && !field && !footer.contains(event.target)) ||
+                (forward?next:prev).disabled)return;
+            event.preventDefault();
+            if(!event.repeat)searchRows(page+(forward?1:-1),
+                item?Array.from(rows.children).indexOf(item.parentElement)+1:1);
+        }else if(key==='ArrowDown' && field){
+            event.preventDefault();
+            if(rows.children.length)rowAt(0).focus();
+            else searchRows(retryPage??1,requestedRow+1);
+        }else if(key==='ArrowUp' && field && requestedRow){
+            event.preventDefault();
+            requestedRow--;
+        }else if(item && (key==='ArrowUp' || key==='ArrowDown')){
+            event.preventDefault();
+            const row=item.parentElement;
+            if(key==='ArrowUp')(row.previousElementSibling?.firstElementChild || searchField).focus();
+            else row.nextElementSibling?.firstElementChild.focus();
+        }
+    });
     return {trigger,dialog,async refresh(id){
         if(!dialog.open)return;
         const top=dialog.scrollTop,offset=rows.scrollTop;
