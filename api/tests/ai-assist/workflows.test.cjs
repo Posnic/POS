@@ -78682,6 +78682,140 @@ test('successive discounted refunds conserve paid tax, register cash and stock t
   }
 });
 
+for (const first of ['Coke', 'Chips'])
+  test(
+    'mixed discounted refunds reconcile cash and sales after each return starting with ' + first,
+    async () => {
+      await setMode('ask');
+      await db
+        .collection('ask_posnic_preferences')
+        .updateOne(
+          { license: String(license) },
+          {
+            $addToSet: {
+              allowed_actions: { $each: ['sale_checkout', 'sale_draft', 'sale_refund'] },
+            },
+          },
+          { upsert: true }
+        );
+      const customer = new ObjectId();
+      await db.collection('customers').insertOne({ ...scope, _id: customer, name: 'Walk-in' });
+      const register = new ObjectId(),
+        tills = db.collection('cashregister');
+      const till = (
+        await tills.insertOne({
+          ...scope,
+          register_id: register,
+          register_status: 'Opened',
+          current_user_id: owner,
+          lock_device_id: require('../../src/utils/device-id.util').getRequestDeviceId({
+            ip: '127.0.0.1',
+            headers: { 'user-agent': 'node' },
+          }),
+          register_opendate: new Date(Date.now() - 60000),
+          register_sales: [],
+          opening_float: 100,
+        })
+      ).insertedId;
+      const repo = new (require('../../src/repositories/register.repository'))();
+      await db
+        .collection('branches')
+        .updateOne(
+          { _id: branch },
+          {
+            $set: {
+              default_customer: customer,
+              currency: 'INR',
+              roundOff: false,
+              cash_register_enable: true,
+              register: [{ register_id: register }],
+              stock_management: true,
+            },
+          }
+        );
+      const id = await item('COLA', {
+        name: 'Coke',
+        selling_price: 39.99,
+        tax: 18,
+        tax_type: 'exclusive',
+        available_quantity: 10,
+      });
+      const chips = await item('CHIPS', {
+        name: 'Chips',
+        selling_price: 19.96,
+        tax: 5,
+        tax_type: 'exclusive',
+        available_quantity: 10,
+        unit: 'packet',
+      });
+      const start = await ask('Create a bill for 3 Coke and 3 packets of chips.');
+      const cart = await post('checkout/preview', { lines_text: start.action.lines_text });
+      const draft = await post('ask', {
+        question: 'Apply a 5% discount and complete the sale.',
+        conversation_id: start.conversation_id,
+        checkout_draft: {
+          branch_id: String(branch),
+          lines_text: cart.payload.lines.map((l) => l.qty + ' x ' + l.item_id).join('\n'),
+        },
+      });
+      assert.equal(draft.receipt_summary.total, 194.22);
+      assert.ok(draft.cash_review);
+      const confirm = () =>
+        post('cash-sales/' + draft.cash_review + '/confirm', {
+          revision: draft.revision,
+          cash_received: '200',
+        });
+      const paid = await confirm();
+      const retry = await confirm();
+      assert.equal(paid.sales_id, retry.sales_id);
+
+      const route = 'receipts/' + paid.sales_id + '/refund-';
+      // 3 x 39.99 x 1.18 + 3 x 19.96 x 1.05, with a 5% bill discount.
+      let cents = 19422;
+      const quantities = { Coke: 7, Chips: 7 };
+      for (let i = 0; i < 6; i++) {
+        const name = i < 3 ? first : first === 'Coke' ? 'Chips' : 'Coke';
+        const reply = await ask('Return 1 ' + name + ' from the last receipt');
+        assert.ok(reply.refund_request, reply.answer);
+        const plan = await post(route + 'preview', {
+          ...reply.refund_request,
+          refund_turn: reply.refund_turn,
+        });
+        const expected = (
+          first === 'Coke'
+            ? [4483, 4483, 4483, 1991, 1992, 1990]
+            : [1991, 1992, 1990, 4483, 4484, 4482]
+        )[i];
+        assert.equal(plan.return_amount, expected / 100);
+        const accept = () =>
+          post(route + 'confirm', { review_id: plan.review_id, return_register_id: String(till) });
+        await accept();
+        await accept();
+        cents -= expected;
+        quantities[name]++;
+        const bill = await db.collection('sales').findOne(scope);
+        const session = await tills.findOne({ _id: till });
+        assert.equal(bill.return_refund_transactions.length, i + 1);
+        assert.equal(repo._expectedCashAtClose(session), (10000 + cents) / 100);
+        assert.equal(bill.items_total, cents / 100);
+        assert.equal(
+          (await db.collection('items').findOne({ _id: id })).available_quantity,
+          quantities.Coke
+        );
+        assert.equal(
+          (await db.collection('items').findOne({ _id: chips })).available_quantity,
+          quantities.Chips
+        );
+        assert.ok(
+          (await ask('what is the sales today ?')).answer.includes(
+            'INR ' + (cents / 100).toFixed(2)
+          )
+        );
+      }
+      assert.equal(cents, 0);
+    }
+  );
+
 test('mixed tax split checkout reconciles the bill discount, payment retry and partial refund',async()=>{
   await setMode('ask');
   const customer=new ObjectId();
