@@ -2097,14 +2097,24 @@ class AskPosnicController {
         !req.body.period &&
         preferences.store_conversations &&
         daily.totalChoice(question);
+      const basisReply =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        preferences.store_conversations &&
+        !req.body.period &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        require('../services/ai-assist-income-language').basisReply(question);
       const choiceContext =
-        selection &&
+        (selection || basisReply) &&
         (await platform.previousAnswer(req, req.body.conversation_id, {
           requireLastMessage: true,
         }));
       const selectedReport =
         choiceContext &&
-        daily.resolveTotalChoice(selection, choiceContext, String(req.tenantContext.branchId));
+        (basisReply
+          ? earnings.refineBasis(basisReply, choiceContext, String(req.tenantContext.branchId))
+          : daily.resolveTotalChoice(selection, choiceContext, String(req.tenantContext.branchId)));
       let requestedProduct = reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
@@ -5901,6 +5911,13 @@ class AskPosnicController {
             : null,
           followup.includeSales
         );
+        if (
+          followup.expenseRefinement &&
+          intent === 'profit' &&
+          answer.includes_cash_book === false &&
+          answer.metrics?.length
+        )
+          answer.answer += '\nThis outlet excludes Cash Book expenses from profit.';
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
         if (measureRange) period = 'custom';

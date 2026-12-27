@@ -80504,6 +80504,85 @@ test('paired earnings choices distinguish question order from named answers and 
     assert.equal(totalChoice(text), null);
 });
 
+test('earnings basis replies keep the prior full day and reload costs and outlet policy', async (t) => {
+  await useDailyReportClock(t);
+  const branches = db.collection('branches');
+  const old = await branches.findOneAndUpdate(
+    { _id: branch },
+    { $set: { pl_include_cashbook: true } }
+  );
+  t.after(() =>
+    branches.updateOne(
+      { _id: branch },
+      Object.hasOwn(old, 'pl_include_cashbook')
+        ? { $set: { pl_include_cashbook: old.pl_include_cashbook } }
+        : { $unset: { pl_include_cashbook: '' } }
+    )
+  );
+  const date = require('moment-timezone')
+    .tz('Asia/Kolkata')
+    .startOf('day')
+    .subtract(1, 'day')
+    .toDate();
+  await db
+    .collection('sales')
+    .insertOne({
+      ...scope,
+      date,
+      sale_process: 'Add',
+      payment_status: 'Paid',
+      payment_mode: 'Cash',
+      sales_total: 220,
+      items_total: 220,
+      total_companyprice: 40,
+      tax: 10,
+    });
+  const first = await ask('sales yesterday');
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  await db.collection('expenses').insertOne({ ...scope, date, amount: 15 });
+  const net = await chat('and after expenses?');
+  assert.equal(net.period, 'yesterday');
+  assert.match(net.answer, /155.00/);
+  assert.match((await chat('before expenses?')).answer, /170.00/);
+  await branches.updateOne({ _id: branch }, { $set: { pl_include_cashbook: false } });
+  assert.match(
+    (await chat('how much did we actually keep?')).answer,
+    /170.00.*\n.*excludes Cash Book/
+  );
+  await branches.updateOne({ _id: branch }, { $set: { pl_include_cashbook: true } });
+  await db
+    .collection('users')
+    .updateOne({ _id: owner }, { $set: { 'access.expense.read': false } });
+  const denied = await chat('after expenses?');
+  assert.match(denied.answer, /permission/);
+  assert.deepEqual(denied.metrics, []);
+  assert.ok(!denied.earnings_export && !denied.presentation);
+});
+test('earnings basis replies do not replace limited receipt lists, tenders or hours with unfiltered totals', async () => {
+  for (const question of [
+    'show yesterday cash sales',
+    'show last 3 sales',
+    'Show gross profit yesterday from 9am to 5pm',
+  ]) {
+    const first = await ask(question);
+    const r = await post('ask', {
+      question: 'and after expenses?',
+      conversation_id: first.conversation_id,
+    });
+    assert.equal(r.intent, 'clarification', r.answer);
+    assert.ok(!r.metrics && !r.earnings_export && !r.presentation);
+  }
+  const { basisReply } = require('../../src/services/ai-assist-income-language');
+  for (const text of [
+    'after expenses for Jamie',
+    'after expenses last year',
+    'after expenses cash only',
+    'send profit after expenses',
+    'exclude rent',
+  ])
+    assert.equal(basisReply(text), null);
+});
+
 test('short daily total choices keep only the immediately requested day and original chat text',async t=>{
   await useDailyReportClock(t);
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');

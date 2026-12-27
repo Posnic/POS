@@ -396,4 +396,56 @@ async function read(
   result.includes_cash_book = include;
   return result;
 }
-module.exports = { intents, read, checkExport, permitted };
+function refineBasis(intent, previous, branch) {
+  const scope = previous?.scope;
+  const list = previous?.intent === 'recent_sales';
+  const sales = list || ['sales', 'recorded_total'].includes(previous?.intent);
+  if (!sales && !['profit', 'gross_profit'].includes(previous?.intent)) return null;
+  const period = previous.period;
+  if (
+    !scope?.branch_id ||
+    scope.branch_id !== branch ||
+    !scope.from ||
+    !scope.to ||
+    ![
+      'today',
+      'yesterday',
+      'week',
+      'month',
+      'year',
+      'last_week',
+      'last_month',
+      'last_year',
+    ].includes(period) ||
+    previous.sales_hours ||
+    scope.tender ||
+    scope.measure ||
+    (sales &&
+      (!previous.sales_export ||
+        previous.sales_export.tender ||
+        (list
+          ? !previous.recent_sales?.periodList ||
+            previous.recent_sales.single ||
+            previous.customer_id ||
+            previous.recent_sales.outstanding ||
+            scope.invoice_selector ||
+            previous.receipt_context ||
+            !previous.recent_sales.day
+          : scope.period_label !== period)))
+  ) {
+    const metric = intent === 'profit' ? 'net profit' : 'gross profit';
+    return {
+      clarification:
+        'I can’t apply those filters to ' + metric + '. Choose a full outlet report instead.',
+      suggestions: ['today', 'yesterday'].map((day) => 'Show ' + metric + ' ' + day),
+    };
+  }
+  return {
+    intent,
+    period,
+    receiptBranch: branch,
+    expenseRefinement: true,
+    ...(previous.paired_sales ? { includeSales: 'en' } : {}),
+  };
+}
+module.exports = { refineBasis, intents, read, checkExport, permitted };
