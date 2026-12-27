@@ -53923,6 +53923,7 @@ test('calendar visits count separate local shopping days and retain the report o
 });
 
 test('shopping days reconcile inactive and frequent customers with outlet access and history',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   const cutoff=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(3,'months');
@@ -65780,7 +65781,8 @@ test('quantity promotion approvals and till reconciliation',async()=>{
  if(process.env.QUANTITY_PROOF)fs.writeFileSync(process.env.QUANTITY_PROOF,JSON.stringify(runs,null,2));
 });
 
-test('staff activity reports isolate shifts, approvals, audit events and repeated overrides',async()=>{
+test('staff activity reports isolate shifts, approvals, audit events and repeated overrides',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
  const person=new ObjectId();
@@ -65991,7 +65993,8 @@ test('commission estimates keep one seller across rate and date changes, ambigui
  assert.deepEqual(await db.collection('sales').find({_id:{$in:sales.map(r=>r._id)}}).sort({_id:1}).toArray(),sales);
 });
 
-test('staff sales reconcile timecards, refunds, commission rounding, exclusions and permissions',async()=>{
+test('staff sales reconcile timecards, refunds, commission rounding, exclusions and permissions',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true,'access.sales.read':true}});
  await users.updateOne({_id:cashier},{$set:{username:'Ravikant'}});
@@ -66130,6 +66133,7 @@ test('busy outlet shows the latest denied requests with exact scoped totals and 
 });
 
 test('receipt exceptions preserve after-hours evidence without reporting unreliable balances',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.read':true}});
   const sales=db.collection('sales');
   const closing=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month').hour(18);
