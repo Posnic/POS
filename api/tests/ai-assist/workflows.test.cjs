@@ -52476,6 +52476,27 @@ test('credit transaction choices preserve outlet periods, distinguish card tende
   assert.deepEqual(await snapshot(),before);
 });
 
+test('unverified Cloud access keeps credit and stock guidance useful without disclosing data or saving items',async()=>{
+  cloud=false;subscriptionState='unknown';
+  const snapshot=()=>Promise.all(['items','sales','receivings','assist_proposals'].map(name=>db.collection(name).find({}).toArray()));
+  const before=await snapshot();
+  const query='Identify all transactions paid with credit during this month.';
+  for(const [choice,expected] of [['Supplier purchases on account',/On account/],['Customer credit sales',/recorded as Credit/],['Credit card payments',/Credit Card payments/]]){
+    const menu=await ask(query);
+    for(const question of [choice,'last month']){
+      const res=await post('ask',{question,conversation_id:menu.conversation_id});
+      assert.match(res.answer,expected);
+      assert(!res.presentation&&!res.recent_sales&&!res.proposal&&!res.action&&!res.cloud_offer);
+    }
+  }
+  const created=await ask('add coke to the items price 40rs plus tax');
+  assert.match(created.answer,/Nothing was added.*Cloud.*\n.*coke.*INR 40.*exclusive/i);
+  assert(!created.proposal&&!created.action&&!created.cloud_offer);
+  const damage=await ask('What items got damaged this week?');
+  assert.match(damage.answer,/Stock Logs/);
+  assert(!damage.presentation&&!damage.cloud_offer);
+  assert.deepEqual(await snapshot(),before);
+});
 test('on account purchases use original payment terms and the outlet calendar without offering settlement',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true,'access.receiving.read':true}});
