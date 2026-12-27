@@ -66251,6 +66251,13 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
   await post('ask',{question},{bearer:staffToken,status:403});
   runs.push({question,reply});
  }
+ for(const q of ['Can you list the secure tasks that staff members carry out last month?', 'Show restricted operations performed by employees last month']){
+   const reply=await ask(q);
+   assert.equal(reply.intent,'sensitive_activity',reply.answer);
+   assert.deepEqual(reply.presentation.rows,runs[2].reply.presentation.rows);
+   assert.doesNotMatch(JSON.stringify(reply),/INTERNAL_ONLY/);
+   await post('ask',{question:q},{bearer:staffToken,status:403});
+ }
  assert.match(runs[0].reply.answer,/450 completed minutes/);
  assert.deepEqual(runs[0].reply.presentation.rows[1],['Mira',local.format('YYYY-MM-DD')+' 22:00',local.clone().add(1,'day').format('YYYY-MM-DD')+' 06:00','450 min']);
  assert.deepEqual(runs[3].reply.presentation.rows,[[local.format('YYYY-MM-DD'),'Mira','3','2']]);

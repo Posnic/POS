@@ -47,7 +47,13 @@ function intentFrom(text) {
     /\bprice overrides?\b/i.test(text)
   )
     return 'override_activity';
-  if (/\bsensitive (?:operations?|actions?|events?)\b/i.test(text)) return 'sensitive_activity';
+  if (
+    /\bsensitive (?:operations?|actions?|events?)\b/i.test(text) ||
+    /^(?:(?:can|could|would) you )?(?:please )?(?:list|show|find|display)(?: me)? (?:the |all )?(?:secure|sensitive|restricted) (?:tasks|operations|actions|events) (?:(?:performed|carried out|done) by |(?:that )?)(?:employees?|staff(?: members?)?|cashiers?|operators?)(?: (?:carry out|carried out|perform|performed|do|did))?(?: today| yesterday| (?:this|last) (?:week|month|year))?[?.!]*$/i.test(
+      text.trim().replace(/\s+/g, ' ')
+    )
+  )
+    return 'sensitive_activity';
   if (/\boperational audit\b/i.test(text)) return 'operational_audit';
   if (
     /\b(?:employee|staff|team|cashier|operator)s? (?:activity|activities|action log)\b/i.test(
