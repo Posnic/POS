@@ -46,6 +46,14 @@
   {
     "page": "settings/cashbook",
     "operation": "get_expenses",
+    "aliases": ["expense entry"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book and choose Money Out.\nCheck the amount and category before saving."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
     "directions": "Open Cash Book. Choose Money Out for an expense or Money In for money received.",
     "aliases": ["cash book", "cashbook", "record an expense", "record a cash movement", "money out", "money in"],
     "guide": "Open Cash Book to record money received or spent outside sales. Choose Money Out for an expense or Money In for a receipt. Check the amount and category before saving. These entries do not adjust the expected cash in an open register."

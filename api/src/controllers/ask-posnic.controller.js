@@ -2367,7 +2367,11 @@ class AskPosnicController {
           String(req.tenantContext.branchId)
         )
           ? 'low stock'
-          : undefined;
+          : !req.assistAccess.cloud &&
+              req.assistAccess.state === 'community' &&
+              expenses.matches(question)
+            ? 'expense entry'
+            : undefined;
         const answer = guideDestination
           ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
           : await directory.answer(req, question);

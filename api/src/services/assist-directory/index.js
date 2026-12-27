@@ -93,6 +93,12 @@ function permittedDirections(user, route, text, workflow, features) {
 function directionDestination(question) {
   const topic = directionQuestion(question);
   if (
+    /^how (?:to|(?:do|can) (?:i|we)) (?:record|add|enter|log|post) (?:an? )?(?:(?!purchase |supplier |item |product )[a-z]+ )?expense$/.test(
+      topic
+    )
+  )
+    return 'expense entry';
+  if (
     /^how (?:to|(?:do|can) (?:i|we)) (?:restock|replenish) (?:an? (?:item|product)|items|products)$/.test(
       topic
     )

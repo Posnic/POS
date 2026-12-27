@@ -55266,6 +55266,7 @@ test('operator metrics retain employee grouping even when the planner proposes o
 });
 
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),expenses=db.collection('expenses');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
   const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
@@ -55286,6 +55287,10 @@ test('expense reports reconcile money out and compare categories to prior median
     await post('ask',{question},{bearer:staffToken,status:403});
     runs.push({question,reply});
   }
+  const costs=await ask('Show me the cost differences from this month and last month.');
+  assert.equal(costs.intent,'expense_comparison');
+  assert.deepEqual(costs.presentation.rows,runs[1].reply.presentation.rows);
+  assert.equal((await ask('Point out any costs that are not needed or are way too high.')).intent,'expense_outliers');
   assert.ok(runs[0].reply.answer.includes('INR 324.99 across 3 entries. Largest category was Rent (INR 225.00).'));
   assert.ok(runs[0].reply.answer.includes('KWD 12.345 across 1 entry.'));
   assert.ok(runs[1].reply.answer.includes('INR 324.99, down 125.01 from 450.00 in the previous period.'));
@@ -56635,6 +56640,46 @@ test('Cash Book decisions recheck active policy before changing a pending review
   if(process.env.ASSIST_EXPENSE_RECHECK)fs.writeFileSync(process.env.ASSIST_EXPENSE_RECHECK,JSON.stringify({
     question,answer:draft.answer,stats:draft.presentation.stats,states,final:after.state,expenseCount:initial.length
   },null,2));
+});
+
+test('manual expense directions explain the Cash Book step without submitting anything',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
+  cloud=false;
+  for(const question of ['Log five thousand rupees as an electricity cost.','How do I add an electricity expense?']){
+    const reply=await ask(question);
+    assert.match(reply.answer,/Cash Book.*Money Out/);
+    assert(!reply.expense_review&&!reply.action&&!reply.proposal);
+  }
+  assert.equal(await db.collection('expenses').countDocuments(scope),0);
+});
+
+test('spoken rupee costs require one exact amount and a matching outlet currency',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true},'access.report.read':true}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
+  const ledger=db.collection('expenses'),before=await ledger.find(scope).toArray();
+  const q='Log five thousand rupees as an electricity cost.';
+  for(const [question,expected] of [[q,'5000.00'],['Record 250 rupees as a courier expense','250.00'],
+    ['Enter twenty-five rupees for a cleaning cost','25.00']]){
+    const r=await ask(question);
+    assert.equal(r.intent,'expense_action',r.answer);
+    assert.deepEqual(r.presentation.stats[1],['Amount','INR '+expected]);
+    const cancellation=await post('expenses/decision',{review:r.expense_review,decision:'cancel'});
+    assert.equal(cancellation.cancelled,true);
+  }
+  for(const question of ['Log -25 rupees as a cleaning cost','Log one or two rupees as a fuel cost','Log 500 rupees as a courier cost yesterday','What did Tea cost?']){
+    const answer=await ask(question);
+    assert.notEqual(answer.intent,'profit');
+    assert(!answer.expense_review);
+  }
+  const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'currency')?{$set:{currency:original.currency}}:{$unset:{currency:''}}));
+  await outlets.updateOne({_id:branch},{$set:{currency:'USD'}});
+  const foreign=await ask(q);
+  assert.equal(foreign.intent,'expense_help');
+  assert(!foreign.expense_review);
+  assert.deepEqual(await ledger.find(scope).toArray(),before);
 });
 
 test('Cash Book expense review enforces approval, cancellation and exactly one debit on retry',async()=>{

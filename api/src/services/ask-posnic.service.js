@@ -1060,11 +1060,7 @@ function intentFrom(question) {
     return 'unknown';
   // Match complete words across scripts. An English stem inside a product
   // name or a verb in another language is not a financial request.
-  if (
-    /(?<![\p{L}\p{M}\p{N}_])(?:profits?|profitability|costs?|costing)(?![\p{L}\p{M}\p{N}_])/u.test(
-      text
-    )
-  )
+  if (/(?<![\p{L}\p{M}\p{N}_])(?:profits?|profitability)(?![\p{L}\p{M}\p{N}_])/u.test(text))
     return 'profit';
   // A shop-wide total cannot answer a question about a particular product.
   if (product && /\b(?:sales?|sold|revenue|takings)\b/.test(text)) return 'unknown';
