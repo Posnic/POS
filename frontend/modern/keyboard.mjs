@@ -349,10 +349,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             search.focus();
             return;
         }
-        if(vertical){
+        const jump=['Home','End','PageUp','PageDown'].includes(key);
+        if(vertical || jump){
+            if(jump && [...bindings.mapping().values()].includes(bindings.chord(e)))return;
             e.preventDefault();
-            const next=(key==='ArrowUp'?current.previousElementSibling:current.nextElementSibling)||current;
-            selectRow(next);
+            selectRow(basketTarget(current,key));
             qty()?.focus({preventScroll:true});
             return;
         }
@@ -376,6 +377,24 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(focused && lines.childElementCount)qty()?.focus({preventScroll:true});
         else if(!focused)search.focus();
     });
+    function basketTarget(current,key){
+        if(key==='Home')return lines.firstElementChild;
+        if(key==='End')return lines.lastElementChild;
+        const up=key==='ArrowUp' || key==='PageUp';
+        const sibling=up?'previousElementSibling':'nextElementSibling';
+        let row=current[sibling]||current;
+        if(key==='ArrowUp' || key==='ArrowDown')return row;
+        // Keep one row of context. Translated names and units can make
+        // neighbouring rows different heights, even in the same basket.
+        const origin=current.getBoundingClientRect();
+        const height=lines.clientHeight;
+        while(row[sibling]){
+            const box=row[sibling].getBoundingClientRect();
+            if((up?origin.bottom-box.top:box.bottom-origin.top)>height)break;
+            row=row[sibling];
+        }
+        return row;
+    }
     function selectRow(row){
         const old=get('.lines [data-current]');
         if(old!==row){
@@ -443,7 +462,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     let pricing=false;
     function resetHelp(){
         const target=document.activeElement;
-        const text=lines.contains(target) && target.matches('[role=spinbutton],.edit-quantity') ? editing : instructions;
+        const onLine=lines.contains(target) && target.matches('[role=spinbutton],.edit-quantity,.edit-weight');
+        const paging=onLine && lines.scrollHeight>lines.clientHeight;
+        const text=onLine ? (paging?keys('PgUp PgDn')+' · ':'')+editing : instructions;
         if(help.textContent!==text)help.textContent=text;
     }
     const clearQuery=make('button','clear-query',t('lang_assist_clear_search','Clear search'));

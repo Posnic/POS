@@ -16,6 +16,37 @@ module.exports=async function findReturn(page,{db}){
         await page.waitForFunction(n=>document.querySelectorAll('.lines > div').length===n &&
             document.querySelector('#kb-save:enabled'),{timeout:8000},i+1);
     }
+    // Inspect a long basket before paying. Page movement is by visible rows,
+    // and must not change the order or edit the wrong quantity.
+    const selected=()=>page.$eval('.lines',list=>{
+        const row=list.querySelector('[data-current]');
+        const rect=row.getBoundingClientRect(),box=list.getBoundingClientRect();
+        return {
+            index:[...list.children].indexOf(row),
+            focused:row.contains(document.activeElement),
+            visible:rect.top>=box.top-1 && rect.bottom<=box.bottom+1
+        };
+    });
+    for(const layout of ['modern','keyboard']){
+        await page.select('.layout-choice',layout);
+        await press('F2');await wait('#product-query:focus');
+        await press('Home');
+        assert.deepEqual(await selected(),{index:0,visible:true,focused:true});
+        await press('PageDown');
+        const middle=await selected();
+        assert.ok(middle.index>1 && middle.index<codes.length-1 && middle.visible && middle.focused);
+        await shot('basket-'+layout);
+        await press('PageUp');
+        assert.deepEqual(await selected(),{index:0,visible:true,focused:true});
+        await press('End');
+        assert.deepEqual(await selected(),{index:codes.length-1,visible:true,focused:true});
+        await press('Escape');await wait('#product-query:focus');
+        await page.keyboard.type('juice');
+        await press('Home');
+        assert.equal(await page.$eval('#product-query:focus',el=>el.selectionStart),0);
+        assert.equal((await selected()).index,codes.length-1);
+        await press('Escape');
+    }
     await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
     await wait('#sale-cart .receipt-number');
     await page.click('.kb-extra summary');await page.click('#browse-receipts');
