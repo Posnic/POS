@@ -132,6 +132,86 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
     const count=await tickets.countDocuments();
     await visit(true,409);
+    // Only the isolated local dining fixture reaches this point. Insert a
+    // known oldest order that a first-page-only history cannot discover.
+    const ids=Array.from({length:1001},()=>new shop._id.constructor());
+    const oldest='Patio '+String(ids[0]).slice(-8);
+    const fixtureRows=ids.map((_id,i)=>({...base,_id,sales_id:'QA-'+String(ids[0]).slice(-8)+'-'+i,
+        table_number:i===1000?oldest:String(50+i%16),
+        date:new Date(now.getTime()-(i+1)*1000),created_date:new Date(now.getTime()-(i+1)*1000)}));
+    try{
+        await tickets.insertMany(fixtureRows);
+        const loaded=page.waitForResponse(r=>new URL(r.url()).searchParams.get('kot_tables')==='true');
+        await page.goto(origin+'/public/dashboard.html#/kothistory',{waitUntil:'domcontentloaded'});
+        const response=await loaded;
+        assert.equal(response.status(),200);
+        const history=(await response.json()).data;
+        assert.ok(history.total>1000);
+        assert.equal(history.list.length,50);
+        assert.ok(history.kitchenTables.includes(oldest));
+        assert.equal(history.list.some(row=>row.table_number===oldest),false);
+        const bar='#kothistory_table_filter_buttons';
+        const first='#view_kothistory tbody tr';
+        await page.waitForSelector(first,{visible:true});
+        await page.click(bar+' [data-page=next]');
+        await page.waitForFunction(()=>document.querySelector('#view_kothistory tbody td')?.textContent==='51');
+        await page.click(bar+' .select2-selection');
+        const input='.select2-container--open .select2-search__field';
+        await page.waitForSelector(input+':focus');
+        await page.keyboard.type(oldest.slice(2).toUpperCase());
+        await page.evaluate(()=>window.PosnicPro.kothistory.refreshVisible());
+        assert.ok(await page.$(input+':focus'));
+        const refreshed=page.waitForResponse(r=>{
+            const query=new URL(r.url()).searchParams;
+            return query.get('kot_tables')==='true' && query.get('page')==='2';
+        });
+        await page.keyboard.press('Escape');
+        await refreshed;
+        await page.waitForFunction(()=>document.querySelector('#view_kothistory tbody td')?.textContent==='51');
+        assert.equal(await page.$eval('#kot-history-table',f=>f.value),'');
+        await page.click(bar+' .select2-selection');
+        await page.waitForSelector(input+':focus');
+        await page.keyboard.type(oldest.slice(2).toUpperCase());
+        const highlight=await page.evaluate(value=>{
+            const active=document.querySelector('.select2-results__option--highlighted');
+            return {expected:active?.textContent.includes(value)===true,
+                focused:document.activeElement.classList.contains('select2-search__field')};
+        },oldest);
+        assert.deepEqual(highlight,{expected:true,focused:true});
+        const filtered=page.waitForResponse(r=>{
+            const query=new URL(r.url()).searchParams;
+            return query.get('kot_tables')==='true' && query.get('table_number')===oldest;
+        });
+        await page.keyboard.press('Enter');
+        const match=await filtered;
+        assert.equal(match.status(),200);
+        assert.equal((await match.json()).data.total,1);
+        console.log('STATE highlighted table submitted by Enter, exactly one history result');
+        const found=()=>page.waitForFunction(value=>{
+            const rows=document.querySelectorAll('#view_kothistory tbody tr');
+            return rows.length===1 && rows[0].dataset.tableNumber===value;
+        },{},oldest);
+        await found();
+        await page.reload({waitUntil:'domcontentloaded'});
+        await found();
+        await page.waitForSelector('.loader-table-kothistory .loadingSpinner',{hidden:true});
+        await page.waitForFunction(()=>document.querySelector('#kot-history-table')?.value && !document.querySelector('#kot-history-table').disabled);
+        assert.equal(await page.$eval(bar,node=>node.querySelectorAll('button:not([hidden])').length),0);
+        await snap('history-filter');
+        if(!desktop){
+            await page.setViewport({width:390,height:844});
+            await snap('history-narrow');
+            assert.ok(await page.$eval(bar,node=>[...node.children].every(el=>el.getBoundingClientRect().right<=innerWidth+1)));
+            await page.setViewport({width:1366,height:768});
+        }
+        await page.$eval('#kot-history-table',field=>window.jQuery(field).val('').trigger('change'));
+        await page.waitForFunction(()=>document.querySelectorAll('#view_kothistory tbody tr').length===50);
+        console.log('STATE paged history beyond 1000, keyboard search, cancel, select, reload and clear');
+    }finally{
+        await tickets.deleteMany({license:shop.license,branch_id:shop._id,_id:{$in:ids}});
+    }
+    assert.equal(await tickets.countDocuments(),count);
+    await visit(true,409);
     const rows='.table-orders nav a';
     await page.waitForSelector(rows);
     assert.equal(await page.$$eval(rows,els=>els.length),6);

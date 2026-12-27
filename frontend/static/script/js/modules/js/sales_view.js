@@ -2659,7 +2659,7 @@ setInterval(function () {
     let autoRefresh = localStorage.getItem('kot_auto_refresh') === 'enable';
 
     if (hash === '/kothistory' && tableOpt && autoRefresh) {
-        PosnicPro.refreshDatatable('kothistory');
+        PosnicPro.kothistory.refreshVisible();
     }
 }, 30000); // 30 seconds
 
@@ -2683,7 +2683,7 @@ function refreshSalesScreensIfWatching() {
     } else if (hash === '/kothistory'
         && PosnicPro.local.get('table_options') === 'enable'
         && localStorage.getItem('kot_auto_refresh') === 'enable') {
-        PosnicPro.refreshDatatable('kothistory');
+        PosnicPro.kothistory.refreshVisible();
     }
 }
 

@@ -1575,7 +1575,22 @@ class SalesController extends BaseController {
         options.sortBy = SALE_SORTS[req.query.sort];
       }
 
-      if (req.query.table_number || req.query.tables_only || req.query.serving_period) {
+      const kitchenHistory = req.query.kot_tables === 'true';
+      if (kitchenHistory) {
+        if (
+          filter.sale_process !== 'KOT' ||
+          req.query.receipt_picker === 'true' ||
+          !BaseModel.license ||
+          !BaseModel.currentBranch ||
+          req.query.branch !== String(BaseModel.currentBranch)
+        )
+          return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
+        // Keep the picker and its rows inside the active outlet, even if a
+        // wider branch filter arrived with the dashboard request.
+        filter.$and = [...(filter.$and || []), { branch_id: BaseModel.currentBranch }];
+      }
+      let selectedTable;
+      if (kitchenHistory || req.query.table_number || req.query.tables_only || req.query.serving_period) {
         const branchDoc = await salesService.getBranchById(BaseModel.currentBranch);
         if (!branchDoc || ![true, 'true', 'enable', 1, '1'].includes(branchDoc.table_options)) {
           return this.error(res, 'Restaurant filters require Restaurant to be enabled.', 400);
@@ -1588,7 +1603,10 @@ class SalesController extends BaseController {
           periods,
           branchDoc.time_zone || process.env.DEFAULT_TIMEZONE || 'UTC'
         );
-        filter.$and = [...(filter.$and || []), ...clauses];
+        // The choices include other tables in the same authorized history.
+        // Defer only this exact table condition until the choices are read.
+        if (kitchenHistory) selectedTable = clauses.find((clause) => clause.table_number?.$in);
+        filter.$and = [...(filter.$and || []), ...clauses.filter((clause) => clause !== selectedTable)];
       }
       filter.$and = [
         ...(filter.$and || []),
@@ -1626,6 +1644,16 @@ class SalesController extends BaseController {
       }
       const provenance = require('../helpers/sales-history-provenance')(req.query);
       if (provenance.length) filter.$and = [...(filter.$and || []), ...provenance];
+      let kitchenTables;
+      if (kitchenHistory) {
+        res.set?.('Cache-Control', 'private, no-store');
+        const values = await SaleModel.distinct('table_number', filter);
+        kitchenTables = [...new Set(values
+          .filter((value) => typeof value === 'string' || typeof value === 'number')
+          .map(String)
+          .filter((value) => value.trim() && value.length <= 80))];
+        if (selectedTable) filter.$and.push(selectedTable);
+      }
       const result = await salesService.listSales(filter, options, { SaleModel });
 
       const docs = Array.isArray(result?.results) ? result.results : [];
@@ -1643,6 +1671,7 @@ class SalesController extends BaseController {
 
       const payload = {
         list,
+        ...(kitchenHistory ? { kitchenTables } : {}),
         current_page: result?.page || numericPage,
         per_page: result?.limit || numericLimit,
         total_pages: totalPages,

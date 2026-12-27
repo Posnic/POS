@@ -1,0 +1,128 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {JSDOM}=require('jsdom');
+
+function setup(t,saved){
+    const dom=new JSDOM(fs.readFileSync('frontend/modules/kothistory.html','utf8'),{
+        url:'https://test.invalid/dashboard.html#/kothistory',runScripts:'outside-only'
+    });
+    t.after(()=>dom.window.close());
+    const w=dom.window;
+    const read=file=>fs.readFileSync('frontend/static/script/js/'+file,'utf8');
+    w.eval(read('jquery.min.js'));
+    w.eval(read('plugins/select2/select2.min.js'));
+    const $=w.jQuery;
+    $.fn.toolbar=function(){return this;};
+    const pending=[];
+    const local={branch_id_set:'a',userid:'u',table_options:'enable'};
+    if(saved)w.localStorage.setItem('kothistory_table_filter',saved);
+    w.PosnicPro={local:{get:k=>local[k]},i18n:{t:(_,text)=>text},appendViewDataTableBody(){},
+        setSelectedCheckbox(){},ACLForModule(){},convertDate:s=>s,renderNoRecords(){},
+        get:({data},done,fail)=>pending.push({data,fail,done})};
+    w.eval(read('modules/js/kothistory.js'));
+    const history=w.PosnicPro.kothistory;
+    const records=Array.from({length:1001},(_,i)=>({_id:String(i),table_number:i===1000?'Patio 42':String(1+i%16),
+        sales_id:'QA-'+i,dine_type:'Dine-in',person_count:2,string_date:'2026-12-27'}));
+    function reply(request=pending.shift()){
+        const {page,limit,table_number:table}=request.data;
+        const all=table?records.filter(row=>row.table_number===table):records;
+        const start=(page-1)*limit;
+        request.done({type:'success',data:{list:all.slice(start,start+limit),total:all.length,
+            kitchenTables:[...new Set(records.map(row=>row.table_number))]}});
+    }
+    history.kothistoryTable();
+    return {$,pending,local,history,reply,records};
+}
+
+test('KOT table choices and saved filters reach a ticket beyond the first thousand',t=>{
+    const {$,pending,reply,history}=setup(t,'Patio 42');
+    assert.equal(pending[0].data.table_number,undefined);
+    reply();
+    assert.equal(pending[0].data.table_number,'Patio 42');
+    reply();
+    assert.equal($('#view_kothistory').data('total'),1);
+    assert.equal($('#view_kothistory tbody tr').length,1);
+    assert.equal($('#view_kothistory tbody .sale_id').first().text(),'QA-1000');
+    const select=$('#kot-history-table');
+    assert.equal(select.find(':selected').text(),'Patio 42');
+    assert.equal($('[data-page=next]').prop('hidden'),true);
+    assert.equal($('[data-page=previous]').prop('hidden'),true);
+    select.val('').trigger('change');
+    reply();
+    assert.equal($('#view_kothistory tbody tr').length,50);
+    assert.equal($('#view_kothistory').data('total'),1001);
+    assert.equal($('[data-page=next]').prop('hidden'),false);
+    history.kothistoryTable(20);
+    reply();
+    $('[data-page=next]').trigger('click');
+    assert.equal(pending[0].data.page,21);
+    reply();
+    assert.equal($('#view_kothistory tbody td').first().text(),'1001');
+    assert.equal($('[data-page=next]').prop('disabled'),true);
+    select.select2('open');
+    assert.equal($('.select2-results__option').length,18);
+    const input=$('.select2-container--open input');
+    input.val('tIo 4').trigger('input');
+    input.trigger($.Event('keydown',{which:13}));
+    assert.equal(pending[0].data.table_number,'Patio 42');
+    assert.equal(pending[0].data.page,1);
+    reply();
+    assert.equal($('#view_kothistory tbody tr').length,1);
+});
+
+test('KOT ignores responses after changing branch and retries safely',t=>{
+    const {$,pending,local,history,reply,records}=setup(t);
+    const old=pending.shift();
+    local.branch_id_set='b';
+    history.kothistoryTable();
+    assert.equal(pending[0].data.branch,'b');
+    pending.shift().fail();
+    assert.equal($('[data-page=retry]').prop('hidden'),false);
+    $('[data-page=retry]').click();
+    const current=pending.shift();
+    reply(old);
+    assert.equal($('#view_kothistory tbody tr').length,0);
+    records.splice(1);
+    reply(current);
+    assert.equal($('#view_kothistory tbody tr').length,1);
+    assert.equal($('#kot-history-table').prop('disabled'),false);
+});
+
+test('KOT never sends an unrelated legacy table name or requires tables for plain history',t=>{
+    const {$,pending,local,history,reply,records}=setup(t,'Old outlet');
+    assert.equal(pending[0].data.table_number,undefined);
+    records[0].table_number='席 "A" & B';
+    reply();
+    assert.equal(pending.length,0);
+    assert.equal($('#kot-history-table').val(),'');
+    assert.equal($('#view_kothistory tr[data-table-number]').first().attr('data-table-number'),records[0].table_number);
+    assert.equal($('#view_kothistory .table-number-hide span').first().text(),records[0].table_number);
+    local.table_options='disable';
+    history.kothistoryTable();
+    const request=pending.shift();
+    assert.equal(request.data.kot_tables,undefined);
+    assert.equal(request.data.table_number,undefined);
+    request.done({type:'success',data:{list:records.slice(0,1),total:1}});
+    assert.equal($('#view_kothistory tbody tr').length,1);
+    assert.equal($('[data-table-choice]').css('display'),'none');
+});
+
+test('a background refresh waits for a table search and stays on the selected page',async t=>{
+    const {$,pending,history,reply}=setup(t);
+    reply();
+    $('[data-page=next]').click();
+    reply();
+    const select=$('#kot-history-table');
+    select.select2('open');
+    history.refreshVisible();
+    history.refreshVisible();
+    assert.equal(pending.length,0);
+    select.select2('close');
+    await new Promise(resolve=>setTimeout(resolve,20));
+    assert.equal(pending.length,1);
+    assert.equal(pending[0].data.page,2);
+    reply();
+    assert.equal($('#view_kothistory tbody td').first().text(),'51');
+});
