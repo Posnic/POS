@@ -716,6 +716,9 @@ async function keyboardSale(req, res, next, operation) {
         customerFields,
         canReturn,
         canHold: canReadSales,
+        ...(canReadSales && kind === 'tiles' && start === 0
+          ? { parkedZone: branch.time_zone || process.env.DEFAULT_TIMEZONE || 'UTC' }
+          : {}),
         ...(kind === 'tiles' && start === 0 && branch.invoices_enable === true
           ? { invoiceAccess: invoiceAccess() }
           : {}),

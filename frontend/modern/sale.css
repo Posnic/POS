@@ -991,6 +991,18 @@
 .modern-sale .parked-preview > ul { margin-block: 8px; overflow: auto; min-block-size: 3em; flex-shrink: 1; }
 .modern-sale .parked-preview > footer { flex-wrap: wrap; }
 .modern-sale .parked-preview #held-customer { margin-block: 0; }
+.modern-sale .parked-preview #held-time { overflow-wrap: anywhere; margin-block-start: 4px; }
+.modern-sale .parked-preview #held-note {
+    margin-block: 10px 0;
+    padding-inline-start: 10px;
+    border-inline-start: 3px solid var(--theme-primary-color);
+    overflow-wrap: anywhere;
+    overflow: auto;
+    line-height: 1.5;
+    max-block-size: 4.5em;
+}
+.modern-sale .parked-preview #held-note strong { font-size: inherit; font-weight: 600; }
+.modern-sale .parked-preview #held-note bdi { white-space: pre-wrap; }
 .modern-sale .parked-preview #held-alert:empty { display:none; }
 .modern-sale #resume-hold footer .primary { flex-basis: 100%; }
 

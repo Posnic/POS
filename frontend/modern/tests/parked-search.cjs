@@ -5,6 +5,9 @@ module.exports=async(page,{db})=>{
     const origin=new URL(page.url()).origin;
     assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    assert.ok(branch);
+    await db.collection('branches').updateOne({_id:branch._id},{$set:{time_zone:'Pacific/Kiritimati'}});
+    await page.emulateTimezone('America/Los_Angeles');
     const sales=db.collection('sales');
     assert.equal(await sales.countDocuments(),0);
     const id=()=>new branch._id.constructor();
@@ -25,12 +28,13 @@ module.exports=async(page,{db})=>{
     const chosen=id(),cleared=id(),other=id(),completed=id();
     const longItems=Array.from({length:24},(_,i)=>({...items[0],item_name:'抹茶 · قهوة · கோப்பை · '+i}));
     await sales.insertMany([
-        {...sample,_id:chosen},
+        {...sample,customer_name:'Without note',sales_id:'NO-23',sales_description:'  '},
+        {...sample,_id:chosen,updated_date:new Date('2026-01-01T17:45:00Z'),payment_description:'Private reference'},
         {...sample,_id:cleared},
         {...sample,_id:other,branch_id:id()},
         {...sample,license:id()},
         {...sample,_id:completed,sale_process:'Add'},
-        {...sample,customer_name:'Long basket',sales_id:'L-601',items:longItems,number_of_items:24,sales_total:24*items[0].total_amount},
+        {...sample,sales_description:'<em>المساء</em> · 夕方 · மாலை '.repeat(16),customer_name:'Long basket',sales_id:'L-601',items:longItems,number_of_items:24,sales_total:24*items[0].total_amount},
         ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i}))
     ]);
     await db.collection('settings').insertOne({_id:'parked-clear:'+cleared,kind:'parked_sale_clearance',license:branch.license});
@@ -75,6 +79,13 @@ module.exports=async(page,{db})=>{
         await page.waitForSelector('#resume-hold[open]',{visible:true});
         assert.ok(await page.$eval('#resume-hold',el=>['edit-held','collect-held','adjust-held'].every(id=>el.querySelector('#'+id).hidden)));
         assert.equal(await page.$$eval('#resume-hold li',lines=>lines.length),2);
+        const stamp=await page.$eval('#held-time',el=>el.innerText);
+        assert.match(stamp,/Jan 2, 2026/);
+        assert.match(stamp,/7:45/);
+        assert.match(stamp,/GMT\+14/);
+        assert.equal(await page.$eval('#held-note bdi',el=>el.innerText),'Collect at counter');
+        assert.ok(await page.$eval('#resume-hold',el=>!el.innerText.includes('Private reference')));
+        console.log('STATE outlet time',stamp);
         await snap('inspect-with-basket');
         await press('Escape');
         await page.waitForSelector('#resume-hold[open]',{hidden:true});
@@ -118,7 +129,26 @@ module.exports=async(page,{db})=>{
             const list=document.querySelector('#resume-hold ul');
             return list.scrollTop>0 && list.scrollTop+list.clientHeight>=list.scrollHeight-1;
         });
+        assert.equal(await page.$('#held-note em'),null);
+        assert.ok(await page.$eval('#held-note',el=>el.innerText.includes('<em>') && el.scrollHeight>el.clientHeight));
         await snap('long-items');
+        await page.keyboard.down('Shift');
+        await press('Tab');
+        await page.keyboard.up('Shift');
+        assert.ok(await page.$('#held-note:focus'));
+        await press('End');
+        await page.waitForFunction(()=>document.querySelector('#held-note').scrollTop>0);
+        await press('Escape');
+        await page.focus(box);
+        await page.keyboard.down('Control');
+        await press('a');
+        await page.keyboard.up('Control');
+        await page.keyboard.type('NO-23');
+        await page.waitForFunction(()=>document.querySelector('.parked-entry')?.innerText.includes('NO-23'));
+        await page.click('#parked-list .parked-entry button[aria-haspopup]');
+        await page.waitForSelector('#resume-hold[open]',{visible:true});
+        assert.ok(await page.$eval('#held-note',el=>el.hidden && !el.querySelector('bdi').textContent));
+        await snap('without-note');
         await press('Escape');
         await page.click('#close-parked');
         await page.setViewport({width:1366,height:768});

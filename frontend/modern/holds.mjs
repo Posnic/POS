@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -30,7 +30,15 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
     else list.querySelector('p').textContent=t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
-    const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
+    // Use the outlet clock even when the operator works from another zone.
+    const format=zone=>new Intl.DateTimeFormat(locale,{timeZone:zone,year:'numeric',month:'short',
+        day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+    let date;
+    try{date=format(parkedZone || 'UTC');}catch{date=format('UTC');}
+    function parkedTime(value){
+        const time=new Date(value);
+        return value && Number.isFinite(+time)?date.format(time):'';
+    }
     const more=get('#more-parked');
     more.textContent=t('lang_load_more','Load more');
     const ordinaryHint=list.querySelector('p').textContent;
@@ -74,9 +82,8 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             for(const entry of entries){
                 const button=document.createElement('button');
                 button.type='button';
-                const time=new Date(entry.parked_at);
                 const detail=document.createElement('small');
-                detail.textContent=[entry.sales_id,entry.parked_at && Number.isFinite(+time)?date.format(time):''].filter(Boolean).join(' · ');
+                detail.textContent=[entry.sales_id,parkedTime(entry.parked_at)].filter(Boolean).join(' · ');
                 button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
                 button.dir='auto';
                 if(inspectOnly){
@@ -311,6 +318,8 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     detail.setAttribute('aria-labelledby','resume-title');
     detail.innerHTML=`
         <h2 id="resume-title">Resume sale</h2><p id="held-customer"></p>
+        <small id="held-time" hidden></small>
+        <p id="held-note" hidden><strong></strong> <bdi></bdi></p>
         <ul></ul><button id="adjust-held">Change quantities</button>
         <form id="held-quantities" hidden><div></div>
         <footer><button type="button" id="cancel-held-edit">Cancel</button>
@@ -342,6 +351,12 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     let chosen,original;
     function present(info){
         if(!info.pricing)original=info;
+        const stamp=get('#held-time'),note=get('#held-note');
+        stamp.textContent=parkedTime(info.parkedAt);
+        stamp.hidden=!stamp.textContent;
+        note.hidden=!info.note;
+        note.querySelector('strong').textContent=t('lang_saledescription_title','Sale note');
+        note.querySelector('bdi').textContent=info.note || '';
         release.hidden=false;
         form.hidden=cancelActions.hidden=true;
         cancel.hidden=!info.canCancel || !cancelHold || !!info.pricing;
@@ -528,6 +543,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             detail.scrollTop=0;
             const lines=detail.querySelector('ul');
             lines.tabIndex=lines.scrollHeight>lines.clientHeight?0:-1;
+            const note=get('#held-note');
+            note.scrollTop=0;
+            note.tabIndex=note.scrollHeight>note.clientHeight?0:-1;
             leave.focus({preventScroll:true});
         }catch{
             if(request===sequence && list.open)message.textContent=words.load_failed;

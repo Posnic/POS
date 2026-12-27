@@ -3818,6 +3818,9 @@ const getLatestSales = async (
     return {
       ...(preview
         ? {
+            // Only the scoped item preview needs the cashier's sale note.
+            // Keep payment references and free text out of the list response.
+            sale_note: typeof sale.sales_description === 'string' ? sale.sales_description.trim() : '',
             items: (Array.isArray(sale.items) ? sale.items : []).map((line) => ({
               item_name: typeof line?.item_name === 'string' ? line.item_name : '',
               item_unit: typeof line?.item_unit === 'string' ? line.item_unit : '',

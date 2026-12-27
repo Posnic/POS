@@ -417,7 +417,8 @@ async function start(client) {
                     throw Error('Invalid parked sale');
                 }
                 return {id,number:sale.sales_id,customer:sale.customer_name || t('lang_walk_in_customer','Walk-in customer'),
-                    items:sale.items,total:sale.total_amount};
+                    items:sale.items,total:sale.total_amount,parkedAt:sale.parked_at,
+                    note:typeof sale.sale_note==='string'?sale.sale_note.trim():''};
             },
             async parked(search='',before=''){
                 check();
