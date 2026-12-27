@@ -502,4 +502,45 @@ function refineBasis(intent, previous, branch) {
     ...(previous.paired_sales ? { includeSales: 'en' } : {}),
   };
 }
-module.exports = { refineBasis, intents, read, checkExport, permitted };
+// Match a whole glossary question. Dates, possessives and filters belong to
+// the reporting pipeline, even when the same measures are mentioned.
+const definitions = new Map([
+  ['gross profit', 'Gross profit is sales before tax minus the cost of goods sold.'],
+  [
+    'net profit',
+    'Net profit is gross profit minus losses on damaged returns and any cash book expenses included in your report.',
+  ],
+  [
+    'gross margin',
+    'Gross margin is gross profit divided by sales excluding tax, expressed as a percentage.',
+  ],
+  [
+    'net margin',
+    'Net margin is net profit divided by sales excluding tax, expressed as a percentage.',
+  ],
+  ['cost of goods sold', 'Cost of goods sold (COGS) is the purchase cost of the items sold.'],
+]);
+function terminology(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )/, '')
+    .replace(/\b(profit|margin)s\b/g, '$1')
+    .replace(/\bcogs\b/g, 'cost of goods sold')
+    .replace(/\b(gross|net) profit margin\b/g, '$1 margin');
+  const phrase = text.match(
+    /^(?:what(?: is|['’]s| are) |explain |define |meaning of |how (?:do (?:you|i)|does posnic) calculate |how is |what does )(.+)$/
+  );
+  const subject = (phrase ? phrase[1] : text)
+    .replace(/^(?:the )?difference between /, '')
+    .replace(/ (?:mean|calculated|meaning|in posnic)$/, '')
+    .replace(/^(gross|net) (and|vs\.?|versus|&) (net|gross) (profit|margin)$/, '$1 $4 $2 $3 $4');
+  const terms = subject.split(/ (?:and|vs\.?|versus|&) /);
+  if (terms.length > 2 || !terms.every((term) => definitions.has(term))) return null;
+  if (!phrase && !/^(?:the )?difference between | (?:vs\.?|versus) | meaning$/.test(text))
+    return null;
+  return [...new Set(terms)].map((term) => definitions.get(term)).join('\n');
+}
+module.exports = { terminology, refineBasis, intents, read, checkExport, permitted };

@@ -82770,3 +82770,38 @@ test('account existence uses exact visible directory matches even without purcha
  cloud=false;
  assert.match((await ask(q)).answer,/Customers.*\n.*exact match/);
 });
+
+test('Earnings terminology answers definitions without turning them into outlet totals',async()=>{
+ const {terminology}=require('../../src/services/ai-assist-earnings');
+ for(const q of ['Gross profit','What is my net profit?','What is gross profit today?', 'Show gross and net profit this month','Why did net profit drop?', 'Explain net profit by product','Define gross profit and send it to Lee'])assert.equal(terminology(q),null,q);
+ for(const enabled of [true,false]){
+  cloud=enabled;
+  for(const [q,pattern] of [
+   ['What is the difference between gross and net profit?',/^Gross profit is .+cost of goods sold\.\nNet profit .+cash book expenses/],
+   ['Gross profit vs. net profit',/^Gross profit is .+\nNet profit /],
+   ['How is net profit calculated?',/^Net profit .+damaged returns/],
+   ['What does COGS mean?',/^Cost of goods sold/],
+   ['Explain gross and net margins',/^Gross margin .+\nNet margin /],
+  ]){
+   const r=await ask(q);
+   assert.equal(r.intent,'help',q+' '+r.answer);
+   assert.match(r.answer,pattern);
+   assert.ok(!r.metrics&&!r.period&&!r.presentation);
+  }
+ }
+});
+
+test('Earnings terminology keeps a follow-up about actual profit on the report path',async t=>{
+ await useDailyReportClock(t);
+ const date=new Date();
+ const sale={...scope,date,sale_process:'Add',payment_status:'Paid',sales_total:220,tax:10,total_companyprice:40};
+ await db.collection('sales').insertMany([sale,{...sale,branch_id:otherBranch}]);
+ await db.collection('expenses').insertOne({...scope,date,amount:15});
+ const {conversation_id}=await ask('Gross vs net profit');
+ const report=question=>post('ask',{question,conversation_id});
+ assert.match((await report('Show gross profit today')).answer,/170\.00/);
+ assert.match((await report('Show net profit today')).answer,/155\.00/);
+ const definition=await report('What is net profit?');
+ assert.equal(definition.intent,'help');
+ assert.doesNotMatch(definition.answer,/155|170|INR/);
+});
