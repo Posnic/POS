@@ -2884,6 +2884,12 @@ PosnicPro.sales = {
         const rows = (PosnicPro.configPaymentType || []).filter(row => String(row.payment_value || '').trim().toLowerCase() === key);
         return rows.length ? rows.some(row => row.enabled !== false) : key === 'cash';
     },
+    showTenderName: function (choice) {
+        const label = choice.find('lang').first();
+        const key = label.attr('class');
+        const name = key ? PosnicPro.i18n?.t(key, label.text()) || label.text() : choice.text().trim();
+        $('#tendered_payment_method').text(name);
+    },
     showPaymentMode: function () {
         $("#payment_id").html("");
         var sales_payment_mode = PosnicPro.sales.EditRecentSaleParams.payment_mode;
@@ -2960,6 +2966,9 @@ PosnicPro.sales = {
         // Bootstrap hides the radios. Keep one Tab stop and let cashiers browse
         // past the nine Alt shortcuts without changing the tender on focus.
         const choices = $('#payment_id label.btn-payment-mode');
+        // Keep the actual selection beside the amount when browsing scrolls
+        // its tile out of view. Focus alone must never change this summary.
+        PosnicPro.sales.showTenderName(choices.has('input:checked').first());
         choices.attr('role', 'button').each(function () {
             const selected = $(this).find('input:checked').length > 0;
             this.tabIndex = selected ? 0 : -1;
@@ -13487,9 +13496,10 @@ $(document).on('change', '.payment_mode', function () {
     if (choice.length && this.checked) {
         $('#payment_id label.btn-payment-mode').attr({'aria-pressed': 'false', tabindex: -1});
         choice.attr({'aria-pressed': 'true', tabindex: 0});
+        PosnicPro.sales.showTenderName(choice);
     }
     $('.payment_mode').val(value);
-    if (!$(this).closest('.payment-method-card').length) {
+    if (!choice.length && !$(this).closest('.payment-method-card').length) {
         $('#tendered_payment_method').text(value);
     }
     // Touching a label with a hidden radio leaves focus on the document.

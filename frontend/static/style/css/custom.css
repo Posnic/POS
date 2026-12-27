@@ -949,6 +949,33 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     gap: 10px;
     margin-inline: 0;
 }
+/* At till widths let the method list scroll before the cashier loses
+   the amount or confirmation buttons. Stacked layouts keep one page scroll. */
+@media (min-width: 992px) {
+    #tenderpage:has(.btn-payment-mode) {
+        margin-bottom: 12px !important;
+    }
+    #tenderpage:has(.btn-payment-mode) .row:has(#Partial_amount) {
+        margin-block: 8px 12px !important;
+    }
+    #payment_id:has(.btn-payment-mode) {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+        /* Allow four standard rows on a 768px till, including room for
+           the desktop title bar, demo banner and longer translated hints. */
+        max-height: max(8rem, 100dvh - 34rem);
+        overflow-y: auto;
+        scroll-padding-block: 6px;
+        padding: 6px;
+        margin: 0 -6px -6px;
+    }
+}
+#tendered_payment_method {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin-inline-end: 8px;
+    unicode-bidi: isolate;
+}
+#tendered_payment_method + span { white-space: nowrap; }
 #payment_id:has(.btn-payment-mode) > div {
     max-width: none;
     min-width: 0;

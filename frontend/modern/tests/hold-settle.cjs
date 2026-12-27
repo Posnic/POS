@@ -107,6 +107,8 @@ module.exports=async(page,fixture)=>{
         assert.deepEqual(await state(),[12,0,0,0,1]);
         await page.keyboard.press('End');
         assert.deepEqual(await state(),[12,11,0,0,1]);
+        const selectedName=()=>page.$eval('#tendered_payment_method',node=>node.textContent.trim());
+        assert.equal(await selectedName(),'Cash');
         const last=await page.evaluate(()=>{
             const style=getComputedStyle(document.activeElement);
             return [style.outlineStyle,parseFloat(style.outlineWidth),document.activeElement.getBoundingClientRect().top];
@@ -129,6 +131,31 @@ module.exports=async(page,fixture)=>{
         assert.deepEqual(await state(),[12,-1,10,10,1]);
         assert.ok(await page.$('#tendered_amount:focus'));
         console.log('STATE Tab restored selection and Enter changed method only');
+        const targets=()=> {
+            const hits=['#save_btn','.cancel-save-hide-show .infobar-tender-close','#payment_id label:focus'].map(selector=>{
+                const button=document.querySelector(selector);
+                if(!button)return false;
+                const box=button.getBoundingClientRect();
+                return [box.top+2,box.bottom-2].every(y=>button.contains(document.elementFromPoint(box.x+box.width/2,y)));
+            });
+            return hits;
+        };
+        for(const width of [1366,1024]){
+            await page.setViewport({width,height:768});
+            await page.evaluate(()=>document.querySelector('#tendered_amount').scrollIntoView({block:'center',behavior:'instant'}));
+            await page.keyboard.down('Alt');
+            try{await page.keyboard.press('1');}finally{await page.keyboard.up('Alt');}
+            for(const key of ['End','Home']){
+                await page.keyboard.press(key);
+                await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+                const hits=await page.evaluate(targets);
+                console.log('STATE payment controls',width,key,hits);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/controls-'+width+'-'+key+'.png'});
+                assert.deepEqual(hits,[true,true,true]);
+                assert.equal(await selectedName(),'Voucher 11');
+                assert.deepEqual(await state(),[12,key==='End'?11:0,10,10,1]);
+            }
+        }
         assert.deepEqual(await sales.findOne({_id:held._id}),held);
         assert.equal(await available(),before);
         return;
