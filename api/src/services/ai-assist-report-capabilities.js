@@ -320,6 +320,7 @@ const reportCapabilities = {
       'Rank products by gross profit from recorded sale revenue before tax less recorded cost, within each currency. Excludes unallocated and incomplete product records.',
   },
   costOfGoodsSold: {
+    topics: ['Finance'],
     additionalPermission: 'rankingSalesAllowed',
     calendarActivity: true,
     intent: 'cost_of_goods_sold',
