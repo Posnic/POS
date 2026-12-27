@@ -82624,3 +82624,15 @@ test('customer coverage separates distinct buyers from accounts without purchase
   const {visitIntent}=require('../../src/services/ai-assist-customer-visits');
   for(const q of ['Message customers who never purchased anything','How many distinct customers visited today across all branches?','Which customers have never purchased anything this month?'])assert.equal(visitIntent(q),undefined);
 });
+test('customer coverage gives short directions when Cloud reports are unavailable',async()=>{
+  cloud=false;
+  for(const [question,pattern] of [
+    ['How many distinct customers visited today?',/Sales History.*date.*\n.*once/],
+    ['Which customers have never purchased anything?',/Customers.*Sales History.*\n.*all dates/i],
+  ]){
+    const result=await ask(question);
+    assert.match(result.answer,pattern,result.answer);
+    assert.equal(result.answer.split('\n').length,2);
+    assert(!result.customer_ids&&!result.presentation&&!result.action&&!result.proposal);
+  }
+});

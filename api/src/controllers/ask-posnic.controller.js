@@ -3940,6 +3940,14 @@ class AskPosnicController {
             preferences,
             req.body?.client
           );
+        if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'distinct_buyers')
+            data.answer =
+              'Open Sales History and choose the date range.\nCount each customer once. Skip walk-ins and unnamed sales.';
+          if (intent === 'unconverted_customers')
+            data.answer =
+              'Compare Customers with Sales History for this outlet.\nCheck all dates for accounts with no purchases.';
+        }
         if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'number')
           data.answer =
             'Open Invoices and search by invoice number.\nIf you have a receipt number, search Sales History instead.';
