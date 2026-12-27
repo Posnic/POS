@@ -89,6 +89,41 @@ test('split cash UPI and card is reviewed and retried as one immutable payment',
  w.document.querySelector('[data-action=back]').click();assert.equal(w.document.querySelector('[data-tender=Cash][data-field=amount]').value,'500');w.document.querySelector('[data-action=record]').click();w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.equal(records.length,1);assert.equal(records[0].method,'Mixed');assert.equal(records[0].receivedMinor,110000);assert.deepEqual(records[0].tenders.map(t=>t.amountMinor),[50000,30000,20000]);
  fail=false;w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.deepEqual(records[1],records[0]);assert.match(w.document.querySelector('.cp-receipt').textContent,/UPI/);assert.equal(w.document.querySelector('[data-action=record]'),null);dom.window.close();
 });
+for(const scenario of ['unallocated cash','fresh verification after editing a reference']){
+ test('split protects against '+scenario,async t=>{
+  const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
+  const w=dom.window,doc=w.document,requests=[];
+  t.after(()=>w.close());
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  const plan={id:'plan',currency:'₹',currencyDigits:2,totalMinor:10000,paidMinor:0,dueMinor:10000,enabled:true,
+   methods:['Cash','Upi','Card'],guests:[{name:'Table 6',totalMinor:10000,paid:false}]};
+  w.PosnicPro={local:{get:()=> 'branch'},post:(o,ok)=>{requests.push(o.url);ok(plan);}};
+  for(const f of ['captain-money.js','captain-payments.js'])w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',f),'utf8'));
+  const get=s=>doc.querySelector(s);
+  const input=(method,field,value)=>{
+   const el=get('[data-tender='+method+'][data-field='+field+']');
+   if(field==='verified')el.checked=value;else el.value=value;
+   el.dispatchEvent(new w.Event('input',{bubbles:true}));
+  };
+  await w.CaptainPayments.open('6');
+  get('[data-method=Mixed]').click();
+  input('Cash','amount','0');
+  input('Upi','amount','60');input('Card','amount','40');
+  input('Upi','verified',true);input('Card','verified',true);
+  const missingCash=scenario==='unallocated cash';
+  if(missingCash){
+   input('Cash','received','20');
+   assert.equal(get('#cp-cash-summary strong').textContent,'—');
+  }else input('Card','reference','QA-2');
+  get('[data-action=record]').click();
+  const correction=get(missingCash?'[data-tender=Cash][data-field=amount]':'[data-tender=Card][data-field=verified]');
+  assert.equal(doc.activeElement,correction);
+  assert.equal(correction.getAttribute('aria-invalid'),'true');
+  assert.equal(!!get('.cp-review'),false);
+  assert.equal(requests.length,1);
+ });
+}
+
 test('large guest list browses and filters without changing the payer until confirmed',async t=>{
  const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
  const w=dom.window,doc=w.document,requests=[];

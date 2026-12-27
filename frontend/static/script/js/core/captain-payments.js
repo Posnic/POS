@@ -197,7 +197,13 @@
     }).filter(v => v.amountMinor !== 0);
   }
   function tenderRows(rows) {
-    return (rows || []).map(row => '<div><span>' + esc(t(row.method === 'Upi' ? 'UPI' : row.method)) + '</span><strong translate="no">' + esc(money(row.amountMinor)) + '</strong></div>').join('');
+    return (rows || []).map(row => {
+      const detail = row.method === 'Cash' && Number.isSafeInteger(row.receivedMinor)
+        ? '<div><span>' + esc(t('Cash handed over')) + '</span><strong translate="no">' + esc(money(row.receivedMinor)) + '</strong></div>'
+        : '';
+      return '<div><span>' + esc(t(row.method === 'Upi' ? 'UPI' : row.method)) +
+        '</span><strong translate="no">' + esc(money(row.amountMinor)) + '</strong></div>' + detail;
+    }).join('');
   }
   function splitRemaining(exclude) {
     return amount() - plan.methods.reduce((sum, m) => {
@@ -210,7 +216,7 @@
     const minor = value => entryMinor(value || '0');
     const due = method === 'Mixed' ? minor(v.amount) : amount();
     const handed = method === 'Mixed' ? minor(v.received || v.amount) : cashMinor();
-    const delta = handed - due;
+    const delta = method === 'Mixed' && handed && !(due > 0) ? NaN : handed - due;
     return '<span>' + esc((delta < 0 ? t('Still to collect') : t('Change to return'))) + '</span><strong translate="no">' + esc(Number.isSafeInteger(delta) ? money(Math.abs(delta)) : '—') + '</strong>';
   }
   function cashTools() {
@@ -260,7 +266,8 @@
     } else if (!error)
       body = `<p>${esc(t(busy ? "Loading..." : "Connect to the shop server before collecting payment. You can still take orders offline."))}</p>`;
     if (reviewing && plan && !pending) {
-      const guest = selected === "" ? t("All remaining guests") : plan.guests[Number(selected)].name;
+      const unpaid = plan.guests.filter(g => !g.paid);
+      const guest = selected === "" ? (unpaid.length === 1 ? unpaid[0].name : t("All remaining guests")) : plan.guests[Number(selected)].name;
       body = `<section class="cp-review"><h3>${esc(t("Payment details"))}</h3>${singleTable ? '' : `<div><span>${esc(t('Guest'))}</span><strong>${esc(guest)}</strong></div>`}<div><span>${esc(t("Total"))}</span><strong>${esc(money(amount()))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(method === "Mixed" ? "Split payment" : method === "Upi" ? "UPI" : method))}</strong></div>${method === "Mixed" ? tenderRows(mixedTenders()) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(mixedTenders().reduce((n,v)=>n+v.receivedMinor-v.amountMinor,0)))}</strong></div>` : method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong>${esc(money(cashMinor()))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong>${esc(money(cashMinor()-amount()))}</strong></div>` : `<div><span>${esc(t("Payment reference (optional)"))}</span><strong>${esc(reference || '—')}</strong></div>`}<p class="cp-help">${esc(t("Confirm only after receiving the money. This does not charge a card or bank account."))}</p></section>`;
     }
     if (receipt) {
@@ -277,12 +284,12 @@
     // Review must never focus Record payment. A held Enter must not commit money.
     const target = dialog.querySelector('.cp-review h3') ||
       (pickGuest && dialog.querySelector('#cp-filter, [data-guest][aria-pressed=true]')) ||
-      dialog.querySelector('#cp-received, #cp-reference') || dialog.querySelector('[data-method][aria-pressed=true]') ||
+      dialog.querySelector('#cp-received, #cp-reference, [data-tender][data-field=amount]') || dialog.querySelector('[data-method][aria-pressed=true]') ||
       dialog.querySelector('footer [data-action=close]');
     if (target?.tagName === 'H3') target.tabIndex = -1;
     if (target) {
       target.focus({preventScroll:true});
-      if (target.id === 'cp-received') target.select();
+      if (target.id === 'cp-received' || target.dataset.field === 'amount') target.select();
     }
   }
   async function load() {
@@ -317,6 +324,34 @@
       if (!dialog.open && plan && !plan.paidMinor) close();
     }
   }
+  function splitError(name, field, message = 'Enter two or three amounts that add up to the bill.') {
+    const input = [...dialog.querySelectorAll('[data-tender]')].find(el =>
+      el.dataset.tender === name && el.dataset.field === field);
+    if (!input) { error = message; render(); return; }
+    clearSplitError();
+    const hint = field === 'verified' ? dialog.querySelector('.cp-help') : document.createElement('p');
+    hint.id = 'cp-correction';
+    hint.classList.add('cp-error');
+    hint.setAttribute('role','alert');
+    hint.textContent = t(message);
+    if (field !== 'verified') input.closest('label').after(hint);
+    input.setAttribute('aria-invalid','true');
+    input.setAttribute('aria-describedby',hint.id);
+    input.focus();
+    if (field !== 'verified') input.select();
+    hint.scrollIntoView?.({block:'nearest'});
+  }
+  function clearSplitError() {
+    const hint = dialog.querySelector('#cp-correction');
+    if (hint?.classList.contains('cp-help')) {
+      hint.removeAttribute('id');
+      hint.removeAttribute('role');
+      hint.classList.remove('cp-error');
+    } else hint?.remove();
+    const input = dialog.querySelector('[aria-describedby="cp-correction"]');
+    input?.removeAttribute('aria-describedby');
+    input?.removeAttribute('aria-invalid');
+  }
   async function record() {
     if (busy) return;
     if (!plan && !pending) {
@@ -327,10 +362,18 @@
       let tenders;
       if (method === 'Mixed') {
         try { tenders = mixedTenders(); } catch { tenders = []; }
-        if (tenders.length < 2 || tenders.length > 3 || tenders.some(v => !Number.isSafeInteger(v.amountMinor) || v.amountMinor <= 0 || !Number.isSafeInteger(v.receivedMinor) || v.receivedMinor < v.amountMinor) || tenders.reduce((n,v)=>n+v.amountMinor,0) !== amount()) {
-          error = 'Enter two or three amounts that add up to the bill.'; render(); return;
-        }
-        if (tenders.some(v => v.method !== 'Cash' && !v.verified)) { error = 'I verified this payment on the terminal or bank app.'; render(); return; }
+        const cashEntry = tenderInputs.Cash;
+        const cashTender = tenders.find(v => v.method === 'Cash');
+        if (!cashTender && cashEntry?.received && entryMinor(cashEntry.received) !== 0)
+          return splitError('Cash', 'amount');
+        const invalid = tenders.find(v => !Number.isSafeInteger(v.amountMinor) || v.amountMinor <= 0);
+        if (invalid) return splitError(invalid.method, 'amount');
+        if (cashTender && (!Number.isSafeInteger(cashTender.receivedMinor) || cashTender.receivedMinor < cashTender.amountMinor))
+          return splitError('Cash', 'received', 'Cash handed over');
+        if (tenders.length < 2 || tenders.length > 3 || tenders.reduce((n,v)=>n+v.amountMinor,0) !== amount())
+          return splitError(tenders.at(-1)?.method || plan.methods[0], 'amount');
+        const unverified = tenders.find(v => v.method !== 'Cash' && !v.verified);
+        if (unverified) return splitError(unverified.method, 'verified', 'Confirm only after receiving the money. This does not charge a card or bank account.');
       }
       const paid = amount(),
         cash = cashMinor();
@@ -479,7 +522,28 @@
       #captain-payments .cp-body{min-height:0}
       #captain-payments .cp-error{border-inline-start:4px solid var(--theme-danger-color,#bd3425)}
       #captain-payments :is(button,h2,legend,.cp-balance span){overflow-wrap:anywhere;min-width:0}
-      #captain-payments .cp-split fieldset{min-inline-size:0}
+      #captain-payments .cp-split{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);margin-top:12px}
+      #captain-payments .cp-split>.cp-change{grid-column:1/-1;position:sticky;top:0;z-index:1;background:var(--theme-card-bg,white);padding:8px 0;align-items:center}
+      #captain-payments .cp-split fieldset{min-inline-size:0;margin:0;padding:6px 12px 10px;overflow-wrap:anywhere}
+      #captain-payments .cp-split label{margin:6px 0;font-size:14px}
+      #captain-payments .cp-split .cp-cash-summary{padding:10px;margin:8px 0 0;align-items:center}
+      #captain-payments .cp-split .cp-confirm{align-items:center;min-height:40px}
+      #captain-payments .cp-confirm input::before,#captain-payments .cp-confirm input::after{content:none!important}
+      #captain-payments .cp-confirm input{appearance:auto;accent-color:var(--theme-primary-color,currentColor);width:22px;height:22px}
+      #captain-payments .cp-split [aria-invalid=true]{border-color:var(--theme-danger-color,currentColor)}
+      #captain-payments .cp-split input{scroll-margin-block:54px}
+      @media(min-width:720px){
+        #captain-payments:has(.cp-split){width:min(94vw,800px)}
+        #captain-payments:has(.cp-split fieldset:nth-of-type(3)){width:min(96vw,1050px)}
+        #captain-payments .cp-split{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+        #captain-payments:has(.cp-split) .cp-body{padding:12px 20px}
+        #captain-payments:has(.cp-split) .cp-balance{margin-bottom:8px}
+        #captain-payments:has(.cp-split) .cp-help{margin:10px 0 0}
+        #captain-payments .cp-split{row-gap:6px;margin-top:6px}
+        #captain-payments .cp-split>.cp-change{padding:4px 0}
+        #captain-payments:has(.cp-split) .cp-guests:not(:has(button)){display:flex;flex-wrap:wrap;gap:10px}
+        #captain-payments:has(.cp-split) .cp-guests>div:not([hidden]){flex:1 1 160px;padding:4px 8px}
+      }
       #captain-payments .cp-balance,#captain-payments .cp-change{flex-wrap:wrap}
       #captain-payments .cp-review h3{font-size:18px;margin:0 0 10px}
       #captain-payments .cp-review strong{font-variant-numeric:tabular-nums}
@@ -518,7 +582,8 @@
         }
       }
       if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-      if (e.target.id !== 'cp-received' || busy || pending || reviewing || receipt) return;
+      if (busy || pending || reviewing || receipt) return;
+      if (e.target.id !== 'cp-received' && !(method === 'Mixed' && e.target.dataset.tender)) return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) record();
@@ -557,6 +622,7 @@
       if (action === "continue" && !busy) { receipt = null; render(true); }
       const m = e.target.closest("[data-method]")?.dataset.method;
       if (m) {
+        if (m !== method) reference = '';
         method = m;
         verified = false;
         error = "";
@@ -574,7 +640,7 @@
       const m = e.target.dataset.tender;
       if (!m || e.target.dataset.field !== 'amount' || e.target.value !== '' || busy || pending) return;
       const remaining = Math.max(0, splitRemaining(m));
-      if (!remaining) return;
+      if (!remaining || remaining === amount() || e.target.hasAttribute('aria-invalid')) return;
       e.target.value = entryText(remaining);
       e.target.dispatchEvent(new Event('input', { bubbles: true }));
       e.target.select();
@@ -592,9 +658,19 @@
         const m = e.target.dataset.tender, field = e.target.dataset.field;
         tenderInputs[m] ||= {};
         tenderInputs[m][field] = field === 'verified' ? e.target.checked : e.target.value;
-        if (field === 'amount') { tenderInputs[m].verified = false; const check = e.target.closest('fieldset').querySelector('[data-field=verified]'); if(check) check.checked = false; dialog.querySelector('#cp-split-remaining').textContent = money(splitRemaining()); }
+        clearSplitError();
+        if (field === 'amount' || field === 'reference') {
+          tenderInputs[m].verified = false;
+          const check = e.target.closest('fieldset').querySelector('[data-field=verified]');
+          if (check) check.checked = false;
+        }
+        if (field === 'amount') dialog.querySelector('#cp-split-remaining').textContent = money(splitRemaining());
       }
-      if (e.target.id === "cp-reference") reference = e.target.value;
+      if (e.target.id === "cp-reference") {
+        reference = e.target.value;
+        verified = false;
+        dialog.querySelector('#cp-verified').checked = false;
+      }
       if (e.target.id === "cp-received") {
         received = e.target.value;
       }

@@ -419,7 +419,25 @@ module.exports = async function diningEntry(page,{db,origin}) {
                         branch_id:shop._id,license:shop.license,name:'QA service tax',rate:5
                     })).insertedId;
                     assert.equal((await branches.updateOne({...shopKey,...savedTax},{$set:{default_tax:taxId}})).matchedCount,1);
+                    const methods=db.collection('payment_method');
+                    const scope={branch_id:shop._id,license:shop.license};
+                    const fixtureIds=[];
                     try{
+                        if(desktop && process.argv.includes('--review-table-mixed')){
+                            const existing=await methods.find(scope).toArray();
+                            for(const name of ['Cash','Card']){
+                                const row=existing.find(m=>(m.payment_field||m.payment_value)===name);
+                                if(row && row.enabled!==false)continue;
+                                if(row){
+                                    assert.equal(row.enabled,false);
+                                    assert.equal((await methods.updateOne({...scope,_id:row._id,enabled:false},{$set:{enabled:true}})).matchedCount,1);
+                                    fixtureIds.push({id:row._id,restore:true});
+                                }else{
+                                    const result=await methods.insertOne({...scope,payment_field:name,payment_value:name,enabled:true});
+                                    fixtureIds.push({id:result.insertedId});
+                                }
+                            }
+                        }
                         await page.focus('.kv2-order [data-action=add][aria-keyshortcuts=F2]');
                         await page.keyboard.press('Enter');
                         const create='.kv2-search-row [data-action=offmenu]';
@@ -617,8 +635,72 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                 const ids=[];
                                 for(let i=0;i<2;i++){
                                     await page.waitForSelector('#cp-received:focus',{timeout:5000});
+                                    const mixed=i===1 && byDish && process.argv.includes('--review-table-mixed');
+                                    if(mixed){
+                                        const amount='[data-tender=Cash][data-field=amount]';
+                                        const card='[data-tender=Card][data-field=amount]';
+                                        const verify='[data-tender=Card][data-field=verified]';
+                                        const tab=async(count)=>{
+                                            if(count<0)await page.keyboard.down('Shift');
+                                            try{for(let j=0;j<Math.abs(count);j++)await page.keyboard.press('Tab');}
+                                            finally{if(count<0)await page.keyboard.up('Shift');}
+                                        };
+                                        await tab(-1);
+                                        await page.waitForSelector('[data-method=Mixed]:focus',{timeout:3000});
+                                        await page.keyboard.press('Enter');
+                                        await snap('mixed-entry');
+                                        await page.waitForSelector(amount+':focus',{timeout:3000});
+                                        await page.keyboard.type('5');
+                                        await page.keyboard.press('Tab');
+                                        await page.keyboard.type('10');
+                                        await page.keyboard.press('Tab');
+                                        await page.keyboard.press('Tab');
+                                        await page.waitForSelector(card+':focus',{timeout:3500});
+                                        assert.equal(await page.$eval(card,el=>el.value),'8,39');
+                                        await page.keyboard.type('8,30');
+                                        await tab(3);
+                                        await page.waitForSelector(verify+':focus',{timeout:3000});
+                                        await page.keyboard.press('Space');
+                                        await tab(-3);
+                                        await page.waitForSelector(card+':focus',{timeout:3000});
+                                        await page.keyboard.press('End');
+                                        await page.keyboard.press('Backspace');
+                                        await page.keyboard.type('9');
+                                        assert.equal(await page.$eval(verify,el=>el.checked),false);
+                                        await page.keyboard.press('Enter');
+                                        await page.waitForSelector(verify+':focus',{timeout:3000});
+                                        assert.equal(await page.$('.cp-review'),null);
+                                        await page.keyboard.press('Space');
+                                        await snap('mixed-corrected');
+                                        assert.ok(await page.$eval('#captain-payments .cp-body',body=>{
+                                            const frame=body.getBoundingClientRect();
+                                            return ['.cp-balance','[data-field=verified]','.cp-cash-summary'].every(selector=>{
+                                                const box=body.querySelector(selector).getBoundingClientRect();
+                                                return box.top>=frame.top && box.bottom<=frame.bottom;
+                                            });
+                                        }),'balance, change and terminal verification visible together');
+                                        if(!desktop){
+                                            const size=page.viewport();
+                                            try{
+                                                await page.setViewport({width:390,height:844});
+                                                await tab(-3);
+                                                await tab(3);
+                                                await snap('mixed-narrow');
+                                                assert.ok(await page.$eval('#captain-payments',el=>{
+                                                    const body=el.querySelector('.cp-body');
+                                                    return body.scrollWidth<=body.clientWidth+1 && el.scrollWidth<=el.clientWidth+1;
+                                                }));
+                                            }finally{await page.setViewport(size);}
+                                        }
+                                        await page.waitForSelector(verify+':focus',{timeout:3000});
+                                    }
                                     await page.keyboard.press('Enter');
                                     await page.waitForSelector('.cp-review h3:focus',{timeout:4000});
+                                    if(mixed){
+                                        await snap('mixed-review');
+                                        const review=await page.$eval('.cp-review',el=>el.textContent);
+                                        for(const value of ['Guest 2','13,39','5,00','10,00','8,39'])assert.ok(review.includes(value),value);
+                                    }
                                     await page.keyboard.press('Tab');
                                     await page.keyboard.press('Tab');
                                     await page.waitForSelector('#captain-payments [data-action=record]:focus',{timeout:3000});
@@ -627,6 +709,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                     await page.keyboard.press('Enter');
                                     const result=await (await recorded).json();
                                     assert.ok(result.confirmed);
+                                    if(mixed){
+                                        const last=result.payments.at(-1);
+                                        assert.deepEqual([last.method,last.amountMinor,last.receivedMinor,last.changeMinor],['Mixed',1339,1839,500]);
+                                        assert.deepEqual(last.tenders.map(t=>[t.method,t.amountMinor]),[['Cash',500],['Card',839]]);
+                                    }
                                     ids.push(result.confirmed);
                                     assert.deepEqual(result.payments.map(p=>p.id),ids);
                                     assert.equal(result.guests.length,2);
@@ -640,6 +727,10 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                     assert.equal(saved.sales_total,80.89);
                                     assert.equal(saved.tax,0.64);
                                     assert.deepEqual(saved.captain_payments.map(p=>p.id),ids);
+                                    if(mixed){
+                                        assert.deepEqual(saved.captain_payments.at(-1).tenders.map(t=>[t.method,t.amount]),[['Cash',5],['Card',8.39]]);
+                                        console.log('STATE mixed cash 5 from 10, card 8.39, verified again after correction, change 5');
+                                    }
                                     console.log('STATE split',i,result.paidMinor,result.dueMinor,saved.payment_status);
                                     if(i===0){
                                         await page.waitForSelector('.cp-receipt h3:focus',{timeout:5000});
@@ -760,6 +851,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
                         assert.equal((await branches.updateOne({...shopKey,default_tax:taxId},restore)).matchedCount,1);
                         assert.ok(await branches.findOne({...shopKey,...savedTax}));
                         console.log('STATE synthetic default tax restored');
+                        for(const {id,restore} of fixtureIds){
+                            const key={...scope,_id:id,enabled:true};
+                            if(restore)assert.equal((await methods.updateOne(key,{$set:{enabled:false}})).matchedCount,1);
+                            else assert.equal((await methods.deleteOne(key)).deletedCount,1);
+                        }
+                        if(fixtureIds.length)console.log('STATE synthetic payment methods restored',fixtureIds.length);
                     }
                 }finally{
                     await page.evaluate(()=>{
