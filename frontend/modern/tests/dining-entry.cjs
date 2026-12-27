@@ -524,6 +524,51 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                 return pane.clientHeight>0 && dish.top>=bounds.top-1 && dish.bottom<=bounds.bottom+1;
                             }));
                             console.log('STATE one tax amount, keyboard breakdown closed on same sent round');
+                            const pay='.kv2-order [data-action=pay]';
+                            await page.focus(pay);
+                            await page.keyboard.press('Enter');
+                            await page.waitForSelector('#cp-received:focus',{timeout:10000});
+                            assert.deepEqual(await page.$eval('#cp-received',el=>[el.value,el.selectionStart,el.selectionEnd]),['80,89',0,5]);
+                            assert.ok(await page.$eval('.cp-balance strong',el=>el.textContent.includes('80,89')));
+                            await page.keyboard.type('100,00');
+                            assert.ok(await page.$eval('#cp-cash-summary strong',el=>el.textContent.includes('19,11')));
+                            assert.ok(await page.$eval('#cp-received',el=>{
+                                const rect=el.getBoundingClientRect(),dialog=el.closest('dialog');
+                                const exact=dialog.querySelector('[data-action=exact-cash]').getBoundingClientRect();
+                                return getComputedStyle(el).outlineStyle!=='none' && Math.abs(rect.bottom-exact.bottom)<2 &&
+                                    dialog.scrollWidth<=dialog.clientWidth+1;
+                            }));
+                            await snap('bill-entry');
+                            if(!desktop){
+                                const viewport=page.viewport();
+                                try{
+                                    await page.setViewport({width:390,height:844});
+                                    assert.ok(await page.$eval('#captain-payments',el=>
+                                        el.scrollWidth<=el.clientWidth+1 && el.querySelector('.cp-body').scrollWidth<=el.clientWidth+1 &&
+                                        el.querySelector('footer').getBoundingClientRect().bottom<=innerHeight+1));
+                                    await snap('bill-entry-narrow');
+                                }finally{await page.setViewport(viewport);}
+                            }
+                            await page.keyboard.press('Enter');
+                            await page.waitForSelector('#captain-payments .cp-review h3:focus',{timeout:4000});
+                            await page.keyboard.press('Enter');
+                            assert.ok(await page.$eval('.cp-review',el=>el.textContent.includes('19,11')));
+                            await snap('bill-review');
+                            await page.keyboard.press('Escape');
+                            await page.waitForSelector('#cp-received:focus',{timeout:4000});
+                            assert.equal(await page.$eval('#cp-received',el=>el.value),'100,00');
+                            const released=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tablePayments/release') &&
+                                r.request().method()==='POST',{timeout:10000});
+                            await page.keyboard.press('Escape');
+                            assert.equal((await (await released).json()).released,true);
+                            await page.waitForSelector(pay+':focus',{timeout:4000});
+                            const unpaid=await tickets.findOne(filter);
+                            assert.equal(unpaid.captain_payment_plan,undefined);
+                            assert.equal(unpaid.payment_status,'Unpaid');
+                            assert.equal(unpaid.sales_total,80.89);
+                            assert.equal(unpaid.tax,0.64);
+                            assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),Array(2).fill(String(target.insertedId)));
+                            console.log('STATE keyboard cash 100,00 review 19,11 repeated Enter safe, Escape restored input and released unchanged 80,89 bill');
                             assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),Array(2).fill(String(target.insertedId)));
                         }else{
                             await page.focus('.kv2-editor footer [data-action=discard]');

@@ -10,6 +10,7 @@
     { label: "Exact amount", t: "lang_exact_amount" },
     { label: "Split payment", t: "lang_splitpay_title" },
     { label: "Amount", t: "lang_amount" },
+    { label: "Table", t: "lang_table" },
     { label: 'Enter two or three amounts that add up to the bill.', t: 'lang_captain_tender_total' },
     { label: "Back", t: "lang_back_title" },
     { label: "Continue", t: "lang_continue" },
@@ -143,9 +144,36 @@
     verified = false;
   let tenderInputs = {};
   const monetary = () => CaptainMoney.snapshot(plan || {});
-  const money = n => CaptainMoney.format(CaptainMoney.fromMinor(Number(n || 0), monetary()), monetary());
-  const cashMinor = () => { try { return CaptainMoney.toMinor(received || 0, monetary()); } catch { return NaN; } };
-  const receivedDefault = () => CaptainMoney.fromMinor(amount(), monetary()).toFixed(monetary().currencyDigits);
+  // Keep the operator locale stable for one dialog, even if settings reload mid-entry.
+  let locale, decimal, numerals;
+  function prepareNumbers() {
+    const lang = document.documentElement.lang || navigator.language || 'en';
+    try { [locale] = Intl.getCanonicalLocales(lang.replace(/_/g,'-')); }
+    catch { locale = 'en'; }
+    const numbers = new Intl.NumberFormat(locale,{useGrouping:false});
+    decimal = numbers.formatToParts(1.5).find(part=>part.type==='decimal').value;
+    numerals = new Map();
+    for (let n=0;n<10;n++) {
+      numerals.set(numbers.format(n),String(n));
+      for (const zero of [0x660,0x6f0,0xff10]) numerals.set(String.fromCharCode(zero+n),String(n));
+    }
+  }
+  const money = n => Number.isSafeInteger(n)
+    ? CaptainMoney.format(CaptainMoney.fromMinor(n, monetary()), monetary(), locale) : '—';
+  function entryMinor(value) {
+    // User-entered money cannot be rounded, grouped, negative or exponential.
+    const text = Array.from(String(value).trim(),c=>numerals.get(c) ?? c).join('')
+      .replace(decimal,'.').replace('٫','.');
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) || (text.split('.')[1] || '').length > monetary().currencyDigits) return NaN;
+    try { return CaptainMoney.toMinor(text.startsWith('.') ? '0'+text : text, monetary()); }
+    catch { return NaN; }
+  }
+  const cashMinor = () => entryMinor(received);
+  const entryText = (minor, fixed=false) => new Intl.NumberFormat(locale,{
+    useGrouping:false, minimumFractionDigits:fixed ? monetary().currencyDigits : 0,
+    maximumFractionDigits:monetary().currencyDigits
+  }).format(CaptainMoney.fromMinor(minor, monetary()));
+  const receivedDefault = () => entryText(amount(),true);
   const amount = () =>
     selected === ""
       ? plan?.dueMinor || 0
@@ -162,8 +190,8 @@
   };
   function mixedTenders() {
     return plan.methods.filter(m => tenderInputs[m]?.amount !== undefined && tenderInputs[m].amount !== '').map(m => {
-      const v = tenderInputs[m], amountMinor = CaptainMoney.toMinor(v.amount, monetary());
-      return { method:m, amountMinor, receivedMinor:m === 'Cash' && v.received ? CaptainMoney.toMinor(v.received, monetary()) : amountMinor, reference:v.reference || '', printReference:printReference(m), verified:m !== 'Cash' && !!v.verified };
+      const v = tenderInputs[m], amountMinor = entryMinor(v.amount);
+      return { method:m, amountMinor, receivedMinor:m === 'Cash' && v.received ? entryMinor(v.received) : amountMinor, reference:v.reference || '', printReference:printReference(m), verified:m !== 'Cash' && !!v.verified };
     }).filter(v => v.amountMinor !== 0);
   }
   function tenderRows(rows) {
@@ -172,13 +200,12 @@
   function splitRemaining(exclude) {
     return amount() - plan.methods.reduce((sum, m) => {
       if (m === exclude) return sum;
-      const value = CaptainMoney.toMinor(tenderInputs[m]?.amount || 0, monetary());
-      return sum + (Number.isSafeInteger(value) ? value : 0);
+      return sum + entryMinor(tenderInputs[m]?.amount || '0');
     }, 0);
   }
   function cashSummary() {
     const v = tenderInputs.Cash || {};
-    const minor = value => { try { return CaptainMoney.toMinor(value || 0, monetary()); } catch { return NaN; } };
+    const minor = value => entryMinor(value || '0');
     const due = method === 'Mixed' ? minor(v.amount) : amount();
     const handed = method === 'Mixed' ? minor(v.received || v.amount) : cashMinor();
     const delta = handed - due;
@@ -190,21 +217,23 @@
   function splitFields() {
     return '<div class="cp-split"><div class="cp-change"><span>' + esc(t('Left to allocate')) + '</span><strong id="cp-split-remaining" aria-live="polite">' + esc(money(splitRemaining())) + '</strong></div>' + plan.methods.map(m => {
       const v = tenderInputs[m] || {};
-      return '<fieldset><legend>' + esc(t(m === 'Upi' ? 'UPI' : m)) + '</legend><label>' + esc((m === 'Cash' ? t('Cash towards bill') : t('Amount'))) + '<input data-tender="' + esc(m) + '" data-field="amount" inputmode="decimal" type="number" min="0" step="' + 1/monetary().factor + '" value="' + esc(v.amount || '') + '"></label>' +
-        (m === 'Cash' ? '<label>' + esc(t('Cash handed over')) + '<input data-tender="Cash" data-field="received" inputmode="decimal" type="number" min="0" step="' + 1/monetary().factor + '" value="' + esc(v.received || '') + '"></label>' + cashTools() : '<label>' + esc(t('Payment reference (optional)')) + '<input data-tender="' + esc(m) + '" data-field="reference" maxlength="100" value="' + esc(v.reference || '') + '"></label>' + referenceCheckbox(m) + '<label class="cp-confirm"><input type="checkbox" data-tender="' + esc(m) + '" data-field="verified" ' + (v.verified ? 'checked' : '') + '><span>' + esc(t('I verified this payment on the terminal or bank app.')) + '</span></label>') + '</fieldset>';
+      return '<fieldset><legend>' + esc(t(m === 'Upi' ? 'UPI' : m)) + '</legend><label>' + esc((m === 'Cash' ? t('Cash towards bill') : t('Amount'))) + '<input data-tender="' + esc(m) + '" data-field="amount" inputmode="decimal" type="text" dir="ltr" maxlength="32" value="' + esc(v.amount || '') + '"></label>' +
+        (m === 'Cash' ? '<label>' + esc(t('Cash handed over')) + '<input data-tender="Cash" data-field="received" inputmode="decimal" type="text" dir="ltr" maxlength="32" value="' + esc(v.received || '') + '"></label>' + cashTools() : '<label>' + esc(t('Payment reference (optional)')) + '<input data-tender="' + esc(m) + '" data-field="reference" maxlength="100" value="' + esc(v.reference || '') + '"></label>' + referenceCheckbox(m) + '<label class="cp-confirm"><input type="checkbox" data-tender="' + esc(m) + '" data-field="verified" ' + (v.verified ? 'checked' : '') + '><span>' + esc(t('I verified this payment on the terminal or bank app.')) + '</span></label>') + '</fieldset>';
     }).join('') + '</div>';
   }
   function render() {
     if (!dialog) return;
     let body = "";
+    const singleTable = plan?.guests?.length === 1 && plan.guests[0].name === 'Table ' + table &&
+      !plan.guests[0].paid && plan.guests[0].totalMinor === plan.dueMinor;
     if (plan) {
       body = `<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>`;
-      body += `<div class="cp-guests">${plan.guests.map((g) => `<div><span translate="no">${esc(g.name)}</span><span>${g.paid ? esc(t("Paid")) : `<span translate="no">${esc(money(g.totalMinor))}</span>`}</span></div>`).join("")}</div>`;
+      if (!singleTable) body += `<div class="cp-guests">${plan.guests.map((g) => `<div><span translate="no">${esc(g.name)}</span><span>${g.paid ? esc(t("Paid")) : `<span translate="no">${esc(money(g.totalMinor))}</span>`}</span></div>`).join("")}</div>`;
       if (plan.dueMinor > 0 && !pending)
         body += `
         ${plan.guests.filter((g) => !g.paid).length > 1 ? `<label>${esc(t("Guest"))}<select id="cp-guest"><option value="">${esc(t("All remaining guests"))}</option>${plan.guests.map((g, i) => (g.paid ? "" : `<option value="${i}" ${selected === String(i) ? "selected" : ""} translate="no">${esc(g.name)} · ${esc(money(g.totalMinor))}</option>`)).join("")}</select></label>` : ""}
-        <div class="cp-methods" role="group" aria-label="${esc(t("Collect payment"))}">${[...plan.methods, ...(plan.methods.length > 1 ? ["Mixed"] : [])].map((m) => `<button type="button" data-method="${esc(m)}" aria-pressed="${method === m}">${esc(t(m === "Mixed" ? "Split payment" : m === "Upi" ? "UPI" : m))}</button>`).join("")}</div>
-        ${method === "Mixed" ? splitFields() : method === "Cash" ? `<label>${esc(t("Cash handed over"))}<input id="cp-received" inputmode="decimal" type="number" min="0" step="${1 / monetary().factor}" value="${esc(received)}"></label>${cashTools()}` : `<label>${esc(t("Payment reference (optional)"))}<input id="cp-reference" maxlength="100" value="${esc(reference)}"></label>${referenceCheckbox(method)}<label class="cp-confirm"><input type="checkbox" id="cp-verified" ${verified ? "checked" : ""}><span>${esc(t("I verified this payment on the terminal or bank app."))}</span></label>`}
+        ${method === 'Cash' && plan.methods.length === 1 ? '' : `<div class="cp-methods" role="group" aria-label="${esc(t("Collect payment"))}">${[...plan.methods, ...(plan.methods.length > 1 ? ["Mixed"] : [])].map((m) => `<button type="button" data-method="${esc(m)}" aria-pressed="${method === m}">${esc(t(m === "Mixed" ? "Split payment" : m === "Upi" ? "UPI" : m))}</button>`).join("")}</div>`}
+        ${method === "Mixed" ? splitFields() : method === "Cash" ? `<div class="cp-cash-entry"><label>${esc(t("Cash handed over"))}<input id="cp-received" inputmode="decimal" type="text" dir="ltr" maxlength="32" value="${esc(received)}"></label>${cashTools()}</div>` : `<label>${esc(t("Payment reference (optional)"))}<input id="cp-reference" maxlength="100" value="${esc(reference)}"></label>${referenceCheckbox(method)}<label class="cp-confirm"><input type="checkbox" id="cp-verified" ${verified ? "checked" : ""}><span>${esc(t("I verified this payment on the terminal or bank app."))}</span></label>`}
         <p class="cp-help">${esc(t("Confirm only after receiving the money. This does not charge a card or bank account."))}</p>`;
       if (plan.dueMinor === 0)
         body += `<p role="status">${esc(t("Payment recorded"))}</p>`;
@@ -212,18 +241,28 @@
       body = `<p>${esc(t(busy ? "Loading..." : "Connect to the shop server before collecting payment. You can still take orders offline."))}</p>`;
     if (reviewing && plan && !pending) {
       const guest = selected === "" ? t("All remaining guests") : plan.guests[Number(selected)].name;
-      body = `<section class="cp-review"><h3>${esc(t("Payment details"))}</h3><div><span>${esc(t("Guest"))}</span><strong>${esc(guest)}</strong></div><div><span>${esc(t("Total"))}</span><strong>${esc(money(amount()))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(method === "Mixed" ? "Split payment" : method === "Upi" ? "UPI" : method))}</strong></div>${method === "Mixed" ? tenderRows(mixedTenders()) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(mixedTenders().reduce((n,v)=>n+v.receivedMinor-v.amountMinor,0)))}</strong></div>` : method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong>${esc(money(cashMinor()))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong>${esc(money(cashMinor()-amount()))}</strong></div>` : `<div><span>${esc(t("Payment reference (optional)"))}</span><strong>${esc(reference || '—')}</strong></div>`}<p class="cp-help">${esc(t("Confirm only after receiving the money. This does not charge a card or bank account."))}</p></section>`;
+      body = `<section class="cp-review"><h3>${esc(t("Payment details"))}</h3>${singleTable ? '' : `<div><span>${esc(t('Guest'))}</span><strong>${esc(guest)}</strong></div>`}<div><span>${esc(t("Total"))}</span><strong>${esc(money(amount()))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(method === "Mixed" ? "Split payment" : method === "Upi" ? "UPI" : method))}</strong></div>${method === "Mixed" ? tenderRows(mixedTenders()) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(mixedTenders().reduce((n,v)=>n+v.receivedMinor-v.amountMinor,0)))}</strong></div>` : method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong>${esc(money(cashMinor()))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong>${esc(money(cashMinor()-amount()))}</strong></div>` : `<div><span>${esc(t("Payment reference (optional)"))}</span><strong>${esc(reference || '—')}</strong></div>`}<p class="cp-help">${esc(t("Confirm only after receiving the money. This does not charge a card or bank account."))}</p></section>`;
     }
     if (receipt) {
       const at = new Date(receipt.at);
       body = `<section class="cp-review cp-receipt"><h3 role="status">${esc(t("Payment recorded"))}</h3><div><span>${esc(t("Total"))}</span><strong translate="no">${esc(money(receipt.amountMinor))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(receipt.method === "Mixed" ? "Split payment" : receipt.method === "Upi" ? "UPI" : receipt.method))}</strong></div>${receipt.method === "Mixed" ? tenderRows(receipt.tenders) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(receipt.changeMinor))}</strong></div>` : receipt.method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong translate="no">${esc(money(receipt.receivedMinor))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong translate="no">${esc(money(receipt.changeMinor))}</strong></div>` : ''}${receipt.reference ? `<div><span>${esc(t("Payment reference (optional)"))}</span><strong translate="no">${esc(receipt.reference)}</strong></div>` : ''}<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>${Number.isFinite(at.getTime()) ? `<p translate="no">${esc(at.toLocaleString())}</p>` : ''}${receipt.staff ? `<p translate="no">${esc(receipt.staff)}</p>` : ''}</section>`;
     }
-    dialog.innerHTML = `<header><h2>${esc(t("Collect payment"))} <small translate="no">${esc(table)}</small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
+    dialog.innerHTML = `<header><h2>${esc(t("Collect payment"))} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || table)}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
 
     if (busy || pending)
       dialog
         .querySelectorAll('input,select,[data-method],[data-action="exact-cash"]')
         .forEach((el) => (el.disabled = true));
+    if (!dialog.open || busy) return;
+    // Review must never focus Record payment. A held Enter must not commit money.
+    const target = dialog.querySelector('.cp-review h3') ||
+      dialog.querySelector('#cp-received, #cp-reference') || dialog.querySelector('[data-method][aria-pressed=true]') ||
+      dialog.querySelector('footer [data-action=close]');
+    if (target?.tagName === 'H3') target.tabIndex = -1;
+    if (target) {
+      target.focus({preventScroll:true});
+      if (target.id === 'cp-received') target.select();
+    }
   }
   async function load() {
     if (busy) return;
@@ -385,14 +424,42 @@
   function setup() {
     if (dialog) return;
     const style = document.createElement("style");
-    style.textContent = `#captain-payments{width:min(100vw,480px);max-width:100vw;max-height:100dvh;height: min(100dvh,780px);border:0;border-radius:18px;padding:0;color:#172033;background:#fff;font:inherit;box-shadow:0 16px 60px #0004}#captain-payments::backdrop{background:#15223b88}#captain-payments[open]{display:flex;flex-direction:column}#captain-payments *{box-sizing:border-box}#captain-payments header,#captain-payments footer{display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid #e4e8ee}#captain-payments h2{font-size:20px;margin:0;flex:1}#captain-payments h2 small{font-size:14px;display:block;color:#667085;margin-top:4px}#captain-payments button{min-height:46px;padding:10px 16px;border:1px solid #dbe1eb;border-radius:10px;background:white;color:inherit;font:inherit;font-weight:600;cursor:pointer}#captain-payments button:disabled{opacity:.55;cursor:wait}#captain-payments .cp-body{padding:20px;overflow:auto;flex:1}#captain-payments footer{border-top:1px solid #e4e8ee;border-bottom:0;padding-bottom:max(16px,env(safe-area-inset-bottom))}#captain-payments .cp-primary{flex:1;background:#5146e5;color:white;border-color:#5146e5}#captain-payments .cp-balance{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}#captain-payments .cp-balance strong{font-size:26px}#captain-payments .cp-guests{margin-bottom:22px;border:1px solid #e4e8ee;border-radius:12px;padding:4px 14px}#captain-payments .cp-guests>div{display:flex;justify-content:space-between;padding:12px 0;gap:12px}#captain-payments label{display:block;margin:16px 0;font-weight:600}#captain-payments input:not([type=checkbox]),#captain-payments select{display:block;width:100%;min-height:48px;padding:10px;margin-top:8px;border:1px solid #cbd3df;border-radius:10px;font:inherit;background:white;color:inherit}#captain-payments .cp-methods{display:flex;gap:8px;flex-wrap:wrap}#captain-payments .cp-methods button{flex:1}#captain-payments [aria-pressed=true]{border-color:#5146e5;background:#efedff;color:#3529aa}#captain-payments .cp-change{display:flex;justify-content:space-between;gap:10px}#captain-payments .cp-cash-summary{margin-top:12px;padding:14px;border-radius:10px;background:#eef7f4;color:#20594b;align-items:center}#captain-payments .cp-cash-summary strong{font-size:23px}#captain-payments [data-action=exact-cash]{min-height:34px;padding:6px 10px;font-size:13px}#captain-payments .cp-confirm{display:flex;align-items:flex-start;gap:10px;line-height:1.5}#captain-payments .cp-confirm input{width:22px;height:22px;flex:none}#captain-payments .cp-help{color:#667085;font-size:13px;line-height:1.5;margin-top:22px}#captain-payments .cp-error{padding:12px;background:#fff5e6;color:#754700;border-radius:10px;line-height:1.5}@media(max-width:480px){#captain-payments{width:100%;height:100dvh;max-height:100dvh;border-radius:0;margin:0}}`;
-    style.textContent += `#captain-payments .cp-review>div{display:flex;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid #e4e8ee;overflow-wrap:anywhere}#captain-payments .cp-review strong{text-align:end}`;
-    style.textContent += `#captain-payments .cp-split fieldset{border:1px solid #e4e8ee;border-radius:12px;padding:10px 14px;margin-top:16px}#captain-payments .cp-split legend{font-size:15px;font-weight:600;width:auto;padding:0 5px}#captain-payments .cp-split label{font-size:13px;margin:10px 0}`;
+    style.textContent = `#captain-payments{width:min(100vw,480px);max-width:100vw;max-height:100dvh;height:fit-content;max-height:calc(100dvh - 24px);border:0;border-radius:18px;padding:0;color:var(--theme-text-primary,#172033);background:var(--theme-card-bg,#fff);font:inherit;box-shadow:0 16px 60px #0004}#captain-payments::backdrop{background:#15223b88}#captain-payments[open]{display:flex;flex-direction:column}#captain-payments *{box-sizing:border-box}#captain-payments header,#captain-payments footer{display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--theme-border-color,#e4e8ee)}#captain-payments h2{font-size:20px;margin:0;flex:1}#captain-payments h2 small{font-size:14px;display:block;color:var(--theme-text-secondary,#526077);margin-top:4px}#captain-payments button{min-height:46px;padding:10px 16px;border:1px solid var(--theme-border-color,#dbe1eb);border-radius:10px;background:var(--theme-card-bg,white);color:inherit;font:inherit;font-weight:600;cursor:pointer}#captain-payments button:disabled{opacity:.55;cursor:wait}#captain-payments .cp-body{padding:20px;overflow:auto;flex:1}#captain-payments footer{border-top:1px solid var(--theme-border-color,#e4e8ee);border-bottom:0;padding-bottom:max(16px,env(safe-area-inset-bottom))}#captain-payments .cp-primary{flex:1;background:var(--theme-btn-primary-bg,#5146e5);color:var(--theme-btn-primary-text,white);border-color:var(--theme-btn-primary-bg,#5146e5)}#captain-payments .cp-balance{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}#captain-payments .cp-balance strong{font-size:26px}#captain-payments .cp-guests{margin-bottom:22px;border:1px solid var(--theme-border-color,#e4e8ee);border-radius:12px;padding:4px 14px}#captain-payments .cp-guests>div{display:flex;justify-content:space-between;padding:12px 0;gap:12px}#captain-payments label{display:block;margin:16px 0;font-weight:600}#captain-payments input:not([type=checkbox]),#captain-payments select{display:block;width:100%;min-height:48px;padding:10px;margin-top:8px;border:1px solid var(--theme-border-color,#cbd3df);border-radius:10px;font:inherit;background:var(--theme-card-bg,white);color:inherit}#captain-payments .cp-methods{display:flex;gap:8px;flex-wrap:wrap}#captain-payments .cp-methods button{flex:1}#captain-payments [aria-pressed=true]{border-color:var(--theme-primary-color,#5146e5);background:var(--theme-body-bg,#efedff);color:var(--theme-text-primary,#3529aa);box-shadow:inset 0 -3px var(--theme-primary-color,#5146e5)}#captain-payments .cp-change{display:flex;justify-content:space-between;gap:10px}#captain-payments .cp-cash-summary{margin-top:12px;padding:14px;border-radius:10px;background:var(--theme-body-bg,#eef7f4);color:var(--theme-text-primary,#20594b);align-items:center}#captain-payments .cp-cash-summary strong{font-size:23px}#captain-payments [data-action=exact-cash]{min-height:44px;padding:6px 10px;font-size:13px}#captain-payments .cp-confirm{display:flex;align-items:flex-start;gap:10px;line-height:1.5}#captain-payments .cp-confirm input{width:22px;height:22px;flex:none}#captain-payments .cp-help{color:var(--theme-text-secondary,#526077);font-size:13px;line-height:1.5;margin-top:22px}#captain-payments .cp-error{padding:12px;background:var(--theme-card-bg,#fff5e6);color:var(--theme-text-primary,#754700);border-radius:10px;line-height:1.5}@media(max-width:480px){#captain-payments{width:100%;height:100dvh;max-height:100dvh;border-radius:0;margin:0}}`;
+    style.textContent += `#captain-payments .cp-review>div{display:flex;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--theme-border-color,#e4e8ee);overflow-wrap:anywhere}#captain-payments .cp-review strong{text-align:end}`;
+    style.textContent += `#captain-payments .cp-split fieldset{border:1px solid var(--theme-border-color,#e4e8ee);border-radius:12px;padding:10px 14px;margin-top:16px}#captain-payments .cp-split legend{font-size:15px;font-weight:600;width:auto;padding:0 5px}#captain-payments .cp-split label{font-size:13px;margin:10px 0}`;
+    style.textContent += `
+      #captain-payments :focus-visible{outline:2px solid var(--theme-text-primary,#172033)!important;outline-offset:2px}
+      #captain-payments .cp-cash-entry{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:16px}
+      #captain-payments .cp-cash-entry label{flex:1 1 180px;min-width:0;margin:0}
+      #captain-payments .cp-cash-entry [data-action=exact-cash]{min-height:52px;max-width:100%}
+      #captain-payments .cp-cash-entry .cp-change{flex:1 0 100%;margin:0}
+      #captain-payments .cp-methods button{padding:9px;flex:1 1 100px}
+      #captain-payments :is(.cp-balance strong,.cp-change strong){overflow-wrap:anywhere}
+      #captain-payments .cp-body{flex:0 1 auto}
+      #captain-payments .cp-help{margin-bottom:0}
+      #captain-payments .cp-review h3:focus-visible{outline-offset:4px}
+      #captain-payments input[inputmode=decimal]{font-size:20px;font-variant-numeric:tabular-nums}
+      #captain-payments .cp-body{min-height:0}
+      #captain-payments .cp-error{border-inline-start:4px solid var(--theme-danger-color,#bd3425)}
+      #captain-payments :is(button,h2,legend,.cp-balance span){overflow-wrap:anywhere;min-width:0}
+      #captain-payments .cp-split fieldset{min-inline-size:0}
+      #captain-payments .cp-balance,#captain-payments .cp-change{flex-wrap:wrap}
+      #captain-payments .cp-review h3{font-size:18px;margin:0 0 10px}
+      #captain-payments .cp-review strong{font-variant-numeric:tabular-nums}
+      #captain-payments .cp-cash-summary{border:1px solid var(--theme-border-color,#cbd3df)}
+    `;
     document.head.append(style);
     dialog = document.createElement("dialog");
     dialog.id = "captain-payments";
     dialog.setAttribute("aria-label", t("Collect payment"));
     document.body.append(dialog);
+    dialog.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.target.id !== 'cp-received' || busy || pending || reviewing || receipt) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) record();
+    });
     dialog.addEventListener("cancel", (e) => {
       e.preventDefault();
       if (reviewing && !busy) { reviewing = false; render(); } else close();
@@ -402,8 +469,10 @@
       if (action === "exact-cash" && !busy && !pending) {
         const input = dialog.querySelector(method === 'Mixed' ? '[data-tender="Cash"][data-field="received"]' : '#cp-received');
         if (input) {
+          input.focus();
           input.value = method === 'Mixed' ? tenderInputs.Cash?.amount || '0' : receivedDefault();
           input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.select();
         }
       }
       if (action === "close") close();
@@ -437,7 +506,7 @@
       if (!m || e.target.dataset.field !== 'amount' || e.target.value !== '' || busy || pending) return;
       const remaining = Math.max(0, splitRemaining(m));
       if (!remaining) return;
-      e.target.value = String(remaining / monetary().factor);
+      e.target.value = entryText(remaining);
       e.target.dispatchEvent(new Event('input', { bubbles: true }));
       e.target.select();
     });
@@ -464,6 +533,7 @@
     }
     reviewing = false;
     receipt = null;
+    prepareNumbers();
     splitDraft = draft || null;
     table = String(value);
     branchId = String(branchValue || branch());
