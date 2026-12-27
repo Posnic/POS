@@ -73,9 +73,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
           </div>
           <div id="scan-notice" aria-live="polite"></div>
         </div>
-        <dialog id="barcode-picker" aria-labelledby="barcode-title">
-          <h2 id="barcode-title">Choose a product</h2>
-          <p>Shared barcode · <bdi id="scanned-code"></bdi></p>
+        <dialog id="barcode-picker" aria-labelledby="barcode-title" aria-describedby="barcode-code">
+          <h2 id="barcode-title"></h2>
+          <p id="barcode-code"><span></span> · <bdi id="scanned-code" dir="ltr"></bdi></p>
           <div id="barcode-options"></div>
           <button id="cancel-scan" autofocus>Cancel</button>
         </dialog>
@@ -170,6 +170,8 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     const findCode=get('#lookup-code');
     findCode.textContent=t('lang_search','Search');
     const submitHint=findCode.textContent+' · Enter ↵';
+    get('#barcode-title').textContent = t('lang_choose_product_for_this_barcode', 'Choose a product for this barcode');
+    get('#barcode-code span').textContent = t('lang_barcode_title', 'Barcode');
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
     get('.customer-label').textContent = t('lang_customer', 'Customer');

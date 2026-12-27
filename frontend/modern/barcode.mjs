@@ -69,6 +69,18 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     });
     let running = false;
     const exact = () => mode.getAttribute('aria-pressed') === 'true';
+    // Keep Cancel focused until the cashier explicitly chooses a match.
+    on(dialog,'keydown',event=>{
+        if(event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
+            event.shiftKey || event.isComposing || !['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+        const options=Array.from(list.querySelectorAll('button:enabled'));
+        if(!options.length)return;
+        event.preventDefault();
+        const i=options.indexOf(event.target),last=options.length-1;
+        const next=event.key==='Home'?0:event.key==='End'?last:
+            event.key==='ArrowDown'?Math.min(last,i+1):i<0?last:Math.max(0,i-1);
+        options[next].focus();
+    });
     function choose(matches, code) {
         find('#scanned-code').textContent = code;
         list.replaceChildren();
@@ -78,21 +90,27 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
                 const option = document.createElement('button');
                 const name = document.createElement('strong');
                 const detail = document.createElement('span');
+                name.dir = 'auto';
                 name.textContent = item.name;
                 const available = remaining(item);
                 const show = field => !item.fields || item.fields.includes(field);
                 const parts = [];
                 if (show('price')) parts.push(money(item.price));
-                if (show('sku') && item.sku) parts.push('SKU ' + item.sku);
+                if (show('sku') && item.sku) parts.push(t('lang_sku_title','SKU') + ' ' + item.sku);
                 if (show('barcode') && item.barcode) parts.push(item.barcode);
                 if (show('category') && item.category) parts.push(item.category);
                 if (show('supplier') && item.supplier) parts.push(item.supplier);
                 if (show('location') && item.locations?.length) parts.push(item.locations.join(' · '));
                 if (!canSell(item, available)) {
                     option.disabled = true;
-                    parts.push('Unavailable');
-                } else if (show('stock') && Number.isFinite(available)) parts.push(available + ' available');
-                detail.textContent = parts.join(' · ');
+                    parts.push(t('lang_unavailable','Unavailable'));
+                } else if (show('stock') && Number.isFinite(available)) parts.push(available + ' ' + t('lang_available','available'));
+                for(const part of parts){
+                    if(detail.childNodes.length)detail.append(' · ');
+                    const value=document.createElement('bdi');
+                    value.textContent=part;
+                    detail.append(value);
+                }
                 option.append(name, detail);
                 option.onclick = () => {
                     if (!dialog.open || option.disabled) return;

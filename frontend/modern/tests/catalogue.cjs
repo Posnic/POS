@@ -114,6 +114,12 @@ exports.exercise=async(page,db,session)=>{
     await scan('9000000000001');
     await wait('#barcode-picker[open]');
     assert.equal((await page.$$('#barcode-options button')).length,2);
+    assert.ok(await page.$('#cancel-scan:focus'));
+    for(const [key,n] of [['ArrowUp',2],['Home',1],['ArrowDown',2],['ArrowUp',1],['End',2]]){
+        await press(key);
+        assert.ok(await page.$('#barcode-options button:nth-child('+n+'):focus'));
+    }
+    if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'shared.png')});
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     // Optional local regression on the disposable shop. Only observe item reads
