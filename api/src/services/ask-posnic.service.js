@@ -500,7 +500,8 @@ function collectedTaxRequest(question) {
 
 function intentFrom(question) {
   if (collectedTaxRequest(question)) return 'tax';
-  if (require('./ask-posnic-reorder.service').productRequest(question))
+  const reorder = require('./ask-posnic-reorder.service');
+  if (reorder.outletForecast(question) || reorder.productRequest(question))
     return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
   if (daily && activityPeriod(question, null)) return daily;
