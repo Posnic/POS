@@ -214,7 +214,7 @@ function intentFrom(text) {
   if (unusualCash(text)) return 'register_outliers';
   if (
     /\b(?:cash|tills?|drawers?|registers?|card|upi)\b/i.test(text) &&
-    /\b(?:reconcil\w*|discrepanc\w*|mismatch\w*|variances?|short(?:ages?)?|overages?|differences?|out of balance)\b/i.test(
+    /\b(?:reconcil\w*|match up(?= .*\b(?:payments?|tenders?|counts?|registers?)\b)|discrepanc\w*|mismatch\w*|variances?|short(?:ages?)?|overages?|differences?|out of balance)\b/i.test(
       text
     )
   )

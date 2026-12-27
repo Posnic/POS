@@ -23723,10 +23723,24 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   },null,2));
 });
 
+test('UPI setup explains the branch setting without reporting sales or changing payment details',async()=>{
+  await setMode('ask');
+  const branches=db.collection('branches'),before=await branches.findOne({_id:branch});
+  for(const question of ['Where do I configure UPI?', 'In which section can I set up UPI?', 'How do I change my UPI ID?']){
+    const reply=await ask(question);
+    assert.match(reply.answer,/Indian outlet.*Branches.*\n.*Pay by UPI/,JSON.stringify(reply));
+    assert(!reply.action&&!reply.presentation&&!reply.proposal);
+  }
+  const after=await branches.findOne({_id:branch});
+  assert.equal(after.branch_upi_id,before.branch_upi_id);
+});
 test('an unavailable split method can be replaced without taking payment or leaking into other chats',async()=>{
   await setMode('ask');
   await db.collection('branches').updateOne({_id:branch},{$set:{country:'US',currency:'USD'}});
   const first=await ask('Split payment between cash, card and UPI.');
+  const byMethod=await ask('Pay with cash, card, and UPI for the split payment.');
+  assert.equal(byMethod.answer,first.answer);
+  assert(!byMethod.cash_review&&!byMethod.action);
   assert.match(first.answer,/UPI is unavailable.*\n.*Cash, Card/);
   assert(!first.item_picker&&!first.cash_review);
   const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
@@ -23810,6 +23824,9 @@ test('an open bill can be split between cash, card and UPI before approval',asyn
   const conversation_id=draft.conversation_id;
   const follow=question=>post('ask',{question,conversation_id});
   const form=await follow('Split payment between cash, card and UPI.');
+  const alternate=await follow('Pay with cash, card, and UPI for the split payment.');
+  assert.deepEqual(alternate.split_amounts,form.split_amounts,alternate.answer);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
   assert.deepEqual(form.split_amounts,{methods:['Cash','Card','Upi'],total:90,review:draft.cash_review+':0',currency:'INR',digits:2});
   const even=await follow('Split payment evenly between cash, card and UPI.');
   assert.deepEqual(even.receipt_summary?.allocation,{Cash:30,Card:30,Upi:30},JSON.stringify(even));
@@ -53542,6 +53559,7 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   function fulfilled(rows){return Object.fromEntries(rows.map(row=>[row[0],row.at(-1)]));}
   assert.deepEqual(idle,[['Jam','pieces',7,0,0]]);
   assert.deepEqual(purchase,buy);
+  assert.deepEqual((await ask('What are the suggested reorder amounts?')).presentation.rows,buy);
   for(const question of ['Suggest how many to buy depending on how much we think people will want.',
     'How many units should we order based on forecast demand?', 'Estimate how much stock to purchase given expected sales.']){
     const reply=await ask(question);
@@ -56379,6 +56397,9 @@ test('register reconciliation compares actual close snapshots and current cash a
   const cash=await check('Find discrepancies in the cash register.','register_variance');
   assert.deepEqual(cash.stats.map(r=>r[1]),['2','1','1']);
   const all=await check("Reconcile today's cash, card and UPI payments.",'tender_reconciliation');
+  const matched=await ask('Match up the cash, card, and UPI payments from today.');
+  assert.equal(matched.intent,'tender_reconciliation',matched.answer);
+  assert.deepEqual(matched.presentation.rows,all.rows);
   assert.deepEqual(all.stats.map(r=>r[1]),['2','2','1']);
   assert.deepEqual(all.rows.filter(r=>r[0].startsWith('Front')).map(r=>r.slice(1)),
     [['167.50','165.00','Short 2.50'],['100.00','101.00','Over 1.00'],['30.00','30.00','Balanced']]);
@@ -59325,7 +59346,7 @@ test('physical stock review applies damage, loss and counts once with branch iso
     assert.ok(r.stock_review,JSON.stringify(r));
     return 'physical-stock/'+r.stock_review+'/';
   };
-  for(const question of ['Adjust damaged stock.','Record physical inventory counts.']){
+  for(const question of ['Adjust damaged stock.','Record physical inventory counts.', 'Count the items in the store exactly as they are right now.']){
     const r=await ask(question);
     assert.ok(r.stock_form,JSON.stringify(r));
     events.push({question,r});
@@ -66003,6 +66024,10 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
  assert.match(runs[0].reply.answer,/450 completed minutes/);
  assert.deepEqual(runs[0].reply.presentation.rows[1],['Mira',local.format('YYYY-MM-DD')+' 22:00',local.clone().add(1,'day').format('YYYY-MM-DD')+' 06:00','450 min']);
  assert.deepEqual(runs[3].reply.presentation.rows,[[local.format('YYYY-MM-DD'),'Mira','3','2']]);
+ const overrides=await ask('Find instances where prices were changed by hand too often last month.');
+ assert.equal(overrides.intent,'override_activity',overrides.answer);
+ assert.deepEqual(overrides.presentation.rows,runs[3].reply.presentation.rows);
+ await post('ask',{question:'Find instances where prices were changed by hand too often.'},{bearer:staffToken,status:403});
  assert.equal(runs[4].reply.presentation.rows[3][3],(await users.findOne({_id:owner})).username);
  const follow=await post('ask',{conversation_id:runs[0].reply.conversation_id,question:'Today'});
  assert.equal(follow.intent,'staff_attendance');
