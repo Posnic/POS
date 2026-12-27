@@ -19502,7 +19502,11 @@ test('localized stock language keeps cost substrings separate from earnings and 
   const svc=require('../../src/services/ask-posnic.service');
   for(const q of ['costume','customary costume sales','costuma','costumé','costos','acostumamos','profiteroles'])
     assert.notEqual(svc.intentFrom(q),'profit',q);
-  for(const q of ['profit','profits today','costs yesterday','cost']) assert.equal(svc.intentFrom(q),'profit',q);
+  for(const q of ['profit','profits today']) assert.equal(svc.intentFrom(q),'profit',q);
+  for(const q of ['costs yesterday','cost','Show me operating costs for today'])
+    assert.equal(svc.intentFrom(q),'expense_categories',q);
+  for(const q of ['product costs yesterday','inventory costs today','supplier costs yesterday'])
+    assert.notEqual(svc.intentFrom(q),'expense_categories',q);
   const language=require('../../src/services/ai-assist-report-language');
   for(const q of ['Quais itens estão abaixo do nível mínimo que costumamos repor?',
     'Quais produtos estão agora abaixo do nível mínimo de reposição?']){
@@ -55329,6 +55333,22 @@ test('operator metrics retain employee grouping even when the planner proposes o
   assert.equal(await select('cashierComparison'),'cashier_comparison');
   assert.equal(await select('busiestHours'),undefined);
   assert.equal(await select('cashierComparison',false),undefined);
+});
+
+test('daily operating costs separate money out from sales, credits and other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const debit={...scope,date:today.clone().subtract(1,'hour').toDate(),category:'Fuel',type:'debit',amount:75};
+  await db.collection('expenses').insertMany([debit,{...debit,type:'credit'},{...debit,branch_id:otherBranch},
+    {...debit,date:today.toDate(),amount:22}]);
+  for(const [question,period,value] of [['costs yesterday','yesterday','75.00'],['Show me operating costs for today','today','22.00']]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'expense_categories',reply.answer);
+    assert.equal(reply.period,period);
+    assert.deepEqual(reply.presentation.rows,[['Fuel','INR',1,value]]);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
 });
 
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{

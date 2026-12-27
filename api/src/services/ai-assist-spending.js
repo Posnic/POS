@@ -26,8 +26,12 @@ function allowed(req) {
 }
 
 function intentFrom(text) {
-  // Only shop-wide comparisons and outlier checks can use "costs" as
+  // Only shop-wide spending requests can use "costs" as
   // operating expenses. Product, supplier and inventory costs are separate.
+  text = text.replace(
+    /^((?:(?:show|list|display)(?: me)? )?(?:our |my |all )?(?:operating )?)costs?(?= (?:for )?(?:today|yesterday)[?.!]*$)/i,
+    (_, prefix) => prefix.replace(/operating $/i, '') + 'expenses'
+  );
   if (
     /^(?:(?:please )?(?:show|list|find|flag|compare|identify|point out)(?: me)? )?(?:(?:our|the|my|any|all|operating|unnecessary|unusual|excessive) )*costs?(?: differences?| that are (?:not needed|(?:way )?too high)(?: or (?:are )?(?:way )?too high)?)?(?: (?:from |for |in )?(?:this|last|previous) (?:month|year|week)(?: (?:and|versus|vs|with) (?:this|last|previous) (?:month|year|week))?)?[.?!]*$/i.test(
       text.trim()
