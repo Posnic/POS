@@ -99,9 +99,36 @@ function expiryDirections(question) {
     directionQuestion(question)
   );
 }
+// Only route requests for directions. An instruction to edit a branch or
+// a question about a customer's address must stay in its own workflow.
+function branchDirections(topic) {
+  const action = topic.replace(
+    /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can|should) (?:i|we))|(?:can|could) you (?:tell|show) (?:me|us) (?:the steps|how) to) /,
+    ''
+  );
+  if (action === topic) return;
+  if (
+    /^(?:add|create|open|set up) (?:(?:a|an|my|our|the) )?(?:(?:new|second|another|additional) )?(?:branch|outlet)(?: location)?$/.test(
+      action
+    )
+  )
+    return 'branch creation guide';
+  const field = action
+    .replace(/^(?:configure|set up|set|edit|update|change|find) /, '')
+    .replace(/^(?:my|our|the|this) /, '')
+    .replace(/ (?:for|in|at|of) (?:my|our|the|this) (?:shop|store|branch|outlet|system)$/, '')
+    .replace(/ settings?$/, '');
+  if (/^(?:(?:shop|store|branch|outlet|business) )?(?:currency|time ?zone)$/.test(field))
+    return field.endsWith('currency') ? 'branch currency guide' : 'branch timezone guide';
+  if (/^(?:shop|store|business|branch|outlet|printing) address$/.test(field))
+    return 'branch address guide';
+}
+
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
+  const branch = branchDirections(topic);
+  if (branch) return branch;
   if (
     /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can) (?:i|we))|(?:in )?which (?:page|section|screen) (?:do|can) (?:i|we)) (?:configure|set up|enable|add|enter|change|update) (?:my |our |the |branch )*upi(?: id| payments?)?$/.test(
       topic
