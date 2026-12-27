@@ -31,13 +31,13 @@ function currentItems(sale) {
 
 // Identify a table by its current dishes. Do not expose service notes, prices
 // or customer data, or imply that these are the portions still waiting.
-function tablePreview(sale) {
+function tablePreview(sale, limit = 2) {
   const dishes = [];
   for (const item of currentItems(sale)) {
     const qty = quantity(item);
     const name = item.item_name || item.name;
     if (!Number.isFinite(qty) || !qty || typeof name !== 'string' || !name.trim()) continue;
-    if (dishes.length === 2) return { dishes, more: true };
+    if (dishes.length === limit) return { dishes, more: true };
     dishes.push({ name: name.trim(), quantity: qty });
   }
   return dishes.length ? { dishes, more: false } : undefined;

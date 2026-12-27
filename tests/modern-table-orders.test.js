@@ -151,6 +151,33 @@ test('fast Enter waits for this search and never opens an ambiguous table',async
     assert.deepEqual(opened,['#/kot_v2/1','#/kot_v2/5']);
 });
 
+test('only pages with extra dishes offer expansion, Space keeps the ticket and Escape keeps the filter',async ctx=>{
+    const {doc,next,key,query}=await setup(ctx);
+    const toggle=query('header button');
+    (await next()).send(['A'],false,[],{dishes:[{name:'Tea',quantity:1}]});
+    assert.equal(toggle.hidden,true);
+    const input=query('input');
+    input.value='Patio';
+    input.oninput({});
+    (await next()).send(['Patio'],false,[],{dishes:['Tea','Bread','<i>Toast</i>'].map(name=>({name,quantity:1})),more:true});
+    assert.equal(toggle.hidden,false);
+    const link=query('nav a');
+    link.focus();
+    assert.equal(key(' '),false);
+    assert.equal(toggle.getAttribute('aria-expanded'),'true');
+    assert.equal(doc.activeElement,link);
+    assert.equal(link.querySelector('i'),null);
+    assert.ok(link.textContent.includes('<i>Toast</i> …'));
+    key('Escape');
+    assert.equal(toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(input.value,'Patio');
+    toggle.click();
+    query('.table-orders div button').click();
+    assert.equal(toggle.hidden,true);
+    assert.equal(toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(query('nav a'),null);
+});
+
 test('a dish and quantity stay together in RTL and a stored name stays plain text',async ctx=>{
     const {doc,next,query}=await setup(ctx);
     doc.documentElement.dir='rtl';

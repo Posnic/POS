@@ -132,12 +132,25 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const rows='.table-orders nav a';
     await page.waitForSelector(rows);
     assert.equal(await page.$$eval(rows,els=>els.length),6);
-    assert.equal(await page.$eval(rows+' small',el=>el.textContent),'2 × Cappuccino · 1 × Toast …');
+    assert.equal(await page.$eval(rows+' small',el=>el.innerText),'2 × Cappuccino · 1 × Toast …');
     assert.equal(await page.$$eval(rows,els=>els.some(el=>el.textContent.includes('Removed'))),false);
     console.log('STATE visible dishes excluded cancellations and marked extra lines');
     const aligned=await page.$$eval(rows+' small',els=>new Set(els.map(el=>el.getBoundingClientRect().left)).size);
     assert.equal(aligned,1);
     await snap('occupied');
+    const itemsToggle='.table-orders header button';
+    await page.click(itemsToggle);
+    assert.equal(await page.$eval(rows+' small',el=>el.innerText),'2 × Cappuccino · 1 × Toast · 1 × Water');
+    assert.ok(await page.$eval(rows+' small',summary=>{
+        const water=[...summary.querySelectorAll('bdi[dir=ltr]')].find(el=>el.textContent==='1 × Water');
+        const quantity=document.createRange();
+        quantity.selectNodeContents(water.firstChild);
+        return Math.abs(quantity.getBoundingClientRect().top-water.querySelector('bdi').getBoundingClientRect().top)<2;
+    }));
+    await snap('dishes');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval(itemsToggle,el=>el.getAttribute('aria-expanded')),'false');
+    console.log('STATE dishes expanded and collapsed without opening the order');
     const checkPage=async(first,last,label)=>{
         await page.waitForFunction((selector,from,to,range)=>{
             const entries=[...document.querySelectorAll(selector)];
@@ -171,8 +184,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
         });
         await page.setViewport({width:320,height:800});
         await snap('orders-rtl');
+        await page.click(itemsToggle);
+        assert.ok(await page.$eval(rows,el=>el.innerText.includes('Water') && el.scrollWidth<=el.clientWidth));
+        await page.click(itemsToggle);
         assert.ok(await page.$$eval(rows,els=>els.every(el=>{
-            const dish=el.querySelector('small'),number=el.querySelector('span');
+            const dish=el.querySelector('small'),number=el.querySelector(':scope > span');
             const group=dish.querySelector('bdi[dir=ltr]');
             return group.querySelector('bdi').getBoundingClientRect().left>group.getBoundingClientRect().left &&
                 dish.getBoundingClientRect().top>=number.getBoundingClientRect().bottom &&
@@ -188,6 +204,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
         document.activeElement.textContent.includes(expected),{},code);
     await page.keyboard.press('/');
     await page.keyboard.press('ArrowDown');
+    await focusOrder('K-216');
+    await page.keyboard.press('Space');
+    assert.equal(await page.$eval(itemsToggle,el=>el.getAttribute('aria-expanded')),'true');
     await focusOrder('K-216');
     await page.keyboard.press('End');
     await focusOrder('K-211');

@@ -49,6 +49,11 @@ test('table preview is limited to two active dishes without kitchen or payment m
   assert.deepEqual(tablePreview({items}),{dishes,more:false});
   items.push({name:'Toast',quantity:1});
   assert.deepEqual(tablePreview({items}),{dishes,more:true});
+  const expanded=tablePreview({items},12);
+  assert.deepEqual(expanded,{dishes:[...dishes,{name:'Toast',quantity:1}],more:false});
+  const large=tablePreview({items:Array(6).fill(items).flat()},12);
+  assert.equal(large.dishes.length,12);
+  assert.equal(large.more,true);
   assert.deepEqual(tablePreview(sale()),{dishes:[{name:'Tea',quantity:2}],more:false});
 });
 

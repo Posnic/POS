@@ -10,10 +10,16 @@ export function tableOrders(main,primary,client,owner,t){
         parent.append(el);
         return el;
     };
-    const heading=add('label',box,t('lang_table_orders','Table orders'));
+    const header=add('header',box);
+    const heading=add('label',header,t('lang_table_orders','Table orders'));
     const keys=add('kbd',heading,'/   ↑ ↓   Enter');
     keys.dir='ltr';
     heading.htmlFor='table-query';
+    const toggle=add('button',header,t('lang_items','Items'));
+    toggle.type='button';
+    toggle.hidden=true;
+    toggle.setAttribute('aria-keyshortcuts','Space');
+    toggle.setAttribute('aria-controls','table-results');
     const bar=add('div',box);
     const input=add('input',bar);
     input.type='search';
@@ -26,7 +32,13 @@ export function tableOrders(main,primary,client,owner,t){
     const status=add('span',box);
     status.setAttribute('role','status');
     const list=add('nav',box);
+    list.id='table-results';
     list.setAttribute('aria-label',heading.textContent);
+    function expand(show){
+        toggle.setAttribute('aria-expanded',String(show));
+        list.classList.toggle('show-dishes',show);
+    }
+    toggle.onclick=()=>{if(sameScope())expand(!list.classList.contains('show-dishes'));};
     const pager=add('footer',box);
     const numbers=new Intl.NumberFormat(document.documentElement.lang || undefined);
     const quantity=new Intl.NumberFormat(document.documentElement.lang || undefined,{maximumFractionDigits:20});
@@ -49,6 +61,8 @@ export function tableOrders(main,primary,client,owner,t){
         clearTimeout(timer);
         serial++;
         pending=enter=unique=false;
+        expand(false);
+        toggle.hidden=true;
         list.replaceChildren();
         pager.hidden=true;
     }
@@ -96,13 +110,20 @@ export function tableOrders(main,primary,client,owner,t){
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
                     if(row.preview?.dishes?.length){
                         const summary=add('small',link);
-                        for(const dish of row.preview.dishes){
-                            if(summary.childNodes.length)summary.append(' · ');
-                            const line=add('bdi',summary,quantity.format(dish.quantity)+' × ');
+                        const {dishes,more}=row.preview;
+                        if(dishes.length>2)toggle.hidden=false;
+                        let group=summary;
+                        for(const [index,dish] of dishes.entries()){
+                            if(index===2){
+                                add('span',summary,' …').className='dish-overflow';
+                                group=add('span',summary);
+                            }
+                            if(index)group.append(' · ');
+                            const line=add('bdi',group,quantity.format(dish.quantity)+' × ');
                             line.dir='ltr';
                             add('bdi',line,dish.name);
                         }
-                        if(row.preview.more)summary.append(' …');
+                        if(more)group.append(' …');
                     }
                     if(row.order)add('bdi',add('span',link,t('lang_order','Order')+' '),row.order);
                 }
@@ -141,9 +162,15 @@ export function tableOrders(main,primary,client,owner,t){
         const target=e.target;
         if(e.key==='/' && target!==input)input.select();
         else if(e.key==='Escape' && box.contains(target)){
-            if(input.value){input.value='';load(0);input.focus();}
+            if(list.classList.contains('show-dishes'))expand(false);
+            else if(input.value){input.value='';load(0);input.focus();}
             else primary.focus();
         }else if(target===input || target.parentNode===list){
+            if(e.key===' ' && target!==input && !toggle.hidden){
+                e.preventDefault();
+                if(!e.repeat)toggle.click();
+                return;
+            }
             if(e.key==='Enter' && e.repeat)return e.preventDefault();
             const forward=!pager.hidden && !next.disabled;
             const backward=!pager.hidden && !prev.disabled;

@@ -99,7 +99,8 @@ async function tableOrders(req, res, scope) {
       table: String(row.table_number),
       order: String(row.sales_id ?? ''),
       exact: row.exact === true,
-      preview: tablePreview(row),
+      // Bound the on-demand expanded view to this page, with no second lookup.
+      preview: tablePreview(row, 12),
     })),
   });
 }
