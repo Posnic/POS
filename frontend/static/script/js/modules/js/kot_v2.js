@@ -853,10 +853,38 @@
         for (const control of body.querySelectorAll('.kv2-pane-switch button'))
             control.setAttribute('aria-pressed',String((control.getAttribute('aria-controls') === 'kv2-round') === review));
     }
+    function roomChargeSummary(d) {
+        return `${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}`;
+    }
+    function pendingRoundHTML(d, reference) {
+        const rows = d.items.map(line => `<li>
+            <bdi>${esc(line.quantity)} ×</bdi>
+            <div><strong><bdi>${esc(line.name)}</bdi></strong>
+                ${line.item_description ? `<small dir="auto">${esc(line.item_description)}</small>` : ''}
+            </div>
+            <bdi>${esc(money(line.price * line.quantity))}</bdi>
+        </li>`).join('');
+        return `<section class="kv2-order kv2-editor kv2-pending-round" aria-labelledby="kv2-recovery">
+            <div class="kv2-saved-round" tabindex="0">
+                <h2 id="kv2-recovery" tabindex="-1" aria-describedby="kv2-pending-status"><lang class="lang_review_this_round">Review this round</lang> / <bdi>${esc(d.table || P.i18n.t('lang_takeaway', 'Takeaway'))}</bdi>${reference}</h2>
+                <div><bdi>${esc(d.customer?.name || P.i18n.t('lang_walk_in_customer', 'Walk-in customer'))}</bdi> · ${draftCount(d)} <lang class="lang_items">Items</lang></div>
+                <p id="kv2-pending-status" role="status">${esc(d.saleId
+                    ? P.i18n.t('lang_could_not_confirm', 'Could not confirm those dishes')
+                    : P.i18n.t('lang_not_confirmed_retry_the_same_request', 'Not confirmed. Retry the same request.'))}</p>
+                <ul>${rows}</ul>
+                ${roomChargeSummary(d)}
+                <div class="kv2-saved-total"><lang class="lang_amount">Amount</lang><strong><bdi>${esc(draftAmount(d))}</bdi></strong></div>
+            </div>
+            <footer>
+                ${d.saleId ? button('Review latest order', 'rebase', 'class="primary"') : ''}
+                ${button(P.i18n.t('lang_retry_saved_send', 'Retry saved send'), 'send', `${d.saleId ? '' : 'class="primary"'} aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}
+            </footer></section>`;
+    }
     function draftHTML() {
         const d = state.draft;
         const reference = d.saleId && String(d.saleId) === String(state.sale?._id) ? orderReference(state.sale) : '';
-        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : ''}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status">${d.intent ? esc(P.i18n.t('lang_submission_resolve_first', 'Resolve the previous submission before sending changes.')) : '<lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang>'}</p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${d.intent ? '' : button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
+        if (d.intent) return pendingRoundHTML(d, reference);
+        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div></header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${roomChargeSummary(d)}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render(unavailable = false) {
         const desktopTools = document.getElementById('posnic-desktop-fab');
@@ -866,7 +894,7 @@
         root().classList.toggle('kv2-playful', !!P.restaurantFeedback?.allowed?.());
         const only = !state.sale && !state.draft && !state.paymentMessage && !unavailable && fromTableFinder();
         root().innerHTML = `<div class="kv2-heading">${fromTableFinder() ? button(P.i18n.t('lang_back', 'Back'), 'finderBack') : ''}<h1><lang class="lang_table_orders">Table orders</lang></h1><small>${state.refreshed ? 'Refreshed ' + esc(time(state.refreshed)) : ''}</small><div>${state.draft ? button(state.expanded ? PosnicPro.i18n.t('lang_review_this_round','Review this round') : PosnicPro.i18n.t('lang_tables','Tables'), 'expand') : ''}${iconButton('refresh', 'Refresh orders')}${state.draft ? '' : (state.roomVenues?.length ? button(roomText('Rooms'), 'rooms') : '') + button('Takeaway', 'takeaway') + button(P.i18n.t('lang_new_order','New order'), 'new', only ? 'class="primary" aria-keyshortcuts="F2"' : 'class="primary"')}</div></div><div class="kv2-workspace ${only ? 'kv2-floor-view' : state.expanded ? 'kv2-expanded' : ''}">${floorHTML(only)}${only ? '' : state.draft ? draftHTML() : orderHTML(unavailable)}</div>`;
-        if (state.draft) {
+        if (state.draft && !state.draft.intent) {
             bindSearch();
             if (!state.catalogueLoaded) loadCatalogue();
         }
@@ -1002,7 +1030,6 @@
             showDraftPanel(review);
             if (!review) input[0].focus();
         });
-        if (draft.intent) showDraftPanel(true);
         body.addEventListener('focusin', event => {
             if (event.target.closest('.kv2-review')) showDraftPanel(true);
             else if (event.target.closest('.kv2-catalogue')) showDraftPanel(false);
@@ -1283,7 +1310,10 @@
             await submitRound(d);
         } catch (error) {
             // Show a saved request with an uncertain outcome as a retry immediately.
-            if (state.draft === d && d.intent && activeScope === scopeKey()) render();
+            if (state.draft === d && d.intent && activeScope === scopeKey()) {
+                render();
+                root()?.querySelector('#kv2-recovery')?.focus();
+            }
             throw error;
         } finally {
             sendingRound = false;

@@ -363,6 +363,21 @@ test('sending guards unfinished search, repeated submissions and a lost response
     assert.equal(h.effects.filter(x=>x==='sent').length,1);
 });
 
+test('unconfirmed new order offers only its original retry and keeps the saved note as text', async () => {
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');
+  h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+  const d=h.app.state.draft;delete d.saleId;d.table='6';d.items[0].item_description='<em>Plain</em>';
+  setup.failure=true;await h.click('send');
+  const view=h.w.document.querySelector('.kv2-pending-round');
+  assert.deepEqual([...view.querySelectorAll('button')].map(b=>b.dataset.action),['send']);
+  assert.match(view.querySelector('[role=status]').textContent,/Retry the same request/);
+  assert.equal(view.querySelector('li small').textContent,'<em>Plain</em>');
+  assert.equal(d.intent.body.idempotencyKey,d.key);
+ } finally {setup.failure=false;h.close();}
+});
+
 test('blocked draft exposes review latest order directly without resending accepted dishes', async () => {
  const h=setup();
  try {
@@ -373,11 +388,12 @@ test('blocked draft exposes review latest order directly without resending accep
   h.sale.items.push({item_id:line.product_id,line_id:line.line_id,item_quantity:line.quantity,item_price:line.price});
   const posts=h.calls.filter(c=>c.method==='post').length;
   assert.equal(h.w.document.querySelector('.kv2-editor [data-action=discard]'),null);
-  await h.click('qty');
-  const modal=h.w.document.querySelector('dialog');
-  assert.ok(modal.querySelector('[data-action=reviewPendingOrder]'));
+  const view=h.w.document.querySelector('.kv2-pending-round');
+  assert.equal(h.w.document.activeElement.id,'kv2-recovery');
+  assert.equal(view.querySelector('input, .kv2-menu, [data-action=qty], [data-action=customer]'),null);
+  assert.match(view.querySelector('li').textContent,/Naan/);
   assert.ok(h.app.state.draft.intent);
-  modal.querySelector('[data-action=reviewPendingOrder]').click();await flush();
+  await h.click('rebase');
   assert.equal(h.w.document.querySelector('dialog'),null);
   assert.equal(h.app.state.draft,null);
   assert.equal(h.app.state.sale._id,h.sale._id);

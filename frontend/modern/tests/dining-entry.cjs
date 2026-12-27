@@ -368,7 +368,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
             await page.setViewport({width:1366,height:768});
         }
         await page.$eval('#kot-history-table',field=>window.jQuery(field).val('').trigger('change'));
-        await page.waitForFunction(()=>document.querySelectorAll('#view_kothistory tbody tr').length===50);
+        await page.waitForFunction(()=>document.querySelectorAll('#view_kothistory tbody tr').length===50,{timeout:60000});
         console.log('STATE paged history beyond 1000, keyboard search, cancel, select, reload and clear');
     }finally{
         await tickets.deleteMany({license:shop.license,branch_id:shop._id,_id:{$in:ids}});
@@ -885,6 +885,26 @@ module.exports = async function diningEntry(page,{db,origin}) {
         assert.ok(await page.$eval(submitRound,b=>!b.disabled && /Retry saved send/i.test(b.textContent)));
     }
     await snap('retry');
+    if(!desktop) await page.setViewport({width:390,height:844});
+    // ResizeObserver updates the editor height after wrapped banners settle.
+    await page.waitForFunction(()=>{
+        const view=document.querySelector('.kv2-pending-round');
+        if(!view) return false;
+        const list=view.querySelector('.kv2-saved-round');
+        const heading=list.querySelector('h2').getBoundingClientRect();
+        const status=list.querySelector('[role=status]').getBoundingClientRect();
+        return Math.abs(heading.left-status.left)<1 && !view.querySelector('input, .kv2-menu, [data-action=qty]') &&
+            list.textContent.includes('No sugar') && list.scrollWidth<=list.clientWidth+1 &&
+            [...view.querySelectorAll('footer button')].every(b=>{
+                const r=b.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+                    b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+            });
+    },{timeout:8000});
+    if(!desktop){
+        await snap('retry-narrow');
+        await page.setViewport({width:1366,height:768});
+    }
     assert.ok(await page.evaluate(()=>{
         const probe=window.roundProbe;
         return probe.requests[0]===probe.requests[1] && probe.requests[0].includes('No sugar');

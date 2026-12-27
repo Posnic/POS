@@ -547,3 +547,23 @@
     #kot_v2 .kv2-editor>footer small { margin-inline:auto 0; }
     #kot_v2 .kv2-editor .kv2-search-row>button { max-width:43%; white-space:normal; overflow-wrap:anywhere; }
 }
+
+/* Keep a saved, unconfirmed round readable without offering edits. */
+#kot_v2 .kv2-saved-round {
+    flex:1; min-height:0; overflow:auto; overflow-wrap:anywhere; padding:clamp(12px, 3vw, 28px);
+    font-variant-numeric:tabular-nums;
+}
+#kot_v2 .kv2-editor .kv2-saved-round > * { max-width:48rem; margin-inline:auto; }
+#kot_v2 #kv2-pending-status {
+    margin-block:18px 8px; padding:12px; background:var(--theme-table-header-bg, #f7f9fc);
+    border-inline-start:4px solid var(--theme-primary-color, #0867ee);
+}
+#kot_v2 .kv2-saved-round ul { padding:0; list-style:none; margin-block:0; }
+#kot_v2 .kv2-saved-round li {
+    display:grid; grid-template-columns:auto minmax(0,1fr) fit-content(42%); gap:10px;
+    padding-block:14px; border-bottom:1px solid var(--theme-border-color, #e0e7ef);
+}
+#kot_v2 .kv2-saved-round li small { display:block; font-size:15px; margin-top:4px; }
+#kot_v2 .kv2-saved-total { display:flex; justify-content:space-between; gap:12px; padding-block:14px; font-size:18px; }
+#kot_v2 .kv2-pending-round>footer { flex-wrap:wrap; justify-content:center; }
+#kot_v2 .kv2-pending-round>footer button { white-space:normal; overflow-wrap:anywhere; max-width:100%; }
