@@ -297,8 +297,7 @@ function productGuide(req, question, env = process.env) {
       };
     return {
       tool: 'about',
-      answer:
-        'Open About Posnic at the bottom of the screen.\nCheck the server version and, on desktop, the app version.',
+      answer: 'Open About Posnic in the footer.\nCheck the server version or desktop version.',
     };
   }
   if (
@@ -312,13 +311,12 @@ function productGuide(req, question, env = process.env) {
   const runtime = require('../../utils/runtime-info');
   if (!runtime.hasAccount(env, runtime.resolveMode(env)))
     return {
-      answer:
-        'Cloud account details are unavailable here.\nCheck the profile menu in your connected Cloud shop.',
+      answer: 'Cloud account details are unavailable here.\nCheck your Cloud shop’s profile menu.',
     };
   return {
     answer:
       (mobile ? 'In web POS, open' : 'Open') +
-      ' your profile menu and select Cloud Account.\nIf the option is hidden, check with your service provider.',
+      ' your profile menu.\nSelect Cloud Account to view your plan.',
     ...(!mobile && { tool: 'cloud_account' }),
   };
 }
