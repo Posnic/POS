@@ -715,10 +715,10 @@ async function answer(req, question, prefs) {
             : 'New Sale for a retail sale') +
           ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
         : data.tool === 'sheet'
-          ? 'Open Inventory → Items → Import. Choose Download CSV Sample and fill it in.\nMatching names and SKUs can replace stock and prices. Check them before selecting the CSV.'
+          ? 'Inventory → Items → Import → Download CSV Sample.\nCheck stock and prices before importing the CSV. Matches can overwrite both.'
           : 'To work with a file in chat, choose it from your device using + in Cloud.';
+      if (data.tool !== 'sheet') data.answer += ' Chat attachments are available with Cloud.';
       delete data.tool;
-      data.answer += ' Chat attachments are available with Cloud.';
       if (req.assistAccess.state === 'community') data.cloud_offer = 'signup';
       if (req.assistAccess.state === 'expired') data.cloud_offer = 'renew';
     }

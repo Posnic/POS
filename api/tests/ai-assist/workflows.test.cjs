@@ -7759,6 +7759,7 @@ test('catalog import guidance distinguishes all columns from a price update and 
   subscriptionState = 'community';
   for (const q of prompts) {
     const r = await ask(q);
+    assert.doesNotMatch(r.answer, /Chat attachments/);
     assert.ok(!r.tool && !r.action);
     assert.match(r.answer, /Inventory → Items → Import.*CSV Sample.*\n.*stock.*prices.*CSV/);
   }
