@@ -3487,7 +3487,7 @@ test('mobile item and sale discounts credit active branch staff once without cha
     assert.deepEqual(shop.saleActions.people, [{ id: person.id, name: person.name }]);
     const data = sale({
       snapshotVersion: shop.snapshotVersion,
-      receipt: 'actions948',
+      receipt: 'M-508db633-1',
       total: 1785,
       tax: 85,
       payment: { method: 'cash', received: 2000, change: 215 },
@@ -3521,6 +3521,24 @@ test('mobile item and sale discounts credit active branch staff once without cha
     const ack = await send(data);
     assert.equal((await send(data)).serverId, ack.serverId);
     const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    const lookup = require('../src/helpers/mobile-receipt-search');
+    const bill = { $regex: '(?=.*m-508db633-1)', $options: 'i' };
+    const all = { license: branch.license, $or: [{ sales_id: bill }, { customer_name: bill }] };
+    const elsewhere = structuredClone({ $or: all.$or });
+    elsewhere.license = branch.license;
+    await lookup(db, elsewhere, [new ObjectId()]);
+    assert.equal(elsewhere.$or.length, 2);
+    await lookup(db, all, [branch._id]);
+    assert.deepEqual((await db.collection('sales').findOne(all))._id, stored._id);
+    const exact = {
+      license: branch.license,
+      sales_id: { $regex: '^M-508db633-1$', $options: 'i' },
+      $or: [{ user_id: 'unrelated-cashier' }],
+    };
+    await lookup(db, exact, [branch._id]);
+    assert.equal(await db.collection('sales').countDocuments(exact), 0);
+    exact.$or = [{ user_id: stored.user_id }];
+    assert.equal(await db.collection('sales').countDocuments(exact), 1);
     assert.equal(stored.salesperson_credit.id, person.id);
     assert.equal(String(stored.created_by_id), String(user._id));
     assert.equal(stored.sales_description, 'Thanks');
