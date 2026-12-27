@@ -3962,6 +3962,9 @@ class AskPosnicController {
           if (intent === 'overdue_customers')
             data.answer =
               'Open Invoices and check unpaid or partly paid bills.\nCount overdue days from each bill’s due date.';
+          if (intent === 'customer_exists')
+            data.answer =
+              'Open Customers and search for the account name.\nCheck the exact match before choosing a record.';
           if (intent === 'customer_birthdays')
             data.answer =
               'Open Customers and select a customer.\nCheck the day and month under Date of birth.';
@@ -4687,9 +4690,9 @@ class AskPosnicController {
           return res
             .status(403)
             .json({ type: 'error', message: 'Financial report access is required.' });
-        const matching = intent === 'customer_matches';
+        const matching = intent === 'customer_matches' || intent === 'customer_exists';
         const result = matching
-          ? await require('../services/ai-assist-customer-matches').read(req, question)
+          ? await require('../services/ai-assist-customer-matches').read(req, question, intent)
           : trend
             ? await require('../services/ai-assist-customer-trends').read(
                 req,
