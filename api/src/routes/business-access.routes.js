@@ -77,6 +77,9 @@ router.get('/discovery', (_req, res) =>
     process.env.POSNIC_BUSINESS_RECEIPTS === '1'
       ? {
           salesReporting: 'receipt-history-v1',
+          ...(_req.query.receiptFacts === '1' && process.env.POSNIC_BUSINESS_RECEIPT_FACTS === '1'
+            ? { receiptFacts: 'receipt-facts-v1' }
+            : {}),
           ...(_req.query.orders === '1' ? { onlineOrders: 'online-orders-v1' } : {}),
         }
       : {}),
@@ -504,7 +507,12 @@ const listBusinessReceipts = wrap(async (req, res) =>
   res.json(
     await require('../services/business-receipts').readReceipts(
       req.db,
-      await req.businessAccess.contextFor(req.businessIdentity.user, { reporting: true }),
+      await require('../services/business-receipts').receiptContext(
+        req.businessAccess,
+        req.businessIdentity.user,
+        req.query,
+        req.params.id
+      ),
       req.query,
       req.params.id
     )

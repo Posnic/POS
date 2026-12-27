@@ -60,6 +60,51 @@ function lines(sale, context) {
   }
   return items;
 }
+// Only expose recorded values on an intact invoice. Return snapshots do not
+// preserve tax or unit prices. Never reconstruct them from discounted revenue.
+function recordedMoney(digits, ...values) {
+  try {
+    const amounts = values.filter((v) => v != null).map((v) => minorUnits(v, digits));
+    return amounts.length && amounts.every((v) => v === amounts[0]) ? amounts[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+async function receiptFacts(db, scope, sale, branch, includeCustomer, includeItems) {
+  const { name } = require('../helpers/business-sales-owner')(sale);
+  const staff =
+    name.includes('@') ||
+    name.replace(/\D/g, '').length >= 7 ||
+    ['Staff name unavailable', 'Unassigned'].includes(name)
+      ? null
+      : name;
+  let customer = null;
+  if (includeCustomer) {
+    try {
+      customer = await require('./business-insights').receiptCustomer(db, scope, sale, branch);
+    } catch (error) {
+      // A missing customer record must not hide the original bill.
+      if (error.code !== 'summary_unavailable') throw error;
+    }
+  }
+  const origin =
+    includeItems && require('./business-item-origin').originalItemFacts(sale, sale.date);
+  const lines = origin
+    ? origin.lines.map((line, index) => {
+        const item = sale.items[index];
+        return {
+          name: line.name,
+          unit: line.unit,
+          quantity: line.quantity,
+          unitPriceMinor: recordedMoney(branch.currencyDigits, item.unit_price, item.item_price),
+          taxMinor: recordedMoney(branch.currencyDigits, item.tax_amount),
+        };
+      })
+    : null;
+  return { customer, staff, lines };
+}
+
 function fail(status = 400) {
   const code = {
     400: 'invalid_request',
@@ -98,6 +143,15 @@ async function readReceipts(db, context, query, id) {
     today = businessDate(new Date(), timezone);
   if (query.orders !== undefined && !['only', 'include'].includes(query.orders)) fail();
   const only = query.orders === 'only';
+  const facts = query.receiptFacts === '1';
+  if (query.receiptFacts !== undefined && (!facts || !id || only)) fail();
+  if (facts && process.env.POSNIC_BUSINESS_RECEIPT_FACTS !== '1') fail(404);
+  const includeCustomer =
+    facts &&
+    process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1' &&
+    context.receiptItemRead === true &&
+    context.customerRead === true &&
+    context.capabilities.includes('items.read');
   const all = query.period === 'all';
   const from = all ? null : query.from,
     to = all ? today : query.to;
@@ -196,7 +250,7 @@ async function readReceipts(db, context, query, id) {
           projection: {
             ...(query.orders ? { channel: 1, sale_method: 1, fulfilment: 1, order_state: 1 } : {}),
             ...(id && !only
-              ? saleProjection()
+              ? saleProjection(includeCustomer)
               : {
                   ...(only && id && context.capabilities.includes('items.read')
                     ? { 'items.item_name': 1, 'items.item_quantity': 1, 'items.item_unit': 1 }
@@ -257,7 +311,21 @@ async function readReceipts(db, context, query, id) {
       return {
         ...result,
         receipt: rows[0],
-        items: report.items?.bySales ?? null,
+        ...(facts
+          ? {
+              facts: await receiptFacts(
+                db,
+                scope,
+                docs[0],
+                branch,
+                includeCustomer,
+                context.receiptItemRead === true &&
+                  context.capabilities.includes('items.read') &&
+                  Boolean(report.items)
+              ),
+            }
+          : {}),
+        items: context.receiptItemRead === false ? null : (report.items?.bySales ?? null),
         payments: report.payments,
         discounts: report.discounts,
         returns: report.returns,
@@ -278,4 +346,21 @@ async function readReceipts(db, context, query, id) {
     fail(503);
   }
 }
-module.exports = { readReceipts };
+async function receiptContext(access, user, query, id) {
+  const customers =
+    Boolean(id) &&
+    query.receiptFacts === '1' &&
+    process.env.POSNIC_BUSINESS_RECEIPT_FACTS === '1' &&
+    process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1';
+  const context = await access.contextFor(user, { reporting: true, customers });
+  const { moduleAccessAllowed } = require('../utils/access-resolver');
+  const receiptItemRead = moduleAccessAllowed(user, 'item', 'read');
+  return {
+    ...context,
+    receiptItemRead,
+    capabilities: receiptItemRead
+      ? context.capabilities
+      : context.capabilities.filter((capability) => capability !== 'items.read'),
+  };
+}
+module.exports = { readReceipts, receiptContext };
