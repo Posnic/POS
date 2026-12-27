@@ -22,6 +22,45 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.waitForSelector(search + ':focus');
     };
     await page.waitForSelector(picker);
+    if(process.argv.includes('--fast-float')){
+        await browse();
+        // Insert one digit between Select2's immediate and deferred focus.
+        await page.evaluate(()=>{
+            $('#choose_register_model').one('select2:close.test',()=>{
+                const field=document.querySelector('#opening_float');
+                field.focus();
+                field.select();
+                document.execCommand('insertText',false,'1');
+            });
+        });
+        await press('Enter');
+        await page.waitForSelector('#opening_float:focus',{timeout:4000});
+        const state=await page.$eval('#opening_float',el=>[el.value,el.selectionStart,el.selectionEnd]);
+        console.log('STATE fast opening digit',state);
+        await page.keyboard.type('00');
+        await capture('fast-entry');
+        assert.equal(await page.$eval('#opening_float',el=>el.value),'100');
+        await page.evaluate(()=>{
+            const field=document.querySelector('#opening_float');
+            window.floatEvents=[];
+            for (const name of ['keydown','input','focus','blur','select']){
+                field.addEventListener(name,()=>window.floatEvents.push([name,field.value,field.selectionStart,field.selectionEnd]));
+            }
+        });
+        for(let pass=0;pass<25;pass++){
+            await browse();await press('Enter');
+            await page.waitForSelector(picker+':focus',{timeout:3000});
+            await press('Tab');
+            await page.waitForSelector('#opening_float:focus',{timeout:3000});
+            await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+            await page.keyboard.type('100');
+            const value=await page.$eval('#opening_float',el=>el.value);
+            if(value!=='100')console.log('STATE float trace',JSON.stringify(await page.evaluate(()=>window.floatEvents.slice(-18))));
+            assert.equal(value,'100');
+        }
+        console.log('STATE 25 register choices with immediate float passed');
+        await page.focus(picker);
+    }
     if (process.argv.includes('--many-registers')) {
         await browse();
         assert.equal(await page.$$eval(results, options => options.length), 13);
@@ -72,6 +111,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const initialFloat = process.argv.includes('--local-float') ?
         (process.argv.includes('--arabic-float') ? '١٠٠٫٠٠' : '100,00') : '100';
     await page.keyboard.type(initialFloat);
+    assert.equal(await page.$eval('#opening_float',el=>el.value),initialFloat);
     if (process.argv.includes('--refresh-picker')) {
         const refresh = '#registerselect_form .register-refresh';
         const branches = db.collection('branches');
@@ -146,6 +186,12 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(Number(shift.opening_float), 100);
     assert.equal(String(shift._id), sessionId);
     console.log('STATE opened float 100');
+    if(process.argv.includes('--shift-header')){
+        await require('./shift-header.cjs')(page,origin,db,capture);
+        assert.deepEqual(await registers.findOne(),shift);
+        assert.equal(await sales.countDocuments(),0);
+        return;
+    }
     if(['--counter-invoices','--minute','--shift-sales'].some(flag=>process.argv.includes(flag)))return;
     if (process.argv.includes('--replica-shift')) {
         // Model the disconnected copy with matching cached cashier and device.

@@ -1922,6 +1922,8 @@
             min-block-size:44px;
         }
         & > header > span {margin-inline-start:6px}
+        & > header .shift-shop {flex:1 1 8ch}
+        & > header > strong:has(#review-shift) {margin-inline-end:0}
         @media (max-width:1100px) {
             /* Keep the branch name when a register is open. Only the
                redundant New sale caption yields to the till controls. */
@@ -2331,7 +2333,10 @@
     border-width:0 2px 2px 0;
     transform:translateY(-2px) rotate(45deg);
 }
-.modern-sale #review-shift:enabled:hover { background:var(--theme-card-bg); border-color:currentColor; }
+.modern-sale #review-shift:enabled:hover {
+    background:color-mix(in srgb,currentColor 12%,transparent);
+    border-color:currentColor;
+}
 .modern-sale #review-shift:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
 .modern-sale #shift-summary { width:min(470px,95vw); overflow-wrap:anywhere; }
 .modern-sale #shift-summary dl { grid-template-columns:minmax(0,1fr) minmax(0,auto); font-variant-numeric:tabular-nums; }
