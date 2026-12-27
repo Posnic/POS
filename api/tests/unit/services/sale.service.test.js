@@ -3050,6 +3050,26 @@ describe('SalesService', () => {
   // ── getLatestSales ────────────────────────────────────────────────────────
 
   describe('getLatestSales', () => {
+    test('parked continuation scopes older visible records and rejects invalid cursors', async () => {
+      salesRepository.aggregate.mockResolvedValue([]);
+      const options = {
+        branchId: BRANCH_ID,
+        licenseId: LICENSE_ID,
+        holdOnly: true,
+        holdBefore: String(BRANCH_ID),
+      };
+      await salesService.getLatestSales(options);
+      const pipeline = salesRepository.aggregate.mock.calls[0][0];
+      expect(String(pipeline[0].$match._id.$lt)).toBe(options.holdBefore);
+      expect(pipeline[0].$match.license).toBe(LICENSE_ID);
+      expect(pipeline[0].$match.$or).toHaveLength(2);
+      expect(pipeline.at(-1)).toEqual({ $limit: 21 });
+      for (const invalid of [{ holdBefore: 'bad' }, { licenseId: null }, { branchId: null }]) {
+        expect(await salesService.getLatestSales({ ...options, ...invalid })).toEqual([]);
+      }
+      expect(salesRepository.aggregate).toHaveBeenCalledTimes(1);
+    });
+
     test('parked search keeps branch and license scope and treats punctuation literally', async () => {
       salesRepository.aggregate.mockResolvedValue([]);
       const options = {

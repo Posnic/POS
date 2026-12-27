@@ -17,7 +17,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         <h2 id="parked-title">Parked sales</h2>
         <p>Resume in Classic to edit or take payment.</p>
         <input type="search" maxlength="120" autocomplete="off" autofocus dir="auto"><p aria-live="polite"></p><div></div>
-        <footer><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
+        <footer><button id="more-parked" hidden></button><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
     const open=get('#parked'), search=list.querySelector('input');
     search.placeholder=t('lang_search_customer_or_invoice','Search customer or invoice #');
     search.setAttribute('aria-label',search.placeholder);
@@ -31,7 +31,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     else list.querySelector('p').textContent=t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
     const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
-    let sequence=0;
+    const more=get('#more-parked');
+    more.textContent=t('lang_load_more','Load more');
+    let sequence=0,cursor;
     const clearing=reviewClear && clearParked && mountClearParked(root,list,{
         t,on,reviewClear,clearParked,busy,locale,
         invalidate:()=>++sequence,
@@ -40,22 +42,33 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             if(list.open)message.textContent=notice+' '+message.textContent;
         },
     });
-    async function load(){
+    async function load(before){
         clearTimeout(timer);
         if(!list.open || !list.isConnected)return;
         const version=++sequence;
         clearing?.(false);
         reload.disabled=true;
-        rows.replaceChildren();
+        more.setAttribute('aria-disabled','true');
+        if(!before){
+            cursor=undefined;
+            more.hidden=true;
+            rows.replaceChildren();
+        }
         message.textContent=t('lang_loading_3','Loading…');
         try{
-            const entries=await parked(search.value.trim());
+            const result=await parked(search.value.trim(),before);
+            const {rows:entries,next}=Array.isArray(result)?{rows:result}:result;
             if(sequence!==version || !list.open)return;
-            list.querySelector('p').hidden=!entries.length;
-            message.textContent=entries.length
-                ? t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(entries.length)
+            const start=rows.childElementCount;
+            const count=start+entries.length;
+            cursor=next;
+            const focusNext=before && document.activeElement===more;
+            more.hidden=!next;
+            list.querySelector('p').hidden=!count;
+            message.textContent=count
+                ? t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(count)
                 : search.value.trim()?t('lang_no_matches','No matches.'):words.empty;
-            clearing?.(entries.length>0 && !search.value.trim());
+            clearing?.(count>0 && !search.value.trim());
             for(const entry of entries){
                 const button=document.createElement('button');
                 button.type='button';
@@ -67,13 +80,19 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
                 button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
                 rows.append(button);
             }
+            if(focusNext){
+                (rows.children[start] || rows.lastElementChild || search).focus();
+            }
         }catch{
-            if(sequence===version){
+            if(sequence===version && list.open){
                 list.querySelector('p').hidden=true;
                 message.textContent=words.load_failed;
             }
         }finally{
-            if(sequence===version)reload.disabled=false;
+            if(sequence===version){
+                reload.disabled=false;
+                more.removeAttribute('aria-disabled');
+            }
         }
     }
     on(open,'click',()=>{search.value='';list.showModal();search.focus();load();});
@@ -83,6 +102,8 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         ++sequence;
         clearTimeout(timer);
         rows.replaceChildren();
+        more.hidden=true;
+        cursor=undefined;
         clearing?.(false);
         reload.disabled=true;
         message.textContent=t('lang_loading_3','Loading…');
@@ -91,6 +112,11 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     on(list,'keydown',e=>{
         if(e.isComposing || e.altKey || e.ctrlKey || e.metaKey)return;
         const index=Array.prototype.indexOf.call(rows.children,e.target);
+        if(e.target===more && e.key==='ArrowUp'){
+            e.preventDefault();
+            rows.lastElementChild?.focus();
+            return;
+        }
         if(e.target!==search && index<0)return;
         if(e.key==='Enter' && e.target===search){
             e.preventDefault();
@@ -99,11 +125,13 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             e.preventDefault();
             const next=index+(e.key==='ArrowDown'?1:-1);
             if(next<0)search.focus();
+            else if(next===rows.childElementCount && !more.hidden)more.focus();
             else rows.children[next]?.focus();
         }
     });
     on(get('#close-parked'),'click',()=>list.close());
-    on(reload,'click',load);
+    on(reload,'click',()=>load());
+    on(more,'click',()=>{if(cursor && !reload.disabled && !more.hidden)load(cursor);});
     if(!hold)return (_disabled,dirty)=>{open.disabled=dirty;};
     const review=get('#review');
     const actions=document.createElement('div');
@@ -435,6 +463,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             try{return resumeClassic?resumeClassic(id):classic(id);}
             catch{message.textContent=t('lang_hold_unavailable','Hold unavailable. Refresh Parked and try again.');return;}
         }
+        // Choosing an existing row supersedes an outstanding continuation.
+        reload.disabled=false;
+        more.removeAttribute('aria-disabled');
         const request=++sequence;
         message.textContent=t('lang_loading_3','Loading…');
         try{

@@ -1295,6 +1295,21 @@ describe('SalesController', () => {
     });
   });
   describe('getLatestSales', () => {
+    test('hold continuation requires the expected branch and exposes only 20 rows', async () => {
+      BaseModel.license = VALID_ID;
+      const query = { type: 'hold', before: '' };
+      const denied = mockRes();
+      await ctrl.getLatestSales(mockReq({ query }), denied);
+      expect(denied.status).toHaveBeenCalledWith(403);
+      const data = Array.from({ length: 21 }, (_, i) => ({ sales_document_id: String(i) }));
+      salesService.getLatestSales.mockResolvedValue(data);
+      const res = mockRes();
+      await ctrl.getLatestSales(mockReq({ query: { ...query, expectedBranch: VALID_BRANCH } }), res);
+      const payload = res.json.mock.calls[0][0];
+      expect(JSON.parse(payload.data)).toEqual(data.slice(0, 20));
+      expect(payload.nextBefore).toBe('19');
+    });
+
     test('200 returns stringified JSON when sales exist', async () => {
       const res = mockRes();
       await ctrl.getLatestSales(mockReq(), res);

@@ -102,6 +102,33 @@ module.exports=async(page,{db})=>{
             await press('ArrowUp');
             await press('ArrowUp');
             assert.ok(await page.$eval(box,e=>e===document.activeElement));
+            await snap('first-'+layout);
+            await page.keyboard.type('Guest');
+            await waitCount(20);
+            await page.waitForSelector('#more-parked:enabled',{visible:true});
+            await page.waitForFunction(sel=>[...document.querySelectorAll(sel)].every(el=>el.innerText.includes('Guest')),{},row);
+            await page.evaluate(sel=>document.querySelectorAll(sel)[19].focus(),row);
+            await press('ArrowDown');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'more-parked');
+            if(layout==='keyboard'){
+                await page.setOfflineMode(true);
+                try{
+                    await press('Enter');
+                    await page.waitForSelector('#more-parked:not([aria-disabled])',{visible:true});
+                    assert.equal(await page.evaluate(()=>document.activeElement.id),'more-parked');
+                    await waitCount(20);
+                }finally{await page.setOfflineMode(false);}
+            }
+            if(layout==='grid')await page.click('#more-parked');
+            else await press('Enter');
+            await waitCount(24);
+            assert.ok(await page.$$eval(row,els=>els[20]===document.activeElement && new Set(els.map(el=>el.innerText)).size===24));
+            assert.ok(await page.$eval('#more-parked',el=>el.hidden));
+            await snap('older-'+layout);
+            await page.focus(box);
+            await page.keyboard.down('Control');
+            await press('a');
+            await page.keyboard.up('Control');
             await page.keyboard.type('EA + c');
             await waitCount(1);
             assert.match(await page.$eval(row,e=>e.innerText),/H-9012/);

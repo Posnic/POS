@@ -405,15 +405,18 @@ async function start(client) {
             hold(draft,total,key){
                 return submit(draft,total,key,null);
             },
-            async parked(search=''){
+            async parked(search='',before=''){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({
-                    url:'sales/getLatestSales',data:{type:'hold',search,expectedBranch:session.branch},timeout:15000
+                    url:'sales/getLatestSales',data:{type:'hold',search,before,expectedBranch:session.branch},timeout:15000
                 },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
                 check();
                 const entries=response?.data===0?[]:JSON.parse(response.data);
                 if(!Array.isArray(entries))throw Error('Invalid parked sales');
-                return entries.filter(row=>row.sale_process==='Hold' && /^[a-f0-9]{24}$/i.test(row.sales_document_id));
+                const rows=entries.filter(row=>row.sale_process==='Hold' && /^[a-f0-9]{24}$/i.test(row.sales_document_id));
+                const next=response.nextBefore;
+                if(next && (next!==rows.at(-1)?.sales_document_id || (before && next>=before)))throw Error('Invalid parked page');
+                return {rows,next};
             },
             resumeClassic(id){
                 check();

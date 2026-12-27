@@ -3707,7 +3707,7 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
  * @returns {Promise<Array>} list of simplified latest sale rows
  */
 const getLatestSales = async (
-  { branchId, licenseId, holdOnly, holdSearch },
+  { branchId, licenseId, holdOnly, holdSearch, holdBefore },
   { SaleModel } = {}
 ) => {
   const Model = getModel(SaleModel);
@@ -3742,6 +3742,17 @@ const getLatestSales = async (
     baseFilter.license = licenseId;
   }
 
+  // Opt-in keyset pagination. One extra visible row tells the caller whether
+  // to offer another page without counting every hold or skipping new arrivals.
+  const paged = holdOnly && holdBefore !== undefined;
+  if (paged) {
+    if (!branchMatch.length || !licenseId) return [];
+    if (holdBefore !== '') {
+      if (typeof holdBefore !== 'string' || !/^[a-f0-9]{24}$/i.test(holdBefore)) return [];
+      baseFilter._id = { $lt: new mongoose.Types.ObjectId(holdBefore) };
+    }
+  }
+
   // Match before limiting the latest holds. Keep the branch alternatives intact.
   if (holdOnly && typeof holdSearch === 'string' && holdSearch.trim()) {
     if (!branchMatch.length || !licenseId) return [];
@@ -3762,7 +3773,7 @@ const getLatestSales = async (
     { $match: baseFilter },
     { $sort: { _id: -1 } },
     ...require('./parked-sales').visibilityStages(),
-    { $limit: holdOnly ? 20 : 6 },
+    { $limit: paged ? 21 : holdOnly ? 20 : 6 },
   ];
 
   const sales = await salesRepository.aggregate(pipeline, { SaleModel: Model });

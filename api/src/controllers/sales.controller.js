@@ -1949,12 +1949,14 @@ class SalesController extends BaseController {
       // Resolve branch similar to PHP: use current branch / branch_id
       const branchId = resolveBranchId(req.user, req.session) || BaseModel.currentBranch;
 
+      const paged = req.query?.type === 'hold' && req.query.before !== undefined;
       if (
         req.query?.type === 'hold' &&
-        (req.query.expectedBranch !== undefined || req.query.search !== undefined) &&
+        (paged || req.query.expectedBranch !== undefined || req.query.search !== undefined) &&
         (!branchId ||
           !BaseModel.license ||
           !this.checkPermission('sales', 'read', req.user) ||
+          (paged && !req.query.expectedBranch) ||
           (req.query.expectedBranch !== undefined && req.query.expectedBranch !== String(branchId)))
       ) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
@@ -1967,17 +1969,20 @@ class SalesController extends BaseController {
           // type=hold: the sale screen's Parked tab - holds only, more rows.
           holdOnly: req.query?.type === 'hold',
           holdSearch: req.query?.type === 'hold' ? req.query.search : undefined,
+          ...(paged ? { holdBefore: req.query.before } : {}),
         },
         { SaleModel }
       );
 
       // PHP model encodes the array as JSON string or returns 0
-      const latestSaleJson = latestSales.length > 0 ? JSON.stringify(latestSales) : 0;
+      const page = paged ? latestSales.slice(0, 20) : latestSales;
+      const latestSaleJson = page.length > 0 ? JSON.stringify(page) : 0;
 
       return res.status(200).json({
         type: 'success',
         message: SUCCESS_MESSAGES.RECENT_SALES_RETRIEVED,
         data: latestSaleJson,
+        ...(paged && latestSales.length > 20 ? { nextBefore: page[19].sales_document_id } : {}),
       });
     } catch (error) {
       console.error('Error in getLatestSales:', error);
