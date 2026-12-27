@@ -10104,6 +10104,7 @@ $(function () {
         }
         if(bill?.can_hold && bill.hold_requested)chooseHold(true);
         refreshApprovalButtons();
+        return choices;
     }
     function kitchenDish(result,row){
         const dish=$('<div>').appendTo(result);
@@ -10989,14 +10990,18 @@ $(function () {
                 }
             }
             if(r.item_picker)itemPicker($('<div class="assist-item-choice">').appendTo(feed),r.item_picker,revision);
+            let reviewItems;
             if(r.cash_review){
-                cashConfirmation(feed,r.cash_review,revision);
+                const choices=cashConfirmation(feed,r.cash_review,revision);
                 // Do not interrupt someone composing a follow-up or navigating away.
                 const fromComposer=keyboardChoice && document.activeElement===input[0] &&
                     !input.val() && !queue.length && !panel.prop('hidden');
                 if(!r.receipt_summary?.hold_requested && (fromComposer || document.activeElement===pending[0])){
-                    const cash=feed.find('.assist-sale-review .assist-cash-tender input:enabled').last();
-                    (cash.length?cash:input).trigger('focus');
+                    if(r.receipt_summary?.review_items)reviewItems=choices?.find('[data-review-items]');
+                    else {
+                        const cash=feed.find('.assist-sale-review .assist-cash-tender input:enabled').last();
+                        (cash.length?cash:input).trigger('focus');
+                    }
                 }
             }
             if(r.action?.type==='sale_checkout' && r.action.lines_text){
@@ -12056,6 +12061,11 @@ $(function () {
             }
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
+            // Use the same item table and return-to-payment control as the review button.
+            if(reviewItems?.length){
+                pending.remove();
+                reviewItems.trigger('click');
+            }
             const details=pending.nextAll('.assist-price-setup').first()[0];
             if(details){
                 pending.remove();

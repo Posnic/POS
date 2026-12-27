@@ -82829,3 +82829,95 @@ test('Default tax directions distinguish setup from a rate lookup or an edit',as
  for(const question of ['What is my default tax rate?', 'Set my default tax to 5%', 'How do I set tax on one invoice line?', 'How do I change the default tax for Coke?'])
    assert.equal(directory.pageDirections(question),null,question);
 });
+test('Basket questions price and check quantities without preparing or posting an order',async()=>{
+ await setMode('read');
+ const tea=await item('CHK-01',{name:'Tea',selling_price:20,tax:10,tax_type:'exclusive',available_quantity:4,track_inventory:true});
+ const lime=await item('CHK-02',{name:'Lime Soda',selling_price:30,tax:0,available_quantity:3,track_inventory:true});
+ const items=db.collection('items');
+ await items.insertOne({...await items.findOne({_id:tea}),_id:new ObjectId(),branch_id:otherBranch,selling_price:999,available_quantity:200});
+ const snapshot=async()=>Promise.all(['sales','stocklogs','transaction','assist_cash_reviews','quotations'].map(name=>db.collection(name).countDocuments({})).concat(items.find({_id:{$in:[tea,lime]}}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const prompts=["Can you quote three Tea without starting a bill?","Could you give me a price for two Tea and one Lime Soda without creating an invoice?","Is there enough Tea for an order of five?","Do we have enough Lime Soda for 3 units?","How many Tea short of ten are we?"];
+ for(const [i,q] of prompts.entries()){
+  const r=await ask(q);
+  assert.equal(r.intent,i<2?'price_estimate':'item_availability',q+' '+r.answer);
+  if(i<2)assert.match(r.answer,i===0?/66\.00/:/74\.00/);
+  else assert.deepEqual(r.presentation.rows,[[['Tea',5,4,'Short by 1'],['Lime Soda',3,3,'Available'],['Tea',10,4,'Short by 6']][i-2]]);
+  assert(!r.action&&!r.cash_review&&!r.proposal);
+ }
+ assert.deepEqual(await snapshot(),before);
+ for(const state of ['community','unknown']){
+  cloud=false;subscriptionState=state;
+  for(const [i,q] of prompts.slice(0,4).entries()){
+   const r=await ask(q);
+   assert.equal(r.intent,'help',r.answer);
+   assert.match(r.answer,i<2?/price/i:/quantity/i);
+   assert(!r.presentation&&!r.cash_review&&!r.action&&!r.proposal);
+   assert.doesNotMatch(r.answer,/INR|66\.00|74\.00|Short by|Which POS task/);
+  }
+ }
+ assert.deepEqual(await snapshot(),before);
+});
+test('Basket questions prepare a cash review only on explicit request and cancel without payment',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+ const tea=await item('BASKET-T',{name:'Tea',selling_price:20,tax:10,tax_type:'exclusive',available_quantity:4,track_inventory:true});
+ const snapshot=async()=>Promise.all(['sales','stocklogs','transaction'].map(name=>db.collection(name).countDocuments({})).concat(db.collection('items').findOne({_id:tea})));
+ const before=await snapshot();
+ const q='Can you make a cash bill for two Tea and leave it for review?';
+ const quote=await ask('Can you quote three Tea without starting a bill?');
+ const reply=question=>post('ask',{question,conversation_id:quote.conversation_id});
+ const check=await reply('Is there enough Tea for an order of five?');
+ assert.deepEqual(check.presentation.rows,[['Tea',5,4,'Short by 1']]);
+ const review=await reply(q);
+ assert.equal(review.intent,'cash_sale_action',review.answer);
+ assert.equal(review.receipt_summary.total,44);
+ assert.match(review.answer,/review/i);
+ assert(!review.receipt_summary.hold_requested);
+ assert.equal(review.receipt_summary.review_items,true);
+ assert.deepEqual(await snapshot(),before);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.deepEqual(await snapshot(),before);
+ const cash=require('../../src/services/ai-assist-cash-sales');
+ assert.equal(cash.parse('Prepare a cash sale for 2 Tea for my review').orderText,'2 Tea');
+ for(const text of ['two Tea and pay','two Tea or three Coffee','two Tea for Lee','two Tea and apply a discount','two Tea then confirm','two Tea and hold it','two Tea if available','Tea']){
+  assert(!cash.parse(q.replace('two Tea',text)),text);
+ }
+ cloud=false;
+ for(const state of ['community','unknown']){
+  subscriptionState=state;
+  const guide=await ask(q);
+  assert.match(guide.answer,/review/i);
+  assert(!guide.cash_review&&!guide.proposal&&!guide.action);
+  assert.doesNotMatch(guide.answer,/select Pay/);
+ }
+ assert.deepEqual(await snapshot(),before);
+});
+
+test('Basket questions respect exact plural items and access for stock, estimates and reviews',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,stock_management:true}});
+ await item('T-A',{name:'Tea',selling_price:20,tax:0,available_quantity:4,track_inventory:true});
+ const price='Could you give me a price for three teas without creating an invoice?';
+ const enough='Can we get five teas for this order?';
+ const bill='Could you create a cash bill for two teas and set it aside for checking?';
+ for(const [name,stock,total] of [['Tea',4,20],['Teas',8,31]]){
+  if(name==='Teas')await item('T-B',{name,selling_price:total,tax:0,available_quantity:stock,track_inventory:true});
+  const estimate=await ask(price);
+  assert.equal(estimate.intent,'price_estimate');
+  assert.equal(estimate.presentation.rows[0][3],'INR '+(3*total).toFixed(2));
+  assert.deepEqual((await ask(enough)).presentation.rows,[[name,5,stock,stock===4?'Short by 1':'Available']]);
+  const review=await ask(bill);
+  assert.equal(review.receipt_summary.review_items,true);
+  assert.equal(review.receipt_summary.total,2*total);
+  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false,'access.sales.read':false,'access.sales.write':false}});
+ for(const question of [price,enough,bill])await post('ask',{question},{bearer:staffToken,status:403});
+});
