@@ -32274,13 +32274,18 @@ test('damaged return retains condition when another conversation opens the same 
 });
 
 test('profit comparison reconciles damaged stock and Cash Book expenses together',async t=>{
+  const zone='Asia/Kolkata';
+  await useReportTestZone(t,zone);
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
   t.after(()=>branches.updateOne({_id:branch},{$unset:{pl_include_cashbook:1}}));
-  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(1,'month').toDate();
+  const currentStart=require('moment-timezone').tz(zone).startOf('month');
+  const date=currentStart.clone().subtract(1,'month').toDate();
   await db.collection('sales').insertOne({...scope,sale_process:'Add',payment_status:'Paid',date,
     sales_total:100,items_total:100,tax:0,total_companyprice:45});
-  await db.collection('expenses').insertMany([{...scope,type:'debit',date,amount:3},
+  await db.collection('expenses').insertMany([
+    {...scope,type:'debit',date:new Date(date.getTime()-1),amount:999},
+    {...scope,type:'debit',date,amount:3},
     {...scope,type:'debit',date:new Date(),amount:2}]);
   const id=await item('DAMAGE-COST',{company_price:7.25,selling_price:20,tax_type:'inclusive'});
   await call('/api/sales',{method:'POST',body:{sales_total:40,payment_mode:'Cash',multi_payment:{Cash:40},
@@ -32294,6 +32299,8 @@ test('profit comparison reconciles damaged stock and Cash Book expenses together
   await post(route+'confirm',{review_id:review.review_id});
   const question='Why did net profit fall this month?';
   const result=await ask(question);
+  assert.equal(result.scope.previous_from,date.toISOString());
+  assert.equal(result.scope.from,currentStart.toISOString());
   const expected=[['Sales before tax',100,20,-80],['Cost of goods sold',45,7.25,37.75],
     ['Damaged returns',0,7.25,-7.25],['Operating expenses',3,2,1],['Net profit',52,3.5,-48.5]];
   assert.deepEqual(result.presentations?.[1].rows,expected,JSON.stringify(result).slice(0,520));
