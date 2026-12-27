@@ -1489,7 +1489,24 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
   return encodeLines(lines);
 }
 
+// Only method lists can introduce a split this way. Keep the original
+// message for history and never infer a payment amount or approval.
+function splitMethodList(question) {
+  const match =
+    /^(?:please\s+)?(?:pay|use)(?:\s+(?:with|by|via))?\s+(.+?)\s+for\s+(?:the\s+|a\s+)?split\s+payment[.!?]?$/iu.exec(
+      question.trim()
+    );
+  if (!match) return;
+  const parts = splitParts(match[1]);
+  if (
+    parts.length >= 2 &&
+    parts.every((part) => /^(?:cash|upi|(?:(?:credit|debit) )?card)$/i.test(part))
+  )
+    return match;
+}
+
 function requestsSplit(question) {
+  if (splitMethodList(question)) return true;
   return /^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(
     question.trim()
   );
@@ -1763,7 +1780,8 @@ async function reviseFromChat(req, question) {
   const missingBill = async () => {
     if (!splitRequest && !deal && !unnamed) return null;
     if (splitRequest) {
-      const parts = /\b(?:between|across|among)\s+(.+)$/i.exec(question.trim());
+      const parts =
+        splitMethodList(question) || /\b(?:between|across|among)\s+(.+)$/i.exec(question.trim());
       return saveSetup(await splitSetup(req, parts?.[1] || ''));
     }
     await authorize(req);
@@ -1882,7 +1900,9 @@ async function reviseFromChat(req, question) {
     ? null
     : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(
         question
-      ) || (pay && allocationClause(pay[1]) ? pay : null);
+      ) ||
+      splitMethodList(question) ||
+      (pay && allocationClause(pay[1]) ? pay : null);
   const switchMethod = plan
     ? null
     : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(

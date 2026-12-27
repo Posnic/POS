@@ -93,6 +93,12 @@ function permittedDirections(user, route, text, workflow, features) {
 }
 function directionDestination(question) {
   const topic = directionQuestion(question);
+  if (
+    /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can) (?:i|we))|(?:in )?which (?:page|section|screen) (?:do|can) (?:i|we)) (?:configure|set up|enable|add|enter|change|update) (?:my |our |the |branch )*upi(?: id| payments?)?$/.test(
+      topic
+    )
+  )
+    return 'branch upi setup';
   const serviceSetup = topic.replace(
     /^(?:how (?:to|(?:do|can|should) (?:i|we))|can (?:i|we)|(?:i|we) (?:need|want) to) /,
     ''
