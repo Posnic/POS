@@ -161,13 +161,20 @@ module.exports=async(page,fixture)=>{
         return;
     }
     const amountMismatch=process.argv.includes('--hold-amount-mismatch');
-    if(process.argv.includes('--hold-stale') || amountMismatch){
+    const precisionMismatch=process.argv.includes('--hold-precision-mismatch');
+    const currencyMismatch=precisionMismatch || process.argv.includes('--hold-currency-mismatch');
+    if(process.argv.includes('--hold-stale') || amountMismatch || currencyMismatch){
         // The displayed amount can go stale without changing the order revision.
         if(amountMismatch)await page.$eval('#grand_total',el=>{el.value='39.99';});
         // A second operator changes the held order without changing its value.
         const changed=new Date(Math.max(Date.now(),Number(held.updated_date)+1000));
         const paidElsewhere=process.argv.includes('--hold-already-paid');
-        if(!amountMismatch)await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed,
+        if(currencyMismatch){
+            const branch=fixture.db.collection('branches');
+            assert.equal(held.currencyCode,'INR');
+            const result=await branch.updateOne({branch_name:'Test Bakery'},{$set:{currency:precisionMismatch?'INR':'KWD',currencyCode:precisionMismatch?'INR':'KWD',currencyDigits:3}});
+            assert.equal(result.matchedCount,1);
+        }else if(!amountMismatch)await sales.updateOne({_id:held._id},{$set:{sales_description:'Collect tomorrow',updated_date:changed,
             ...(paidElsewhere?{payment_status:'Paid',sale_process:'Edit',payment_pending:0,paid_amount:held.sales_total}:{})}});
         const expected=await sales.findOne({_id:held._id});
         const register=fixture.db.collection('cashregister');
@@ -182,13 +189,23 @@ module.exports=async(page,fixture)=>{
         const refusal=(await reply.json()).data;
         assert.equal(refusal.code,'hold_changed');
         if(amountMismatch)assert.equal(refusal.amountChanged,true);
+        if(currencyMismatch)assert.equal(refusal.currencyChanged,true);
         const prompt='#changed-hold[open]';
         await page.waitForSelector(prompt+' button:first-child:focus',{visible:true,timeout:8000});
         if(amountMismatch){
             assert.equal(await page.$eval('#changed-hold-title',el=>el.textContent),'Total pending review');
             assert.deepEqual(await page.$$eval('#changed-hold-totals dd',els=>els.map(el=>el.textContent)),['39.99','40.00']);
         }else assert.equal(await page.$('#changed-hold-totals'),null);
-        assert.equal(await page.$eval(prompt+' button:last-child',el=>el.textContent),paidElsewhere?'Sales history':'Reload');
+        if(currencyMismatch){
+            await page.setViewport({width:360,height:680});
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/currency.png'});
+            assert.deepEqual(await page.$$eval('#changed-hold-currency dd',els=>els.map(el=>el.textContent)),
+                precisionMismatch?['INR · 0.00','INR · 0.000']:['INR','KWD']);
+            assert.equal(await page.$eval('#changed-hold-title',el=>el.innerText),precisionMismatch?'Currency · Format':'Currency · Read only');
+            assert.match(await page.$eval('#changed-hold-status',el=>el.innerText),/Not saved · Unpaid/);
+            assert.ok(await page.$eval(prompt,el=>el.scrollWidth<=el.clientWidth));
+        }
+        assert.equal(await page.$eval(prompt+' button:last-child',el=>el.textContent),paidElsewhere||currencyMismatch?'Sales history':'Reload');
         assert.ok(await page.$eval(prompt+' button:first-child',el=>parseFloat(getComputedStyle(el).outlineWidth)>=2));
         assert.equal(await page.$('.toast-error'),null);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/stale.png'});
@@ -201,7 +218,7 @@ module.exports=async(page,fixture)=>{
         await page.waitForSelector(prompt+' button:first-child:focus',{visible:true,timeout:6000});
         await page.keyboard.press('Tab');
         assert.ok(await page.$eval(prompt+' button:last-child',el=>el===document.activeElement));
-        if(paidElsewhere){
+        if(paidElsewhere||currencyMismatch){
             await page.keyboard.press('Enter');
             await page.waitForFunction(()=>location.hash==='#/sales' && !document.querySelector('#changed-hold[open]'));
             await page.waitForSelector('#sales',{visible:true,timeout:20000});
@@ -211,7 +228,7 @@ module.exports=async(page,fixture)=>{
             else await page.waitForFunction(()=>document.querySelector('#sales_description')?.value==='Collect tomorrow',{timeout:45000});
         }
         assert.equal(attempts,0);
-        console.log('STATE recovery without replay',paidElsewhere?'history':'reload');
+        console.log('STATE recovery without replay',paidElsewhere||currencyMismatch?'history':'reload');
         assert.deepEqual(await sales.findOne({_id:held._id}),expected);
         assert.deepEqual(await payments(),previous);
         assert.equal(await available(),before);

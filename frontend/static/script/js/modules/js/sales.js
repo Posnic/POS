@@ -2344,12 +2344,42 @@ PosnicPro.sales = {
             '<button type="button" class="btn btn-primary"></button></footer>';
         const [back, refresh] = dialog.querySelectorAll('button');
         const route = location.hash;
-        const canReload = bill.changedHold.stillParked && route === '#/sales/' + sales.editSaleId + '/hold';
-        dialog.querySelector('strong').textContent = bill.changedHold.amountChanged
+        const {currencyChanged, parkedCurrency, parkedDigits, outletCurrency, outletDigits} = bill.changedHold;
+        const canReload = !currencyChanged && bill.changedHold.stillParked && route === '#/sales/' + sales.editSaleId + '/hold';
+        dialog.querySelector('strong').textContent = currencyChanged
+            ? text('lang_currency','Currency') + ' · ' +
+                (parkedCurrency === outletCurrency ? text('lang_format','Format') : text('lang_read_only','Read only'))
+            : bill.changedHold.amountChanged
             ? text('lang_total_pending_review','Total pending review')
             : text('lang_held_order_changed','This sale has changed');
         dialog.querySelector('#changed-hold-status').textContent = text('lang_not_saved','Not saved') +
-            ' · ' + text('lang_check_payment_status','Check payment status');
+            ' · ' + (currencyChanged ? text('lang_unpaid','Unpaid') : text('lang_check_payment_status','Check payment status'));
+        if (currencyChanged) {
+            const comparison = document.createElement('dl');
+            comparison.id = 'changed-hold-currency';
+            comparison.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px';
+            for (const [label, code, places] of [
+                [text('lang_parked_title','Parked'), parkedCurrency, parkedDigits],
+                [text('lang_branch_title','Branch'), outletCurrency, outletDigits]
+            ]) {
+                const term = document.createElement('dt'), value = document.createElement('dd');
+                term.textContent = label;
+                value.style.cssText = 'text-align:end;margin:0;font-weight:600';
+                const unit = document.createElement('bdi');
+                unit.textContent = /^[A-Z]{3}$/.test(code || '') ? code : '—';
+                if (parkedCurrency === outletCurrency && Number.isInteger(places) && places >= 0 && places <= 4) {
+                    const options = {minimumFractionDigits: places, maximumFractionDigits: places};
+                    let format;
+                    try { format = new Intl.NumberFormat(document.documentElement.lang || undefined, options); }
+                    catch { format = new Intl.NumberFormat(undefined, options); }
+                    unit.textContent += ' · ' + format.format(0);
+                }
+                value.append(unit);
+                comparison.append(term, value);
+            }
+            dialog.querySelector('#changed-hold-status').after(comparison);
+            dialog.setAttribute('aria-describedby','changed-hold-status changed-hold-currency changed-hold-question');
+        }
         const {amountChanged, previousMinor, currentMinor, digits} = bill.changedHold;
         if (amountChanged && Number.isSafeInteger(currentMinor) && Number.isInteger(digits) && digits >= 0 && digits <= 4) {
             const options = {minimumFractionDigits: digits, maximumFractionDigits: digits};
@@ -5977,6 +6007,11 @@ PosnicPro.sales.editSale = {
                     savedBill.changedHold = {
                         id: SalesDocumentId,
                         stillParked: response.data.stillParked === true,
+                        currencyChanged: response.data.currencyChanged === true,
+                        parkedCurrency: response.data.parkedCurrency,
+                        parkedDigits: response.data.parkedDigits,
+                        outletCurrency: response.data.outletCurrency,
+                        outletDigits: response.data.outletDigits,
                         amountChanged: response.data.amountChanged === true,
                         previousMinor: response.data.previousMinor,
                         currentMinor: response.data.currentMinor,

@@ -493,7 +493,11 @@ const processSale = async (
       )) {
         return {
           status: false,
-          data: { code: 'hold_changed', stillParked: true, currencyChanged: true },
+          data: {
+            code: 'hold_changed', stillParked: true, currencyChanged: true,
+            parkedCurrency: original.currencyCode, parkedDigits: original.currencyDigits,
+            outletCurrency: outlet.currencyCode, outletDigits: outlet.currencyDigits,
+          },
           message: 'The parked currency differs from this outlet. Check the currency settings before editing.',
         };
       }

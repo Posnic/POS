@@ -2826,7 +2826,12 @@ describe('SalesService', () => {
           makeSaleData(), SALE_ID, 'Edit', makeContext({ branchSettings: { currencyCode: 'INR' } })
         );
         expect(result).toMatchObject({
-          status: false, data: { code: 'hold_changed', stillParked: true, currencyChanged: true },
+          status: false,
+          data: {
+            code: 'hold_changed', stillParked: true, currencyChanged: true,
+            parkedCurrency: currencyCode, parkedDigits: currencyDigits,
+            outletCurrency: 'INR', outletDigits: 2,
+          },
         });
         expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
         expect(salesRepository.save).not.toHaveBeenCalled();
