@@ -993,8 +993,13 @@ function productQuestion(text, question) {
     .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '');
   // Preserve complete on-hand requests, including "Loose Rice stock on hand".
   if (onHandItem(input)) return null;
+  const namedItem =
+    /^(?:(?:do )?(?:i|we|you) (?:already )?have|have (?:i|we|you) (?:already )?got|is there) (?:an? )?(?:item|product) (?:called|named) (.+?)(?: already)?$/i.exec(
+      input
+    );
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
+    namedItem ||
     /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:sell|carry|stock) (.+))$/i.exec(
       input
     ) ||

@@ -5815,6 +5815,22 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog tax dialogue binds an explicit local price to the outlet without guessing a pack size',async t=>{
+  const {items}=await taxCorrectionFixture();
+  const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
+  t.after(()=>outlets.updateOne({_id:branch},{$set:{currency:original.currency}}));
+  await outlets.updateOne({_id:branch},{$set:{currency:'USD'}});
+  const r=await ask('Create Lime Soda at 55 including GST.');
+  assert.match(r.answer,/USD 55 including 18% default tax/);
+  const lime=await items.findOne({...scope,name:'Lime Soda'});
+  assert.deepEqual([lime.selling_price,lime.tax,lime.tax_type],[55,18,'inclusive']);
+  const mint=await ask('Create a product called Mint Soda at 25 plus tax');
+  assert.match(mint.answer,/USD 25 plus 18% default tax/);
+  const catalog=require('../../src/services/ai-assist-catalog');
+  assert(!catalog.parse('Create Soda 500 plus tax')?.useOutletCurrency);
+  assert(!catalog.parse('Add Soda to my cart at 25 plus tax')?.useOutletCurrency);
+});
+
 test('catalog tax dialogue resolves the active duplicate and keeps pending and confirmed totals distinct', async () => {
   const { read, standard, reduced, items } = await taxCorrectionFixture();
   const sales = await ask('what is the sales today ?');
@@ -6571,7 +6587,8 @@ test('counter product questions after a sales report distinguish catalog, availa
   const sales=await ask('What are sales today?');
   assert.equal(sales.intent,'sales');
   const chat=question=>post('ask',{conversation_id:sales.conversation_id,question});
-  for(const question of ['Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
+  for(const question of ['Do I already have an item named Coke?','Have I already got a product called Coke?',
+    'Do we have a product named Coke?', 'Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
     'Coke already added?','Is Coke in my item list?','Does Coke exist?','Check if we already have Coke','Do we sell Coke?']){
     const reply=await chat(question);
     assert.equal(reply.intent,'item_availability',question);
