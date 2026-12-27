@@ -3227,13 +3227,14 @@ PosnicPro = {
         // and can override stylesheet restrictions. Removed ACL links stay gone.
         function entry(id, enabled) {
             const row = document.getElementById('manage_li_' + id);
-            if (!row) return;
+            if (row) setModuleDisplay(row, enabled, id === 'ai' || id === 'billingoutlets');
+        }
+        function setModuleDisplay(row, enabled, initiallyHidden) {
             if (!enabled && row.style.display !== 'none') {
                 row.dataset.moduleDisplay = row.style.display;
                 row.style.display = 'none';
             } else if (enabled && row.style.display === 'none' &&
-                (row.dataset.moduleDisplay !== undefined || id === 'ai' || id === 'billingoutlets')) {
-                // These two opt-in rows start hidden in the sidebar template.
+                (row.dataset.moduleDisplay !== undefined || initiallyHidden)) {
                 row.style.display = row.dataset.moduleDisplay || '';
                 delete row.dataset.moduleDisplay;
             }
@@ -3261,7 +3262,12 @@ PosnicPro = {
          * The same switch that shows the KOT report, because that is what
          * "this shop is a restaurant" already means here.
          */
-        $('.restaurant-only').toggle(PosnicPro.local.get('table_options') === 'enable');
+        const restaurant = PosnicPro.local.get('table_options') === 'enable';
+        document.querySelectorAll('.restaurant-only').forEach(field => {
+            // Receipt settings start collapsed. Keep independent country and
+            // permission gates intact, including inline-hidden item actions.
+            setModuleDisplay(field, restaurant, field.matches('.form-group, .form-row'));
+        });
 
         /*
          * Themes module, applied in REAL TIME: off hides the header theme

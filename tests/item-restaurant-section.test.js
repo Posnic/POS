@@ -66,14 +66,46 @@ test('stock and channel questions remain outside the Restaurant card', () => {
   }
 });
 
-test('one switch, on the card, and it is the Restaurant module', () => {
+test('one switch, on the card, and it is the Restaurant module', t => {
   assert.match(restaurantCard, /^<div class="card m-b-30 restaurant-only"/, 'the card does not follow the Restaurant switch');
   /* the fields inside must not carry their own, or a future edit toggles one
      and not the other */
   const inner = restaurantCard.slice(restaurantCard.indexOf('>') + 1);
   assert.ok(!inner.includes('restaurant-only'), 'a field inside the card carries its own switch');
-  assert.match(CORE, /\$\('\.restaurant-only'\)\.toggle\(PosnicPro\.local\.get\('table_options'\) === 'enable'\)/,
-    'nothing toggles restaurant-only on the Restaurant module');
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<style>.restricted{display:none}</style><section style="display:none">' +
+    restaurantCard + '<div class="restaurant-only" id="plate" style="display:flex"></div>' +
+    '<div class="form-group restaurant-only" id="option" style="display:none"></div>' +
+    '<div class="form-row restaurant-only india-only" hidden style="display:none"></div>' +
+    '<a class="restaurant-only restricted"></a><a class="restaurant-only" id="denied" style="display:none"></a></section>', {runScripts:'outside-only'});
+  const w = dom.window;
+  t.after(()=>w.close());
+  const $ = w.$ = require('jquery')(w);
+  const start = CORE.indexOf('    applyModuleSidebar: function () {');
+  const apply = w.eval('(' + CORE.slice(start, CORE.indexOf('\n    },',start)+6).replace('applyModuleSidebar:', '') + ')');
+  let tables = 'disable';
+  w.PosnicPro = { local:{get:key=>key==='table_options'?tables:'{"module_demo_data_enable":false}'}, demoSamples:{} };
+  let reads = 0;
+  const style = w.getComputedStyle.bind(w);
+  w.getComputedStyle = (el,...args)=>{
+    if(el.classList.contains('restaurant-only')) reads++;
+    return style(el,...args);
+  };
+  apply();
+  for(const node of $('.restaurant-only')) assert.equal(node.style.display,'none');
+  tables = 'enable';
+  apply();
+  apply();
+  assert.equal(reads,0);
+  assert.equal($('#item_restaurant_card')[0].style.display,'');
+  assert.equal($('#option')[0].style.display,'');
+  assert.equal($('#plate')[0].style.display,'flex');
+  assert.equal($('.india-only')[0].hidden,true);
+  assert.equal($('#denied')[0].style.display,'none');
+  assert.equal(style($('.restricted')[0]).display,'none');
+  tables = 'disable';
+  apply();
+  assert.equal($('#item_restaurant_card')[0].style.display,'none');
 });
 
 test('every moved field still sits in a column', () => {
