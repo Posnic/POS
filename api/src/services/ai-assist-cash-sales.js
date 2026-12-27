@@ -354,6 +354,18 @@ async function creditRequest(req, question) {
     req.body.conversation_id &&
     (startsWithQuantity(question.replace(/^add\s+/i, '')) || hasTrailingSpokenQuantity(question));
   if (!start && !order && !lines) return null;
+  if (req.assistAccess?.state === 'community' && (start || order)) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const guide = {
+      intent: 'help',
+      answer:
+        'In New Sale, select the customer and add the items.\nOpen Pay and check the amount to leave on credit. No sale was saved.',
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', guide);
+    return { ...guide, conversation_id };
+  }
   const prior = req.body.conversation_id
     ? await platform.previousAnswer(req, req.body.conversation_id)
     : null;

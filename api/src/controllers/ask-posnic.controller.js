@@ -3722,6 +3722,12 @@ class AskPosnicController {
             preferences,
             req.body?.client
           );
+        if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
+          data.answer =
+            'Open Sales History and check unpaid and partially paid bills.\nFor a linked invoice, use its invoice number to record payment.';
+        else if (data.cloud_offer === 'signup' && invoiceRequest)
+          data.answer =
+            'Open Sales History and filter by customer and date.\nCheck the receipt and the linked invoice number before recording a payment.';
         if (data.cloud_offer && (rankingScope?.product || language.salesActivity(question))) {
           const instruction = rankingScope?.product
             ? 'Open Sales History, filter by date and check receipt quantities for “' +
@@ -6468,7 +6474,8 @@ class AskPosnicController {
           (!supplierPrices.intents.includes(intent) ||
             (supplierPrices.canRead(req, preferences, intent) &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
-          (intent !== 'cancelled_invoices' ||
+          ((intent !== 'cancelled_invoices' &&
+            !message.payload.recent_sales?.entries?.some((row) => row.invoiceNumber)) ||
             (!sessionRestricted &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
               require('../services/ai-assist-invoice-list').canReadInvoices(req))) &&

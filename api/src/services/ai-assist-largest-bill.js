@@ -1139,6 +1139,9 @@ async function read(
   const receiptProjection = {
     $project: {
       sales_id: 1,
+      ...(recent?.customerInvoices || invoiceSelector?.field === 'phone'
+        ? { source_invoice_id: 1, customer_id: 1 }
+        : {}),
       ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
       ...(collections && { uncertain: 1 }),
       currencyCode: 1,
@@ -1236,6 +1239,46 @@ async function read(
     checkRows(rows);
     const more = rows.length > count;
     if (more) rows.pop();
+    const customerList = list.customerInvoices || invoiceSelector?.field === 'phone';
+    // A receipt and its invoice can have different numbers. Preserve the receipt
+    // for sale actions and show only confirmed, readable invoice references.
+    const numbers = new Map();
+    if (
+      (unpaid || customerList) &&
+      req.user.access?.sales?.session_filter !== true &&
+      require('./ai-assist-invoice-list').canReadInvoices(req)
+    ) {
+      const linked = rows.filter((row) => /^[a-f0-9]{24}$/i.test(String(row.source_invoice_id)));
+      if (linked.length) {
+        const invoices = await model.getCollection('invoices');
+        const docs = await invoices
+          .find(
+            {
+              license: licenseId,
+              branch_id: branchId,
+              _id: { $in: linked.map((row) => new ObjectId(String(row.source_invoice_id))) },
+              deleted: { $ne: true },
+              is_deleted: { $ne: true },
+              training: { $ne: true },
+              is_training: { $ne: true },
+            },
+            { projection: { sale_id: 1, customer_id: 1, status: 1, invoice_id: 1 } }
+          )
+          .toArray();
+        const { linkedInvoiceMatches } = require('./ai-assist-receivables');
+        for (const row of linked) {
+          const doc = docs.find(
+            (d) => String(d._id) === String(row.source_invoice_id).toLowerCase()
+          );
+          if (
+            linkedInvoiceMatches(doc, row._id, row.customer_id) &&
+            typeof doc.invoice_id === 'string' &&
+            /^[\w./-]{1,100}$/.test(doc.invoice_id)
+          )
+            numbers.set(row, doc.invoice_id);
+        }
+      }
+    }
     const entries = rows.map((row) => {
       const label = row.currencyCode || currency;
       const digits =
@@ -1258,11 +1301,12 @@ async function read(
           .filter((v) => typeof v === 'string' && v)
           .join(' · '),
         receipt: String(row.sales_id || row._id),
+        ...(numbers.has(row) ? { invoiceNumber: numbers.get(row) } : {}),
         date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
         amount: [label, row.amount.toFixed(digits)].filter(Boolean).join(' '),
       };
     });
-    const customerList = list.customerInvoices || invoiceSelector?.field === 'phone';
+
     const printNote =
       list.printed && entries.length
         ? moment(rows[0].confirmedPrint).tz(timezone).format('YYYY-MM-DD HH:mm z') +
@@ -1361,6 +1405,7 @@ async function read(
         ...entries.map((row) =>
           [
             row.receipt,
+            ...(row.invoiceNumber ? ['Invoice ' + row.invoiceNumber] : []),
             row.date,
             row.amount,
             ...(row.returnBreakdown

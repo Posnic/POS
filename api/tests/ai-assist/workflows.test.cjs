@@ -38354,6 +38354,106 @@ test('spoken invoice amounts keep paise, currency and tender through review with
   },null,2));
 });
 
+test('community invoice references give manual steps without booking a sale or payment', async () => {
+  cloud = false;
+  for (const [question, expected] of [
+    ["Find yesterday's invoice for customer Kumar.", /customer and date/],
+    ['Create a credit sale for this customer.', /No sale was saved/],
+    ['Find unpaid sales invoices.', /partially paid/],
+    ['Record payment against an outstanding invoice.', /Nothing was recorded/],
+  ]) {
+    const reply = await ask(question);
+    assert.equal(reply.intent, 'help');
+    assert.match(reply.answer, expected);
+    assert.equal(reply.answer.split('\n').length, 2);
+    assert(
+      !reply.action && !reply.cash_review && !reply.invoice_payment_review && !reply.collection
+    );
+  }
+  for (const name of ['sales', 'transaction', 'invoices'])
+    assert.equal(await db.collection(name).countDocuments(scope), 0);
+});
+
+test('linked invoice references distinguish receipt numbers and respect invoice access', async (t) => {
+  await useDailyReportClock(t);
+  await setMode('ask');
+  const customer = (
+    await db.collection('customers').insertOne({ ...scope, name: 'Linktest', creditLimit: 300 })
+  ).insertedId;
+  t.after(() => db.collection('customers').deleteOne({ ...scope, _id: customer }));
+  const sales = db.collection('sales'),
+    ledger = db.collection('transaction'),
+    invoices = db.collection('invoices');
+  const previous = require('moment-timezone')
+    .tz('Asia/Kolkata')
+    .subtract(1, 'day')
+    .startOf('day').hour(12)
+    .toDate();
+  const invoiceId = new ObjectId(),
+    saleId = new ObjectId();
+  await invoices.insertOne({
+    ...scope,
+    _id: invoiceId,
+    invoice_id: 'INV-72',
+    sale_id: saleId,
+    customer_id: customer,
+    status: 'unpaid',
+    balance: 120,
+    total: 120,
+    date: previous,
+  });
+  const sale = {
+    ...scope,
+    source_invoice_id: invoiceId,
+    date: previous,
+    sale_process: 'Add',
+    customer_id: customer,
+    customer_name: 'Linktest',
+    sales_id: 'K-72',
+    currencyCode: 'INR',
+    currencyDigits: 2,
+    sales_total: 120,
+    items_total: 120,
+    payment_status: 'Unpaid',
+    payment_pending: 120,
+  };
+  await sales.insertOne({ ...sale, _id: saleId });
+  const question = 'Find unpaid sales invoices.';
+  const first = await ask("Find yesterday's invoice for customer Linktest.");
+  const due = await ask(question);
+  for (const r of [first, due]) {
+    assert.match(r.answer, /K-72 \| Invoice INV-72/);
+    assert.equal(r.recent_sales.entries.length, 1);
+    assert.equal(r.recent_sales.entries[0].receipt, 'K-72');
+    assert.equal(r.recent_sales.entries[0].invoiceNumber, 'INV-72');
+  }
+  const review = await ask(
+    'Record 35.75 cash for invoice ' + due.recent_sales.entries[0].invoiceNumber
+  );
+  assert.ok(review.invoice_payment_review, review.answer);
+  assert.equal(await ledger.countDocuments({ invoice_id: invoiceId }), 0);
+  const flags = db.collection('branch_features');
+  const oldFlags = await flags.findOneAndUpdate(
+    scope,
+    { $set: { ask_posnic_enabled: true, module_ai_assist_enable: true, invoices_enable: false } },
+    { upsert: true }
+  );
+  t.after(async () => {
+    if (oldFlags) await flags.replaceOne(scope, oldFlags);
+    else await flags.deleteOne(scope);
+  });
+  const hidden = await ask(question);
+  assert.match(hidden.answer, /K-72/);
+  assert.doesNotMatch(JSON.stringify(hidden), /INV-72/);
+  for (const r of [first, due]) {
+    const saved = await call(assistant + 'history/' + r.conversation_id, { bearer: token });
+    assert.doesNotMatch(
+      JSON.stringify(saved.messages.filter((m) => m.role === 'assistant')),
+      /INV-72/
+    );
+  }
+});
+
 test('payment intake resolves outstanding invoices and customer payments before posting once',async()=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
   const invoiceId=new ObjectId(),saleId=new ObjectId(),customer=new ObjectId();
