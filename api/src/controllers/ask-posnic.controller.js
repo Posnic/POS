@@ -2233,6 +2233,10 @@ class AskPosnicController {
                       : 'check stock received in chat'
               ),
             };
+        if (movement?.direction === 'damage' && data.cloud_offer === 'signup')
+          data.answer = stockMovements.canRead(req)
+            ? 'Open Stock Logs and choose the date range.\nCheck damage entries and their notes for the affected items.'
+            : 'Ask your shop admin for access to Stock Logs.';
         if (!funnel && !snapshot && !movement && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'received',
