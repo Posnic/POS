@@ -14306,6 +14306,33 @@ test('scoped menu directions stay short across editions and distinguish matching
   }
 });
 
+test('partial receiving directions explain outstanding quantities and respect purchase access',async()=>{
+  const question='How do I receive part of a purchase order?';
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const prompt of [question,'Can I get a portion of my purchase order delivered?',
+      'How to partially receive a PO?', 'How can we record a partial delivery against our purchase order?']){
+      const reply=await ask(prompt);
+      assert.equal(reply.mode,'purchase_guide',prompt+' '+reply.answer);
+      assert.match(reply.answer,/Purchases.*Receive.*Partially.*\n.*zero/);
+      assert.ok(!reply.action&&!reply.proposal&&!reply.citations);
+    }
+  }
+  const staff=()=>post('ask',{question},{bearer:staffToken});
+  const grant=(read,write)=>db.collection('users').updateOne({_id:cashier},
+    {$set:{'access.receiving.read':read,'access.receiving.write':write}});
+  await grant(false,false);
+  const denied=await staff();
+  assert.match(denied.answer,/admin for access to Purchases/);
+  assert.equal(denied.link,undefined);
+  await grant(true,false);
+  assert.match((await staff()).answer,/Ask someone/);
+  await grant(true,true);
+  assert.match((await staff()).answer,/Set other lines to zero/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.pos.purchase_receive':false}});
+  assert.match((await staff()).answer,/Ask someone/);
+});
+
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
   for(const edition of [false,true]){
     cloud=edition;
@@ -55409,6 +55436,25 @@ test('daily operating costs separate money out from sales, credits and other out
     assert.deepEqual(reply.presentation.rows,[['Fuel','INR',1,value]]);
     await post('ask',{question},{bearer:staffToken,status:403});
   }
+});
+
+test('empty audit replies distinguish missing history from checked expenses and no price changes',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true,'access.user.read':true,'access.sales.read':true}});
+  const overrides=await ask('Find instances where prices were changed by hand too often.');
+  assert.match(overrides.answer,/No manual price changes were recorded/);
+  const q='Identify unnecessary or unusually high expenses this month';
+  const empty=await ask(q);
+  assert.equal(empty.answer,'No recorded Money Out entries for this period.');
+  const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const expenses=db.collection('expenses'),current={...scope,date:now.toDate(),amount:20,type:'debit',category:'Fuel'};
+  await expenses.insertOne({...current});
+  const unassessed=await ask(q);
+  assert.match(unassessed.answer,/enough history/);
+  await expenses.insertMany([16,19,21].map(amount=>({...current,amount,date:now.clone().subtract(1,'day').toDate()})));
+  const clean=await ask(q);
+  assert.match(clean.answer,/No expenses reached twice/);
+  for(const reply of [empty,unassessed,clean])assert(!reply.expense_export&&!reply.presentation);
 });
 
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{

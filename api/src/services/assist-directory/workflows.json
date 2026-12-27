@@ -1,5 +1,13 @@
 [
   {
+    "page": "purchaseorders",
+    "aliases": ["partial purchase receipt"],
+    "posPermission": "purchase_receive",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Open Purchases to view the order.\nAsk someone with receiving access to receive it.",
+    "guide": "Open the order in Purchases. Choose Receive, then Partially if shown.\nEnter only what arrived. Set other lines to zero. Leave the rest open."
+  },
+  {
     "page": "lowstockitems",
     "aliases": ["close restock basket"],
     "guide": "Closing the Restock basket leaves stock unchanged.\nReopen it to review the quantities before finishing."
