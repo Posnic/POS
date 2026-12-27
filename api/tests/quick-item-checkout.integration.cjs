@@ -618,42 +618,51 @@ test('a new counter payment needs a successful outlet lookup even with a cached 
   }
 });
 
-test('cashier revoked during checkout returns both stock reservations without posting', async (t) => {
-  const license = BaseModel.license, branch_id = BaseModel.currentBranch;
-  const deviceId = 'test-revocation', session = new ObjectId(), actor = { _id: BaseModel.loggedUser };
-  const shifts = db.collection('cashregister'), products = db.collection('items');
-  const staff = db.collection('users');
-  await shifts.insertOne({ _id: session, license, branch_id, register_status: 'Opened',
-    register_sales: [], current_user_id: actor._id, lock_device_id: deviceId, register_id: new ObjectId() });
-  const records = [1, 2].map(i => ({ _id: new ObjectId(), license, branch_id,
-    name: 'Till access change ' + i, unit: 'qty', selling_price: 45, company_price: 12,
-    quantity: 12, available_quantity: 12, track_inventory: true, negative_stock: false,
-    item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive' }));
-  await products.insertMany(records);
-  const repo = Object.getPrototypeOf(items), deduct = repo.deductStockIfAvailable;
-  const quantities = () => Promise.all(records.map(async ({ _id }) =>
-    (await products.findOne({ _id })).available_quantity));
-  let debited;
-  t.after(() => staff.updateOne(actor, { $unset: { registers: '' } }));
-  t.mock.method(repo, 'deductStockIfAvailable', async function (...args) {
-    const result = await deduct.apply(this, args);
-    debited = await quantities();
-    await staff.updateOne(actor, { $set: { registers: [{ register_id: new ObjectId() }] } });
-    return result;
+for (const missing of [false, true]) {
+  test('cashier revoked during checkout, missing first product: ' + missing, async (t) => {
+    const license = BaseModel.license, branch_id = BaseModel.currentBranch;
+    const deviceId = 'test-revocation', session = new ObjectId(), actor = { _id: BaseModel.loggedUser };
+    const shifts = db.collection('cashregister'), products = db.collection('items');
+    const staff = db.collection('users');
+    await shifts.insertOne({ _id: session, license, branch_id, register_status: 'Opened',
+      register_sales: [], current_user_id: actor._id, lock_device_id: deviceId, register_id: new ObjectId() });
+    const records = [1, 2].map(i => ({ _id: new ObjectId(), license, branch_id,
+      name: 'Till access change ' + i, unit: 'qty', selling_price: 45, company_price: 12,
+      quantity: 12, available_quantity: 12, track_inventory: true, negative_stock: false,
+      item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive' }));
+    await products.insertMany(records);
+    const repo = Object.getPrototypeOf(items), deduct = repo.deductStockIfAvailable;
+    const quantities = () => Promise.all(records.map(async ({ _id }) =>
+      (await products.findOne({ _id })).available_quantity));
+    let debited;
+    t.after(() => staff.updateOne(actor, { $unset: { registers: '' } }));
+    t.mock.method(repo, 'deductStockIfAvailable', async function (...args) {
+      const result = await deduct.apply(this, args);
+      debited = await quantities();
+      if (missing && debited.every(n => n === 10)) await products.deleteOne({ _id: records[0]._id });
+      await staff.updateOne(actor, { $set: { registers: [{ register_id: new ObjectId() }] } });
+      return result;
+    });
+    const bill = { billing_transaction_id: 'test-drawer-revocation-' + missing };
+    const reply = await sales.processSale({ ...bill, sales_total: '180', payment_mode: 'Cash',
+      cash_received: '180', multi_payment: { Cash: 180 }, register_id: String(session),
+      customer_name: 'Walk-In-Customer', items: records.map(({ _id }) => ({
+        item_id: String(_id), item_quantity: '2', sale_inline_item_price: '45', item_price_total: '90',
+      })),
+    }, '', 'Add', { ...context, deviceId });
+    assert.deepEqual(debited, [10, 10]);
+    assert.equal(reply.status, false);
+    if (missing) {
+      assert.equal((await products.findOne({ _id: records[1]._id })).available_quantity, 12);
+      assert.equal(reply.stockUncertain, true);
+      assert.match(reply.message, /check inventory/i);
+    } else {
+      assert.match(reply.message, /register changed/i);
+      assert.deepEqual(await quantities(), [12, 12]);
+    }
+    assert.equal(await db.collection('sales').countDocuments(bill), 0);
+    const shift = await shifts.findOne({ _id: session });
+    assert.deepEqual(shift.register_sales, []);
+    assert.equal(shift.checkout_locks, undefined);
   });
-  const bill = { billing_transaction_id: 'test-drawer-revocation' };
-  const reply = await sales.processSale({ ...bill, sales_total: '180', payment_mode: 'Cash',
-    cash_received: '180', multi_payment: { Cash: 180 }, register_id: String(session),
-    customer_name: 'Walk-In-Customer', items: records.map(({ _id }) => ({
-      item_id: String(_id), item_quantity: '2', sale_inline_item_price: '45', item_price_total: '90',
-    })),
-  }, '', 'Add', { ...context, deviceId });
-  assert.deepEqual(debited, [10, 10]);
-  assert.equal(reply.status, false);
-  assert.match(reply.message, /register changed/i);
-  assert.deepEqual(await quantities(), [12, 12]);
-  assert.equal(await db.collection('sales').countDocuments(bill), 0);
-  const shift = await shifts.findOne({ _id: session });
-  assert.deepEqual(shift.register_sales, []);
-  assert.equal(shift.checkout_locks, undefined);
-});
+}
