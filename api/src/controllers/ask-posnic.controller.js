@@ -2187,16 +2187,26 @@ class AskPosnicController {
         !req.body.checkout_draft &&
         !req.body.cart_review &&
         require('../services/ai-assist-income-language').basisReply(question);
+      const groupingReply =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        preferences.store_conversations &&
+        !req.body.period &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        conversation.groupingReply(question);
       const choiceContext =
-        (selection || basisReply) &&
+        (selection || basisReply || groupingReply) &&
         (await platform.previousAnswer(req, req.body.conversation_id, {
           requireLastMessage: true,
         }));
+      const choiceBranch = String(req.tenantContext.branchId);
       const selectedReport =
         choiceContext &&
-        (basisReply
-          ? earnings.refineBasis(basisReply, choiceContext, String(req.tenantContext.branchId))
-          : daily.resolveTotalChoice(selection, choiceContext, String(req.tenantContext.branchId)));
+        (conversation.resolveGrouping(groupingReply, choiceContext, choiceBranch) ||
+          (basisReply
+            ? earnings.refineBasis(basisReply, choiceContext, choiceBranch)
+            : selection && daily.resolveTotalChoice(selection, choiceContext, choiceBranch)));
       let requestedProduct = reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
@@ -3972,7 +3982,9 @@ class AskPosnicController {
               ...(followup.salesHours && preferences.store_conversations !== false
                 ? { sales_hours: followup.salesHours }
                 : {}),
-              ...(followup.salesGrouping ? { sales_grouping: true } : {}),
+              ...(followup.salesGrouping
+                ? { sales_grouping: true, grouping_branch: String(req.tenantContext.branchId) }
+                : {}),
             }
           : conversation.fallback(question);
         const data = await reportChoices(req, preferences, {

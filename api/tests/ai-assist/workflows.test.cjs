@@ -47975,6 +47975,55 @@ test('partial purchase returns resolve spoken quantities and keep the original r
   assert.match(missing.answer,/lemonade/i);
   if(process.env.PARTIAL_RETURN_CHAT)fs.writeFileSync(process.env.PARTIAL_RETURN_CHAT,JSON.stringify({prompt,choices:pick.suggestions,review:selected.presentation,receipt:final.receiving_id,units:final.items.map(i=>i.item_quantity),credited:final.items_return_total,excess:excess.answer,missing:missing.answer},null,2));
 });
+test('sales grouping replies use only the last offered choices, outlet and period',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.sales.read':true,'access.report.read':true,'access.dashboard.financials':true,'access.customer.read':true,'access.user.read':true,'access.branch.read':true}});
+  const buyer={...scope,_id:new ObjectId(),name:'Yesterday shopper'};
+  await db.collection('customers').insertOne(buyer);
+  const sale={...scope,customer_id:buyer._id,user_id:owner,sale_process:'Add',payment_status:'Paid'};
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day').toDate();
+  await db.collection('sales').insertMany([
+    {...sale,date:yesterday,sales_total:320,items_total:320},
+    {...sale,date:new Date(),sales_total:890,items_total:890},
+    {...sale,date:yesterday,branch_id:otherBranch,sales_total:600,items_total:600}
+  ]);
+  const query='Show sales by customer, employee, branch or category yesterday';
+  const reply=(menu,question)=>post('ask',{question,conversation_id:menu.conversation_id});
+  for(const [word,intent,period] of [
+    ['customer','customer_breakdown','yesterday'],
+    ['by employee','employee_performance','yesterday'],
+    ['the third one','outlet_comparison','yesterday'],
+    ['category','category_performance','yesterday'],
+    ['2','employee_performance','yesterday'],
+    ['by category last month','category_performance','last_month'],
+    ['customers this week','customer_breakdown','week'],
+    ['option 3 today','outlet_comparison','today']
+  ]){
+    const menu=await ask(query);
+    const row=await reply(menu,word);
+    assert.equal(row.intent,intent,word+' / '+row.answer);
+    assert.equal(row.period,period,word);
+    if(word==='customer')assert.deepEqual(row.presentation.rows,[['Yesterday shopper','INR 320.00',1]]);
+    assert(!row.proposal&&!row.action);
+  }
+  const reversed=await ask('Show sales by category or customer last week');
+  const first=await reply(reversed,'first');
+  assert.equal(first.intent,'category_performance');
+  assert.equal(first.period,'last_week');
+  const stale=await ask(query);
+  await reply(stale,'how to find low stock ?');
+  assert.notEqual((await reply(stale,'2')).intent,'employee_performance');
+  const menu=await ask(query);
+  const resolver=require('../../src/services/ask-posnic-conversation');
+  const choice=resolver.groupingReply('the third one');
+  assert.equal(resolver.resolveGrouping(choice,menu,String(otherBranch)),undefined);
+  assert.equal(resolver.resolveGrouping(choice,reversed,String(branch)),undefined);
+  assert.equal(resolver.resolveGrouping(resolver.groupingReply('employee'),reversed,String(branch)),undefined);
+  const restricted=await ask(query);
+  await users.updateOne({_id:owner},{$set:{'access.dashboard.financials':false,'access.sales.read':false,'access.report.read':false}});
+  await post('ask',{question:'customer',conversation_id:restricted.conversation_id},{status:403});
+});
 test('report choices follow current module access in new and reopened chats',async()=>{
   const users=db.collection('users');
   const auth={bearer:staffToken};
