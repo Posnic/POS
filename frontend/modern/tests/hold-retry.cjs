@@ -303,6 +303,46 @@ module.exports=async(page,{db},reload=false)=>{
                 console.log('STATE register one entry',Object.keys(rows[0]));
             }
             await snap(dropCash?'after-check':'paid');
+            if(process.argv.includes('--held-receipt')){
+                const preview='.sandbox-receipt[open]';
+                let tabs=0;
+                while(tabs<24 && !await page.$('.sandbox-preview:focus')){
+                    await page.keyboard.press('Tab');
+                    tabs++;
+                }
+                console.log('STATE tabs to Preview',tabs);
+                assert.ok(await page.$('.sandbox-preview:focus'));
+                await page.keyboard.press('Enter');
+                await wait(preview+' section:not([hidden])');
+                const text=await page.$eval(preview,el=>el.innerText);
+                assert.ok(text.includes('#'+bill.sales_id));
+                assert.ok(text.includes(bill.items[0].item_name));
+                assert.match(text,/40[.]00/);
+                if(overpay){
+                    assert.match(text,/Cash received[\s\S]*100[.]00/i);
+                    assert.match(text,/Change to return[\s\S]*60[.]00/i);
+                }
+                await snap('held-receipt');
+                // A stale receipt cannot print after the saved bill becomes unavailable.
+                await page.evaluate(()=>{window.print=()=>{window.testPrintCalled=true;};});
+                await page.setOfflineMode(true);
+                try{
+                    await page.keyboard.press('Enter');
+                    await wait(preview+' [role=status]:not([hidden])');
+                    assert.ok(await page.$(preview+' section[hidden]'));
+                    assert.ok(!await page.evaluate(()=>window.testPrintCalled));
+                }finally{await page.setOfflineMode(false);}
+                await page.keyboard.press('Enter');
+                await wait(preview+' section:not([hidden])');
+                assert.ok(!await page.evaluate(()=>window.testPrintCalled));
+                await page.keyboard.press('Escape');
+                await wait('#product-query:focus');
+                assert.deepEqual(await sales.findOne({}),bill);
+                assert.equal(await sales.countDocuments(),1);
+                assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+                assert.equal(attempts,2);
+                console.log('STATE verified parked receipt and scan focus');
+            }
             console.log('STATE cash settlement passed');
             return;
         }

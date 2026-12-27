@@ -781,7 +781,7 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,amounts,sc
             if(info.cashRevision)list.close();
             const message=[t('lang_paid','Paid'),info.number,money(info.total)];
             if(result?.change_due>0)message.push(changeLabel,money(result.change_due));
-            saved(message.join(' · '),!!info.pricing,result);
+            saved(message.join(' · '),!!info.pricing,result,info.cashRevision?info:null);
         }catch(cause){
             if(info.cashRevision){
                 tender.hidden=collect.hidden=edit.hidden=true;
