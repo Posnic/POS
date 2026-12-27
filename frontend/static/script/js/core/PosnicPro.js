@@ -3318,8 +3318,10 @@ PosnicPro = {
         entry('webshop', on('module_webshop_enable'));
         entry('theme', on('module_themes_enable'));
         entry('ai', s.ask_posnic_enabled === true);
-        $('[data-ask-entry]').toggle(s.ask_posnic_enabled === true);
+        // The loaded chat module owns the launcher. Toggling it first with
+        // the report opt-in forces a hide/show cycle on every sidebar refresh.
         if (PosnicPro.askposnic) PosnicPro.askposnic.setEnabled(![false, 'false', 0, '0'].includes(s.module_ai_assist_enable));
+        else $('[data-ask-entry]').toggle(s.ask_posnic_enabled === true);
         entry('recyclebin', on('module_recyclebin_enable'));
         /* One system, owner's rule: a feature's card explains it; a
            feature's CONFIGURATION lives here, in its own entry - the same

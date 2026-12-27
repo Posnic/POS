@@ -71,6 +71,31 @@ test('AI Assist menu follows its opt-in, even when other AI features are enabled
     assert.equal(w.$('#manage_li_ai').css('display') !== 'none', enabled === true);
     assert.equal(w.$('[data-ask-entry]').css('display') !== 'none', enabled === true);
   }
+  // The live launcher uses the outlet switch. Scheduled reports keep their
+  // separate opt-in. The sidebar must not hide and re-show chat on each pass.
+  w.eval(fs.readFileSync('frontend/static/script/js/modules/js/ask_posnic.js', 'utf8'));
+  w.$('body').append('<div id="ask_feature_notice"></div>');
+  const entry = w.document.querySelector('[data-ask-entry]');
+  const observer = new w.MutationObserver(() => {});
+  observer.observe(entry, { attributes: true, attributeFilter: ['style'] });
+  const read = w.getComputedStyle;
+  w.getComputedStyle = function (element, ...args) {
+    assert.notEqual(element, entry, 'hidden chat should not force a layout read');
+    return read.call(this, element, ...args);
+  };
+  for (const flag of [true, false, 'false', 0, '0', true]) {
+    const enabled = flag === true;
+    w.PosnicPro.local.get = key => key === 'general_settings' ? JSON.stringify({
+      module_ai_assist_enable: flag, ask_posnic_enabled: !enabled
+    }) : null;
+    apply();
+    assert.equal(entry.style.display !== 'none', enabled);
+    assert.equal(w.document.getElementById('ask_feature_notice').style.display === 'none', enabled);
+    observer.takeRecords();
+    apply();
+    assert.equal(observer.takeRecords().length, 0);
+  }
+  observer.disconnect();
   w.close();
 });
 

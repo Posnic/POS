@@ -3,8 +3,14 @@ PosnicPro.askposnic = {
     enabled: false,
     setEnabled: function (enabled) {
         this.enabled = enabled === true;
-        $('#ask_feature_notice').toggle(!this.enabled);
-        $('[data-ask-entry]').toggle(this.enabled);
+        // These entries start inline-hidden. Restore their natural display
+        // without measuring hidden pages or overriding stylesheet restrictions.
+        const showEntry = this.enabled;
+        $('#ask_feature_notice, [data-ask-entry]').each(function () {
+            const visible = this.id === 'ask_feature_notice' ? !showEntry : showEntry;
+            if (visible && this.style.display === 'none') this.style.display = '';
+            else if (!visible && this.style.display !== 'none') this.style.display = 'none';
+        });
         if (!this.enabled) {
             this.checkout = null;
             $('#ask_checkout_payment').remove();
