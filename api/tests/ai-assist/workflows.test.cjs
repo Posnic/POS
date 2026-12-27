@@ -5761,6 +5761,95 @@ test('an unfamiliar question runs the model-selected read tool against the real 
   assert.equal(result.interpreted_by,'model');assert.equal(result.intent,'receipt_average');
   assert.match(result.answer,/82.00/);
 });
+test('shop-wide receipt limits give directions without disclosing data when Cloud is unavailable',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const count of ['3','three']){
+      const reply=await ask('Show last '+count+' receipts from all time');
+      assert.match(reply.answer,/Sales History for all dates\.\nSort newest first and check the first 3 receipts/,reply.answer);
+      assert.equal(reply.answer.includes('Cloud access unverified'),state==='unknown');
+      assert(!reply.customer_id&&!reply.recent_sales&&!reply.presentation&&!reply.proposal);
+    }
+  }
+});
+
+test('receipt counts keep shop-wide periods out of customer lookup',()=>{
+  const {customerInvoices}=require('../../src/services/ask-posnic-routing');
+  for(const period of ['all time','all-time','lifetime','the beginning','March 2025','May 12, 2025']){
+    assert.equal(customerInvoices('Show last 3 receipts from '+period),null,period);
+  }
+  assert.equal(customerInvoices('Show last 3 receipts from May').name,'May');
+  assert.equal(customerInvoices('Show last 3 receipts from Lee yesterday').name,'Lee');
+});
+
+test('customer receipt counts and lifetime spend retain customer and outlet through follow-ups',async t=>{
+  const moment=require('moment-timezone');
+  const zone=moment.tz('Asia/Kolkata').hour() ? 'Asia/Kolkata' : 'America/New_York';
+  await useReportTestZone(t,zone);
+  const today=moment.tz(zone).startOf('day');
+  const customers=db.collection('customers'),sales=db.collection('sales');
+  const [lee,mira,other]=['Lee','Mira','Asha'].map(name=>({...scope,_id:new ObjectId(),name}));
+  await customers.insertMany([lee,mira,other]);
+  const bill=(customer,n,value)=>({...scope,customer_id:n%2?String(customer._id):customer._id,customer_name:customer.name,
+    sales_id:customer.name+'-'+n,sale_process:'Add',payment_status:'Paid',sales_total:value,currencyCode:'INR',date:today.clone().add(n,'minutes').toDate()});
+  await sales.insertMany([
+    ...[-3,-2,-1,0,1,2,3,4,5,6].map(n=>bill(lee,n,10+n)),
+    bill(mira,-10,75),{...bill(mira,7,50),sale_process:'PartialReturn',items_total:30,items_return_total:20},
+    {...bill(mira,8,500),payment_status:'Cancelled'},bill(other,15,400),
+    {...bill(lee,10,900),branch_id:otherBranch},{...bill(mira,12,999),branch_id:otherBranch}
+  ]);
+
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const receipts=(r,ids)=>{
+    assert.equal(r.intent,'customer_revenue',r.answer);
+    assert.deepEqual(r.recent_sales?.entries.map(x=>x.receipt),ids,r.answer);
+    assert(!r.action&&!r.proposal);
+  };
+  const latest=['Lee-6','Lee-5','Lee-4','Lee-3','Lee-2'];
+  const first=await ask("Show Lee's last five receipts.");
+  receipts(first,latest);
+  assert.match(first.answer,/latest 5/);
+  receipts(await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id}),['Lee--1','Lee--2','Lee--3']);
+  receipts(await ask('Can you display the last five receipts belonging to Lee?'),latest);
+  receipts(await ask('Show the last 2 bills for Lee today'),latest.slice(0,2));
+  const missing=await ask('Show the last five receipts for Lea');
+  assert(!missing.recent_sales);
+  receipts(await post('ask',{question:'I meant Lee',conversation_id:missing.conversation_id}),latest);
+  const spend=await ask('How much has Mira spent in total?');
+  assert.match(spend.answer,/Mira.*all time.*105\.00 across 2 bills/);
+  assert.match((await post('ask',{question:'What about today?',conversation_id:spend.conversation_id})).answer,/Mira.*today.*30\.00 across 1 bill/);
+  receipts(await post('ask',{question:'Show her receipts',conversation_id:spend.conversation_id}),['Mira-7']);
+  const all=await ask('What is Mira’s lifetime spend?');
+  receipts(await post('ask',{question:'Show their bills',conversation_id:all.conversation_id}),['Mira-7','Mira--10']);
+  assert(!(await ask('Show her receipts')).recent_sales);
+  await post('ask',{question:'How do I find the app version?',conversation_id:all.conversation_id});
+  const stale=await post('ask',{question:'Show her receipts',conversation_id:all.conversation_id});
+  assert(!stale.recent_sales&&!stale.customer_id);
+  assert.match((await ask('What is the total amount Mira has spent?')).answer,/Mira.*all time.*105\.00 across 2 bills/);
+  await customers.updateOne({_id:lee._id},{$set:{phone:'5550101111'}});
+  await customers.insertOne({...lee,_id:new ObjectId(),phone:'5550102222'});
+  const duplicate=await ask("Show Lee’s last five receipts");
+  assert(!duplicate.recent_sales);
+  const choice=duplicate.suggestions.find(x=>x.includes('1111'));
+  receipts(await ask(choice),latest);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  for(const question of ["Show Lee's last five receipts.","How much has Mira spent in total?"])
+    await post('ask',{question},{status:403});
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('customer receipt counts and lifetime spend give short manual steps without Cloud',async()=>{
+  cloud=false;
+  for(const question of ["Show Lee's last five receipts.","Can you display the last five receipts belonging to Lee?",
+    "How much has Mira spent in total?","What is the total amount Mira has spent?"]){
+    const result=await ask(question);
+    assert.match(result.answer,/Sales History.*customer.*\n.*(?:first 5|after returns)/,result.answer);
+    assert(!result.recent_sales&&!result.customer_id&&!result.action&&!result.proposal);
+  }
+});
+
 test('customer revenue resolves a name, aggregates scoped receipts, and keeps the customer on period follow-up',async()=>{
   const id=new ObjectId(),sale={...scope,sale_process:'Add',date:new Date(Date.now()-2000)};
   await db.collection('customers').insertOne({...scope,_id:id,name:'Maya'});
@@ -82527,4 +82616,65 @@ test('catalog cash handoff drops the pending quantity after a different question
   await current('two',403);
   assert.equal(await db.collection('assist_cash_reviews').countDocuments(),pending);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('customer coverage separates distinct buyers from accounts without purchases at this outlet',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users'),customers=db.collection('customers'),sales=db.collection('sales');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  // The shared in-memory suite resets sales but retains previously created customers.
+  await customers.deleteMany({license});
+  const people=['Ada','Ada','Bea','Cal','Dev','Eli','Walk-in','Fran','Gary','Hana','Ian'].map(name=>({...scope,name,_id:new ObjectId()}));
+  people[7].license=new ObjectId();people[8].is_deleted=true;
+  await customers.insertMany(people);
+  const bill=(i,extra={})=>({...scope,customer_id:people[i]._id,customer_name:people[i].name,sale_process:'Add',payment_status:'Paid',date:new Date(),sales_total:100,...extra});
+  await sales.insertMany([bill(0),bill(0,{customer_id:String(people[0]._id)}),bill(1,{customer_id:String(people[1]._id)}),
+    bill(2,{payment_status:'Cancelled'}),bill(3,{branch_id:otherBranch}),bill(4,{license:new ObjectId()}),bill(5,{sale_process:'FullReturn'}),
+    bill(6),bill(7),bill(8),bill(9,{date:new Date(Date.now()-86400000)}),bill(10,{training:true}),bill(0,{customer_id:null})]);
+  const questions=['How many distinct customers visited today?','How many different customers came in today?','Count unique buyers yesterday','Which customers have never purchased anything?','Who are the customers who haven’t made any purchases yet?'];
+  for(const [i,question] of questions.entries()){
+    const reply=await ask(question);
+    assert.equal(reply.intent,i<3?'distinct_buyers':'unconverted_customers',reply.answer);
+    if(i<3){
+      assert.match(reply.answer,i===2?/^1 distinct buyer here/:/^2 distinct buyers here/);
+      assert.ok(!reply.customer_ids&&!reply.presentation);
+    }else{
+      assert.deepEqual(reply.presentation?.rows,[['Bea',0],['Cal',0],['Dev',0],['Eli',0],['Ian',0]]);
+      assert.deepEqual(reply.customer_ids,[2,3,4,5,10].map(n=>String(people[n]._id)));
+    }
+  }
+  for(const question of [questions[0],questions[3]])await post('ask',{question},{bearer:staffToken,status:403});
+  const {visitIntent}=require('../../src/services/ai-assist-customer-visits');
+  for(const q of ['Message customers who never purchased anything','How many distinct customers visited today across all branches?','Which customers have never purchased anything this month?'])assert.equal(visitIntent(q),undefined);
+});
+test('customer coverage gives short directions when Cloud reports are unavailable',async()=>{
+  cloud=false;
+  for(const [question,pattern] of [
+    ['How many distinct customers visited today?',/Sales History.*date.*\n.*once/],
+    ['Which customers have never purchased anything?',/Customers.*Sales History.*\n.*all dates/i],
+  ]){
+    const result=await ask(question);
+    assert.match(result.answer,pattern,result.answer);
+    assert.equal(result.answer.split('\n').length,2);
+    assert(!result.customer_ids&&!result.presentation&&!result.action&&!result.proposal);
+  }
+});
+test('customer directory guidance distinguishes phone and export help from a request to change data',async()=>{
+ const customers=db.collection('customers');
+ const id=new ObjectId();await customers.insertOne({...scope,_id:id,name:'QA Contact',phone:'2025550123'});
+ const before=await customers.findOne({_id:id});
+ const prompts=['Where can I edit a customer phone number?', "In which section can I change a customer's phone number?", 'How do I export the customer list?', 'Can I get the customer list exported for me?'];
+ for(const active of [true,false]){
+   cloud=active;
+   for(const [i,question] of prompts.entries()){
+     const reply=await ask(question);
+     assert.match(reply.answer,i<2?/Customers.*Edit.*\n.*Phone.*Save/:/Customers.*Export.*\n.*This page.*Everything matching the filter/,reply.answer);
+     assert(!reply.proposal&&!reply.action&&!reply.presentation&&!reply.customer_id);
+     assert.equal(reply.answer.split('\n').length,2);
+   }
+ }
+ assert.deepEqual(await customers.findOne({_id:id}),before);
+ const {pageDirections}=require('../../src/services/assist-directory');
+ assert.match(pageDirections(prompts[0],{role:'cashier',access:{customer:{read:true,write:false}}}),/edit access/);
+ assert.doesNotMatch(pageDirections(prompts[2],{role:'cashier',access:{customer:{read:false,write:false}}}),/Everything matching/);
+ for(const command of ["Change Mira's phone number to 2025550125","Export all customers with balances","Send all customer phone numbers"])assert.ok(!pageDirections(command));
 });

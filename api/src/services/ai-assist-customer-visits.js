@@ -63,7 +63,98 @@ function multiMethodRequest(question) {
     question.trim().replace(/\s+/g, ' ')
   );
 }
+
+function buyerQuery(question) {
+  const q = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '')
+    .replace(/^(?:can|could|would) you (?:tell me )?/i, '');
+  if (
+    /^(?:how many|count|(?:show (?:me )?)?(?:the )?number of) (?:distinct|unique|different) (?:customers|buyers|clients|shoppers)(?: (?:who )?(?:visited(?: (?:the|our) (?:shop|store))?|came in|shopped|bought(?: something)?|made (?:a purchase|purchases)|purchased))?(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/i.test(
+      q
+    )
+  )
+    return 'distinct_buyers';
+  if (
+    /^(?:which|who are(?: the)?|list(?: all)?|show(?: me)?(?: the| all)?|how many) (?:customers|clients|shoppers|buyers) (?:(?:who|that) )?(?:(?:(?:have )?never|haven['’]?t|have not) (?:purchased(?: anything)?|bought(?: anything)?|made (?:a purchase|any purchases|purchases))(?: yet)?|(?:have|with) (?:no|zero) purchases)$/i.test(
+      q
+    )
+  )
+    return 'unconverted_customers';
+}
+
+const namedAccount = { $type: 'string', $not: /^\s*(?:walk[- ]?in(?:[- ]customer)?|guest)?\s*$/i };
+
+async function withoutPurchases(req) {
+  const { licenseId, branchId } = req.tenantContext;
+  const visible = await customerFilter(req.tenantContext, { name: namedAccount });
+  // Match both legacy string IDs and ObjectIds without joining unrelated outlets.
+  const [data] = await req.db
+    .collection('customers')
+    .aggregate(
+      [
+        { $match: visible },
+        { $project: { name: 1, ids: ['$_id', { $toString: '$_id' }] } },
+        {
+          $lookup: {
+            from: 'sales',
+            localField: 'ids',
+            foreignField: 'customer_id',
+            pipeline: [
+              {
+                $match: {
+                  license: licenseId,
+                  branch_id: branchId,
+                  ...postedSales(),
+                  $expr: { $ne: [segments.buyer(), null] },
+                },
+              },
+              { $limit: 1 },
+              { $project: { _id: 1 } },
+            ],
+            as: 'purchase',
+          },
+        },
+        { $match: { 'purchase.0': { $exists: false } } },
+        {
+          $facet: {
+            total: [{ $count: 'n' }],
+            rows: [{ $sort: { name: 1, _id: 1 } }, { $limit: 500 }],
+          },
+        },
+      ],
+      { allowDiskUse: true, maxTimeMS: 15000 }
+    )
+    .toArray();
+  const count = data.total[0]?.n || 0;
+  const answer =
+    count +
+    (count === 1 ? ' customer has' : ' customers have') +
+    ' no recorded purchases at this outlet.';
+  return {
+    answer,
+    summary: answer,
+    metrics: [],
+    customer_ids: data.rows.map((row) => String(row._id)),
+    presentation: {
+      version: 1,
+      title: 'Customers without purchases',
+      paginate: true,
+      layout: 'visitHistory',
+      columns: ['Customer', 'Recorded purchases'],
+      rows: data.rows.map((row) => [row.name, row.purchase.length]),
+      stats: [['Customers', count]],
+      note:
+        (count > 500 ? 'Showing the first 500. ' : '') +
+        'All recorded dates at this outlet. Walk-ins, cancellations and fully returned bills are excluded.',
+    },
+  };
+}
+
 function visitIntent(question) {
+  const buyerIntent = buyerQuery(question);
+  if (buyerIntent) return buyerIntent;
   if (multiMethodRequest(question)) return 'multi_method_customers';
   if (
     !/\b(?:customers|shoppers|clients|buyers)\b/i.test(question) ||
@@ -149,6 +240,16 @@ function visitWindow(question, now, inactive) {
 
 async function read(req, intent, question, zone, selected) {
   const now = moment.tz(zone);
+  const distinct = intent === 'distinct_buyers';
+  if (distinct || intent === 'unconverted_customers') {
+    if (buyerQuery(question) !== intent)
+      return {
+        answer:
+          'Ask for distinct buyers in one calendar period or customers with no recorded purchases at this outlet.',
+        metrics: [],
+      };
+    if (!distinct) return withoutPurchases(req);
+  }
   const methods = intent === 'multi_method_customers';
   if (methods && !multiMethodRequest(question))
     return {
@@ -160,7 +261,7 @@ async function read(req, intent, question, zone, selected) {
   const group = selected?.group || (repeat ? 'all' : 'separate');
   const singleDay = repeat && group === 'same';
   let range;
-  if (methods || repeat || (!inactive && selected?.group)) {
+  if (distinct || methods || repeat || (!inactive && selected?.group)) {
     // A drill-down inherits the exact server-saved bounds of the count.
     // A period change requests fresh bounds using the same calendar as sales.
     if (selected?.scope) {
@@ -235,11 +336,13 @@ async function read(req, intent, question, zone, selected) {
           },
         },
         {
-          $match: inactive
-            ? { last: { $lt: from.format('YYYY-MM-DD') } }
-            : repeat
-              ? { bills: { $gte: 2 }, ...(singleDay ? { days: 1 } : {}) }
-              : { days: { $gte: 2 } },
+          $match: distinct
+            ? { bills: { $gte: 1 } }
+            : inactive
+              ? { last: { $lt: from.format('YYYY-MM-DD') } }
+              : repeat
+                ? { bills: { $gte: 2 }, ...(singleDay ? { days: 1 } : {}) }
+                : { days: { $gte: 2 } },
         },
         {
           $lookup: {
@@ -253,19 +356,20 @@ async function read(req, intent, question, zone, selected) {
         { $unwind: '$account' },
         {
           $match: {
-            'account.name': {
-              $type: 'string',
-              $not: /^\s*(?:walk[- ]?in(?:[- ]customer)?|guest)?\s*$/i,
-            },
+            'account.name': namedAccount,
           },
         },
         {
           $facet: {
             count: [{ $group: { _id: null, value: { $sum: 1 }, bills: { $sum: '$bills' } } }],
-            rows: [
-              { $sort: inactive ? { last: 1, _id: 1 } : { days: -1, last: -1, _id: 1 } },
-              { $limit: 500 },
-            ],
+            ...(distinct
+              ? {}
+              : {
+                  rows: [
+                    { $sort: inactive ? { last: 1, _id: 1 } : { days: -1, last: -1, _id: 1 } },
+                    { $limit: 500 },
+                  ],
+                }),
           },
         },
       ],
@@ -274,6 +378,28 @@ async function read(req, intent, question, zone, selected) {
     .toArray();
   const count = data.count[0]?.value || 0;
   const start = from.format('YYYY-MM-DD');
+  if (distinct) {
+    const end = to.format('YYYY-MM-DD');
+    const answer =
+      count +
+      ' distinct ' +
+      (count === 1 ? 'buyer' : 'buyers') +
+      ' here ' +
+      (start === end ? 'on ' + start : 'from ' + start + ' through ' + end) +
+      '.\nExcludes walk-ins and unnamed sales.';
+    return {
+      answer,
+      summary: answer,
+      metrics: [],
+      period: selected.period,
+      scope: {
+        branch_id: String(branchId),
+        from: from.toISOString(),
+        to: to.toISOString(),
+        timezone: zone,
+      },
+    };
+  }
   const title = inactive
     ? 'Inactive customers'
     : singleDay
@@ -433,10 +559,7 @@ async function methodCustomers(req, { from, to }, filter, zone, period) {
         { $unwind: '$account' },
         {
           $match: {
-            'account.name': {
-              $type: 'string',
-              $not: /^\s*(?:walk[- ]?in(?:[- ]customer)?|guest)?\s*$/i,
-            },
+            'account.name': namedAccount,
           },
         },
         {

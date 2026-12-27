@@ -96,6 +96,18 @@ const reportCapabilities = {
     description:
       'List inactive customers by time since their last purchase. Rolling duration defaults to three months. For retention recommendations and win-back priorities use retentionOpportunities.',
   },
+  distinctBuyers: {
+    intent: 'distinct_buyers',
+    permission: 'visitReportAllowed',
+    description:
+      'Count distinct identified customers with purchases at this outlet in one calendar period. Excludes foot traffic and new registrations.',
+  },
+  unconvertedCustomers: {
+    intent: 'unconverted_customers',
+    permission: 'visitReportAllowed',
+    description:
+      'List visible customer accounts without a recorded purchase at this outlet in all history. No date filters.',
+  },
   multiMethodCustomers: {
     intent: 'multi_method_customers',
     permission: 'visitReportAllowed',

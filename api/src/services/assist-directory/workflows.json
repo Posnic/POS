@@ -181,6 +181,18 @@
     "guide": "Open the outstanding invoice and choose Record payment. Enter the amount received, select the payment method and confirm. In AI Assist, give the invoice number, amount and payment method. Check the remaining balance before confirming. Retry the same payment request if its result is uncertain."
   },
   {
+    "page": "customers",
+    "aliases": ["customer phone editing"],
+    "actionAccess": [["customer", "write"]],
+    "readOnlyGuide": "Open Customers and find the right customer.\nAsk someone with edit access to update Phone.",
+    "guide": "Open Customers, find the customer and choose Edit.\nUpdate Phone and select Save."
+  },
+  {
+    "page": "customers",
+    "aliases": ["customer list export"],
+    "guide": "Open Customers and select Export.\nChoose This page or Everything matching the filter."
+  },
+  {
     "page": "customers/new",
     "form": "customer_add_form",
     "operation": "post_customers",
