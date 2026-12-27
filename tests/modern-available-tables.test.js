@@ -80,9 +80,13 @@ test('a mismatched branch reveals no table, retry keeps a literal name and selec
     key('Enter',{isComposing:true});
     assert.equal(w.sessionStorage.length,0);
     key('Enter');
+    assert.equal(w.sessionStorage.length,0);
+    assert.equal(query('[name=guests]').required,false);
+    query('form [type=submit]').click();
     const choice=JSON.parse(w.sessionStorage.getItem('posnic.seat-choice.v1'));
     assert.equal(choice.table,reply.tables[0].id);
-    assert.deepEqual(Object.keys(choice).sort(),['at','branch','table','user']);
+    assert.equal(choice.guests,0);
+    assert.deepEqual(Object.keys(choice).sort(),['at','branch','guests','table','user']);
     assert.equal(requests.length,2);
     assert.equal(w.location.hash,'#floor');
 });
@@ -110,4 +114,27 @@ test('configured occupancy, seating claims, closing and cleaning stay off the av
     assert.deepEqual(await availableTables(db,scope),[{id:'5',label:'Seat 5',area:'Patio',capacity:4,maximum:6}]);
     scope.branch.captain_table_cleaning=false;
     assert.deepEqual((await availableTables(db,scope)).map(t=>t.id),['3','5']);
+});
+
+test('required party fits the selected table and survives a change of table',async t=>{
+    const {w,query,key,requests,reply}=await setup(t);
+    key('F2');
+    requests[0].success({...reply,guestsRequired:true});
+    query('#seat-list button').click();
+    const count=query('[name=guests]');
+    assert.equal(count.required,true);
+    assert.equal(count.checkValidity(),false);
+    for(const value of ['0','1.5','5']){
+        count.value=value;
+        query('form [type=submit]').click();
+        assert.equal(w.sessionStorage.length,0);
+    }
+    query('.party-sizes [value="3"]').click();
+    query('form footer button').click();
+    query('#seat-list button:nth-child(2)').click();
+    assert.equal(query('[name=guests]').value,'3');
+    query('form [type=submit]').click();
+    const choice=JSON.parse(w.sessionStorage.getItem('posnic.seat-choice.v1'));
+    assert.equal(choice.table,reply.tables[1].id);
+    assert.equal(choice.guests,3);
 });

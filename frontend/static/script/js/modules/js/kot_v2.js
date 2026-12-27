@@ -248,7 +248,9 @@
                 choice.user !== P.local.get('userid') || !choice.user ||
                 choice.branch !== P.local.get('branch_id_set') || !choice.branch ||
                 !/^[a-f0-9]{24}$/.test(choice.table)) return;
-            return choice.table;
+            if (choice.guests !== undefined && (!Number.isInteger(choice.guests) ||
+                choice.guests < 0 || choice.guests > 1000)) return;
+            return choice;
         } catch (_) { /* Storage unavailable. The regular floor still works. */ }
     }
     function open(saleId = null) {
@@ -300,17 +302,18 @@
         state.paymentMessage = '';
         state.expanded = false;
         state.filter = !saleId && fromTableFinder() ? 'all' : 'active';
-        const tableId = takeSeatChoice();
+        const choice = takeSeatChoice();
         if (!saleId || !fromTableFinder()) {
             render();
-            if (!tableId || saleId) return void run(refresh);
+            if (!choice || saleId) return void run(refresh);
             const scope = scopeKey(), hash = location.hash;
             return void run(async () => {
                 const floor = await refresh();
                 if (!floor || scope !== scopeKey() || hash !== location.hash || !fromTableFinder() ||
                     state.selected || state.sale || !root()?.offsetParent || document.querySelector('dialog[open]')) return;
-                // Use this visit's floor. Confirmation checks it again before drafting.
-                await newOrder(false, tableId, null, floor);
+                // A saved draft, including unreadable data or a write in another tab, always wins.
+                if (localStorage.getItem(scope) !== null) return;
+                await newOrder(false, choice.table, null, floor, choice.guests);
             });
         }
         run(()=>loadFinderTicket(saleId));
@@ -1240,7 +1243,7 @@ default: return text; } };
         modal.querySelector('[name=guests]').addEventListener('input', e => modal.querySelectorAll('[data-guests]').forEach(v => { const on = e.target.value !== '' && Number(v.dataset.guests) === Number(e.target.value); v.classList.toggle('primary', on); v.setAttribute('aria-pressed', String(on)); }));
         modal.querySelector('[name=unit]').focus();
     }
-    async function newOrder(takeaway = false, tableId = '', movingDraft = null, verifiedFloor = null) {
+    async function newOrder(takeaway = false, tableId = '', movingDraft = null, verifiedFloor = null, confirmedGuests) {
         if (movingDraft && (state.draft !== movingDraft || movingDraft.intent || movingDraft.saleId)) return;
         if (!movingDraft && resolveDraftBeforeSwitch(() => newOrder(takeaway, tableId))) return;
         const active = scopeKey(), route = location.hash;
@@ -1253,12 +1256,21 @@ default: return text; } };
             tableRequired = floor.tableRequired !== false;
             guestsRequired = floor.guestsRequired === true;
         }
-        const free = state.floor.filter((t) => t.status === 'available');
+        const available = t => t.status === 'available' && !t.closing;
+        const free = state.floor.filter(available);
+        const selected = free.find(t => t.id === tableId);
+        if (verifiedFloor && selected && String(selected.tableorder_value ?? '').trim() &&
+            confirmedGuests !== undefined && (!guestsRequired || confirmedGuests > 0) &&
+            (!selected.max_capacity || confirmedGuests <= selected.max_capacity)) {
+            startDraft({ saleId: null, table: selected.tableorder_value, tableId,
+                guests: confirmedGuests, dineType: 'Dine-in' });
+            return;
+        }
         // An explicit selection must not silently become an unassigned order.
-        let lostSelection = !!tableId && !free.some(t => t.id === tableId);
+        let lostSelection = !!tableId && !selected;
         const modal = dialog(
             takeaway ? PosnicPro.i18n.t('lang_new_takeaway', 'New takeaway') : PosnicPro.i18n.t('lang_start_a_table_order', 'Start a table order'),
-            `<div class="kv2-seating-layout">${takeaway ? '' : `<div class="kv2-table-section"><h4>${icon('table')} <lang class="lang_choose_a_table">Choose a table</lang></h4><div class="kv2-choices kv2-seat-grid">${[...state.floor].sort((a, b) => Number(b.status === 'available') - Number(a.status === 'available')).map((t) => `<label class="kv2-seat ${t.status !== 'available' ? 'occupied' : ''}"><input type="radio" name="table" value="${esc(t.id)}" ${tableId === t.id && t.status === 'available' ? 'checked' : ''} ${t.status !== 'available' ? 'disabled' : ''}>${icon('table')}<strong>${esc(t.tableorder_value)}</strong><small>${esc(t.status)}</small></label>`).join('')}</div><label>Other table number<input name="custom" maxlength="30" placeholder="For example, Garden 2" data-t-placeholder="lang_for_example_garden_2"></label></div>`}<div class="kv2-guest-section"><h4>${icon('guests')} <lang class="lang_kot_workspace_covers">Number of guests</lang></h4>${takeaway ? '' : `<div class="kv2-choices kv2-guest-grid">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<button type="button" data-guests="${n}" aria-pressed="false">${icon('guests')}<strong>${n}</strong></button>`).join('')}</div>`}<label>${guestsRequired ? PosnicPro.i18n.t('lang_kot_workspace_covers', 'Number of guests') : PosnicPro.i18n.t('lang_guests_optional', 'Guests (optional)')}<input name="guests" inputmode="numeric" type="number" value="" min="${guestsRequired ? 1 : 0}" max="1000" ${guestsRequired ? 'required' : ''}></label></div></div>`,
+            `<div class="kv2-seating-layout">${takeaway ? '' : `<div class="kv2-table-section"><h4>${icon('table')} <lang class="lang_choose_a_table">Choose a table</lang></h4><div class="kv2-choices kv2-seat-grid">${[...state.floor].sort((a, b) => Number(available(b)) - Number(available(a))).map((t) => `<label class="kv2-seat ${!available(t) ? 'occupied' : ''}"><input type="radio" name="table" value="${esc(t.id)}" ${tableId === t.id && available(t) ? 'checked' : ''} ${!available(t) ? 'disabled' : ''}>${icon('table')}<strong>${esc(t.tableorder_value)}</strong><small>${esc(t.status)}</small></label>`).join('')}</div><label>Other table number<input name="custom" maxlength="30" placeholder="For example, Garden 2" data-t-placeholder="lang_for_example_garden_2"></label></div>`}<div class="kv2-guest-section"><h4>${icon('guests')} <lang class="lang_kot_workspace_covers">Number of guests</lang></h4>${takeaway ? '' : `<div class="kv2-choices kv2-guest-grid">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<button type="button" data-guests="${n}" aria-pressed="false">${icon('guests')}<strong>${n}</strong></button>`).join('')}</div>`}<label>${guestsRequired ? PosnicPro.i18n.t('lang_kot_workspace_covers', 'Number of guests') : PosnicPro.i18n.t('lang_guests_optional', 'Guests (optional)')}<input name="guests" inputmode="numeric" type="number" value="" min="${guestsRequired ? 1 : 0}" max="1000" ${guestsRequired ? 'required' : ''}></label></div></div>`,
 
             async (form) => {
                 let t = free.find((t) => t.id === form.get('table'));
@@ -1274,7 +1286,7 @@ default: return text; } };
                     const current = state.floor.find(row => custom
                         ? String(row.tableorder_value).trim().toLowerCase() === custom.toLowerCase()
                         : String(row.id) === String(t?.id));
-                    if ((current && current.status !== 'available') || (!custom && !current)) {
+                    if ((current && (current.status !== 'available' || current.closing)) || (!custom && !current)) {
                         lostSelection = true;
                         const lost = [...modal.querySelectorAll('[name=table]')].find(input => input.value === String(current?.id || t?.id));
                         if (lost) {
@@ -1289,6 +1301,10 @@ default: return text; } };
                         other.select();
                         throw new Error(`Table ${name} is no longer available. Choose another table.`);
                     }
+                    if (current?.max_capacity && Number(form.get('guests')) > current.max_capacity)
+                        throw new Error(P.i18n.t('lang_table_capacity','Seat capacity') + ' · ' + current.max_capacity);
+                    if (floor.guestsRequired && !(Number(form.get('guests')) > 0))
+                        throw new Error('Enter the number of guests.');
                     if (custom && !current) {
                         const orders = await api('get', 'sales', { page: 1, limit: 1, filters: JSON.stringify({
                             table_number: custom, sale_process: 'KOT',
@@ -1322,6 +1338,9 @@ default: return text; } };
             movingDraft || null,
         );
         modal.classList.add('kv2-seating-dialog');
+        if (confirmedGuests) modal.querySelector('[name=guests]').value = confirmedGuests;
+        if (selected?.max_capacity && confirmedGuests > selected.max_capacity)
+            modal.querySelector('[role=alert]').textContent = P.i18n.t('lang_table_capacity','Seat capacity') + ' · ' + selected.max_capacity;
         if (tableId) {
             if (modal.querySelector('[name=table]:checked')) modal.querySelector('[name=guests]').focus();
             else modal.querySelector('[role=alert]').textContent = P.i18n.t('lang_unavailable','Unavailable') +

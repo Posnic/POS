@@ -203,13 +203,35 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.waitForSelector(picker+' input:focus');
         await page.keyboard.type('tIo 14');
         await page.waitForFunction(()=>document.querySelectorAll('#seat-list button').length===1);
-        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
-        await page.waitForSelector('dialog.kv2-seating-dialog[open] [name=guests]:focus',{timeout:90000});
-        assert.equal(await page.$eval('dialog [name=table]:checked',el=>el.value),String(seats[0]._id));
-        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
-        assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft),null);
+        await page.keyboard.press('Enter');
+        const covers=picker+' [name=guests]';
+        await page.waitForSelector(covers+':focus');
+        await page.keyboard.type('7');
+        assert.ok(await page.$eval(covers,input=>input.validity.rangeOverflow));
+        await page.click(picker+' .party-sizes [value="3"]');
+        assert.ok(await page.$eval('#seat-list',list=>!list.getClientRects().length));
+        assert.ok(await page.$eval('.confirm-seat form',form=>form.textContent.includes('4–6')));
+        await snap('guest-entry');
+        if(!desktop){
+            await page.setViewport({width:390,height:844});
+            await snap('guest-narrow');
+            assert.ok(await page.$eval(picker,d=>d.scrollWidth<=d.clientWidth && d.scrollHeight<=d.clientHeight));
+            await page.setViewport({width:1366,height:768});
+        }
         await page.keyboard.press('Escape');
-        await page.waitForSelector('dialog.kv2-seating-dialog',{hidden:true});
+        await page.waitForSelector(picker+' input[type=search]:focus');
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
+        await page.keyboard.press('Enter');
+        assert.equal(await page.$eval(covers+':focus',input=>input.value),'3');
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        await page.waitForSelector('#kot_v2 .kv2-editor',{visible:true,timeout:90000});
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
+        assert.ok(await page.evaluate(id=>{
+            const draft=window.PosnicPro.kot_v2.state.draft;
+            return draft.tableId===id && draft.guests===3 && !draft.items.length && !draft.intent;
+        },String(seats[0]._id)));
+        await page.click('#kot_v2 [data-action=discard]');
+        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft);
         console.log('STATE Modern available table, area, cancel, partial name and one-time guest confirmation');
         const floor='#kot_v2 .kv2-floor-view';
         const seat=floor+' [data-table="'+seats[0]._id+'"]';

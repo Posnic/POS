@@ -36,7 +36,12 @@ async function tableOrders(req, res, scope) {
       branch: scope.branchSettings,
     });
     res.set('Cache-Control', 'private, no-store');
-    return res.json({ branch: expectedBranch, user: expectedUser, tables });
+    return res.json({
+      branch: expectedBranch,
+      user: expectedUser,
+      guestsRequired: scope.branchSettings?.restaurant_require_guests === true,
+      tables,
+    });
   }
   if (
     (ticket !== undefined && (typeof ticket !== 'string' || !/^[a-f\d]{24}$/i.test(ticket))) ||

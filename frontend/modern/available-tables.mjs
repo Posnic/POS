@@ -50,7 +50,7 @@ export function availableTables(main,entry,primary,client,owner,t){
         const refresh=node('button',footer);
         const floor=node('a',footer,primary.textContent);
         floor.href=primary.href;
-        let tables=[],version=0,ready=false,leaving=false;
+        let guestsRequired=false,party=null,previousCount="",tables=[],version=0,ready=false,leaving=false;
         const current=()=>sheet.open && sheet.isConnected && matches();
         function clear(){
             ready=false;
@@ -72,15 +72,81 @@ export function availableTables(main,entry,primary,client,owner,t){
             sheet.remove();
             if(dialog===sheet && origin.isConnected)origin.focus({preventScroll:true});
         },{once:true});
+        function capacity(parent,row,tag){
+            if(!row.maximum)return;
+            const seats=row.capacity && row.capacity!==row.maximum?
+                format.format(row.capacity)+'–'+format.format(row.maximum):format.format(row.maximum);
+            node(tag,parent,t('lang_table_capacity','Seat capacity')+' · '+seats);
+        }
         function choose(row){
             if(leaving || !current() || !ready || !tables.includes(row))return;
+            if(party)return;
+            const form=party=node('form',sheet);
+            sheet.classList.add('confirm-seat');
+            const title=header.querySelector('h2');
+            title.replaceChildren();
+            node('bdi',title,row.label);
+            const summary=node('div',form);
+            if(row.area)node('bdi',summary,row.area);
+            capacity(summary,row,'span');
+            const caption=node('label',form,guestsRequired?t('lang_kot_workspace_covers','Number of guests'):
+                t('lang_guests_optional','Guests (optional)'));
+            const count=node('input',caption);
+            count.name='guests';
+            count.type='number';
+            count.inputMode='numeric';
+            count.required=guestsRequired;
+            count.min=guestsRequired?'1':'0';
+            count.max=String(Math.min(row.maximum || 1000,1000));
+            count.value=previousCount;
+            const sizes=node('div',form);
+            sizes.className='party-sizes';
+            count.oninput=()=>{
+                for(const button of sizes.children)
+                    button.setAttribute('aria-pressed',String(Number(button.value)===count.valueAsNumber));
+            };
+            for(let n=1;n<=Math.min(6,Number(count.max));n++){
+                const option=node('button',sizes,format.format(n));
+                option.type='button';
+                option.value=String(n);
+                option.onclick=()=>{count.value=option.value;count.oninput();};
+            }
+            count.oninput();
+            const actions=node('footer',form);
+            const back=node('button',actions,t('lang_back','Back'));
+            back.type='button';
+            node('button',actions,t('lang_next','Next')).type='submit';
+            back.onclick=()=>{
+                previousCount=count.value;
+                form.remove();
+                party=null;
+                sheet.classList.remove('confirm-seat');
+                title.textContent=label;
+                input.focus();
+                input.select();
+            };
+            form.onsubmit=event=>{
+                event.preventDefault();
+                if(party!==form || !current() || leaving || !form.reportValidity())return;
+                confirm(row,Number(count.value));
+            };
+            count.focus();
+            count.select();
+        }
+        sheet.addEventListener('cancel',event=>{
+            if(!party)return;
+            event.preventDefault();
+            party.querySelector('footer button').click();
+        });
+        function confirm(row,guests){
             try {
                 window.sessionStorage.setItem(key,JSON.stringify({user:session.user,branch:session.branch,
-                    table:row.id,at:Date.now()}));
+                    table:row.id,guests,at:Date.now()}));
                 leaving=true;
                 sheet.close();
                 window.location.assign(primary.href);
             }catch{
+                party.querySelector("footer button").click();
                 leaving=false;
                 failed();
             }
@@ -94,11 +160,7 @@ export function availableTables(main,entry,primary,client,owner,t){
                 const button=node('button',fragment);
                 node('bdi',button,row.label);
                 if(row.area)node('bdi',button,row.area);
-                if(row.capacity || row.maximum){
-                    const seats=row.capacity && row.capacity!==row.maximum?
-                        format.format(row.capacity)+'–'+format.format(row.maximum):format.format(row.maximum);
-                    node('small',button,t('lang_table_capacity','Seat capacity')+' · '+seats);
-                }
+                capacity(button,row,'small');
                 button.onclick=()=>choose(row);
             }
             list.replaceChildren(fragment);
@@ -120,6 +182,7 @@ export function availableTables(main,entry,primary,client,owner,t){
                      typeof row.label==='string' && typeof row.area==='string'))return failed();
                 const collator=new Intl.Collator(document.documentElement.lang || undefined,{numeric:true});
                 tables=data.tables.slice().sort((a,b)=>collator.compare(a.area,b.area) || collator.compare(a.label,b.label));
+                guestsRequired=data.guestsRequired===true;
                 ready=true;
                 filter();
             },()=>{if(current() && request===version)failed();});
@@ -127,6 +190,10 @@ export function availableTables(main,entry,primary,client,owner,t){
         refresh.onclick=()=>{input.focus();read();};
         input.oninput=filter;
         sheet.addEventListener('keydown',event=>{
+            if(party){
+                if(event.repeat && event.key==='Enter')event.preventDefault();
+                return;
+            }
             if(event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
             const buttons=[...list.children];
             const index=buttons.indexOf(event.target);

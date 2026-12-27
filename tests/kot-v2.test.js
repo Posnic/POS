@@ -908,7 +908,7 @@ test('a list route from the till shows the floor, keeps table filters focused an
 });
 
 test('Modern table intent is consumed once and cannot replace a saved draft or cross a session',async t=>{
-    for(const mode of ['saved','expired','branch','operator','valid']){
+    for(const mode of ['saved','unreadable','invalid','expired','branch','operator','lost','valid']){
         const h=setup();
         t.after(()=>h.close());
         const {w,app}=h;
@@ -917,14 +917,21 @@ test('Modern table intent is consumed once and cannot replace a saved draft or c
         w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
         const key='posnic.seat-choice.v1';
         w.sessionStorage.setItem(key,JSON.stringify({table:'7'.repeat(24),branch:mode==='branch'?'c':'b',
+            guests:mode==='invalid'?1.5:mode==='valid'?undefined:3,
             user:mode==='operator'?'someone':'u',at:Date.now()-(mode==='expired'?62000:0)}));
+        if(mode==='unreadable')w.localStorage.setItem('posnic.kot-v2.draft:http://localhost:b:owner','{');
         if(mode==='saved')w.localStorage.setItem('posnic.kot-v2.draft:http://localhost:b:owner',
             JSON.stringify({key:'existing',table:'Garden 2',guests:5,items:[]}));
         app.showDataTablePage('kot_v2');
         Object.defineProperty(w.document.querySelector('#kot_v2'),'offsetParent',{value:w.document.body,configurable:true});
         await flush();
         assert.equal(w.sessionStorage.getItem(key),null);
-        assert.equal(!!w.document.querySelector('dialog'),mode==='valid',mode);
+        assert.equal(!!w.document.querySelector('dialog'),mode==='valid'||mode==='lost',mode);
+        if(mode==='lost'){
+            assert.equal(w.document.querySelector('dialog [name=guests]').value,'3');
+            assert.equal(app.state.draft,null);
+        }
+        if(mode==='unreadable')assert.equal(w.localStorage.getItem('posnic.kot-v2.draft:http://localhost:b:owner'),'{');
         if(mode==='saved'){
             assert.equal(app.state.draft.table,'Garden 2');
             assert.equal(app.state.draft.guests,5);
@@ -936,6 +943,48 @@ test('Modern table intent is consumed once and cannot replace a saved draft or c
             app.showDataTablePage('kot_v2');
             await flush();
             assert.equal(w.document.querySelector('dialog'),null);
+        }
+    }
+});
+
+test('fresh floor checks guest policy, capacity and closing before starting an empty draft',async t=>{
+    for(const mode of ['required','smaller','closing','other tab','ready']){
+        const h=setup();
+        t.after(()=>h.close());
+        const {w,app}=h;
+        const table='8'.repeat(24);
+        const local=w.PosnicPro.local.get;
+        w.PosnicPro.local.get=k=>k==='userid'?'u':local(k);
+        w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+        const guests=mode==='required'?0:3;
+        w.sessionStorage.setItem('posnic.seat-choice.v1',JSON.stringify({table,branch:'b',user:'u',guests,at:Date.now()}));
+        const saved='posnic.kot-v2.draft:http://localhost:b:owner';
+        const get=w.PosnicPro.get;
+        w.PosnicPro.get=(o,done,fail)=>get(o,response=>{
+            if(o.url==='captain/v1/tables'){
+                if(mode==='other tab')w.localStorage.setItem(saved,'{"key":"concurrent"}');
+                response.data.guestsRequired=true;
+                response.data.tables.push({id:table,tableorder_value:'Garden',status:'available',
+                    closing:mode==='closing',max_capacity:mode==='smaller'?2:4,orders:[]});
+            }
+            done(response);
+        },fail);
+        app.showDataTablePage('kot_v2');
+        Object.defineProperty(w.document.querySelector('#kot_v2'),'offsetParent',{value:w.document.body,configurable:true});
+        await flush();
+        assert.equal(h.calls.some(call=>call.method!=='get'),false);
+        if(mode==='ready'){
+            assert.equal(app.state.draft.guests,3);
+            assert.equal(app.state.draft.tableId,table);
+            assert.equal(app.state.draft.items.length,0);
+            continue;
+        }
+        assert.equal(app.state.draft,null,mode);
+        if(mode==='other tab')assert.equal(JSON.parse(w.localStorage.getItem(saved)).key,'concurrent');
+        else {
+            const count=w.document.querySelector('dialog [name=guests]');
+            assert.equal(count.required,true);
+            assert.equal(Number(count.value),guests);
         }
     }
 });

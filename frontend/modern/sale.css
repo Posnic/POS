@@ -2315,6 +2315,18 @@
     inline-size:min(51rem,95vw); max-block-size:94dvh; box-sizing:border-box;
 }
 .available-floor[open] { display:grid; gap:.85rem; grid-template-rows:auto auto auto minmax(0,1fr) auto; }
+.available-floor.confirm-seat[open] { display:block; inline-size:min(26rem,95vw); overflow-wrap:anywhere; }
+.available-floor.confirm-seat > #seat-list,
+.available-floor.confirm-seat > :not(header,form) { display:none; }
+.available-floor form { display:grid; gap:1rem; margin-block-start:.5rem; }
+.available-floor form > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.4rem; }
+.available-floor form input { margin-block-start:.4rem; font-size:1.25em; }
+.available-floor form button { min-block-size:44px; }
+.available-floor .party-sizes button { flex:1 0 2.6rem; }
+.available-floor form [type=submit] { min-inline-size:45%; }
+.available-floor form button:is([aria-pressed=true],[type=submit]) {
+    background:var(--theme-text-primary); color:var(--theme-card-bg);
+}
 .available-floor::backdrop { background:rgb(0 0 0 / .42); }
 .available-floor :is(header,footer) { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
 .available-floor h2 { font-size:1.25em; margin:0; }
