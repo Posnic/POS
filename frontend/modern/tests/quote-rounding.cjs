@@ -259,6 +259,36 @@ exports.exercise = async (
           assert.equal(await page.$(history + '[open]'), null);
           await snap('partial');
           assert.ok(await visibleInDetail('#invoice-browser .qb-detail dl dd:last-child'));
+          await press('Escape');
+          await wait('#invoice-browser .qb-rows button:focus');
+          const row = '#invoice-browser .qb-rows button';
+          assert.match(await page.$eval(row + ' strong', (el) => el.innerText), /27\.75/);
+          assert.match(await page.$eval(row + ' b', (el) => el.innerText), /38\.00/);
+          assert.match(await page.$eval(row, (el) => el.innerText), /Today|இன்று/);
+          await snap('due-list');
+          await page.focus('#invoice-browser form summary');
+          await press('Enter');
+          await press('Tab');
+          await wait('#invoice-browser select[name=state]:focus');
+          await press('End');
+          const chip = '#invoice-browser .qb-applied [data-field=state]';
+          await page.keyboard.down('Shift');
+          await press('Tab');
+          await page.keyboard.up('Shift');
+          await wait('#invoice-browser form summary:focus');
+          await press('Enter');
+          await wait(chip);
+          await page.focus('#invoice-query');
+          await press('ArrowDown');
+          await wait(row + ':focus');
+          assert.equal(
+            await page.$eval('#invoice-browser select[name=state]', (el) => el.value),
+            'due_today'
+          );
+          assert.ok(await page.$eval(row, (el) => el.scrollWidth <= el.clientWidth + 1));
+          await snap('due-filter');
+          await press('Enter');
+          await wait('#invoice-receive');
           await start();
           await press('Escape');
           await wait('#invoice-receive:focus');
@@ -302,7 +332,15 @@ exports.exercise = async (
           assert.equal(postedSale.payment_pending, 0);
           assert.equal((await items.findOne({ _id: product._id })).available_quantity, stock);
           await press('Escape');
-          await open(issued.number);
+          await wait('#invoice-query:focus');
+          assert.equal(await page.$(row), null);
+          await page.focus(chip);
+          await press('Enter');
+          await wait(row);
+          assert.equal(await page.$eval('#invoice-query', (el) => el.value), issued.number);
+          await press('ArrowDown');
+          await wait(row + ':focus');
+          await press('Enter');
           await wait(history + ' summary');
           await page.focus(history + ' summary');
           await press('Enter');

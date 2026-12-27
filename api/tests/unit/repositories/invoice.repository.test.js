@@ -414,6 +414,15 @@ describe('InvoiceRepository', () => {
       await repo.listInvoices({ status: 'overdue' }, context);
       const cutoff = mockCollection.find.mock.calls[1][0].due_date.$lt;
       expect(cutoff).toEqual(new Date(day));
+      await repo.listInvoices({ status: 'due_today', page: 2, limit: 10 }, context);
+      const current = mockCollection.find.mock.calls[2][0];
+      expect(current.status).toEqual({ $in: ['unpaid', 'partial'] });
+      expect(current.due_date).toEqual({
+        $gte: cutoff,
+        $lt: new Date(cutoff.getTime() + 86400000),
+      });
+      expect(mockCollection.countDocuments.mock.calls[2][0]).toEqual(current);
+      expect(list.businessDate).toBe(day);
       expect((await repo.summary(context)).status).toBe(true);
       const group = mockCollection.aggregate.mock.calls[0][0][1].$group;
       for (const field of ['overdue_count', 'overdue_total']) {

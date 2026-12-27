@@ -1596,6 +1596,10 @@
     gap:12px;
     overflow:auto;
 }
+/* Anchor the search controls while the result count changes under the pointer. */
+.modern-sale :is(#quote-browser,#invoice-browser)[open]:has(> form:not([hidden])) {
+    margin-block:5dvh auto;
+}
 .modern-sale :is(#quote-browser,#invoice-browser) [hidden] { display:none !important; }
 .modern-sale :is(#quote-browser,#invoice-browser) :is(.qb-head,footer) {
     display:flex;
@@ -1701,6 +1705,18 @@
 .modern-sale #invoice-browser .qb-rows b { grid-column:1/-1; }
 .modern-sale #invoice-browser .qb-rows small:empty { display:none; }
 
+.modern-sale #invoice-browser.invoice-lookup .qb-rows button.invoice-outstanding strong {
+    text-align:end;
+    font-variant-numeric:tabular-nums;
+}
+.modern-sale #invoice-browser.invoice-lookup .qb-rows button.invoice-outstanding strong small {
+    font-weight:400;
+    font-size:.8em;
+}
+.modern-sale #invoice-browser.invoice-lookup .qb-rows button.invoice-outstanding b {
+    font-weight:400;
+    font-size:.9em;
+}
 /* Invoice references and values can both be long. Group related facts
    across the row, then allow the amount to wrap below on small tills. */
 @media (min-width:650px) {
@@ -1731,6 +1747,12 @@
         font-variant-numeric:tabular-nums;
     }
     .modern-sale #invoice-browser.invoice-lookup .qb-rows :is(b,span,small) { flex-basis:100%; }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows .invoice-outstanding > :is(small:first-of-type,b) {
+        flex-basis:auto;
+        max-width:100%;
+        overflow-wrap:anywhere;
+    }
+    .modern-sale #invoice-browser.invoice-lookup .qb-rows button.invoice-outstanding { align-items:start; }
     .modern-sale #invoice-browser.invoice-lookup .qb-head h2 { flex:1; min-width:0; font-size:1.1em; }
     .modern-sale #invoice-browser.invoice-lookup .qb-head:has(button:first-child:not([hidden])) h2 {
         order:1;

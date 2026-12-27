@@ -81,6 +81,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         panel.classList.add('invoice-lookup');
         delete labels.collecting;
         delete labels.pending;
+        labels.due_today=t('lang_due_date','Due date')+' · '+t('lang_today','Today');
         // Comparing amounts across saved currencies would be misleading.
         delete sorts.total_desc;
         delete sorts.total_asc;
@@ -118,7 +119,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
     const check=t('lang_business_check_status','Check status');
     const updated=t('lang_last_updated','Last updated');
     const copyStates={'':t('lang_all_statuses','All statuses'),...labels,processing:check};
-    for(const key of ['pending','collecting','owed','overdue'])delete copyStates[key];
+    for(const key of ['pending','collecting','owed','overdue','due_today'])delete copyStates[key];
     const localFilters={};
     function configureSource(){
         const remote=copies();
@@ -736,13 +737,18 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 offerDraft(q);
             }
             else if(Number.isFinite(q.balance)){
-                if(q.items.length<6)lines.className='invoice-amounts';
+
                 if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
                 row(t('lang_paid','Paid'),q.paid);
                 row(q.linkedSale?.changed?t('lang_invoice_saved_balance','Previous invoice balance'):t('lang_balance_due_2','Balance due'),q.balance);
+                // Preserve the full-width mobile rows for long unit prices or
+                // totals. Breaking a currency code makes the amount ambiguous.
+                if(q.items.length<6 && [...lines.querySelectorAll('dd,dt small')].every(el=>el.textContent.length<=14)){
+                    lines.className='invoice-amounts';
+                }
                 if(localInvoices)showInvoiceReceipts({q,detail,node,t,amount,locale,zone:client.zone});
                 if(q.due && q.balance>0)detail.append(node('p',
-                    (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
+                    (q.overdue?t('lang_overdue','Overdue'):q.dueToday?labels.due_today:t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
             }
             if(invoices && q.linkedSale)offerLinkedSale(q);
             if(!linked && q.paperRevision){
@@ -829,12 +835,21 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         const button=node('button','');
         const ref=node('bdi',q.number);
         ref.dir='ltr';
-        button.append(ref,node('strong',amount(q.total)),
+        const outstanding=localInvoices && q.balance>0;
+        const primary=node('strong',amount(outstanding?q.balance:q.total));
+        if(outstanding){
+            button.classList.add('invoice-outstanding');
+            primary.prepend(node('small',t('lang_balance_due_2','Balance due')));
+        }
+        button.append(ref,primary,
             node('span',[buyer(q),state(q)].filter(Boolean).join(' · ')),
             node('small',q.copy?updated+' · '+when(q.changed,stamp):when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
         if(invoices && q.balance>0){
-            button.append(node('b',t('lang_balance_due_2','Balance due')+' · '+amount(q.balance)),
-                node('small',q.due?t('lang_due_date','Due date')+' · '+when(q.due,validity):''));
+            const secondary=outstanding?t('lang_total_title','Total')+' · '+amount(q.total):
+                t('lang_balance_due_2','Balance due')+' · '+amount(q.balance);
+            const deadline=q.dueToday?labels.due_today:t('lang_due_date','Due date');
+            const due=q.dueToday?deadline:q.due?deadline+' · '+when(q.due,validity):'';
+            button.append(node('b',secondary),node('small',due));
         }
         button.dataset.id=q.id;
         return button;

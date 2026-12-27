@@ -8,9 +8,12 @@ module.exports=async function documentFilters(page,kind){
     const shot=name=>process.env.BOARD && page.screenshot({path:process.env.BOARD+'/'+kind+'-'+name+'.png'});
     const chip=key=>root+'.qb-applied [data-field="'+key+'"]';
     const original=page.viewport();
+    const searchTop=()=>page.$eval(field, input=>input.getBoundingClientRect().top);
+    const before=await searchTop();
     await page.focus(field);
     await page.keyboard.sendCharacter('1011');
     await page.waitForFunction(s=>document.querySelector(s)?.innerText.includes('1011'),{},row);
+    assert.ok(Math.abs(await searchTop()-before)<=1,'Filtering must not move the search controls');
     await page.click(root+'summary');
     await page.select(root+'select[name=state]',invoice?'overdue':'accepted');
     await page.select(root+'select[name=sort]',invoice?'due_asc':'valid_asc');

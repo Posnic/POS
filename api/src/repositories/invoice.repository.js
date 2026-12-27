@@ -652,6 +652,12 @@ class InvoiceRepository extends BaseModel {
         /* the read-time fact, as a query: owed and past due */
         filter.status = { $in: OWED };
         filter.due_date = { $lt: today };
+      } else if (status === 'due_today') {
+        // Legacy default dates can carry a time within the stored calendar day.
+        const tomorrow = new Date(today);
+        tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        filter.status = { $in: OWED };
+        filter.due_date = { $gte: today, $lt: tomorrow };
       } else if (status === 'owed') {
         filter.status = { $in: OWED };
       }
@@ -739,6 +745,7 @@ class InvoiceRepository extends BaseModel {
       return {
         status: true,
         data: rows.map((r) => InvoiceRepository._decorate(r, today)),
+        businessDate: today.toISOString().slice(0, 10),
         meta: {
           total,
           page,

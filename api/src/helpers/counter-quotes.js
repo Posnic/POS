@@ -69,6 +69,7 @@ function present(doc, options, today, detail, invoices) {
     row.overdue = doc.is_overdue;
     row.due = doc.due_date && moment.utc(doc.due_date).format('YYYY-MM-DD');
     row.saleTotal = doc.sale_total;
+    if (row.balance > 0 && row.due === today) row.dueToday = true;
   }
   if (!detail) return row;
   return {
@@ -123,7 +124,7 @@ async function read(query, res, scope, options, invoices = false) {
     return res.sendStatus(409);
   const InvoiceRepository = invoices && require('../repositories/invoice.repository');
   const statuses = invoices
-    ? ['', ...InvoiceRepository.STATUSES, 'owed', 'overdue']
+    ? ['', ...InvoiceRepository.STATUSES, 'owed', 'due_today', 'overdue']
     : ['', 'open', 'draft', 'sent', 'accepted', 'declined', 'invoiced', 'converted', 'cancelled'];
   const sorts = invoices
     ? ['recent', 'due_asc', 'due_desc']
@@ -161,7 +162,7 @@ async function read(query, res, scope, options, invoices = false) {
     ? await new InvoiceRepository().listInvoices(params, scope)
     : await new QuoteRepository().listQuotes(params, scope);
   if (!result.status) return res.sendStatus(503);
-  const today = moment.tz(options.zone).format('YYYY-MM-DD');
+  const today = invoices ? result.businessDate : moment.tz(options.zone).format('YYYY-MM-DD');
   if (id) {
     if (!result.data.length) return res.sendStatus(404);
     const doc = result.data[0];
