@@ -44,18 +44,20 @@ export function savedPreview({root,search,saved,basket,total,tax,chargeTax=0,sho
         const list=append(body,'dl','');
         for(const item of basket.lines){
             const term=row(list,item.name,item.amount);
-            const count=append(term,'bdi',item.qty+' × ');
+            const count=append(term,'bdi',item.qty+' × '+(item.each?item.each+' · ':''));
             term.prepend(count);
             if(item.details)append(term,'small',item.details).dir='auto';
         }
         const details=append(body,'dl','');
         for(const [label,value] of basket.facts)row(details,label,value);
-        // The basket already lists the tax on each charge by name.
-        const taxLabel=t('lang_tax','Tax');
-        if(!chargeTax)row(details,taxLabel,money(tax));
-        else if(tax>chargeTax && money(tax-chargeTax)!==money(0))
-            row(details,t('lang_items','Items')+' · '+taxLabel,money(tax-chargeTax));
         row(details,t('lang_sale_total','Sale total'),basket.total,true);
+        // Charge tax already has its own row. Item tax is part of the item
+        // amounts, so keep it below the total as information, never a fee.
+        const itemTax=tax-chargeTax;
+        if(itemTax>0 && money(itemTax)!==money(0)){
+            const label=t('lang_invoice_tax_included','Tax included');
+            row(details,chargeTax?t('lang_items','Items')+' · '+label:label,money(itemTax));
+        }
         const paid=append(body,'dl','');
         const notice=append(dialog,'p','');
         notice.setAttribute('role','status');

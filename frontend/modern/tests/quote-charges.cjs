@@ -10,7 +10,7 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
     quotes = db.collection('quotes'),
     sales = db.collection('sales');
   const base = await items.findOne({ ...scope, item_name: productName });
-  const name = 'QA Fees ' + require('node:crypto').randomUUID().slice(0, 8);
+  const name = 'Croissant · ' + require('node:crypto').randomUUID().slice(0, 8);
   const product = {
     ...scope,
     branch_access: [{ branch_id: branch._id }],
@@ -86,14 +86,30 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
   const issued = await issue(false);
   const doc = await quotes.findOne({ ...scope, quote_id: issued.quote_id });
   assert.deepEqual([doc.tax_total, doc.subtotal, doc.total], [3.6, 75.6, 78.6]);
+  let display;
   try {
+    if (!capture) {
+      const origin = new URL(page.url()).origin;
+      assert.match(origin, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+      await page.evaluate(() => { location.hash = 'customer-display'; });
+      await wait('#open-customer-display:focus');
+      const target = page.browser().waitForTarget(
+        (candidate) => candidate.url().startsWith(origin + '/public/customer-display.html#'),
+        { timeout: 15000 }
+      );
+      await press('Enter');
+      display = await (await target).page();
+      await display.waitForSelector('.notice', { timeout: 15000 });
+      // Headless Chromium suspends background frame captures.
+      await page.bringToFront();
+    }
     if (branch.sales_team_enable && !(await page.$('.seller-trigger.assigned'))) {
       await click('.seller-trigger');
       await wait('.seller-options [role=option]');
       await press('Enter');
       await wait('.seller-trigger.assigned');
     }
-    await click('.kb-extra summary');
+    if (!(await page.$('.kb-extra[open]'))) await click('.kb-extra summary');
     await wait('#saved-quotes');
     await click('#saved-quotes');
     await wait('#quote-browser .qb-rows button');
@@ -124,6 +140,17 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
     await click('#quote-to-sale');
     await wait('#cash[open]');
     await snap('fee-check');
+    if (display) {
+      await display.waitForFunction(() => document.querySelector('footer').innerText.includes('78.60'),
+        { timeout: 10000 });
+      const facts = await display.$$eval('.sub bdi', (els) => els.map((el) => el.innerText));
+      assert.deepEqual(facts, ['₹75.60', '-₹5.00', '₹6.00', '₹2.00']);
+      if (process.env.BOARD) {
+        await display.bringToFront();
+        await display.screenshot({ path: process.env.BOARD + '/buyer.png' });
+        await page.bringToFront();
+      }
+    }
     const text = await page.$eval('#cash', (el) => el.innerText);
     for (const part of ['Delivery', 'Packing', '78.60', '3.60', '5.00'])
       assert.ok(text.includes(part), text);
@@ -149,6 +176,25 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
       ]
     );
     assert.equal((await items.findOne({ _id: product._id })).available_quantity, 8);
+    await wait('#product-query:focus');
+    await wait('#sale-cart .sandbox-preview');
+    await press('F7');
+    await wait('.sandbox-receipt[open]');
+    await snap('slip');
+    const slip = await page.$eval('.sandbox-receipt section', (el) => el.innerText);
+    console.log('STATE receipt', JSON.stringify(slip));
+    const amounts = await page.$$eval('.sandbox-receipt section dl:nth-of-type(2) dd', (els) =>
+      els.map((el) => el.innerText.replace(/[^0-9.]/g, ''))
+    );
+    assert.deepEqual(amounts, ['75.60', '5.00', '6.00', '2.00', '78.60', '3.60']);
+    assert.ok(slip.includes('40.00') && !slip.includes('80.00'));
+    if (!capture && process.env.BOARD) {
+      await require('./preview-paper.cjs').printProof(page, process.env.BOARD + '/quote.pdf');
+    }
+    await press('Escape');
+    await wait('#product-query:focus');
+    assert.equal(await sales.countDocuments({ ...scope, source_quote_id: doc._id }), 1);
+    assert.equal((await items.findOne({ _id: product._id })).available_quantity, 8);
     console.log(
       'STATE quotation fees',
       bill.sales_total,
@@ -156,8 +202,11 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
       bill.sale_extra_discount
     );
   } catch (error) {
+    if (display && !display.isClosed()) await page.bringToFront();
     await snap('problem');
     console.log('STATE visible', await page.evaluate(() => document.body.innerText.slice(-500)));
     throw error;
+  } finally {
+    if (display && !display.isClosed()) await display.close();
   }
 };

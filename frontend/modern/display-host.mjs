@@ -20,7 +20,10 @@ export function customerBasket({pricing,draft,total},{money,number,discountText,
     }
     add(t('lang_rounding','Rounding'),header.roundOffForDoc);
     if(pricing.tip?.collect)add(t('lang_tip_title','Staff tip'),pricing.tip.amount);
-    if(facts.length&&Number.isFinite(pricing.subtotal))facts.unshift([t('lang_sub_total','Subtotal'),money(pricing.subtotal)]);
+    // These lines already include their discounts and tax. The accounting
+    // subtotal is before both and cannot be added to these adjustments.
+    const itemTotal=header.beforeManualDiscountForDoc;
+    if(facts.length&&Number.isFinite(itemTotal))facts.unshift([t('lang_sub_total','Subtotal'),money(itemTotal)]);
     return {kind:'basket',lines,facts,total:money(total)};
 }
 
