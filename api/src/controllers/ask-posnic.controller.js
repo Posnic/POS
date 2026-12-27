@@ -2220,7 +2220,9 @@ class AskPosnicController {
       );
       const weekdayReports = require('../services/ai-assist-weekday');
       const weekdayReply = weekdayReports.needsContext(question);
+      const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
       const contextNeeded =
+        customerReceipts ||
         weekdayReply ||
         compareFollowup ||
         categoryRequest ||
@@ -2237,6 +2239,7 @@ class AskPosnicController {
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
             requireLastMessage:
+              customerReceipts ||
               weekdayReply ||
               compareFollowup ||
               !!categoryRequest ||
@@ -2255,6 +2258,20 @@ class AskPosnicController {
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
+        (customerReceipts &&
+          priorAnswer?.intent === 'customer_revenue' &&
+          priorAnswer.customer_id &&
+          priorAnswer.customer_name &&
+          priorAnswer.scope?.branch_id &&
+          !priorAnswer.scope.invoice_selector &&
+          !priorAnswer.customer_profile && {
+            intent: 'customer_revenue',
+            customerReceipts: true,
+            reuseReportWindow: true,
+            keepTender: true,
+            period: priorAnswer.period,
+            comparisonBranch: priorAnswer.scope.branch_id,
+          }) ||
         weekdayReports.request(question, priorAnswer) ||
         require('../services/ai-assist-income-language').periodComparison(question, priorAnswer) ||
         stockFollowup ||
@@ -3338,8 +3355,11 @@ class AskPosnicController {
           tender: correction.tender,
           invoiceSelector: correction.selector,
         };
+      const lifetimeCustomer =
+        !byWeekday && !categoryReply && !requestedViews && routing.lifetimeSpend(question);
       let customerName =
         lookup?.customer ||
+        lifetimeCustomer ||
         invoiceCustomer ||
         (!byWeekday && !categoryReply && !requestedViews && routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
@@ -3926,6 +3946,15 @@ class AskPosnicController {
         else if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
           data.answer =
             'Open Sales History and check unpaid and partially paid bills.\nFor a linked invoice, use its invoice number to record payment.';
+        else if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          (invoiceRequest?.customerLimit || lifetimeCustomer)
+        )
+          data.answer = lifetimeCustomer
+            ? 'Open Sales History and filter by customer.\nSelect all dates and check sales after returns.'
+            : 'Filter Sales History by customer and date.\nSort newest first and check the first ' +
+              invoiceRequest.customerLimit +
+              ' receipts.';
         else if (data.cloud_offer === 'signup' && invoiceRequest)
           data.answer =
             'Open Sales History and filter by customer and date.\nCheck the receipt and the linked invoice number before recording a payment.';
@@ -4919,7 +4948,11 @@ class AskPosnicController {
                 : previous.period.replace(/_/g, ' ')),
           };
         }
-        if ((lookup && !lookup.period) || (invoiceRequest && !invoiceRequest.period))
+        if (
+          lifetimeCustomer ||
+          (lookup && !lookup.period) ||
+          (invoiceRequest && !invoiceRequest.period)
+        )
           recentRange = {
             start_date: null,
             end_date: new Date(),
@@ -5045,12 +5078,19 @@ class AskPosnicController {
           recentRange,
           customerName,
           employee,
-          invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales)
+          invoiceCustomer ||
+            followup.customerReceipts ||
+            (followup.intent === 'customer_revenue' && previous?.recent_sales)
             ? {
                 ...recent,
                 customerInvoices: true,
                 periodList: true,
                 customerPeriod: invoiceRequest?.period,
+                customerReceipts: followup.customerReceipts,
+                customerLimit:
+                  invoiceRequest?.customerLimit ||
+                  correction?.customerLimit ||
+                  (followup.intent === 'customer_revenue' && previous?.recent_sales?.customerLimit),
               }
             : recent,
           followup.measure,

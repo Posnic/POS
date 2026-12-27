@@ -1052,6 +1052,7 @@ async function read(
       (recent?.customerInvoices || phone) && hits.length !== 1 && !savedCustomer
         ? {
             invoice_retry: {
+              ...(recent?.customerLimit && { customerLimit: recent.customerLimit }),
               branch: String(branchId),
               from: start?.toISOString() ?? null,
               to: end.toISOString(),
@@ -1274,7 +1275,8 @@ async function read(
     (intent === 'customer_revenue' && (recent?.customerInvoices || invoiceSelector))
   ) {
     const list = recent || recentRequest(question) || { periodList: true };
-    const count = list.periodList ? 50 : reportQuantity(list.count);
+    const customerLimit = list.customerInvoices && list.customerLimit;
+    const count = customerLimit || (list.periodList ? 50 : reportQuantity(list.count));
     if (!Number.isInteger(count) || count < 1 || count > 100)
       throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
     const direction = earliest ? 1 : -1;
@@ -1436,13 +1438,19 @@ async function read(
             when +
             (more ? ' (latest 50)' : '')
           : customerList
-            ? (entries.length ? 'Invoices' : 'No invoices') +
+            ? (customerLimit || list.customerReceipts
+                ? entries.length
+                  ? 'Receipts'
+                  : 'No receipts'
+                : entries.length
+                  ? 'Invoices'
+                  : 'No invoices') +
               ' for ' +
               customerName +
               (customerProduct ? ' containing ' + invoiceSelector.value : '') +
               ' · ' +
               when +
-              (more ? ' (latest 50)' : '')
+              (more ? ' (latest ' + count + ')' : '')
             : list.single && rows.length
               ? (recent?.displayed
                   ? 'Receipt ' + entries[0].receipt + ' at '
@@ -1485,6 +1493,7 @@ async function read(
         entries,
         ...(unpaid ? { outstanding: true } : {}),
         periodList: !!list.periodList,
+        ...(customerLimit && { customerLimit }),
         ...(!list.single &&
         !list.periodList &&
         !customerList &&

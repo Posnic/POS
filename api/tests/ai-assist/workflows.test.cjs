@@ -5761,6 +5761,73 @@ test('an unfamiliar question runs the model-selected read tool against the real 
   assert.equal(result.interpreted_by,'model');assert.equal(result.intent,'receipt_average');
   assert.match(result.answer,/82.00/);
 });
+test('customer receipt counts and lifetime spend retain customer and outlet through follow-ups',async t=>{
+  const moment=require('moment-timezone');
+  const zone=moment.tz('Asia/Kolkata').hour() ? 'Asia/Kolkata' : 'America/New_York';
+  await useReportTestZone(t,zone);
+  const today=moment.tz(zone).startOf('day');
+  const customers=db.collection('customers'),sales=db.collection('sales');
+  const [lee,mira,other]=['Lee','Mira','Asha'].map(name=>({...scope,_id:new ObjectId(),name}));
+  await customers.insertMany([lee,mira,other]);
+  const bill=(customer,n,value)=>({...scope,customer_id:n%2?String(customer._id):customer._id,customer_name:customer.name,
+    sales_id:customer.name+'-'+n,sale_process:'Add',payment_status:'Paid',sales_total:value,currencyCode:'INR',date:today.clone().add(n,'minutes').toDate()});
+  await sales.insertMany([
+    ...[-3,-2,-1,0,1,2,3,4,5,6].map(n=>bill(lee,n,10+n)),
+    bill(mira,-10,75),{...bill(mira,7,50),sale_process:'PartialReturn',items_total:30,items_return_total:20},
+    {...bill(mira,8,500),payment_status:'Cancelled'},bill(other,15,400),
+    {...bill(lee,10,900),branch_id:otherBranch},{...bill(mira,12,999),branch_id:otherBranch}
+  ]);
+
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const receipts=(r,ids)=>{
+    assert.equal(r.intent,'customer_revenue',r.answer);
+    assert.deepEqual(r.recent_sales?.entries.map(x=>x.receipt),ids,r.answer);
+    assert(!r.action&&!r.proposal);
+  };
+  const latest=['Lee-6','Lee-5','Lee-4','Lee-3','Lee-2'];
+  const first=await ask("Show Lee's last five receipts.");
+  receipts(first,latest);
+  assert.match(first.answer,/latest 5/);
+  receipts(await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id}),['Lee--1','Lee--2','Lee--3']);
+  receipts(await ask('Can you display the last five receipts belonging to Lee?'),latest);
+  receipts(await ask('Show the last 2 bills for Lee today'),latest.slice(0,2));
+  const missing=await ask('Show the last five receipts for Lea');
+  assert(!missing.recent_sales);
+  receipts(await post('ask',{question:'I meant Lee',conversation_id:missing.conversation_id}),latest);
+  const spend=await ask('How much has Mira spent in total?');
+  assert.match(spend.answer,/Mira.*all time.*105\.00 across 2 bills/);
+  assert.match((await post('ask',{question:'What about today?',conversation_id:spend.conversation_id})).answer,/Mira.*today.*30\.00 across 1 bill/);
+  receipts(await post('ask',{question:'Show her receipts',conversation_id:spend.conversation_id}),['Mira-7']);
+  const all=await ask('What is Mira’s lifetime spend?');
+  receipts(await post('ask',{question:'Show their bills',conversation_id:all.conversation_id}),['Mira-7','Mira--10']);
+  assert(!(await ask('Show her receipts')).recent_sales);
+  await post('ask',{question:'How do I find the app version?',conversation_id:all.conversation_id});
+  const stale=await post('ask',{question:'Show her receipts',conversation_id:all.conversation_id});
+  assert(!stale.recent_sales&&!stale.customer_id);
+  assert.match((await ask('What is the total amount Mira has spent?')).answer,/Mira.*all time.*105\.00 across 2 bills/);
+  await customers.updateOne({_id:lee._id},{$set:{phone:'5550101111'}});
+  await customers.insertOne({...lee,_id:new ObjectId(),phone:'5550102222'});
+  const duplicate=await ask("Show Lee’s last five receipts");
+  assert(!duplicate.recent_sales);
+  const choice=duplicate.suggestions.find(x=>x.includes('1111'));
+  receipts(await ask(choice),latest);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  for(const question of ["Show Lee's last five receipts.","How much has Mira spent in total?"])
+    await post('ask',{question},{status:403});
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('customer receipt counts and lifetime spend give short manual steps without Cloud',async()=>{
+  cloud=false;
+  for(const question of ["Show Lee's last five receipts.","Can you display the last five receipts belonging to Lee?",
+    "How much has Mira spent in total?","What is the total amount Mira has spent?"]){
+    const result=await ask(question);
+    assert.match(result.answer,/Sales History.*customer.*\n.*(?:first 5|after returns)/,result.answer);
+    assert(!result.recent_sales&&!result.customer_id&&!result.action&&!result.proposal);
+  }
+});
+
 test('customer revenue resolves a name, aggregates scoped receipts, and keeps the customer on period follow-up',async()=>{
   const id=new ObjectId(),sale={...scope,sale_process:'Add',date:new Date(Date.now()-2000)};
   await db.collection('customers').insertOne({...scope,_id:id,name:'Maya'});
