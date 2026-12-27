@@ -1308,7 +1308,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     // scan. Never reuse it for a rescan, picker choice or later quantity edit.
     const firstPrices = new WeakMap();
     const barcode = lookup && mountBarcode(root, {
-        saving:()=>pending && dialog.open && keyboard.active(),
+        // A scanner can straddle a responsive layout change and the next bill.
+        // Protect the entire scan even when Touch is showing.
+        saving:()=>pending && dialog.open,
         async lookup(code) {
             if (!lookupFirst || cart.size || customer.value || deferred || discount.value ||
                 percentage || points || charges.length || tip || couponCode) return lookup(code);
@@ -1679,6 +1681,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         notes.lock(true);
         saleTime?.lock(true);
         pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
+        keyboard.lockLayout(true);
         try {
             const {draft,total,key,wallet,credit,allocation} = quote;
             split.lock(true);
@@ -1923,6 +1926,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             });
         } finally {
             pending = false;
+            keyboard.lockLayout(uncertain);
             // The basket resets while payment is still pending. Re-enable
             // the drawer even when no further scan or receipt event follows.
             refreshShiftAvailability();

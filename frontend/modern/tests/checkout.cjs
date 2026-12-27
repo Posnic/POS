@@ -192,6 +192,7 @@ module.exports=async function checkout(page,db,session){
     const shot=async name=>{
         if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'buyer-'+name+'.png')});
     };
+    if(process.argv.includes('--layout-switch'))return require('./layout-switch.cjs')(page,db,name);
     await shot('sale');
     await press('F7');
     await wait('.sandbox-receipt');

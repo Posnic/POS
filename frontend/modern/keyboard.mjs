@@ -484,6 +484,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     layout();
     return {
         active,actions,defaults,quantity,sync,syncPreview,previewTarget,paymentKey,unfinishedSearch,
+        lockLayout(value){toggle.disabled=value;},
         openMore(summary){
             const panel=summary.parentElement;
             panel.open=true;
