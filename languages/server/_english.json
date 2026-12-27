@@ -2965,6 +2965,9 @@
   "Run the report again in the original outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Run the report again in this outlet before comparing periods.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Run the report again.": [
     "src/services/ai-assist-product-ranking.js"
   ],
@@ -4378,6 +4381,9 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your role cannot view that action.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Your role cannot view the cost of goods sold.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your role needs sales and receipt reprint permission.": [
