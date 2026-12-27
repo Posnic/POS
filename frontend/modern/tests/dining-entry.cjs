@@ -296,6 +296,13 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const fixtureRows=ids.map((_id,i)=>({...base,_id,sales_id:'QA-'+String(ids[0]).slice(-8)+'-'+i,
         table_number:i===1000?oldest:String(50+i%16),
         date:new Date(now.getTime()-(i+1)*1000),created_date:new Date(now.getTime()-(i+1)*1000)}));
+    fixtureRows[1000].sales_total=90;
+    fixtureRows[1000].items=[
+ {item_name:'Tea · தேநீர்',item_quantity:2,item_price:30,line_id:'first',item_description:'No sugar',allergy_note:'No milk'},
+ {item_name:'Café latte',item_quantity:1,item_price:50,line_id:'second',cancelled:true},
+ {item_name:'خبز · B-204',item_quantity:1,item_price:30,item_note:'Warm separately'},
+ {item_name:'Mint tea',item_quantity:1,item_price:30,status:'cancelled'}
+];
     try{
         await tickets.insertMany(fixtureRows);
         const loaded=page.waitForResponse(r=>new URL(r.url()).searchParams.get('kot_tables')==='true');
@@ -383,7 +390,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.keyboard.press('Enter');
         await page.waitForSelector(sheet+' [data-ticket-action=lang_view]:focus',{timeout:8000});
         assert.ok(await page.$eval(sheet,(node,number)=>node.textContent.includes(number) &&
-            node.querySelectorAll('[data-ticket-action]').length===5,oldest));
+            ['lang_view','lang_edit_kot','lang_add_item','lang_add_discount','lang_settlement',
+                'lang_print_bill','lang_kot_print_button','lang_cancel_order'].every(key=>
+                    node.querySelector('[data-ticket-action='+key+']')),oldest));
         const contrast=await page.$eval(sheet,node=>{
             function luminance(rgb){
                 const [r,g,b]=rgb.match(/[0-9.]+/g).slice(0,3).map(v=>Number(v)/255)
@@ -411,14 +420,39 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.waitForSelector(tools+':focus',{timeout:8000});
         await page.focus('#view_kothistory [data-ticket-view]');
         await page.keyboard.press('Enter');
-        await page.waitForSelector('#kot_view_modal.show',{timeout:12000});
-        assert.equal(await page.$eval('#kot_view_sales_id',el=>el.textContent),fixtureRows[1000].sales_id);
-        await page.waitForFunction(()=>{
-            const modal=document.querySelector('#kot_view_modal');
-            return modal.contains(document.activeElement) && !window.jQuery(modal).data('bs.modal')?._isTransitioning;
+        const detail='#kot-history-detail[open]';
+        await page.waitForSelector(detail+' header button:focus',{timeout:12000});
+        assert.equal(await page.$eval(detail+' h2',el=>el.textContent),fixtureRows[1000].sales_id);
+        const verifyTicket=()=>page.$eval(detail,node=>{
+            const rows=[...node.querySelectorAll('li')];
+            return rows.length===4 && rows[0].textContent.includes('No sugar') &&
+                rows[0].querySelector('.kot-history-allergy bdi')?.textContent==='No milk' &&
+                rows[0].querySelector(':scope > bdi').textContent==='× 2' &&
+                rows[2].textContent.includes('Warm separately') &&
+                rows.filter(row=>row.dataset.inactive).map(row=>row.querySelector('strong').textContent).join('|')==='Café latte|Mint tea' &&
+                node.scrollWidth<=node.clientWidth+1 && node.querySelector('section').scrollWidth<=node.querySelector('section').clientWidth+1 &&
+                [...node.querySelectorAll('button')].every(b=>{
+                    const r=b.getBoundingClientRect();
+                    return r.height>=44 && b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                });
         });
+        assert.ok(await verifyTicket());
+        await snap('ticket-detail');
+        if(!desktop){
+            await page.setViewport({width:390,height:844});
+            assert.ok(await verifyTicket());
+            await snap('ticket-detail-narrow');
+            await page.setViewport({width:320,height:480});
+            assert.ok(await verifyTicket());
+            await page.keyboard.press('Tab');
+            await page.keyboard.press('End');
+            await page.waitForFunction(()=>document.querySelector('#kot-history-detail section:focus')?.scrollTop>0,{timeout:5000});
+            assert.ok(await verifyTicket());
+            await page.setViewport({width:1366,height:768});
+        }
+        console.log('STATE history active, cancelled, kitchen and allergy notes verified');
         await page.keyboard.press('Escape');
-        await page.waitForSelector('#kot_view_modal',{hidden:true,timeout:8000});
+        await page.waitForSelector(detail,{hidden:true,timeout:8000});
         await page.waitForSelector('#view_kothistory [data-ticket-view]:focus',{timeout:8000});
         console.log('STATE history actions dismissed, exact ticket inspected and focus returned');
         if(!desktop){
@@ -430,6 +464,10 @@ module.exports = async function diningEntry(page,{db,origin}) {
             assert.ok(await page.$eval(sheet,node=>node.scrollWidth<=node.clientWidth+1 &&
                 [...node.querySelectorAll('button')].every(button=>button.getBoundingClientRect().height>=44)));
             await snap('ticket-actions-narrow');
+            await page.click(sheet+' [data-ticket-action=lang_view]');
+            await page.waitForSelector(detail,{visible:true});
+            await page.click(detail+' footer button');
+            await page.waitForSelector(sheet,{visible:true});
             await page.click(sheet+' button');
             await page.waitForSelector(tools+':focus',{timeout:8000});
             assert.ok(await page.$eval(bar,node=>[...node.children].every(el=>el.getBoundingClientRect().right<=innerWidth+1)));

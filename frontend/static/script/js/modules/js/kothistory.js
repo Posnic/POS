@@ -1,7 +1,7 @@
 PosnicPro.kothistory = {
     refreshVisible: function () {
         const bar = $('#kothistory_table_filter_buttons');
-        if (!bar.length || document.querySelector('#kot-ticket-actions[open], #kot_view_modal.show') ||
+        if (!bar.length || document.querySelector('#kot-ticket-actions[open], #kot-history-detail[open], #kot_view_modal.show') ||
             this.viewLoading || $('#view_kothistory tbody').has(document.activeElement).length) return;
         const picker = bar.find('select');
         if (picker.data('select2')?.isOpen()) {
@@ -88,7 +88,7 @@ PosnicPro.kothistory = {
             if (!background) return current();
             if (history.pollVersion === version) delete history.pollVersion;
             return current() && !history.viewLoading && !picker.data('select2')?.isOpen() &&
-                !document.querySelector('#kot-ticket-actions[open], #kot_view_modal.show') &&
+                !document.querySelector('#kot-ticket-actions[open], #kot-history-detail[open], #kot_view_modal.show') &&
                 !table.children('tbody').has(document.activeElement).length;
         }
         function failed() {
@@ -241,8 +241,14 @@ PosnicPro.kothistory = {
             };
             choice('lang_view','View','read',()=>show(trigger[0]));
             choice('lang_edit_kot','Edit KOT','write',()=>history.edit(id));
+            if (PosnicPro.kot?.showAddItemFromPanel)
+                choice('lang_add_item','Add item','write',()=>PosnicPro.kot.showAddItemFromPanel(id));
+            if (PosnicPro.kot?.showDiscount)
+                choice('lang_add_discount','Add discount','write',()=>PosnicPro.kot.showDiscount(id));
             choice('lang_settlement','Take Payment','write',()=>PosnicPro.kothistory.proceed(id));
             choice('lang_print_bill','Print Bill','read',()=>PosnicPro.kothistory.print(id));
+            if (PosnicPro.kotPrint?.print)
+                choice('lang_kot_print_button','Print KOT','read',()=>PosnicPro.kotPrint.print(id));
             choice('lang_cancel_order','Cancel order','write',()=>history.cancel(id));
             window.addEventListener('hashchange',dismiss);
             dialog[0].showModal();
@@ -397,6 +403,73 @@ PosnicPro.kothistory = {
         $('#delete_modal').modal('show');
     },
 
+    // History is a read-only ticket. The live floor has a separate editor.
+    showHistoryTicket: function (data, origin, valid) {
+        const t = (key,fallback) => PosnicPro.i18n.t(key,fallback);
+        const ticket = $('<dialog id="kot-history-detail" aria-labelledby="kot-history-title">');
+        const header = $('<header>').appendTo(ticket);
+        const title = $('<div>').appendTo(header);
+        $('<small>').text(t('lang_kotview_title','KOT Details')).appendTo(title);
+        $('<h2 id="kot-history-title" dir="auto">').text(data.sales_id || data._id).appendTo(title);
+        const close = () => {
+            window.removeEventListener('hashchange',close);
+            if (ticket[0].open) ticket[0].close();
+            ticket.remove();
+            if (valid()) origin.focus();
+        };
+        $('<button type="button" autofocus>').text(t('lang_close_title','Close')).on('click',close).appendTo(header);
+        const body = $('<section tabindex="0">').attr('aria-label',t('lang_items','Items')).appendTo(ticket);
+        const info = $('<dl>').appendTo(body);
+        const fact = (label,value) => {
+            if (value == null || value === '') return;
+            const group = $('<div>').appendTo(info);
+            $('<dt>').text(label).appendTo(group);
+            $('<dd dir="auto">').text(value).appendTo(group);
+        };
+        fact(t('lang_table_title','Table'),data.table_number);
+        fact(t('lang_kot_workspace_covers','Number of guests'),data.person_count);
+        fact(t('lang_ordertype_title','Order Type'),data.dine_type);
+        if (data.date) fact(t('lang_date_title','Date'),PosnicPro.convertDate(data.date));
+        const cancelled = line => line.cancelled || ['cancelled','canceled'].includes(String(line.status || '').toLowerCase());
+        const removed = t('lang_cancelled','Cancelled');
+        const state = data.order_state === 'rejected' ? t('lang_declined','Declined') :
+            data.order_state === 'cancelled' || cancelled(data) ? removed : '';
+        if (state) $('<strong class="kot-history-state">').text(state).appendTo(body);
+        const list = $('<ul>').appendTo(body);
+        for (const item of Array.isArray(data.items) ? data.items : []) {
+            if (!item) continue;
+            const status = item.return ? t('lang_already_returned','Already Returned') :
+                cancelled(item) ? removed : state;
+            const row = $('<li>').appendTo(list);
+            const dish = $('<div>').appendTo(row);
+            $('<strong dir="auto">').text(item.item_name || item.name || '').appendTo(dish);
+            if (status) {
+                row.attr('data-inactive','true');
+                $('<span class="kot-history-state">').text(status).appendTo(dish);
+            }
+            const note = item.item_note || (item.line_id && item.item_description);
+            if (note) $('<div dir="auto">').text(note).appendTo(dish);
+            if (item.allergy_note) {
+                const alert = $('<div class="kot-history-allergy">').appendTo(dish);
+                $('<strong>').text(t('lang_kot_workspace_allergy','Allergy note')+' · ').appendTo(alert);
+                $('<bdi>').text(item.allergy_note).appendTo(alert);
+            }
+            $('<bdi>').text('× '+(item.item_quantity ?? item.quantity ?? item.sale_inline_item_qty ?? 0)).appendTo(row);
+        }
+        if (!list.children().length) list.replaceWith($('<p>').text(t('lang_no_items','No items')));
+        const actions = $(origin).closest('tr').find('[data-ticket-tools] button');
+        if (actions.length) {
+            const footer = $('<footer>').appendTo(ticket);
+            $('<button type="button">').text(t('lang_action_title','Actions')).on('click',()=>{
+                close();
+                if (valid()) actions.trigger('click');
+            }).appendTo(footer);
+        }
+        ticket.on('cancel',event=>{event.preventDefault();close();});
+        window.addEventListener('hashchange',close);
+        ticket.appendTo(document.body)[0].showModal();
+    },
+
     view: function (id, origin, valid) {
         if (this.viewLoading) return;
         const history = this;
@@ -413,6 +486,10 @@ PosnicPro.kothistory = {
             if (response.type === 'success') {
                 var data = response.data;
 
+                if (origin) {
+                    loader.find('.loadingSpinner').remove();
+                    return history.showHistoryTicket(data,origin,valid);
+                }
                 // Remember which KOT sale is currently being viewed so that
                 // the modal-level Print button can reuse the same logic as
                 // the list toolbar Print icon.
@@ -453,16 +530,7 @@ PosnicPro.kothistory = {
                 $('#kot_view_items_tbody').html(itemsHtml);
 
                 loader.find(".loadingSpinner:first").remove();
-                const modal = $('#kot_view_modal');
-                if (origin) {
-                    // Keep refresh suspended through the entire closing transition.
-                    history.viewLoading = true;
-                    modal.one('hidden.bs.modal',()=>{
-                        history.viewLoading = false;
-                        if (valid()) origin.focus();
-                    });
-                }
-                modal.modal('show');
+                $('#kot_view_modal').modal('show');
             } else {
                 loader.find(".loadingSpinner:first").remove();
                 PosnicPro.alert(response.type, response.message);

@@ -227,3 +227,38 @@ test('a poll keeps the same ticket available until interaction ends and coalesce
     assert.equal(trigger.isConnected,false);
     assert.equal($('#view_kothistory tbody tr').length,50);
 });
+
+test('inspection labels removed dishes, isolates kitchen notes and does not open a live editor',t=>{
+    const {$,history,reply}=setup(t);
+    const win=$('#view_kothistory')[0].ownerDocument.defaultView;
+    const proto=win.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;};
+    proto.close=function(){this.open=false;};
+    reply();
+    const view=$('[data-ticket-view]').first()[0];
+    const show=data=>history.showHistoryTicket(data,view,()=>true);
+    show({sales_id:'K-21',items:[
+        {item_name:'<em>Tea</em>',quantity:2,item_note:'Light ice',item_description:'Unrelated',allergy_note:'No milk'},
+        {item_name:'Extra',item_quantity:0,item_description:'Stock label'},
+        {item_name:'Removed',status:'CANCELED'},
+        {item_name:'Returned',return:true}
+    ]});
+    const ticket=$('#kot-history-detail');
+    assert.equal(ticket.find('em,input').length,0);
+    assert.match(ticket.text(),/<em>Tea<\/em>/);
+    assert.match(ticket.text(),/Light ice/);
+    assert.match(ticket.text(),/No milk/);
+    assert.doesNotMatch(ticket.text(),/Unrelated|Stock label/);
+    assert.equal(ticket.find('[data-inactive]').length,2);
+    assert.match(ticket.text(),/Already Returned/);
+    assert.equal(ticket.find('button').length,2);
+    ticket.trigger('cancel');
+    assert.equal(view.ownerDocument.activeElement,view);
+    show({sales_id:'K-22',order_state:'cancelled',items:[{item_name:'Tea'}]});
+    assert.equal($('#kot-history-detail li[data-inactive]').length,1);
+    $('#kot-history-detail').trigger('cancel');
+    show({sales_id:'K-23',items:[]});
+    assert.match($('#kot-history-detail').text(),/No items/);
+    assert.doesNotMatch($('#kot-history-detail').text(),/No milk/);
+    $('#kot-history-detail').trigger('cancel');
+});
