@@ -21,6 +21,14 @@ test('the European and additional language packs exist with honest review metada
   assert.equal(new Set(config.LANGUAGES.map(l => l.code)).size, config.LANGUAGES.length);
 });
 
+test('shared window titles keep the replaceable brand across language packs', () => {
+  for (const { code } of config.LANGUAGES) {
+    const pack = code === 'en' ? english : require('../languages/' + code + '.json');
+    // This title is shared by the dashboard, search and account windows.
+    assert.match(pack.lang_posnic_title, /Posnic/, code);
+  }
+});
+
 test('Dutch has every current UI key without empty filler values', () => {
   const dutch = require('../languages/nl.json');
   for (const key of Object.keys(english)) assert.ok(dutch[key] && dutch[key].trim(), key);
