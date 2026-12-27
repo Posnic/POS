@@ -107,7 +107,13 @@ function parse(question) {
     /^(?:(?:please|could you|can you)\s+)*(?:add|create|make|set up)\s+(?:(?:a|the|new)\s+)*(?:(?:item|product|catalogue?)\s+)?category(?:\s+(?:(?:called|named)\s+)?(.+?))?[.!?]?$/i.exec(
       text
     );
-  if (category) return { kind: 'category', name: (category[1] || '').trim() };
+  if (category) {
+    const name = (category[1] || '').trim();
+    const explicit = /\bcategory\s+(?:named|called)\s+/i.test(text);
+    const filler =
+      /^(?:please|for (?:us|me|(?:my|our|this|the) (?:shop|store|outlet|branch)))(?:,? please)?$/i;
+    return { kind: 'category', name: !explicit && filler.test(name) ? '' : name };
+  }
   const priceBatch =
     batches.merge_items.parse(text) ||
     batches.cost_prices.parse(text) ||
@@ -248,6 +254,11 @@ function parse(question) {
     itemText = itemText
       .replace(/\s+/g, ' ')
       .trim()
+      .replace(/^((?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product)),\s+/i, '$1 ')
+      .replace(
+        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
+        ' at '
+      )
       .replace(
         /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
         ' '
