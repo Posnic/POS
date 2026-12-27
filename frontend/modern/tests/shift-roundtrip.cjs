@@ -19,34 +19,28 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const browse = async () => {
         await page.focus(picker);
         await press('Enter');
-        await page.waitForSelector(search + ':focus');
+        await page.waitForSelector(search + ':focus',{timeout:7000});
     };
     await page.waitForSelector(picker);
     if(process.argv.includes('--fast-float')){
         await browse();
         // Insert one digit between Select2's immediate and deferred focus.
         await page.evaluate(()=>{
-            $('#choose_register_model').one('select2:close.test',()=>{
+            $('#choose_register_model').one('select2:close.test',()=>queueMicrotask(()=>{
                 const field=document.querySelector('#opening_float');
                 field.focus();
                 field.select();
                 document.execCommand('insertText',false,'1');
-            });
+            }));
         });
         await press('Enter');
         await page.waitForSelector('#opening_float:focus',{timeout:4000});
         const state=await page.$eval('#opening_float',el=>[el.value,el.selectionStart,el.selectionEnd]);
         console.log('STATE fast opening digit',state);
+        assert.deepEqual(state,['1',1,1]);
         await page.keyboard.type('00');
         await capture('fast-entry');
         assert.equal(await page.$eval('#opening_float',el=>el.value),'100');
-        await page.evaluate(()=>{
-            const field=document.querySelector('#opening_float');
-            window.floatEvents=[];
-            for (const name of ['keydown','input','focus','blur','select']){
-                field.addEventListener(name,()=>window.floatEvents.push([name,field.value,field.selectionStart,field.selectionEnd]));
-            }
-        });
         for(let pass=0;pass<25;pass++){
             await browse();await press('Enter');
             await page.waitForSelector(picker+':focus',{timeout:3000});
@@ -55,7 +49,6 @@ module.exports = async function verifyShift(page, { origin, db }) {
             await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
             await page.keyboard.type('100');
             const value=await page.$eval('#opening_float',el=>el.value);
-            if(value!=='100')console.log('STATE float trace',JSON.stringify(await page.evaluate(()=>window.floatEvents.slice(-18))));
             assert.equal(value,'100');
         }
         console.log('STATE 25 register choices with immediate float passed');

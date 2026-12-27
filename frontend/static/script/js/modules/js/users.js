@@ -1297,7 +1297,16 @@ PosnicPro.users = {
                     document.addEventListener('focusin', remember);
                     setTimeout(function () {
                         document.removeEventListener('focusin', remember);
-                        if (next && next.isConnected && document.activeElement === $selection[0]) next.focus();
+                        if (!next || !next.isConnected || !current() || document.activeElement !== $selection[0]) return;
+                        // Numeric fields select all on focus. A digit entered before
+                        // Select2's deferred focus must keep its caret or selection.
+                        if (next !== $float[0] || next.selectionStart == null) {
+                            next.focus();
+                            return;
+                        }
+                        var start = next.selectionStart, end = next.selectionEnd, direction = next.selectionDirection;
+                        next.focus();
+                        if (document.activeElement === next) next.setSelectionRange(start, end, direction);
                     }, 0);
                 });
                 $sel.on('select2:open.registerPicker', function () {
