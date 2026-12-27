@@ -1,0 +1,105 @@
+# Captain simultaneous orders: synthetic reproduction
+
+## Status
+
+Investigation in progress. No customer installation or order was changed. The
+latest customer error, installed versions and LAN/cloud route remain unconfirmed.
+Do not treat this evidence as attribution of the customer incident or completed
+desktop, mobile-device or deployed verification.
+
+## Reproduced write failure
+
+Baseline POS: `6ef6bb2298b6c761a98e5b48af2bbcfeee26353e`.
+Reservation fix already proposed in #2103: `4662920a82eea943045a8c6f1953fd76d9536c6a`.
+
+`api/tests/captain-concurrency.integration.cjs` starts the real Express app and
+an isolated MongoDB, pairs five different synthetic staff/device sessions through
+the real HTTP pairing routes, then submits simultaneous orders to different
+tables with unique idempotency keys. It does not mock reads or writes.
+
+In the baseline matrix, only one first submission succeeded in each batch of
+2, 3 and 5; other submissions returned HTTP 404 with the underlying reservation
+error `Table changed. Refresh and try again.` Replaying once recovered 2, 2
+and 2 sales respectively. The internal reservation miss is 409; the existing
+order controller maps this repository failure to HTTP 404.
+
+With the existing #2103 patch, all 2, 3 and 5 first submissions and replays
+succeeded. Stored counts remained 2, 3 and 5, with one kitchen round line per
+sale and total 100 each. Same-table contention retained exactly one successful
+order. The branch-wide revision couples otherwise independent table claims;
+the patch revalidates definite unsaved reservation misses without retrying sale
+inserts or removing same-table checks. This investigation reuses that patch.
+
+## Reproduced read failure
+
+Actual Captain screens were served from stable `v1.3.77`
+(`b0dfcaa1f585b523afd4f2a8409f562b9cd7c48c`) and pilot `8959c27`.
+Five isolated headless Chrome contexts used real paired grants, eleven stored
+running orders and the same loopback API. Only the four source files changed
+between stable and the pilot were overlaid from their exact Git objects;
+all HTTP API traffic was real. This represents clients sharing a source IP,
+such as cloud traffic behind NAT. It is not a physical LAN or native Android test.
+
+On the reservation-fixed API with its original shared availability budget,
+stable screens initially loaded successfully. After 100 seconds of normal
+floor polling, multiple endpoints returned 429 and opening an order failed.
+The actual visible screen reported `Tables may be out of date. Reconnecting…`
+and `Failed to load orders. Please try again.` The run recorded 199 429
+responses across floor/bill/order/ready endpoints and one ancillary wording
+endpoint. No requests were injected to trigger this; the app polled normally.
+
+The pilot passed the same 100-second workflow, reducing recorded API traffic
+substantially (including order-list reads from 327 successes plus 32 throttles
+to 5 successful reads). This short pass does not establish that five phones
+can share one 1000-request / 15-minute budget indefinitely.
+
+## Additional availability change under test
+
+Only the six named automatic Captain floor GET routes receive a read allowance
+scoped to a server-signed paired Captain session. They retain the existing
+1000 requests / 15-minute limit and shop/IP scope. Token renewal retains the
+same session allowance. Unsigned, expired, altered or foreign credentials,
+password login, pairing, other reads and writes retain the existing key.
+The route still checks authentication, revocation, device and branch access;
+this preliminary budget identity does not authorize anything.
+
+This prevents one phone's polling from consuming its peers' allowances or the
+till's write allowance. It complements the pilot's lower request volume.
+Do not change credential limiters or trust a submitted device header.
+
+## Verified additional-budget results
+
+With the read-budget change, stable Captain passed the same 100-second busy
+floor workflow in all five contexts. All 1450 recorded floor API responses were 200. Ten ancillary wording responses were 403 and are recorded separately;
+this fixture does not grant those permissions.
+
+A controlled limit test then sent 1001 additional reads from one paired phone.
+It reached its own allowance (687 accepted, 314 throttled after earlier polls).
+All four peer phones still read successfully, and the throttled phone could
+still submit a new order successfully. The limit was retained, not removed.
+The 221 focused reservation, order and budget unit/database checks passed.
+
+## Evidence and remaining verification
+
+Private local JSON, logs and screenshots are retained in the task evidence
+directory, separate from source. These contain synthetic records only. No
+tokens or pairing grants are written to evidence. Optional browser inputs are
+`CAPTAIN_WEB_ROOT`, `CAPTAIN_WEB_SHA`, `CAPTAIN_BUSY_MS` (maximum 120000), and
+`CAPTAIN_BUDGET_CHECK=1`. Set `CONCURRENCY_EVIDENCE` to a private JSON output
+path and run `node --test --test-force-exit api/tests/captain-concurrency.integration.cjs`.
+
+Still required: hosted preview, deployed revision
+and workflow verification, actual isolated Windows till, BrowserStack native
+testing, existing-order writes and LAN/cloud comparison. The develop site is
+reachable again, but recent deployment jobs fail at synthetic Business read
+grant seeding; a reachable login page does not prove the latest revision.
+
+## Synchronization and rollout
+
+The new budget key persists no business fields and introduces no sync lane.
+Reservations remain authoritative on the installation accepting the order;
+execution claims must not be replicated as commands. Existing sale and KOT
+data paths remain unchanged. A phone connected to a local till needs the
+corrected till API; a cloud-connected phone needs the corrected cloud API.
+An APK alone cannot correct the branch-wide reservation race. No production
+rollout, main integration or client announcement is authorized by this handoff.
