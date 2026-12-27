@@ -478,6 +478,10 @@ class OrderAlert {
         sound: dataUri(alert === "waiting" ? WAITING() : RECEIVED()),
         pending: this._pending.size,
         saleId: payload && payload.saleId ? String(payload.saleId) : "",
+        // Kitchen deltas use the same chime. Only forward the distinction,
+        // never the dish list or preparation notes, to the alert renderer.
+        ...(alert === 'received' && (payload?.ticket?.changed || payload?.ticket?.cancelled)
+          ? { kitchenChange: true } : {}),
       });
       return true;
     } catch (e) {

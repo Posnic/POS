@@ -319,7 +319,16 @@ module.exports = async function diningEntry(page,{db,origin}) {
                 const reviewed=await tickets.findOne(filter);
                 await page.evaluate(()=>{
                     const p=window.PosnicPro;
-                    window.fractionProbe={lang:document.documentElement.lang,save:p.kotPrint.afterSave,prints:[]};
+                    const probe=window.fractionProbe={lang:document.documentElement.lang,save:p.kotPrint.afterSave,prints:[],events:[],notices:[]};
+                    if(window.electronAPI?.orderAlert){
+                        probe.alert=event=>probe.events.push(event.detail?.kitchenChange);
+                        window.addEventListener('posnic:orders-changed',probe.alert);
+                        probe.toast=window.$.toast;
+                        window.$.toast=function(options){
+                            probe.notices.push([options.heading,options.text]);
+                            return probe.toast.apply(this,arguments);
+                        };
+                    }
                     document.documentElement.lang='de-DE';
                     p.kotPrint.afterSave=id=>window.fractionProbe.prints.push(id);
                 });
@@ -356,10 +365,25 @@ module.exports = async function diningEntry(page,{db,origin}) {
                     assert.deepEqual(record.items[0].allergies,['milk']);
                     assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
                     assert.ok(await page.$eval('.kv2-order footer strong',el=>el.textContent.includes('67,50')));
+                    if(desktop){
+                        await page.waitForFunction(()=>window.fractionProbe.events.includes(true),{timeout:5000});
+                        assert.ok(await page.evaluate(()=>{
+                            const p=window.PosnicPro,probe=window.fractionProbe;
+                            const updated=p.i18n.t('lang_orders_updated','Orders updated');
+                            const online=p.i18n.t('lang_new_online_order','New online order');
+                            return probe.notices.some(([header,text])=>!header && text===updated) &&
+                                !probe.notices.some(([header,text])=>header===online || text===online);
+                        }));
+                        console.log('STATE existing kitchen order change delivered an update notice without an arrival or print claim');
+                    }
                     await snap('floor-saved');
                     console.log('STATE table to floor reduced 0.5 to 0.25, saved 2.25 for 67.50 with one reason and handoff');
                 }finally{
                     await page.evaluate(()=>{
+                        if(window.fractionProbe.alert){
+                            window.removeEventListener('posnic:orders-changed',window.fractionProbe.alert);
+                            window.$.toast=window.fractionProbe.toast;
+                        }
                         document.documentElement.lang=window.fractionProbe.lang;
                         window.PosnicPro.kotPrint.afterSave=window.fractionProbe.save;
                         delete window.fractionProbe;

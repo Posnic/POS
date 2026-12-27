@@ -44,7 +44,8 @@ test('active tables refresh on an arrival and poll only when visible and not edi
   const code=fs.readFileSync('frontend/static/script/js/modules/js/kot.js','utf8');
   const footer=code.slice(code.indexOf('/* Refresh arrivals where staff'));
   const events={},docEvents={};let tick,scheduled,calls=0,visible=true,modal=false;
-  const document={hidden:false,activeElement:null,addEventListener:(k,fn)=>{docEvents[k]=fn;}};
+  let history=false;
+  const document={hidden:false,activeElement:null,getElementById:id=>history&&id==='kot-history-detail',addEventListener:(k,fn)=>{docEvents[k]=fn;}};
   vm.runInNewContext(footer,{document,window:{addEventListener:(k,fn)=>{events[k]=fn;}},
     $:s=>({is:()=>visible,length:s==='.modal.show:visible'&&modal?1:0}),
     PosnicPro:{kot:{refreshTables:q=>{assert.equal(q,true);calls++;}}},
@@ -54,7 +55,8 @@ test('active tables refresh on an arrival and poll only when visible and not edi
   document.hidden=false;modal=true;tick();assert.equal(calls,1);
   modal=false;document.activeElement={tagName:'INPUT'};tick();assert.equal(calls,1);
   document.activeElement=null;visible=false;tick();assert.equal(calls,1);
-  visible=true;tick();assert.equal(calls,2);
+  visible=true;history=true;tick();assert.equal(calls,1);
+  history=false;tick();assert.equal(calls,2);
 });
 
 test('sound save waits for persistence and reports failures instead of claiming success', async () => {
@@ -78,11 +80,11 @@ test('sound save waits for persistence and reports failures instead of claiming 
 test('background ticket refresh preserves the panel on failure, unchanged data, or a changed selection', () => {
   const code=fs.readFileSync('frontend/static/script/js/modules/js/kot.js','utf8');
   const body=code.slice(code.indexOf('loadTableDetails: function'),code.indexOf('    convertTo24Hour:'));
-  let response, writes=0;
-  const node={html:()=>{writes++;},find:()=>node,text:()=>node,show:()=>node,hide:()=>node,length:1};
-  const PosnicPro={kot:{currentTableNumber:'23',buildTableDetailsPanel:()=>'<p>Two rice</p>',initTooltips:()=>{}},
+  let response, writes=0, editing=false, history=false;
+  const node={html:()=>{writes++;},find:selector=>selector.includes('.kot-update-btn')?{length:Number(editing)}:node,text:()=>node,show:()=>node,hide:()=>node,length:1};
+  const PosnicPro={kot:{currentTableNumber:'23',buildTableDetailsPanel:()=>'<p>Two rice</p>',initTooltips:()=>{},initModifyUpdateHandlers(){},updateItemPricesOnLoad(){}},
     get:(_params,ok)=>{response=ok;}};
-  const context={PosnicPro,document:{activeElement:null},console:{log:()=>{}},
+  const context={PosnicPro,document:{activeElement:null,getElementById:id=>history&&id==='kot-history-detail'},console:{log:()=>{}},
     $:s=>s==='.modal.show:visible'?{length:0}:node};
   vm.createContext(context);vm.runInContext('var loaded = ({'+body+'});',context);
   const load=()=>context.loaded.loadTableDetails('23',true);
@@ -90,6 +92,10 @@ test('background ticket refresh preserves the panel on failure, unchanged data, 
   const ticket={type:'success',data:{list:[{id:'one'}],total:1}};
   load();response(ticket);assert.equal(writes,1);
   load();response(ticket);assert.equal(writes,1);
-  load();PosnicPro.kot.currentTableNumber='24';response({...ticket,data:{list:[{id:'two'}],total:1}});
+  const updated={...ticket,data:{list:[{id:'two'}],total:1}};
+  load();editing=true;response(updated);assert.equal(writes,1);
+  editing=false;load();history=true;response(updated);assert.equal(writes,1);
+  history=false;load();PosnicPro.kot.currentTableNumber='24';response(updated);
   assert.equal(writes,1);
+  PosnicPro.kot.currentTableNumber='23';load();response(updated);assert.equal(writes,2);
 });

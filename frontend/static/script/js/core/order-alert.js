@@ -14,7 +14,7 @@
  *
  * TWO SOUNDS, DELIBERATELY DIFFERENT.
  *
- *   received   accepted already, ticket printing. One short chime.
+ *   received   order arrival or kitchen change. One short chime.
  *   waiting    held for approval. An alarm, repeated, until the queue is empty.
  *
  * NOT A DIALOG. The owner's standing rule is that nothing blocks the screen: a
@@ -114,12 +114,16 @@
       ? payload.pending > 1
         ? payload.pending + ' ' + PosnicPro.i18n.t('lang_online_orders_awaiting_approval', 'online orders are waiting to be accepted')
         : PosnicPro.i18n.t('lang_online_order_awaiting_approval', 'An online order is waiting to be accepted')
-      : PosnicPro.i18n.t('lang_online_order_received', 'A new online order came in, and the kitchen ticket is printing');
+      : payload.kitchenChange === true
+        ? PosnicPro.i18n.t('lang_orders_updated', 'Orders updated')
+        : PosnicPro.i18n.t('lang_new_online_order', 'New online order');
 
     try {
       if ($.toast) {
         $.toast({
-          heading: waiting ? PosnicPro.i18n.t('lang_order_waiting', 'Order waiting') : PosnicPro.i18n.t('lang_new_online_order', 'New online order'),
+          // A notification acknowledges the order event only. The printer
+          // reports its own status separately.
+          heading: waiting ? PosnicPro.i18n.t('lang_order_waiting', 'Order waiting') : '',
           text: text,
           icon: waiting ? 'warning' : 'info',
           position: 'bottom-right',

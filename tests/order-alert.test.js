@@ -189,3 +189,39 @@ test('it listens on the process bus the API emits on', () => {
   process.emit('posnic:order-attention', { alert: 'waiting', saleId: 'after-dispose' });
   assert.strictEqual(win.played.length, 1, 'the listener outlived dispose()');
 });
+
+test('desktop edits refresh and chime without claiming an online arrival or a successful print', t => {
+  const vm = require('node:vm');
+  const script = require('node:fs').readFileSync(require.resolve('../frontend/static/script/js/core/order-alert.js'),'utf8');
+  const win = fakeWindow();
+  const alert = new OrderAlert({getWindow:()=>win});
+  t.after(()=>alert.dispose());
+  const notices=[], events=[], sounds=[];
+  let receive;
+  vm.runInNewContext(script,{
+    window:{electronAPI:{orderAlert:{on:handler=>{receive=handler;}}},dispatchEvent:event=>events.push(event.type)},
+    document:{addEventListener(){}},
+    CustomEvent:class {constructor(type){this.type=type;}},
+    Audio:class {play(){sounds.push(this.src);}},
+    PosnicPro:{i18n:{t:(_,fallback)=>fallback}},
+    $:{toast:notice=>notices.push(notice)}
+  });
+  for(const flag of ['changed','cancelled']){
+    alert.handle({alert:'received',saleId:'one',ticket:{[flag]:true,items:[{note:'private'}]}});
+    const event=win.played.at(-1);
+    assert.strictEqual(event.kitchenChange,true);
+    assert.ok(!('ticket' in event));
+    receive(event);
+    assert.strictEqual(notices.at(-1).text,'Orders updated');
+    assert.strictEqual(notices.at(-1).heading,'');
+  }
+  alert.handle({alert:'received',saleId:'two',ticket:{items:[]}});
+  receive(win.played.at(-1));
+  assert.strictEqual(notices.at(-1).text,'New online order');
+  alert.handle({alert:'waiting',saleId:'three',ticket:{changed:true}});
+  receive(win.played.at(-1));
+  assert.strictEqual(notices.at(-1).hideAfter,false);
+  assert.strictEqual(notices.at(-1).heading,'Order waiting');
+  assert.strictEqual(sounds.length,4);
+  assert.deepStrictEqual(events,Array(4).fill('posnic:orders-changed'));
+});
