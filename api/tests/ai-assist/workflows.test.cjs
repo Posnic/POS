@@ -34443,6 +34443,15 @@ test('original bill request opens a two-product checkout basket without assuming
   const chips = await item('C3',{name:'Chips',selling_price:20,unit:'packet'});
   await item('BULK',{name:'Chips',selling_price:80,unit:'kg'});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  const spoken=await ask('Make a receipt for five Pepsi and three packets of chips.');
+  assert.equal(spoken.action?.type,'sale_checkout');
+  const preview=await post('checkout/preview',{lines_text:spoken.action.lines_text});
+  assert.deepEqual(preview.payload.lines.map(l=>[l.item_id,l.qty]),[[String(pepsi),5],[String(chips),3]]);
+  assert.equal(preview.payload.total,260);
+  for(const request of ['Make a receipt for the last sale','Make a receipt for two payments','Reprint receipt 100']){
+    assert.notEqual((await ask(request)).action?.type,'sale_checkout');
+  }
+
   const instruction='Create a bill for 5 Pepsi and 3 packets of chips.';
   const reply = await ask(instruction);
   assert.equal(reply.action?.type,'sale_checkout',JSON.stringify(reply));
