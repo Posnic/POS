@@ -107,10 +107,7 @@ function perAvailabilityKey(req) {
   const match = /^Bearer ([^\s]+)$/i.exec(req.headers?.authorization || '');
   if (!match) return base;
   try {
-    const secret = require('../db/tenant-context').currentSecret(
-      'JWT_SECRET',
-      process.env.JWT_SECRET
-    );
+    const secret = require('../db/tenant-context').currentSecret('JWT_SECRET');
     if (!secret) return base;
     const token = require('jsonwebtoken').verify(match[1], secret, { algorithms: ['HS256'] });
     if (
