@@ -704,12 +704,40 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                     await page.keyboard.press('Tab');
                                     await page.keyboard.press('Tab');
                                     await page.waitForSelector('#captain-payments [data-action=record]:focus',{timeout:3000});
-                                    const recorded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tablePayments/record') &&
+                                    const nextRecord=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tablePayments/record') &&
                                         r.request().method()==='POST',{timeout:12000});
+                                    // Let the real server commit, then drop only the first success callback.
+                                    if(mixed)await page.evaluate(()=>{
+                                        const api=window.PosnicPro,post=api.post;
+                                        api.post=function(options,success,failure,...rest){
+                                            if(!options.url?.endsWith('/tablePayments/record'))
+                                                return post.call(this,options,success,failure,...rest);
+                                            api.post=post;
+                                            return post.call(this,options,()=>failure({status:0}),failure,...rest);
+                                        };
+                                    });
+                                    const recorded=nextRecord();
                                     await page.keyboard.press('Enter');
                                     const result=await (await recorded).json();
                                     assert.ok(result.confirmed);
                                     if(mixed){
+                                        await page.waitForSelector('.cp-pending h3:focus',{timeout:5000});
+                                        const warning=await page.$eval('.cp-pending',el=>el.textContent);
+                                        for(const text of ['do not collect','Guest 2','13,39','5,00','10,00','8,39'])
+                                            assert.ok(warning.includes(text),text);
+                                        assert.equal(await page.$('#captain-payments .cp-balance'),null);
+                                        await snap('mixed-pending');
+                                        await page.keyboard.press('Tab');
+                                        await page.keyboard.press('Tab');
+                                        await page.waitForSelector('#captain-payments [data-action=record]:focus',{timeout:3000});
+                                        const retry=nextRecord();
+                                        await page.keyboard.press('Enter');
+                                        const repeated=await retry;
+                                        assert.equal(repeated.request().postData(),(await recorded).request().postData());
+                                        const confirmed=await repeated.json();
+                                        assert.equal(confirmed.confirmed,result.confirmed);
+                                        assert.deepEqual(confirmed.payments,result.payments);
+                                        console.log('STATE lost payment response recovered with identical request and ledger');
                                         const last=result.payments.at(-1);
                                         assert.deepEqual([last.method,last.amountMinor,last.receivedMinor,last.changeMinor],['Mixed',1339,1839,500]);
                                         assert.deepEqual(last.tenders.map(t=>[t.method,t.amountMinor]),[['Cash',500],['Card',839]]);

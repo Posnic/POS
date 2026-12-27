@@ -248,12 +248,34 @@
     return search + '<div class="cp-guests" role="group" aria-label="' + label + '">' +
       all + rows.join("") + '<p hidden role="status">' + esc(t("No matches.")) + '</p></div>';
   }
+  function pendingDetails(singleTable) {
+    // The saved plan predates the attempt. Its balance may already be settled.
+    if (pending.base !== base())
+      return '<section class="cp-review cp-pending"><h3 role="status">' +
+        esc(t('Return to the original server to confirm this payment.')) + '</h3></section>';
+    const attempt = pending.body;
+    const remaining = plan.guests.filter(g => !g.paid);
+    const guest = Number.isInteger(attempt.guest) ? plan.guests[attempt.guest]?.name :
+      remaining.length === 1 ? remaining[0].name : t('All remaining guests');
+    const row = (label, value) => '<div><span>' + esc(t(label)) +
+      '</span><strong><bdi translate="no">' + esc(value) + '</bdi></strong></div>';
+    const methodLabel = attempt.method === 'Mixed' ? 'Split payment' :
+      attempt.method === 'Upi' ? 'UPI' : attempt.method;
+    return '<section class="cp-review cp-pending"><h3 role="status">' +
+      esc(t(busy ? 'Loading...' : error)) + '</h3>' +
+      (singleTable || !guest ? '' : row('Guest', guest)) +
+      row(methodLabel, money(attempt.amountMinor)) +
+      (attempt.method === 'Mixed' ? tenderRows(attempt.tenders) :
+        attempt.method === 'Cash' ? row('Cash handed over', money(attempt.receivedMinor)) : '') +
+      '</section>';
+  }
   function render(pickGuest = false) {
     if (!dialog) return;
     let body = "";
     const singleTable = plan?.guests?.length === 1 && plan.guests[0].name === 'Table ' + table &&
       !plan.guests[0].paid && plan.guests[0].totalMinor === plan.dueMinor;
-    if (plan) {
+    if (pending && plan) body = pendingDetails(singleTable);
+    else if (plan) {
       body = `<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>`;
       if (!singleTable) body += guestRows();
       if (plan.dueMinor > 0 && !pending)
@@ -274,13 +296,18 @@
       const at = new Date(receipt.at);
       body = `<section class="cp-review cp-receipt"><h3 role="status">${esc(t("Payment recorded"))}${receipt.guestName ? ' · <bdi translate="no">' + esc(receipt.guestName) + '</bdi>' : ''}</h3><div><span>${esc(t("Total"))}</span><strong translate="no">${esc(money(receipt.amountMinor))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(receipt.method === "Mixed" ? "Split payment" : receipt.method === "Upi" ? "UPI" : receipt.method))}</strong></div>${receipt.method === "Mixed" ? tenderRows(receipt.tenders) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(receipt.changeMinor))}</strong></div>` : receipt.method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong translate="no">${esc(money(receipt.receivedMinor))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong translate="no">${esc(money(receipt.changeMinor))}</strong></div>` : ''}${receipt.reference ? `<div><span>${esc(t("Payment reference (optional)"))}</span><strong translate="no">${esc(receipt.reference)}</strong></div>` : ''}<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>${Number.isFinite(at.getTime()) ? `<p translate="no">${esc(at.toLocaleString())}</p>` : ''}${receipt.staff ? `<p translate="no">${esc(receipt.staff)}</p>` : ''}</section>`;
     }
-    dialog.innerHTML = `<header><h2>${esc(t("Collect payment"))} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || table)}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : receipt || plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
+    const title = t(pending ? "Payment details" : "Collect payment");
+    dialog.setAttribute("aria-label", title);
+    dialog.innerHTML = `<header><h2>${esc(title)} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || table)}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error && !pending ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : receipt || pending || plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
 
     if (busy || pending)
       dialog
         .querySelectorAll('input,select,[data-guest],[data-method],[data-action="exact-cash"]')
         .forEach((el) => (el.disabled = true));
     if (!dialog.open || busy) return;
+    focusPayment(pickGuest);
+  }
+  function focusPayment(pickGuest = false) {
     // Review must never focus Record payment. A held Enter must not commit money.
     const target = dialog.querySelector('.cp-review h3') ||
       (pickGuest && dialog.querySelector('#cp-filter, [data-guest][aria-pressed=true]')) ||
@@ -546,13 +573,13 @@
       }
       #captain-payments .cp-balance,#captain-payments .cp-change{flex-wrap:wrap}
       #captain-payments .cp-review h3{font-size:18px;margin:0 0 10px}
+      #captain-payments .cp-pending h3{line-height:1.45;padding:10px 12px;border-inline-start:4px solid var(--theme-primary-color,currentColor);background:var(--theme-bg-secondary,transparent);overflow-wrap:anywhere}
       #captain-payments .cp-review strong{font-variant-numeric:tabular-nums}
       #captain-payments .cp-cash-summary{border:1px solid var(--theme-border-color,#cbd3df)}
     `;
     document.head.append(style);
     dialog = document.createElement("dialog");
     dialog.id = "captain-payments";
-    dialog.setAttribute("aria-label", t("Collect payment"));
     document.body.append(dialog);
     dialog.addEventListener('keydown', e => {
       const filtering = e.target.id === 'cp-filter';
@@ -722,7 +749,8 @@
     } catch {}
     render();
     if (!dialog.open) dialog.showModal();
-    if (!pending) await load();
+    if (pending) focusPayment();
+    else await load();
   }
   async function available() {
     try {

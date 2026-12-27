@@ -87,6 +87,23 @@ test('split cash UPI and card is reviewed and retried as one immutable payment',
  input('Card','amount','200');w.document.querySelector('[data-action=record]').click();assert.equal(w.document.querySelector('.cp-review'),null);
  input('Upi','verified',true);input('Card','verified',true);w.document.querySelector('[data-action=record]').click();assert.match(w.document.querySelector('.cp-review').textContent,/500.00/);assert.match(w.document.querySelector('.cp-review').textContent,/300.00/);assert.match(w.document.querySelector('.cp-review').textContent,/200.00/);assert.match(w.document.querySelector('.cp-review').textContent,/100.00/);assert.equal(records.length,0);
  w.document.querySelector('[data-action=back]').click();assert.equal(w.document.querySelector('[data-tender=Cash][data-field=amount]').value,'500');w.document.querySelector('[data-action=record]').click();w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.equal(records.length,1);assert.equal(records[0].method,'Mixed');assert.equal(records[0].receivedMinor,110000);assert.deepEqual(records[0].tenders.map(t=>t.amountMinor),[50000,30000,20000]);
+ const recovery=()=>{
+  const section=w.document.querySelector('.cp-pending');
+  assert.ok(section,'show the original attempt when confirmation is missing');
+  assert.equal(w.document.activeElement,section.querySelector('h3'));
+  assert.match(section.textContent,/do not collect the money again/);
+  assert.match(section.textContent,/Bill/);
+  assert.doesNotMatch(section.closest('dialog').textContent,/Collect payment/);
+  assert.equal(section.closest('dialog').getAttribute('aria-label'),'Payment details');
+  for(const value of ['500.00','600.00','300.00','200.00'])assert.ok(section.textContent.includes(value));
+  assert.equal(w.document.querySelector('.cp-balance, [data-method], [data-guest], input'),null);
+  assert.equal(w.document.querySelector('footer [data-action=close]').textContent,'Close');
+ };
+ recovery();
+ w.document.querySelector('footer [data-action=close]').click();
+ await w.CaptainPayments.open('1');
+ recovery();
+ assert.equal(records.length,1);
  fail=false;w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.deepEqual(records[1],records[0]);assert.match(w.document.querySelector('.cp-receipt').textContent,/UPI/);assert.equal(w.document.querySelector('[data-action=record]'),null);dom.window.close();
 });
 for(const scenario of ['unallocated cash','fresh verification after editing a reference']){
