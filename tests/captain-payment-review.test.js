@@ -111,6 +111,26 @@ test('split cash UPI and card is reviewed and retried as one immutable payment',
  }
  w.PosnicPro.local.get=current;
  assert.equal(await w.CaptainPayments.resume('not-the-saved-attempt'),false);
+ const key=w.localStorage.key(0), saved=JSON.parse(w.localStorage.getItem(key));
+ assert.equal(original.count,1);
+ for(let i=2;i<=12;i++){
+  saved.plan.table='Terrace '+i;
+  saved.pending.body.request_id='synthetic-'+i;
+  w.localStorage.setItem(key.slice(0,-1)+i,JSON.stringify(saved));
+ }
+ assert.equal(w.CaptainPayments.recovery().count,12);
+ assert.equal(await w.CaptainPayments.resume(original.id),true);
+ const search=w.document.querySelector('#cp-filter');
+ assert.equal(w.document.activeElement,search);
+ assert.equal(w.document.querySelectorAll('[data-recover]').length,12);
+ search.value='RACE 12';search.dispatchEvent(new w.Event('input',{bubbles:true}));
+ assert.equal(w.document.querySelectorAll('[data-recover]:not([hidden])').length,1);
+ const stale=w.document.querySelector('[data-recover]:not([hidden])');
+ w.localStorage.removeItem(key.slice(0,-1)+12);
+ stale.click();
+ assert.equal(records.length,1);
+ assert.equal(w.document.querySelector('dialog').open,false);
+ for(let i=2;i<12;i++)w.localStorage.removeItem(key.slice(0,-1)+i);
  assert.equal(await w.CaptainPayments.resume(original.id),true);
  recovery();
  assert.equal(records.length,1);

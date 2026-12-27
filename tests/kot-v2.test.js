@@ -22,6 +22,29 @@ function setup(){
  return {dom,w,app,calls,effects,errors,sale,click,search:()=>search,close:()=>dom.window.close()};
 }
 test('add again stays in a durable draft, preserves original quantity, sends one additional line',async()=>{const h=setup();h.app.state.selected=h.sale._id;h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('again');h.w.document.querySelector('dialog form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.calls.filter(c=>c.method==='post').length,0);assert.equal(h.sale.items[0].item_quantity,2);assert.equal(h.app.state.draft.items[0].quantity,1);assert.notEqual(h.app.state.draft.items[0].line_id,'original');assert.ok(h.w.localStorage.length);await h.click('send');const sent=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(sent.body.items.length,2);assert.equal(sent.body.items[0].quantity,2);assert.equal(sent.body.items[1].quantity,1);assert.deepEqual(h.effects,['first','sent']);assert.equal(h.app.state.draft,null);h.close();});
+test('table redraws reuse the recovery count until a journal changes or the operator reopens orders',async t=>{
+ const h=setup();
+ t.after(h.close);
+ let reads=0,count=2;
+ h.w.CaptainPayments={recovery(){
+  reads++;
+  return count?{id:'first',label:'Terrace 1',count}:null;
+ }};
+ const action=()=>h.w.document.querySelector('[data-action=resumePayment]');
+ h.app.showDataTablePage();await flush();
+ assert.equal(action().dataset.count,'2');
+ await h.app.refresh();await h.app.refresh();
+ assert.equal(reads,1);
+ count=3;
+ h.w.dispatchEvent(new h.w.StorageEvent('storage',{key:'posnic.payment:test'}));
+ assert.equal(action().dataset.count,'3');
+ count=1;
+ h.w.dispatchEvent(new h.w.Event('captain:payment-unconfirmed'));
+ assert.match(action().textContent,/Terrace 1/);
+ count=0;
+ h.app.showDataTablePage();await flush();
+ assert.equal(action(),null);
+});
 test('off-menu creation validates before writing and never appends a delayed item to a different draft',async()=>{
  const h=setup();
  try{

@@ -181,12 +181,13 @@
       ? plan?.dueMinor || 0
       : plan?.guests[Number(selected)]?.totalMinor || 0;
   const operator = () => mobile() ? '' : String(PosnicPro.local.get('username') || '');
-  function recovery() {
+  function recoveries() {
+    const items = [];
     // Only advertise the original operator's own interrupted counter payments.
     // Older and mobile journals remain available through their table.
     try {
       const user = operator(), scope = branch();
-      if (!user || !scope) return null;
+      if (!user || !scope) return items;
       const prefix = 'posnic.payment:' + base() + ':' + scope + ':';
       for (let i = 0; i < localStorage.length; i++) {
         const name = localStorage.key(i);
@@ -196,16 +197,49 @@
         const attempt = saved?.pending, body = attempt?.body;
         if (attempt?.operator !== user || attempt.base !== base() || body?.branchId !== scope ||
             !body?.request_id || !saved.plan?.id || saved.plan.id !== body.planId ||
+            !Number.isSafeInteger(body.amountMinor) || body.amountMinor <= 0 ||
             !Array.isArray(saved.plan.guests)) continue;
-        return { id: body.request_id, table: name.slice(prefix.length), label: saved.plan.table };
+        const table = name.slice(prefix.length);
+        items.push({ id: body.request_id, table, label: saved.plan.table || table,
+          amount: body.amountMinor, currency: saved.plan });
       }
     } catch {}
-    return null;
+    return items;
+  }
+  function recovery() {
+    const items = recoveries();
+    if (!items.length) return null;
+    const { id, table, label } = items[0];
+    return { id, table, label, count: items.length };
   }
   async function resume(id) {
-    const item = recovery();
-    if (!item || item.id !== id || busy || dialog?.open) return false;
-    return open(item.table, branch(), null, id);
+    if (busy || dialog?.open) return false;
+    const items = recoveries();
+    const current = items.find(item => item.id === id);
+    if (!current) return false;
+    if (items.length === 1) return open(current.table, branch(), null, id);
+
+    // Choosing a row opens the saved attempt. Only Retry can send it.
+    setup();
+    prepareNumbers();
+    const title = t('Payment details');
+    const rows = items.sort((a,b) => String(a.label).localeCompare(String(b.label), locale, { numeric:true }))
+      .map(item => {
+        const policy = CaptainMoney.snapshot(item.currency);
+        const amount = CaptainMoney.format(CaptainMoney.fromMinor(item.amount, policy), policy, locale);
+        return '<button type="button" data-recover="' + esc(item.id) + '"><bdi translate="no">' +
+          esc(item.label) + '</bdi><bdi translate="no">' + esc(amount) + '</bdi></button>';
+      }).join('');
+    dialog.setAttribute('aria-label', title);
+    dialog.innerHTML = '<header><h2>' + esc(title) + ' · ' + items.length +
+      '</h2><button type="button" data-action="close" aria-label="' + esc(t('Close')) + '">×</button></header>' +
+      '<div class="cp-body"><input id="cp-filter" type="search" autocomplete="off" aria-label="' +
+      esc(t('Search')) + '" placeholder="' + esc(t('Search')) + '">' +
+      '<div class="cp-guests cp-recoveries" role="group" aria-label="' + esc(title) + '">' + rows +
+      '<p hidden role="status">' + esc(t('No matches.')) + '</p></div></div>';
+    dialog.showModal();
+    dialog.querySelector('#cp-filter').focus();
+    return true;
   }
   const save = () => {
     try {
@@ -521,6 +555,7 @@
       if ([400, 403, 409, 422].includes(e.status)) {
         pending = null;
         localStorage.removeItem(key);
+        if (!mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
         busy = false;
         await load();
         error =
@@ -538,6 +573,10 @@
     }
   }
   async function close() {
+    if (dialog.querySelector('.cp-recoveries')) {
+      dialog.close();
+      return;
+    }
     reviewing = false;
     dialog.close();
     if (pending && !mobile()) window.dispatchEvent(new Event('captain:payment-unconfirmed'));
@@ -559,6 +598,11 @@
       #captain-payments :focus-visible{outline:2px solid var(--theme-text-primary,#172033)!important;outline-offset:2px}
       #captain-payments .cp-guests{max-height:clamp(106px,28vh,230px);overflow:auto;padding:5px;scroll-padding:5px;margin-bottom:14px}
       #captain-payments .cp-guests button:not([hidden]),#captain-payments .cp-guests>div:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;text-align:start;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+      #captain-payments #cp-filter::placeholder{color:var(--theme-text-secondary,currentColor)!important;opacity:1!important}
+      #captain-payments #cp-filter{margin-bottom:10px}
+      #captain-payments .cp-recoveries{max-height:min(60dvh,414px);margin:0}
+      #captain-payments .cp-recoveries button{min-height:46px;overflow-wrap:anywhere}
+      #captain-payments .cp-recoveries bdi:last-child{flex-shrink:0;font-variant-numeric:tabular-nums}
       #captain-payments .cp-guests [hidden]{display:none}
       #captain-payments .cp-guests button+button{margin-top:4px}
       #captain-payments .cp-guests button[aria-pressed=false]{border-color:transparent}
@@ -612,9 +656,9 @@
     document.body.append(dialog);
     dialog.addEventListener('keydown', e => {
       const filtering = e.target.id === 'cp-filter';
-      if ((filtering || e.target.hasAttribute('data-guest')) && !e.isComposing &&
+      if ((filtering || e.target.matches('[data-guest],[data-recover]')) && !e.isComposing &&
           !e.ctrlKey && !e.altKey && !e.metaKey) {
-        const options = [...dialog.querySelectorAll('[data-guest]:not([hidden]):not(:disabled)')];
+        const options = [...dialog.querySelectorAll(':is([data-guest],[data-recover]):not([hidden]):not(:disabled)')];
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           const index = options.indexOf(e.target);
@@ -649,6 +693,14 @@
       if (reviewing && !busy) { reviewing = false; render(); } else close();
     });
     dialog.addEventListener("click", (e) => {
+      const choice = e.target.closest('[data-recover]');
+      if (choice && !choice.hidden) {
+        const item = recoveries().find(row => row.id === choice.dataset.recover);
+        dialog.close();
+        if (item) open(item.table, branch(), null, item.id);
+        else window.dispatchEvent(new Event('captain:payment-unconfirmed'));
+        return;
+      }
       const action = e.target.closest("[data-action]")?.dataset.action;
       if (action === "exact-cash" && !busy && !pending) {
         const input = dialog.querySelector(method === 'Mixed' ? '[data-tender="Cash"][data-field="received"]' : '#cp-received');

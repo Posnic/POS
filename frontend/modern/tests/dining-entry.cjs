@@ -754,6 +754,69 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                         await snap('resume-payment');
                                         await page.keyboard.press('Enter');
                                         await page.waitForSelector('.cp-pending h3:focus',{timeout:4000});
+                                        await page.keyboard.press('Escape');
+                                        // Only the original attempt may be sent. The list fixtures live in this test origin.
+                                        const original=JSON.parse(request).request_id;
+                                        const extras=await page.evaluate(id=>{
+                                            const keys=Object.keys(localStorage).filter(k=>k.startsWith('posnic.payment:'));
+                                            const key=keys.find(k=>JSON.parse(localStorage.getItem(k))?.pending?.body?.request_id===id);
+                                            const saved=JSON.parse(localStorage.getItem(key));
+                                            const names=[];
+                                            for(let n=1;n<=11;n++){
+                                                const copy=key+'-qa-'+crypto.randomUUID();
+                                                saved.plan.table='Terrace '+n;
+                                                saved.pending.body.amountMinor=3250+n*129;
+                                                saved.pending.body.request_id=crypto.randomUUID();
+                                                localStorage.setItem(copy,JSON.stringify(saved));
+                                                names.push(copy);
+                                            }
+                                            window.dispatchEvent(new Event('captain:payment-unconfirmed'));
+                                            return names;
+                                        },original);
+                                        const viewport=desktop?null:page.viewport();
+                                        try{
+                                            const many=resume+'[data-count="12"]';
+                                            await page.waitForSelector(many,{visible:true,timeout:3000});
+                                            if(viewport)await page.setViewport({width:1024,height:768});
+                                            await page.click(many);
+                                            await page.waitForSelector('#cp-filter:focus',{timeout:3000});
+                                            const options='.cp-recoveries button:not([hidden])';
+                                            assert.equal((await page.$$(options)).length,12);
+                                            await snap('recoveries');
+                                            if(viewport){
+                                                await page.setViewport({width:390,height:740});
+                                                await snap('recoveries-small');
+                                                assert.ok(await page.$eval('.cp-recoveries',el=>{
+                                                    const box=el.getBoundingClientRect();
+                                                    return el.scrollWidth<=el.clientWidth+1 && box.left>=0 &&
+                                                        box.right<=innerWidth && box.bottom<=innerHeight;
+                                                }));
+                                                await page.setViewport({width:1024,height:768});
+                                            }
+                                            await page.keyboard.type('RACE 11');
+                                            assert.equal((await page.$$(options)).length,1);
+                                            await page.keyboard.press('ArrowDown');
+                                            assert.equal(await page.$eval(options+':focus',el=>el.firstElementChild.textContent),'Terrace 11');
+                                            await page.keyboard.press('Escape');
+                                            assert.equal((await page.$$(options)).length,12);
+                                            assert.equal(await page.$eval('#cp-filter:focus',el=>el.value),'');
+                                            await page.keyboard.press('Escape');
+                                            await page.waitForSelector(many+':focus',{timeout:3000});
+                                            await page.keyboard.press('Enter');
+                                            await page.waitForSelector('#cp-filter:focus',{timeout:3000});
+                                            const name=await page.$$eval(options,(rows,id)=>rows.find(row=>row.dataset.recover===id).firstElementChild.textContent,original);
+                                            await page.keyboard.type(name);
+                                            assert.equal((await page.$$(options)).length,1);
+                                            await page.keyboard.press('Enter');
+                                            await page.waitForSelector('.cp-pending h3:focus',{timeout:4000});
+                                            console.log('STATE 12 attempts, mixed case, arrows, Escape twice and keyboard recovery');
+                                        }finally{
+                                            await page.evaluate(names=>{
+                                                for(const key of names)localStorage.removeItem(key);
+                                                window.dispatchEvent(new Event('captain:payment-unconfirmed'));
+                                            },extras);
+                                            if(viewport)await page.setViewport(viewport);
+                                        }
                                         assert.equal(await page.$eval('.cp-pending',el=>el.textContent),warning);
                                         console.log('STATE new dashboard document found the missing paid table through its saved request');
                                         await page.keyboard.press('Tab');

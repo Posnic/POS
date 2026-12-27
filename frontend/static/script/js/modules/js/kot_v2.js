@@ -176,20 +176,30 @@
         }
     }
     let refreshFeedback = '', refreshFeedbackTimer;
-    function paintRecovery() {
+    // Keep only the button summary between redraws. Activation rechecks storage.
+    let recoverySummary;
+    function paintRecovery(refresh = true) {
+        if (refresh) recoverySummary = undefined;
         const bar = root()?.querySelector('.kv2-heading');
         if (!bar || activeScope !== scopeKey()) return;
         const previous = bar.querySelector('[data-action="resumePayment"]');
-        const item = state.draft ? null : window.CaptainPayments?.recovery?.();
-        if (previous && item && previous.dataset.attempt === item.id) return;
+        if (!state.draft && recoverySummary === undefined)
+            recoverySummary = window.CaptainPayments?.recovery?.();
+        const item = state.draft ? null : recoverySummary;
+        if (previous && item && previous.dataset.attempt === item.id && previous.dataset.count === String(item.count)) return;
         previous?.remove();
         if (!item) return;
         const action = document.createElement('button');
         action.type = 'button';
         action.dataset.action = 'resumePayment';
         action.dataset.attempt = item.id;
+        action.dataset.count = String(item.count);
         const label = P.i18n.t('lang_captain_payment_details','Payment details');
-        action.textContent = '⚠ ' + label + (item.label ? ' · ' + item.label : '');
+        action.textContent = '⚠ ' + label + ' · ';
+        const detail = document.createElement('bdi');
+        detail.translate = false;
+        detail.textContent = item.count > 1 ? '(' + item.count + ')' : item.label;
+        action.append(detail);
         action.title = P.i18n.t('lang_captain_payment_uncertain',
             'Payment status is not confirmed. Retry this request; do not collect the money again.');
         action.setAttribute('aria-label', action.textContent + '. ' + action.title);
@@ -313,6 +323,7 @@
         } catch (_) { /* Storage unavailable. The regular floor still works. */ }
     }
     function open(saleId = null) {
+        recoverySummary = undefined;
         emptyRound = null;
         if (activeScope !== scopeKey()) {
             activeScope = scopeKey();
@@ -1051,7 +1062,7 @@
             if (!state.catalogueLoaded) loadCatalogue();
         }
         paintRefreshFeedback();
-        paintRecovery();
+        paintRecovery(false);
         if (desktopTools) {
             root()?.querySelector('.kv2-heading')?.append(desktopTools);
         }
