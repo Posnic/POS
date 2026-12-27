@@ -55133,6 +55133,7 @@ if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and cu
 });
 
 test('hourly gross profit reconciles tax returns costs and scoped statement downloads',async t=>{
+  await useDailyReportClock(t);
   const day=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').startOf('day');
   const at=(hour,ms=0)=>day.clone().hour(hour).add(ms,'ms').toDate();
   const sales=db.collection('sales');
@@ -75809,7 +75810,8 @@ test('earnings formulas preserve the direction of deductions, date and currency'
     assert.equal(expenseBasis(q),undefined,q);
 });
 
-test('gross profit basis survives a trailing request for the margin',async()=>{
+test('gross profit basis survives a trailing request for the margin',async t=>{
+  await useDailyReportClock(t);
   await seedEarnings();
   const margin=await ask("What's last month's gross profit from all sales, not counting any operating costs, just the margin?");
   assert.equal(margin.intent,'gross_margin',margin.answer);
@@ -80274,7 +80276,8 @@ test('offline catalog shortcuts explain the edition instead of blaming the opera
     assert.deepEqual(r.suggestions||[],[]);
   }
 });
-test('daily measures consume the entire request before selecting an unfiltered report',async()=>{
+test('daily measures consume the entire request before selecting an unfiltered report',async t=>{
+  await useDailyReportClock(t);
   const {dailyMeasure}=require('../../src/services/ai-assist-daily-measure');
   for(const q of ['Total sales today','Total sales today in INR','Total de ventas ayer y hoy','Total de ventas hoy en efectivo','Hoy total de ventas de Ana',
     'Qual foi a média por cupom hoje na filial central?', 'Quanto faturamos ontem depois das 17?',
@@ -80415,6 +80418,170 @@ async function useDailyReportClock(t){
   t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(previous,'time_zone')?
     {$set:{time_zone:previous.time_zone}}:{$unset:{time_zone:''}}));
 }
+
+test('paired earnings choices use one receipt basis, preserve the profit type and re-read each period', async (t) => {
+  await setMode('ask');
+  await useDailyReportClock(t);
+  const date = require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const bill = {
+    ...scope,
+    date: date.toDate(),
+    sale_process: 'Add',
+    payment_mode: 'Cash',
+    payment_status: 'Paid',
+    sales_total: 220,
+    items_total: 220,
+    tax: 10,
+    total_companyprice: 40,
+  };
+  const sales = db.collection('sales');
+  await sales.insertMany([
+    bill,
+    { ...bill, training: true },
+    { ...bill, branch_id: otherBranch },
+    { ...bill, license: new ObjectId() },
+  ]);
+  await db.collection('expenses').insertOne({ ...scope, date: date.toDate(), amount: 15 });
+  const earlier = {
+    ...bill,
+    date: date.clone().subtract(1, 'day').toDate(),
+    sales_total: 321,
+    items_total: 321,
+    tax: 0,
+    total_companyprice: 10,
+  };
+  delete earlier._id;
+  for (const [q, reply, profit, value] of [
+    [
+      'What’s the gross takings today before knocking off any running costs?',
+      'show me both',
+      'Gross profit',
+      '170.00',
+    ],
+    ['How much did I earn today?', 'both', 'Net profit', '155.00'],
+  ]) {
+    const first = await ask(q);
+    const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+    const r = await chat(reply);
+    assert.equal(r.answer, 'Today · Recorded sales INR 220.00\n' + profit + ' INR ' + value);
+    assert.deepEqual(r.presentation.rows[0], ['Recorded sales', '220.00']);
+    assert.ok(!r.action && !r.proposal);
+    if (profit === 'Gross profit') await sales.insertOne(earlier);
+    const next = await chat('and yesterday?');
+    assert.equal(next.answer, 'Yesterday · Recorded sales INR 321.00\n' + profit + ' INR 311.00');
+  }
+  assert.equal(await sales.countDocuments({}), 5);
+});
+test('paired earnings choices distinguish question order from named answers and drop unrelated context', async () => {
+  const { totalChoice, resolveTotalChoice } = require('../../src/services/ai-assist-daily-measure');
+  for (const [text, intent] of [
+    ['first', 'gross_profit'],
+    ['sales', 'recorded_total'],
+    ['yes', 'gross_profit'],
+    ['no', 'recorded_total'],
+    ['second', 'recorded_total'],
+  ]) {
+    const initial = await ask('profit before costs yesterday');
+    const r = await post('ask', { question: text, conversation_id: initial.conversation_id });
+    assert.equal(r.intent, intent);
+    assert.equal(r.period, 'yesterday');
+  }
+  const first = await ask('How much did I earn yesterday?');
+  const history = await db
+    .collection('ask_posnic_conversations')
+    .findOne({ _id: new ObjectId(first.conversation_id) });
+  const previous = history.messages.at(-1).payload;
+  assert.equal(resolveTotalChoice(totalChoice('both'), previous, String(otherBranch)), null);
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  await chat('show low stock');
+  assert.ok(!(await chat('both')).paired_sales);
+  for (const text of [
+    'both cash and card',
+    'both yesterday and today',
+    'both for Ana',
+    'show both branches',
+  ])
+    assert.equal(totalChoice(text), null);
+});
+
+test('earnings basis replies keep the prior full day and reload costs and outlet policy', async (t) => {
+  await useDailyReportClock(t);
+  const branches = db.collection('branches');
+  const old = await branches.findOneAndUpdate(
+    { _id: branch },
+    { $set: { pl_include_cashbook: true } }
+  );
+  t.after(() =>
+    branches.updateOne(
+      { _id: branch },
+      Object.hasOwn(old, 'pl_include_cashbook')
+        ? { $set: { pl_include_cashbook: old.pl_include_cashbook } }
+        : { $unset: { pl_include_cashbook: '' } }
+    )
+  );
+  const date = require('moment-timezone')
+    .tz('Asia/Kolkata')
+    .startOf('day')
+    .subtract(1, 'day')
+    .toDate();
+  await db
+    .collection('sales')
+    .insertOne({
+      ...scope,
+      date,
+      sale_process: 'Add',
+      payment_status: 'Paid',
+      payment_mode: 'Cash',
+      sales_total: 220,
+      items_total: 220,
+      total_companyprice: 40,
+      tax: 10,
+    });
+  const first = await ask('sales yesterday');
+  const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  await db.collection('expenses').insertOne({ ...scope, date, amount: 15 });
+  const net = await chat('and after expenses?');
+  assert.equal(net.period, 'yesterday');
+  assert.match(net.answer, /155.00/);
+  assert.match((await chat('before expenses?')).answer, /170.00/);
+  await branches.updateOne({ _id: branch }, { $set: { pl_include_cashbook: false } });
+  assert.match(
+    (await chat('how much did we actually keep?')).answer,
+    /170.00.*\n.*excludes Cash Book/
+  );
+  await branches.updateOne({ _id: branch }, { $set: { pl_include_cashbook: true } });
+  await db
+    .collection('users')
+    .updateOne({ _id: owner }, { $set: { 'access.expense.read': false } });
+  const denied = await chat('after expenses?');
+  assert.match(denied.answer, /permission/);
+  assert.deepEqual(denied.metrics, []);
+  assert.ok(!denied.earnings_export && !denied.presentation);
+});
+test('earnings basis replies do not replace limited receipt lists, tenders or hours with unfiltered totals', async () => {
+  for (const question of [
+    'show yesterday cash sales',
+    'show last 3 sales',
+    'Show gross profit yesterday from 9am to 5pm',
+  ]) {
+    const first = await ask(question);
+    const r = await post('ask', {
+      question: 'and after expenses?',
+      conversation_id: first.conversation_id,
+    });
+    assert.equal(r.intent, 'clarification', r.answer);
+    assert.ok(!r.metrics && !r.earnings_export && !r.presentation);
+  }
+  const { basisReply } = require('../../src/services/ai-assist-income-language');
+  for (const text of [
+    'after expenses for Jamie',
+    'after expenses last year',
+    'after expenses cash only',
+    'send profit after expenses',
+    'exclude rent',
+  ])
+    assert.equal(basisReply(text), null);
+});
 
 test('short daily total choices keep only the immediately requested day and original chat text',async t=>{
   await useDailyReportClock(t);

@@ -1433,7 +1433,21 @@ class AskPosnicController {
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        await platform.saveMessage(
+          req,
+          data.conversation_id,
+          'assistant',
+          preferences.store_conversations && data.suggestions?.length === 2
+            ? {
+                ...data,
+                pending_earnings_pair: {
+                  basis: 'net',
+                  period,
+                  branch: String(req.tenantContext.branchId),
+                },
+              }
+            : data
+        );
         return res.json({ type: 'success', data });
       }
       const expenses = require('../services/ai-assist-expenses');
@@ -2083,15 +2097,24 @@ class AskPosnicController {
         !req.body.period &&
         preferences.store_conversations &&
         daily.totalChoice(question);
+      const basisReply =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        preferences.store_conversations &&
+        !req.body.period &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        require('../services/ai-assist-income-language').basisReply(question);
+      const choiceContext =
+        (selection || basisReply) &&
+        (await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        }));
       const selectedReport =
-        selection &&
-        daily.resolveTotalChoice(
-          selection,
-          await platform.previousAnswer(req, req.body.conversation_id, {
-            requireLastMessage: true,
-          }),
-          String(req.tenantContext.branchId)
-        );
+        choiceContext &&
+        (basisReply
+          ? earnings.refineBasis(basisReply, choiceContext, String(req.tenantContext.branchId))
+          : daily.resolveTotalChoice(selection, choiceContext, String(req.tenantContext.branchId)));
       let requestedProduct = reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
@@ -2817,6 +2840,18 @@ class AskPosnicController {
         !req.body.checkout_draft &&
         !req.body.cart_review &&
         require('../services/ai-assist-order-lines').standaloneQuantity(question.trim());
+      const manualPair =
+        !req.assistAccess.cloud &&
+        req.assistAccess.state === 'community' &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        (followup.costSelection
+          ? 'gross'
+          : earningsRequest
+            ? 'net'
+            : selection === 3 && ['gross', 'net'].includes(choiceContext?.manual_earnings)
+              ? choiceContext.manual_earnings
+              : null);
       const manualQuantity =
         Number.isSafeInteger(manualCount) &&
         manualCount > 0 &&
@@ -2834,6 +2869,7 @@ class AskPosnicController {
       if (
         req.assistAccess?.cloud === false &&
         (saleRequest ||
+          manualPair ||
           manualQuantity ||
           manualDiscount ||
           manualSplit ||
@@ -2884,7 +2920,7 @@ class AskPosnicController {
           task = 'turn PDF line items into a sales quotation or purchase order';
           offer =
             'With Posnic Cloud, you can read a PDF on this device, match its items to your catalog, and review a sales quotation or purchase order before saving.';
-        } else if (earningsRequest) {
+        } else if (earningsRequest || manualPair) {
           task = 'check earnings in chat';
           offer =
             'With Posnic Cloud, AI Assist can check earnings within your reporting permissions.';
@@ -2950,7 +2986,14 @@ class AskPosnicController {
         if (state === 'community' && op?.kind === 'item_tax')
           answer =
             'Nothing changed. Open Inventory → Items.\nEdit the product, choose its tax and save.';
-        if (earningsRequest)
+        if (manualPair === 'gross' || manualPair === 'net') {
+          answer =
+            'Filter Sales History by date for total sales. ' +
+            (manualPair === 'gross'
+              ? 'Gross profit is sales before tax minus the cost of goods sold.'
+              : 'Net profit deducts operating expenses from gross profit.') +
+            '\nTry Cloud for live figures in chat.';
+        } else if (earningsRequest)
           answer =
             'For total sales, check Sales Reports for the period. Net profit accounts for costs and requires financial access. ' +
             answer;
@@ -3027,7 +3070,11 @@ class AskPosnicController {
           req,
           conversation_id,
           'assistant',
-          manualCash ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) } : data
+          manualPair
+            ? { ...data, manual_earnings: manualPair }
+            : manualCash
+              ? { ...data, manual_cash_branch: String(req.tenantContext.branchId) }
+              : data
         );
         return res.json({ type: 'success', data });
       }
@@ -3796,7 +3843,23 @@ class AskPosnicController {
           mode: 'direct',
           conversation_id: conversationId,
         });
-        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.saveMessage(
+          req,
+          conversationId,
+          'assistant',
+          followup.costSelection &&
+            preferences.store_conversations &&
+            data.suggestions?.length === 2
+            ? {
+                ...data,
+                pending_earnings_pair: {
+                  basis: 'gross',
+                  period,
+                  branch: String(req.tenantContext.branchId),
+                },
+              }
+            : data
+        );
         return res.json({ type: 'success', message: 'Next step', data });
       }
       if (
@@ -5845,8 +5908,16 @@ class AskPosnicController {
                 preferences.response_language,
                 period
               )
-            : null
+            : null,
+          followup.includeSales
         );
+        if (
+          followup.expenseRefinement &&
+          intent === 'profit' &&
+          answer.includes_cash_book === false &&
+          answer.metrics?.length
+        )
+          answer.answer += '\nThis outlet excludes Cash Book expenses from profit.';
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
         if (measureRange) period = 'custom';

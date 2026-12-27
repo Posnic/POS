@@ -427,13 +427,24 @@ function totalChoice(text) {
     .replace(/[.!?]+$/u, '')
     .trim();
   if (
-    /^(?:1|first|the first one|primera|la primera|primeira|a primeira|sales|total sales|ventas|las ventas|total de ventas|vendas|as vendas|total de vendas)$/u.test(
+    /^(?:(?:show(?: me)?|give me|compare) )?both(?: of them| please| side by side)?$|^(?:ambos|ambas|los dos|las dos|os dois|as duas)$/u.test(
+      choice
+    )
+  )
+    return 3;
+  if (/^(?:yes|yes please|subtract (?:it|them|product costs)|deduct (?:it|them))$/.test(choice))
+    return 'deduct';
+  if (/^(?:no|no thanks|do not subtract|don't subtract)$/.test(choice)) return 'keep';
+  if (/^(?:first|the first one|1)$/.test(choice)) return 'first';
+  if (/^(?:second|the second one|2)$/.test(choice)) return 'second';
+  if (
+    /^(?:primera|la primera|primeira|a primeira|sales|total sales|ventas|las ventas|total de ventas|vendas|as vendas|total de vendas)$/u.test(
       choice
     )
   )
     return 1;
   if (
-    /^(?:2|second|the second one|segunda|la segunda|a segunda|gross profit|ganancia bruta|utilidad bruta|beneficio bruto|lucro bruto)$/u.test(
+    /^(?:segunda|la segunda|a segunda|gross profit|ganancia bruta|utilidad bruta|beneficio bruto|lucro bruto)$/u.test(
       choice
     )
   )
@@ -442,6 +453,48 @@ function totalChoice(text) {
 }
 
 function resolveTotalChoice(choice, previous, branch) {
+  const pair = previous?.pending_earnings_pair;
+  if (
+    pair &&
+    pair.branch === branch &&
+    previous.suggestions?.length === 2 &&
+    [
+      'today',
+      'yesterday',
+      'week',
+      'last_week',
+      'month',
+      'last_month',
+      'year',
+      'last_year',
+    ].includes(pair.period)
+  ) {
+    const costs = pair.basis === 'gross' && previous.intent === 'clarification';
+    const net = pair.basis === 'net' && previous.intent === 'earnings_choice';
+    if (!costs && !net) return null;
+    const both = choice === 3;
+    const profit =
+      both ||
+      (costs && (choice === 2 || choice === 'deduct')) ||
+      choice === (costs ? 'first' : 'second');
+    const sales =
+      choice === 1 || (costs && choice === 'keep') || choice === (costs ? 'second' : 'first');
+    if (!profit && !sales) return null;
+    const period = pair.period;
+    const when = ['week', 'month', 'year'].includes(period)
+      ? 'this ' + period
+      : period.replace('_', ' ');
+    const measure = profit ? (costs ? 'gross profit' : 'net profit') : 'total sales';
+    return {
+      intent: profit ? (costs ? 'gross_profit' : 'profit') : 'recorded_total',
+      period,
+      receiptBranch: branch,
+      label: 'Show ' + measure + ' ' + when,
+      ...(both ? { includeSales: 'en' } : {}),
+    };
+  }
+  if (choice === 'first') choice = 1;
+  if (choice === 'second') choice = 2;
   const pending = previous?.pending_daily_total;
   if (
     previous?.intent !== 'clarification' ||
@@ -449,7 +502,7 @@ function resolveTotalChoice(choice, previous, branch) {
     pending.branch !== branch ||
     !['es', 'pt', 'en'].includes(pending.locale) ||
     !['today', 'yesterday'].includes(pending.period) ||
-    ![1, 2].includes(choice)
+    ![1, 2, 3].includes(choice)
   )
     return null;
   const { suggestions } = totalFollowup(pending.locale, null, pending.period);
@@ -460,7 +513,8 @@ function resolveTotalChoice(choice, previous, branch) {
     return null;
   return {
     intent: choice === 1 ? 'recorded_total' : 'gross_profit',
-    label: suggestions[choice - 1],
+    label: suggestions[choice === 3 ? 1 : choice - 1],
+    ...(choice === 3 ? { includeSales: pending.locale } : {}),
     period: pending.period,
     receiptBranch: branch,
   };
