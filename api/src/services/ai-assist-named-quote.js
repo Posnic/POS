@@ -70,14 +70,22 @@ async function resolve(req, model, name) {
   return { customer_id: String(records[0]._id), customer_name: records[0].name };
 }
 
-async function fromChat(req, question) {
+async function fromChat(req, question, allowName = false) {
   const quote = parse(question);
   if (quote || !req.body.conversation_id || req.body.cart_review) return quote;
-  // Only an explicit customer and a counted basket can complete this prompt.
+  // A name alone can select a customer, but cannot create a review or sale.
+  const nameOnly =
+    allowName &&
+    question.length <= 210 &&
+    /^(?:customer\s+)?[\p{L}][\p{L}\p{M} .’'-]{0,199}$/iu.test(question) &&
+    !/^(?:cancel|stop|no|not|yes|help|back|skip|clear|reset|undo|exit|close|discard|never mind|do not|don't)\b/i.test(
+      question
+    );
   // Reuse normal identity, pricing, review and approval handling.
   const counted = /^\d+(?:\.\d{1,3})?(?:\s*[x×]\s+|\s+)\S/.test(question);
   if (
     !counted &&
+    !nameOnly &&
     (!/^(?:customer )?.{1,200}? (?:with|for|including|containing) \d+(?:\.\d{1,3})?(?:\s*[x×]\s+|\s+)/i.test(
       question
     ) ||
@@ -96,6 +104,27 @@ async function fromChat(req, question) {
     previous.outlet_id !== String(req.tenantContext.branchId)
   )
     return;
+  if (nameOnly && !previous.customer_id) {
+    const name = question.replace(/^customer\s+/i, '').trim();
+    // Unrelated questions still go through normal routing. Only treat a bare
+    // name as a reply when the operator can see a matching local customer.
+    if (
+      !name ||
+      /^customer$/i.test(name) ||
+      !allowed(req.user, 'customer', 'read') ||
+      req.user?.access?.customer?.read === false
+    )
+      return;
+    const filter = await customerFilter(req.tenantContext, {
+      name,
+      del_status: { $nin: [true, 1, '1'] },
+    });
+    const match = await req.db
+      .collection('customers')
+      .findOne(filter, { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } });
+    if (match) return { name, needsItems: true, expectedCustomer: String(match._id) };
+    return;
+  }
   if (counted && previous.customer_id && previous.customer_name) {
     const items = parse('Quotation for ' + question);
     if (items?.lines_text && !items.name)
