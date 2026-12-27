@@ -211,11 +211,21 @@
 #kot_v2 .kv2-search-row .kv2-searchbar{flex:1;min-width:0}
 #kot_v2 .kv2-search-row>button{flex:none;min-height:44px;white-space:nowrap;font-size:14px;padding:8px 10px}
 #kot_v2 .kv2-menu{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));grid-auto-rows:max-content;gap:10px}
-#kot_v2 .kv2-menu .kv2-product{min-height:150px}
-#kot_v2 .kv2-product-text{padding:9px;gap:6px;flex:1 0 auto}
+#kot_v2 .kv2-menu .kv2-product{min-height:62px;text-align:start;flex-direction:row;align-items:stretch}
+#kot_v2 .kv2-menu .kv2-product:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+#kot_v2 .kv2-menu .kv2-product:is(:hover,:focus-visible){border-color:currentColor;background:var(--theme-table-header-bg)}
+#kot_v2 .kv2-product-meta small,#kot_v2 .kv2-product-text>small{overflow-wrap:anywhere}
+#kot_v2 .kv2-product-meta b{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#kot_v2 .kv2-product-text{padding:8px;gap:4px;flex:1 1 auto}
 #kot_v2 .kv2-product-text>small:empty{display:none}
-#kot_v2 .kv2-product-text strong{min-height:34px}
-#kot_v2 .kv2-product-art,#kot_v2 .kv2-product-art img{height:68px;min-height:68px}
+#kot_v2 .kv2-product-text strong{line-height:1.3;min-height:0}
+#kot_v2 .kv2-category-chips:empty{display:none}
+#kot_v2 .kv2-product-meta{line-height:1.35}
+#kot_v2 .kv2-product-meta small{flex:1 1 4rem}
+#kot_v2 .kv2-product-meta b{margin-inline-start:auto}
+#kot_v2 .kv2-product-meta{margin-block-start:auto}
+#kot_v2 .kv2-product-art{flex:0 0 44px;width:44px;height:auto;min-height:0;font-size:24px}
+#kot_v2 .kv2-product-art img{height:44px;min-height:0;padding:2px}
 #kot_v2 .kv2-heading #posnic-desktop-fab{position:relative;inset:auto;z-index:30;margin-left:0;flex:none}
 #kot_v2 #posnic-desktop-fab .fab-btn{height:38px;min-width:38px;padding:0 10px;box-shadow:none}
 #kot_v2 #posnic-desktop-fab .fab-label{display:none}

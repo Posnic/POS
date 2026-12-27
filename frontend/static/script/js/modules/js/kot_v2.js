@@ -685,11 +685,12 @@
         return state.catalogue.map((item, i) => {
             const name = P.itemName ? P.itemName(item) : item.item_name || item.name || '';
             const photo = typeof item.image === 'string' && item.image !== 'item.svg' && !/default\/item\.svg/.test(item.image) && /^(https?:|\/|static\/)/i.test(item.image) ? item.image : '';
-            const art = photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : item.icon ? esc(item.icon) : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18v13H3zM3 8l4-5h10l4 5M12 8v13M8 3l4 5 4-5"/></svg>';
-            return `<button type="button" data-action="pick" data-index="${i}" class="kv2-product"><span class="kv2-product-art">${art}</span><span class="kv2-product-text"><strong>${esc(name)}</strong><small>${esc([item.plu_code || item.short_code, item.itemid || item.item_code].filter(Boolean).join(' · '))}</small><span class="kv2-product-meta"><small>${esc(item.category_name || '')}</small><b>${esc(money(item.items_selling_price ?? item.selling_price ?? item.item_price ?? item.price ?? 0))}</b></span></span></button>`;
+            const art = photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : item.icon ? esc(item.icon) : '';
+            return `<button type="button" data-action="pick" data-index="${i}" class="kv2-product" tabindex="${i ? -1 : 0}">${art ? `<span class="kv2-product-art" aria-hidden="true">${art}</span>` : ''}<span class="kv2-product-text"><strong>${esc(name)}</strong><span class="kv2-product-meta"><small>${[item.plu_code || item.short_code, item.itemid || item.item_code, item.category_name].filter(Boolean).map(value => `<bdi>${esc(value)}</bdi>`).join(' · ')}</small><b>${esc(money(item.items_selling_price ?? item.selling_price ?? item.item_price ?? item.price ?? 0))}</b></span></span></button>`;
         }).join('');
     }
     function categoriesHTML() {
+        if (!state.category && !state.categories.length) return '';
         return button(PosnicPro.i18n.t('lang_all_items', 'All items'), 'category', 'data-category="" class="' + (!state.category ? 'selected' : '') + '"') + state.categories.map(c => button(c.name, 'category', 'data-category="' + esc(c.id) + '" class="' + (state.category === String(c.id) ? 'selected' : '') + '"')).join('');
     }
     function refreshOpenMenu() {
@@ -709,10 +710,19 @@
             if (!Array.isArray(r.suggestions)) return;
             const catalogue = r.suggestions.map(v => v.data || v).filter(v => !window.PosnicBillingSearch?.expired(v.items_expiry_date));
             const changed = JSON.stringify(catalogue) !== JSON.stringify(state.catalogue);
+            const menu = root()?.querySelector('.kv2-menu');
+            const focused = menu?.querySelector('.kv2-product:focus');
+            const identity = item => item?.item_id || item?.id || item?._id?.$oid || item?._id;
+            const previous = focused && identity(state.catalogue[Number(focused.dataset.index)]);
             state.catalogue = catalogue;
             state.catalogueLoaded = true;
-            const menu = root()?.querySelector('.kv2-menu');
-            if (menu && (!background || changed)) menu.innerHTML = catalogueHTML();
+            if (menu && (!background || changed)) {
+                menu.innerHTML = catalogueHTML();
+                if (focused) {
+                    const index = previous ? catalogue.findIndex(item => identity(item) === previous) : -1;
+                    (menu.children[index] || root().querySelector('#kv2-search'))?.focus();
+                }
+            }
             if (!state.categories.length || background) {
                 const cats = await api('get', 'categories/getCategoryAjaxList', {query: ''}, 12000);
                 if (scope !== scopeKey()) return;
@@ -732,7 +742,9 @@
             `${openPrice ? '<label>Price<input name="price" type="number" min="0.01" step="0.01" required></label>' : '<p>' + esc(money(price)) + '</p>'}<label><lang class="lang_quantity">Quantity</lang><input name="qty" type="number" min="0.001" max="100000" step="any" value="${quantity}" required></label><label><lang class="lang_kot_workspace_note">Kitchen note</lang><textarea name="note" maxlength="500"></textarea></label>` + templates(['No onion', 'Less spicy', 'Less ice'], 'note'),
             form => { addLine({product_id:data.item_id || data.id || data._id?.$oid || data._id,name:data.item_name || data.name || data.items_name,price:openPrice ? Number(form.get('price')) : price,quantity:Number(form.get('qty')),item_description:String(form.get('note') || '')}); }, 'Add to round');
         modal.classList.add('kv2-product-dialog');
-        modal.querySelector(openPrice ? '[name=price]' : '[name=qty]').focus();
+        const first = modal.querySelector(openPrice ? '[name=price]' : '[name=qty]');
+        first.focus();
+        first.select();
         modal.addEventListener('close', () => root()?.querySelector('#kv2-search')?.focus());
     }
     function draftHTML() {
@@ -813,8 +825,56 @@
         startDraft(null, line);
         P.restaurantFeedback?.play(state.draft.items.length === 1 ? 'first' : 'add');
     }
+    function browseDishes(e) {
+        if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey ||
+            activeScope !== scopeKey() || !state.draft || state.draft.intent ||
+            !['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Escape','Home','End'].includes(e.key)) return;
+        const search = root().querySelector('#kv2-search');
+        const menu = root().querySelector('.kv2-menu');
+        if (!menu || !search || (e.target === search && search.value)) return;
+        const tiles = menu.children;
+        if (!tiles.length) return;
+        let target;
+        if (e.target === search) {
+            if (e.key !== 'ArrowDown') return;
+            target = tiles[0];
+        } else {
+            const index = Array.prototype.indexOf.call(tiles, e.target);
+            if (index < 0) return;
+            const style = window.getComputedStyle(menu);
+            const columns = Math.max(1, style.gridTemplateColumns.split(' ').length);
+            const last = tiles.length - 1;
+            if (e.key === 'Escape') target = search;
+            else if (e.key === 'Home') target = tiles[0];
+            else if (e.key === 'End') target = tiles[last];
+            else if (e.key === 'ArrowUp') target = tiles[index - columns] || search;
+            else if (e.key === 'ArrowDown') {
+                if (Math.floor(index / columns) < Math.floor(last / columns))
+                    target = tiles[Math.min(last, index + columns)];
+            } else {
+                const forward = e.key === (style.direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
+                target = tiles[index + (forward ? 1 : -1)];
+            }
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        target?.focus();
+    }
     function bindSearch() {
         const input = $('#kv2-search');
+        const menu = root()?.querySelector('.kv2-menu');
+        if (menu) {
+            menu.addEventListener('focusin', e => {
+                const tile = e.target.closest('.kv2-product');
+                if (!tile) return;
+                const prior = menu.querySelector('[tabindex="0"]');
+                if (prior) prior.tabIndex = -1;
+                tile.tabIndex = 0;
+            });
+            menu.addEventListener('keydown', browseDishes);
+            // Run before autocomplete only when the search is empty.
+            input[0]?.addEventListener('keydown', browseDishes, true);
+        }
         const draft = state.draft;
         const current = () => input[0]?.isConnected && state.draft === draft && activeScope === scopeKey();
         P.kot.bindProductSearch(input, (data, quantity, done) => {
@@ -1264,6 +1324,7 @@ default: return text; } };
             (!selected.max_capacity || confirmedGuests <= selected.max_capacity)) {
             startDraft({ saleId: null, table: selected.tableorder_value, tableId,
                 guests: confirmedGuests, dineType: 'Dine-in' });
+            root()?.querySelector('#kv2-search')?.focus();
             return;
         }
         // An explicit selection must not silently become an unassigned order.
@@ -1332,7 +1393,13 @@ default: return text; } };
                     delete movingDraft.tableConflict;
                     persist();
                     render();
-                } else startDraft(seating);
+                } else {
+                    startDraft(seating);
+                    const search = root()?.querySelector('#kv2-search');
+                    modal.addEventListener('close', () => {
+                        if (search?.isConnected && active === scopeKey() && route === location.hash) search.focus();
+                    }, { once: true });
+                }
             },
             PosnicPro.i18n.t('lang_next', 'Next'),
             movingDraft || null,

@@ -558,6 +558,7 @@ test('reconnecting refreshes the open item picker without changing a pending rou
   const root=h.w.document.getElementById('kot_v2');
   Object.defineProperty(root,'offsetParent',{value:h.w.document.body});
   Object.defineProperty(h.w.document,'hidden',{value:false});
+  root.querySelector('.kv2-product').focus();
   const before=JSON.stringify(h.app.state.draft);
   const requests=[];
   h.w.PosnicPro.get=(opts,done)=>{requests.push(opts.url);done({suggestions:opts.url.startsWith('items/')?[{data:{item_id:'tea',item_name:'Tea',selling_price:65}}]:[]});};
@@ -565,6 +566,7 @@ test('reconnecting refreshes the open item picker without changing a pending rou
   assert.match(root.querySelector('.kv2-menu').textContent,/65/);
   assert.equal(JSON.stringify(h.app.state.draft),before);
   const tile=root.querySelector('.kv2-product');
+  assert.equal(h.w.document.activeElement,tile);
   h.w.dispatchEvent(new h.w.Event('online'));await flush();
   assert.equal(root.querySelector('.kv2-product'),tile);
   assert.equal(requests.filter(x=>x.startsWith('items/')).length,2);
@@ -986,5 +988,73 @@ test('fresh floor checks guest policy, capacity and closing before starting an e
             assert.equal(count.required,true);
             assert.equal(Number(count.value),guests);
         }
+    }
+});
+
+test('menu uses one tab stop, RTL arrows, and leaves autocomplete and typing alone',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {app,w}=h;
+    app.showDataTablePage();
+    await flush();
+    app.state.selected=h.sale._id;
+    await app.refresh();
+    app.state.catalogueLoaded=true;
+    app.state.catalogue=[{item_id:'tea',item_name:'Tea',selling_price:30,image:'item.svg'},
+        {item_id:'juice',item_name:'Orange',selling_price:60,image:'/orange.png'},
+        {item_id:'water',item_name:'Water',selling_price:10,icon:'💧'}];
+    await h.click('add');
+    const doc=w.document;
+    const menu=doc.querySelector('.kv2-menu');
+    assert.equal(doc.querySelector('.kv2-category-chips').childElementCount,0);
+    menu.style.direction='rtl';
+    menu.style.gridTemplateColumns='100px 100px';
+    const search=doc.querySelector('#kv2-search');
+    const key=(key,options={})=>doc.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',
+        {key,bubbles:true,cancelable:true,...options}));
+    assert.equal(menu.children[0].querySelector('.kv2-product-art'),null);
+    assert.equal(menu.children[1].querySelector('img').getAttribute('src'),'/orange.png');
+    assert.match(menu.children[2].textContent,/💧/);
+    search.value='tea';
+    assert.ok(key('ArrowDown'));
+    search.value='';
+    assert.ok(key('ArrowDown',{isComposing:true}));
+    assert.equal(doc.activeElement,search);
+    key('ArrowDown');
+    assert.equal(doc.activeElement,menu.children[0]);
+    key('ArrowLeft');
+    assert.equal(doc.activeElement,menu.children[1]);
+    key('ArrowDown');
+    assert.equal(doc.activeElement,menu.children[2]);
+    assert.equal(menu.querySelectorAll('[tabindex="0"]').length,1);
+    key('Home');
+    assert.equal(doc.activeElement,menu.children[0]);
+    key('End');
+    assert.equal(doc.activeElement,menu.children[2]);
+    key('Escape');
+    assert.equal(doc.activeElement,search);
+    assert.equal(app.state.draft.items.length,0);
+});
+
+test('category controls appear when there is a choice and can reset a stale filter',async t=>{
+    for(const stale of [false,true]){
+        const h=setup();
+        t.after(()=>h.close());
+        const {app,w}=h;
+        app.showDataTablePage();
+        await flush();
+        app.state.selected=h.sale._id;
+        await app.refresh();
+        app.state.catalogueLoaded=true;
+        app.state.category=stale?'old':'';
+        app.state.categories=stale?[]:[{id:'tea',name:'Tea'}];
+        await h.click('add');
+        const bar=w.document.querySelector('.kv2-category-chips');
+        assert.equal(bar.children.length,stale?1:2);
+        assert.equal(bar.firstElementChild.dataset.category,'');
+        if(!stale)assert.equal(bar.lastElementChild.dataset.category,'tea');
+        bar.firstElementChild.click();
+        await flush();
+        assert.equal(app.state.category,'');
     }
 });

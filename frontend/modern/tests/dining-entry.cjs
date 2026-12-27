@@ -226,6 +226,18 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
         await page.waitForSelector('#kot_v2 .kv2-editor',{visible:true,timeout:90000});
         assert.equal(await page.evaluate(()=>sessionStorage.getItem('posnic.seat-choice.v1')),null);
+        await page.waitForSelector('#kv2-search:focus',{timeout:8000});
+        await page.waitForSelector('.kv2-product',{timeout:18000});
+        await page.keyboard.press('ArrowDown');
+        assert.ok(await page.$('.kv2-product:first-child:focus'));
+        await page.keyboard.press('ArrowRight');
+        assert.ok(await page.$('.kv2-product:nth-child(2):focus'));
+        await page.keyboard.press('ArrowDown');
+        assert.ok(await page.$eval('.kv2-product:focus',tile=>Number(tile.dataset.index)>1));
+        await page.keyboard.press('ArrowUp');
+        assert.ok(await page.$('.kv2-product:nth-child(2):focus'));
+        await page.keyboard.press('Escape');
+        assert.ok(await page.$('#kv2-search:focus'));
         assert.ok(await page.evaluate(id=>{
             const draft=window.PosnicPro.kot_v2.state.draft;
             return draft.tableId===id && draft.guests===3 && !draft.items.length && !draft.intent;
@@ -697,12 +709,19 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.click(addRound);
     await page.waitForSelector('#kv2-search:focus');
     await page.waitForSelector('.kv2-product',{timeout:18000});
-    for(let i=0;i<18 && !await page.$('.kv2-product:focus');i++)await page.keyboard.press('Tab');
-    assert.ok(await page.$('.kv2-product:focus'));
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await page.$('.kv2-product:first-child:focus'));
+    const visibleTiles=await page.$$eval('.kv2-product',tiles=>{
+        const bounds=tiles[0].parentElement.getBoundingClientRect();
+        return tiles.filter(t=>t.getBoundingClientRect().top>=bounds.top &&
+            t.getBoundingClientRect().bottom<=bounds.bottom).length;
+    });
+    console.log('STATE visible menu dishes',visibleTiles);
+    await snap('dish-menu');
+    assert.ok(visibleTiles>=6);
     await page.keyboard.press('Enter');
     const qty='.kv2-product-dialog[open] [name=qty]';
     await page.waitForSelector(qty+':focus',{timeout:8000});
-    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
     await page.keyboard.type('2');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.kv2-draft-line',{timeout:8000});
