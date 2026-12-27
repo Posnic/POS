@@ -20,8 +20,16 @@ module.exports=async(page,{db},reload=false)=>{
     const channel=await page.createCDPSession(), attempts=[];
     let paid=0;
     page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/sales')paid++;});
-    await channel.send('Fetch.enable',{patterns:[{urlPattern:'*/sales/hold',requestStage:'Response'}]});
+    const dropCash=process.argv.includes('--lost-held-cash');
+    let dropped=false;
+    await channel.send('Fetch.enable',{patterns:[{urlPattern:'*/sales/hold',requestStage:'Response'},
+        ...(dropCash?[{urlPattern:'*/sales/keyboard-held-cash/*',requestStage:'Response'}]:[])]});
     channel.on('Fetch.requestPaused',async({requestId,request,responseStatusCode})=>{
+        if(dropCash && responseStatusCode===200 && request.method==='POST' &&
+            new URL(request.url).pathname.startsWith('/sales/keyboard-held-cash/')){
+            dropped=true;
+            return channel.send('Fetch.failRequest',{requestId,errorReason:'ConnectionClosed'});
+        }
         if(request.method==='POST' && new URL(request.url).pathname==='/sales/hold'){
             attempts.push({payload:JSON.parse(request.postData),status:responseStatusCode});
             console.log('STATE hold status',responseStatusCode);
@@ -158,8 +166,30 @@ module.exports=async(page,{db},reload=false)=>{
             await page.click(inspect);
             await wait('#collect-held');
             await snap('ready');
-            assert.equal(await submit(),200);
-            await wait('#product-query:focus');
+            if(dropCash){
+                await page.focus('#collect-held');
+                await page.keyboard.press('Enter');
+                await wait('#leave-hold:focus');
+                assert.ok(dropped);
+                assert.match(await page.$eval('#held-alert',el=>el.innerText),/check payment status/i);
+                assert.equal(await page.$('#collect-held:not([hidden]),#edit-held:not([hidden])'),null);
+                await snap('unknown');
+                const refreshed=page.waitForResponse(r=>r.url().includes('/sales/getLatestSales'));
+                await page.keyboard.press(process.argv.includes('--escape-after-loss')?'Escape':'Enter');
+                assert.equal((await refreshed).status(),200);
+                await wait('#parked-list[open] input:focus');
+                await wait('#reload-parked:enabled');
+                assert.equal(await page.$('#parked-list .parked-entry'),null);
+                await page.click('#close-parked');
+                const text=await page.evaluate(()=>document.body.innerText);
+                assert.ok(text.includes(held.sales_id));
+                assert.match(text,/check payment status/i);
+                assert.doesNotMatch(text,/no payment taken/i);
+                console.log('STATE dropped 200, refreshed list and payment warning');
+            }else{
+                assert.equal(await submit(),200);
+                await wait('#product-query:focus');
+            }
             const bill=await sales.findOne({});
             assert.equal(await sales.countDocuments(),1);
             assert.deepEqual(bill._id,held._id);
@@ -178,7 +208,7 @@ module.exports=async(page,{db},reload=false)=>{
                 assert.equal(register.parked_checkout_locks?.length||0,0);
                 console.log('STATE register one entry',Object.keys(rows[0]));
             }
-            await snap('paid');
+            await snap(dropCash?'after-loss':'paid');
             console.log('STATE cash settlement passed');
             return;
         }

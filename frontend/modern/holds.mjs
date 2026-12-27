@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,showPaymentStatus,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -525,6 +525,13 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     // Inspect without leaving the result list. Native modal focus restoration
     // keeps the current query, loaded pages and selected line intact.
     const pendingCash=new Set();
+    // A lost reply can leave a paid ticket in the old list. Refresh on
+    // either Back or Escape without replaying the payment or opening Classic.
+    on(detail,'close',()=>{
+        if(detail.open || !list.open || !pendingCash.has(chosen?.info.id))return;
+        search.focus();
+        load();
+    });
     async function inspectHold(id,trigger){
         if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
         trigger.focus();
@@ -643,6 +650,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
                 }else{
                     pendingCash.add(info.id);
                     alert.textContent=t('lang_payment_unknown','Payment unknown')+' · '+t('lang_check_payment_status','Check payment status');
+                    showPaymentStatus?.([info.number,money(info.total),alert.textContent].join(' · '));
                 }
                 return;
             }
