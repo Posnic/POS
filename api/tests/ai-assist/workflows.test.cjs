@@ -23985,6 +23985,22 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   },null,2));
 });
 
+test('version and account directions stay out of customer records and billing actions',async()=>{
+  await setMode('ask');
+  for (const question of ['How do I find the app version?', 'Where can I see what version of the app I’m using?', 'What is my app version?']) {
+    const result=await ask(question);
+    assert.equal(result.tool,'about',result.answer);
+    assert.match(result.answer,/About Posnic.*\n.*server version/);
+    assert(!result.action&&!result.proposal&&!result.presentation);
+  }
+  for (const question of ['Where can I see my cloud plan?', 'I need to know where to view my cloud plan details.']) {
+    const result=await ask(question);
+    assert.equal(result.intent,'help');
+    assert.match(result.answer,/installation owner/);
+    assert(!result.tool&&!result.action&&!result.proposal&&!result.presentation);
+  }
+});
+
 test('branch settings give concise directions without modifying the outlet',async()=>{
   await setMode('ask');
   const branches=db.collection('branches'),before=await branches.findOne({_id:branch});
