@@ -155,6 +155,7 @@
         if (!dialog) return;
         renderedOrders=undefined;
         dialog.replaceChildren();
+        var singleActions;
         var heading=text('lang_pending_submissions','Pending submissions','h4');
         heading.id='desktop-recovery-title';dialog.appendChild(heading);
         dialog.dir=document.documentElement.dir || 'ltr';
@@ -165,7 +166,7 @@
             notice.setAttribute('role','alert');
             dialog.appendChild(notice);
         }
-        dialog.appendChild(text('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.','p','text-muted'));
+        dialog.appendChild(text('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.','p'));
         try {
             var saved=entries(), locale=reviewLocale();
             renderedOrders=signature(saved);
@@ -212,16 +213,27 @@
                 var send=text('lang_retry','Retry','button','btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
                 send.addEventListener('click',function(){retry(entry);});actions.append(send,visibilityButton(entry));
                 section.appendChild(actions);dialog.appendChild(section);
+                if (saved.length === 1) {
+                    section.classList.remove('mb-3');
+                    singleActions = actions;
+                }
             });
             if (hidden.length) dialog.appendChild(archive);
         } catch(error) { dialog.appendChild(node('p',error.message,'text-danger')); }
-        var close=text('lang_close','Close','button','btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
+        var close=text('lang_close','Close','button','btn btn-outline-secondary');
+        close.type='button';
+        close.style.cssText='min-height:44px;color:inherit;background:transparent;border-color:currentColor;';
+        close.addEventListener('click',function(){dialog.close();});
+        // One visible request needs only one action row. Keep Close outside
+        // the list for multiple or hidden requests and preserve tab order.
+        if (singleActions) close.style.marginInlineStart = 'auto';
+        (singleActions || dialog).appendChild(close);
         if(PosnicPro.i18n && PosnicPro.i18n.apply)PosnicPro.i18n.apply(dialog);
     }
     function show() {
         if(!dialog){
             dialog=node('dialog');dialog.id='desktop-order-recovery';dialog.setAttribute('aria-labelledby','desktop-recovery-title');
-            dialog.style.cssText='width: min(600px, calc(100% - 32px));max-height:85vh;overflow:auto;border:1px solid var(--theme-border-color,#adb5bd);color:var(--theme-text-primary,#222);background:var(--theme-card-bg,#fff);border-radius:12px;padding:24px;';
+            dialog.style.cssText='width: min(600px, calc(100% - 32px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;border:1px solid var(--theme-border-color,#adb5bd);color:var(--theme-text-primary,#222);background:var(--theme-card-bg,#fff);border-radius:12px;padding:clamp(12px,3vh,24px);';
             document.body.appendChild(dialog);
         }
         render();if(!dialog.open)dialog.showModal();

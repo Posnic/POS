@@ -303,3 +303,17 @@ for (const field of ['server','branch','user']) {
   assert.deepEqual(attempts,[]);
  });
 }
+
+test('a single submission keeps Close on the same row after Retry and Hide',t=>{
+ const a=app();
+ t.after(()=>a.dom.window.close());
+ a.recovery.show();
+ const dialog=a.w.document.querySelector('dialog');
+ const buttons=Array.from(dialog.querySelectorAll('button'));
+ assert.deepEqual(buttons.map(b=>b.textContent),['Retry','Hide','Close']);
+ assert.ok(buttons.every(b=>b.parentNode===buttons[0].parentNode));
+ buttons[2].click();
+ assert.equal(dialog.open,false);
+ assert.equal(a.calls.length,0);
+ assert.equal(a.journal.pending().length,1);
+});
