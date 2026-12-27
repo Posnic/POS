@@ -614,6 +614,36 @@ class RegisterRepository {
 
       if (isReplica(document))
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+      // Freeze the outlet scale when opening. Resuming or closing a till
+      // must not reinterpret the journal using a later currency setting.
+      const branches = await this.model.getCollection('branches');
+      const branch = await branches.findOne(
+        { _id: branchIdToSave, license: licenseToSave },
+        {
+          projection: {
+            cash_register_enable: 1,
+            register: 1,
+            currency: 1,
+            currencyCode: 1,
+            currency_code: 1,
+            currencyDigits: 1,
+            currency_digits: 1,
+            currency_text: 1,
+            currency_type: 1,
+          },
+        }
+      );
+      if (!branch || branch.cash_register_enable === false)
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      // Older Community fixtures may predate the list. An explicit list is authoritative.
+      const configured = Array.isArray(branch.register)
+        ? branch.register.find(
+            (row) => String(row.register_id || row.id || row._id) === String(registerId)
+          )
+        : null;
+      if (Array.isArray(branch.register) && !configured)
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
@@ -690,33 +720,6 @@ class RegisterRepository {
         };
       }
 
-      // Freeze the outlet scale when opening. Resuming or closing a till
-      // must not reinterpret the journal using a later currency setting.
-      const branches = await this.model.getCollection('branches');
-      const branch = await branches.findOne(
-        { _id: branchIdToSave, license: licenseToSave },
-        {
-          projection: {
-            register: 1,
-            currency: 1,
-            currencyCode: 1,
-            currency_code: 1,
-            currencyDigits: 1,
-            currency_digits: 1,
-            currency_text: 1,
-            currency_type: 1,
-          },
-        }
-      );
-      if (!branch) return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
-      // Older Community fixtures may predate the list. An explicit list is authoritative.
-      const configured = Array.isArray(branch.register)
-        ? branch.register.find(
-            (row) => String(row.register_id || row.id || row._id) === String(registerId)
-          )
-        : null;
-      if (Array.isArray(branch.register) && !configured)
-        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       if (data.may_open === false)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const { currencyCode, currencyDigits } = policy(branch);

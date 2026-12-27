@@ -1329,3 +1329,23 @@ test('a changed cashier assignment takes effect before checkout or resume', asyn
   assert.equal((await resume()).statusCode, 403);
   assert.deepEqual(await shifts.findOne(key), before);
 });
+
+test('turning off drawers blocks opening and handoff but permits reconciliation', async () => {
+  const f = await fixture();
+  const shifts = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const before = await shifts.findOne(key);
+  const request = { cash_register_id: f.sessionId, lock_device_id: 'till-a' };
+  const branch = { _id: new ObjectId(f.branchId) };
+  await db.collection('branches').updateOne(branch, { $set: { cash_register_enable: false } });
+  for (const register of [before.register_id, new ObjectId()]) {
+    const result = await f.repository.registeraddInsert({
+      register_Id: String(register), lock_device_id: 'till-b', opening_float: '10',
+    });
+    assert.equal(result.statusCode, 403);
+  }
+  assert.deepEqual(await shifts.findOne(key), before);
+  assert.equal(await shifts.countDocuments(), 1);
+  assert.equal((await f.repository.registercloseUpdate(request)).data.closing_expected, 100);
+  assert.equal((await shifts.findOne(key)).register_status, 'Closed');
+});
