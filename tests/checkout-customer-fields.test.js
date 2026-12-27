@@ -182,3 +182,40 @@ test('Classic protects checkout controls across branch and permission changes', 
     assert.deepEqual(Object.keys(settings.receiptPreferenceChanges()), []);
     dom.window.close();
 });
+
+test('customer state excludes missing defaults but keeps saved regions and ignores late replies', t => {
+    const {window:w}=new JSDOM('<select id="customer_state"></select>', {runScripts:'outside-only'});
+    t.after(()=>w.close());
+    w.$=jquery(w);
+    const replies=[];
+    const defaults={};
+    w.PosnicPro={customers:{},local:{get:key=>defaults[key]},get:(_,done)=>replies.push(done)};
+    const src=read('static/script/js/modules/js/customers.js');
+    const start=src.indexOf('loadSelectCustomerState: function');
+    const load=w.eval('({'+src.slice(start,src.indexOf('validForm: function',start))+'}).loadSelectCustomerState');
+    const state=w.document.querySelector('select');
+    const reply=()=>replies.pop()({data:{stateJsonArray:['Québec','Ontario']}});
+    for(const missing of [null,undefined,'null',' undefined ', '  ']){
+        defaults.state_setting=missing;
+        defaults.edit_customer_state=missing;
+        for(const mode of ['add','clear','edit']){
+            load(1,mode);
+            reply();
+            assert.equal(state.value,'');
+            assert.equal(state.options.length,3);
+        }
+    }
+    defaults.state_setting='  QUÉBEC ';
+    load(1,'clear');
+    reply();
+    assert.equal(state.value,'Québec');
+    load(1,'add');
+    defaults.edit_customer_state='தமிழ்நாடு';
+    load(2,'edit');
+    reply();
+    reply();
+    assert.equal(state.value,'தமிழ்நாடு');
+    load(3,'oneChange');
+    reply();
+    assert.equal(state.value,'');
+});

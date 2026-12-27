@@ -679,6 +679,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.evaluate(()=>window.PosnicPro.customers.showAdd());
     const countryField='#customer_country';
     await page.waitForFunction(()=>document.querySelector('#customer_country')?.options.length>10,{timeout:15000});
+    await page.waitForFunction(()=>document.querySelector('#customer_state')?.options.length>0,{timeout:15000});
+    const stateValues=await page.$eval('#customer_state',field=>[
+        field.value,field.nextElementSibling.querySelector('.select2-selection__rendered').textContent.trim()
+    ]);
+    for(const text of stateValues)assert.doesNotMatch(text,/^(null|undefined)$/i);
+    console.log('STATE customer region has no missing-value placeholder');
     const previousCountry=await page.$eval(countryField,field=>{
         const panel=field.closest('[role=tabpanel]');
         if(panel?.hidden)document.getElementById(panel.getAttribute('aria-labelledby'))?.click();

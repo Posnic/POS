@@ -907,6 +907,10 @@ PosnicPro.customers = {
         PosnicPro.customers.stateRequest = request;
         var selectedState = action === 'edit' ? PosnicPro.local.get('edit_customer_state') :
             (action === 'add' || action === 'clear') ? PosnicPro.local.get('state_setting') : '';
+        // Older tills stringify missing address fields in local storage. Do
+        // not turn those placeholders into selectable or submitted regions.
+        selectedState = String(selectedState ?? '').trim();
+        if (selectedState === 'null' || selectedState === 'undefined') selectedState = '';
         var params = {
             url: 'setting/getJSONState',
             data: {id: id}
@@ -918,9 +922,9 @@ PosnicPro.customers = {
             (response.data.stateJsonArray || []).forEach(function (state) {
                 stateSelect.append(new Option(state, state));
             });
-            var match = Array.from(stateSelect[0].options).find(function (option) { return option.value.trim().toLowerCase() === String(selectedState || '').trim().toLowerCase(); });
+            var match = Array.from(stateSelect[0].options).find(function (option) { return option.value.trim().toLowerCase() === selectedState.toLowerCase(); });
             if (!match && selectedState) stateSelect.append(new Option(selectedState, selectedState));
-            stateSelect.val(match ? match.value : (selectedState || '')).trigger('change.select2');
+            stateSelect.val(match ? match.value : selectedState).trigger('change.select2');
             (PosnicPro.customers.customer_phone || { setCountry: function () {} }).setCountry(response.data.countrySortName);
             if (action === 'edit' && savedPhone !== undefined) PosnicPro.customers.setPhone(savedPhone);
         }, function (xhr) {
