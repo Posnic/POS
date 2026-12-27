@@ -49,6 +49,8 @@ function parse(question) {
 
 function pendingRate(req, last) {
   if (
+    typeof req.body.conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
     last?.intent !== 'catalog_review' ||
     last.catalog_kind !== 'item_tax' ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
@@ -340,6 +342,8 @@ async function confirm(
 }
 async function pendingPriceItem(req, last) {
   if (
+    typeof req.body.conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
     last?.intent !== 'catalog_review' ||
     last.catalog_kind !== 'item_tax' ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
@@ -355,7 +359,7 @@ async function pendingPriceItem(req, last) {
       session: access.session(req),
       state: 'pending',
       'op.kind': 'item_tax',
-      conversation_id: req.body.conversation_id,
+      conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
       expires: { $gt: new Date() },
     },
     { projection: { itemId: 1 } }
