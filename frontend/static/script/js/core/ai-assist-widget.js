@@ -6168,7 +6168,7 @@ $(function () {
                     const button=confirm=$('<button type="button" class="assist-inline-action">')
                         .text('Record refund · '+amount).insertBefore(receipts);
                     if(quote.split_payment===true){
-                        splitNote.text('Split payment. Recording this return does not transfer funds.').prop('hidden',false).insertBefore(button);
+                        splitNote.text(i18n.t('lang_split_payment', 'Split payment')+' · '+i18n.t('lang_assist_return_funds', 'Recording a return does not transfer funds. Verify repayment separately.')).prop('hidden',false).insertBefore(button);
                         button.attr('aria-describedby',splitNote[0].id);
                     }else splitNote.prop('hidden',true);
                     const recovery={check,focus:()=>{
@@ -6186,7 +6186,6 @@ $(function () {
                         form?.remove();button.remove();
                         returnTables.get(payload)?.remove();
                         returnTables.delete(payload);
-                        if(quote.split_payment===true)splitNote.text('Verify repayment separately. The original payment split stays on the receipt.');
                         status.text('Refund recorded · '+amount+
                             (quote.stock_effects?.some(e=>e.damaged)?' · Damaged units kept out of stock.':''));
                         const link=recordLink(receipts.prop('hidden',false),'#/sales/'+result.sale_id+'/returnprint','')
