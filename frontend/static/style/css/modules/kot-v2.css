@@ -450,3 +450,31 @@
     align-items:baseline;
     gap:2px 12px;
 }
+
+/* A visit from the till starts on the floor until a bill is selected. */
+#kot_v2 .kv2-floor-view { grid-template-columns:minmax(0,1fr); }
+#kot_v2 .kv2-floor-view .kv2-grid {
+    grid-template-columns:repeat(auto-fill,minmax(min(100%,9.6rem),1fr));
+    max-height:none;
+}
+#kot_v2 .kv2-floor-view .kv2-table {
+    min-height:88px; gap:3px; padding:10px 12px; text-align:start;
+    flex-direction:row; flex-wrap:wrap; align-content:center; align-items:baseline;
+    justify-content:space-between; overflow-wrap:anywhere;
+}
+#kot_v2 .kv2-floor-view .kv2-table > :is(strong,.kv2-reference,small:not([data-elapsed])) { flex-basis:100%; }
+#kot_v2 .kv2-floor-view .kv2-table > strong { font-size:17px; }
+#kot_v2 .kv2-floor-view .kv2-table small { font-size:12px; }
+#kot_v2 .kv2-floor-view .kv2-floor > header { gap:.75rem; flex-wrap:wrap; }
+@media (min-width: 960px) {
+    #kot_v2 .kv2-floor-view .kv2-floor { display:grid; grid-template-columns:1fr 1.4fr; gap:12px 24px; }
+    #kot_v2 .kv2-floor-view .kv2-floor > :is(.kv2-grid,.kv2-floor-empty) { grid-column:1/-1; }
+    #kot_v2 .kv2-floor-view .kv2-floor > header { margin:0; justify-content:flex-start; }
+    #kot_v2 .kv2-floor-view .kv2-floor > nav { margin:0; width:100%; justify-self:end; }
+}
+#kot_v2 .kv2-floor-view nav { max-inline-size:32rem; flex-wrap:wrap; }
+#kot_v2 .kv2-floor-view nav button { min-inline-size:fit-content; }
+#kot_v2 .kv2-floor-view button:focus-visible { outline:3px solid currentColor; outline-offset:-3px; }
+#kot_v2 .kv2-heading [data-action="new"][aria-keyshortcuts="F2"]::after {
+    content:"F2"; margin-inline-start:.5rem; border:1px solid currentColor; border-radius:4px; padding:0 .3rem;
+}

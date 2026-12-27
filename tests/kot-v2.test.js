@@ -862,3 +862,47 @@ test('the selected bill keeps its public order number without exposing a databas
     assert.equal(heading().querySelector('.kv2-reference'),null);
     assert.equal(heading().textContent.includes(sale._id),false);
 });
+
+test('a list route from the till shows the floor, keeps table filters focused and protects the seating draft',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {app,w,calls}=h;
+    const doc=w.document;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    app.showDataTablePage('kot_v2');
+    await flush();
+    assert.equal(app.state.selected,null);
+    assert.equal(doc.querySelector('.kv2-unavailable,.kv2-order'),null);
+    assert.ok(doc.querySelector('.kv2-floor-view [data-value="all"][aria-pressed="true"]'));
+    assert.ok(doc.querySelector('[data-action="new"][aria-keyshortcuts="F2"]'));
+    assert.equal(calls.some(c=>c.url==='sales/kot_v2'),false);
+    doc.querySelector('[data-value=available]').click();
+    await flush();
+    assert.equal(doc.activeElement.dataset.value,'available');
+    doc.querySelector('[data-table=t7]').click();
+    await flush();
+    assert.equal(doc.activeElement.name,'guests');
+    const modal=doc.querySelector('dialog');
+    modal.querySelector('[name=guests]').value='3';
+    const get=w.PosnicPro.get;
+    w.PosnicPro.get=(o,done,fail)=>o.url==='captain/v1/tables'?
+        get(o,reply=>{reply.data.tables[1].status='occupied';reply.data.tableRequired=false;done(reply);},fail):get(o,done,fail);
+    modal.querySelector('[type=submit]').click();
+    await flush();
+    assert.equal(modal.querySelector('[name=guests]').value,'3');
+    assert.equal(modal.querySelector('[name=table]:checked'),null);
+    assert.equal(modal.querySelector('[value=t7]').disabled,true);
+    assert.equal(doc.activeElement.name,'custom');
+    assert.match(modal.querySelector('[role=alert]').textContent,/Table 7/);
+    assert.equal(app.state.draft,null);
+    modal.querySelector('[data-close]').click();
+    doc.querySelector('[data-table=t7]').click();
+    await flush();
+    const stale=doc.querySelector('dialog[open]') || doc.querySelector('dialog');
+    assert.match(stale.querySelector('[role=alert]').textContent,/Unavailable/);
+    stale.querySelector('[type=submit]').click();
+    await flush();
+    assert.equal(app.state.draft,null);
+    assert.match(stale.querySelector('[role=alert]').textContent,/Choose a table/);
+    assert.equal(calls.some(c=>c.method!=='get'),false);
+});

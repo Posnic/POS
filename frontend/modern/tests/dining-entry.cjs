@@ -78,7 +78,13 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await visit(true,409);
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     try{
-        await page.waitForSelector('#kot_v2 .kv2-floor',{visible:true,timeout:90000});
+        await page.waitForSelector('#kot_v2 .kv2-floor-view',{visible:true,timeout:90000});
+        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy);
+        assert.equal(await page.$('#kot_v2 .kv2-unavailable'),null);
+        await page.keyboard.press('F2');
+        await page.waitForSelector('dialog.kv2-seating-dialog[open]');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('dialog.kv2-seating-dialog',{hidden:true});
     }finally{
         console.log('STATE floor entry',JSON.stringify(await page.evaluate(()=>({
             ready:!!document.querySelector('.kv2-floor'),
@@ -131,6 +137,61 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {floor_closed_at:now},{dine_type:'Take away'},{branch_id:new shop._id.constructor()},
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
     const count=await tickets.countDocuments();
+    await visit(true,409);
+    // A second till claims the selected table before guests are confirmed.
+    const tables=db.collection('tableorder');
+    const seats=['Patio 14','Garden 2','Terrace 3'].map(tableorder_value=>({
+        _id:new shop._id.constructor(),license:shop.license,branch_id:shop._id,tableorder_value
+    }));
+    const seatScope={license:shop.license,branch_id:shop._id,_id:{$in:seats.map(row=>row._id)}};
+    const claimedTicket={...base,_id:new shop._id.constructor(),table_number:seats[0].tableorder_value,
+        sales_id:'QA-seat-'+String(seats[0]._id).slice(-6)};
+    try{
+        await tables.insertMany(seats);
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        const floor='#kot_v2 .kv2-floor-view';
+        const seat=floor+' [data-table="'+seats[0]._id+'"]';
+        await page.waitForSelector(seat,{visible:true,timeout:90000});
+        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy);
+        assert.equal(await page.$('#kot_v2 .kv2-unavailable,#kot_v2 .kv2-order'),null);
+        await snap('floor-start');
+        await page.click(floor+' [data-value=available]');
+        await page.waitForSelector(floor+' [data-value=available]:focus');
+        await page.click(seat);
+        const modal='dialog.kv2-seating-dialog[open]';
+        await page.waitForSelector(modal+' [name=guests]:focus');
+        await page.keyboard.type('3');
+        await tickets.insertOne(claimedTicket);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('.kv2-seating-dialog [role=alert]')?.textContent.includes('Patio 14'));
+        assert.ok(await page.$(modal+' [name=custom]:focus'));
+        assert.equal(await page.$eval(modal+' [name=guests]',el=>el.value),'3');
+        assert.equal(await page.$(modal+' [name=table]:checked'),null);
+        assert.ok(await page.$(modal+' [name=table][value="'+seats[0]._id+'"]:disabled'));
+        assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft),null);
+        await snap('floor-conflict');
+        await page.keyboard.down('Shift');
+        try { await page.keyboard.press('Tab'); } finally { await page.keyboard.up('Shift'); }
+        await page.waitForSelector(modal+' [name=table]:focus');
+        await page.keyboard.press('Space');
+        const replacement=await page.$eval(modal+' [name=table]:checked',field=>field.value);
+        assert.notEqual(replacement,String(seats[0]._id));
+        assert.equal(await page.$eval(modal+' [role=alert]',node=>node.textContent),'');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#kot_v2 .kv2-editor',{visible:true});
+        assert.ok(await page.evaluate(id=>{
+            const draft=window.PosnicPro.kot_v2.state.draft;
+            return draft.tableId===id && draft.guests===3 && !draft.items.length && !draft.intent;
+        },replacement));
+        await page.click('#kot_v2 [data-action=discard]');
+        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft);
+        console.log('STATE keyboard replacement table kept three guests, empty test draft discarded');
+        assert.equal(await tickets.countDocuments(),count+1);
+        console.log('STATE floor route, available filter focus, occupied table refused, guests retained and no draft');
+    }finally{
+        await tickets.deleteOne({_id:claimedTicket._id,license:shop.license,branch_id:shop._id});
+        await tables.deleteMany(seatScope);
+    }
     await visit(true,409);
     // Only the isolated local dining fixture reaches this point. Insert a
     // known oldest order that a first-page-only history cannot discover.
@@ -348,6 +409,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         assert.ok(compact.fullWidth && compact.aligned && compact.gap>=8 && compact.fits);
         await page.setViewport({width:390,height:844});
         await snap('occupied-phone');
+        await page.$eval('.table-orders nav > button',button=>button.previousElementSibling.focus());
+        await page.waitForSelector(rows+':focus');
         const dir=await page.evaluate(()=>{
             const html=document.documentElement, previous=html.dir;
             html.dir='rtl';
