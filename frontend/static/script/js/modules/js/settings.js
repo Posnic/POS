@@ -65,13 +65,14 @@ PosnicPro.settings = {
         if (teamTab) key = 'salesteam';
         var openWording = key === 'wording';
         if (openWording) key = 'general';
-        var openPrinters = key === 'printers';
-        if (openPrinters) key = 'general';
         var openReceiptDesign = key === 'print';
         var openPrinterSettings = key === 'printers';
         if (openReceiptDesign || openPrinterSettings) key = 'general';
+        // Starting a second Bootstrap transition before the remembered tab
+        // finishes opening can leave both panes visible under one heading.
+        var explicitTab = openReceiptDesign || openPrinterSettings || openWording;
         if (!$('#settings').is(':visible')) {
-            PosnicPro.settings.showDataTablePage();
+            PosnicPro.settings.showDataTablePage(explicitTab);
         }
         // Pill ids are v-pills-<key>-tab, with a few legacy ones missing the
         // suffix (v-pills-unit). Clicking (not tab('show')) runs the pill's
@@ -133,7 +134,7 @@ PosnicPro.settings = {
             $('#settings_page_title').text($.trim($pill.text()));
             PosnicPro.salesTeam.load(teamTab[1] || 'people');
         }
-        if (key === 'general') { PosnicPro.settings.restoreCoreTab(); }
+        if (key === 'general' && !explicitTab) { PosnicPro.settings.restoreCoreTab(); }
         if (openWording) {
             $('#core-wording-tab').tab('show');
         }
@@ -535,7 +536,7 @@ PosnicPro.settings = {
             $('.display-current-branch').select2('val', [branch_id]);
         }
     },
-    showDataTablePage: function () {
+    showDataTablePage: function (explicitTab) {
         $('.print_url').hide();
         if (PosnicPro.local.get('userplan') !== 'free') {
             $('.print_url').show();
@@ -556,7 +557,7 @@ PosnicPro.settings = {
             PosnicPro.settings.settingsTable();
         }
         PosnicPro.settings.coreTabsOverflow();
-        PosnicPro.settings.restoreCoreTab();
+        if (explicitTab !== true) PosnicPro.settings.restoreCoreTab();
         if (PosnicPro.itemsettings) PosnicPro.itemsettings.load();
         // Every Config open re-reads server truth. The controls used to be
         // populated only at login (the DOM carried them between visits), so

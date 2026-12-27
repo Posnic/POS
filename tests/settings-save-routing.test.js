@@ -7,6 +7,31 @@ const { JSDOM } = require('jsdom');
 const { blockAt } = require('./helpers/source-lookup');
 const source = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/settings.js'), 'utf8');
 
+test('printer settings and receipt design links open their own nested tabs', t => {
+    const dom = new JSDOM(`<div id="settings"><div id="v-pills-general"></div>
+        <div id="core_settings_tabs"><a href="#core-tab-print"></a></div>
+        <a id="print-printers-tab"></a><a id="print-design-tab"></a></div>`, { runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    const w = dom.window;
+    const $ = w.$ = require('jquery')(w);
+    const opened = [];
+    $.fn.tab = function (command) {
+        assert.equal(command, 'show');
+        opened.push(this.attr('id') || this.attr('href'));
+    };
+    const entries = [];
+    w.PosnicPro = { settings: {
+        showDataTablePage(explicit) { entries.push(explicit); },
+        restoreCoreTab() { opened.push('remembered'); }
+    } };
+    const section = source.match(/^    openSection: function[\s\S]*?^    },/m)[0];
+    w.eval('Object.assign(PosnicPro.settings, {' + section + '})');
+    for (const key of ['printers', 'print', 'general', 'printers']) w.PosnicPro.settings.openSection(key);
+    assert.deepEqual(entries, [true, true, false, true]);
+    assert.deepEqual(opened, ['#core-tab-print', 'print-printers-tab', '#core-tab-print', 'print-design-tab', 'remembered',
+        '#core-tab-print', 'print-printers-tab']);
+});
+
 function setup() {
     // Bootstrap leaves the selected inner tab active when its parent page hides.
     const dom = new JSDOM('<div id="v-pills-general" style="display:none"><form id="tax_discount_add"><div id="core-tab-print" class="active"></div></form></div><div id="v-pills-modules" class="active"><input id="module_demo_data_enable" type="checkbox" checked></div>', { runScripts: 'outside-only' });

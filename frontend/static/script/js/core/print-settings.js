@@ -171,10 +171,15 @@
             if (!input.value || !input.validity.valid) throw Error('Check the ' + k + ' measurement.');
             m[k] = Number(input.value);
         });
-        if (m.printable > m.width || (m.landscape ? m.height : m.printable) - m.left - m.right < 15 ||
+        if (m.printable > m.width || contentWidthMm(m) < 15 ||
             (source === 'sheet' && (m.landscape ? m.printable : m.height) - m.top - m.bottom < 15) || m.top + m.bottom > 250)
             throw Error('Check printable width and margins. Leave at least 15 mm of content.');
         return { receiptLayout:m };
+    }
+    // Match fitReceiptMedia: zoom changes the contents inside the document.
+    // The available width is fixed by orientation, printable area and margins.
+    function contentWidthMm(media) {
+        return (media.landscape ? media.height : media.printable) - media.left - media.right;
     }
     function previewMedia(row, layout, output) {
         var dims = {'58mm':[58,48],'80mm':[80,72],'112mm':[112,104],a4:[210,210,297],a5:[148,148,210],letter:[215.9,215.9,279.4]}[designKey(row)] || [80,72];
@@ -198,7 +203,7 @@
             m.source==='system'?'Length set by driver':'Automatic length');
         preview.find('[data-sample-shop]').text(featureState.branch_name || 'POSNIC');
         var info=preview.find('[data-geometry]').empty();
-        [['Paper size',w+' × '+(h || 'Auto')],['Content width',+((w-2*x-m.left-m.right)*scale).toFixed(1)+' mm'],['Orientation',m.landscape?'Landscape':'Portrait'],['Copies per sale',row.find('[data-setting="copies"]').val()]].forEach(function(pair){
+        [['Paper size',w+' × '+(h || 'Auto')],['Content width',+contentWidthMm(m).toFixed(1)+' mm'],['Orientation',m.landscape?'Landscape':'Portrait'],['Copies per sale',row.find('[data-setting="copies"]').val()]].forEach(function(pair){
             info.append($('<div>').append($('<small>').text(pair[0]),$('<b>').text(pair[1])));
         });
     }
@@ -236,7 +241,7 @@
             var output = readOutput(row).receiptOutput;
             if (raw && !['58mm','80mm','112mm'].includes(paper)) throw Error('Direct printing requires 58, 80 or 112 mm thermal paper.');
             var m = readLayout(row).receiptLayout;
-            var detail = m ? +((m.landscape?m.height:m.printable)-m.left-m.right).toFixed(1) + ' mm content · ' +
+            var detail = m ? +contentWidthMm(m).toFixed(1) + ' mm content · ' +
               (src === 'roll' ? 'automatic length' : src === 'system' ? 'driver form' : m.landscape?'landscape':'portrait') : 'Design size';
             if (receiptMode(queue) === 'driver' && ['exact','fast'].includes(mode)) detail += ' · Check that the printer supports direct ESC/POS printing.';
             if (output) detail += ' · ' + output.scale + '%';

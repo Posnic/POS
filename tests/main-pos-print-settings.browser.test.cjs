@@ -139,6 +139,12 @@ test('main POS settings and print paths work with no installed extension', async
       await proof.addScriptTag({content:'window.fitReceiptMedia='+media.fitReceiptMedia.toString()});
       const size=await proof.evaluate(m=>window.fitReceiptMedia(document,m),layout);
       assert.equal(size.width,source==='sheet'?150000:72000);
+      const width = await proof.evaluate(() =>
+        (document.querySelector('.rd-document') || document.body).getBoundingClientRect().width * 25.4 / 96);
+      const available = (layout.landscape ? layout.height : layout.printable) - layout.left - layout.right;
+      assert.ok(Math.abs(width - available) < 0.1, source + ' measured ' + width + ' mm');
+      const previewWidth = await page.locator('[data-geometry] div').filter({hasText:'Content width'}).locator('b').textContent();
+      assert.equal(previewWidth, Number(available.toFixed(1)) + ' mm', source + ' at 95%');
       if(source==='sheet') assert.equal(size.height,80000);
       if(source!=='system'){
         const pdf=await proof.pdf({width:size.width/1000+'mm',height:size.height/1000+'mm',printBackground:true});
