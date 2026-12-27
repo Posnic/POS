@@ -38,6 +38,23 @@ export function tableOrders(main,primary,client,owner,t){
     // Keep the ordinary list compact. In item view, touch users can
     // recheck even a one-line bill without navigating to the full editor.
     const quickViews=new Map();
+    function updateHint(link){
+        const key=previewKey();
+        link.setAttribute('aria-keyshortcuts',key);
+        link.title=t('lang_all_items','All items')+' '+(key==='ArrowLeft'?'←':'→');
+        if(document.activeElement===link){
+            keys.dir='auto';
+            keys.textContent=link.title;
+        }
+    }
+    // Direction can change while a ticket remains focused.
+    const directionChanges=new window.MutationObserver(()=>{
+        if(!box.isConnected)return directionChanges.disconnect();
+        for(const link of quickViews.keys())updateHint(link);
+    });
+    const watchDirection=()=>directionChanges.observe(document.documentElement,{attributes:true,attributeFilter:['dir']});
+    watchDirection();
+    window.addEventListener('pagehide',()=>directionChanges.disconnect());
     function placeReview(link,{button,more},expanded){
         if(!more && !expanded)button.remove();
         else if(!button.isConnected)link.after(button);
@@ -270,16 +287,12 @@ export function tableOrders(main,primary,client,owner,t){
                     });
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
                     if(row.preview?.dishes?.length){
-                        link.setAttribute('aria-keyshortcuts',previewKey());
-                        link.addEventListener('focus',()=>{
-                            keys.dir='auto';
-                            keys.textContent=link.title;
-                        });
+                        updateHint(link);
+                        link.addEventListener('focus',()=>updateHint(link));
                         link.addEventListener('blur',()=>{
                             keys.dir='ltr';
                             keys.textContent='/   ↑ ↓   Enter';
                         });
-                        link.title=t('lang_all_items','All items')+' '+(previewKey()==='ArrowLeft'?'←':'→');
                         link.addEventListener('keydown',event=>{
                             if(event.key!==previewKey() || event.isComposing || event.altKey || event.ctrlKey ||
                                 event.metaKey || event.shiftKey || event.defaultPrevented)return;
@@ -395,6 +408,6 @@ export function tableOrders(main,primary,client,owner,t){
         remember(null);
         load(0);
     });
-    window.addEventListener('pageshow',e=>{if(e.persisted)resume();});
+    window.addEventListener('pageshow',e=>{if(e.persisted){watchDirection();resume();}});
     resume();
 }

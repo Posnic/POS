@@ -57,7 +57,7 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.ok(await page.evaluate(()=>{
         const [entry,history,home]=[...document.querySelectorAll('.restaurant-entry a')].map(a=>a.getBoundingClientRect());
         return Math.abs(history.width-home.width)<1 && Math.abs(history.top-home.top)<1 &&
-            Math.abs(home.right-entry.right)<1;
+            Math.abs(entry.top-home.top)<1 && entry.right<history.left && history.right<home.left;
     }));
     await page.waitForSelector('.table-orders [role=status]:not(:empty)');
     await page.waitForFunction(()=>document.querySelector('.table-orders [role=status]').textContent==='No active orders');
@@ -329,18 +329,23 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const bounds=sel=>document.querySelector(sel).getBoundingClientRect();
         const menu=bounds('.restaurant-entry'), search=bounds('#table-query');
         const bottom=bounds('.table-orders footer').bottom;
-        return {bottom,sideBySide:search.left>=menu.right || search.right<=menu.left,
+        const tickets=bounds('.table-orders nav');
+        const action=document.querySelector('.table-orders nav > button');
+        const gap=action.getBoundingClientRect().left-action.previousElementSibling.getBoundingClientRect().right;
+        const columns=[...document.querySelectorAll('.table-orders nav a > span')].map(el=>el.getBoundingClientRect().right);
+        return {bottom,width:tickets.width,gap,aligned:Math.max(...columns)-Math.min(...columns)<1,
+            fullWidth:tickets.width>=innerWidth*.8 && search.top>=menu.bottom,
             fits:bottom<=innerHeight && document.body.scrollWidth<=innerWidth};
     });
     const layout=await fit();
     console.log('STATE restaurant entry',JSON.stringify(layout));
-    assert.ok(layout.sideBySide && layout.fits);
+    assert.ok(layout.fullWidth && layout.aligned && layout.gap>=8 && layout.fits);
     if(!desktop){
         await page.setViewport({width:1024,height:600});
         const compact=await fit();
         console.log('STATE small till',JSON.stringify(compact));
         await snap('occupied-small');
-        assert.ok(compact.sideBySide && compact.fits);
+        assert.ok(compact.fullWidth && compact.aligned && compact.gap>=8 && compact.fits);
         await page.setViewport({width:390,height:844});
         await snap('occupied-phone');
         const dir=await page.evaluate(()=>{
@@ -349,6 +354,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
             return previous;
         });
         await page.setViewport({width:320,height:800});
+        assert.ok(await page.$eval('.table-orders nav > button',button=>{
+            const link=button.previousElementSibling;
+            return link.getBoundingClientRect().left-button.getBoundingClientRect().right>=8 &&
+                link.getAttribute('aria-keyshortcuts')==='ArrowLeft' &&
+                document.querySelector('.table-orders header kbd').textContent.endsWith('←');
+        }));
         await snap('orders-rtl');
         await page.$eval('.table-orders nav > button',button=>button.previousElementSibling.focus());
         await page.keyboard.press('ArrowLeft');

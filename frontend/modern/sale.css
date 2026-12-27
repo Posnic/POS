@@ -2095,7 +2095,7 @@
 .table-orders footer bdi { font-variant-numeric:tabular-nums; }
 .table-orders button { overflow-wrap:anywhere; max-inline-size:100%; }
 .table-orders nav:has(> button) {
-    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,max-content); align-items:stretch;
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,max-content); align-items:stretch; column-gap:.625rem;
 }
 .table-orders nav > a:not(:has(+ button)) { grid-column:1/-1; }
 .table-orders nav > a:has(+ button) { min-inline-size:0; padding-inline-end:1rem; }
@@ -2133,6 +2133,7 @@
     border-block-start:1px solid color-mix(in srgb,currentColor 18%,transparent);
 }
 .table-dishes li bdi:first-child { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+.table-orders nav > a:focus-visible { outline-offset:-3px; }
 .table-orders nav a > * { min-inline-size:0; }
 .table-orders nav a > span { text-align:end; }
 .table-orders nav a:has(small) > strong { min-inline-size:min(9ch,25%); }
@@ -2146,29 +2147,69 @@
     .table-orders nav a > small { order:1; flex-basis:100%; }
 }
 @media (min-width:54rem) {
+    /* Leave ticket space to the operator. The floor and history are destinations,
+       not a permanent side panel alongside every open order. */
     .sale-recovery:has(.table-orders) {
         display:grid;
-        max-inline-size:66rem;
-        grid-template-columns:minmax(17rem,2fr) minmax(0,3fr);
-        column-gap:clamp(20px,3vw,40px);
-        grid-template-rows:auto auto 1fr;
+        max-inline-size:78rem;
+        grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);
+        column-gap:1.25rem;
+        margin:clamp(12px,3vh,36px) auto;
+        padding:clamp(18px,2vw,32px);
         border-inline-start:0;
         border-block-start:4px solid var(--theme-primary-color);
     }
-    .sale-recovery:has(.table-orders) > :is(h1,#notice,.restaurant-entry) { grid-column:1; }
+    .sale-recovery:has(.table-orders) > h1 { align-self:end; letter-spacing:-.02em; }
+    .sale-recovery:has(.table-orders) > #notice { margin:.15rem 0 0; grid-column:1; }
     .sale-recovery:has(.table-orders) .restaurant-entry {
-        grid-template-columns:repeat(2,minmax(0,1fr));
-        align-self:start;
-        margin-block:0;
+        grid-area:1 / 2 / 3;
+        align-self:center;
+        grid-template-columns:1.18fr 1fr 1fr;
+        margin:0;
         gap:.65rem;
     }
-    .sale-recovery .table-orders {
-        grid-area:1 / 2 / 4;
-        border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);
-        padding-inline-start:clamp(20px,3vw,40px);
-        margin-block-start:0;
-        align-content:start;
+    .sale-recovery .restaurant-entry a:first-child { grid-column:auto; }
+    .sale-recovery .restaurant-entry a {
+        display:flex; align-items:center; justify-content:center;
+        padding:.45rem .75rem;
+        border-color:color-mix(in srgb,var(--theme-text-primary) 38%,transparent);
+        text-decoration:none;
     }
+    .sale-recovery .restaurant-entry a:not(:first-child):hover {
+        background:color-mix(in srgb,var(--theme-primary-color) 10%,transparent);
+    }
+    .sale-recovery .table-orders {
+        grid-column:1/-1;
+        border-block-start:1px solid color-mix(in srgb,currentColor 22%,transparent);
+        margin-block-start:1.4rem;
+        padding-block-start:1.25rem;
+        grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);
+        column-gap:1.5rem;
+        row-gap:1rem;
+    }
+    .table-orders > :is(nav,footer,span) { grid-column:1/-1; }
+    .sale-recovery .table-orders nav > a {
+        display:grid;
+        grid-template-columns:minmax(7rem,17%) minmax(0,1fr) minmax(0,24%);
+        min-block-size:3.5rem;
+        padding-inline:1rem;
+    }
+    .table-orders nav > a > span { grid-column:3; font-size:.92em; }
+    .table-orders nav > a > strong { font-size:1.05em; }
+    .table-orders nav > a > small { font-size:1em; }
+    .table-orders nav > a:hover { text-decoration:none; }
+    .table-orders nav > a:hover strong { text-decoration:underline; }
+    .table-orders nav > a:nth-of-type(odd):not(:hover,:focus) {
+        background:color-mix(in srgb,var(--theme-primary-color) 5%,transparent);
+    }
+    .table-orders nav:has(> button) > a { grid-column:1; min-inline-size:0; }
+    .table-orders nav > button { grid-column:2; }
+    .table-orders footer { padding-block-start:.25rem; }
+}
+@media (min-width:54rem) and (max-height:680px) {
+    .sale-recovery:has(.table-orders) { margin-block:0; padding-block:14px; }
+    .sale-recovery .table-orders { margin-block-start:.75rem; padding-block-start:.75rem; row-gap:.5rem; }
+    .sale-recovery .table-orders nav > a { min-block-size:3rem; }
 }
 @media (max-width:53.99rem) {
     .sale-recovery:has(.table-orders) { margin-block:0; padding:16px; }

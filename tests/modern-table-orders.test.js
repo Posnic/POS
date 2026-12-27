@@ -409,3 +409,19 @@ test('a live bill growing past the inline limit or shrinking keeps the right act
     assert.equal(doc.querySelectorAll('nav button').length,1);
     assert.equal(query('nav button'),all);
 });
+
+test('the current review key follows direction changes without moving focus or fetching the ticket',async ctx=>{
+    const {doc,next,query}=await setup(ctx);
+    (await next()).send(['A'],false,[],{dishes:[{name:'Tea',quantity:1}]});
+    const link=query('nav a');
+    link.focus();
+    for(const [dir,key,arrow] of [['rtl','ArrowLeft','←'],['ltr','ArrowRight','→']]){
+        doc.documentElement.dir=dir;
+        await Promise.resolve();
+        assert.equal(doc.activeElement,link);
+        assert.equal(link.getAttribute('aria-keyshortcuts'),key);
+        assert.equal(link.title,'All items '+arrow);
+        assert.equal(query('.table-orders header kbd').textContent,link.title);
+        assert.equal(query('dialog'),null);
+    }
+});
