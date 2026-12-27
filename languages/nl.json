@@ -5925,6 +5925,7 @@
   "lang_before": "Voordien",
   "lang_before_tax_and_freight_stockouts_come_firs": "Voor belastingen en vracht. Stockouts komen op de eerste plaats. Volledige regels die de resterende limiet overschrijden, worden uitgesteld.",
   "lang_bill_discount": "Factuurkorting (%)",
+  "lang_bill_discount_changed": "De bon is gewijzigd. Sluit dit venster en probeer het opnieuw.",
   "lang_branch_performance": "Prestaties van de branche",
   "lang_business_health_check": "Gezondheidscheck voor bedrijven",
   "lang_business_performance_review": "Beoordeling van bedrijfsprestaties",
