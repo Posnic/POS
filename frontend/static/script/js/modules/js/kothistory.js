@@ -325,9 +325,9 @@ PosnicPro.kothistory = {
         }
     },
 
-    cancel: function (id, origin, valid, refresh) {
+    cancel: function (id, origin, valid, refresh, options) {
         if (!origin || !valid?.() || document.getElementById('kot-history-detail')) return;
-        return this.view(id, origin, valid, {refresh});
+        return this.view(id, origin, valid, {refresh, options});
     },
 
     // History is a read-only ticket. The live floor has a separate editor.
@@ -388,7 +388,7 @@ PosnicPro.kothistory = {
         if (!list.children().length) list.replaceWith($('<p>').text(t('lang_no_items','No items')));
         const actions = $(origin).closest('tr').find('[data-ticket-tools] button');
         if (cancelling) {
-            this.cancellationControls(ticket,data,valid,close,cancelling.refresh);
+            this.cancellationControls(ticket,data,valid,close,cancelling.refresh,cancelling.options);
         } else if (actions.length) {
             const footer = $('<footer>').appendTo(ticket);
             $('<button type="button">').text(t('lang_action_title','Actions')).on('click',()=>{
@@ -401,7 +401,7 @@ PosnicPro.kothistory = {
         ticket.appendTo(document.body)[0].showModal();
     },
 
-    cancellationControls: function (ticket, sale, valid, close, refresh) {
+    cancellationControls: function (ticket, sale, valid, close, refresh, options = {}) {
         const P = PosnicPro;
         const t = (key,fallback)=>P.i18n.t(key,fallback);
         const footer = $('<footer data-cancel-ticket>').appendTo(ticket);
@@ -418,11 +418,31 @@ PosnicPro.kothistory = {
 
         const label = $('<label>').text(t('lang_note_reason','Note / reason')).appendTo(footer);
         const reason = $('<textarea maxlength="200" rows="1" dir="auto">').appendTo(label);
+        if (options.requireReason) {
+            reason.prop('required',true).on('input',()=>reason[0].setCustomValidity(''));
+            label.prepend('* ');
+        }
+        if (options.reasons?.length) {
+            const templates = $('<details>').appendTo(footer);
+            $('<summary>').text(t('lang_template','Template')).appendTo(templates);
+            for (const value of options.reasons) {
+                $('<button type="button">').text(value).on('click',()=>{
+                    reason.val(value).trigger('input');
+                    templates.prop('open',false);
+                    reason.trigger('focus');
+                }).appendTo(templates);
+            }
+        }
         const confirm = $('<button type="button" data-confirm-cancel>')
             .text(t('lang_cancel_order','Cancel order')).appendTo(footer);
         confirm.on('click',()=>{
             if (!ticket[0].open || this.viewLoading || confirm.prop('disabled')) return;
             if (!valid()) return unavailable();
+            if (options.requireReason && !reason.val().trim()) {
+                reason[0].setCustomValidity(t('lang_note_reason','Note / reason') + ' *');
+                reason[0].reportValidity();
+                return;
+            }
             const payload = {
                 ...P.kotWorkspace.editPayload(sale,sale.items.map(item=>P.kot.editLine(item))),
                 status:'cancelled', change_reason:reason.val().trim()
@@ -450,7 +470,7 @@ PosnicPro.kothistory = {
                         t('lang_the_sale_changed_review_it_before_clearing','The sale changed. Review it before clearing.') :
                         message || t('lang_lv_could_not_confirm_the_result_preview_again','Could not confirm the result. Preview again.'));
                 }
-                if (refresh) return refresh();
+                if (refresh) return refresh(success);
                 const page = $('#kothistory_table_filter_buttons').data('page');
                 this.kothistoryTable(page);
             };

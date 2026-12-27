@@ -146,17 +146,18 @@ module.exports = async function diningEntry(page,{db,origin}) {
         {license:new shop._id.constructor()}].map(row=>({...template,...row})));
     const count=await tickets.countDocuments();
     await visit(true,409);
-    if(process.argv.includes('--review-table-cancel')){
+    const floorReview=process.argv.includes('--review-floor-cancel');
+    if(floorReview || process.argv.includes('--review-table-cancel')){
         // Only the loopback synthetic ticket created above can be cancelled.
         const filter={_id:target.insertedId,license:shop.license,branch_id:shop._id};
         const table=String(10000+parseInt(String(target.insertedId).slice(-5),16));
         const line={...base.items[0],item_id:new shop._id.constructor(),item_description:'No sugar'};
         const ticket=await tickets.findOne(filter);
         await tickets.updateOne(filter,{$set:{table_number:table,items:[line],updated_date:new Date(Date.now()-5000)}});
-        const trigger='[data-cancel-ticket-id="'+target.insertedId+'"]';
+        const trigger=floorReview?'.kv2-order [data-action=actions]':'[data-cancel-ticket-id="'+target.insertedId+'"]';
         const dialog='#kot-history-detail[open]';
         const confirm=dialog+' [data-confirm-cancel]';
-        await page.goto(origin+'/public/dashboard.html#/kot/'+table,{waitUntil:'domcontentloaded'});
+        await page.goto(origin+'/public/dashboard.html#/'+(floorReview?'kot_v2/'+target.insertedId:'kot/'+table),{waitUntil:'domcontentloaded'});
         await page.waitForSelector(trigger,{visible:true,timeout:20000});
         await page.evaluate(()=>{
             const p=window.PosnicPro;
@@ -166,6 +167,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const open=async()=>{
             await page.focus(trigger);
             await page.keyboard.press('Enter');
+            if(floorReview){
+                await page.waitForSelector('#kv2-actions-menu [data-action=details]:focus');
+                await page.keyboard.press('ArrowUp');
+                assert.ok(await page.$('#kv2-actions-menu [data-action=cancel]:focus'));
+                await page.keyboard.press('Enter');
+            }
             await page.waitForSelector(confirm,{visible:true,timeout:7000});
             assert.equal(await page.$eval(dialog+' h2',el=>el.textContent),ticket.sales_id);
             assert.ok(await page.$(dialog+' header button:focus'));
@@ -181,6 +188,15 @@ module.exports = async function diningEntry(page,{db,origin}) {
         try{
             await open();
             await snap('table-review');
+            if(floorReview){
+                await page.type(dialog+' textarea','  ');
+                await page.click(confirm);
+                assert.ok(await page.$(dialog+' textarea:invalid'));
+                await page.click(dialog+' summary');
+                await page.focus(dialog+' details button');
+                await page.keyboard.press('Enter');
+                assert.equal(await page.$eval(dialog+' textarea:focus',el=>el.value),'Customer requested');
+            }
             await page.keyboard.press('Escape');
             await page.waitForSelector(trigger+':focus');
             await open();
@@ -193,20 +209,22 @@ module.exports = async function diningEntry(page,{db,origin}) {
             assert.equal((await cancel()).message,'order_changed');
             assert.equal((await tickets.findOne(filter)).sale_process,'KOT');
             assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[]);
-            await page.waitForFunction(()=>document.querySelector('#kot_table_details').textContent.includes('Late addition'));
+            await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('Late addition'),
+                {},floorReview?'.kv2-order':'#kot_table_details');
             assert.ok(await page.$(trigger+':focus'));
             await open();
             assert.ok(await page.$eval(dialog,el=>el.textContent.includes('Late addition')));
             await snap('table-changed');
             assert.equal((await cancel()).type,'success');
             await page.waitForSelector(trigger,{hidden:true,timeout:8000});
-            await page.waitForFunction(()=>window.PosnicPro.kot.currentTableNumber===null);
+            if(floorReview)await page.waitForFunction(()=>window.PosnicPro.kot_v2.state.sale===null);
+            else await page.waitForFunction(()=>window.PosnicPro.kot.currentTableNumber===null);
             const saved=await tickets.findOne(filter);
             assert.equal(saved.sale_process,'cancelled');
             assert.equal(saved.captain_audit.length,1);
             assert.equal(saved.captain_audit[0].reason,'Duplicate');
             assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[String(ticket._id)]);
-            assert.ok(await page.$('#kot_table_details:focus'));
+            assert.ok(await page.$(floorReview?'#kot_v2 [data-action=refresh]:focus':'#kot_table_details:focus'));
             await snap('table-cleared');
             console.log('STATE table link kept order on Escape and Enter, rejected stale cancellation, one audit, one handoff, details cleared');
         }finally{

@@ -2095,26 +2095,27 @@ default: return text; } };
                         else if (v.dataset.action === 'handover') await P.kotWorkspace.handover(s._id);
                         else if (v.dataset.action === 'split') await P.kotWorkspace.split(paymentTable(s));
                         else if (v.dataset.action === 'transfer') await P.kotWorkspace.transfer(s._id);
-                        else if (v.dataset.action === 'cancel')
-                            dialog(
-                                'Cancel order',
-                                '<label>Reason<textarea name="reason" maxlength="200" required></textarea></label>' +
-                                    templates(cancellationReasons, 'reason'),
-                                async (f, modal) => {
-                                    await api('post', 'sales/updateOrder', {
-                                        ...P.kotWorkspace.editPayload(
-                                            s,
-                                            s.items.map((l) => P.kot.editLine(l)),
-                                        ),
-                                        status: 'cancelled',
-                                        change_reason: f.get('reason'),
-                                    });
-                                    modal.close();
-                                    P.restaurantFeedback?.play('cancelled');
+                        else if (v.dataset.action === 'cancel') {
+                            const user = P.local.get('userid');
+                            const valid = () => state.sale === s && !state.draft && b.isConnected &&
+                                scopeKey() === actionScope && location.hash === actionRoute &&
+                                P.local.get('userid') === user && (!P.aclLoaded?.() ||
+                                    (P.checkAccess('sales','read') && P.checkAccess('sales','write')));
+                            if (!P.kothistory?.cancel || !valid())
+                                throw new Error(P.i18n.t('lang_unavailable','Unavailable'));
+                            P.kothistory.cancel(s._id, b, valid, success => {
+                                if (success) P.restaurantFeedback?.play('cancelled');
+                                run(async () => {
+                                    const restore = document.activeElement === b;
                                     await refresh();
-                                },
-                                'Cancel order',
-                            );
+                                    if (!restore || location.hash !== actionRoute || scopeKey() !== actionScope ||
+                                        document.activeElement !== document.body) return;
+                                    const retry = String(state.sale?._id) === String(s._id) &&
+                                        root()?.querySelector('.kv2-order [data-action="actions"]');
+                                    (retry || root()?.querySelector('[data-action="refresh"]'))?.focus();
+                                });
+                            }, {reasons:cancellationReasons, requireReason:true});
+                        }
                     });
                 };
             }

@@ -74,11 +74,41 @@ test('opening table orders waits for an explicit table selection',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();assert.equal(h.app.state.selected,null);assert.equal(h.app.state.sale,null);assert.ok(h.w.document.querySelector('.kv2-welcome'));await h.click('table');assert.equal(h.app.state.selected,h.sale._id);assert.ok(h.w.document.querySelector('[data-action=add]'));h.close();
 });
 
-test('sad chef plays only after a successful order cancellation',async()=>{
- const h=setup();h.app.showDataTablePage();await flush();await h.click('table');
- const cancel=async()=>{await h.click('actions');h.w.document.querySelector('[data-action=cancel]').click();await flush();const d=h.w.document.querySelector('dialog');d.querySelector('[name=reason]').value='Duplicate order';d.querySelector('[type=submit]').click();await flush();};
- setup.failure=true;try{await cancel();assert.equal(h.effects.includes('cancelled'),false);h.w.document.querySelector('dialog [data-close]').click();}finally{setup.failure=false;}
- await cancel();assert.equal(h.effects.filter(e=>e==='cancelled').length,1);assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').at(-1).body.status,'cancelled');h.close();
+test('sad chef plays only after a successful reviewed order cancellation',async t=>{
+ const h=setup();
+ t.after(()=>h.close());
+ const P=h.w.PosnicPro,doc=h.w.document;
+ h.w.eval(fs.readFileSync('frontend/static/script/js/modules/js/kothistory.js','utf8'));
+ h.sale.order_revision=h.sale.updated_date;
+ P.posCan=()=>true;
+ const get=P.get;
+ P.get=(o,...args)=>get(typeof o==='string'?{url:o}:o,...args);
+ h.app.showDataTablePage();await flush();await h.click('table');
+ let failWrite=true;
+ const put=P.put;
+ P.put=(o,done,fail)=>failWrite?fail({responseJSON:{message:'Offline'}}):put(o,done,fail);
+ const cancel=async()=>{
+    await h.click('actions');await h.click('cancel');
+    const d=doc.querySelector('#kot-history-detail');
+    assert.ok(d.open);
+    d.querySelector('textarea').value='   ';
+    d.querySelector('[data-confirm-cancel]').click();
+    assert.ok(d.open);
+    d.querySelector('details button').click();
+    assert.equal(d.querySelector('textarea').value,'Customer requested');
+    assert.ok(d.open);
+    d.querySelector('[data-confirm-cancel]').click();
+    await flush();
+ };
+ await cancel();
+ assert.equal(h.effects.includes('cancelled'),false);
+ failWrite=false;
+ await cancel();
+ assert.equal(h.effects.filter(e=>e==='cancelled').length,1);
+ const writes=h.calls.filter(c=>c.url==='sales/updateOrder');
+ assert.equal(writes.length,1);
+ assert.equal(writes[0].body.status,'cancelled');
+ assert.equal(writes[0].body.change_reason,'Customer requested');
 });
 
 test('confirmed order conflict unlocks and reconciles the draft instead of trapping saved retries',async()=>{
@@ -168,6 +198,8 @@ test('floor Actions transfers only the selected ticket and never treats an unkno
     const doc=h.w.document;
     const calls=[];
     h.w.PosnicPro.kotWorkspace.transfer=async id=>calls.push(id);
+    const reviews=[];
+    h.w.PosnicPro.kothistory={cancel:(...args)=>reviews.push(args)};
     await h.click('actions');
     const oldChoice=doc.querySelector('#kv2-actions-menu [data-action=transfer]');
     const selected=h.app.state.sale;
@@ -183,9 +215,26 @@ test('floor Actions transfers only the selected ticket and never treats an unkno
         choice.dataset.action=action;
         choice.click();
         await flush();
-        assert.equal(!!doc.querySelector('dialog'),action==='cancel',action);
+        assert.equal(doc.querySelector('dialog'),null,action);
+        assert.equal(reviews.length,action==='cancel'?1:0);
         assert.deepEqual(calls,[h.sale._id]);
     }
+    const [id,origin,valid,,options]=reviews[0];
+    assert.equal(id,h.sale._id);
+    assert.equal(origin,doc.querySelector('.kv2-order [data-action=actions]'));
+    assert.equal(options.requireReason,true);
+    assert.ok(options.reasons.includes('Duplicate order'));
+    assert.equal(valid(),true);
+    h.w.PosnicPro.aclLoaded=()=>true;
+    h.w.PosnicPro.checkAccess=(_module,access)=>access==='read';
+    assert.equal(valid(),false);
+    h.w.PosnicPro.checkAccess=()=>true;
+    h.app.state.sale={...selected,_id:'other'};
+    assert.equal(valid(),false);
+    h.app.state.sale=selected;
+    h.w.location.hash='#/kot_v2/other';
+    assert.equal(valid(),false);
+    assert.equal(h.calls.some(c=>c.method==='post'||c.method==='put'),false);
 });
 
 test('actions opens an anchored icon list and Escape restores trigger focus',async()=>{
