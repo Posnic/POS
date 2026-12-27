@@ -82,7 +82,8 @@ class RegisterRepository {
       branch.register == null ||
       (Array.isArray(branch.register) &&
         branch.register.some(
-          (row) => String(row?.register_id || row?.id || row?._id) === String(owner.data.register_id)
+          (row) =>
+            String(row?.register_id || row?.id || row?._id) === String(owner.data.register_id)
         ))
     );
   }
