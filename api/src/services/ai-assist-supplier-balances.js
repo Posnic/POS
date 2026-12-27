@@ -98,6 +98,49 @@ function creditPurchases(question) {
   );
 }
 
+// A credit clarification is local to the immediately preceding turn and outlet.
+// Save a calendar key, never a client-supplied date range or report filter.
+async function creditChoice(req, question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[.?!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const calendar = require('./ask-posnic.service');
+  if (
+    /^(?:list|identify|show|find)(?: me)? (?:all |the )?transactions paid (?:with|on) credit(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(
+      text
+    )
+  )
+    return { kind: 'menu', period: calendar.periodFrom(text) };
+  if (!req.body.conversation_id) return;
+  const choice =
+    /^(?:(?:show|list)(?: me)? )?(?:the )?(?:(supplier purchases(?: on (?:account|credit))?|on account|first(?: one)?|1)|(customer credit sales|sales on credit|second(?: one)?|2)|(credit[ -]card(?: payments?| sales)?|third(?: one)?|3))(?: (?:for )?(today|yesterday|(?:this|last) (?:week|month|year)))?$/.exec(
+      text
+    );
+  const periodOnly = /^(?:what about )?(today|yesterday|(?:this|last) (?:week|month|year))$/.test(
+    text
+  );
+  if (!choice && !periodOnly) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const saved = last?.credit_choice;
+  if (
+    !saved ||
+    saved.branch !== String(req.tenantContext.branchId) ||
+    !/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(saved.period)
+  )
+    return;
+  if (choice && saved.kind === 'menu')
+    return {
+      kind: choice[1] ? 'supplier' : choice[2] ? 'customer' : 'card',
+      period: choice[4] ? calendar.periodFrom(choice[4]) : saved.period,
+    };
+  if (periodOnly && ['supplier', 'customer', 'card'].includes(saved.kind))
+    return { kind: saved.kind, period: calendar.periodFrom(text) };
+}
+
 function guidance(question, community, user, features) {
   if (community && creditPurchases(question))
     return require('./assist-directory').pageDirections(
@@ -106,12 +149,6 @@ function guidance(question, community, user, features) {
       features,
       'on account purchases'
     );
-  if (
-    /^(?:list|identify|show|find)(?: me)? (?:all |the )?transactions paid (?:with|on) credit(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?[?.!]*$/i.test(
-      question.trim()
-    )
-  )
-    return 'Do you mean supplier purchases on account, customer credit sales or credit card payments?';
   const text = question
     .trim()
     .replace(/[.!?]$/, '')
@@ -541,14 +578,14 @@ async function chatPayment(req, question) {
 
 // Original receipt terms survive settlement. A remaining balance alone
 // cannot tell us whether a supplier extended credit at purchase time.
-async function onAccount(req, question, prefs) {
+async function onAccount(req, question, prefs, choice) {
   if (!canRead(req, prefs)) fail('Receiving and financial access are required.', 403);
   const { licenseId, branchId } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) fail('Choose an available outlet.', 403);
   const timezone = branchTimezone(branch);
   const calendar = require('./ask-posnic.service');
-  const period = calendar.periodFrom(question);
+  const period = choice?.period || calendar.periodFrom(question);
   const { start_date, end_date } = calendar.dateRange(period, timezone);
   const docs = await req.db
     .collection('receivings')
@@ -583,6 +620,7 @@ async function onAccount(req, question, prefs) {
     answer,
     summary: answer,
     period,
+    credit_choice: { kind: 'supplier', branch: String(branchId), period },
     scope: { branch_id: String(branchId), timezone, on_account: true },
     presentation: {
       version: 1,
@@ -1169,6 +1207,7 @@ async function confirm(req, res) {
 module.exports = {
   chatTarget,
   creditPurchases,
+  creditChoice,
   onAccount,
   guidance,
   savedAccess,
