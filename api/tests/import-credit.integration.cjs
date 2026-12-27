@@ -8,7 +8,7 @@ test('collect imported credit through the authenticated sales API and preserve i
   process.env.NODE_ENV = 'test';
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.SESSION_SECRET = randomBytes(32).toString('hex');
-  let server;
+  let server = null;
   const mongo = await MongoMemoryServer.create();
   t.after(async () => {
     if (server?.listening) await new Promise((resolve) => server.close(resolve));
