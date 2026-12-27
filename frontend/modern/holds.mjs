@@ -5,7 +5,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,showPaymentStatus,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -223,7 +223,7 @@ export function mountHolds(root,{notes,showPaymentStatus,recoveredReceipt,cashRe
     let attempt, saving=false, unknown=false;
     on(park,'click',()=>{
         const quote=current();
-        if(!quote || saving || unknown || (seller && !seller.valid())) return;
+        if(!quote || saving || unknown || unfinishedSearch?.() || (seller && !seller.valid())) return;
         const {draft,total,pricing}=quote;
         // Show only adjustments on this draft. A review opens the existing
         // editor and never strips a discount or submits the sale.

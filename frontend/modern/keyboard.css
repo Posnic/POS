@@ -77,8 +77,10 @@
 .keyboard-sale .kb-extra summary{border-radius:8px}
 .keyboard-sale .kb-extra summary:is(:hover,:focus-visible),.keyboard-sale .kb-extra[open] summary{background:var(--kb-tint);box-shadow:inset 0 0 0 1px var(--kb-mark)}
 .keyboard-sale .kb-extra summary kbd:not(:empty){display:inline-block;white-space:nowrap}
+/* Escape the scrolling cart. Otherwise the shelf can receive a click
+   intended for a menu action above the cart's top edge. */
 .keyboard-sale .kb-menu {
-    position:absolute;
+    position:fixed;
     bottom:100%;
     left:0;
     background:var(--paper);

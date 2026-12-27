@@ -1,6 +1,6 @@
 // Never send a quote through the sale journal. Only opaque recovery IDs
 // survive a reload. Recovery checks the original document without selling.
-export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,money,locale,current,customerLabel,seller,discountReason,ready,refresh,saved,view}) {
+export function mountQuotation(root,{actions,notes,unfinishedSearch,client,invoice=false,on,t,money,locale,current,customerLabel,seller,discountReason,ready,refresh,saved,view}) {
     const button=document.createElement('button');
     const kind=invoice?'invoice':'quotation';
     button.id='save-'+kind;
@@ -170,7 +170,7 @@ export function mountQuotation(root,{actions,notes,client,invoice=false,on,t,mon
     let reviewRequest=0,requiresReopen=false;
     on(button,'click',async()=>{
         const attempt=current();
-        if(!attempt || pending || panel.open)return;
+        if(!attempt || pending || panel.open || unfinishedSearch?.())return;
         if(seller && !seller.valid())return;
         sellerCode=seller?.value();
         reason=discountReason?.();

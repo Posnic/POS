@@ -1018,7 +1018,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             updateSummary(message+' · '+t('lang_print_unavailable','Print unavailable'));
         }
     }
-    const holdControls=(hold || parked) && mountHolds(root,{t,notes,showPaymentStatus,recoveredReceipt:previewPaidHold,cashRecovery,
+    // Holding a sale or saving a document resets the same basket as payment.
+    // Resolve partial input and missed scans before starting any of them.
+    const unfinishedSearch=()=>keyboard.unfinishedSearch();
+    const holdControls=(hold || parked) && mountHolds(root,{t,notes,unfinishedSearch,showPaymentStatus,recoveredReceipt:previewPaidHold,cashRecovery,
         amounts,scaleMoney,cashCount,loadDenominations,signal:life.signal,previewHold,resumeClassic,parkedZone,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
@@ -1052,7 +1055,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         actions:billActions,client:quotationClient,on,t,money,locale,signal:life.signal,startSale:reviewQuotation
     });
     const cartDocument=(client,invoice=false)=>mountQuotation(root,{
-        actions:billActions,client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
+        actions:billActions,client,invoice,on,t,money,locale,notes,unfinishedSearch,current:()=>quote,customerLabel,ready,
         seller:invoice && client.localOnly ? seller : undefined,
         discountReason:client.localOnly?()=>get('#discount-reason').hidden?'':note.value.trim():undefined,
         view:id=>{
@@ -1557,7 +1560,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     // Keyboard activation (including a remapped F9) has no pointer clicks.
     // Preserve direct cash entry when zoom switches to the compact layout.
     on(review, 'click', event=>{
-        if(!keyboard.unfinishedSearch())openReview(event.detail===0);
+        if(!unfinishedSearch())openReview(event.detail===0);
     });
     function openReview(byKey=false,print=false) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
@@ -1996,7 +1999,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         },
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
-                get('dialog[open]') || quote.fromQuotation || keyboard.unfinishedSearch())return;
+                get('dialog[open]') || quote.fromQuotation || unfinishedSearch())return;
             const current=quote;
             openReview(true,print);
             if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||
