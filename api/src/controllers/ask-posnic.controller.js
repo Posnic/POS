@@ -1464,7 +1464,12 @@ class AskPosnicController {
           (communityPurchases && (await supplierPrices.guideFollowup(req, question))));
       const purchaseHelp =
         !req.body.checkout_draft &&
-        (deliveryService.guidance(question, communityPurchases, req.user, req.assistFeatureValues) ||
+        (deliveryService.guidance(
+          question,
+          communityPurchases,
+          req.user,
+          req.assistFeatureValues
+        ) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
           supplierBalances.guidance(question, communityPurchases) ||
