@@ -59,15 +59,22 @@ module.exports=async(page,{db},reload=false)=>{
         await page.keyboard.press('Enter');
         assert.equal(await page.$eval('#key-action',el=>el.textContent),'Hold sale');
         await page.focus('#key-choice');
+        // Basket search owns Alt+J. Reject the conflict before assigning Hold.
+        await page.keyboard.down('Alt');
+        await page.keyboard.press('j');
+        await page.keyboard.up('Alt');
+        assert.equal(await page.$eval('#key-save',el=>el.disabled),true);
         const remapped=async()=>{
-            await page.keyboard.down('Alt');
-            await page.keyboard.press('j');
-            await page.keyboard.up('Alt');
+            await page.keyboard.down('Control');
+            await page.keyboard.down('Shift');
+            await page.keyboard.press('F6');
+            await page.keyboard.up('Shift');
+            await page.keyboard.up('Control');
         };
         await remapped();
         await page.click('#key-save');
         await page.keyboard.press('Escape');
-        assert.deepEqual(await hint(),['Alt+J','Alt+J']);
+        assert.deepEqual(await hint(),['Ctrl+Shift+F6','Control+Shift+F6']);
         await page.focus('#product-query');
         await page.keyboard.press('F4');
         assert.equal(await page.$('#park-cart[open]'),null);
@@ -405,8 +412,10 @@ module.exports=async(page,{db},reload=false)=>{
         page.on('request',request=>{
             if(new URL(request.url()).pathname==='/sales-team/lookup')lookups++;
         });
+        await page.click('#parked-list div button');
+        await wait('#leave-hold:focus');
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),
-            page.click('#parked-list div button')]);
+            page.click('#edit-held')]);
         await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===1 &&
             window.PosnicPro?.sales?.seller?.value()==='S014',{timeout:45000});
         await wait('#classic-salesperson .seller-trigger');

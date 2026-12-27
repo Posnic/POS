@@ -1003,15 +1003,13 @@
 .modern-sale .cart-heading h1 { margin-inline-end: auto; }
 .modern-sale #parked-list { inline-size: min(44em, 95vw); }
 .modern-sale #parked-list > div { container-type: inline-size; }
-.modern-sale .parked-entry {
+.modern-sale .parked-entry { margin-block-end: 8px; }
+.modern-sale .parked-entry button {
     display: grid;
-    grid-template-columns: minmax(0,1fr) fit-content(45%);
-    gap: 8px;
-    margin-block-end: 8px;
-}
-.modern-sale .parked-entry button { min-inline-size: 0; overflow-wrap: anywhere; padding: 7px 12px; }
-.modern-sale .parked-entry button:first-child {
-    display: grid;
+    inline-size: 100%;
+    min-block-size: 46px;
+    overflow-wrap: anywhere;
+    padding: 7px 12px;
     grid-template-columns: minmax(0,1fr) fit-content(45%);
     column-gap: 12px;
     text-align: start;
@@ -1025,34 +1023,10 @@
     justify-self: end;
     font-weight: 700;
 }
-.modern-sale .parked-entry button + button { min-block-size: 46px; }
 @container (inline-size < 30em) {
-    .modern-sale .parked-entry button:first-child { grid-template-columns: minmax(0,1fr); }
-    .modern-sale .parked-entry .parked-amount { grid-area: 2 / 1; justify-self: start; }
-    .modern-sale .parked-entry button { padding-inline: 8px; }
-}
-@container (inline-size < 19em) {
-    .modern-sale .parked-entry { grid-template-columns: minmax(0,1fr); gap: 4px; margin-block-end: 10px; }
-    .modern-sale .parked-entry button:first-child { grid-template-columns: minmax(0,1fr) fit-content(45%); }
-    .modern-sale .parked-entry .parked-amount { grid-area: 1 / 2; justify-self: end; }
-    .modern-sale .parked-entry small { grid-column: 1 / -1; }
-}
-.modern-sale .parked-entry button:only-child { grid-column: 1 / -1; }
-/* Keep totals in the same column when only some rows offer Items. */
-@supports (grid-template-columns: subgrid) {
-    @media (min-width: 40em) {
-        .modern-sale #parked-list > div:has(.parked-entry > button + button) {
-            display: grid;
-            grid-template-columns: minmax(0,1fr) fit-content(40%);
-            column-gap: 8px;
-            align-content: start;
-        }
-        .modern-sale #parked-list > div:has(.parked-entry > button + button) .parked-entry {
-            grid-column: 1 / -1;
-            grid-template-columns: subgrid;
-        }
-        .modern-sale #parked-list .parked-entry button:only-child { grid-column: 1; }
-    }
+    .modern-sale .parked-entry button { padding-inline:8px; }
+    .modern-sale .parked-entry .parked-amount { grid-area:1 / 2; }
+    .modern-sale .parked-entry small { grid-column:1 / -1; }
 }
 .modern-sale .parked-entry button[aria-busy=true] { cursor: progress; }
 .modern-sale #park-cart { inline-size: min(28em,95vw); overflow-wrap: anywhere; }

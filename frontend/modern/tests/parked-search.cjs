@@ -81,14 +81,14 @@ module.exports=async(page,{db})=>{
                         const dialog=document.querySelector('#parked-list'), scroller=dialog.querySelector('div');
                         const rows=[...scroller.children], first=rows[0], action=first.lastElementChild;
                         const range=document.createRange();
-                        range.selectNodeContents(action);
+                        range.selectNodeContents(action.querySelector('.parked-amount'));
                         const view=scroller.getBoundingClientRect();
                         const bounds=rows.map(el=>el.getBoundingClientRect());
                         const amounts=rows.map(el=>el.querySelector('.parked-amount').getBoundingClientRect());
                         const rtl=getComputedStyle(first).direction==='rtl';
                         const start=getComputedStyle(first.querySelector('.parked-amount')).justifySelf==='start';
                         const edge=start!==rtl?'left':'right';
-                        return {rtl,edge,label:action.textContent,lines:new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size,
+                        return {rtl,edge,label:action.getAttribute('aria-haspopup'),lines:new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size,
                             visible:bounds.filter(rect=>rect.top>=view.top && rect.bottom<=view.bottom).length,
                             overflow:Math.max(...[dialog,scroller,...dialog.querySelectorAll('button')].map(el=>el.scrollWidth-el.clientWidth)),
                             aligned:amounts.every(rect=>Math.abs(rect[edge]-amounts[0][edge])<1),
@@ -104,8 +104,7 @@ module.exports=async(page,{db})=>{
                     assert.ok(metrics.visible>=(width>=960?5:1));
                     assert.ok(metrics.aligned);
                     if(code==='ar')assert.equal(await page.$eval(box,el=>getComputedStyle(el).direction),'rtl');
-                    if(code==='ta')assert.equal(metrics.label,'பொருட்கள்');
-                    if(code==='ar')assert.equal(metrics.label,'أصناف');
+                    assert.equal(metrics.label,'dialog');
                     await press('ArrowDown');
                     await press(metrics.rtl?'ArrowLeft':'ArrowRight');
                     assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-haspopup')),'dialog');
@@ -309,18 +308,24 @@ module.exports=async(page,{db})=>{
             const rowIndex=()=>page.$$eval('#parked-list .parked-entry',entries=>entries.findIndex(e=>e.contains(document.activeElement)));
             assert.equal(await rowIndex(),0);
             await press('ArrowRight');
-            const inspecting=()=>page.evaluate(()=>document.activeElement.matches('.parked-entry button:nth-child(2)'));
+            const inspecting=()=>page.evaluate(()=>document.activeElement.matches('.parked-entry button:only-child[aria-haspopup="dialog"]'));
             assert.ok(await inspecting());
             await press('ArrowDown');
-            assert.equal(await rowIndex(),2,'skip an order without an Items action');
+            assert.equal(await rowIndex(),1);
+            await press('Enter');
+            await page.waitForSelector('#leave-hold:focus');
+            assert.equal(await page.$eval('#resume-title',el=>el.textContent),'No items');
+            assert.equal(await page.$('#collect-held:not([hidden])'),null);
+            await press('Escape');
+            await page.waitForSelector(row+':focus');
+            assert.equal(await rowIndex(),1);
             assert.ok(await inspecting());
             await press('ArrowUp');assert.equal(await rowIndex(),0);
             await press('PageDown');
             assert.ok(await rowIndex()>1 && await rowIndex()<19);
             assert.ok(await inspecting());
             await snap('page-'+layout);
-            await press('End');assert.equal(await rowIndex(),18);
-            await press('ArrowDown');assert.equal(await rowIndex(),18);
+            await press('End');assert.equal(await rowIndex(),19);
             assert.ok(await inspecting(),'navigation must not change Items to Resume');
             await press('PageUp');assert.ok(await rowIndex()<18);
             await press('Home');assert.equal(await rowIndex(),0);
@@ -384,6 +389,9 @@ module.exports=async(page,{db})=>{
         await waitCount(1);
         await press('Enter');
         assert.ok(await page.$eval(row,e=>e===document.activeElement));
+        await press('Enter');
+        await page.waitForSelector('#leave-hold:focus');
+        await page.focus('#edit-held');
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),press('Enter')]);
         assert.equal(new URL(page.url()).hash,'#/sales/'+chosen+'/hold');
         await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===2,{timeout:60000});

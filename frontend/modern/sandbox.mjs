@@ -471,11 +471,11 @@ async function start(client) {
                 check();
                 const [sale]=response?.data===0?[]:JSON.parse(response.data);
                 if(sale?.sales_document_id!==id || sale.sale_process!=='Hold' || !Array.isArray(sale.items) ||
-                    !sale.items.length || sale.items.some(item=>!item.item_name || !Number.isFinite(item.item_quantity))){
+                    sale.items.some(item=>!item.item_name || !Number.isFinite(item.item_quantity))){
                     throw Error('Invalid parked sale');
                 }
                 return {id,number:sale.sales_id,customer:sale.customer_name || t('lang_walk_in_customer','Walk-in customer'),
-                    cashRevision:sale.cashReview?.currency===session.currency &&
+                    cashRevision:sale.items.length>0 && sale.cashReview?.currency===session.currency &&
                         sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
                     items:sale.items,total:sale.total_amount,parkedAt:sale.parked_at,
                     note:typeof sale.sale_note==='string'?sale.sale_note.trim():''};

@@ -17,7 +17,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     list.setAttribute('aria-labelledby','parked-title');
     list.innerHTML=`
         <h2 id="parked-title">Parked sales</h2>
-        <p>Resume in Classic to edit or take payment.</p>
+        <p></p>
         <input type="search" maxlength="120" autocomplete="off" autofocus dir="auto"><p aria-live="polite"></p><div></div>
         <footer><button id="more-parked" hidden></button><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
     const open=get('#parked'), search=list.querySelector('input');
@@ -29,7 +29,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     let timer;
     get('#parked-title').textContent=t('lang_parked_title','Parked');
     get('#reload-parked').textContent=t('lang_refresh','Refresh');
-    if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
+    if(previewHold && !reviewHold)list.querySelector('p').textContent='↑ ↓   ·   '+t('lang_enter','Enter')+'   ·   '+t('lang_ask_review_sale','Review sale');
+    else if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
     else list.querySelector('p').textContent=t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
     // Use the outlet clock even when the operator works from another zone.
@@ -44,6 +45,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     const more=get('#more-parked');
     more.textContent=t('lang_load_more','Load more');
     const ordinaryHint=list.querySelector('p').textContent;
+    const counts=new Intl.NumberFormat(locale);
     const finish=t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.');
     let focusFirst=false;
     on(search,'blur',()=>{focusFirst=false;});
@@ -99,8 +101,15 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                     if(detail.childElementCount)detail.append(' · ');
                     detail.append(part);
                 }
+                if(Number.isSafeInteger(entry.number_of_items) && entry.number_of_items>=0){
+                    const count=document.createElement('bdi');
+                    count.textContent=entry.number_of_items?t('lang_items','Items')+' '+counts.format(entry.number_of_items):
+                        t('lang_no_items','No items');
+                    if(detail.childElementCount)detail.append(' · ');
+                    detail.append(count);
+                }
                 button.append(buyer,detail,amount);
-                if(inspectOnly || pendingCash.has(entry.sales_document_id)){
+                if((previewHold && !reviewHold) || inspectOnly || pendingCash.has(entry.sales_document_id)){
                     button.setAttribute('aria-haspopup','dialog');
                     button.onclick=()=>inspectHold(entry.sales_document_id,button);
                 }else button.onclick=()=>{
@@ -111,15 +120,6 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 const row=document.createElement('div');
                 row.className='parked-entry';
                 row.append(button);
-                if(!inspectOnly && hold && previewHold && !reviewHold && entry.number_of_items>0){
-                    const inspect=document.createElement('button');
-                    inspect.type='button';
-                    inspect.textContent=t('lang_items','Items');
-                    inspect.setAttribute('aria-haspopup','dialog');
-                    inspect.setAttribute('aria-label',[inspect.textContent,entry.sales_id,entry.customer_name].filter(Boolean).join(' · '));
-                    inspect.onclick=()=>inspectHold(entry.sales_document_id,inspect);
-                    row.append(inspect);
-                }
                 rows.append(row);
             }
             if(focusFirst && document.activeElement===search && !before){
@@ -200,32 +200,11 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             }
             return;
         }
-        if(e.key==='ArrowRight' || e.key==='ArrowLeft'){
-            e.preventDefault();
-            const forward=(e.key==='ArrowRight')===(getComputedStyle(row).direction==='ltr');
-            (forward?row.lastElementChild:row.firstElementChild).focus();
-            return;
-        }
         if(!['Home','End','PageUp','PageDown','ArrowUp','ArrowDown'].includes(e.key))return;
         e.preventDefault();
         const target=rowTarget(row,e.key);
         const upward=['PageUp','ArrowUp','Home'].includes(e.key);
         const edge=e.key==='Home' || e.key==='End';
-        if(e.target!==row.firstElementChild){
-            // Some holds have no Items button. Staying in the preview
-            // column prevents the next Enter from resuming a sale.
-            const step=upward?'previousElementSibling':'nextElementSibling';
-            let candidate=target;
-            const back=upward?'nextElementSibling':'previousElementSibling';
-            while(candidate!==row && !candidate.children[1])candidate=candidate[back];
-            if(candidate===row && !edge){
-                candidate=row[step];
-                while(candidate && !candidate.children[1])candidate=candidate[step];
-            }
-            if(candidate)candidate.children[1].focus();
-            else if(upward)search.focus();
-            return;
-        }
         if(target!==row || edge)target.firstElementChild.focus();
         else if(upward)search.focus();
         else if(!more.hidden)more.focus();
@@ -719,7 +698,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             detail.classList.add('parked-preview');
             if(info.items.length>=6)finder.show();
             detail.querySelector('ul').scrollTop=0;
-            get('#resume-title').textContent=t('lang_item_details','Item Details');
+            get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
             detail.querySelector('dt').textContent=t('lang_total','Total');
             edit.textContent=t('lang_edit_sale','Edit sale')+' · '+t('lang_modern_keys_classic','Classic');
             edit.hidden=inspectOnly || activeBasket;
@@ -727,7 +706,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             if(pendingCash.has(id)){
                 edit.hidden=true;
                 alert.textContent=t('lang_check_payment_status','Check payment status');
-            }else if(!recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
+            }else if(info.items.length && !recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
                 collect.hidden=false;
                 collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
                 if(amounts && cashRecovery){
