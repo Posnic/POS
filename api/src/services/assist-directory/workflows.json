@@ -38,6 +38,13 @@
   },
   {
     "page": "items",
+    "aliases": ["service item setup"],
+    "actionAccess": [["item", "write"]],
+    "guide": "Open Items → Add items → Standard item.\nSelect Service (no stock), enter the name and price, then save.",
+    "readOnlyGuide": "Ask someone with permission to add items to select Service (no stock)."
+  },
+  {
+    "page": "items",
     "aliases": ["item reorder point"],
     "actionAccess": [["item", "write"]],
     "guide": "Open Items and edit the product.\nSet its Reorder point and save.",

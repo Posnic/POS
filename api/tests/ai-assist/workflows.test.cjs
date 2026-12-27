@@ -6594,6 +6594,16 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
+test('service setup directions preserve the no stock option and never run a stock report',async()=>{
+  await setMode('auto');
+  const items=db.collection('items'),before=await items.countDocuments(scope);
+  for(const q of ['I need to set up a service that does not track stock.', 'Can I configure a service here that won’t monitor inventory levels?', 'How do I add a service item without tracking stock?']){
+    const reply=await ask(q);
+    assert.match(reply.answer,/Standard item.*\n.*Service \(no stock\)/,JSON.stringify(reply));
+    assert.ok(!reply.action&&!reply.presentation&&!reply.proposal);
+  }
+  assert.equal(await items.countDocuments(scope),before);
+});
 test('menu visibility lists explicit exclusions independently of selling channels and stock',async()=>{
   await setMode('read');
   const q="Could you show me the items that aren't visible on the online menu?";
@@ -53532,6 +53542,18 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   function fulfilled(rows){return Object.fromEntries(rows.map(row=>[row[0],row.at(-1)]));}
   assert.deepEqual(idle,[['Jam','pieces',7,0,0]]);
   assert.deepEqual(purchase,buy);
+  for(const question of ['Suggest how many to buy depending on how much we think people will want.',
+    'How many units should we order based on forecast demand?', 'Estimate how much stock to purchase given expected sales.']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'reorder_suggestions',reply.answer);
+    assert.deepEqual(reply.presentation.rows,buy);
+    await post('ask',{question},{bearer:staffToken,status:403});
+    assert.equal(await orders.countDocuments(),before);
+  }
+  const {outletForecast}=require('../../src/services/ask-posnic-reorder.service');
+  for(const q of ['How many units of Tea should we order based on expected sales?',
+    'How much should we buy based on our budget?', 'Order 50 based on demand'])
+    assert.equal(outletForecast(q),false);
   assert.deepEqual(buy,[['Bread',14,0,0,14,60,'Bread','pieces'],['Coffee',7,3,4,14,60,'Coffee','pieces'],['Rice',0.25,1.5,0,1.75,7.5,'Rice','kg']]);
   const question='Which items will run out within 6 days?';
   const limited=await ask(question);
