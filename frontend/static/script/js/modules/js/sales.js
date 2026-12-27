@@ -2344,7 +2344,7 @@ PosnicPro.sales = {
             '<button type="button" class="btn btn-primary"></button></footer>';
         const [back, refresh] = dialog.querySelectorAll('button');
         const route = location.hash;
-        const {currencyChanged, parkedCurrency, parkedDigits, outletCurrency, outletDigits} = bill.changedHold;
+        const {currencyChanged, parkedCurrency, parkedDigits, outletCurrency, outletDigits, beforeEdit} = bill.changedHold;
         const canReload = !currencyChanged && bill.changedHold.stillParked && route === '#/sales/' + sales.editSaleId + '/hold';
         dialog.querySelector('strong').textContent = currencyChanged
             ? text('lang_currency','Currency') + ' · ' +
@@ -2352,7 +2352,8 @@ PosnicPro.sales = {
             : bill.changedHold.amountChanged
             ? text('lang_total_pending_review','Total pending review')
             : text('lang_held_order_changed','This sale has changed');
-        dialog.querySelector('#changed-hold-status').textContent = text('lang_not_saved','Not saved') +
+        dialog.querySelector('#changed-hold-status').textContent =
+            (beforeEdit ? text('lang_parked_title','Parked') : text('lang_not_saved','Not saved')) +
             ' · ' + (currencyChanged ? text('lang_unpaid','Unpaid') : text('lang_check_payment_status','Check payment status'));
         if (currencyChanged) {
             const comparison = document.createElement('dl');
@@ -2400,7 +2401,11 @@ PosnicPro.sales = {
             dialog.querySelector('#changed-hold-question').before(totals);
             dialog.setAttribute('aria-describedby','changed-hold-status changed-hold-totals changed-hold-question');
         }
-        dialog.querySelector('#changed-hold-question').textContent = text('lang_discard_unsaved_changes','Discard unsaved changes?');
+        dialog.querySelector('#changed-hold-question').textContent = beforeEdit
+            ? text('lang_refund_currency_check','Check the receipt currency and decimal places in Sales history.')
+            : text('lang_discard_unsaved_changes','Discard unsaved changes?');
+        // Direct links have no unsaved edits and no usable cart behind the dialog.
+        back.hidden = !!beforeEdit;
         back.textContent = text('lang_back_title','Back');
         refresh.textContent = canReload ? text('lang_reload','Reload') : text('lang_sales_history','Sales history');
         for (const button of [back, refresh]) {
@@ -2422,12 +2427,13 @@ PosnicPro.sales = {
             if (!dialog.isConnected) return;
             dialog.remove();
             if (bill === sales.EditRecentSaleParams && location.hash === route) {
-                (review || root.querySelector('#sales_new_item_name'))?.focus();
+                if (beforeEdit) location.hash = '#/sales';
+                else (review || root.querySelector('#sales_new_item_name'))?.focus();
             }
         };
         root.append(dialog);
         dialog.showModal();
-        back.focus();
+        (beforeEdit ? refresh : back).focus();
         return true;
     },
     openTenderModel: function (methodsReady, focusTender) {
@@ -9589,6 +9595,18 @@ PosnicPro.sales.recentMenu = {
         }
 
         var result = data;
+        if (sale === 'edit' && result.sale_process === 'Hold' && result.parked_currency_conflict?.currencyChanged) {
+            // Avoid rendering historical lines as current outlet prices, even
+            // briefly, and never open a tender preview for this direct link.
+            PosnicPro.sales.clearChangedHold();
+            PosnicPro.sales.editSaleId = id;
+            PosnicPro.sales.EditRecentSaleParams = {
+                sale_process: 'Hold',
+                changedHold: { ...result.parked_currency_conflict, id, beforeEdit: true, stillParked: true }
+            };
+            PosnicPro.sales.reviewChangedHold();
+            return;
+        }
         if (sale === 'edit') {
             var extra_discount = (typeof result.extra_discount !== 'undefined' && result.extra_discount !== null) ? result.extra_discount : 0;
             var extra_discount_type = result.extra_discount_type || 'price';

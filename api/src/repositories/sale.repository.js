@@ -1777,6 +1777,11 @@ class SalesRepository {
         }
       }
 
+      // Reuse the scoped outlet already read for this receipt. Never trust
+      // conflict metadata from a saved bill or a previous branch session.
+      delete normalized.parked_currency_conflict;
+      const conflict = require('../helpers/parked-currency').parkedCurrencyConflict(saleDoc, branchDoc);
+      if (conflict) normalized.parked_currency_conflict = conflict;
       normalized.restaurant_details = require('../helpers/restaurant-sale-details')(
         saleDoc,
         BaseModel.currentTimeZone

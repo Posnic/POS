@@ -442,7 +442,8 @@ describe('SalesRepository', () => {
       MockSaleModel.paginate.mockResolvedValue(expected);
 
       const r = await salesRepository.paginate(filter, options);
-      expect(MockSaleModel.paginate).toHaveBeenCalledWith(filter, options);
+      expect(MockSaleModel.paginate).toHaveBeenCalledWith(filter, { ...options, lean: true });
+      expect(options).toEqual({ limit: 10, page: 1 });
       expect(r).toEqual(expected);
     });
   });
@@ -963,6 +964,35 @@ describe('SalesRepository', () => {
   });
 
   describe('getLegacyDetails', () => {
+    test.each([
+      ['Hold', 'Unpaid', 'KWD', 3, true],
+      ['Hold', 'Unpaid', 'INR', 3, true],
+      ['Hold', 'Unpaid', 'INR', 2, false],
+      ['Hold', 'Unpaid', undefined, undefined, false],
+      ['Edit', 'Paid', 'KWD', 3, false],
+    ])('checks parked currency on direct reads of %s %s %s %s', async (
+      sale_process, payment_status, currencyCode, currencyDigits, conflict
+    ) => {
+      collections.sales.findOne.mockResolvedValueOnce({
+        _id: FAKE_ID, branch_id: FAKE_BRANCH, items: [], created_date: new Date(),
+        sale_process, payment_status, currencyCode, currencyDigits,
+        parked_currency_conflict: { parkedCurrency: 'OLD' },
+      });
+      collections.branches.findOne.mockResolvedValueOnce({
+        _id: FAKE_BRANCH, currencyCode: 'INR', currencyDigits: 2,
+      });
+      const result = await salesRepository.getLegacyDetails(FAKE_ID);
+      expect(result.status).toBe(true);
+      if (conflict) {
+        expect(result.data.parked_currency_conflict).toEqual({
+          currencyChanged: true, parkedCurrency: currencyCode, parkedDigits: currencyDigits,
+          outletCurrency: 'INR', outletDigits: 2,
+        });
+      } else {
+        expect(result.data).not.toHaveProperty('parked_currency_conflict');
+      }
+    });
+
     test.each([
       ['Paid', '2026-10-14T03:35:00Z', '2026-10-14T03:20:00Z', '09:05 am'],
       ['Paid', null, '2026-10-14T03:35:00Z', '09:05 am'],

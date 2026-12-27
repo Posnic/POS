@@ -227,6 +227,22 @@ module.exports=async(page,fixture)=>{
             if(amountMismatch)await page.waitForFunction(()=>Number(document.querySelector('#grand_total')?.value)===40,{timeout:45000});
             else await page.waitForFunction(()=>document.querySelector('#sales_description')?.value==='Collect tomorrow',{timeout:45000});
         }
+        if(currencyMismatch){
+            // A bookmarked link must not briefly expose a repriced cart or tender.
+            await page.evaluate(id=>{location.hash='#/sales/'+id+'/hold';},String(held._id));
+            await page.waitForSelector(prompt+' button:last-child:focus',{visible:true,timeout:25000});
+            assert.equal(await page.$('[id^=touchsale_item_qty]'),null);
+            assert.equal(await page.$eval(prompt+' button:first-child',el=>el.hidden),true);
+            assert.doesNotMatch(await page.$eval(prompt,el=>el.innerText),/Discard unsaved/);
+            assert.equal(await page.$eval('#changed-hold-status',el=>el.innerText),'Parked · Unpaid');
+            assert.deepEqual(await page.$$eval('#changed-hold-currency dd',els=>els.map(el=>el.textContent)),
+                precisionMismatch?['INR · 0.00','INR · 0.000']:['INR','KWD']);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/direct.png'});
+            await page.keyboard.press(precisionMismatch?'Enter':'Escape');
+            await page.waitForFunction(()=>location.hash==='#/sales' && !document.querySelector('#changed-hold[open]'));
+            await page.waitForSelector('#sales',{visible:true,timeout:20000});
+            console.log('STATE direct hold refused before cart, history restored');
+        }
         assert.equal(attempts,0);
         console.log('STATE recovery without replay',paidElsewhere||currencyMismatch?'history':'reload');
         assert.deepEqual(await sales.findOne({_id:held._id}),expected);

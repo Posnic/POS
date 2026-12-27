@@ -1,4 +1,5 @@
 const { stockBalance } = require('../helpers/selling-units');
+const { parkedDenomination, parkedCurrencyConflict } = require('../helpers/parked-currency');
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
@@ -483,24 +484,13 @@ const processSale = async (
         };
       }
     }
-    // An edit is repriced in the outlet's currency. Never reinterpret an
-    // unpaid hold as a different denomination, even from an older open tab.
-    if (existingSale?.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid') {
-      const original = parkedDenomination(existingSale);
-      const outlet = require('../utils/currency').counterPolicy(counterBranch || {});
-      if (original.currencyCode && (
-        original.currencyCode !== outlet.currencyCode || original.currencyDigits !== outlet.currencyDigits
-      )) {
-        return {
-          status: false,
-          data: {
-            code: 'hold_changed', stillParked: true, currencyChanged: true,
-            parkedCurrency: original.currencyCode, parkedDigits: original.currencyDigits,
-            outletCurrency: outlet.currencyCode, outletDigits: outlet.currencyDigits,
-          },
-          message: 'The parked currency differs from this outlet. Check the currency settings before editing.',
-        };
-      }
+    const conflict = parkedCurrencyConflict(existingSale, counterBranch);
+    if (conflict) {
+      return {
+        status: false,
+        data: { code: 'hold_changed', stillParked: true, ...conflict },
+        message: 'The parked currency differs from this outlet. Check the currency settings before editing.',
+      };
     }
     const paymentBranch = existingSale
       ? await getBranchById(existingSale.branch_id || context.branchId)
@@ -3918,18 +3908,6 @@ function plainCashHold(sale) {
   return sale.sale_process === 'Hold' && sale.payment_status === 'Unpaid' &&
     sale.payment_pending === sale.sales_total && !sale.payment_mode && !sale.multi_payment?.length &&
     sale.idempotency_key && plainCashBasket(sale);
-}
-
-function parkedDenomination(sale) {
-  const { currencyCode, currencyDigits } = require('../utils/currency').policy({
-    currencyCode: sale.currencyCode || sale.currency_code,
-    currencyDigits: sale.currencyDigits ?? sale.currency_digits,
-  });
-  const places = sale.currencyDigits ?? sale.currency_digits;
-  // Preserve recorded decimal places even if a legacy sale has no code.
-  return currencyCode || (Number.isInteger(places) && places >= 0 && places <= 4)
-    ? { currencyCode, currencyDigits }
-    : { currencyCode: '' };
 }
 
 function plainCashBasket(sale) {
