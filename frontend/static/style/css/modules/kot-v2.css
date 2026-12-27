@@ -647,3 +647,13 @@
     background:var(--theme-table-header-bg,#f6f7fb);
 }
 #kot-history-detail footer { justify-content:flex-end; border-top:1px solid var(--theme-border-color,#ddd); border-bottom:0; }
+
+#kot-history-detail [data-cancel-ticket] { flex-wrap:wrap; }
+#kot-history-detail [data-cancel-ticket] label { flex:1 1 12rem; margin:0; min-width:0; }
+#kot-history-detail [data-cancel-ticket] textarea {
+    display:block; width:100%; min-width:0; max-height:16vh; min-height:44px; padding:8px; font:inherit;
+    background:var(--theme-card-bg,white); color:inherit; border:1px solid var(--theme-border-color,#ddd);
+    border-radius:6px; resize:vertical;
+}
+#kot-history-detail [data-confirm-cancel] { border-inline-start:4px solid var(--theme-danger-color,#f04438); }
+#kot-history-detail header button { max-width:48%; }

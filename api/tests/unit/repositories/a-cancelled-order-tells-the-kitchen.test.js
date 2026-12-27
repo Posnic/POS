@@ -235,3 +235,40 @@ test('cancellation keeps blocking a live move instead of cancelling a different 
     (await db.collection('sales').findOne({ _id: new mongoose.Types.ObjectId(id) })).sale_process
   ).toBe('KOT');
 });
+
+test('cancelling a table never sends a second cancellation for returned or removed dishes', async () => {
+  const line = { item_id: BIRYANI, item_quantity: 1, item_price: 220 };
+  const items = [
+    { ...line, item_name: 'Active', item_note: 'Less salt' },
+    { ...line, item_name: 'Returned', return: true },
+    { ...line, item_name: 'Removed', cancelled: true },
+    { ...line, item_name: 'Removed earlier', status: 'CANCELED' },
+    { ...line, item_name: 'Removed too', status: 'cancelled' },
+  ];
+  const id = await anOrder({ items });
+  const heard = await announcedDuring(async () => {
+    expect((await cancel(id)).status).toBe(true);
+    expect((await cancel(id)).status).toBe(true);
+  });
+  expect(heard).toHaveLength(1);
+  const saved = await db.collection('sales').findOne({ _id: new mongoose.Types.ObjectId(id) });
+  expect(saved.items).toEqual(items);
+  expect(saved.changes).toHaveLength(1);
+  expect(saved.changes[0].items).toHaveLength(1);
+  expect(saved.changes[0].items[0]).toMatchObject({
+    item_name: 'Active',
+    item_description: 'Less salt',
+    process: 'cancel',
+  });
+});
+
+test('an order with only inactive lines closes without another kitchen announcement', async () => {
+  const id = await anOrder({ items: [{ item_id: BIRYANI, item_quantity: 1, cancelled: true }] });
+  const heard = await announcedDuring(async () => {
+    expect((await cancel(id)).status).toBe(true);
+  });
+  expect(heard).toHaveLength(0);
+  const saved = await db.collection('sales').findOne({ _id: new mongoose.Types.ObjectId(id) });
+  expect(saved.sale_process).toBe('cancelled');
+  expect(saved.changes).toBeUndefined();
+});

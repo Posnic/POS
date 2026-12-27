@@ -11801,7 +11801,9 @@ class SalesRepository {
           updated_by_id: actor.id || null,
         };
 
-        const existingItems = Array.isArray(orderDoc.items) ? orderDoc.items : [];
+        // Retain the full history on the sale. Announce only dishes that
+        // were still active when this order was cancelled.
+        const existingItems = require('../helpers/kitchen-rounds').currentItems(orderDoc);
         const existingChanges = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
         const changesItems = [];
 

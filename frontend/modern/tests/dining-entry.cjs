@@ -473,6 +473,69 @@ module.exports = async function diningEntry(page,{db,origin}) {
             assert.ok(await page.$eval(bar,node=>[...node.children].every(el=>el.getBoundingClientRect().right<=innerWidth+1)));
             await page.setViewport({width:1366,height:768});
         }
+        // Isolated local sale only. Exercise the authoritative write, but
+        // observe the print handoff without ever contacting a printer.
+        const cancelTarget={_id:ids[1000],license:shop.license,branch_id:shop._id};
+        const initial=fixtureRows[1000];
+        const cancelLines=initial.items.map((line,i)=>({...line,item_id:ids[i],line_id:'sample-'+i}));
+        await tickets.updateOne(cancelTarget,{$set:{items:cancelLines,updated_date:new Date(Date.now()-5000)}});
+        await page.evaluate(()=>{
+            const p=window.PosnicPro;
+            const probe=window.cancelProbe={prints:[],afterSave:p.kotPrint.afterSave};
+            p.kotPrint.afterSave=id=>probe.prints.push(id);
+        });
+        const cancelButton=detail+' [data-confirm-cancel]';
+        const reviewCancellation=async()=>{
+            await page.waitForSelector(tools,{visible:true});
+            await page.click(tools);
+            await page.waitForSelector(sheet,{visible:true});
+            await page.click(sheet+' [data-ticket-action=lang_cancel_order]');
+            await page.waitForSelector(cancelButton,{visible:true,timeout:12000});
+            assert.ok(await page.$eval(detail,(node,number)=>node.querySelector('h2').textContent===number &&
+                node.querySelector('header button')===document.activeElement,initial.sales_id));
+        };
+        const confirmCancellation=async()=>{
+            const reply=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                r.request().method()==='PUT',{timeout:18000});
+            await page.type(detail+' textarea','Duplicate');
+            await page.focus(cancelButton);
+            await page.keyboard.press('Enter');
+            const response=await reply;
+            await page.waitForFunction(()=>!window.PosnicPro.kothistory.viewLoading &&
+                !!document.querySelector('#view_kothistory [data-ticket-tools] button, .kothistory_norecord:not([style*="display: none"])'));
+            return response.json();
+        };
+        try {
+            await reviewCancellation();
+            await snap('cancel-review');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(detail,{hidden:true});
+            assert.equal((await tickets.findOne(cancelTarget)).sale_process,'KOT');
+            await reviewCancellation();
+            await tickets.updateOne(cancelTarget,{$set:{updated_date:new Date(),sales_total:120},
+                $push:{items:{item_id:ids[4],line_id:'sample-4',item_name:'Late addition',item_quantity:1,item_price:30}}});
+            const stale=await confirmCancellation();
+            console.log('STATE cancel stale reply',stale.type,stale.message);
+            assert.equal(stale.message,'order_changed');
+            assert.equal((await tickets.findOne(cancelTarget)).sale_process,'KOT');
+            assert.equal(await page.evaluate(()=>window.cancelProbe.prints.length),0);
+            await reviewCancellation();
+            assert.ok(await page.$eval(detail,node=>node.textContent.includes('Late addition')));
+            const confirmed=await confirmCancellation();
+            console.log('STATE cancel reviewed reply',confirmed.type,confirmed.message);
+            assert.equal(confirmed.type,'success');
+            const cancelled=await tickets.findOne(cancelTarget);
+            assert.equal(cancelled.sale_process,'cancelled');
+            assert.equal(cancelled.captain_audit.length,1);
+            assert.equal(cancelled.captain_audit[0].reason,'Duplicate');
+            assert.deepEqual(await page.evaluate(()=>window.cancelProbe.prints),[String(ids[1000])]);
+            const lines=cancelled.changes.at(-1).items;
+            assert.deepEqual(lines.map(line=>line.item_name),['Tea · தேநீர்','خبز · B-204','Late addition']);
+            assert.equal(lines[0].item_description,'No sugar');
+            console.log('STATE reviewed cancellation saved one audit, three active lines and one print handoff');
+        }finally{
+            await page.evaluate(()=>{window.PosnicPro.kotPrint.afterSave=window.cancelProbe.afterSave;delete window.cancelProbe;});
+        }
         // The saved table no longer has any matching rows. Clear it without
         // reopening the picker or disturbing the other filters.
         const moved=await tickets.updateOne({_id:ids[1000],license:shop.license,branch_id:shop._id},

@@ -262,3 +262,51 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     assert.doesNotMatch($('#kot-history-detail').text(),/No milk/);
     $('#kot-history-detail').trigger('cancel');
 });
+
+test('history cancellation uses the reviewed revision and a single order-specific approval',t=>{
+    const {$,history,reply,pending}=setup(t);
+    const win=$('#view_kothistory')[0].ownerDocument.defaultView;
+    const proto=win.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;};
+    proto.close=function(){this.open=false;};
+    reply();
+    const origin=$('[data-ticket-tools] button')[0];
+    const P=win.PosnicPro;
+    const sale={_id:'a',sales_id:'K-21',order_revision:'2026-12-27T10:20:01.123Z',
+        sale_process:'KOT',payment_status:'Unpaid',items:[{item_name:'Tea'}]};
+    let current=true,request,approvals=0,printed=0;
+    const writes=[];
+    P.kotWorkspace={editPayload:(s,items)=>({order_id:s._id,items,seen_at:s.order_revision})};
+    P.kot={editLine:line=>line};P.kotPrint={afterSave:()=>printed++};
+    P.alert=()=>{};P.posCan=()=>false;
+    P.requireManagerApproval=(action,opts,yes,no)=>{approvals++;request={action,opts,yes,no};};
+    P.put=(params,done,fail)=>writes.push({data:JSON.parse(params.data),done,fail});
+    const open=(overrides={})=>history.showHistoryTicket({...sale,...overrides},origin,()=>current,true);
+    for(const change of [{order_revision:null},{order_revision:'bad'},{payment_status:'Paid'},{order_state:'cancelled'}]){
+        open(change);
+        assert.equal($('[data-confirm-cancel]').length,0);
+        $('#kot-history-detail header button').click();
+    }
+    open();$('#kot-history-detail header button').click();
+    assert.equal(approvals,0);
+    open();$('[data-confirm-cancel]').click();
+    assert.equal(request.action,'void_sale');assert.equal(request.opts.saleId,'a');
+    request.no();request.yes({});
+    assert.equal(writes.length,0);
+    open();$('[data-confirm-cancel]').click();
+    current=false;request.yes({});current=true;
+    assert.equal(writes.length,0);
+    open();$('#kot-history-detail textarea').val('  Duplicate  ');$('[data-confirm-cancel]').click();
+    request.yes({approval_token:'synthetic'});request.yes({});
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].data.seen_at,sale.order_revision);
+    assert.equal(writes[0].data.approval_token,'synthetic');
+    assert.equal(writes[0].data.change_reason,'Duplicate');
+    assert.equal(P._approvalToken,undefined);
+    writes[0].fail({responseJSON:{message:'order_changed'}});
+    writes[0].done({type:'success'});
+    assert.equal(printed,0);
+    assert.equal(pending.length,1);
+    reply();
+    assert.equal(writes.length,1);
+});

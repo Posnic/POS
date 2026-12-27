@@ -312,4 +312,13 @@ function cancellations(sale, now = Date.now()) {
       : [];
   });
 }
-module.exports = { rounds, activeRounds, tickets, cancellations, progress, tablePreview, tableQuantity };
+module.exports = {
+  rounds,
+  activeRounds,
+  tickets,
+  cancellations,
+  progress,
+  tablePreview,
+  tableQuantity,
+  currentItems,
+};
