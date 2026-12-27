@@ -6144,7 +6144,7 @@ class SalesRepository {
           (sum, row) => sum + Number(row.discount_amount || 0),
           0
         );
-        const return_sale_tax_amount = returnTaxData.reduce(
+        const calculatedReturnTax = returnTaxData.reduce(
           (sum, row) => sum + Number(row.tax_amount || 0),
           0
         );
@@ -6187,10 +6187,26 @@ class SalesRepository {
             (return_sale_discount_amount - toNumberSafe(saleDocument.return_discount)),
           0
         );
-        const sale_tax_amount = Math.max(
-          base_sale_tax - (return_sale_tax_amount - toNumberSafe(saleDocument.return_tax)),
-          0
-        );
+        // The return lines already split the paid tax in currency units.
+        // Recomputing it from rates on each refund can leave a rounding residue.
+        // Legacy receipts without reconciled line tax still need the rate calculation.
+        const lineTax = (lines) =>
+          round(
+            lines.reduce((sum, line) => sum + Number(line.tax_amount), 0),
+            currencyDigits
+          );
+        const paidTax = round(base_sale_tax, currencyDigits);
+        const previousTax = toNumberSafe(saleDocument.return_tax);
+        const hasPaidAllocation =
+          originalSaleItems.every(
+            (line) => line.tax_amount != null && Number(line.tax_amount) >= 0
+          ) && lineTax(originalSaleItems) === paidTax;
+        const sale_tax_amount = hasPaidAllocation
+          ? lineTax(itemsArray)
+          : Math.max(base_sale_tax - (calculatedReturnTax - previousTax), 0);
+        const return_sale_tax_amount = hasPaidAllocation
+          ? previousTax + (paidTax - sale_tax_amount)
+          : calculatedReturnTax;
 
         let sale_company_amount = itemsArray.reduce((sum, row) => {
           if (!row || typeof row !== 'object') return sum;

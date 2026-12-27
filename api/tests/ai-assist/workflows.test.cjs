@@ -78577,6 +78577,111 @@ test('collected tax questions follow the requested period and distinguish all ta
   assert.ok(!guide.metrics&&!guide.presentation&&!guide.action);
 });
 
+test('successive discounted refunds conserve paid tax, register cash and stock to the last paise', async () => {
+  await setMode('ask');
+  await db
+    .collection('ask_posnic_preferences')
+    .updateOne(
+      { license: String(license) },
+      { $addToSet: { allowed_actions: { $each: ['sale_checkout', 'sale_draft', 'sale_refund'] } } },
+      { upsert: true }
+    );
+  const customer = new ObjectId();
+  await db.collection('customers').insertOne({ ...scope, _id: customer, name: 'Walk-in' });
+  const register = new ObjectId(),
+    tills = db.collection('cashregister');
+  const till = (
+    await tills.insertOne({
+      ...scope,
+      register_id: register,
+      register_status: 'Opened',
+      current_user_id: owner,
+      lock_device_id: require('../../src/utils/device-id.util').getRequestDeviceId({
+        ip: '127.0.0.1',
+        headers: { 'user-agent': 'node' },
+      }),
+      register_opendate: new Date(Date.now() - 60000),
+      register_sales: [],
+      opening_float: 100,
+    })
+  ).insertedId;
+  const repo = new (require('../../src/repositories/register.repository'))();
+  await db
+    .collection('branches')
+    .updateOne(
+      { _id: branch },
+      {
+        $set: {
+          default_customer: customer,
+          currency: 'INR',
+          roundOff: false,
+          cash_register_enable: true,
+          register: [{ register_id: register }],
+          stock_management: true,
+        },
+      }
+    );
+  const id = await item('COLA', {
+    name: 'Coke',
+    selling_price: 39.99,
+    tax: 18,
+    tax_type: 'exclusive',
+    available_quantity: 10,
+  });
+  const first = await ask('How much for 3 Coke at 5%?');
+  const follow = (question) => post('ask', { question, conversation_id: first.conversation_id });
+  const quote = await follow('discount');
+  assert.match(quote.answer, /INR 134[.]49/);
+  const draft = await follow('Sell them for cash');
+
+  const confirm = () =>
+    post('cash-sales/' + draft.cash_review + '/confirm', { revision: 0, cash_received: '150' });
+  const paid = await confirm();
+  const retry = await confirm();
+  assert.equal(paid.sales_id, retry.sales_id);
+
+  const expected = [
+    [0, 134.49, 21.59, 0, 234.49],
+    [44.83, 89.66, 14.39, 7.2, 189.66],
+    [44.84, 44.82, 7.19, 14.4, 144.82],
+    [44.82, 0, 0, 21.59, 100],
+  ];
+  const route = 'receipts/' + paid.sales_id + '/refund-';
+  for (let i = 0; i <= 3; i++) {
+    let preview;
+    if (i) {
+      const reply = await ask('Return 1 Coke from the last receipt');
+      assert.ok(reply.refund_request, reply.answer);
+      const plan = await post(route + 'preview', {
+        ...reply.refund_request,
+        refund_turn: reply.refund_turn,
+      });
+      preview = plan.return_amount;
+      const accept = () =>
+        post(route + 'confirm', { review_id: plan.review_id, return_register_id: String(till) });
+      await accept();
+      await accept();
+    }
+    const bill = await db.collection('sales').findOne(scope);
+    const session = await tills.findOne({ _id: till });
+    const [refund, net, tax, returned, cash] = expected[i];
+    assert.equal(preview ?? 0, refund);
+    assert.equal(bill.items_total, net);
+    assert.equal(Math.round(bill.tax * 100), Math.round(tax * 100));
+    assert.equal(bill.return_tax, returned);
+    assert.equal(repo._expectedCashAtClose(session), cash);
+    assert.equal((await db.collection('items').findOne({ _id: id })).available_quantity, 7 + i);
+    assert.deepEqual(
+      (bill.return_refund_transactions ?? []).map((x) => x.amount),
+      expected.slice(1, 1 + i).map((x) => x[0])
+    );
+    assert.equal(
+      (await ask('How much tax did we collect today?')).metrics[0].value,
+      'INR ' + tax.toFixed(2)
+    );
+  }
+});
+
 test('mixed tax split checkout reconciles the bill discount, payment retry and partial refund',async()=>{
   await setMode('ask');
   const customer=new ObjectId();
