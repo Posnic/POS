@@ -25429,6 +25429,76 @@ test('stock movement history explains each item balance and preserves the SKU fo
   if(process.env.STOCK_MOVEMENT_PROOF)fs.writeFileSync(process.env.STOCK_MOVEMENT_PROOF,JSON.stringify({question:'Why did stock for TEA-42 change yesterday?',rows:first.presentation.rows,followup:next.answer},null,2));
 });
 
+test('damage reports distinguish physical damage from expiry write-offs and entry guidance',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const prompts=["What items got damaged this week?","Which items were damaged this week?","How do I record an expired product?","How can I log a product that has passed its expiration date?"];
+  const branches=db.collection('branches'),key={_id:branch,license};
+  const flags=await branches.findOne(key,{projection:{stock_management:1,stock_management_log:1}});
+  t.after(async()=>{
+    for(const field of ['stock_management','stock_management_log'])
+      await branches.updateOne(key,Object.hasOwn(flags,field)?{$set:{[field]:flags[field]}}:{$unset:{[field]:''}});
+  });
+  await branches.updateOne(key,{$set:{stock_management:true,stock_management_log:true}});
+  const id=await item('DAMAGE-TEA',{name:'Tea',branch_access:[{branch_id:branch}]});
+  const sales=db.collection('sales'),logs=db.collection('stocklogs');
+  const adjust=reason=>call('/api/items/stockAdjustment',{method:'POST',body:{reason,note:'Warehouse',rows:[{item_id:String(id),qty:2}]}});
+  assert.equal((await adjust('Damage')).updated,1);assert.equal((await adjust('Loss')).updated,1);
+  const bread=await item('BREAD-D',{name:'Bread',updated_date:new Date()}),milk=await item('MILK-EXP',{name:'Milk',updated_date:new Date()});
+  const operator=await db.collection('users').findOne({_id:owner});
+  await require('../../src/services/spoilage').record({db,user:operator,
+    tenantContext:{licenseId:String(license),branchId:String(branch)},params:{},query:{},method:'POST',
+    body:{clientId:'assist-damage-'+String(id),occurredOn:require('moment-timezone').tz('Asia/Kolkata').format('YYYY-MM-DD'),
+      lines:[{itemId:String(bread),quantity:1000,reason:'Transit damage',remarks:'Broken packaging'},
+        {itemId:String(milk),quantity:1000,reason:'Expired',remarks:'No damage'}]}});
+  assert.equal((await db.collection('items').findOne({_id:milk})).available_quantity,9);
+  assert.equal((await db.collection('items').findOne({_id:bread})).available_quantity,9);
+  const base={...scope,view_item_id:id,process:'Mobile inventory damage',date:new Date(),stocklog:true,opening_balance:5,closing_balance:4,count:'-1',action:'damage'};
+  const entry=(item_name,note,extra={})=>({...base,item_name,note,spoilage_reference:String(new ObjectId()),...extra});
+  await logs.insertMany([
+    entry('Lime','Handling damage'),
+    entry('Coffee','Damaged box',{spoilage_reference:null,process:'Quick Stock damage'}),
+    entry('Butter','Spoilage'),entry('Pear','Storage issue'),
+    entry('Hidden','Transit damage',{branch_id:otherBranch}),
+    entry('Outside','Handling damage',{license:new ObjectId()}),
+    entry('Training','Handling damage',{training:true}),
+    entry('Deleted','Handling damage',{is_deleted:true}),
+    entry('Previous','Transit damage',{date:new Date(Date.now()-14*86400000)})
+  ]);
+  const snapshot=async()=>[await logs.countDocuments(scope),await sales.countDocuments(scope),(await db.collection('items').findOne({_id:id})).available_quantity];
+  const before=await snapshot();
+  for(const question of prompts.slice(0,2)){
+    const result=await ask(question);
+    assert.equal(result.intent,'stock_movements',result.answer);
+    assert.equal(result.stock_direction,'damage');
+    assert.match(result.answer,/this week/);
+    assert.deepEqual(result.presentation.rows.map(r=>r[1]).sort(),['Bread','Coffee','Lime','Tea']);
+    const file=await post('reports/stock-movements/verify',{report_branch:String(branch),ledger_export:result.ledger_export});
+    assert.deepEqual(file.rows,result.presentation.rows);
+    const older=await post('ask',{question:'Last month',conversation_id:result.conversation_id});
+    assert.equal(older.stock_direction,'damage');
+    assert.match(older.answer,/No recorded damage entries/);
+  }
+  await post('ask',{question:prompts[0]},{bearer:staffToken,status:403});
+  const staffGuide=()=>post('ask',{question:prompts[3]},{bearer:staffToken});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':true,'access.item.write':false}});
+  assert.match((await staffGuide()).answer,/Ask someone/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  assert.match((await staffGuide()).answer,/admin for access to Stock Counts/);
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management_log:false}});
+  assert.match((await ask(prompts[0])).answer,/logging is off/);
+  for(const edition of [true,false]){
+    cloud=edition;if(!cloud)subscriptionState='community';
+    for(const question of prompts.slice(2)){
+      const result=await ask(question);
+      assert.equal(result.mode,'directory',result.answer);
+      assert.match(result.answer,/Stock Counts.*Spoilage.*New entry\.\n.*Expired/);
+      assert(!result.action&&!result.proposal&&!result.stock_review);
+    }
+  }
+  assert.match((await ask(prompts[0])).answer,/Stock Logs/);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('stock history shows the posted loss and damage notes for a shared outlet item',async()=>{
   const id=await item('FRUIT-LOSS',{branch_id:otherBranch,branch_access:[{branch_id:otherBranch},{branch_id:branch}]});
   const adjust=async(reason,qty,note,opts={})=>call('/api/items/stockAdjustment',{

@@ -1,5 +1,12 @@
 [
   {
+    "page": "inventorycounts",
+    "aliases": ["expired stock entry"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Open Stock Counts → Spoilage / damage.\nAsk someone with item write access to record the expired stock.",
+    "guide": "Stock Counts → Spoilage / damage → New entry.\nAdd the item and quantity, choose Expired and review before saving."
+  },
+  {
     "page": "purchaseorders",
     "aliases": ["partial purchase receipt"],
     "posPermission": "purchase_receive",

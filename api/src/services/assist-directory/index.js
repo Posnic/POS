@@ -94,7 +94,13 @@ function permittedDirections(user, route, text, workflow, features) {
     return workflow.readOnlyGuide;
   return text;
 }
+function expiryDirections(question) {
+  return /^(?:how (?:to|(?:do|can|should) (?:i|we))|where (?:do|can) (?:i|we)) (?:record|log|report|enter|write off|remove|mark) (?:an? |the |some )?(?:expired (?:items?|products?|stock|inventory)|(?:items?|products?|stock) (?:as expired|that (?:has|have) (?:expired|passed (?:its |their |the )?(?:expiry|expiration) dates?)))$/.test(
+    directionQuestion(question)
+  );
+}
 function directionDestination(question) {
+  if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
   if (
     /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can) (?:i|we))|(?:in )?which (?:page|section|screen) (?:do|can) (?:i|we)) (?:configure|set up|enable|add|enter|change|update) (?:my |our |the |branch )*upi(?: id| payments?)?$/.test(
@@ -378,6 +384,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  expiryDirections,
   answer,
   supportGuide,
   needsDirections,

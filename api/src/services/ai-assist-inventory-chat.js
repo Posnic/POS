@@ -293,6 +293,7 @@ async function purchaseLines(req, text) {
 }
 
 function expiryFilter(text) {
+  if (require('./assist-directory').expiryDirections(text)) return null;
   if (
     !/\b(expiring|expired|expiry|expires?|expiration|best[ -]before|use[ -]by)\b/i.test(text) ||
     !/\b(items?|products?|inventory|stock|skus?)\b/i.test(text) ||
