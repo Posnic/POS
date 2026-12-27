@@ -39,7 +39,10 @@ function validate(d, shop, item) {
       !['staffNote', 'receiptNote'].includes(key) ||
       typeof v !== 'string' ||
       v.length > 240 ||
-      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v)
+      Array.from(v).some((char) => {
+        const n = char.charCodeAt(0);
+        return n === 127 || (n < 32 && n !== 9 && n !== 10 && n !== 13);
+      })
     )
       fail('Invalid sale detail.');
   }
