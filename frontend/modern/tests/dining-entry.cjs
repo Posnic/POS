@@ -310,6 +310,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const bar='#kothistory_table_filter_buttons';
         const first='#view_kothistory tbody tr';
         await page.waitForSelector(first,{visible:true});
+        await page.waitForFunction(selector=>{
+            const button=document.querySelector(selector);
+            if(!button || button.disabled)return false;
+            const rect=button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+        },{},bar+' [data-page=next]');
         await page.click(bar+' [data-page=next]');
         await page.waitForFunction(()=>document.querySelector('#view_kothistory tbody td')?.textContent==='51');
         await page.click(bar+' .select2-selection');
@@ -756,7 +762,20 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await page.keyboard.press('Tab');
     await page.waitForSelector('.kv2-line-editor [name=note]:focus',{timeout:5000});
     await page.keyboard.type('No sugar');
+    assert.ok(await page.$eval('.kv2-line-editor details',el=>!el.open));
     await snap('line-edit');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.$('.kv2-line-editor summary:focus'));
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    const lineNote='.kv2-line-editor textarea:focus';
+    await page.waitForSelector(lineNote,{timeout:5000});
+    assert.equal(await page.$eval(lineNote,el=>el.value),'No sugar\nNo onion');
+    await page.keyboard.down('Control');
+    try{await page.keyboard.press('a');}finally{await page.keyboard.up('Control');}
+    await page.keyboard.type('No sugar');
+    console.log('STATE optional preset appended once and original note retained');
     await page.keyboard.down('Shift');
     try{await page.keyboard.press('Tab');}finally{await page.keyboard.up('Shift');}
     await page.waitForSelector(editQty+':focus',{timeout:5000});
@@ -776,7 +795,45 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return d.items.length===1 && d.items[0].quantity===2 && d.items[0].item_description==='No sugar' && !d.intent;
     }));
     console.log('STATE draft note, minimum quantity, direct digits, totals and focus passed');
+    assert.ok(await page.$eval('.kv2-draft-line small',el=>parseFloat(getComputedStyle(el).fontSize)>=14));
     await snap('noted-round');
+    if(!desktop){
+        await page.setViewport({width:390,height:844});
+        const switcher='.kv2-pane-switch';
+        const showMenu=switcher+' [aria-controls=kv2-catalogue]';
+        const showRound=switcher+' [aria-controls=kv2-round]';
+        await page.waitForSelector(showRound,{visible:true,timeout:5000});
+        assert.ok(await page.$eval(showMenu,el=>el.getAttribute('aria-pressed')==='true'));
+        await page.waitForFunction(()=>{
+            const box=selector=>document.querySelector(selector).getBoundingClientRect();
+            return box('.kv2-menu').height>=62 && box('.kv2-catalogue').bottom<=box('.kv2-round-total').top+1;
+        },{timeout:5000});
+        await snap('narrow-menu');
+        await page.keyboard.press('ArrowUp');
+        await page.waitForSelector(amountKey+':focus',{timeout:5000});
+        const panel=await page.evaluate(()=>{
+            const box=selector=>document.querySelector(selector).getBoundingClientRect();
+            const basket=box('.kv2-basket'), amount=box('.kv2-round-total');
+            if (basket.bottom>amount.top+1 || amount.bottom>box('.kv2-editor footer').top+1 ||
+                box('.kv2-pane-switch').bottom>basket.top+1) throw Error('Draft panels overlap');
+            return [basket.height,box('.kv2-catalogue').height,
+                box('.kv2-round-total').bottom,box('.kv2-editor [data-action=send]').bottom,
+                document.querySelector('.kv2-draft-line').scrollWidth-document.querySelector('.kv2-draft-line').clientWidth];
+        });
+        console.log('STATE narrow draft basket, menu, total bottom, send bottom, line overflow',panel);
+        await snap('narrow-review');
+        assert.ok(panel[0]>=160 && panel[1]===0 && panel[2]<=844 && panel[3]<=844 && !panel[4]);
+        await page.keyboard.press('F2');
+        await page.waitForSelector('#kv2-search:focus',{timeout:5000});
+        await page.$eval('#kv2-search',el=>{el.value='Tea';});
+        await page.click(showRound);
+        assert.ok(await page.$eval(showRound,el=>el.getAttribute('aria-pressed')==='true'));
+        await page.click(showMenu);
+        assert.equal(await page.$eval('#kv2-search:focus',el=>el.value),'Tea');
+        await page.$eval('#kv2-search',el=>{el.value='';});
+        await page.setViewport({width:1366,height:768});
+        await page.waitForSelector(switcher,{hidden:true,timeout:5000});
+    }
     // Hold the kitchen write at the transport boundary. Never print from the fixture.
     await page.evaluate(()=>{
         const app=window.PosnicPro,post=app.post;

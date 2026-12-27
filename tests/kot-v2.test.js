@@ -1134,3 +1134,40 @@ test('an open note cannot replace a different saved round',async t=>{
     assert.match(modal.querySelector('[role=alert]').textContent,/Reload/);
     assert.equal(app.state.draft.items[0].item_description,undefined);
 });
+
+test('note templates are optional and append once without replacing or truncating instructions',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {app,w}=h;
+    app.showDataTablePage();
+    await flush();
+    app.state.selected=h.sale._id;
+    await app.refresh();
+    app.state.catalogueLoaded=true;
+    app.state.catalogue=[{item_id:'tea',item_name:'Tea',selling_price:30}];
+    await h.click('add');
+    await h.click('pick');
+    const modal=w.document.querySelector('dialog');
+    const choices=modal.querySelector('details');
+    const note=modal.querySelector('[name=note]');
+    assert.equal(choices.open,false);
+    note.value='No sugar';
+    for(let i=0;i<2;i++){
+        choices.open=true;
+        choices.querySelector('[data-template="Less ice"]').click();
+        assert.equal(note.value,'No sugar\nLess ice');
+        assert.equal(choices.open,false);
+        assert.equal(w.document.activeElement,note);
+    }
+    modal.querySelector('[type=submit]').click();
+    await flush();
+    assert.equal(app.state.draft.items[0].item_description,'No sugar\nLess ice');
+    await h.click('draftNote');
+    const editor=w.document.querySelector('.kv2-line-editor');
+    const field=editor.querySelector('textarea');
+    assert.equal(editor.querySelector('details').open,false);
+    field.value='a'.repeat(500);
+    editor.querySelector('[data-template="No ice"]').click();
+    assert.equal(field.value,'a'.repeat(500));
+    assert.match(editor.querySelector('[role=alert]').textContent,/500/);
+});

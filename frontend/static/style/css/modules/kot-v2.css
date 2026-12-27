@@ -499,3 +499,51 @@
 #kot_v2 .kv2-stepper button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #kot_v2 .kv2-draft-line>small { white-space:pre-wrap; overflow-wrap:anywhere; }
 .kv2-line-editor h3 { overflow-wrap:anywhere; }
+
+#kot_v2 .kv2-draft-line>small {
+    display:block; font-size: max(14px,.95em); font-weight:500; line-height:1.4;
+    margin-block:4px; padding-inline-start:8px; border-inline-start:3px solid var(--theme-primary-color);
+    color:var(--theme-text-primary,inherit);
+}
+.kv2-note-templates summary {
+    cursor:pointer; width:fit-content; max-width:100%; min-height:44px;
+    line-height:1.5; padding:10px 4px; font-weight:600;
+}
+.kv2-note-templates summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+#kot_v2 .kv2-pane-switch { display:none; }
+@container (max-width:620px) {
+    #kot_v2 .kv2-editor .kv2-draft-body {
+        grid-template-rows:auto auto minmax(108px,1fr) auto;
+        grid-template-columns:minmax(0,1fr);
+        overflow:auto;
+    }
+    #kot_v2 .kv2-pane-switch {
+        display:grid; grid-template-columns:1fr 1.5fr; grid-row:1;
+        gap:6px; padding:6px 10px;
+    }
+    #kot_v2 .kv2-pane-switch button {
+        justify-content:center; white-space:normal; overflow-wrap:anywhere; min-width:0;
+        font-size:14px; padding:6px; min-height:44px; transition:none;
+    }
+    #kot_v2 .kv2-pane-switch [aria-pressed=true] {
+        background:var(--theme-text-primary,#183047); color:var(--theme-card-bg,white);
+        border-color:transparent; font-weight:700;
+    }
+    #kot_v2 .kv2-pane-switch button:focus-visible { outline:2px solid var(--theme-primary-color); outline-offset:1px; }
+    #kot_v2 .kv2-editor .kv2-review { display:contents; }
+    #kot_v2 .kv2-editor .kv2-review-heading,
+    #kot_v2 .kv2-editor .kv2-draft-body:not(.kv2-reviewing) .kv2-basket,
+    #kot_v2 .kv2-editor .kv2-reviewing .kv2-catalogue { display:none; }
+    #kot_v2 .kv2-editor .kv2-catalogue, #kot_v2 .kv2-editor .kv2-basket {
+        grid-row:3; min-height:108px; padding:4px 10px;
+    }
+    #kot_v2 .kv2-reviewing .kv2-review-hint { display:block; grid-row:2; padding:0 10px; margin:2px 0; }
+    #kot_v2 .kv2-editor .kv2-round-total {
+        grid-row:4; flex-wrap:wrap; padding:8px 10px; overflow-wrap:anywhere;
+    }
+    #kot_v2 .kv2-editor .kv2-round-total p { flex-basis:100%; margin:0; }
+    #kot_v2 .kv2-editor>footer { padding:8px 10px; gap:6px; min-height:0; flex-wrap:wrap; }
+    #kot_v2 .kv2-editor>footer button { min-height:44px; white-space:normal; max-width:100%; }
+    #kot_v2 .kv2-editor>footer small { margin-inline:auto 0; }
+    #kot_v2 .kv2-editor .kv2-search-row>button { max-width:43%; white-space:normal; overflow-wrap:anywhere; }
+}
