@@ -288,6 +288,71 @@ test('rooms accept a typed number but wait for Next and preserve charge agreemen
 });
 
 
+async function draftRound(t) {
+    const h=setup();
+    t.after(()=>h.close());
+    h.app.showDataTablePage();
+    await flush();
+    h.app.state.selected=h.sale._id;
+    await h.app.refresh();
+    await h.click('add');
+    h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+    return h;
+}
+
+test('the send preflight refuses a different, moved, closed or paid bill without losing the round',async t=>{
+    const h=await draftRound(t);
+    const {app,w,sale}=h;
+    const draft=JSON.stringify(app.state.draft);
+    for(const change of [{table_number:'7'},{_id:'another'},{floor_closed_at:'now'},
+        {payment_status:'Paid'},{payment_status:'Cancelled'},{order_state:'rejected'},
+        {order_state:'cancelled'},{sale_process:'Add'}]){
+        w.PosnicPro.get=(opts,done)=>done({type:'success',data:{...sale,...change}});
+        await h.click('send');
+        assert.equal(h.calls.filter(c=>c.method==='post').length,0,JSON.stringify(change));
+        assert.equal(JSON.stringify(app.state.draft),draft);
+        assert.equal(w.document.querySelector('[data-action=send]').disabled,false);
+    }
+});
+
+test('sending guards unfinished search, repeated submissions and a lost response',async t=>{
+    const h=await draftRound(t);
+    const {app,w}=h,doc=w.document;
+    const search=doc.querySelector('#kv2-search');
+    const send=()=>doc.querySelector('[data-action=send]');
+    Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{value:doc.body});
+    const shortcut=()=>doc.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true}));
+    const requests=[];
+    w.PosnicPro.post=(o,done,fail)=>requests.push({body:o.data,done,fail});
+    search.value='Coffee';
+    shortcut();
+    await flush();
+    assert.equal(requests.length,0);
+    assert.equal(doc.activeElement,search);
+    search.value='';
+    shortcut();
+    await flush();
+    assert.equal(send().disabled,true);
+    assert.equal(send().getAttribute('aria-busy'),'true');
+    send().click();
+    shortcut();
+    await flush();
+    assert.equal(requests.length,1);
+    requests[0].fail({responseJSON:{message:'Offline'}});
+    await flush();
+    assert.match(send().textContent,/Retry saved send/);
+    assert.ok(doc.querySelector('[data-action=rebase]'));
+    assert.ok(app.state.draft.intent);
+    assert.equal(send().disabled,false);
+    await h.click('send');
+    assert.equal(requests.length,2);
+    assert.equal(requests[1].body,requests[0].body);
+    requests[1].done({type:'success',data:{}});
+    await flush();
+    assert.equal(app.state.draft,null);
+    assert.equal(h.effects.filter(x=>x==='sent').length,1);
+});
+
 test('blocked draft exposes review latest order directly without resending accepted dishes', async () => {
  const h=setup();
  try {

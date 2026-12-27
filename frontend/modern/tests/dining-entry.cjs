@@ -402,6 +402,60 @@ module.exports = async function diningEntry(page,{db,origin}) {
             parseFloat(placeholder.opacity)>=.8 && placeholder.color===getComputedStyle(el).color;
     }));
     await snap('round');
+    // Hold the kitchen write at the transport boundary. Never print from the fixture.
+    await page.evaluate(()=>{
+        const app=window.PosnicPro,post=app.post;
+        window.roundProbe={requests:[],restore(){app.post=post;}};
+        app.post=function(options,ok,fail){
+            if(options.url!=='sales/updateOrder')return post.apply(this,arguments);
+            window.roundProbe.requests.push(options.data);
+            window.roundProbe.disconnect=()=>fail({responseJSON:{message:'Offline'}});
+        };
+    });
+    const sendRound=async()=>{
+        await page.keyboard.down('Control');
+        try{await page.keyboard.press('Enter');}finally{await page.keyboard.up('Control');}
+    };
+    const idleRound=()=>page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.busy,{timeout:8000});
+    const submitRound='.kv2-editor [data-action="send"]';
+    await page.$eval('#kv2-search',el=>{el.value='Coffee';el.focus();});
+    await sendRound();
+    await idleRound();
+    assert.deepEqual(await page.$eval('#kv2-search',el=>[el.value,el.selectionStart,el.selectionEnd]),['Coffee',0,6]);
+    await page.$eval('#kv2-search',el=>{el.value='';});
+    const moved=await tickets.updateOne({_id:target.insertedId},{$set:{table_number:'Temporary 27'}});
+    assert.equal(moved.modifiedCount,1);
+    try{
+        await page.click(submitRound);
+        await idleRound();
+        assert.deepEqual(await page.evaluate(()=>[window.roundProbe.requests.length,
+            !!window.PosnicPro.kot_v2.state.draft.intent]),[0,false]);
+    }finally{
+        await tickets.updateOne({_id:target.insertedId,table_number:'Temporary 27'},
+            {$set:{table_number:selectedOrder.table_number}});
+    }
+    for(const count of [1,2]){
+        await page.click(submitRound);
+        await page.waitForFunction(n=>window.roundProbe.requests.length===n,{timeout:8000},count);
+        assert.ok(await page.$(submitRound+'[disabled][aria-busy="true"]'));
+        await sendRound();
+        assert.equal(await page.evaluate(()=>window.roundProbe.requests.length),count);
+        await page.evaluate(()=>window.roundProbe.disconnect());
+        await idleRound();
+        await page.waitForSelector('.kv2-editor [data-action="rebase"]',{timeout:8000});
+        assert.ok(await page.$eval(submitRound,b=>!b.disabled && /Retry saved send/i.test(b.textContent)));
+    }
+    await snap('retry');
+    assert.ok(await page.evaluate(()=>{
+        const probe=window.roundProbe;
+        probe.restore();
+        return probe.requests[0]===probe.requests[1];
+    }));
+    await page.click('.kv2-editor [data-action="rebase"]');
+    await idleRound();
+    assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0].quantity),2);
+    console.log('STATE round search and moved table blocked, busy shortcut ignored, same request retried and reviewed');
+
     await page.click('.kv2-editor header [data-action="discard"]');
     await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
     assert.deepEqual(await tickets.findOne({_id:target.insertedId}),selectedOrder);
