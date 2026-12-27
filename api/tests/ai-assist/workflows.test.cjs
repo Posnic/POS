@@ -55589,6 +55589,22 @@ test('customer debt reconciles open bills and local ageing buckets',async t=>{
   }
   assert.deepEqual(runs[0].reply.presentation.rows,[['Bala','INR',3,'183.00','183.00'],['Asha','INR',5,'116.75','56.75'],['Bala','KWD',1,'1.235','1.235']]);
   assert.deepEqual(runs[1].reply.presentation.rows.map(r=>r[3]),['30.00','20.00','46.75','41.00','61.00','91.00','10.00','0.000','0.000','1.235','0.000','0.000','0.000','0.000']);
+  for(const question of ['Show debts older than 60 days.','List the debts that are more than 60 days past due.','Which customers are over 60 days overdue?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'overdue_customers',reply.answer);
+    assert.match(reply.answer,/more than 60 days past due/);
+    assert.deepEqual(reply.presentation.rows,[['Bala','INR',2,'152.00']]);
+    assert.deepEqual(reply.customer_ids,[String(b)]);
+    assert(!reply.accounts_export&&!reply.proposal&&!reply.action);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const inclusive=await ask('List receivables at least 60 days past due');
+  assert.deepEqual(inclusive.presentation.rows,[['Bala','INR',2,'152.00'],['Asha','INR',1,'10.00']]);
+  const older=await ask('Show debts older than 30 days');
+  assert.deepEqual(older.presentation.rows,[['Bala','INR',3,'183.00'],['Asha','INR',1,'10.00']]);
+  const none=await ask('Show debts older than 91 days');
+  assert.match(none.answer,/No verified customer balances more than 91 days past due/);
+  assert.deepEqual(none.presentation.rows,[]);
   const ageing={report_branch:String(branch),intent:'receivable_ageing',check:runs[1].reply.accounts_export};
   assert.deepEqual((await post('reports/accounts',ageing)).view,runs[1].reply.presentation);
   if(process.env.ACCOUNT_WEB)await require('./accounts-web.cjs')(t,{url,token,branch,db,cases:runs.slice(1),target:receipts[1]});

@@ -3959,6 +3959,9 @@ class AskPosnicController {
             req.body?.client
           );
         if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'overdue_customers')
+            data.answer =
+              'Open Invoices and check unpaid or partly paid bills.\nCount overdue days from each bill’s due date.';
           if (intent === 'customer_birthdays')
             data.answer =
               'Open Customers and select a customer.\nCheck the day and month under Date of birth.';

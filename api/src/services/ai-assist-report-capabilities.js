@@ -30,7 +30,7 @@ const reportCapabilities = {
     intent: 'overdue_customers',
     permission: 'receivableReportAllowed',
     description:
-      'List customers with past-due bills and overdue totals only. No message drafts or date filters.',
+      'List customers with past-due bills and overdue totals, optionally over a specified number of days past due. No message drafts or calendar date filters.',
   },
   customerBalances: {
     intent: 'customer_balances',
