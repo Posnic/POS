@@ -891,6 +891,15 @@ class BillManager {
    */
   async _finish(base, key, id, ok, error = '', attempt) {
     if (!id) return;
+    // Keep raw driver messages and local printer names in the till log.
+    // A queue acknowledgement only needs an actionable, bounded reason.
+    let reason = '';
+    if (!ok) {
+      if (/^No receipt printer is set/i.test(error)) reason = 'Choose a receipt printer on this till.';
+      else if (/\boffline\b/i.test(error)) reason = 'The printer is offline. Check its connection.';
+      else if (/out of paper|paper (?:out|empty)/i.test(error)) reason = 'Load paper in the receipt printer.';
+      else reason = 'Printing failed. Check the receipt log on this till.';
+    }
     try {
       await fetch(`${base}/sales/finishPrintJob`, {
         method: 'POST',
@@ -899,7 +908,7 @@ class BillManager {
           Accept: 'application/json',
           kioskkey: key,
         },
-        body: JSON.stringify({ id, ok, attempt, error: ok ? '' : String(error || '') }),
+        body: JSON.stringify({ id, ok, attempt, error: reason }),
       });
     } catch (error) {
       /*
