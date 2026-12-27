@@ -10,7 +10,7 @@ function setup(){
  const calls=[],effects=[],errors=[];
  const sale={_id:'a'.repeat(24),table_number:'6',dine_type:'Dine-in',person_count:2,updated_date:'2026-10-05T06:00:00Z',created_date:'2026-10-05T06:00:00Z',payment_status:'Unpaid',sale_process:'KOT',sales_total:60,items:[{item_id:'tea',line_id:'original',item_name:'Tea',item_quantity:2,item_price:30}],restaurant_details:{rounds:[{id:'c0',items:[{id:'c0i0',line_key:'original',product:'tea',name:'Tea',quantity:2,served:0,remaining:2}]}]}};
  let search;
- w.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>({table_options:'enable',branch_id_set:'b',username:'owner',currencySign:'₹'}[k])},escapeHtml:s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),HideSideBarModal(){},alert:(_,m)=>errors.push(m),restaurantFeedback:{apply(){},load(){},play:k=>effects.push(k)},kot:{bindProductSearch:(_,callback)=>search=callback,editLine:(l,q)=>({product_id:l.item_id,line_id:l.line_id,quantity:q??l.item_quantity,price:l.item_price}),},kotWorkspace:{editPayload:(s,items)=>({order_id:s._id,items,seen_at:s.updated_date})}};
+ w.PosnicPro={posCan:()=>true,i18n:{t:(_,fallback)=>fallback},local:{get:k=>({table_options:'enable',branch_id_set:'b',username:'owner',currencySign:'₹'}[k])},escapeHtml:s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),HideSideBarModal(){},alert:(_,m)=>errors.push(m),restaurantFeedback:{apply(){},load(){},play:k=>effects.push(k)},kot:{bindProductSearch:(_,callback)=>search=callback,editLine:(l,q)=>({product_id:l.item_id,line_id:l.line_id,quantity:q??l.item_quantity,price:l.item_price}),},kotWorkspace:{editPayload:(s,items)=>({order_id:s._id,items,seen_at:s.updated_date})}};
  for(const method of ['get','post','put'])w.PosnicPro[method]=(o,done,fail)=>{const body=typeof o.data==='string'?JSON.parse(o.data):o.data;calls.push({method,url:o.url,body});if(setup.failure&&method==='post'){fail({responseJSON:setup.failureResponse||{message:'Offline'}});return;}let data={};if(o.url==='captain/v1/tables')data={guestsRequired:setup.guestsRequired===true,roomVenues:setup.roomVenues||[],tables:[{id:'t6',tableorder_value:'6',status:'occupied',orders:[{id:sale._id}]},{id:'t7',tableorder_value:'7',status:'available',orders:[]}]};else if(o.url==='sales')data={list:sale.payment_status==='Paid'&&!sale.floor_lifecycle?[]:[sale],total:1};else if(o.url==='sales/'+sale._id)data=JSON.parse(JSON.stringify(sale));else if(o.url==='items/instantItemTax')data={id:'tax',rate:5,name:'GST'};else if(o.url==='items/instanceItemInsert')data={id:'instant',selling_price:25};done({type:'success',data});};
  w.eval(source);const app=w.PosnicPro.kot_v2;
  const click=async a=>{w.document.querySelector('[data-action="'+a+'"]').click();await flush();};
@@ -631,6 +631,65 @@ test('zeroing the last dish from edit or cancel requires review of that exact re
  assert.equal(sent[0].body.seen_at,h.sale.order_revision);
  assert.equal(sent[0].body.change_reason,'Customer changed their mind');assert.equal(sent[0].body.items[0].quantity,2);
 });
+test('partial reduction approval stays on its order and denial keeps the edited values',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const P=h.w.PosnicPro,doc=h.w.document;
+ let pending,prints=0;
+ P.kotPrint={restore(){},afterSave:id=>{assert.equal(id,h.sale._id);prints++;}};
+ P.posCan=()=>false;
+ P.requireManagerApproval=(action,options,yes,no)=>{pending={action,options,yes,no};};
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('cancelLine');
+ const d=doc.querySelector('dialog'),qty=d.querySelector('[name=qty]'),reason=d.querySelector('[name=reason]');
+ qty.value='1';reason.value='One fewer';
+ const submit=d.querySelector('[type=submit]');
+ submit.click();await flush();
+ assert.equal(pending.action,'void_sale');assert.equal(pending.options.saleId,h.sale._id);
+ assert.match(pending.options.prompt,/Tea · 2 → 1/);assert.ok(!d.open);
+ pending.no();await flush();
+ assert.ok(d.open);assert.equal(qty.value,'1');assert.equal(reason.value,'One fewer');
+ assert.equal(prints,0);assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').length,0);
+ submit.click();await flush();
+ pending.yes({approval_token:'synthetic'});pending.yes({approval_token:'second'});await flush();
+ const writes=h.calls.filter(c=>c.url==='sales/updateOrder');
+ assert.equal(writes.length,1);assert.equal(writes[0].body.approval_token,'synthetic');
+ assert.equal(writes[0].body.items[0].quantity,1);assert.equal(prints,1);
+ assert.equal(P._approvalToken,undefined);assert.equal(doc.querySelector('dialog'),null);
+});
+
+test('a late reduction approval cannot write into the next ticket',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const P=h.w.PosnicPro;
+ let approve;
+ P.posCan=()=>false;
+ P.requireManagerApproval=(_action,_options,yes)=>{approve=yes;};
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('cancelLine');
+ const d=h.w.document.querySelector('dialog');
+ d.querySelector('[name=qty]').value='1';d.querySelector('[name=reason]').value='One fewer';
+ d.querySelector('[type=submit]').click();await flush();
+ h.app.state.sale={...h.sale,_id:'other'};
+ approve({approval_token:'synthetic'});await flush();
+ assert.equal(d.isConnected,false);
+ assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').length,0);
+});
+
+test('a saved dish is not offered for resubmission after a printer or refresh failure',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const P=h.w.PosnicPro,doc=h.w.document;
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('cancelLine');
+ const d=doc.querySelector('dialog');
+ d.querySelector('[name=qty]').value='1';d.querySelector('[name=reason]').value='One fewer';
+ let prints=0;
+ P.kotPrint={afterSave:()=>{prints++;throw Error('Printer');}};
+ P.get=(_o,_done,fail)=>fail({responseJSON:{message:'Offline'}});
+ const submit=d.querySelector('[type=submit]');
+ submit.click();submit.click();await flush();
+ assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder').length,1);
+ assert.equal(prints,1);assert.equal(doc.querySelector('dialog'),null);
+ assert.ok(h.errors.includes('Could not print the KOT.'));
+ assert.ok(h.errors.includes('Saved. Refresh failed. Try again.'));
+ assert.equal(doc.activeElement.dataset.action,'refresh');
+});
+
 test('a switched ticket cannot be reduced or cancelled from a previous dish editor',async t=>{
  const h=setup();t.after(()=>h.close());
  h.app.showDataTablePage();await flush();await h.click('table');await h.click('cancelLine');

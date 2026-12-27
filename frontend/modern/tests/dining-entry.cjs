@@ -153,7 +153,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const table=String(10000+parseInt(String(target.insertedId).slice(-5),16));
         const line={...base.items[0],item_id:new shop._id.constructor(),item_description:'No sugar'};
         const ticket=await tickets.findOne(filter);
-        await tickets.updateOne(filter,{$set:{table_number:table,items:[line],updated_date:new Date(Date.now()-5000)}});
+        const initial=floorReview?{...line,item_quantity:3,total_amount:90,item_subtotal:90}:line;
+        await tickets.updateOne(filter,{$set:{table_number:table,items:[initial],sales_total:floorReview?90:60,
+            updated_date:new Date(Date.now()-5000)}});
         const trigger=floorReview?'.kv2-order [data-action=actions]':'[data-cancel-ticket-id="'+target.insertedId+'"]';
         const dialog='#kot-history-detail[open]';
         const confirm=dialog+' [data-confirm-cancel]';
@@ -214,6 +216,82 @@ module.exports = async function diningEntry(page,{db,origin}) {
         };
         try{
             if(floorReview){
+                const reduce='.kv2-order [data-action=cancelLine]';
+                await page.focus(reduce);
+                await page.keyboard.press('Enter');
+                const form='.kv2-dialog[open]';
+                await page.waitForSelector(form+' [name=qty]:focus',{timeout:5000});
+                await page.keyboard.press('2');
+                assert.equal(await page.$eval(form+' [data-quantity-change]',el=>el.textContent),'3 → 2');
+                assert.ok(await page.$(form+' [data-last-dish][hidden]'));
+                await page.type(form+' [name=reason]','One fewer');
+                // Narrow only the local UI capability for one denial. Never supply
+                // credentials, grant access, or change server permissions.
+                await page.evaluate(()=>{
+                    const p=window.PosnicPro;
+                    window.tablePrintProbe.can=p.posCan;
+                    window.tablePrintProbe.route=location.hash;
+                    window.$('#manager_pin_modal').one('shown.bs.modal.testReduction',()=>window.tablePrintProbe.shown=true);
+                    const editor=document.querySelector('.kv2-dialog[open]');
+                    const events=window.tablePrintProbe.events=[];
+                    for(const type of ['cancel','close','focusin'])editor.addEventListener(type,()=>events.push(type));
+                    window.tablePrintProbe.origin=document.querySelector('.kv2-order [data-action=cancelLine]');
+                    window.tablePrintProbe.current=p.kot_v2.state.sale;
+                    p.posCan=action=>action==='void_sale'?false:window.tablePrintProbe.can.call(p,action);
+                });
+                try{
+                    await page.focus(form+' [type=submit]');
+                    await page.keyboard.press('Enter');
+                    const trace=async stage=>console.log('STATE approval',stage,await page.evaluate(()=>JSON.stringify({
+                        open:document.getElementById('manager_pin_modal')?.classList.contains('show'),
+                        focused:document.activeElement?.id || document.activeElement?.name || document.activeElement?.tagName,
+                        pending:!!window.PosnicPro._pendingApproval,
+                        denial:String(window.PosnicPro.requireManagerApproval).includes('onDenied'),
+                        form:!!document.querySelector('dialog.kv2-dialog[open]'),
+                        paused:!!document.querySelector('[data-awaiting-manager]'),
+                        mounted:window.tablePrintProbe.origin.isConnected,
+                        same:window.tablePrintProbe.current===window.PosnicPro.kot_v2.state.sale,
+                        events:window.tablePrintProbe.events
+                    })));
+                    await page.waitForFunction(()=>window.tablePrintProbe.shown,{timeout:6000});
+                    await page.waitForSelector('#manager_pin_input:focus',{timeout:6000}).catch(async error=>{
+                        await trace('opening');throw error;
+                    });
+                    const prompt=await page.$eval('#manager_pin_prompt',el=>el.textContent);
+                    assert.ok(prompt.includes(ticket.sales_id)&&prompt.includes('3 → 2'));
+                    assert.equal(await page.$(form),null);
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector(form+' [name=reason]:focus',{timeout:6000}).catch(async error=>{
+                        await trace('closing');throw error;
+                    });
+                    assert.ok(await page.evaluate(()=>location.hash===window.tablePrintProbe.route));
+                    assert.equal(await page.$eval(form+' [name=reason]',el=>el.value),'One fewer');
+                    assert.equal(await page.$eval(form+' [name=qty]',el=>el.value),'2');
+                    assert.equal((await tickets.findOne(filter)).items[0].item_quantity,3);
+                    assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[]);
+                    console.log('STATE manager prompt dismissed, original count and reason restored, no write or handoff');
+                }finally{
+                    await page.evaluate(()=>{window.PosnicPro.posCan=window.tablePrintProbe.can;});
+                }
+                const reduction=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                    r.request().method()==='POST',{timeout:12000});
+                await page.focus(form+' [type=submit]');
+                await page.keyboard.press('Enter');
+                const reply=await (await reduction).json();
+                assert.equal(reply.type,'success',reply.message);
+                await page.waitForSelector('.kv2-order [data-action=editLine]:focus',{timeout:8000});
+                const reduced=await tickets.findOne(filter);
+                assert.equal(reduced.sale_process,'KOT');
+                assert.equal(reduced.items[0].item_quantity,2);
+                assert.equal(reduced.sales_total,60);
+                assert.equal(reduced.captain_audit.length,1);
+                assert.equal(reduced.captain_audit[0].reason,'One fewer');
+                const delta=reduced.changes.at(-1).items;
+                assert.equal(delta.length,1);
+                assert.equal(delta[0].process,'cancel');
+                assert.equal(delta[0].item_quantity,1);
+                assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders.splice(0)),[String(ticket._id)]);
+                console.log('STATE reduction 3 to 2 saved 60, one cancelled portion, one handoff, edit focused');
                 await reviewLast('editLine');
                 await page.keyboard.press('Enter');
                 await page.waitForSelector('.kv2-order [data-action=editLine]:focus',{timeout:5000});
@@ -271,8 +349,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
             else await page.waitForFunction(()=>window.PosnicPro.kot.currentTableNumber===null);
             const saved=await tickets.findOne(filter);
             assert.equal(saved.sale_process,'cancelled');
-            assert.equal(saved.captain_audit.length,1);
-            assert.equal(saved.captain_audit[0].reason,'Duplicate');
+            assert.equal(saved.captain_audit.length,floorReview?2:1);
+            assert.equal(saved.captain_audit.at(-1).reason,'Duplicate');
             assert.deepEqual(await page.evaluate(()=>window.tablePrintProbe.orders),[String(ticket._id)]);
             assert.ok(await page.$(floorReview?'#kot_v2 [data-action=refresh]:focus':'#kot_table_details:focus'));
             await snap('table-cleared');

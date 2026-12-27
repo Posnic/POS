@@ -26,3 +26,25 @@ test('confirmed approval completes once without also cancelling',()=>{
  f.$('#manager_pin_input').val('1234');f.pro.submitManagerApproval();f.reply({type:'success',data:{approval_token:'token'}});
  assert.equal(saved,1);assert.equal(cancelled,0);
 });
+
+test('approval dismissal preserves the underlying ticket while record dialogs still navigate',()=>{
+ const view=fs.readFileSync('frontend/static/script/js/view.js','utf8');
+ const start=view.indexOf("$('.close_on_esc').on('hidden.bs.modal'");
+ const end=view.indexOf("$('#change_password').click(",start);
+ assert.ok(start>=0 && end>start);
+ for(const route of ['kot_v2/'+'a'.repeat(24),'sales/new','accounts/transaction']){
+    const moves=[];
+    let close;
+    const hasher={changed:{active:true},setHash:value=>moves.push(value)};
+    vm.runInNewContext(view.slice(start,end),{
+        $:()=>({on:(_event,fn)=>{close=fn;}}),currentHash:route,hasher,
+        PosnicPro:{sales:{}},window:{history:{back:()=>moves.push('back')}}
+    });
+    close.call({id:'manager_pin_modal'});
+    assert.deepEqual(moves,[]);
+    assert.equal(hasher.changed.active,true);
+    close.call({id:'record_modal'});
+    assert.deepEqual(moves,[route.startsWith('kot_v2/')?'kot_v2':route==='sales/new'?route:'back']);
+    assert.equal(hasher.changed.active,true);
+ }
+});

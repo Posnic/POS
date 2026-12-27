@@ -237,7 +237,9 @@
         d.addEventListener('cancel', (e) => {
             if (saving) e.preventDefault();
         });
-        d.addEventListener('close', () => d.remove());
+        d.addEventListener('close', () => {
+            if (!d.open && !d.hasAttribute('data-awaiting-manager')) d.remove();
+        });
         d.querySelector('form').onsubmit = async (e) => {
             e.preventDefault();
             if (saving || !d.querySelector('form').reportValidity()) return;
@@ -1714,6 +1716,38 @@ default: return text; } };
             throw new Error(P.i18n.t('lang_refresh_orders','Refresh orders'));
         P.kothistory.showHistoryTicket(sale, trigger, valid, {refresh:finish,options:{...options,reason}});
     }
+    async function approveReduction(modal, sale, line, qty, valid) {
+        if (P._pendingApproval || !P.requireManagerApproval)
+            throw new Error(P.i18n.t('lang_needs_manager_approval','Needs manager approval'));
+        // A native modal makes Bootstrap's approval prompt inert. Suspend only
+        // this editor, retaining its values until approval has been decided.
+        const manager = $('#manager_pin_modal');
+        manager.one('shown.bs.modal.reduction',()=>manager.find('#manager_pin_input').trigger('focus'));
+        modal.setAttribute('data-awaiting-manager','');
+        modal.close();
+        try {
+            const approval = await new Promise((yes,no) => {
+                const deny = () => no(new Error(P.i18n.t('lang_needs_manager_approval','Needs manager approval')));
+                P.requireManagerApproval('void_sale', {
+                    saleId:sale._id,
+                    prompt:[P.i18n.t('lang_manager_approval','Manager approval'),sale.sales_id || sale._id,
+                        line.name, line.quantity + ' → ' + qty].join(' · '),
+                }, result=>result?.approval_token ? yes(result.approval_token) : deny(), deny);
+            });
+            return approval;
+        } finally {
+            manager.off('shown.bs.modal.reduction');
+            // Finish the dismissal event before another native dialog can
+            // receive the same Escape. Approval may precede Bootstrap hidden.
+            if (manager.is(':visible')) await new Promise(done=>manager.one('hidden.bs.modal.reduction',done));
+            if (manager.length) await new Promise(done=>setTimeout(done,0));
+            modal.removeAttribute('data-awaiting-manager');
+            if (valid()) {
+                modal.showModal();
+                modal.querySelector('[name=reason]').focus();
+            } else modal.remove();
+        }
+    }
     function editLine(trigger, cancelling = false) {
         const lineId = trigger.dataset.line;
         const sale = state.sale,
@@ -1776,11 +1810,41 @@ default: return text; } };
                     reviewFloorCancellation(sale,trigger,context,String(f.get('reason')));
                     return;
                 }
-                await api('post', 'sales/updateOrder', {
-                    ...P.kotWorkspace.editPayload(sale, items),
-                    change_reason: f.get('reason'),
-                });
-                await refresh();
+                const payload = {...P.kotWorkspace.editPayload(sale, items),change_reason:f.get('reason')};
+                if (qty < line.quantity && !P.posCan('void_sale')) {
+                    payload.approval_token = await approveReduction(modal,sale,line,qty,context.valid);
+                    if (!context.valid()) return;
+                }
+                let saved = false;
+                try {
+                    await api('post', 'sales/updateOrder',payload);
+                    saved = true;
+                } catch (error) {
+                    if (error.message !== 'order_changed') throw error;
+                }
+                // Once the write is accepted, neither a printer error nor a
+                // failed read may offer the previous edit for submission again.
+                modal.close();
+                if (!context.valid()) return;
+                if (saved) {
+                    try { P.kotPrint?.afterSave(sale._id); }
+                    catch { P.alert('error',t('lang_kot_print_failed','Could not print the KOT.')); }
+                } else P.alert('error',t('lang_the_sale_changed_review_it_before_clearing','The sale changed. Review it before clearing.'));
+                const restore = document.activeElement === trigger || document.activeElement === document.body;
+                try {
+                    await refresh();
+                } catch {
+                    if (context.valid()) {
+                        P.alert('error',(saved ? t('lang_saved','Saved.') + ' ' : '') +
+                            t('lang_refresh_failed_try_again','Refresh failed. Try again.'));
+                        if (restore) root()?.querySelector('[data-action="refresh"]')?.focus();
+                    }
+                    return;
+                }
+                if (!restore || document.activeElement !== document.body || String(state.sale?._id) !== String(sale._id)) return;
+                const retry = Array.from(root().querySelectorAll('.kv2-order [data-action="editLine"]'))
+                    .find(button=>button.dataset.line === lineId);
+                (retry || root().querySelector('.kv2-order [data-action="actions"]'))?.focus();
             },
             save,
         );
