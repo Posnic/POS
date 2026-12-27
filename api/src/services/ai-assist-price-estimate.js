@@ -1320,7 +1320,15 @@ async function fromChat(req, question, prefs, selected) {
       text
     );
   if (!req.assistAccess.cloud) {
-    if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
+    // Unverified access permits manual guidance only. Never resolve a product or quote here.
+    const manualPrice = readPrice && !simulation && (detail || productPrice.possibleCount(text));
+    if (
+      selected ||
+      req.body.cart_review ||
+      (req.assistAccess.state !== 'community' &&
+        !(manualPrice && req.assistAccess.state === 'unknown'))
+    )
+      return null;
     const { price, unit, includesTax } = priceReference(text);
     const stock =
       target ||
@@ -1330,7 +1338,8 @@ async function fromChat(req, question, prefs, selected) {
       subject === 'availability' ||
       subject === 'alternatives' ||
       alternatives;
-    if (!stock && !unit && subject !== 'price' && !(price && includesTax)) return null;
+    if (!manualPrice && !stock && !unit && subject !== 'price' && !(price && includesTax))
+      return null;
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });

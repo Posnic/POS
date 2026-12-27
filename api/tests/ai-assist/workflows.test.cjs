@@ -52607,6 +52607,14 @@ test('unverified Cloud access keeps credit and stock guidance useful without dis
   const created=await ask('add coke to the items price 40rs plus tax');
   assert.match(created.answer,/Nothing was added.*Cloud.*\n.*coke.*INR 40.*exclusive/i);
   assert(!created.proposal&&!created.action&&!created.cloud_offer);
+  for(const question of ['what will customer pay?', 'what is its selling price?',
+    'is it inclusive or exclusive?', 'what would 2 cost including tax?', 'what is the price for 5?']) {
+    const guide=await ask(question);
+    assert.equal(guide.intent,'help');
+    assert.match(guide.answer,/empty New Sale.*\nRemove it/);
+    assert.doesNotMatch(guide.answer,/INR|coke|18%/i);
+    assert(!guide.presentation&&!guide.proposal&&!guide.action&&!guide.cloud_offer);
+  }
   const damage=await ask('What items got damaged this week?');
   assert.match(damage.answer,/Stock Logs/);
   assert(!damage.presentation&&!damage.cloud_offer);
