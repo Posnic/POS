@@ -9146,6 +9146,58 @@ async function useReportTestZone(t,zone){
   t.after(()=>branches.updateOne(key,Object.hasOwn(original,'time_zone')
     ?{$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
 }
+test('last weekday sales use outlet midnight and preserve the requested report across follow-ups',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sunday=today.clone().subtract(today.day()||7,'days');
+  const bill=(d,sales_total)=>({...scope,date:d.toDate(),payment_status:'Paid',sale_process:'Add',
+    sales_total,total_companyprice:10,tax:2,currencyCode:'INR'});
+  const days=Array.from({length:7},(_,i)=>today.clone().subtract((today.day()-i+7)%7||7,'days'));
+  const sales=[
+    ...days.map((day,i)=>bill(day,50+i)),
+    bill(sunday.clone().endOf('day'),65),
+    bill(today,90),
+    {...bill(sunday,885),branch_id:otherBranch},
+    {...bill(sunday,999),license:new ObjectId()},
+    {...bill(sunday,222),payment_status:'Cancelled'},
+  ];
+  await db.collection('sales').insertMany(sales);
+  const first=await ask('Show sales for last Sunday only.');
+  assert.equal(first.intent,'recorded_total');
+  assert.match(first.answer,/Sunday .*INR 115\.00 across 2 bills/);
+  for(const [i,day] of days.entries()){
+    const result=await post('ask',{question:'and last '+day.format('dddd')+'?',conversation_id:first.conversation_id});
+    assert.equal(result.intent,'recorded_total');
+    assert.equal(result.scope.from,day.toISOString());
+    assert.equal(result.scope.to,day.clone().endOf('day').toISOString());
+    assert.equal(result.metrics[0].value,'INR '+(i?50+i:115)+'.00');
+  }
+  for(const question of ['How much did we sell last Sunday?','Show last Sunday’s sales','Total sales for previous Sun']){
+    assert.match((await ask(question)).answer,/INR 115\.00/);
+  }
+  assert.equal((await ask('Show bills from last Sunday')).intent,'recent_sales');
+  assert.match((await ask('What was gross profit last Sunday?')).answer,/91\.00/);
+  assert.match((await ask('Average bill last Sunday')).answer,/57\.50/);
+  for(const question of ['Show sales for Sunday','Compare sales last Sunday and today','Show sales last Sunday at 2pm']){
+    const result=await ask(question);
+    assert.equal(result.intent,'clarification',question);
+    assert(!result.metrics?.length);
+  }
+  assert.equal((await ask('Show sales for customer Sunday')).intent,'customer_revenue');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question:'Show sales for last Sunday only.'},{status:403});
+});
+
+test('last weekday guidance gives the selected day without inventing outlet totals',async()=>{
+  cloud=false;
+  for(const state of ['unknown','community']){
+    subscriptionState=state;
+    const guide=await ask('Show sales for last Sunday only.');
+    assert.match(guide.answer,/Sales History.*last Sunday\.\nCheck the bills/);
+    assert(!guide.proposal&&!guide.presentation&&!guide.metrics?.length);
+  }
+});
+
 test('alternative periods keep the selected report until the operator picks one window',async t=>{
   await useReportTestZone(t,'UTC');
   const day=require('moment-timezone').utc().startOf('day');
@@ -76774,7 +76826,8 @@ test('clock ranges stay explicit and receipt detail requests keep their exact sc
   if(process.env.ASSIST_CLOCK_PROOF)fs.writeFileSync(process.env.ASSIST_CLOCK_PROOF,JSON.stringify({before,proof,after}));
 });
 
-test('receipt averages respect outlet hours and distinguish combined takings from tender splits',async()=>{
+test('receipt averages respect outlet hours and distinguish combined takings from tender splits',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const language=require('../../src/services/ai-assist-report-language');
   for(const q of ['Show the total amount we collected yesterday by payment method',
     'Compare the total amount we received today across all tenders except cash',

@@ -2218,7 +2218,10 @@ class AskPosnicController {
       const compareFollowup = /^(?:please )?compare(?: it| that| this)? (?:with|to|against) /i.test(
         question
       );
+      const weekdayReports = require('../services/ai-assist-weekday');
+      const weekdayReply = weekdayReports.needsContext(question);
       const contextNeeded =
+        weekdayReply ||
         compareFollowup ||
         categoryRequest ||
         changeProduct ||
@@ -2234,6 +2237,7 @@ class AskPosnicController {
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
             requireLastMessage:
+              weekdayReply ||
               compareFollowup ||
               !!categoryRequest ||
               !!totalPrompt ||
@@ -2251,6 +2255,7 @@ class AskPosnicController {
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
+        weekdayReports.request(question, priorAnswer) ||
         require('../services/ai-assist-income-language').periodComparison(question, priorAnswer) ||
         stockFollowup ||
         (totalPrompt &&
@@ -3243,9 +3248,12 @@ class AskPosnicController {
           preferences.allowed_actions.includes('sale_draft')
       );
       // A sort instruction such as "descending order" is not an online order.
-      const recentLookup = creditSales
-        ? { periodList: true, period: creditChoice.period, creditKind: creditChoice.kind }
-        : assistant.recentRequest(question);
+      const byWeekday = Number.isInteger(followup.weekday);
+      const recentLookup = byWeekday
+        ? followup.recent
+        : creditSales
+          ? { periodList: true, period: creditChoice.period, creditKind: creditChoice.kind }
+          : assistant.recentRequest(question);
       const guided =
         !followup.rankingDownload &&
         !followup.download &&
@@ -3297,7 +3305,7 @@ class AskPosnicController {
           branch: previous.scope.branch_id,
           window: followup.period,
         };
-      const lookup = !profile && routing.invoiceSearch(question);
+      const lookup = !byWeekday && !profile && routing.invoiceSearch(question);
       const invoiceSelector =
         lookup ||
         (['recent_sales', 'customer_revenue'].includes(followup.intent) &&
@@ -3309,7 +3317,8 @@ class AskPosnicController {
         !followup.intent &&
         req.assistAccess.cloud &&
         routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
-      const invoiceRequest = !correction && !invoiceSelector && routing.customerInvoices(question);
+      const invoiceRequest =
+        !byWeekday && !correction && !invoiceSelector && routing.customerInvoices(question);
       const invoiceCustomer = correction?.name || invoiceRequest?.name;
       if (invoiceSelector)
         recent = {
@@ -3330,13 +3339,16 @@ class AskPosnicController {
       let customerName =
         lookup?.customer ||
         invoiceCustomer ||
-        (!categoryReply && !requestedViews && routing.namedRevenue(question)) ||
+        (!byWeekday && !categoryReply && !requestedViews && routing.namedRevenue(question)) ||
         (followup.intent === 'customer_revenue' && previous?.customer_name
           ? { name: previous.customer_name, id: previous.customer_id }
           : null);
       let employee =
         followup.employee ||
-        (!categoryReply && !requestedViews && employeeDirectory.salesRequest(question)) ||
+        (!byWeekday &&
+          !categoryReply &&
+          !requestedViews &&
+          employeeDirectory.salesRequest(question)) ||
         (followup.intent === 'employee_sales' && previous?.employee_name
           ? { name: previous.employee_name, id: previous.employee_id }
           : null);
@@ -3927,6 +3939,8 @@ class AskPosnicController {
               ? '\nRenew Posnic Cloud for live reports in chat.'
               : '\nLive reports in chat require Posnic Cloud.');
         }
+        if (byWeekday && (unverifiedCloud || data.cloud_offer === 'signup'))
+          data.answer = weekdayReports.guide(followup.weekday, intent);
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
@@ -4774,6 +4788,9 @@ class AskPosnicController {
         await platform.audit(req, 'question', { intent, plan: result.plan, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
       }
+      const weekdayRange = byWeekday
+        ? weekdayReports.windowFor(followup.weekday, model.timeZone)
+        : null;
       let measureRange, measureContext;
       if (
         ['recorded_total', 'receipt_average', 'gross_profit'].includes(intent) &&
@@ -5009,6 +5026,7 @@ class AskPosnicController {
                 ? previous?.scope?.tender
                 : null;
         if (measureRange) recentRange = measureRange;
+        if (weekdayRange) recentRange = weekdayRange;
         const report = await require('../services/ai-assist-largest-bill').read(
           req,
           model,
@@ -5040,6 +5058,7 @@ class AskPosnicController {
         const data = {
           ...report,
           ...measureContext,
+          ...(weekdayRange && { weekday_report: true }),
           ...(creditSales && intent === 'recent_sales' && { credit_choice: creditChoice }),
           ...(report.customer_profile && report.presentation?.rows?.length
             ? { profile_check: customerPurchases.fingerprint(report) }
@@ -5261,6 +5280,7 @@ class AskPosnicController {
           message: 'All recorded stock history requires access beyond the current session.',
         });
       let range =
+        weekdayRange ||
         measureRange ||
         (lifetime || stockHistory
           ? { start_date: null, end_date: new Date() }
@@ -6108,9 +6128,11 @@ class AskPosnicController {
       };
       let answer;
       if (earnings.intents.includes(intent)) {
-        const label = measureRange
-          ? stockWindow.label(filtered, model.timeZone, measureRange.partial)
-          : period;
+        const label = weekdayRange
+          ? weekdayRange.label
+          : measureRange
+            ? stockWindow.label(filtered, model.timeZone, measureRange.partial)
+            : period;
         answer = await earnings.read(
           req,
           model,
@@ -6138,7 +6160,8 @@ class AskPosnicController {
           answer.answer += '\nThis outlet excludes Cash Book expenses from profit.';
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
-        if (measureRange) period = 'custom';
+        if (weekdayRange) answer.weekday_report = true;
+        if (measureRange || weekdayRange) period = 'custom';
       } else if (!assistant.supportsOverview(intent)) {
         const data = {
           intent: 'clarification',
