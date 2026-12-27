@@ -82636,3 +82636,23 @@ test('customer coverage gives short directions when Cloud reports are unavailabl
     assert(!result.customer_ids&&!result.presentation&&!result.action&&!result.proposal);
   }
 });
+test('customer directory guidance distinguishes phone and export help from a request to change data',async()=>{
+ const customers=db.collection('customers');
+ const id=new ObjectId();await customers.insertOne({...scope,_id:id,name:'QA Contact',phone:'2025550123'});
+ const before=await customers.findOne({_id:id});
+ const prompts=['Where can I edit a customer phone number?', "In which section can I change a customer's phone number?", 'How do I export the customer list?', 'Can I get the customer list exported for me?'];
+ for(const active of [true,false]){
+   cloud=active;
+   for(const [i,question] of prompts.entries()){
+     const reply=await ask(question);
+     assert.match(reply.answer,i<2?/Customers.*Edit.*\n.*Phone.*Save/:/Customers.*Export.*\n.*This page.*Everything matching the filter/,reply.answer);
+     assert(!reply.proposal&&!reply.action&&!reply.presentation&&!reply.customer_id);
+     assert.equal(reply.answer.split('\n').length,2);
+   }
+ }
+ assert.deepEqual(await customers.findOne({_id:id}),before);
+ const {pageDirections}=require('../../src/services/assist-directory');
+ assert.match(pageDirections(prompts[0],{role:'cashier',access:{customer:{read:true,write:false}}}),/edit access/);
+ assert.doesNotMatch(pageDirections(prompts[2],{role:'cashier',access:{customer:{read:false,write:false}}}),/Everything matching/);
+ for(const command of ["Change Mira's phone number to 2025550125","Export all customers with balances","Send all customer phone numbers"])assert.ok(!pageDirections(command));
+});

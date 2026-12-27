@@ -127,6 +127,27 @@ function branchDirections(topic) {
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
+  const task = topic.replace(
+    /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can|should) (?:i|we))|(?:in )?which (?:section|page|screen) (?:do|can) (?:i|we)) /,
+    ''
+  );
+  if (
+    task !== topic &&
+    /^(?:edit|change|update|correct) (?:the |a |my )?(?:(?:customer|client)(?: s)? (?:phone|mobile)(?: number)?|(?:phone|mobile)(?: number)? (?:of|for) (?:a |the )?(?:customer|client))$/.test(
+      task
+    )
+  )
+    return 'customer phone editing';
+  if (
+    (task !== topic &&
+      /^(?:export|download) (?:my |our |the |all )?(?:customers|clients|(?:customer|client) (?:list|directory))(?: (?:as |to )?(?:a )?csv)?$/.test(
+        task
+      )) ||
+    /^can (?:i|we) get (?:my |our |the )?(?:customer|client) (?:list|directory) exported(?: for (?:me|us))?$/.test(
+      topic
+    )
+  )
+    return 'customer list export';
   const branch = branchDirections(topic);
   if (branch) return branch;
   if (
