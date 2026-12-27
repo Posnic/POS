@@ -1,5 +1,35 @@
 [
   {
+    "page": "sales/new",
+    "aliases": ["parked receipt guidance"],
+    "guide": "A parked bill has no paid receipt yet. Find it under New Sale → Parked.\nFor a paid receipt, resume the sale and print after payment."
+  },
+  {
+    "page": "sales",
+    "aliases": ["paid receipt guidance"],
+    "guide": "Open Sales History and find the paid bill by number or date.\nCheck the total, then choose Print on that bill."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt paper format"],
+    "guide": "Open Core Settings → Print → Sales receipts.\nChoose Paper size to match the loaded roll or sheet, then save."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["walk in billing"],
+    "guide": "Yes. For a paid sale, use the outlet’s default Walk-in customer in New Sale.\nChoose a saved customer if they will owe a balance."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["cash change directions"],
+    "guide": "In New Sale → Pay, enter the cash received under Tender.\nReturn balance shows how much change to give back."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["partial sale payment"],
+    "guide": "In New Sale, choose the customer and open Pay.\nEnter only what they paid in Pay amount. Check Due before saving."
+  },
+  {
     "page": "sales",
     "aliases": ["credit card receipts"],
     "guide": "Open Sales History for the period.\nCheck for Credit Card payments, including split bills."
