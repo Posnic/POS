@@ -71878,6 +71878,50 @@ test('recent receipts retain method, limit and dates across corrections and empt
     assert.equal(service.recentRequest(q),null,q);
 });
 
+test('paid counts and tender amounts distinguish split receipts and outstanding balances',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sale=(days,payment_mode,extra={})=>({...scope,date:day.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',payment_mode,sales_total:40,items_total:40,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    sale(0,'Cash'),sale(0,'Card',{multi_payment:{Card:35,Cash:5}}),
+    sale(0,'Credit',{payment_status:'Unpaid'}),sale(0,'Cash',{payment_status:'Partial'}),
+    sale(0,'Cash',{payment_status:null}),sale(0,'Cash',{training:true}),sale(0,'Cash',{branch_id:otherBranch}),
+    sale(1,'Card',{multi_payment:{Cash:7,Card:33}}),sale(1,'Cash',{license:new ObjectId()})
+  ]);
+  const trace=[];
+  async function turn(question,prior){
+    const r=await post('ask',{question,conversation_id:prior?.conversation_id});
+    trace.push({question,intent:r.intent,answer:r.answer,metrics:r.metrics,selection:r.payment_selection});
+    if(process.env.PAID_PROOF)fs.writeFileSync(process.env.PAID_PROOF,JSON.stringify(trace,null,2));
+    assert(!r.action&&!r.proposal&&!r.sales_export);
+    return r;
+  }
+  for(const q of ['How many transactions have been paid for today?','What is the count of paid transactions today?']){
+    const count=await turn(q);
+    assert.match(count.answer,/^2 paid bills recorded for today/,JSON.stringify(trace));
+    const amount=await turn('How much?',count);
+    assert.match(amount.answer,/Paid sales.*80\.00 across 2 bills/);
+    const yesterday=await turn('Yesterday',amount);
+    assert.match(yesterday.answer,/Paid sales.*40\.00 across 1 bill/);
+    assert.match((await turn('Just the count',yesterday)).answer,/^1 paid bill recorded for yesterday/);
+  }
+  for(const q of ['What were my cash sales yesterday?','How much did I make in cash sales yesterday?']){
+    const cash=await turn(q);
+    assert.match(cash.answer,/Cash sales for yesterday.*INR 7\.00.*split/s);
+    assert.match((await turn('What about today?',cash)).answer,/Cash sales for today.*INR 45\.00/);
+  }
+  assert.match((await turn('How much was paid by card yesterday?')).answer,/Card sales for yesterday.*33\.00/);
+  assert.match((await turn('What were our UPI sales yesterday?')).answer,/UPI sales for yesterday.*0\.00/);
+  await sales.insertOne(sale(1,'Split',{multi_payment:{Card:2,Cash:1}}));
+  const ambiguous=await turn('What were my cash sales yesterday?');
+  assert.match(ambiguous.answer,/could not be confirmed/);
+  assert.doesNotMatch(ambiguous.answer,/INR \d/);
+  await post('ask',{question:'How many fully paid bills today?'},{bearer:staffToken,status:403});
+  await post('ask',{question:'What were my cash sales yesterday?'},{bearer:staffToken,status:403});
+});
+
 test('receipt counts follow period and tender corrections without changing the measure',async t=>{
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const sale=(payment_mode,days,extra={})=>({...scope,payment_mode,date:today.clone().subtract(days,'days').toDate(),
