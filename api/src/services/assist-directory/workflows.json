@@ -1,6 +1,11 @@
 [
   {
     "page": "lowstockitems",
+    "aliases": ["close restock basket"],
+    "guide": "Closing the Restock basket leaves stock unchanged.\nReopen it to review the quantities before finishing."
+  },
+  {
+    "page": "lowstockitems",
     "mobileReport": {
       "prompt": "Show low stock",
       "guide": "Use “Show low stock” for this branch’s list."
