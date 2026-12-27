@@ -103,6 +103,11 @@
     "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
   },
   {
+    "page": "settings/taxmodule",
+    "aliases": ["new item tax defaults"],
+    "guide": "Open Settings → Tax → General → Tax Defaults.\nTurn on “Apply a default tax rate to new items”, choose the rate and select Save."
+  },
+  {
     "page": "branches",
     "aliases": ["branch currency guide"],
     "actionAccess": [["branch", "write"]],
