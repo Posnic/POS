@@ -15,6 +15,13 @@ module.exports=async function missedScan(page,db) {
         await page.keyboard.type(code);
         await press('Enter');
     };
+    const toggleBarcode=async()=>{
+        if(!await page.$eval('.kb-extra',el=>el.open))await page.click('.kb-extra summary');
+        const exact=()=>page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed'));
+        const previous=await exact();
+        await page.click('#barcode-mode');
+        assert.equal(await exact(),previous==='true'?'false':'true');
+    };
     let sends=0;
     page.on('request',request=>{
         if(request.method()==='POST' && new URL(request.url()).pathname==='/sales')sends++;
@@ -26,7 +33,7 @@ module.exports=async function missedScan(page,db) {
     await page.waitForSelector('#kb-save:enabled');
     // Within a scanner burst the first digit locks payment. Later digits
     // must not repeatedly announce loading or rewrite the same disabled state.
-    const burst=await page.$eval('#product-query',(input,code)=>{
+    const burst=()=>page.$eval('#product-query',(input,code)=>{
         const write=value=>{
             input.value=value;
             input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -36,6 +43,7 @@ module.exports=async function missedScan(page,db) {
         const observer=new MutationObserver(()=>{});
         for(const button of buttons)observer.observe(button,{attributes:true,attributeFilter:['disabled']});
         observer.observe(document.querySelector('#product-feedback'),{subtree:true,attributes:true,childList:true});
+        observer.observe(document.querySelector('.shelf'),{subtree:true,attributes:true,childList:true,characterData:true});
         const locked=()=>buttons.every(button=>button.disabled);
         let safe=locked();
         for(const digit of code.slice(1)){
@@ -47,7 +55,10 @@ module.exports=async function missedScan(page,db) {
         write('');
         return {safe,mutations};
     },valid);
-    assert.deepEqual(burst,{safe:true,mutations:0});
+    for(let mode=0;mode<2;mode++){
+        assert.deepEqual(await burst(),{safe:true,mutations:0});
+        await toggleBarcode();
+    }
     await page.waitForSelector('#kb-save:enabled');
     // A badge is not a product lookup, even when Sales Team is disabled.
     const badge='PNSELL1-00000000-0000-4000-8000-000000000000';
@@ -67,7 +78,7 @@ module.exports=async function missedScan(page,db) {
         assert.ok(!notice.toUpperCase().includes(badge));
         assert.deepEqual(badgeRequests,[]);
         await press('Escape');
-        await page.click('#barcode-mode');
+        await toggleBarcode();
     }
     page.off('request',record);
     console.log('Disabled seller badges stayed out of catalogue requests in both modes.');

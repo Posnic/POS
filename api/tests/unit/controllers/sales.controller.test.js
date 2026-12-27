@@ -1553,6 +1553,33 @@ describe('SalesController', () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
+    test('preserves three decimal places and full receipt totals on page two', async () => {
+      salesService.getSaleById.mockResolvedValueOnce({
+        _id: VALID_ID,
+        currencyCode: 'KWD',
+        currencyDigits: 3,
+      });
+      salesHelper.calculateInstantMetrics.mockReturnValue({
+        instantItems: [
+          { total_amount: 2.125, item_quantity: 1 },
+          { total_amount: 3.105, item_quantity: 2 },
+        ],
+      });
+      const res = mockRes();
+      await ctrl.instantSaleDetails(
+        mockReq({ query: { instant_id: VALID_ID, branch: VALID_BRANCH, page: '2', limit: '1' } }),
+        res
+      );
+      const { data } = res.json.mock.calls[0][0];
+      expect(data).toMatchObject({
+        currencyCode: 'KWD',
+        currencyDigits: 3,
+        totalQuantity: 3,
+        totalAmount: 5.23,
+        list: [{ total_amount: 2.125 }],
+      });
+    });
+
     test('403 no permission', async () => {
       const res = mockRes();
       await ctrl.instantSaleDetails(mockReq({ query: {}, user: restrictedUser() }), res);

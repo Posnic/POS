@@ -364,6 +364,26 @@ test('first register payment survives eight bill numbers already issued at a sib
   assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
 });
 
+test('summary does not deduct the same checkout line discount twice', async () => {
+  const created = await items.createInstantItem({ items_name: 'Summary item',
+    items_quantity: 1, items_selling_price: '100', items_tax: '0', items_tax_type: 'inclusive' }, context);
+  assert.equal(created.status, true, created.message);
+  const item = await db.collection('items').findOne({ name: 'Summary item' });
+  const result = await sales.processSale({ sales_total: '90', payment_mode: 'Cash',
+    multi_payment: { Cash: 90 }, customer_name: 'Walk-In-Customer',
+    items: [{ item_id: String(item._id), item_quantity: '1', item_price_total: '90',
+      sale_inline_item_price: '100', sale_inline_discount_value: '10',
+      tax: 0, tax_type: 'inclusive', item_status: 'instant' }],
+  }, '', 'Add', context);
+  assert.equal(result.status, true, result.message);
+  const saved = await db.collection('sales').findOne({ 'items.item_id': String(item._id) });
+  assert.equal(saved.sales_total, 90);
+  assert.equal(saved.discount, 10);
+  const summary = await sales.getSalesSummaryReportsData({ match: { _id: saved._id } });
+  assert.equal(summary.discounts, 10);
+  assert.equal(summary.net_sales, 90);
+  assert.equal(summary.gross_profit, 90 - saved.total_companyprice);
+});
 test('counter open amount snapshots inclusive tax and tender, replays once and never writes Items', async () => {
   const quick = require('../src/services/quick-sale');
   const branch = await db.collection('branches').findOne({ _id: new ObjectId(context.branchId) });

@@ -121,3 +121,36 @@ test('a pause inside a seller badge never submits a fragment as a product or sta
  assert.deepEqual(found,['9781234567890']);
  dom.window.close();
 });
+
+test('fast words without Enter recover on an empty barcode result, never over newer input', () => {
+ const {pos,$,added}=setup([]);
+ const field=$('#sales_new_item_name').focus();
+ let scanner, changes=0;
+ field.on('input',()=>changes++);
+ $.fn.scannerDetection=options=>{scanner=options;};
+ const start=source.indexOf("$('#sales_new_item_name').scannerDetection");
+ vm.runInNewContext(source.slice(start,source.indexOf('\n});',start)+4),{$,PosnicPro:pos});
+ const complete=(text,enter=false)=>scanner.onComplete(text,1,enter);
+ complete('Potato');
+ assert.equal(field.val(),'Potato');
+ assert.equal(changes,1);
+ field.val('');
+ complete('Potato',true);
+ complete('12345678');
+ assert.equal(field.val(),'');
+ const pending=[];
+ pos.get=(_,reply)=>pending.push(reply);
+ complete('Potato');
+ complete('Coffee');
+ pending.shift()({suggestions:[]});
+ assert.equal(field.val(),'');
+ field.val('newer');
+ pending.shift()({suggestions:[]});
+ assert.equal(field.val(),'newer');
+ field.val('');
+ complete('Coffee');
+ pending.shift()({suggestions:[item('A')]});
+ assert.deepEqual(added,['A']);
+ assert.equal(changes,1);
+ field[0].ownerDocument.defaultView.close();
+});
