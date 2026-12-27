@@ -457,6 +457,42 @@ test('visible Split payment opens the selected unpaid table once and is absent w
  } finally {h.close();}
 });
 
+test('recorded table shares keep service, receipts and collection without inviting a new split',async()=>{
+ const h=setup();
+ try {
+  Object.assign(h.sale,{partial_check:true,payment_pending:13.39,paid_amount:67.50,sales_total:80.89,
+   captain_payment_plan:'plan',captain_payments:[{id:'p'}]});
+  h.app.showDataTablePage();await flush();await h.click('table');
+  const find=a=>h.w.document.querySelector('.kv2-order [data-action="'+a+'"]');
+  for(const action of ['split','move','merge','again','editLine','cancelLine','discount','add','customer','charges','notes'])
+   assert.equal(!!find(action),false,action);
+  for(const action of ['pay','serve','actions','tab'])assert.ok(find(action),action);
+  await h.click('actions');
+  const menu=h.w.document.querySelector('#kv2-actions-menu');
+  assert.deepEqual([...menu.querySelectorAll('button')].map(el=>el.dataset.action),['printBill','printKOT','handover']);
+  const prints=[];
+  h.w.PosnicPro.kot.printKOTReceipt=id=>prints.push(['bill',id]);
+  h.w.PosnicPro.kot.printKOTSlip=id=>prints.push(['kitchen',id]);
+  menu.querySelector('[data-action=printBill]').click();await flush();
+  await h.click('actions');
+  h.w.document.querySelector('#kv2-actions-menu [data-action=printKOT]').click();await flush();
+  assert.deepEqual(prints,[['bill',h.sale._id],['kitchen',h.sale._id]]);
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'F2',bubbles:true}));
+  assert.ok(!h.app.state.draft);
+  assert.match(h.w.document.querySelector('.kv2-order footer').textContent,/Remaining balance.*13[.,]39/);
+ }finally{h.close();}
+});
+
+test('a credit balance alone does not reserve an ordinary bill',async()=>{
+ const h=setup();
+ try {
+  Object.assign(h.sale,{partial_check:true,payment_pending:40.44,paid_amount:40.45,sales_total:80.89});
+  h.app.showDataTablePage();await flush();await h.click('table');
+  for(const action of ['add','split','editLine','discount','actions','pay'])
+   assert.ok(h.w.document.querySelector('.kv2-order [data-action="'+action+'"]'),action);
+ }finally{h.close();}
+});
+
 test('a paused split refreshes only the matching table and puts the unpaid balance beside Pay',async()=>{
  const h=setup();
  try {

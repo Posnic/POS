@@ -394,6 +394,22 @@
     gap: 8px;
 }
 #kot_v2 .kv2-line>div { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:850px) {
+    #kot_v2 .kv2-collecting>header{padding:10px 12px 4px}
+    #kot_v2 .kv2-collecting>.kv2-customer{padding:4px 12px}
+    #kot_v2 .kv2-collecting>nav{padding:0 8px;gap:4px}
+    #kot_v2 .kv2-collecting>nav button{padding-inline:7px;min-height:44px}
+    #kot_v2 .kv2-collecting>footer{padding:8px 12px}
+    #kot_v2 .kv2-collecting>footer [data-action=pay]{min-height:46px}
+}
+#kot_v2 .kv2-line.kv2-service-line {
+    grid-template-columns:minmax(36px,max-content) minmax(0,1fr) minmax(60px,max-content) minmax(100px,max-content);
+}
+#kot_v2 .kv2-line.kv2-service-line>:is(b,div,span,button) {grid-column:auto; grid-row:auto}
+@container ticket-lines (width < 450px) {
+    #kot_v2 .kv2-line.kv2-service-line {grid-template-columns:36px minmax(0,1fr) minmax(64px,30%)}
+    #kot_v2 .kv2-line.kv2-service-line>:last-child {grid-column:2/-1;grid-row:2}
+}
 #kot_v2 .kv2-line .kv2-allergy {
     margin-block-start:4px; padding-inline-start:6px;
     border-inline-start:3px solid var(--theme-danger-color,#f04438);

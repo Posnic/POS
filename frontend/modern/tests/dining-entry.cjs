@@ -658,6 +658,42 @@ module.exports = async function diningEntry(page,{db,origin}) {
                                         await page.waitForSelector(pay+':focus',{timeout:8000});
                                         assert.ok(await page.$eval('.kv2-order footer',(el,amount)=>el.textContent.includes(amount),expected));
                                         await snap('bill-paused');
+                                        assert.deepEqual(await page.$eval('.kv2-order',el=>{
+                                            const has=name=>!!el.querySelector('[data-action="'+name+'"]');
+                                            return ['split','again','editLine','add','cancelLine','move','merge','customer','discount',
+                                                'charges','notes'].filter(has).concat(
+                                                ['pay','actions','serve'].filter(name=>!has(name)));
+                                        }),[]);
+                                        await page.keyboard.press('F2');
+                                        await page.waitForSelector(pay+':focus',{timeout:3000});
+                                        const more='.kv2-order [data-action=actions]';
+                                        await page.focus(more);
+                                        await page.keyboard.press('Enter');
+                                        await page.waitForSelector('#kv2-actions-menu [data-action=printBill]:focus',{timeout:3000});
+                                        assert.deepEqual(await page.$$eval('#kv2-actions-menu button',els=>els.map(el=>el.dataset.action)),
+                                            ['printBill','printKOT','handover']);
+                                        await snap('paused-actions');
+                                        await page.keyboard.press('Escape');
+                                        await page.waitForSelector(more+':focus',{timeout:3000});
+                                        await page.focus(pay);
+                                        if(!desktop){
+                                            const size=page.viewport();
+                                            try{
+                                                await page.setViewport({width:390,height:844});
+                                                await page.waitForFunction(()=>document.querySelector('.kv2-workspace')?.firstElementChild?.matches('.kv2-order'),{timeout:4000});
+                                                await snap('paused-narrow');
+                                                assert.ok(await page.$eval(pay,el=>{
+                                                    const r=el.getBoundingClientRect();
+                                                    return r.top>=0 && r.bottom<=innerHeight && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                                                }));
+                                                assert.ok(await page.$eval('.kv2-service-line',el=>{
+                                                    const button=el.querySelector('[data-action=serve]');
+                                                    return el.closest('.kv2-lines').clientHeight>=100 &&
+                                                        el.scrollWidth<=el.clientWidth+1 && button &&
+                                                        button.getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom+1;
+                                                }));
+                                            }finally{await page.setViewport(size);}
+                                        }
                                         await page.keyboard.press('Enter');
                                         await page.waitForSelector('#cp-received:focus',{timeout:7000});
                                         assert.equal(await page.$eval('#cp-received',el=>el.value),expected);
