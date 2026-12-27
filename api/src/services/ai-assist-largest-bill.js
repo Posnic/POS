@@ -830,6 +830,29 @@ async function read(
       collections && !net ? ['Add', 'Edit', 'PartialReturn', 'FullReturn'] : undefined
     ),
   });
+  const earliest = intent === 'recent_sales' && recent?.single && recent.earliest === true;
+  const ownFirst = earliest && recent.mine === true;
+  if (ownFirst) {
+    // Match the actual seller, falling back to the creator only for legacy bills.
+    match.$and = [
+      ...(match.$and || []),
+      {
+        $expr: {
+          $eq: [
+            {
+              $convert: {
+                input: { $ifNull: ['$user_id', '$created_by'] },
+                to: 'string',
+                onError: null,
+                onNull: null,
+              },
+            },
+            String(req.user._id),
+          ],
+        },
+      },
+    ];
+  }
   // The server resolves the displayed row. Keep the outlet, session and
   // visibility filters on the final read, including customer ownership.
   if (recent?.displayed) {
@@ -1254,7 +1277,8 @@ async function read(
     const count = list.periodList ? 50 : reportQuantity(list.count);
     if (!Number.isInteger(count) || count < 1 || count > 100)
       throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
-    const sort = { $sort: { date: -1, _id: -1 } };
+    const direction = earliest ? 1 : -1;
+    const sort = { $sort: { date: direction, _id: direction } };
     const limit = { $limit: count + (list.periodList ? 1 : 0) };
     // Match stored payment fields before the cap so nonmatches never
     // consume a slot. Validate only the selected receipts and lookahead.
@@ -1434,9 +1458,15 @@ async function read(
                   (more ? 'latest 50' : rows.length) +
                   ')'
                 : 'No recorded sales for ' + when + '.';
-    const heading = list.creditKind
-      ? creditHeading(list.creditKind, entries.length, when, more)
-      : defaultHeading;
+    const heading = earliest
+      ? rows.length
+        ? (ownFirst ? 'Your first recorded sale at ' : 'First recorded sale at ') +
+          (branch.branch_name || 'this outlet') +
+          (sessionStart ? ' in your session' : '')
+        : (ownFirst ? 'No sales recorded by you for ' : 'No recorded sales for ') + when + '.'
+      : list.creditKind
+        ? creditHeading(list.creditKind, entries.length, when, more)
+        : defaultHeading;
     return {
       period: range.period,
       scope: {

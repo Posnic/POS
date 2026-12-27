@@ -15374,6 +15374,49 @@ test('whole receipt previews distinguish a refund deadline from the sale date',a
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('earliest daily receipts respect outlet, seller, cancelled bills and active session',async t=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const moment=require('moment-timezone');
+  const zone=moment.tz('Asia/Kolkata').hour() ? 'Asia/Kolkata' : 'America/New_York';
+  await useReportTestZone(t,zone);
+  const start=moment.tz(zone).startOf('day').valueOf();
+  await sales.updateOne({_id:rows[1]._id},{$set:{date:new Date(start),created_by:owner}});
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date(start+1000),items_total:50,user_id:String(owner)}});
+  await sales.updateOne({_id:rows[2]._id},{$set:{date:new Date(start)}});
+  const additional=(sales_id,ms)=>({...rows[1],_id:new ObjectId(),sales_id,date:new Date(ms),user_id:owner});
+  await sales.insertMany([additional('OLDER',start-1),additional('LATER',start+5000),{...additional('VOID',start),payment_status:'Cancelled'}]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const [question,id] of [
+    ['Show my first receipt of today.', 'MINE-001'],
+    ['Can you display the first receipt from today for me?', 'SHOP-002'],
+    ['Show today’s earliest sale', 'SHOP-002'],
+    ['Show me my first bill yesterday','OLDER'],
+    ['Show the latest receipt from today','LATER'],
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'recent_sales',result.answer);
+    assert.equal(result.recent_sales.entries.length,1);
+    assert.equal(result.recent_sales.entries[0].receipt,id);
+    assert.match(result.answer,id==='LATER'?/Latest/:/first recorded sale/i);
+    assert(!result.action&&!result.proposal);
+  }
+  assert.deepEqual(await snapshot(),before);
+  assert.deepEqual(await effects(),originalEffects);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await db.collection('user_sessions').insertOne({...scope,user_id:owner,is_active:true,logout_time:null,login_time:new Date(start+2000)});
+  const session=await ask('Show my first receipt today');
+  assert.equal(session.recent_sales.entries[0].receipt,'LATER');
+  assert.match(session.answer,/session/);
+  await sales.updateOne({sales_id:'LATER'},{$set:{user_id:cashier}});
+  const empty=await ask('Show my first bill today');
+  assert.match(empty.answer,/No sales recorded by you/);
+  assert.equal(empty.recent_sales.entries.length,0);
+  assert(!empty.receipt_context);
+  await sales.updateOne({sales_id:'LATER'},{$unset:{user_id:''},$set:{created_by:owner}});
+  assert.equal((await ask('Show my first sale today')).recent_sales.entries[0].receipt,'LATER');
+});
+
 test('calendar receipt views and returns use outlet dates across midnight without crossing days',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
