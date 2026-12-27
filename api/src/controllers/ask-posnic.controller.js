@@ -5991,17 +5991,22 @@ class AskPosnicController {
             : explainProfit || /profit/i.test(question)
               ? 'profit'
               : 'sales');
-        if (!dashboardController.canSeeFinancials(req.user))
+        if (!dashboardController.canSeeFinancials(req.user)) {
+          if (metric === 'cost_of_goods_sold')
+            return res.status(403).json({
+              type: 'error',
+              message: 'Your role cannot view the cost of goods sold.',
+              data: null,
+            });
           return res.status(403).json({
             type: 'error',
             message:
               metric === 'sales'
                 ? 'Your role cannot view sales totals.'
-                : metric === 'cost_of_goods_sold'
-                  ? 'Your role cannot view the cost of goods sold.'
-                  : 'Your role cannot view profit.',
+                : 'Your role cannot view profit.',
             data: null,
           });
+        }
         const currentStart = new Date(filtered.start_date);
         const currentEnd = new Date(filtered.end_date);
         const moment = require('moment-timezone');
