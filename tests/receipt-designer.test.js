@@ -2026,3 +2026,17 @@ test('amount styles persist independently per roll, override block bold, and res
         assert.throws(() => contract.normalize(saved), /weight/);
     } finally { dom.window.close(); }
 });
+
+test('mobile receipt item comments are escaped and private text never renders', () => {
+    const { dom, engine, sale, $ } = setup();
+    try {
+        sale.items[0].receipt_item_note = 'Gift <bag>';
+        sale.items[0].staffNote = 'PRIVATE948';
+        for (const format of ['58', '80']) {
+            const view = $('<div>').html(engine.render(sale, format, false));
+            assert.match(view.text(), /Gift <bag>/);
+            assert.doesNotMatch(view.text(), /PRIVATE948/);
+            assert.equal(view.find('bag').length, 0);
+        }
+    } finally { dom.window.close(); }
+});

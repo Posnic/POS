@@ -373,7 +373,7 @@
                         var limit = b.nameMaxChars || 24;
                         name = chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : chars.join('');
                     }
-                    content += '<tr>' + (b.showRowNumbers ? '<td class="rd-row-number">' + (index + 1) + '</td>' : '') + '<td' + (savings ? ' class="rd-product"' : columns ? (format === '112' ? ' class="rd-item-wrap"' : ' class="rd-item-fixed"') : '') + '>' + esc(name) + (compact ? ' × ' + esc(qty) : '') + (showHsn && !hsnColumn && hsn ? '<div class="rd-line-detail">HSN/SAC: ' + esc(hsn) + '</div>' : '');
+                    content += '<tr>' + (b.showRowNumbers ? '<td class="rd-row-number">' + (index + 1) + '</td>' : '') + '<td' + (savings ? ' class="rd-product"' : columns ? (format === '112' ? ' class="rd-item-wrap"' : ' class="rd-item-fixed"') : '') + '>' + esc(name) + (item.receipt_item_note ? '<div class="rd-line-detail">' + esc(item.receipt_item_note) + '</div>' : '') + (compact ? ' × ' + esc(qty) : '') + (showHsn && !hsnColumn && hsn ? '<div class="rd-line-detail">HSN/SAC: ' + esc(hsn) + '</div>' : '');
                     if (!savings && !sheet && !compact && !columns) content += '<div class="rd-line-detail">' + esc(qty + ' ' + (item.item_unit || '') + ' × ') + money(item.item_price) + '</div>';
                     if (Number(item.item_discount) || Number(item.item_discount_percentage)) content += '<div class="rd-line-detail">' + esc(label('Discount')) + ': ' + (Number(item.item_discount_percentage) ? esc(item.item_discount_percentage) + '%' : money(item.item_discount)) + '</div>';
                     var unitCell = b.showUnit ? '<td class="rd-unit">' + esc(item.item_unit || '') + '</td>' : '';

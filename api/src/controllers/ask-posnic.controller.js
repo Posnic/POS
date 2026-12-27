@@ -1470,7 +1470,12 @@ class AskPosnicController {
         ...creditRequest,
         branch: String(req.tenantContext.branchId),
       };
-      if (creditChoice && (creditRequest.kind === 'menu' || communityPurchases)) {
+      const unverifiedCloud =
+        !req.assistAccess.cloud && !communityPurchases && req.assistAccess.state !== 'expired';
+      if (
+        creditChoice &&
+        (creditRequest.kind === 'menu' || communityPurchases || unverifiedCloud)
+      ) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
             .status(403)
@@ -2182,16 +2187,26 @@ class AskPosnicController {
         !req.body.checkout_draft &&
         !req.body.cart_review &&
         require('../services/ai-assist-income-language').basisReply(question);
+      const groupingReply =
+        req.assistAccess.cloud &&
+        req.body.conversation_id &&
+        preferences.store_conversations &&
+        !req.body.period &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        conversation.groupingReply(question);
       const choiceContext =
-        (selection || basisReply) &&
+        (selection || basisReply || groupingReply) &&
         (await platform.previousAnswer(req, req.body.conversation_id, {
           requireLastMessage: true,
         }));
+      const choiceBranch = String(req.tenantContext.branchId);
       const selectedReport =
         choiceContext &&
-        (basisReply
-          ? earnings.refineBasis(basisReply, choiceContext, String(req.tenantContext.branchId))
-          : daily.resolveTotalChoice(selection, choiceContext, String(req.tenantContext.branchId)));
+        (conversation.resolveGrouping(groupingReply, choiceContext, choiceBranch) ||
+          (basisReply
+            ? earnings.refineBasis(basisReply, choiceContext, choiceBranch)
+            : selection && daily.resolveTotalChoice(selection, choiceContext, choiceBranch)));
       let requestedProduct = reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
@@ -2304,7 +2319,7 @@ class AskPosnicController {
                       : 'check stock received in chat'
               ),
             };
-        if (movement?.direction === 'damage' && data.cloud_offer === 'signup')
+        if (movement?.direction === 'damage' && (data.cloud_offer === 'signup' || unverifiedCloud))
           data.answer = stockMovements.canRead(req)
             ? 'Open Stock Logs and choose the date range.\nCheck damage entries and their notes for the affected items.'
             : 'Ask your shop admin for access to Stock Logs.';
@@ -2802,6 +2817,7 @@ class AskPosnicController {
       const catalog = require('../services/ai-assist-catalog');
       let op =
         (await catalog.resumeAvailability(req, question)) ||
+        (await catalog.relativePrice(req, question)) ||
         catalog.parse(question) ||
         (await require('../services/ai-assist-coupons').followQuantity(req, question)) ||
         (await require('../services/ai-assist-item-tax').resume(req, question)) ||
@@ -3066,25 +3082,23 @@ class AskPosnicController {
           : op?.currency
             ? op.currency + ' ' + op.amount
             : '';
-        if (op?.kind === 'create' && (op.exclusive || op.inclusive))
+        if (op?.kind === 'create' && (op.exclusive || op.inclusive)) {
+          const reason =
+            state === 'expired'
+              ? 'Nothing was added. Cloud has expired.\n'
+              : state === 'community'
+                ? 'Nothing was added. '
+                : 'Nothing was added. Cloud access is unverified.\n';
           answer =
-            'Nothing was added. Open Inventory → Items and search for “' +
-            op.name +
-            '” first. If it is new, enter ' +
-            manualPrice +
-            ' as the selling price and select the applicable ' +
-            (op.exclusive ? 'exclusive' : 'inclusive') +
-            ' tax. ' +
-            answer;
-        if (state === 'community' && op?.kind === 'create' && (op.exclusive || op.inclusive))
-          answer =
-            'Nothing was added. In Items, check “' +
+            reason +
+            'In Items, check “' +
             op.name +
             '” first. If new, use ' +
             manualPrice +
             ' with ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax.';
+        }
         if (
           state === 'community' &&
           op?.kind === 'create' &&
@@ -3969,7 +3983,9 @@ class AskPosnicController {
               ...(followup.salesHours && preferences.store_conversations !== false
                 ? { sales_hours: followup.salesHours }
                 : {}),
-              ...(followup.salesGrouping ? { sales_grouping: true } : {}),
+              ...(followup.salesGrouping
+                ? { sales_grouping: true, grouping_branch: String(req.tenantContext.branchId) }
+                : {}),
             }
           : conversation.fallback(question);
         const data = await reportChoices(req, preferences, {
