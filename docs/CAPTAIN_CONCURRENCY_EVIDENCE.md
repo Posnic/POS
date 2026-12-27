@@ -5,7 +5,9 @@
 Investigation in progress. No customer installation or order was changed. The
 latest customer error, installed versions and LAN/cloud route remain unconfirmed.
 Do not treat this evidence as attribution of the customer incident or completed
-desktop, mobile-device or deployed verification.
+native-device verification. Deployed web and actual Windows source Electron
+checks passed on the revisions recorded below; authenticated Android testing
+remains pending.
 
 ## Reproduced write failure
 
@@ -79,7 +81,7 @@ A controlled limit test then sent 1001 additional reads from one paired phone.
 It reached its own allowance (687 accepted, 314 throttled after earlier polls).
 All four peer phones still read successfully, and the throttled phone could
 still submit a new order successfully. The limit was retained, not removed.
-The 221 focused reservation, order and budget unit/database checks passed.
+The final 222 focused reservation, order and budget unit/database checks passed.
 
 Password-authenticated real HTTP sessions also passed concurrent submissions,
 existing-order additions and the controlled read-budget isolation test.
@@ -103,10 +105,72 @@ tokens or pairing grants are written to evidence. Optional browser inputs are
 `CAPTAIN_BUDGET_CHECK=1`. Set `CONCURRENCY_EVIDENCE` to a private JSON output
 path and run `node --test --test-force-exit api/tests/captain-concurrency.integration.cjs`.
 
-Still required: final-revision Windows recheck, hosted preview, deployed revision
-and workflow verification, BrowserStack native testing and LAN/cloud comparison. The develop site is
-reachable again, but recent deployment jobs fail at synthetic Business read
-grant seeding; a reachable login page does not prove the latest revision.
+Earlier runtime revision `94aeaabd57cb7d28b5db1e900745503c0e62836d`
+also passed on the actual isolated Windows source Electron app through the
+computer's private IPv4 interface. Ten orders were submitted in 2/3/5-session
+batches, replays kept the same sale IDs, and each bill contained one item and
+total 100. The selected order was verified on screen and the test signed out.
+This exercised the till's handset-facing server path, but used one host interface,
+not five physical phones or a carrier/Wi-Fi network switch.
+
+Twenty additional simultaneous five-staff batches on the develop candidate
+accepted all 100 first submissions. Exact replays created no extra sales or KOT
+rounds; every batch retained five sales, one round line each and total 100.
+Run this bounded check with `CAPTAIN_STRESS_ROUNDS=20`.
+
+The old/new API and stable/pilot browser comparisons independently reproduced
+the old API's write failure with both Captain versions. The corrected API
+passed with both. The pilot also passed busy-floor testing with password grants.
+An APK-only rollout therefore cannot fix the reservation defect.
+
+## Deployed and Windows verification, 27 December 2026
+
+POS #2172 merged into develop as `c0faa73e5f81ba5f6ac14526c02a5707fe35b483`.
+The reviewed candidate `400ed6b40abc437d184f582584dbabf45c154950` has the
+same tree as that merge. Required CI passed, including 15,220 API unit tests
+and the real HTTP concurrency harness. The automatic develop deployment
+succeeded. No main merge or production release was performed.
+
+Develop advanced to `6a8e1e296160e5219055fd4e402145275b31057c` before the
+final cloud run. Its successful deployment and `v=6a8e1e29` asset marker
+identify the actual served revision; the earlier test's requested-SHA label
+alone does not. This revision contains #2172 with no subsequent change to the
+availability middleware or reservation service. In an isolated synthetic
+branch, five distinct staff/device grants passed the 2/3/5 concurrent order
+batches, replayed the same sale IDs, and read the resulting bills. Four reads
+from handset indices 0, 0, 1, 0 returned independent remaining allowances
+999, 998, 999, 997. The web screen displayed the saved FX20 order with one
+item, one KOT round and total USD 100. Sign-out succeeded.
+
+The actual Windows application ran the reviewed `400ed6b4` source with
+Electron 43.7.8 and its own synthetic database and user profile. The same
+API batches passed through the computer's private IPv4 interface. The
+Table orders screen displayed ten saved orders, opened DX20 with one item,
+one KOT round and total 100, and signed out. The owned app then closed.
+This is source application execution, not packaged-installer acceptance.
+
+Earlier UI fixture failures are retained in private evidence. Closing the
+first-run setup saves settings and asynchronously routes to New sale; the
+fixture initially navigated to Table orders before that transition finished.
+Waiting for setup completion and then opening the saved order passed. The
+startup harness also preserves a healthy owned process when an initial
+screenshot observation times out, allowing inspection of that same process.
+No application layout or workflow was changed to make these checks pass.
+
+Authenticated BrowserStack Android verification is still required. The
+existing pilot `captain-1.3.78-test.1` is built from Captain `8959c27` and has
+APK SHA256 `a4b393394147c4cf3ecc51c3d010b6e0948bea3196ce6d2a6adb0d4e8929d503`.
+No duplicate APK build is needed. Native sign-in/ordering has not been
+verified: using a synthetic pairing code on the remote device awaits the
+owner's exception to the no-Posnic-credentials-in-BrowserStack rule. No
+BrowserStack session was started by this task. Five physical phones and
+Wi-Fi/carrier switching have not been tested.
+
+The optional private-host preview remains blocked by its disk threshold and
+later SSH timeout. No repeated upload, threshold bypass or shared-cache
+cleanup was performed. A successful isolated full-stack build, real local
+API checks and the deployed sandbox checks above provide the available
+coverage; they do not substitute for native-device execution.
 
 ## Synchronization and rollout
 
