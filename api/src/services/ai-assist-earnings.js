@@ -3,7 +3,14 @@
 const { profitGroups, emptyProfit } = require('./ask-posnic-scheduled-financials');
 const { policy } = require('../utils/currency');
 const assistant = require('./ask-posnic.service');
-const intents = ['profit', 'gross_profit', 'financial_summary', 'gross_margin', 'net_margin'];
+const intents = [
+  'cost_of_goods_sold',
+  'profit',
+  'gross_profit',
+  'financial_summary',
+  'gross_margin',
+  'net_margin',
+];
 
 function permitted(user, intent, includesExpenses = true) {
   if (
@@ -13,7 +20,7 @@ function permitted(user, intent, includesExpenses = true) {
     return false;
   return (
     !includesExpenses ||
-    ['gross_profit', 'gross_margin'].includes(intent) ||
+    ['cost_of_goods_sold', 'gross_profit', 'gross_margin'].includes(intent) ||
     require('./ai-assist-operator').allowed(user, 'expense', 'read')
   );
 }
@@ -138,7 +145,8 @@ async function read(
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
   const outlet = policy(branch);
-  const gross = intent === 'gross_profit' || intent === 'gross_margin';
+  const costOnly = intent === 'cost_of_goods_sold';
+  const gross = costOnly || intent === 'gross_profit' || intent === 'gross_margin';
   const include = !gross && branch.pl_include_cashbook !== false;
   if (!permitted(req.user, intent, include))
     return {
@@ -176,12 +184,25 @@ async function read(
         return unavailable(
           daily
             ? daily.missingCost(missing)
-            : 'Profit unavailable because purchase cost is missing or invalid on ' +
+            : (costOnly ? 'Cost of goods sold' : 'Profit') +
+                ' unavailable because purchase cost is missing or invalid on ' +
                 missing +
                 (missing === 1 ? ' sale.' : ' sales.')
         );
       const prefix = code ? code + ' · ' : '';
       const fmt = (v) => v.toFixed(digits);
+      if (costOnly) {
+        const label = 'Cost of goods sold';
+        const when = ['week', 'month', 'year'].includes(period)
+          ? 'this ' + period
+          : period.replace(/_/g, ' ');
+        return {
+          answer: prefix + label + ' for ' + when + ' is ' + fmt(row.cogs) + '.',
+          metrics: [{ label: label + (codes.size > 1 ? ' · ' + code : ''), value: fmt(row.cogs) }],
+          source: 'Recorded sales costs',
+          link: '#/dashboard',
+        };
+      }
       const overview = (p) => ({
         financials: true,
         profit: gross ? { ...p, net_profit: p.gross_profit } : p,

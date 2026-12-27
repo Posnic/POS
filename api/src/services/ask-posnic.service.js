@@ -506,6 +506,7 @@ function collectedTaxRequest(question) {
 }
 
 function intentFrom(question) {
+  if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
   if (collectedTaxRequest(question)) return 'tax';
   const reorder = require('./ask-posnic-reorder.service');
   if (reorder.outletForecast(question) || reorder.productRequest(question))
