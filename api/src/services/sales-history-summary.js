@@ -8,7 +8,7 @@ const { remainingSaleTotal } = require('../helpers/reportable-sales');
 async function historySummary(Model, filter) {
   const cursor = Model.find(filter)
     .select(
-      'external_sale.currency external_sale.paymentBasis payment_pending sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol'
+      'external_sale.currency external_sale.paymentBasis invoice_payment_receipts.amount invoice_payment_receipts.input.method payment_pending sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol'
     )
     .lean()
     .maxTimeMS(15000)

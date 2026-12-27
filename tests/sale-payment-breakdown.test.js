@@ -33,6 +33,7 @@ test('credit receipts show collected tenders without exposing internal payment n
     ] };
   assert.deepEqual(rows(sale), [{ method: 'Bank transfer', amount: 19 }]);
   assert.deepEqual(rows({ ...sale, paid_amount: 20 }), []);
+  assert.deepEqual(rows({ ...sale, invoice_payment_receipts: undefined }), []);
   assert.deepEqual(rows({ ...sale, multi_payment: { Cash: 19 } }), [{ method: 'Cash', amount: 19 }]);
 });
 

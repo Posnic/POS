@@ -238,6 +238,15 @@ test('collect imported credit through the authenticated sales API and preserve i
   );
   await postExternalSale(args);
   assert.equal((await call(cashier)).payment_status, 'Paid');
+  const paid = await fetch(
+    'http://127.0.0.1:' + server.address().port + '/api/sales?include_summary=true',
+    {
+      headers: { Authorization: 'Bearer ' + cashier, 'x-branch-id': String(branchId) },
+    }
+  );
+  assert.deepEqual((await paid.json()).data.summary.currencies[0].payments, [
+    { method: 'Bank transfer', amount: 19 },
+  ]);
   assert.equal(await db.collection('transaction').countDocuments({ type: 'in' }), 2);
   assert.equal(await db.collection('sales').countDocuments(), 1);
   assert.equal(await db.collection('invoices').countDocuments(), 0);

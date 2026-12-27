@@ -795,8 +795,8 @@ body.customer-display .contentbar {
 #sales_quick_controls .sales-query-group { flex:1 1 230px; max-width:420px; }
 #sales_quick_controls .lf-preset, #sales_quick_controls .lf-q { height:40px; width:100%; border-radius:7px; }
 #sales_quick_controls .lf-search { position:relative; width:100%; min-width:0; }
-#sales_quick_controls .lf-preset-wrap { display:flex; flex-direction:row; align-items:center; gap:4px; }
-#sales_quick_controls .lf-preset-wrap select.lf-preset { flex:1 1 auto; padding-inline-end:24px; }
+#sales_quick_controls .lf-preset-wrap { display:flex; flex-flow:row nowrap; align-items:center; gap:4px; }
+#sales_quick_controls .lf-preset-wrap select.lf-preset { flex:1 1 0; min-width:0; padding-inline-end:24px; }
 #sales_quick_controls .sales-filter-field.sales-date-group:has(.lf-range-trigger:not([hidden])) { flex-basis:184px; }
 /* The applied filter below already shows the entire range. Keep the
    button's full accessible name while displaying a compact edit control. */

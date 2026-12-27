@@ -50,11 +50,9 @@
     if (result.length) return result;
     const method = String(sale.payment_mode || '').trim();
     // Credit describes what was owed. Only recorded collections identify the tender.
-    if (
-      sale.external_sale?.paymentBasis === 'customer-credit' &&
-      Array.isArray(sale.invoice_payment_receipts) &&
-      sale.invoice_payment_receipts.length
-    ) {
+    if (sale.external_sale?.paymentBasis === 'customer-credit') {
+      if (!Array.isArray(sale.invoice_payment_receipts) || !sale.invoice_payment_receipts.length)
+        return [];
       const payments = collect(
         sale.invoice_payment_receipts.map((entry) => ({
           method: entry?.input?.method,
