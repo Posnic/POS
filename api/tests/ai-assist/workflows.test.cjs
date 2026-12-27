@@ -52403,6 +52403,35 @@ test('supplier review rechecks '+change+' while loading '+kind,async t=>{
   assert.match(evidence.cache,/no-store/);
 });
 
+test('on account purchases use original payment terms and the outlet calendar without offering settlement',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true,'access.receiving.read':true}});
+  const records=db.collection('receivings');
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const doc=(receiving_id,extra={})=>({...scope,date:start.toDate(),supplier_name:'Garden Supply',payment_mode:'On account',receiving_status:'Received',total_amount:170,items_total:170,paid_amount:0,balance:170,payment_status:'unpaid',receiving_id,...extra});
+  const rows=[doc('On-account'),doc('Later-paid',{paid_amount:170,balance:0,payment_status:'paid'}),
+    doc('Cash',{payment_mode:'Cash'}),doc('Other',{branch_id:otherBranch}),doc('Deleted',{is_deleted:true}),
+    doc('Training',{training:true}),doc('Outside',{license:new ObjectId()}),doc('Void',{receiving_status:'Cancelled'}),
+    doc('Prior',{date:start.clone().subtract(1,'ms').toDate()})];
+  await records.insertMany(rows);
+  const snapshot=()=>records.find(scope).sort({_id:1}).toArray(),before=await snapshot();
+
+  const questions=["Find purchases made on credit this month.","List supplier purchases on account this month.","Show credit purchases last month.","Identify all transactions paid with credit during this month."];
+  for(const [i,question] of questions.entries()){
+    const reply=await ask(question);
+    if(i===3){
+      assert.match(reply.answer,/supplier purchases on account, customer credit sales or credit card payments/);
+      assert(!reply.presentation&&!reply.link);
+      continue;
+    }
+    assert.equal(reply.intent,'supplier_balances');
+    assert.deepEqual(reply.presentation.rows.map(row=>row[0]).sort(),i===2?['Prior']:['Later-paid','On-account']);
+    assert(!reply.presentation.paymentRows&&!reply.action&&!reply.proposal&&!reply.scope.signature);
+    assert.equal(reply.scope.on_account,true);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  assert.deepEqual(await snapshot(),before);
+});
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);
@@ -53931,7 +53960,36 @@ test('saved customer segments respect later session restrictions across detail a
   if(process.env.ASSIST_SESSION_WEB)await require('./session-history-web.cjs')({url,token,branch,result,current});
 });
 
+test('customer payment methods identify separate and split bills without combining names or outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users'),customers=db.collection('customers'),sales=db.collection('sales');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  const accounts=['Maple QA','Oak QA','Zero QA','Other QA','Walk-in','Same QA','Same QA','Returned QA','Old QA'].map(name=>({...scope,name,_id:new ObjectId()}));
+  await customers.insertMany(accounts);
+  const bill=(index,method,extra={})=>({...scope,customer_id:accounts[index]._id,customer_name:accounts[index].name,
+    date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+    items_total:100,sales_total:100,paid_amount:100,payment_mode:method,multi_payment:{[method]:100},...extra});
+  const split={multi_payment:{Cash:40,UPI:60}};
+  const rows=[bill(0,'Cash'),bill(0,'Card',{customer_id:String(accounts[0]._id)}),bill(1,'Split',split),
+    bill(2,'Cash',{multi_payment:{Cash:100,Card:0}}),bill(2,' CASH '),bill(2,'Card',{payment_status:'Cancelled'}),
+    bill(3,'Cash'),bill(3,'Card',{branch_id:otherBranch}),bill(3,'Card',{license:new ObjectId()}),bill(4,'Split',split),
+    bill(5,'Cash'),bill(6,'Card'),bill(7,'Cash'),bill(7,'Split',{...split,sale_process:'PartialReturn',items_total:80,items_return_total:20}),
+    bill(7,'Card',{sale_process:'FullReturn'}),bill(8,'Split',{...split,date:new Date(Date.now()-86400000)})];
+  await sales.insertMany(rows);
+  const snapshot=()=>sales.find({_id:{$in:rows.map(row=>row._id)}}).sort({_id:1}).toArray(),before=await snapshot();
+
+  const questions=["List customers who used more than one payment method.","Can you show me the customers who have used multiple payment methods?","Which shoppers paid with different payment methods today?","List customers who used multiple payment methods yesterday"];
+  for(const [i,question] of questions.entries()){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'multi_method_customers',reply.answer);
+    assert.deepEqual(reply.presentation?.rows,i===3?[['Old QA','Cash, UPI']]:[['Maple QA','Card, Cash'],['Oak QA','Cash, UPI']]);
+    assert.deepEqual(reply.customer_ids,i===3?[String(accounts[8]._id)]:accounts.slice(0,2).map(a=>String(a._id)));
+  }
+  await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
+  assert.deepEqual(await snapshot(),before);
+});
 test('repeat buyers retain their calendar scope across languages and separate bills from shopping days',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const now=require('moment-timezone').tz('Asia/Kolkata'),start=now.clone().startOf('month');
   const prior=start.clone().subtract(1,'month');
@@ -55215,6 +55273,7 @@ test('customer match review groups exact contacts without exposing contacts or m
 });
 
 test('cashier comparisons reconcile discounted bills and active outlet days by currency', async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales');
   await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true}});
   await users.updateOne({_id:cashier},{$set:{username:'Ravi'}});
@@ -55236,7 +55295,8 @@ test('cashier comparisons reconcile discounted bills and active outlet days by c
   await sales.insertMany(receipts);
   const runs=[];
   for(const question of ['Which employee gives the most discounts last month?','Analyse employee discount patterns last month',
-    'Compare cashier performance last month','Calculate employee productivity using appropriate operational metrics last month']){
+    'Compare cashier performance last month','Calculate employee productivity using appropriate operational metrics last month',
+    'How productive were our cashiers last month?','Figure out how productive the employees were last month']){
     const reply=await ask(question);
     assert.ok(reply.presentation,JSON.stringify(reply).slice(0,400));
     assert.equal(reply.period,'last_month');
@@ -66219,6 +66279,13 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
   assert.doesNotMatch(JSON.stringify(reply),/INTERNAL_ONLY/);
   await post('ask',{question},{bearer:staffToken,status:403});
   runs.push({question,reply});
+ }
+ for(const q of ['Can you list the secure tasks that staff members carry out last month?', 'Show restricted operations performed by employees last month']){
+   const reply=await ask(q);
+   assert.equal(reply.intent,'sensitive_activity',reply.answer);
+   assert.deepEqual(reply.presentation.rows,runs[2].reply.presentation.rows);
+   assert.doesNotMatch(JSON.stringify(reply),/INTERNAL_ONLY/);
+   await post('ask',{question:q},{bearer:staffToken,status:403});
  }
  assert.match(runs[0].reply.answer,/450 completed minutes/);
  assert.deepEqual(runs[0].reply.presentation.rows[1],['Mira',local.format('YYYY-MM-DD')+' 22:00',local.clone().add(1,'day').format('YYYY-MM-DD')+' 06:00','450 min']);
@@ -77279,7 +77346,8 @@ test('customer purchase denominator preserves supplier and named buyer filters',
   assert.equal(averageIntent('Average spend per customer today'),'customer_average');
 });
 
-test('customer reports preserve counts and withhold unverified spend after partial returns',async()=>{
+test('customer reports preserve counts and withhold unverified spend after partial returns',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const sales=db.collection('sales'),day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const accounts=['Rina','Dev'].map(name=>({...scope,name,_id:new ObjectId()}));

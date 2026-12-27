@@ -58,7 +58,13 @@ function groupOptions(active, repeat, separate) {
     .map((key) => groups[key]);
 }
 
+function multiMethodRequest(question) {
+  return /^(?:(?:can|could|would) you )?(?:(?:list|show|find|identify)(?: me)? (?:the |all )?|which |who (?:were|are) (?:the )?)(?:customers|shoppers|clients|buyers) (?:(?:who|that) )?(?:(?:have |had )?(?:used|paid (?:with|using))|use|using) (?:more than one|multiple|different|two or more) (?:payment (?:methods?|modes?|types?)|ways to pay|tenders?)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?[?.!]*$/i.test(
+    question.trim().replace(/\s+/g, ' ')
+  );
+}
 function visitIntent(question) {
+  if (multiMethodRequest(question)) return 'multi_method_customers';
   if (
     !/\b(?:customers|shoppers|clients|buyers)\b/i.test(question) ||
     /\b(?:send|message|remind|delete|disable|remove|merge|email|create|discount|pay|owe|balance|spend|spent|top|loyalty|why|how to)\b/i.test(
@@ -143,12 +149,18 @@ function visitWindow(question, now, inactive) {
 
 async function read(req, intent, question, zone, selected) {
   const now = moment.tz(zone);
+  const methods = intent === 'multi_method_customers';
+  if (methods && !multiMethodRequest(question))
+    return {
+      answer: 'Choose a single calendar period for customers who used multiple payment methods.',
+      metrics: [],
+    };
   const inactive = intent === 'lapsed_customers';
   const repeat = intent === 'repeat_buyers';
   const group = selected?.group || (repeat ? 'all' : 'separate');
   const singleDay = repeat && group === 'same';
   let range;
-  if (repeat || (!inactive && selected?.group)) {
+  if (methods || repeat || (!inactive && selected?.group)) {
     // A drill-down inherits the exact server-saved bounds of the count.
     // A period change requests fresh bounds using the same calendar as sales.
     if (selected?.scope) {
@@ -191,6 +203,7 @@ async function read(req, intent, question, zone, selected) {
   const { from, to } = range;
   const { licenseId, branchId } = req.tenantContext;
   const filter = await customerFilter(req.tenantContext, {});
+  if (methods) return methodCustomers(req, range, filter, zone, selected.period);
   const [data] = await req.db
     .collection('sales')
     .aggregate(
@@ -337,4 +350,153 @@ async function read(req, intent, question, zone, selected) {
   };
 }
 
-module.exports = { canRead, visitIntent, read, repeatFollow, repeatGroup, groupOptions };
+async function methodCustomers(req, { from, to }, filter, zone, period) {
+  const { licenseId, branchId } = req.tenantContext;
+  const { receiptValueStages, invalidReceiptValue } = require('./ai-assist-recorded-sales');
+  const { reportPaymentEntries } = require('../helpers/reportable-sales');
+  // Group by account ID, never by display name. Reuse the payment report's
+  // reconciled tender portions so an ambiguous split return adds no method.
+  const [data] = await req.db
+    .collection('sales')
+    .aggregate(
+      [
+        {
+          $match: {
+            license: licenseId,
+            branch_id: branchId,
+            ...postedSales(),
+            payment_status: /^paid$/i,
+            date: { $gte: from.toDate(), $lte: to.toDate() },
+          },
+        },
+        ...receiptValueStages(),
+        {
+          $project: {
+            buyer: segments.buyer(),
+            entries: {
+              $cond: [
+                { $or: [invalidReceiptValue(), { $lte: ['$receiptAmount', 0] }] },
+                [],
+                reportPaymentEntries(),
+              ],
+            },
+          },
+        },
+        { $match: { buyer: { $ne: null } } },
+        { $unwind: '$entries' },
+        {
+          $project: {
+            buyer: 1,
+            method: {
+              $toLower: {
+                $trim: {
+                  input: {
+                    $cond: [{ $eq: [{ $type: '$entries.k' }, 'string'] }, '$entries.k', ''],
+                  },
+                },
+              },
+            },
+            amount: {
+              $convert: { input: '$entries.v', to: 'decimal', onError: null, onNull: null },
+            },
+          },
+        },
+        {
+          $match: {
+            amount: { $gt: 0 },
+            method: {
+              $nin: [
+                '',
+                'other',
+                'unknown',
+                'unallocated after return',
+                'unreconciled payment',
+                'split',
+                'multiple',
+                'on account',
+                'unpaid',
+              ],
+            },
+          },
+        },
+        { $group: { _id: '$buyer', methods: { $addToSet: '$method' } } },
+        { $match: { 'methods.1': { $exists: true } } },
+        {
+          $lookup: {
+            from: 'customers',
+            localField: '_id',
+            foreignField: '_id',
+            pipeline: [{ $match: filter }, { $project: { name: 1 } }],
+            as: 'account',
+          },
+        },
+        { $unwind: '$account' },
+        {
+          $match: {
+            'account.name': {
+              $type: 'string',
+              $not: /^\s*(?:walk[- ]?in(?:[- ]customer)?|guest)?\s*$/i,
+            },
+          },
+        },
+        {
+          $facet: {
+            count: [{ $count: 'value' }],
+            rows: [{ $sort: { 'account.name': 1, _id: 1 } }, { $limit: 500 }],
+          },
+        },
+      ],
+      { allowDiskUse: true, maxTimeMS: 15000 }
+    )
+    .toArray();
+  const count = data.count[0]?.value || 0;
+  const answer =
+    count +
+    ' ' +
+    (count === 1 ? 'customer used' : 'customers used') +
+    ' multiple payment methods ' +
+    (from.isSame(to, 'day')
+      ? 'on ' + from.format('YYYY-MM-DD')
+      : 'from ' + from.format('YYYY-MM-DD') + ' through ' + to.format('YYYY-MM-DD')) +
+    '.';
+  return {
+    answer,
+    summary: answer,
+    metrics: [],
+    period,
+    customer_ids: data.rows.map((r) => String(r._id)),
+    scope: {
+      branch_id: String(branchId),
+      from: from.toISOString(),
+      to: to.toISOString(),
+      timezone: zone,
+    },
+    presentation: {
+      version: 1,
+      title: 'Payment methods',
+      paginate: true,
+      layout: 'visitHistory',
+      columns: ['Customer', 'Methods'],
+      rows: data.rows.map((r) => [
+        r.account.name,
+        r.methods
+          .sort()
+          .map((m) => (m === 'upi' ? 'UPI' : m[0].toUpperCase() + m.slice(1)))
+          .join(', '),
+      ]),
+      note:
+        (count > 500 ? 'Showing the first 500. ' : '') +
+        'Counts positive, reconciled payments on paid bills, including split bills. Excludes walk-ins and unallocated returns.',
+    },
+  };
+}
+
+module.exports = {
+  canRead,
+  multiMethodRequest,
+  visitIntent,
+  read,
+  repeatFollow,
+  repeatGroup,
+  groupOptions,
+};

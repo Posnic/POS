@@ -1,10 +1,25 @@
 [
   {
+    "page": "sales",
+    "aliases": ["customer payment methods"],
+    "guide": "Open Sales History for the period.\nCompare payment methods on each customer’s bills."
+  },
+  {
+    "page": "userreport",
+    "aliases": ["cashier activity measures"],
+    "guide": "Employee Reports → Sales by employee.\nCompare the same branch and dates."
+  },
+  {
     "page": "inventorycounts",
     "aliases": ["expired stock entry"],
     "actionAccess": [["item", "write"]],
     "readOnlyGuide": "Open Stock Counts → Spoilage / damage.\nAsk someone with item write access to record the expired stock.",
     "guide": "Stock Counts → Spoilage / damage.\nNew entry → Add products. Set the quantity and choose Expired."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["on account purchases"],
+    "guide": "Open Purchases and check the receipts.\nLook for On account, including bills paid later."
   },
   {
     "page": "purchaseorders",

@@ -246,6 +246,18 @@ function pageDirections(question, user, features, destination = directionDestina
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
   if (
+    req.assistAccess?.state === 'community' &&
+    !req.assistAccess.cloud &&
+    require('../ai-assist-customer-visits').multiMethodRequest(question)
+  )
+    return pageDirections(question, req.user, req.assistFeatureValues, 'customer payment methods');
+  if (
+    req.assistAccess?.state === 'community' &&
+    !req.assistAccess.cloud &&
+    require('../ai-assist-team-metrics').productivity(question)
+  )
+    return pageDirections(question, req.user, req.assistFeatureValues, 'cashier activity measures');
+  if (
     /\b(contact|reach|email|get in touch with)\s+(?:posnic\s+|your\s+|the\s+)?support\b|\b(report|submit|file|raise)\s+(?:an? |this )?(bug|issue|support ticket)\b/i.test(
       question
     )

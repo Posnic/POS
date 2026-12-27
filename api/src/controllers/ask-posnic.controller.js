@@ -1491,7 +1491,8 @@ class AskPosnicController {
           intent: 'help',
           mode: 'purchase_guide',
           answer: purchaseHelp,
-          ...(require('../services/assist-directory').canNavigate(req.user, 'purchaseorders')
+          ...(!purchaseHelp.endsWith('?') &&
+          require('../services/assist-directory').canNavigate(req.user, 'purchaseorders')
             ? { link: '#/purchaseorders' }
             : {}),
           conversation_id,
@@ -1511,6 +1512,15 @@ class AskPosnicController {
             data: await deliveryService.fromChat(req, question, supplier),
           });
       }
+      if (
+        req.assistAccess.cloud &&
+        !req.body.checkout_draft &&
+        supplierBalances.creditPurchases(question)
+      )
+        return res.json({
+          type: 'success',
+          data: await supplierBalances.onAccount(req, question, preferences),
+        });
       const supplierPayment =
         req.assistAccess.cloud && (await supplierBalances.chatPayment(req, question));
       const balanceTarget =
