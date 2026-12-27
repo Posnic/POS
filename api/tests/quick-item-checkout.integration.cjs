@@ -280,3 +280,74 @@ test('register checkout commits one stock debit and tender across a lost reply a
   const balanced=await repo.registercloseUpdate({cash_register_id:next.data,lock_device_id:deviceId});
   assert.equal(balanced.data.closing_expected,52);
 });
+
+for (const mode of ['revoked', 'missing', 'lost debit reply', 'lost release reply']) {
+  test('drawer checkout stock recovery: ' + mode, async (t) => {
+    const missing = mode === 'missing';
+    const license = BaseModel.license, branch_id = new ObjectId(), drawer = new ObjectId();
+    const prior = BaseModel.currentBranch;
+    BaseModel.currentBranch = branch_id;
+    t.after(() => { BaseModel.currentBranch = prior; });
+    await db.collection('branches').insertOne({ _id: branch_id, license, sales_prefix: 'TR',
+      cash_register_enable: true, register: [{ register_id: drawer }] });
+    const deviceId = 'test-revocation', session = new ObjectId(), actor = { _id: new ObjectId() };
+    const shifts = db.collection('cashregister'), products = db.collection('items');
+    const staff = db.collection('users');
+    const cashier = actor._id;
+    await staff.insertOne({ ...actor, license, activate: true, usertype: 'cashier',
+      branch_access: [{ branch_id }], registers: [drawer] });
+    await shifts.insertOne({ _id: session, license, branch_id, register_status: 'Opened',
+      register_sales: [], current_user_id: actor._id, lock_device_id: deviceId, register_id: drawer });
+    const records = [1, 2].map(i => ({ _id: new ObjectId(), license, branch_id,
+      name: 'Till access change ' + i, unit: 'qty', selling_price: 45, company_price: 12,
+      quantity: 12, available_quantity: 12, track_inventory: true, negative_stock: false,
+      item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive' }));
+    await products.insertMany(records);
+    const repo = Object.getPrototypeOf(items), deduct = repo.deductStockIfAvailable;
+    const quantities = () => Promise.all(records.map(async ({ _id }) =>
+      (await products.findOne({ _id })).available_quantity));
+    let debited;
+    t.after(() => staff.updateOne(actor, { $unset: { registers: '' } }));
+    t.mock.method(repo, 'deductStockIfAvailable', async function (...args) {
+      const result = await deduct.apply(this, args);
+      debited = await quantities();
+      if (mode === 'lost debit reply' && debited.every(n => n === 10)) throw Error('lost debit reply');
+      if (missing && debited.every(n => n === 10)) await products.deleteOne({ _id: records[0]._id });
+      await staff.updateOne(actor, { $set: { registers: [{ register_id: new ObjectId() }] } });
+      return result;
+    });
+    if (mode === 'lost release reply') {
+      const restore = repo.updateStock;
+      t.mock.method(repo, 'updateStock', async function (...args) {
+        const result = await restore.apply(this, args);
+        if (String(args[0]) === String(records[0]._id)) throw Error('lost release reply');
+        return result;
+      });
+    }
+    const bill = { billing_transaction_id: 'test-drawer-revocation-' + mode };
+    const reply = await sales.processSale({ ...bill, sales_total: '180', payment_mode: 'Cash',
+      cash_received: '180', multi_payment: { Cash: 180 }, register_id: String(session),
+      customer_name: 'Walk-In-Customer', items: records.map(({ _id }) => ({
+        item_id: String(_id), item_quantity: '2', sale_inline_item_price: '45', item_price_total: '90',
+      })),
+    }, '', 'Add', { ...context, branchId: String(branch_id), userId: String(cashier), deviceId, counterCheckout: true });
+    assert.deepEqual(debited, [10, 10]);
+    assert.equal(reply.status, false);
+    if (mode.startsWith('lost')) {
+      assert.deepEqual(await quantities(), mode === 'lost debit reply' ? [12, 10] : [12, 12]);
+      assert.equal(reply.stockUncertain, true);
+      assert.match(reply.message, /check inventory/i);
+    } else if (missing) {
+      assert.equal((await products.findOne({ _id: records[1]._id })).available_quantity, 12);
+      assert.equal(reply.stockUncertain, true);
+      assert.match(reply.message, /check inventory/i);
+    } else {
+      assert.match(reply.message, /register changed/i);
+      assert.deepEqual(await quantities(), [12, 12]);
+    }
+    assert.equal(await db.collection('sales').countDocuments(bill), 0);
+    const shift = await shifts.findOne({ _id: session });
+    assert.deepEqual(shift.register_sales, []);
+    assert.equal(shift.checkout_locks, undefined);
+  });
+}

@@ -1734,6 +1734,28 @@ const processSale = async (
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
+    const releaseStock = async () => {
+      let complete = true;
+      for (const { itemId, quantity } of stockReservations.values()) {
+        // An unconfirmed write may already have committed. Continue with the
+        // other products without retrying this increment or reusing the map.
+        try {
+          const result = await itemRepository.updateStock(itemId, quantity);
+          if (result?.matchedCount !== 1) complete = false;
+        } catch {
+          complete = false;
+        }
+      }
+      stockReservations.clear();
+      return complete;
+    };
+    const uncertainRelease = () => ({
+      status: false,
+      stockUncertain: true,
+      data: null,
+      message:
+        'Stock release could not be verified. Check inventory and Sales History before retrying.',
+    });
     if (id === '' && !extensionStock) {
       const stockRequests = new Map();
       for (const item of items) {
@@ -1752,14 +1774,17 @@ const processSale = async (
       }
 
       for (const request of stockRequests.values()) {
-        const reserved = await itemRepository.deductStockIfAvailable(
-          request.doc._id,
-          request.quantity
-        );
+        let reserved;
+        try {
+          reserved = await itemRepository.deductStockIfAvailable(request.doc._id, request.quantity);
+        } catch {
+          // The failed call may have debited the latest product. Only the
+          // earlier deductions are confirmed and eligible for compensation.
+          await releaseStock();
+          return uncertainRelease();
+        }
         if (!reserved) {
-          for (const reservation of stockReservations.values()) {
-            await itemRepository.updateStock(reservation.itemId, reservation.quantity);
-          }
+          if (!(await releaseStock())) return uncertainRelease();
           const latest = await itemRepository.findItemById(request.doc._id);
           return {
             status: false,
@@ -1833,8 +1858,7 @@ const processSale = async (
             finalSaleData
           );
           if (seatingAttempt?.existing) {
-            for (const reservation of stockReservations.values())
-              await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+            if (!(await releaseStock())) return uncertainRelease();
             return await savedAnswer(
               seatingAttempt.existing._id,
               seatingAttempt.existing.sales_id,
@@ -1877,9 +1901,7 @@ const processSale = async (
             };
           }
         }
-        for (const reservation of stockReservations.values()) {
-          await itemRepository.updateStock(reservation.itemId, reservation.quantity);
-        }
+        if (!(await releaseStock())) return uncertainRelease();
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(
             submissionDb,

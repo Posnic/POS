@@ -201,7 +201,7 @@ describe('SalesService', () => {
     salesRepository.createSaleUnique.mockImplementation((data) => salesRepository.create(data));
     salesRepository.save.mockResolvedValue({ _id: 'savedId' });
     mockCustomerRepositoryInstance.findById.mockResolvedValue(null);
-    mockItemRepositoryInstance.updateStock.mockResolvedValue({});
+    mockItemRepositoryInstance.updateStock.mockResolvedValue({ matchedCount: 1 });
     mockItemRepositoryInstance.deductStockIfAvailable.mockImplementation(
       async (itemId, quantity) => ({
         _id: itemId,
@@ -1690,6 +1690,20 @@ describe('SalesService', () => {
       expect(checkout.finish).toHaveBeenCalledWith('INV-retry');
       expect(checkout.finish).toHaveBeenCalledTimes(1);
       expect(mockRegisterRepositoryInstance.addSaleRegisterEntry).not.toHaveBeenCalled();
+    });
+
+    test('an ambiguous stock release is not repeated after drawer reassignment', async () => {
+      mockRegisterRepositoryInstance.reserveCheckout.mockResolvedValueOnce(null);
+      mockItemRepositoryInstance.updateStock.mockRejectedValueOnce(new Error('lost reply'));
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'reg001' }),
+        '',
+        'Add',
+        makeContext()
+      );
+      expect(result.stockUncertain).toBe(true);
+      expect(mockItemRepositoryInstance.updateStock).toHaveBeenCalledTimes(1);
+      expect(salesRepository.create).not.toHaveBeenCalled();
     });
 
     test('a lost drawer before insert releases stock and saves no sale', async () => {
