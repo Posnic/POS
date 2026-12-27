@@ -102,6 +102,12 @@ const reportCapabilities = {
     description:
       'Count distinct identified customers with purchases at this outlet in one calendar period. Excludes foot traffic and new registrations.',
   },
+  customerBirthdays: {
+    intent: 'customer_birthdays',
+    permission: 'visitReportAllowed',
+    description:
+      'Review customer birthdays today, tomorrow, this month or next month. Day and month only. No ages, contact details, messages or campaigns.',
+  },
   unconvertedCustomers: {
     intent: 'unconverted_customers',
     permission: 'visitReportAllowed',

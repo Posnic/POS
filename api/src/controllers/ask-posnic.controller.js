@@ -3959,6 +3959,9 @@ class AskPosnicController {
             req.body?.client
           );
         if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'customer_birthdays')
+            data.answer =
+              'Open Customers and select a customer.\nCheck the day and month under Date of birth.';
           if (intent === 'distinct_buyers')
             data.answer =
               'Open Sales History and choose the date range.\nCount each customer once. Skip walk-ins and unnamed sales.';
@@ -4713,7 +4716,10 @@ class AskPosnicController {
           intent,
           mode: 'direct',
           conversation_id: conversationId,
-          source: matching ? 'Customer directory' : 'Recorded outlet purchases',
+          source:
+            matching || intent === 'customer_birthdays'
+              ? 'Customer directory'
+              : 'Recorded outlet purchases',
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, report: data.source });
