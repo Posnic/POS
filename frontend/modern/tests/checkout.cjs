@@ -207,6 +207,39 @@ module.exports=async function checkout(page,db,session){
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     const receiptKey='#sale-cart .sandbox-preview[aria-keyshortcuts="F7"]';
     await wait(receiptKey);
+    const pair=await page.evaluate(()=>['.return-items','.sandbox-preview'].map(selector=>{
+        const button=document.querySelector('#sale-cart '+selector);
+        if(!button)return null;
+        const {x,y,width,height}=button.getBoundingClientRect();
+        return {x,y,width,height};
+    }));
+    if(pair[0] && pair.every(button=>button.width>0)){
+        assert.ok(pair.every(button=>button.height>=44));
+        if(pair[0].x+pair[0].width<=pair[1].x || pair[1].x+pair[1].width<=pair[0].x)
+            assert.ok(Math.abs(pair[0].y-pair[1].y)<1);
+        console.log('STATE receipt actions',JSON.stringify(pair));
+    }
+    // On the first digit the shortcut leaves Preview. The remaining digits
+    // must not cause repeated announcements or move the key hint again.
+    const rewrites=await page.$eval('#product-query',input=>{
+        const type=value=>{
+            input.value=value;
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        type('8');
+        const watch=new MutationObserver(()=>{});
+        for(const button of document.querySelectorAll('#kb-print,#sale-cart .sandbox-preview')){
+            watch.observe(button,{attributes:true,attributeFilter:['aria-keyshortcuts'],childList:true});
+        }
+        for(const digit of '123000002124')type(input.value+digit);
+        const writes=watch.takeRecords().length;
+        watch.disconnect();
+        type('');
+        return writes;
+    });
+    console.log('STATE redundant receipt shortcut mutations',rewrites);
+    assert.equal(rewrites,0);
+    await wait(receiptKey);
     await press('F7');
     await wait('.sandbox-receipt[open] section:not([hidden])');
     assert.equal(await page.$eval('.sandbox-receipt',el=>el.innerText),text);

@@ -2136,7 +2136,11 @@
     display:inline-flex; align-items:center; vertical-align:middle; margin:0;
     margin-block-start:8px; margin-inline-end:.65rem; min-height:44px;
 }
-.modern-sale #sale-cart > [role=status] button.sandbox-preview[aria-haspopup=dialog] {
+.modern-sale #sale-cart > [role=status]:has(.sandbox-preview) button:is(.return-items,.points-recovery,.sandbox-preview) {
+    vertical-align:middle;
+    margin-block-start:8px;
+}
+.modern-sale #sale-cart > [role=status]:not(:has(.receipt-number)) button.sandbox-preview[aria-haspopup=dialog] {
     vertical-align:middle;
     margin:0;
     margin-inline-start:.65rem;

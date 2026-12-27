@@ -392,6 +392,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     function syncPreview(){
         if(!receiptStatus)return;
+        // After the first digit the shortcut already belongs to checkout.
+        // Keep scanner bursts out of the receipt DOM until the query clears.
+        if(printHint.parentNode===print && (search.value.trim() || lines.childElementCount))return;
         const preview=receiptStatus.querySelector('.sandbox-preview');
         if(!preview && printHint.parentNode===print)return;
         const target=previewTarget(printId) || print;
@@ -399,7 +402,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const key=printHint.textContent;
         for(const button of [preview,print]){
             if(!button)continue;
-            if(button===target && key)button.setAttribute('aria-keyshortcuts',key.replace('Ctrl+','Control+'));
+            const chord=button===target && key ? key.replace('Ctrl+','Control+') : null;
+            if(button.getAttribute('aria-keyshortcuts')===chord)continue;
+            if(chord)button.setAttribute('aria-keyshortcuts',chord);
             else button.removeAttribute('aria-keyshortcuts');
         }
     }
