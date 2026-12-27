@@ -244,6 +244,26 @@ module.exports=async function checkout(page,db,session){
     });
     assert.ok(layout.field>=3 && layout.footer>=4 && layout.count>0.95,JSON.stringify(layout));
     await shot('counted-split');
+    // Hit-test the actual fields and actions. Measuring the dialog's width
+    // alone misses a payment footer below the visible part of a short till.
+    for(const [width,height] of [[1024,768],[960,768],[960,721],[960,600],[960,480],[800,480],[760,480]]){
+        await page.setViewport({width,height});
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+        const view=await page.evaluate(()=>{
+            const dialog=document.querySelector('#cash');
+            const fields=[...dialog.querySelectorAll('dl dd:last-child,#split-panel input,#split-due,#change-result,#cash-given,#cash-count input,#cancel,#confirm')];
+            const clipped=fields.filter(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left<0 || r.right>innerWidth || r.top<0 || r.bottom>innerHeight ||
+                    !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }).map(el=>el.id||el.dataset.minor||el.tagName);
+            return {clipped,scroll:dialog.scrollHeight-dialog.clientHeight,width:dialog.scrollWidth-dialog.clientWidth};
+        });
+        console.log('STATE split count',width,height,JSON.stringify(view));
+        await shot('counted-'+width+'-'+height);
+        assert.deepEqual(view.clipped,[],width+'x'+height);
+        assert.ok(view.scroll<=1 && view.width<=1,JSON.stringify(view));
+    }
     for(const [width,height] of [[675,336],[390,844]]){
         await page.setViewport({width,height});
         await page.waitForFunction(()=>document.querySelector('#cash').open);
