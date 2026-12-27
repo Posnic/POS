@@ -122,6 +122,24 @@ module.exports=async function reopen(page,db,open){
     await page.waitForSelector('#kb-save:enabled',{timeout:12000});
     assert.deepEqual(await counts(),[1,1]);
     await shot('pending-next');
+    if(layout==='grid'){
+        for(const width of [960,1024,1366]){
+            await page.setViewport({width,height:768});
+            const header=await page.evaluate(()=>{
+                const top=document.querySelector('.layout-choice').closest('header');
+                const controls=[...top.querySelectorAll('button,select')].filter(el=>el.offsetWidth>0);
+                const centers=controls.map(el=>{
+                    const box=el.getBoundingClientRect();
+                    return box.top+box.height/2;
+                });
+                return {height:top.offsetHeight,spread:Math.max(...centers)-Math.min(...centers),
+                    overflow:top.scrollWidth-top.clientWidth,classic:controls.some(el=>el.id==='classic')};
+            });
+            console.log('Touch header',width,header);
+            await shot('touch-header-'+width);
+            assert.ok(header.classic && header.spread<=2 && header.overflow<=1,JSON.stringify(header));
+        }
+    }
     console.log('Next item accepted after recovery in',layout);
     console.log('Offline reopen, localized handoff, one intentional retry and one sale and stock entry passed');
 };
