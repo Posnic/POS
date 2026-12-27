@@ -3670,6 +3670,13 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (data.cloud_offer === 'signup') {
+          const operation = conversation.operationChoice(question);
+          if (operation?.lookup === 'return_status')
+            data.answer = operation.tamil
+              ? 'Sales History-ல் கடைசி பில்லின் ரிட்டர்ன் பதிவைப் பார்க்கவும்.\nபணம் திருப்பிச் செலுத்தப்பட்டதைத் தனியாகச் சரிபார்க்கவும்.'
+              : 'Open the latest bill in Sales History and check its returns.\nVerify repayment separately before issuing a refund.';
+        }
         if (data.cloud_offer === 'signup' && intent === 'low_stock') {
           data.stock_guide = 'low';
           data.answer =
