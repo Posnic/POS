@@ -1462,6 +1462,61 @@ class AskPosnicController {
         !req.body.checkout_draft &&
         (supplierPrices.guidance(question, communityPurchases) ||
           (communityPurchases && (await supplierPrices.guideFollowup(req, question))));
+      const creditRequest =
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        (await supplierBalances.creditChoice(req, question));
+      const creditChoice = creditRequest && {
+        ...creditRequest,
+        branch: String(req.tenantContext.branchId),
+      };
+      if (creditChoice && (creditRequest.kind === 'menu' || communityPurchases)) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const directory = require('../services/assist-directory');
+        const menu = creditRequest.kind === 'menu';
+        const purchasing = creditRequest.kind === 'supplier';
+        const route = purchasing ? 'purchaseorders' : 'sales';
+        const data = {
+          intent: 'help',
+          mode: 'purchase_guide',
+          credit_choice: creditChoice,
+          ...(menu
+            ? {
+                answer:
+                  'Do you mean supplier purchases on account, customer credit sales or credit card payments?',
+                ...(preferences.store_conversations && {
+                  suggestions: [
+                    'Supplier purchases on account',
+                    'Customer credit sales',
+                    'Credit card payments',
+                  ],
+                }),
+              }
+            : {
+                answer: directory.pageDirections(
+                  question,
+                  req.user,
+                  req.assistFeatureValues,
+                  purchasing
+                    ? 'on account purchases'
+                    : creditRequest.kind === 'customer'
+                      ? 'customer credit receipts'
+                      : 'credit card receipts'
+                ),
+                ...(directory.canNavigate(req.user, route) && { link: '#/' + route }),
+              }),
+        };
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
+      const creditSales =
+        req.assistAccess.cloud && ['card', 'customer'].includes(creditRequest?.kind);
       const purchaseHelp =
         !req.body.checkout_draft &&
         (deliveryService.guidance(
@@ -1515,11 +1570,11 @@ class AskPosnicController {
       if (
         req.assistAccess.cloud &&
         !req.body.checkout_draft &&
-        supplierBalances.creditPurchases(question)
+        (creditRequest?.kind === 'supplier' || supplierBalances.creditPurchases(question))
       )
         return res.json({
           type: 'success',
-          data: await supplierBalances.onAccount(req, question, preferences),
+          data: await supplierBalances.onAccount(req, question, preferences, creditChoice),
         });
       const supplierPayment =
         req.assistAccess.cloud && (await supplierBalances.chatPayment(req, question));
@@ -2170,6 +2225,7 @@ class AskPosnicController {
           .status(categoryReply.status)
           .json({ type: 'error', message: categoryReply.message });
       const followup =
+        (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
         stockFollowup ||
@@ -3164,7 +3220,9 @@ class AskPosnicController {
           preferences.allowed_actions.includes('sale_draft')
       );
       // A sort instruction such as "descending order" is not an online order.
-      const recentLookup = assistant.recentRequest(question);
+      const recentLookup = creditSales
+        ? { periodList: true, period: creditChoice.period, creditKind: creditChoice.kind }
+        : assistant.recentRequest(question);
       const guided =
         !followup.rankingDownload &&
         !followup.download &&
@@ -4808,6 +4866,14 @@ class AskPosnicController {
             label: correction.label,
           };
         if (intent === 'recent_sales') {
+          if (creditSales)
+            recentRange = {
+              ...assistant.dateRange(creditChoice.period, model.timeZone),
+              period: creditChoice.period,
+              label:
+                (['week', 'month', 'year'].includes(creditChoice.period) ? 'this ' : '') +
+                creditChoice.period.replace(/_/g, ' '),
+            };
           if (!require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read'))
             return res
               .status(403)
@@ -4930,6 +4996,7 @@ class AskPosnicController {
         const data = {
           ...report,
           ...measureContext,
+          ...(creditSales && intent === 'recent_sales' && { credit_choice: creditChoice }),
           ...(report.customer_profile && report.presentation?.rows?.length
             ? { profile_check: customerPurchases.fingerprint(report) }
             : {}),
