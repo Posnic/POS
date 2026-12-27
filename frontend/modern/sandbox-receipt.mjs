@@ -1,7 +1,7 @@
 import { mountPaymentCorrection } from './payment-correction.mjs';
 import { tenderLabel } from './tender.mjs';
 // Keep previews ephemeral. Printing never resubmits an order or opens a drawer.
-export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,status,mobileStatus,readPayment,refreshed,customer,open,t,money,locale,reviewCorrection,saveCorrection}){
+export function savedPreview({root,search,saved,basket,total,tax,chargeTax=0,shop,status,mobileStatus,readPayment,refreshed,customer,open,t,money,locale,reviewCorrection,saveCorrection}){
     const unavailable=t('lang_print_unavailable','Print unavailable');
     let busy=false;
     async function show(){
@@ -27,7 +27,7 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
         title.id='sandbox-slip';
         append(title,'bdi',shop||'Posnic');
         title.append(' · '+t('lang_preview','Preview'));
-        const bill=append(dialog,'p',t('lang_sale_saved','Sale saved')+' · ');
+        const bill=append(dialog,'p',t('lang_sale_saved',t('lang_modern_recorded','Sale recorded'))+' · ');
         append(bill,'bdi','#'+saved.sale_number).dir='ltr';
         const body=append(dialog,'section','');
         body.tabIndex=0;
@@ -67,6 +67,9 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
             notice.hidden=!!current;
             notice.textContent=current?'':unavailable+' · '+t('lang_desktop_retry','Try again');
             if(!current)return;
+            if(!current.payments.length && total===0){
+                row(paid,t('lang_modern_no_payment_due','No payment due'),money(0));
+            }
             for(const {method,amount} of current.payments)row(paid,tenderLabel(t,method),amount);
             if(current.change>0){
                 row(paid,t('lang_cash_received','Cash received'),current.received);
@@ -114,6 +117,11 @@ export function savedPreview({root,search,saved,basket,tax,chargeTax=0,shop,stat
                 !(event.ctrlKey || event.metaKey) || event.key.toLowerCase()!=='p')return;
             event.preventDefault();
             if(!event.repeat)print.click();
+        });
+        // Confirm hands focus to Print. Require a fresh press before
+        // printing so a held Enter cannot spill into the next dialog.
+        print.addEventListener('keydown',event=>{
+            if(event.key==='Enter' && event.repeat)event.preventDefault();
         });
         print.onclick=()=>refresh(true);
         async function refresh(printRequested){

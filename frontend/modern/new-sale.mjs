@@ -1,6 +1,6 @@
 import { sellerSearch } from './seller-search.mjs';
 import { cartLabels, cashLabels } from './layout.labels.mjs';
-import { mountKeyboard, cashCount } from './keyboard.mjs';
+import { mountKeyboard, cashCount, receiptAction } from './keyboard.mjs';
 import { tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
@@ -1450,7 +1450,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         }
         const zero=quote.total===0;
         get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':cashText.payment;
-        confirm.textContent=zero?t('lang_finish','Complete sale'):selected ? (due?'Confirm wallet and cash':'Confirm wallet') : cashText.confirm;
+        confirm.textContent=zero
+            ? (quote.printRequested?receiptAction(t,!!savedPreview):t('lang_finish','Complete sale'))
+            : selected ? (due?'Confirm wallet and cash':'Confirm wallet') : cashText.confirm;
         if(manual){
             get('#cash-title').textContent='Record payments';
             confirm.textContent=t('lang_modern_confirm_payments','Confirm payments');
@@ -1529,7 +1531,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
     on(review, 'click', event=>{
         if(!keyboard.unfinishedSearch())openReview(event.detail===0);
     });
-    function openReview(byKey=false) {
+    function openReview(byKey=false,print=false) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
@@ -1552,6 +1554,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             });
             return;
         }
+        // F7 on a zero total must wait for explicit confirmation. A new
+        // review replaces a cancelled choice. Retrying keeps the same intent.
+        quote.printRequested=print && quote.total===0;
         notes.review(!!quote.fromQuotation);
         const reason = get('#discount-reason').hidden ? '' : note.value.trim();
         if (reason) quote.draft.discount_description = reason;
@@ -1791,7 +1796,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
                     });
                     const chargeTax=(documented.charges||[]).reduce((sum,charge)=>sum+charge.tax_amount,0);
                     savedPreview({saved,basket,tax:priced.tax,chargeTax,shop,status,mobileStatus,total,
-                        customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money,
+                        customer:documented.customer_id || documented.create_customer_on_save
+                            ? documented.customer_name : walkIn,
+                        open:forcePrint && !saved.duplicate,root,search,t,money,
                         refreshed({payments,change}){
                             const allocation=Object.fromEntries(payments.map(p=>[p.method,p.amount]));
                             updateSummary(saleConfirmation(t,money,{total,allocation,change,points}));
@@ -1961,7 +1968,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
                 get('dialog[open]') || quote.fromQuotation || keyboard.unfinishedSearch())return;
             const current=quote;
-            openReview();
+            openReview(true,print);
             if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||
                 !current.cashDue || amounts.change(given.value,current.cashDue)!==0)return;
             current.printRequested=print;

@@ -11,7 +11,7 @@ export function customerBasket({pricing,draft,total},{money,number,discountText,
     const facts=[];
     const add=(label,value)=>{if(Number.isFinite(value)&&value)facts.push([label,money(value)]);};
     const header=pricing.header;
-    add(t('lang_modern_order_discount','Order discount'),-header.salesExtraDiscount);
+    add(t('lang_modern_order_discount',t('lang_discount_title','Order discount')),-header.salesExtraDiscount);
     add(t('lang_points','Points'),-draft.loyalty_expected_value);
     add(t('lang_coupon','Coupon'),-pricing.coupon?.discount);
     for(const charge of draft.charges||[]){

@@ -2,6 +2,12 @@ import { navigateMore } from './bill-actions.mjs';
 import { badgeLabels } from './seller.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
+export function receiptAction(t,previewOnly){
+    const save=t('lang_save_title','Save');
+    return previewOnly ? save+' & '+t('lang_preview','Preview')
+        : t('lang_save_print',save+' & '+t('lang_print_title','Print'));
+}
+
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,billActions,
     review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
@@ -99,7 +105,16 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const facts=make('div','kb-facts');
     foot.append(facts);
     const save=action(foot,'save',t('lang_save_title','Save')+' · '+t('lang_cash','Cash'),'page:keyboard-sale.save',()=>finish(false));
-    const print=canPrint && action(foot,'print',previewOnly?t('lang_save_title','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
+    const print=canPrint && action(foot,'print',receiptAction(t,previewOnly),'page:keyboard-sale.print',()=>finish(true));
+    // Retain the existing button and its remappable key hint across repricing.
+    const cashCaption=save.firstChild.nodeValue, paymentCaption=payment.firstChild.nodeValue;
+    let reviewingZero=false;
+    function zeroActions(zero){
+        if(zero===reviewingZero)return;
+        reviewingZero=zero;
+        save.firstChild.nodeValue=zero?t('lang_save_title','Save'):cashCaption;
+        payment.firstChild.nodeValue=zero?t('lang_ask_review_sale','Review sale'):paymentCaption;
+    }
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
     const acceptsBadge=!!get('#seller-selection .seller-trigger');
@@ -456,6 +471,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         },
         pricing(){ pricing=true; },
         clear(){
+            zeroActions(false);
             pricing=false;
             resetHelp();
             facts.replaceChildren();
@@ -463,6 +479,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             sync();
         },
         price(cart,{items,header,tax,subtotal},total){
+            zeroActions(total===0);
             pricing=false;
             resetHelp();
             let i=0;
