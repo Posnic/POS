@@ -1300,3 +1300,32 @@ test('active register and reprint share the outlet calendar, including nested sa
   assert.equal(india.data.register_closedate, '12/26/2026 08:53 am');
   assert.deepEqual(await rows.findOne(key), before);
 });
+test('a changed cashier assignment takes effect before checkout or resume', async () => {
+  const f = await fixture();
+  const users = db.collection('users');
+  const actor = { _id: f.user._id };
+  const key = { _id: new ObjectId(f.sessionId) };
+  const shifts = db.collection('cashregister');
+  const before = await shifts.findOne(key);
+  const validate = () => f.repository.validateSessionOwner(f.sessionId, actor._id, 'till-a');
+  const resume = () => f.repository.registeraddInsert({
+    register_Id: String(before.register_id),
+    resume_session_id: String(f.sessionId),
+    lock_device_id: 'till-b',
+  });
+  assert.equal((await validate()).status, true);
+  for (const registers of [[new ObjectId()], 'invalid']) {
+    await users.updateOne(actor, { $set: { registers } });
+    assert.equal((await validate()).status, false);
+    assert.equal((await resume()).statusCode, 403);
+    assert.deepEqual(await shifts.findOne(key), before);
+  }
+  await users.updateOne(actor, { $set: { registers: [{ register_id: before.register_id }] } });
+  assert.equal((await validate()).status, true);
+  await users.updateOne(actor, { $set: { disabled: true } });
+  assert.equal((await validate()).status, false);
+  await users.deleteOne(actor);
+  assert.equal((await validate()).status, false);
+  assert.equal((await resume()).statusCode, 403);
+  assert.deepEqual(await shifts.findOne(key), before);
+});
