@@ -188,10 +188,14 @@ module.exports=async(page,{db},reload=false)=>{
                 console.log('STATE dropped 200, refreshed list and payment warning');
                 await snap('after-loss');
                 await page.reload({waitUntil:'domcontentloaded'});
-                await wait('#product-query');
+                await wait('#product-query:focus');
+                assert.match(await page.evaluate(()=>document.body.innerText),/Parked · Check payment status/i);
                 await page.click('#parked');
-                await wait('#check-held-cash');
-                await page.focus('#check-held-cash');
+                await wait('#parked-list input:focus');
+                await page.keyboard.down('Shift');
+                await page.keyboard.press('Tab');
+                await page.keyboard.up('Shift');
+                await wait('#check-held-cash:focus');
                 await snap('review-recovered');
                 const panel='dialog[aria-labelledby=cash-review-title][open] ';
                 if(shift){

@@ -530,7 +530,7 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
     checkCash.id='check-held-cash';
     checkCash.hidden=true;
     checkCash.textContent=t('lang_check_payment_status','Check payment status');
-    if(cashRecovery)list.querySelector('footer').prepend(checkCash);
+    if(cashRecovery)search.before(checkCash);
     function readPendingCash(){
         if(!cashRecovery)return;
         try{
@@ -542,7 +542,12 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
         checkCash.hidden=!pendingCash.size && !recoveryUnavailable;
     }
     readPendingCash();
-    if(!checkCash.hidden)showPaymentStatus?.([t('lang_parked_title','Parked'),checkCash.textContent].join(' · '));
+    // The initial cart render clears old statuses. Speak after that render
+    // without taking focus from the scan field.
+    if(!checkCash.hidden)queueMicrotask(()=>{
+        if(checkCash.isConnected && !checkCash.hidden && !activeBasket)
+            showPaymentStatus?.([t('lang_parked_title','Parked'),checkCash.textContent].join(' · '));
+    });
     on(checkCash,'click',()=>{
         readPendingCash();
         if(checkCash.hidden){search.focus();return;}
