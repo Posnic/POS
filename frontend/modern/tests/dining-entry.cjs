@@ -740,6 +740,43 @@ module.exports = async function diningEntry(page,{db,origin}) {
             parseFloat(placeholder.opacity)>=.8 && placeholder.color===getComputedStyle(el).color;
     }));
     await snap('round');
+    const amountKey='.kv2-stepper [data-action=draftQuantity]';
+    const editQty='dialog.kv2-line-editor[open] [name=qty]';
+    await page.keyboard.press('ArrowUp');
+    await page.waitForSelector(amountKey+':focus',{timeout:5000});
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(()=>document.activeElement.textContent==='1');
+    await page.keyboard.press('-');
+    assert.equal(await page.$eval(amountKey,el=>el.textContent),'1');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(()=>document.activeElement.textContent==='2');
+    await page.keyboard.press('7');
+    await page.waitForSelector(editQty+':focus',{timeout:5000});
+    assert.equal(await page.$eval(editQty,input=>input.value),'7');
+    await page.keyboard.press('Tab');
+    await page.waitForSelector('.kv2-line-editor [name=note]:focus',{timeout:5000});
+    await page.keyboard.type('No sugar');
+    await snap('line-edit');
+    await page.keyboard.down('Shift');
+    try{await page.keyboard.press('Tab');}finally{await page.keyboard.up('Shift');}
+    await page.waitForSelector(editQty+':focus',{timeout:5000});
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(amountKey+':focus',{timeout:5000});
+    assert.equal(await page.$eval(amountKey,el=>el.textContent),'7');
+    assert.equal(await page.$eval('.kv2-draft-line small',el=>el.textContent),'No sugar');
+    assert.equal(await page.$eval('.kv2-draft-count',el=>el.textContent),'7');
+    await page.keyboard.press('2');
+    await page.waitForSelector(editQty+':focus');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(amountKey+':focus');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#kv2-search:focus');
+    assert.ok(await page.evaluate(()=>{
+        const d=window.PosnicPro.kot_v2.state.draft;
+        return d.items.length===1 && d.items[0].quantity===2 && d.items[0].item_description==='No sugar' && !d.intent;
+    }));
+    console.log('STATE draft note, minimum quantity, direct digits, totals and focus passed');
+    await snap('noted-round');
     // Hold the kitchen write at the transport boundary. Never print from the fixture.
     await page.evaluate(()=>{
         const app=window.PosnicPro,post=app.post;
@@ -793,12 +830,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await snap('retry');
     assert.ok(await page.evaluate(()=>{
         const probe=window.roundProbe;
-        return probe.requests[0]===probe.requests[1];
+        return probe.requests[0]===probe.requests[1] && probe.requests[0].includes('No sugar');
     }));
     // Simulate an accepted write becoming visible after both responses were lost.
     const savedLine=await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0]);
     const recorded={item_id:savedLine.product_id,line_id:savedLine.line_id,item_quantity:2,
-        item_price:savedLine.price,item_name:savedLine.name};
+        item_price:savedLine.price,item_name:savedLine.name,item_description:savedLine.item_description};
     const changed=await tickets.updateOne({_id:target.insertedId},{$push:{items:recorded}});
     assert.equal(changed.modifiedCount,1);
     try{

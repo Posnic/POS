@@ -488,3 +488,14 @@
 #kot_v2 .kv2-heading [data-action="new"][aria-keyshortcuts="F2"]::after {
     content:"F2"; margin-inline-start:.5rem; border:1px solid currentColor; border-radius:4px; padding:0 .3rem;
 }
+
+/* Unsent dishes keep their keyboard position while the rest of the menu stays put. */
+#kot_v2 .kv2-stepper button[data-action=draftQuantity] {
+    font-weight:700; font-variant-numeric:tabular-nums; min-width:40px;
+}
+#kot_v2 .kv2-stepper button:is([data-action=qty],[data-action=draftQuantity]) { margin:0; }
+#kot_v2 .kv2-stepper button[data-action=draftNote] { margin:0; margin-inline-start:auto; }
+#kot_v2 .kv2-stepper button[aria-disabled=true] { opacity:.55; cursor:default; }
+#kot_v2 .kv2-stepper button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+#kot_v2 .kv2-draft-line>small { white-space:pre-wrap; overflow-wrap:anywhere; }
+.kv2-line-editor h3 { overflow-wrap:anywhere; }

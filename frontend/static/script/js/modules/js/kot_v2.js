@@ -747,10 +747,80 @@
         first.select();
         modal.addEventListener('close', () => root()?.querySelector('#kv2-search')?.focus());
     }
+    function draftLineHTML(l, i) {
+        const qty = P.i18n.t('lang_quantity', 'Quantity');
+        const label = text => `data-index="${i}" aria-label="${esc(text)} · ${esc(l.name)}"`;
+        const minus = Number(l.quantity) <= 1;
+        const plus = Number(l.quantity) + 1 > 100000;
+        return `<div class="kv2-draft-line">
+            <div class="kv2-draft-name"><strong><bdi>${esc(l.name)}</bdi></strong><span>${esc(money(l.price * l.quantity))}</span></div>
+            ${l.item_description ? `<small dir="auto">${esc(l.item_description)}</small>` : ''}
+            <div class="kv2-stepper">
+                ${button('−','qty',label(qty+' −')+` data-delta="-1" aria-disabled="${minus}"`)}
+                ${button(String(l.quantity),'draftQuantity',label(qty+' '+l.quantity)+' aria-haspopup="dialog"')}
+                ${button('+','qty',label(qty+' +')+` data-delta="1" aria-disabled="${plus}"`)}
+                ${button(P.i18n.t('lang_note','Note'),'draftNote',label(P.i18n.t('lang_kot_workspace_note','Kitchen note'))+' aria-haspopup="dialog"')}
+                ${button(P.i18n.t('lang_remove','Remove'),'removeDraft',label(P.i18n.t('lang_remove','Remove'))+' class="kv2-remove"')}
+            </div></div>`;
+    }
+    function draftAmount(d) {
+        return money(d.items.reduce((sum,l) => sum + Number(l.price) * Number(l.quantity), 0));
+    }
+    function draftCount(d) {
+        return d.items.reduce((n,l) => n + Number(l.quantity), 0);
+    }
+    function draftControl(index, action='draftQuantity', delta='') {
+        const sign = delta ? `[data-delta="${delta}"]` : '';
+        return root()?.querySelector(`.kv2-stepper [data-action="${action}"][data-index="${index}"]${sign}`);
+    }
+    function draftChanged() {
+        return P.i18n.t('lang_review_this_round', 'Review this round') + ' · ' + P.i18n.t('lang_reload', 'Reload');
+    }
+    function saveDraftItems(origin, items) {
+        const draft = state.draft;
+        if (!draft || draft.intent || activeScope !== scopeKey() || !origin.isConnected ||
+            localStorage.getItem(scopeKey()) !== JSON.stringify(draft))
+            throw new Error(draftChanged());
+        localStorage.setItem(scopeKey(), JSON.stringify({ ...draft, items }));
+        draft.items = items;
+    }
+    // Replace only the edited line. Keep the search, menu position and other draft controls intact.
+    function updateDraftLine(index, change, origin) {
+        const draft = state.draft, line = draft?.items[index];
+        if (!line) throw new Error(draftChanged());
+        const updated = { ...line, ...change };
+        const items = draft.items.slice();
+        items[index] = updated;
+        saveDraftItems(origin,items);
+        origin.closest('.kv2-draft-line').outerHTML = draftLineHTML(updated,index);
+        root().querySelector('.kv2-round-total strong').textContent = draftAmount(draft);
+        root().querySelector('.kv2-draft-count').textContent = draftCount(draft);
+    }
+    function editDraftLine(origin, digit) {
+        const index = Number(origin.dataset.index);
+        const draft = state.draft, line = draft.items[index], route = location.hash;
+        if (!line || draft.intent || !origin.isConnected) return;
+        const modal = dialog(line.name,
+            `<label>${esc(P.i18n.t('lang_quantity','Quantity'))}<input type="number" name="qty" min="0.001" max="100000" step="any" required value="${esc(line.quantity)}"></label>
+            <label>${esc(P.i18n.t('lang_kot_workspace_note','Kitchen note'))}<textarea name="note" maxlength="500">${esc(line.item_description || '')}</textarea></label>` +
+            templates(['No onion','Less spicy','Less oil','No ice'],'note'),
+            form => {
+                if (draft !== state.draft || draft.items[index] !== line || route !== location.hash)
+                    throw new Error(draftChanged());
+                updateDraftLine(index, {quantity:Number(form.get('qty')), item_description:form.get('note')}, origin);
+            }, P.i18n.t('lang_save_changes','Save changes'));
+        modal.classList.add('kv2-line-editor');
+        if (digit !== undefined) modal.querySelector('[name=qty]').value = digit;
+        if (origin.dataset.action === 'draftNote') modal.querySelector('[name=note]').focus();
+        modal.addEventListener('close', () => {
+            if (draft === state.draft && route === location.hash && activeScope === scopeKey())
+                draftControl(index,origin.dataset.action)?.focus();
+        }, {once:true});
+    }
     function draftHTML() {
         const d = state.draft;
         const reference = d.saleId && String(d.saleId) === String(state.sale?._id) ? orderReference(state.sale) : '';
-        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : ''}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body"><section class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status">${d.intent ? esc(P.i18n.t('lang_submission_resolve_first', 'Resolve the previous submission before sending changes.')) : '<lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang>'}</p><div class="kv2-basket">${d.items.length ? d.items.map((l, i) => `<div class="kv2-draft-line"><div class="kv2-draft-name"><strong>${esc(l.name)}</strong><span>${esc(money(l.price * l.quantity))}</span></div>${l.item_description ? `<small>${esc(l.item_description)}</small>` : ''}<div class="kv2-stepper">${button('−', 'qty', `data-index="${i}" data-delta="-1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} −"`)}<b>${l.quantity}</b>${button('+', 'qty', `data-index="${i}" data-delta="1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} +"`)}${button('Note', 'draftNote', `data-index="${i}"`)}${button(PosnicPro.i18n.t('lang_remove','Remove'), 'removeDraft', `data-index="${i}" class="kv2-remove"`)}</div></div>`).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(money(d.items.reduce((sum, l) => sum + Number(l.price) * Number(l.quantity), 0)))}</strong></div></aside></div><footer>${d.intent ? '' : button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small>${d.items.reduce((n, l) => n + Number(l.quantity), 0)} <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
+        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : ''}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body"><section class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status">${d.intent ? esc(P.i18n.t('lang_submission_resolve_first', 'Resolve the previous submission before sending changes.')) : '<lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang>'}</p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${d.intent ? '' : button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render(unavailable = false) {
         const desktopTools = document.getElementById('posnic-desktop-fab');
@@ -832,6 +902,12 @@
         const search = root().querySelector('#kv2-search');
         const menu = root().querySelector('.kv2-menu');
         if (!menu || !search || (e.target === search && search.value)) return;
+        if (e.target === search && e.key === 'ArrowUp' && state.draft.items.length) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            draftControl(state.draft.items.length - 1)?.focus();
+            return;
+        }
         const tiles = menu.children;
         if (!tiles.length) return;
         let target;
@@ -862,7 +938,32 @@
     }
     function bindSearch() {
         const input = $('#kv2-search');
+        const draft = state.draft;
+        const current = () => input[0]?.isConnected && state.draft === draft && activeScope === scopeKey();
         const menu = root()?.querySelector('.kv2-menu');
+        root()?.querySelector('.kv2-basket')?.addEventListener('keydown', e => {
+            const control = e.target.closest('.kv2-stepper button');
+            if (!control || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey ||
+                (e.shiftKey && e.key !== '+') || e.isComposing || !current() || draft.intent || state.busy) return;
+            const index = Number(control.dataset.index);
+            if (e.key === 'Escape') input[0].focus();
+            else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                const next = index + (e.key === 'ArrowUp' ? -1 : 1);
+                (draftControl(next) || input[0]).focus();
+            } else if (control.dataset.action !== 'draftQuantity') return;
+            else if (['+','-','ArrowLeft','ArrowRight'].includes(e.key)) {
+                const rtl = window.getComputedStyle(control).direction === 'rtl';
+                const more = e.key === '+' || e.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
+                if (!e.repeat) {
+                    draftControl(index,'qty',more ? '1' : '-1')?.click();
+                    draftControl(index)?.focus();
+                }
+            } else if (/^[0-9]$/.test(e.key)) {
+                if (!e.repeat) editDraftLine(control,e.key);
+            } else return;
+            e.preventDefault();
+            e.stopPropagation();
+        });
         if (menu) {
             menu.addEventListener('focusin', e => {
                 const tile = e.target.closest('.kv2-product');
@@ -875,8 +976,6 @@
             // Run before autocomplete only when the search is empty.
             input[0]?.addEventListener('keydown', browseDishes, true);
         }
-        const draft = state.draft;
-        const current = () => input[0]?.isConnected && state.draft === draft && activeScope === scopeKey();
         P.kot.bindProductSearch(input, (data, quantity, done) => {
             if (!current() || state.busy) return done(false);
             try {
@@ -1671,7 +1770,7 @@ default: return text; } };
         await run(async () => {
             const a = b.dataset.action,
                 s = state.sale;
-            if (['discard', 'qty', 'removeDraft', 'draftNote'].includes(a) && pendingSendReview()) return;
+            if (['discard', 'qty', 'removeDraft', 'draftNote', 'draftQuantity'].includes(a) && pendingSendReview()) return;
             if (a === 'retryTicket') {
                 if (b.isConnected && state.selected && fromTableFinder()) await loadFinderTicket(state.selected);
                 return;
@@ -1757,31 +1856,26 @@ default: return text; } };
                 };
                 if (!resolveDraftBeforeSwitch(returnToBill, null, true)) returnToBill();
             } else if (a === 'removeDraft') {
-                if (state.draft.intent) throw new Error('Retry the saved send first.');
-                state.draft.items.splice(Number(b.dataset.index), 1);
-                persist();
+                const index = Number(b.dataset.index);
+                const query = root().querySelector('#kv2-search').value;
+                const top = root().querySelector('.kv2-menu').scrollTop;
+                const items = state.draft.items.filter((_,i) => i !== index);
+                saveDraftItems(b,items);
                 render();
+                const search = root().querySelector('#kv2-search');
+                search.value = query;
+                root().querySelector('.kv2-menu').scrollTop = top;
+                (draftControl(Math.min(index,items.length - 1)) || search).focus();
                 P.restaurantFeedback?.play('reduce');
             } else if (a === 'qty') {
-                if (state.draft.intent) throw new Error('Retry the saved send first.');
-                const l = state.draft.items[b.dataset.index];
-                l.quantity += Number(b.dataset.delta);
-                if (l.quantity <= 0) state.draft.items.splice(Number(b.dataset.index), 1);
-                persist();
-                render();
-                P.restaurantFeedback?.play(Number(b.dataset.delta) > 0 ? 'add' : 'reduce');
-            } else if (a === 'draftNote') {
-                if (state.draft.intent) throw new Error('Confirm the saved send first.');
-                const l = state.draft.items[b.dataset.index];
-                dialog(
-                    'Kitchen note',
-                    `<label>Note<textarea name="note" maxlength="500">${esc(l.item_description || '')}</textarea></label>${templates(['No onion', 'Less spicy', 'Less oil', 'No ice'], 'note')}`,
-                    (form) => {
-                        l.item_description = form.get('note');
-                        persist();
-                        render();
-                    },
-                );
+                const index = Number(b.dataset.index), delta = Number(b.dataset.delta);
+                const quantity = Number(state.draft.items[index].quantity) + delta;
+                if (quantity <= 0 || quantity > 100000) return;
+                updateDraftLine(index, {quantity}, b);
+                draftControl(index,'qty',b.dataset.delta)?.focus();
+                P.restaurantFeedback?.play(delta > 0 ? 'add' : 'reduce');
+            } else if (a === 'draftNote' || a === 'draftQuantity') {
+                editDraftLine(b);
             } else if (a === 'tab') {
                 state.tab = b.dataset.value;
                 render();
