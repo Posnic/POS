@@ -30,8 +30,11 @@ test('extension help uses the current request and excludes disabled packages',as
 });
 
 test('Cash Book guidance keeps recording separate from report requests and mutations', async () => {
-  for (const question of ['What is the use of cash book?', 'Where is Cashbook?', 'How do I record an expense?', 'What does Cash Book do?']) {
+  for (const question of ['What is the use of cash book?', 'Where is Cashbook?', 'What does Cash Book do?']) {
     assert.match(await answer({},question),/^Open Cash Book.+Money Out.+Money In/);
+  }
+  for (const question of ['How do I record an expense?', 'How can we log an electricity expense?']) {
+    assert.equal(await answer({},question),'Open Cash Book and choose Money Out.\nCheck the amount and category before saving.');
   }
   for (const question of ['Record an expense', 'Show money out today', 'How much money in cash book?', 'What is my cash book balance?']) {
     assert.equal(await answer({},question),null);
