@@ -175,7 +175,11 @@ describe('RegisterRepository', () => {
       branchName: 'Main Branch',
       timeZone: 'Asia/Kolkata',
       loggedUserId: FAKE_USER,
-      getCollection: jest.fn().mockResolvedValue(col),
+      getCollection: jest
+        .fn()
+        .mockImplementation(async (name) =>
+          name === 'users' ? { findOne: async () => ({ usertype: 'admin' }) } : col
+        ),
       getSelectFields: jest.fn().mockReturnValue({}),
     };
 
@@ -371,7 +375,6 @@ describe('RegisterRepository', () => {
   describe('registeraddInsert', () => {
     test('creates new register', async () => {
       col.findOne.mockResolvedValue(null);
-      modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '100' });
       expect(r.status).toBe(true);
       expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_OPENED);
@@ -379,7 +382,6 @@ describe('RegisterRepository', () => {
     });
     test('updates existing opened register', async () => {
       col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: 'Opened' });
-      modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '200' });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalled();

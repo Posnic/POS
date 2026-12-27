@@ -61,6 +61,24 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
     );
     assert.equal((await validate('one')).status, true);
   });
+  await t.test(
+    'assignment changes apply to the active drawer without changing the lock',
+    async () => {
+      const before = await shifts.findOne(key);
+      for (const change of [
+        { registers: [new ObjectId()] },
+        { registers: 'invalid' },
+        { registers: [], disabled: true },
+      ]) {
+        await users.updateOne({ _id: actor }, { $set: change });
+        assert.equal((await validate('one')).status, false);
+        assert.equal((await open(register, 'two')).statusCode, 403);
+        assert.deepEqual(await shifts.findOne(key), before);
+      }
+      await users.updateOne({ _id: actor }, { $set: { registers: [register], disabled: false } });
+      assert.equal((await validate('one')).status, true);
+    }
+  );
   await t.test('imported shifts cannot be used, transferred or closed', async () => {
     for (const src of ['remote', 'other-till']) {
       await shifts.updateOne(key, { $set: { _syncMeta: { src } } });

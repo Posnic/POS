@@ -17,6 +17,33 @@ class RegisterRepository {
     this.model = model || new RegisterModel();
   }
 
+  // A drawer lock can outlive an assignment. Use the current tenant record
+  // for both opening and checkout, including manager demotions.
+  async cashierAssigned(userId, license, registerId) {
+    if (!ObjectId.isValid(userId)) return false;
+    const users = await this.model.getCollection('users');
+    const actor = await users.findOne(
+      {
+        _id: new ObjectId(String(userId)),
+        license,
+        activate: { $ne: false },
+        disabled: { $ne: true },
+        isActive: { $ne: false },
+        is_active: { $ne: false },
+      },
+      { projection: { registers: 1, usertype: 1, role: 1 } }
+    );
+    if (!actor) return false;
+    if (accountAuthority.storeManagerType(String(actor.usertype || actor.role || '').toLowerCase()))
+      return true;
+    const links = actor.registers;
+    return (
+      links == null ||
+      (Array.isArray(links) &&
+        (!links.length || links.some((link) => registerLinkId(link) === String(registerId))))
+    );
+  }
+
   async validateSessionOwner(
     registerId,
     userId,
@@ -59,6 +86,9 @@ class RegisterRepository {
           'This register needs to be resumed on this device. Open Cash Register and choose Resume.',
       };
     }
+
+    if (!(await this.cashierAssigned(userId, scope.license, document.register_id)))
+      return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
 
     if (!document.lock_device_id && acquire) {
       const acquired = await collection.updateOne(
@@ -584,21 +614,8 @@ class RegisterRepository {
       if (!branchIdToSave || !licenseToSave || !currentUserIdToSave || !registerId)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const deviceId = String(data.lock_device_id || 'unknown');
-      const role = String(this.model.user?.usertype || this.model.user?.role || '').toLowerCase();
-      if (!accountAuthority.storeManagerType(role)) {
-        const users = await this.model.getCollection('users');
-        const actor = await users.findOne(
-          { _id: currentUserIdToSave, license: licenseToSave },
-          { projection: { registers: 1 } }
-        );
-        const links = actor?.registers;
-        if (
-          !actor ||
-          (links != null && !Array.isArray(links)) ||
-          (links?.length && !links.some((link) => registerLinkId(link) === String(registerId)))
-        )
-          return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
-      }
+      if (!(await this.cashierAssigned(currentUserIdToSave, licenseToSave, registerId)))
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
 
       let indexConflict = false;
       if (typeof collection.createIndex === 'function') {
