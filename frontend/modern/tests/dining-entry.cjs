@@ -473,15 +473,69 @@ module.exports = async function diningEntry(page,{db,origin}) {
                         assert.equal(rows[0].tax,5);
                         assert.equal(String(rows[0].tax_id),String(taxId));
                         assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0].quantity),0.5);
-                        await page.focus('.kv2-editor footer [data-action=discard]');
-                        await page.keyboard.press('Enter');
-                        await page.waitForSelector(modal+' [type=submit]:focus',{timeout:5000});
-                        await page.focus(modal+' footer [type=button]:first-child');
-                        await page.keyboard.press('Enter');
-                        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft,{timeout:4000});
-                        assert.deepEqual(await tickets.findOne(filter),record);
-                        assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
-                        console.log('STATE off-menu rejected zero before insert, one 25.50 item, draft half, search focused and bill unchanged');
+                        if(process.argv.includes('--review-table-send')){
+                            assert.equal(await page.$eval('.kv2-draft-count',el=>el.textContent),'0,5');
+                            await snap('custom-draft');
+                            const sent=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                                r.request().method()==='POST',{timeout:12000});
+                            await page.keyboard.down('Control');
+                            try{await page.keyboard.press('Enter');}finally{await page.keyboard.up('Control');}
+                            const reply=await (await sent).json();
+                            assert.equal(reply.type,'success',reply.message);
+                            await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft &&
+                                !window.PosnicPro.kot_v2.state.busy,{timeout:10000});
+                            const bill=await tickets.findOne(filter);
+                            const line=bill.items.at(-1);
+                            console.log('STATE saved dish',JSON.stringify([bill.sales_total,bill.tax,bill.sales_sub_total,
+                                line.item_quantity,line.item_price,line.tax_amount,line.total_amount,bill.items.length]));
+                            await snap('custom-saved');
+                            assert.equal(bill.items.length,record.items.length+1);
+                            assert.equal(line.item_quantity,0.5);
+                            assert.equal(line.item_price,25.5);
+                            assert.equal(bill.sales_total,80.89);
+                            assert.equal(bill.sales_sub_total,80.25);
+                            assert.equal(bill.tax,0.64);
+                            assert.equal(line.tax_amount,0.64);
+                            assert.equal(line.total_amount,13.39);
+                            assert.ok(await page.$eval('.kv2-order footer strong',el=>el.textContent.includes('80,89')));
+                            assert.ok(await page.evaluate(name=>{
+                                const pane=document.querySelector('.kv2-lines');
+                                const row=[...pane.querySelectorAll('.kv2-line')].find(el=>el.textContent.includes(name));
+                                const visible=pane.getBoundingClientRect(),dish=row.getBoundingClientRect();
+                                const slot=pane.querySelector('.kv2-round-feedback');
+                                const effect=document.querySelector('.captain-kitchen');
+                                return slot && (!effect || slot.contains(effect)) && dish.top>=visible.top-1 &&
+                                    dish.bottom<=visible.bottom+1 && slot.closest('.kv2-round')===row.previousElementSibling;
+                            },special));
+                            await page.focus('.kv2-breakdown summary');
+                            await page.keyboard.press('Enter');
+                            await page.waitForSelector('.kv2-breakdown[open] .kv2-bill-summary',{visible:true,timeout:4500});
+                            const breakdown=await page.$eval('.kv2-bill-summary',el=>el.innerText);
+                            assert.ok(breakdown.includes('80,25') && breakdown.includes('0,64') &&
+                                breakdown.includes('QA service tax') && !breakdown.includes('Discount'));
+                            assert.equal(breakdown.split('0,64').length,2);
+                            assert.ok(await page.$eval('.kv2-lines',el=>innerHeight>850 || el.clientHeight===0));
+                            await snap('custom-bill');
+                            await page.keyboard.press('Enter');
+                            await page.waitForSelector('.kv2-breakdown:not([open]) summary:focus',{timeout:4000});
+                            assert.ok(await page.$eval('.kv2-lines',pane=>{
+                                const row=pane.querySelector('.kv2-round-feedback').closest('.kv2-round').nextElementSibling;
+                                const bounds=pane.getBoundingClientRect(),dish=row.getBoundingClientRect();
+                                return pane.clientHeight>0 && dish.top>=bounds.top-1 && dish.bottom<=bounds.bottom+1;
+                            }));
+                            console.log('STATE one tax amount, keyboard breakdown closed on same sent round');
+                            assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),Array(2).fill(String(target.insertedId)));
+                        }else{
+                            await page.focus('.kv2-editor footer [data-action=discard]');
+                            await page.keyboard.press('Enter');
+                            await page.waitForSelector(modal+' [type=submit]:focus',{timeout:5000});
+                            await page.focus(modal+' footer [type=button]:first-child');
+                            await page.keyboard.press('Enter');
+                            await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft,{timeout:4000});
+                            assert.deepEqual(await tickets.findOne(filter),record);
+                            assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
+                            console.log('STATE off-menu rejected zero before insert, one 25.50 item, draft half, search focused and bill unchanged');
+                        }
                         console.log('STATE table to floor reduced 0.5 to 0.25, saved 2.25 for 67.50 with one reason and handoff');
                     }finally{
                         const restore=Object.hasOwn(shop,'default_tax')?{$set:savedTax}:{$unset:{default_tax:1}};

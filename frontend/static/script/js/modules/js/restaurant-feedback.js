@@ -40,8 +40,8 @@
             !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         );
     }
-    function play(kind) {
-        if (!allowed()) return;
+    function play(kind, slot) {
+        if (!allowed() || slot === null) return;
         const panel = document.querySelector('#kot_v2 .kv2-order');
         if (!panel || !panel.getClientRects().length) return;
         clear();
@@ -75,7 +75,7 @@
         el.style.left = Math.max(8, (innerWidth - width) / 2) + 'px';
         el.style.top = 'auto';
         el.style.bottom = 'max(24px, env(safe-area-inset-bottom))';
-        document.body.append(el);
+        (slot || document.body).append(el);
         timer = setTimeout(clear, kind === 'cancelled' ? 1800 : kind === 'sent' ? 2100 : kind === 'payment' ? 1400 : kind === 'served' ? 1200 : 950);
     }
     P.restaurantFeedback = {

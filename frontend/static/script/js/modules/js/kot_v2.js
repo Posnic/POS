@@ -763,7 +763,7 @@
                 .map((r, i) => {
                     const lines = r.items.filter((l) => !state.pending || l.remaining > 0);
                     if (!lines.length) return '';
-                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
+                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line" data-round-key="${esc(l.line_key)}"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
                 })
                 .join('') ||
             '<p class="kv2-empty"><lang class="lang_no_pending_portions">No pending portions.</lang></p>'
@@ -795,7 +795,7 @@
         const s = state.sale;
         if (!s) return emptyOrderHTML();
         const details = s.restaurant_details || {};
-        return `<section class="kv2-order"><header><div><h2>${esc(s.dine_type === 'Take away' ? 'Takeaway ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${iconButton('move', 'Move table')}${iconButton('merge', 'Merge tables')}${iconButton('split', 'Split payment')}${button('Actions', 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer">Customer <strong>${esc(s.customer_name || 'Walk-in customer')}</strong> ${esc(s.customer_phone || '')}${button('Choose customer', 'customer')}</div><nav>${button('Order', 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button('Activity', 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${s.payment_status === 'Paid' ? '' : button('＋ Add items', 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>Bill breakdown & kitchen note</summary><div class="kv2-bill-content"><div class="kv2-bill-summary"><p>Subtotal <b>${esc(money(s.sales_sub_total || s.subtotal || 0))}</b></p><p>Tax <b>${esc(money(s.tax || 0))}</b></p>${taxBreakdown(s)}${(s.charges || []).map(c => `<p><span>${esc(c.name + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : ''))}</span><b>${esc(money(c.amount))}</b></p>`).join('')}<p>Discount <b>${esc(money(Number(s.discount || 0) + Number(s.sale_extra_discount || 0)))}</b></p>${Number(s.round_off || s.sales_round_off) ? `<p>Rounding <b>${esc(money(s.round_off || s.sales_round_off))}</b></p>` : ''}</div><div class="kv2-bill-notes"><p>${esc(details.preparation_note || 'No kitchen note')}</p><div class="kv2-bill-actions">${s.payment_status === 'Paid' ? '' : button('Additional charges', 'charges') + button('Edit details', 'notes')}</div></div></div></details><footer><div><small><lang class="lang_total_title">Total</lang></small><strong>${esc(money(s.sales_total))}</strong></div>${s.payment_status === 'Paid' ? '' : button('Discount', 'discount')}${button('Print bill', 'printBill')}${button('Print KOT', 'printKOT')}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button('Take payment', 'pay', 'class="primary"')}</footer></section>`;
+        return `<section class="kv2-order"><header><div><h2>${esc(s.dine_type === 'Take away' ? 'Takeaway ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[Number(s.person_count) > 0 ? floorCount(Number(s.person_count), true) : '', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${iconButton('move', 'Move table')}${iconButton('merge', 'Merge tables')}${iconButton('split', 'Split payment')}${button('Actions', 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer">Customer <strong>${esc(s.customer_name || 'Walk-in customer')}</strong> ${esc(s.customer_phone || '')}${button('Choose customer', 'customer')}</div><nav>${button('Order', 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button('Activity', 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${serviceControls(s)}${s.payment_status === 'Paid' ? '' : button('＋ Add items', 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>Bill breakdown & kitchen note</summary><div class="kv2-bill-content"><div class="kv2-bill-summary">${billSummary(s)}</div><div class="kv2-bill-notes"><p>${esc(details.preparation_note || 'No kitchen note')}</p><div class="kv2-bill-actions">${s.payment_status === 'Paid' ? '' : button('Additional charges', 'charges') + button('Edit details', 'notes')}</div></div></div></details><footer><div><small><lang class="lang_total_title">Total</lang></small><strong>${esc(money(s.sales_total))}</strong></div>${s.payment_status === 'Paid' ? '' : button('Discount', 'discount')}${button('Print bill', 'printBill')}${button('Print KOT', 'printKOT')}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button('Take payment', 'pay', 'class="primary"')}</footer></section>`;
     }
     function catalogueHTML() {
         return state.catalogue.map((item, i) => {
@@ -896,7 +896,7 @@
         return money(d.items.reduce((sum,l) => sum + Number(l.price) * Number(l.quantity), 0));
     }
     function draftCount(d) {
-        return d.items.reduce((n,l) => n + Number(l.quantity), 0);
+        return P.kot.tableFormat().quantity(d.items.reduce((n,l) => n + Number(l.quantity), 0));
     }
     function draftControl(index, action='draftQuantity', delta='') {
         const sign = delta ? `[data-delta="${delta}"]` : '';
@@ -970,7 +970,7 @@
     }
     function pendingRoundHTML(d, reference) {
         const rows = d.items.map(line => `<li>
-            <bdi>${esc(line.quantity)} ×</bdi>
+            <bdi>${esc(P.kot.tableFormat().quantity(line.quantity))} ×</bdi>
             <div><strong><bdi>${esc(line.name)}</bdi></strong>
                 ${line.item_description ? `<small dir="auto">${esc(line.item_description)}</small>` : ''}
             </div>
@@ -985,7 +985,7 @@
                     : P.i18n.t('lang_not_confirmed_retry_the_same_request', 'Not confirmed. Retry the same request.'))}</p>
                 <ul>${rows}</ul>
                 ${roomChargeSummary(d)}
-                <div class="kv2-saved-total"><lang class="lang_amount">Amount</lang><strong><bdi>${esc(draftAmount(d))}</bdi></strong></div>
+                <div class="kv2-saved-total"><lang class="lang_subtotal">Subtotal</lang><strong><bdi>${esc(draftAmount(d))}</bdi></strong></div>
             </div>
             <footer>
                 ${d.saleId ? button('Review latest order', 'rebase', 'class="primary"') : ''}
@@ -996,7 +996,7 @@
         const d = state.draft;
         const reference = d.saleId && String(d.saleId) === String(state.sale?._id) ? orderReference(state.sale) : '';
         if (d.intent) return pendingRoundHTML(d, reference);
-        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div></header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button(P.i18n.t('lang_new_item','New item'), 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${roomChargeSummary(d)}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
+        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div></header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button(P.i18n.t('lang_new_item','New item'), 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${roomChargeSummary(d)}<span><lang class="lang_subtotal">Subtotal</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render(unavailable = false) {
         const desktopTools = document.getElementById('posnic-desktop-fab');
@@ -1541,9 +1541,31 @@
         persist();
         state.selected = d.saleId || result?.sale_id || result?.order_id || result?.id || null;
         render();
-        P.restaurantFeedback?.play('sent');
+        const sentId = state.selected, scope = scopeKey(), route = location.hash;
         await refresh();
         if (d.saleId && P.kotPrint) P.kotPrint.afterSave(d.saleId);
+        if (scope === scopeKey() && route === location.hash && !state.draft && sentId &&
+            String(state.sale?._id) === String(sentId)) revealSentRound(d);
+    }
+    function revealSentRound(draft) {
+        const pane = root()?.querySelector('.kv2-lines');
+        const keys = new Set(draft.items.map(item => item.line_id).filter(Boolean).map(String));
+        // The floor can change on another till between send and refresh. Only
+        // identify our own round by saved line IDs, never by its list position.
+        const row = pane && [...pane.querySelectorAll('[data-round-key]')].reverse()
+            .find(item => keys.has(item.dataset.roundKey));
+        let header = row?.previousElementSibling;
+        while (header && !header.classList.contains('kv2-round')) header = header.previousElementSibling;
+        if (header) {
+            const slot = document.createElement('span');
+            slot.className = 'kv2-round-feedback';
+            header.querySelector('strong').after(slot);
+            header.tabIndex = -1;
+            pane.scrollTop += header.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+            if (document.activeElement === document.body && !document.querySelector('dialog[open]'))
+                header.focus({preventScroll:true});
+            P.restaurantFeedback?.play('sent',slot);
+        } else P.restaurantFeedback?.play('sent',null);
     }
     const roomText = text => { switch (text) {
 case "Rooms": return P.i18n.t("lang_rooms", "Rooms");
@@ -1957,7 +1979,20 @@ default: return text; } };
         quantity.addEventListener('input',updateImpact);
         updateImpact();
     }
-    function taxBreakdown(sale) {
+    function billSummary(sale) {
+        const row = (label, amount) => '<p><span>' + esc(label) + '</span> <b>' +
+            esc(money(amount,sale)) + '</b></p>';
+        const discount = Number(sale.discount || 0) + Number(sale.sale_extra_discount || 0);
+        const rounding = Number(sale.round_off ?? sale.sales_round_off ?? 0);
+        return row(P.i18n.t('lang_subtotal','Subtotal'),sale.sales_sub_total ?? sale.subtotal ?? 0) +
+            taxBreakdown(sale,row) +
+            (sale.charges || []).map(charge => row(charge.name +
+                (charge.source === 'room' && Number(charge.percent) > 0 ?
+                    ' (' + P.kot.tableFormat(sale).quantity(charge.percent) + '%)' : ''),charge.amount)).join('') +
+            (discount ? row(P.i18n.t('lang_discount_title','Discount'),discount) : '') +
+            (rounding ? row(P.i18n.t('lang_rounding','Rounding'),rounding) : '');
+    }
+    function taxBreakdown(sale,row) {
         const groups = new Map();
         for (const line of sale.items || []) {
             const amount = Number(line.tax_amount ?? line.item_tax ?? 0);
@@ -1984,7 +2019,16 @@ default: return text; } };
                 groups.set(name, (groups.get(name) || 0) + Number(charge.tax_amount));
             }
         }
-        return [...groups].map(([name, amount]) => `<p class="kv2-tax-detail"><span>${esc(name)}</span><b>${esc(money(amount))}</b></p>`).join('');
+        const tax = P.i18n.t('lang_module_tax','Tax');
+        const total = Number(sale.tax || 0);
+        const parts = [...groups];
+        // One rate already explains the whole tax. Avoid showing the same amount twice.
+        if (parts.length === 1 && Math.abs(parts[0][1] - total) < 1e-8) {
+            const [name] = parts[0];
+            return row(name === tax ? tax : tax + ' · ' + name,total);
+        }
+        return row(tax,total) + parts.map(([name, amount]) =>
+            `<p class="kv2-tax-detail"><span>${esc(name)}</span><b>${esc(money(amount,sale))}</b></p>`).join('');
     }
     async function charges() {
         const sale = state.sale;

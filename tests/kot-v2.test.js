@@ -544,6 +544,29 @@ test('customer suggestions start with ten customers inside the form and ignore s
  } finally {h.close();}
 });
 
+test('after sending, the matching round keeps its place when another till adds a later round',async t=>{
+ const h=setup();t.after(()=>h.close());
+ h.app.showDataTablePage();await flush();await h.click('table');
+ await h.click('again');
+ const doc=h.w.document;
+ doc.querySelector('dialog form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));
+ await flush();
+ const mine=h.app.state.draft.items[0].line_id;
+ h.w.PosnicPro.post=(o,ok)=>{
+  assert.equal(o.url,'sales/updateOrder');
+  for(const [id,line_key] of [['c1',mine],['c2','other']]){
+   h.sale.restaurant_details.rounds.push({id,items:[{id:id+'i0',line_key,name:'Tea',quantity:1,remaining:1,served:0}]});
+  }
+  ok({type:'success',data:{}});
+ };
+ await h.click('send');
+ const rounds=doc.querySelectorAll('.kv2-round');
+ assert.equal(rounds.length,3);
+ assert.ok(rounds[1].querySelector('.kv2-round-feedback'));
+ assert.equal(rounds[2].querySelector('.kv2-round-feedback'),null);
+ assert.equal(h.effects.filter(effect=>effect==='sent').length,1);
+});
+
 test('bill breakdown shows saved tax labels, charges and the full discount',async()=>{
  const h=setup();h.sale.items[0].tax_name='GST';h.sale.items[0].tax_rate=5;h.sale.items[0].tax_amount=3;h.sale.tax=3;h.sale.charges=[{name:'Parcel',amount:10}];h.sale.discount=2;h.sale.sale_extra_discount=4;
  h.app.showDataTablePage();await flush();await h.click('table');const bill=h.w.document.querySelector('.kv2-breakdown');assert.match(bill.textContent,/GST \(5%\)/);assert.match(bill.textContent,/Parcel/);assert.match(bill.textContent,/₹10.00/);assert.match(bill.textContent,/Discount ₹6.00/);assert.ok(bill.querySelector('[data-action=charges]'));h.close();
