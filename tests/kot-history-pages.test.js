@@ -171,3 +171,59 @@ test('clearing while refresh is pending ignores the old result and never clears 
     history.kothistoryTable();
     assert.equal(pending[0].data.table_number,'Patio 42');
 });
+
+test('history actions keep one ticket, respect access changes and never act on dismissal',t=>{
+    const {$,pending,history,reply}=setup(t);
+    const win=$('#view_kothistory')[0].ownerDocument.defaultView;
+    const proto=win.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;};
+    proto.close=function(){this.open=false;};
+    let write=false;
+    win.PosnicPro.aclLoaded=()=>true;
+    win.PosnicPro.checkAccess=(module,key)=>module==='sales' && (key==='read'||write);
+    const calls=[];
+    for(const action of ['view','edit','proceed','print','cancel']) history[action]=id=>calls.push([action,id]);
+    reply();
+    const button=$('[data-ticket-tools] button').eq(3);
+    button.click();
+    assert.equal($('[data-ticket-action]').length,2);
+    assert.equal($('[data-ticket-action=lang_view]').is(':focus'),true);
+    history.refreshVisible();
+    assert.equal(pending.length,0);
+    $('dialog').trigger('cancel');
+    assert.equal(button.is(':focus'),true);
+    assert.deepEqual(calls,[]);
+    write=true;
+    button.click();
+    assert.equal($('[data-ticket-action]').length,5);
+    write=false;
+    $('[data-ticket-action=lang_settlement]').click();
+    assert.deepEqual(calls,[]);
+    write=true;
+    for(const key of ['lang_view','lang_edit_kot','lang_settlement','lang_print_bill','lang_cancel_order']){
+        button.click();
+        $('[data-ticket-action='+key+']').click();
+    }
+    assert.deepEqual(calls,['view','edit','proceed','print','cancel'].map(name=>[name,'3']));
+    $('[data-ticket-view]').first().click();
+    assert.deepEqual(calls.at(-1),['view','0']);
+});
+
+test('a poll keeps the same ticket available until interaction ends and coalesces overlapping ticks',t=>{
+    const {$,pending,history,reply}=setup(t);
+    reply();
+    const trigger=$('[data-ticket-tools] button').first()[0];
+    history.refreshVisible();
+    history.refreshVisible();
+    assert.equal(pending.length,1);
+    assert.equal(trigger.isConnected,true);
+    trigger.focus();
+    reply();
+    assert.equal(trigger.isConnected,true);
+    assert.equal($(trigger).is(':focus'),true);
+    trigger.blur();
+    history.refreshVisible();
+    reply();
+    assert.equal(trigger.isConnected,false);
+    assert.equal($('#view_kothistory tbody tr').length,50);
+});

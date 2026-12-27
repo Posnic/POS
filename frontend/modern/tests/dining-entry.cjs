@@ -371,10 +371,67 @@ module.exports = async function diningEntry(page,{db,origin}) {
         });
         assert.ok(await checkTableName());
         await snap('history-filter');
+        const tools='#view_kothistory [data-ticket-tools] button';
+        const sheet='#kot-ticket-actions[open]';
+        assert.ok(await page.evaluate(selector=>{
+            const button=document.querySelector(selector);
+            window.PosnicPro.kothistory.refreshVisible();
+            if (!button?.isConnected) return false;
+            button.focus();
+            return document.activeElement===button;
+        },tools));
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(sheet+' [data-ticket-action=lang_view]:focus',{timeout:8000});
+        assert.ok(await page.$eval(sheet,(node,number)=>node.textContent.includes(number) &&
+            node.querySelectorAll('[data-ticket-action]').length===5,oldest));
+        const contrast=await page.$eval(sheet,node=>{
+            function luminance(rgb){
+                const [r,g,b]=rgb.match(/[0-9.]+/g).slice(0,3).map(v=>Number(v)/255)
+                    .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+                return .2126*r+.7152*g+.0722*b;
+            }
+            return Math.min(...[...node.querySelectorAll('button')].map(button=>{
+                const style=getComputedStyle(button);
+                const a=luminance(style.color),b=luminance(style.backgroundColor);
+                return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+            }));
+        });
+        console.log('STATE history action minimum contrast',contrast);
+        assert.ok(contrast>=4.5);
+        await snap('ticket-actions');
+        await page.keyboard.press('Tab');
+        const nextAction=await page.$eval(sheet,dialog=>{
+            const focused=dialog.querySelector('button:focus');
+            const style=getComputedStyle(focused);
+            return [focused.dataset.ticketAction,style.outlineStyle,parseFloat(style.outlineWidth)];
+        });
+        assert.deepEqual(nextAction,['lang_edit_kot','solid',2]);
+        console.log('STATE ticket actions Tab focus visible',nextAction);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(tools+':focus',{timeout:8000});
+        await page.focus('#view_kothistory [data-ticket-view]');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#kot_view_modal.show',{timeout:12000});
+        assert.equal(await page.$eval('#kot_view_sales_id',el=>el.textContent),fixtureRows[1000].sales_id);
+        await page.waitForFunction(()=>{
+            const modal=document.querySelector('#kot_view_modal');
+            return modal.contains(document.activeElement) && !window.jQuery(modal).data('bs.modal')?._isTransitioning;
+        });
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#kot_view_modal',{hidden:true,timeout:8000});
+        await page.waitForSelector('#view_kothistory [data-ticket-view]:focus',{timeout:8000});
+        console.log('STATE history actions dismissed, exact ticket inspected and focus returned');
         if(!desktop){
             await page.setViewport({width:390,height:844});
             assert.ok(await checkTableName());
             await snap('history-narrow');
+            await page.click(tools);
+            await page.waitForSelector(sheet,{visible:true,timeout:8000});
+            assert.ok(await page.$eval(sheet,node=>node.scrollWidth<=node.clientWidth+1 &&
+                [...node.querySelectorAll('button')].every(button=>button.getBoundingClientRect().height>=44)));
+            await snap('ticket-actions-narrow');
+            await page.click(sheet+' button');
+            await page.waitForSelector(tools+':focus',{timeout:8000});
             assert.ok(await page.$eval(bar,node=>[...node.children].every(el=>el.getBoundingClientRect().right<=innerWidth+1)));
             await page.setViewport({width:1366,height:768});
         }

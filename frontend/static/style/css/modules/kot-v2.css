@@ -567,3 +567,49 @@
 #kot_v2 .kv2-saved-total { display:flex; justify-content:space-between; gap:12px; padding-block:14px; font-size:18px; }
 #kot_v2 .kv2-pending-round>footer { flex-wrap:wrap; justify-content:center; }
 #kot_v2 .kv2-pending-round>footer button { white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+
+/* Keep ticket identity and actions together above the mobile detail rows. */
+@media (max-width:767.98px) {
+    #view_kothistory.m-cards tbody tr {
+        display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:.5rem;
+    }
+    #view_kothistory.m-cards tbody td { grid-column:1 / -1; }
+    #view_kothistory.m-cards td:has([data-ticket-view]) {
+        grid-area:1 / 1; min-width:0; display:block;
+    }
+    #view_kothistory.m-cards td:has([data-ticket-view])::before { display:none; }
+    #view_kothistory.m-cards [data-ticket-view] { max-width:100%; }
+    #view_kothistory.m-cards tbody [data-ticket-tools] {
+        grid-area:1 / 2; width:auto; max-width:42vw; padding:6px 0;
+    }
+    #view_kothistory.m-cards [data-ticket-tools] button { overflow-wrap:anywhere; max-width:100%; }
+}
+
+#view_kothistory [data-ticket-view] {
+    color:var(--theme-text-primary,#16203a); background:transparent; border:0;
+    font:inherit; font-weight:600; text-decoration:underline; text-underline-offset:.22em; cursor:pointer;
+}
+#kot-ticket-actions {
+    width:min(24rem,94vw); max-height:88dvh; padding:1rem; border-radius:12px;
+    color:var(--theme-text-primary,#16203a); background:var(--theme-card-bg,white);
+    border:1px solid var(--theme-border-color,#ddd); box-shadow:0 12px 44px #0003;
+}
+#kot-ticket-actions::backdrop { background:rgba(16,25,36,.36); }
+#kot-ticket-actions button {
+    min-height:44px; padding:.6rem .9rem; font:inherit; color:inherit; border-radius:6px;
+    background:var(--theme-table-header-bg,#f6f7fb); border:1px solid var(--theme-border-color,#ddd);
+    cursor:pointer; white-space:normal; overflow-wrap:anywhere;
+}
+#kot-ticket-actions [data-ticket-action] { display:block; width:100%; margin-top:8px; text-align:start; }
+#kot-ticket-actions [data-ticket-action=lang_view] {
+    font-weight:600; border-inline-start:4px solid var(--theme-primary-color,#506fe4);
+}
+#kot-ticket-actions [data-ticket-action=lang_cancel_order] {
+    margin-top:16px; border-inline-start:4px solid var(--theme-danger-color,#f04438);
+}
+#kot-ticket-actions button:hover { border-color:currentColor; }
+/* The dashboard resets outline on every element with !important. */
+#kot-ticket-actions button:focus, #view_kothistory button:focus-visible,
+#kothistory_table_filter_buttons button:focus-visible {
+    outline:2px solid var(--theme-text-primary,#16203a) !important; outline-offset:2px;
+}

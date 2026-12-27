@@ -51,7 +51,7 @@ const controls = (src, action) => {
   const lines = src.split(/\r?\n/);
   const out = [];
   lines.forEach((line, i) => {
-    if (!action.test(line) || !/onclick=/.test(line)) return;
+    if (!action.test(line) || !/onclick=|^\s*choice\(/.test(line)) return;
     /* The label is sometimes on the same line and sometimes on the next one,
        depending on whether the control was written as one string or laid out
        across a template. Both count as the control. */

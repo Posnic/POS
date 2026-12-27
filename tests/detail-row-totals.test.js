@@ -155,8 +155,15 @@ test('money and quantity fields ask the phone for the number pad (Mobile P2 tail
   const fsx = require('fs');
   const px = require('path');
   const sales = fsx.readFileSync(px.join(__dirname, '..', 'frontend', 'static', 'script', 'js', 'modules', 'js', 'sales.js'), 'utf8');
-  const qty = sales.match(/inputmode="decimal" name="addSalesLineItemQty"/g) || [];
-  assert.ok(qty.length >= 4, 'the sale-screen qty inputs lost their number pad (' + qty.length + ')');
+  // The two refund entry paths share returnStepper. Check the inputs and
+  // both paths instead of assuming every path owns a separate template.
+  const qty = sales.match(/<input\b[^>]*\bname="addSalesLineItemQty"[^>]*>/g) || [];
+  assert.ok(qty.length >= 3);
+  for (const field of qty) assert.match(field, /\binputmode="decimal"/);
+  assert.ok(qty.some(field => field.includes('touchsale_item_return_qty')));
+  assert.ok(qty.filter(field => field.includes('touchsale_item_qty')).length >= 2);
+  assert.match(sales, /quantity\.returnStepper\(id, item_quantity\)/);
+  assert.match(sales, /quantity\.returnStepper\(id, total_quant\)/);
   const recv = fsx.readFileSync(px.join(__dirname, '..', 'frontend', 'static', 'script', 'js', 'modules', 'js', 'receiving_add.js'), 'utf8');
   assert.match(recv, /rec_sale_inp_val" inputmode="decimal"/);
   const items = fsx.readFileSync(px.join(__dirname, '..', 'frontend', 'modules', 'items_write.html'), 'utf8');
@@ -207,7 +214,7 @@ test('mobile full-sheet drawers widen only when OPEN', () => {
     'the bare drawer class is being widened again - every closed drawer becomes full-screen');
   /* and the built stylesheet must agree */
   const built = fsx.readdirSync(px.join(__dirname, '..', 'frontend', 'public', 'style'))
-    .filter((f) => /^dashboard\..*\.css$/.test(f))[0];
+    .filter((f) => /^dashboard(?:\..+)?\.css$/.test(f))[0];
   if (built) {
     const b = fsx.readFileSync(px.join(__dirname, '..', 'frontend', 'public', 'style', built), 'utf8');
     assert.ok(!/\.infobar-settings-sidebar,#infobar-settings-sidebar-tender-details\{width:100vw!important/.test(b),

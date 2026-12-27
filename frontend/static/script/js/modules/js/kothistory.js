@@ -1,7 +1,8 @@
 PosnicPro.kothistory = {
     refreshVisible: function () {
         const bar = $('#kothistory_table_filter_buttons');
-        if (!bar.length) return;
+        if (!bar.length || document.querySelector('#kot-ticket-actions[open], #kot_view_modal.show') ||
+            this.viewLoading || $('#view_kothistory tbody').has(document.activeElement).length) return;
         const picker = bar.find('select');
         if (picker.data('select2')?.isOpen()) {
             // Give Enter or Escape priority over a background sales update.
@@ -14,9 +15,9 @@ PosnicPro.kothistory = {
             return;
         }
         if (picker.prop('disabled')) return;
-        this.kothistoryTable(bar.data('page'));
+        this.kothistoryTable(bar.data('page'), true);
     },
-    kothistoryTable: function (requestedPage) {
+    kothistoryTable: function (requestedPage, background = false) {
         const history = PosnicPro.kothistory;
         const scope = () => JSON.stringify([PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id_set')]);
         const owner = scope();
@@ -25,12 +26,22 @@ PosnicPro.kothistory = {
         const saved = localStorage.getItem(storageKey);
         const tables = PosnicPro.local.get('table_options') === 'enable';
         const selected = tables && saved || '';
-        const version = history.requestVersion = (history.requestVersion || 0) + 1;
+        // Do not invalidate the visible rows or flash a loading placeholder
+        // while polling the same operator, table and page.
+        const bar = $('#kothistory_table_filter_buttons');
+        background = background && bar.data('owner') === owner &&
+            bar.find('select').val() === selected && bar.data('page') === requestedPage;
+        if (background && history.pollVersion === history.requestVersion) return;
+        if (!background) history.requestVersion = (history.requestVersion || 0) + 1;
+        const version = history.requestVersion;
+        if (background) history.pollVersion = version;
         const current = () => history.requestVersion === version && owner === scope();
         const loader = $('.loader-table-kothistory');
-        loader.find('.loadingSpinner').remove();
-        $('<div class="loadingSpinner"></div>').appendTo(loader);
-        PosnicPro.appendViewDataTableBody('kothistory');
+        if (!background) {
+            loader.find('.loadingSpinner').remove();
+            $('<div class="loadingSpinner"></div>').appendTo(loader);
+            PosnicPro.appendViewDataTableBody('kothistory');
+        }
         var table = $('#view_kothistory');
         var existingFilters = table.data('filters');
         var filterObj = {};
@@ -56,23 +67,32 @@ PosnicPro.kothistory = {
         // A saved table may have no remaining tickets. Keep a way back to
         // all tables even during refresh or if loading that table fails.
         const clear = controls.find('[data-clear-table]');
-        controls.find('[data-page],select').prop('disabled', true);
-        clear.prop('hidden', !selected).off('click.kot').on('click.kot', () => {
-            if (!selected || !current() || localStorage.getItem(storageKey) !== selected) return;
-            localStorage.setItem(storageKey, '');
-            controls.attr('tabindex','-1').trigger('focus');
-            history.kothistoryTable(1);
-        });
-        if (picker.val() !== selected) {
-            const caption = selected || PosnicPro.i18n.t('lang_report_all','All');
-            picker.empty().append(new Option(caption,selected,true,true)).trigger('change.select2');
+        if (!background) {
+            controls.find('[data-page],select').prop('disabled', true);
+            clear.prop('hidden', !selected).off('click.kot').on('click.kot', () => {
+                if (!selected || !current() || localStorage.getItem(storageKey) !== selected) return;
+                localStorage.setItem(storageKey, '');
+                controls.attr('tabindex','-1').trigger('focus');
+                history.kothistoryTable(1);
+            });
+            if (picker.val() !== selected) {
+                const caption = selected || PosnicPro.i18n.t('lang_report_all','All');
+                picker.empty().append(new Option(caption,selected,true,true)).trigger('change.select2');
+            }
+            retry.prop('hidden', true);
+            status.text(PosnicPro.i18n.t('lang_loading_3', 'Loading…'));
+            table.children('tbody').empty();
+            $('.kothistory_norecord,#kothistory_img_hide').hide();
         }
-        retry.prop('hidden', true);
-        status.text(PosnicPro.i18n.t('lang_loading_3', 'Loading…'));
-        table.children('tbody').empty();
-        $('.kothistory_norecord,#kothistory_img_hide').hide();
+        function canApply() {
+            if (!background) return current();
+            if (history.pollVersion === version) delete history.pollVersion;
+            return current() && !history.viewLoading && !picker.data('select2')?.isOpen() &&
+                !document.querySelector('#kot-ticket-actions[open], #kot_view_modal.show') &&
+                !table.children('tbody').has(document.activeElement).length;
+        }
         function failed() {
-            if (!current()) return;
+            if (!canApply()) return;
             loader.find('.loadingSpinner').remove();
             status.text(PosnicPro.i18n.t('lang_refresh_failed_try_again', 'Refresh failed. Try again.'));
             retry.prop({hidden:false,disabled:false}).off('click').on('click', () => history.kothistoryTable(page));
@@ -81,8 +101,9 @@ PosnicPro.kothistory = {
             page, limit, filters:kotFilters, branch:PosnicPro.local.get('branch_id_set'),
             ...(tables ? {kot_tables:'true'} : {}), ...(selected ? {table_number:selected} : {})
         }}, function (response) {
-            if (!current()) return;
             if (response.type !== 'success' || !Array.isArray(response.data?.list) || (tables && !Array.isArray(response.data.kitchenTables))) return failed();
+            if (!canApply()) return;
+            retry.prop('hidden',true);
             const { kitchenTables = [], total } = response.data;
             if (tables && saved === null) {
                 // Migrate only a table visible to this operator in this outlet.
@@ -135,33 +156,21 @@ PosnicPro.kothistory = {
                 let person_count = (typeof row.person_count !== 'undefined' && row.person_count !== null) ? row.person_count : '';
                 var row_no = start + i + 1;
 
-                var toolbarOptionsId = 'kothistory-onclick-toolbar-options_' + i;
-                var toolbarButtonId = 'kothistory-onclick-toolbar_' + i;
-
-                var action =
-                    '<div id="' + toolbarOptionsId + '" class="hidden">' +
-                    '  <a href="javascript:void(0);" class="point-cursor mobile_tooltip" data-toggle="tooltip" title="View" data-t-title="lang_view" onclick="PosnicPro.kothistory.view(\'' + row._id + '\')"><i class="feather icon-eye"></i></a>' +
-                    '  <a href="javascript:void(0);" class="point-cursor mobile_tooltip" data-toggle="tooltip" title="Edit KOT" data-t-title="lang_edit_kot" onclick="PosnicPro.kothistory.edit(\'' + row._id + '\')"><i class="feather icon-edit-1"></i></a>' +
-                    '  <a href="javascript:void(0);" class="point-cursor mobile_tooltip" data-toggle="tooltip" title="Take Payment" data-t-title="lang_settlement" onclick="PosnicPro.kothistory.proceed(\'' + row._id + '\')"><i class="feather icon-arrow-right-circle"></i></a>' +
-                    '  <a href="javascript:void(0);" class="point-cursor mobile_tooltip" data-toggle="tooltip" title="Print Bill" data-t-title="lang_print_bill" onclick="PosnicPro.kothistory.print(\'' + row._id + '\')"><i class="feather icon-printer"></i></a>' +
-                    '  <a href="javascript:void(0);" class="point-cursor mobile_tooltip text-danger" data-toggle="tooltip" title="Cancel" data-t-title="lang_cancel_title" onclick="PosnicPro.kothistory.cancel(\'' + row._id + '\')"><i class="feather icon-x-circle"></i></a>' +
-                    '</div>' +
-                    '<div data-toolbar="user-options" class="btn btn-round btn-primary-rgba round-pad" id="' + toolbarButtonId + '"><i class="feather icon-more-vertical-"></i></div>';
-
                 var updateDate = PosnicPro.convertDate(row.string_date);
 
                 $('#date_view').html(updateDate);
                 var trow = '<tr>' +
                     '<td scope="row" data-label="#">' + row_no + '</td>' +
-                    '<td class="sale_id" data-label="Sale">' + row.sales_id + '</td>' +
+                    '<td class="sale_id" data-label="Sale"></td>' +
                     '<td class="sale_id" data-label="Date">' + updateDate + '</td>' +
                     '<td class="text-center table-number-hide" data-label="Table"><span></span></td>' +
                     '<td class="text-center" data-label="Guests"><span>' + person_count + '</span></td>' +
                     '<td class="text-center order-type-column" data-label="Order type"><span>' + dine_type + '</span></td>' +
-                    '<td class="text-center"><span>' + action + ' </span></td>' +
+                    '<td class="text-center" data-ticket-tools></td>' +
                     '</tr>';
                 const line = $(trow).attr('data-table-number',table_number);
                 line.find('.table-number-hide span').text(table_number);
+                history.attachTicketActions(line,row,current);
                 table.children('tbody').append(line);
             }
             if (PosnicPro.local.get('table_options') === 'enable') {
@@ -176,26 +185,69 @@ PosnicPro.kothistory = {
             PosnicPro.setSelectedCheckbox(PosnicPro["kothistory_checkbox"], 'kothistory');
             PosnicPro.ACLForModule('kothistory');
 
-            // Initialize onclick toolbar for KOT History actions similar to Sales History
-            $(document).ready(function () {
-                if (!current()) return;
-                for (var k = 0; k < response.data.list.length; k++) {
-                    $('#kothistory-onclick-toolbar_' + k).toolbar({
-                        content: '#kothistory-onclick-toolbar-options_' + k,
-                        event: 'click',
-                        style: 'primary',
-                        hideOnClick: true
-                    });
-
-                    $('#kothistory-onclick-toolbar_' + k).on('toolbarItemClick', function () {
-                        $(this).trigger('click');
-                        $('.mobile_tooltip').tooltip('hide');
-                    });
-                }
-            });
-
             loader.find('.loadingSpinner').remove();
         }, failed);
+    },
+    attachTicketActions: function (line, row, current) {
+        const history = this;
+        const number = String(row.sales_id || row._id);
+        const actions = PosnicPro.i18n.t('lang_action_title','Actions');
+        const view = PosnicPro.i18n.t('lang_view','View');
+        const allowed = access => !PosnicPro.aclLoaded?.() || PosnicPro.checkAccess('sales',access);
+        const id = row._id;
+        const cell = line.find('.sale_id').first();
+        if (!allowed('read')) {
+            cell.text(number);
+            return;
+        }
+        const route = location.hash;
+        const valid = () => line[0].isConnected && location.hash === route && current() && allowed('read');
+        const show = origin => {
+            if (valid() && !history.viewLoading) history.view(id,origin,valid);
+        };
+        $('<button type="button" data-ticket-view>')
+            .css({minHeight:'44px',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',paddingInline:0})
+            .attr('aria-label',view+' · '+number).text(number)
+            .on('click',function(){ show(this); }).appendTo(cell);
+        const trigger = $('<button type="button" class="btn btn-outline-primary" aria-haspopup="dialog">')
+            .css({minHeight:'44px',whiteSpace:'normal'}).attr('aria-label',actions+' · '+number)
+            .text(actions).appendTo(line.find('[data-ticket-tools]'));
+        trigger.on('click',function(){
+            if (!valid() || history.viewLoading || document.getElementById('kot-ticket-actions')) return;
+            const dialog = $('<dialog id="kot-ticket-actions" aria-labelledby="kot-ticket-title">')
+                .appendTo(document.body);
+            const header = $('<div>').css({display:'flex',alignItems:'center',gap:12,marginBottom:12}).appendTo(dialog);
+            const title = $('<div id="kot-ticket-title">').css({flex:1,overflowWrap:'anywhere'}).appendTo(header);
+            $('<strong>').css('display','block').text(number).appendTo(title);
+            $('<bdi>').text(row.table_number || row.dine_type || '').appendTo(title);
+            const dismiss = () => {
+                window.removeEventListener('hashchange',dismiss);
+                if (dialog[0].open) dialog[0].close();
+                dialog.remove();
+                if (valid()) trigger.trigger('focus');
+            };
+            $('<button type="button">')
+                .text(PosnicPro.i18n.t('lang_close_title','Close')).on('click',dismiss).appendTo(header);
+            dialog.on('cancel',event=>{event.preventDefault();dismiss();});
+            const choice = (key,label,access,invoke) => {
+                if (!allowed(access)) return;
+                $('<button type="button">')
+                    .attr('data-ticket-action',key).text(PosnicPro.i18n.t(key,label))
+                    .on('click',()=>{
+                        if (!dialog[0].open) return;
+                        dismiss();
+                        if (valid() && allowed(access)) invoke();
+                    }).appendTo(dialog);
+            };
+            choice('lang_view','View','read',()=>show(trigger[0]));
+            choice('lang_edit_kot','Edit KOT','write',()=>history.edit(id));
+            choice('lang_settlement','Take Payment','write',()=>PosnicPro.kothistory.proceed(id));
+            choice('lang_print_bill','Print Bill','read',()=>PosnicPro.kothistory.print(id));
+            choice('lang_cancel_order','Cancel order','write',()=>history.cancel(id));
+            window.addEventListener('hashchange',dismiss);
+            dialog[0].showModal();
+            dialog.find('[data-ticket-action=lang_view]').trigger('focus');
+        });
     },
     showDataTablePage: function () {
         PosnicPro.sales.recentSaleAction = false;
@@ -345,11 +397,19 @@ PosnicPro.kothistory = {
         $('#delete_modal').modal('show');
     },
 
-    view: function (id) {
+    view: function (id, origin, valid) {
+        if (this.viewLoading) return;
+        const history = this;
+        history.viewLoading = true;
         var loader = $(".loader-view-kot");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
 
         PosnicPro.get('sales/' + id, function (response) {
+            history.viewLoading = false;
+            if (valid && !valid()) {
+                loader.find('.loadingSpinner').remove();
+                return;
+            }
             if (response.type === 'success') {
                 var data = response.data;
 
@@ -383,8 +443,8 @@ PosnicPro.kothistory = {
 
                         itemsHtml += '<tr>' +
                             '<td>' + (i + 1) + '</td>' +
-                            '<td>' + itemName + '</td>' +
-                            '<td class="text-center">' + itemQty + '</td>' +
+                            '<td>' + $('<span>').text(itemName).html() + '</td>' +
+                            '<td class="text-center">' + $('<span>').text(itemQty).html() + '</td>' +
                             '</tr>';
                     }
                 } else {
@@ -393,12 +453,22 @@ PosnicPro.kothistory = {
                 $('#kot_view_items_tbody').html(itemsHtml);
 
                 loader.find(".loadingSpinner:first").remove();
-                $('#kot_view_modal').modal('show');
+                const modal = $('#kot_view_modal');
+                if (origin) {
+                    // Keep refresh suspended through the entire closing transition.
+                    history.viewLoading = true;
+                    modal.one('hidden.bs.modal',()=>{
+                        history.viewLoading = false;
+                        if (valid()) origin.focus();
+                    });
+                }
+                modal.modal('show');
             } else {
                 loader.find(".loadingSpinner:first").remove();
                 PosnicPro.alert(response.type, response.message);
             }
         }, function (xhr) {
+            history.viewLoading = false;
             loader.find(".loadingSpinner:first").remove();
             var err = jQuery.parseJSON(xhr.responseText);
             PosnicPro.alert(err.type, err.message);
