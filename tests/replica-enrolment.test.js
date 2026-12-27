@@ -128,3 +128,22 @@ test('enrolment reads back a durable binding before releasing the sync agent',t=
   }};
   assert.throws(()=>persistBinding(broken,interrupted,'training','desktop-1',devicePolicy),denied);
 });
+
+test('a modified first write is rejected even when the JSON parses to the same assignment',t=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'binding-bytes-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const {persistBinding}=require('../src/replica-enrolment');
+  const file=path.join(dir,'identity.json');
+  const denied={code:'LOCAL_SHOP_CONFLICT'};
+  for(const tenant of ['','not a name','a'.repeat(101),'invalid\\name']){
+    assert.throws(()=>persistBinding(fs,file,tenant,'desktop-1',null),denied);
+    assert.equal(fs.existsSync(file),false);
+  }
+  const modified={...fs,writeFileSync:(fd,data)=>fs.writeFileSync(fd,data.toString()+' ')};
+  assert.throws(()=>persistBinding(modified,file,'training','desktop-1',devicePolicy),denied);
+  // Existing profiles may have been formatted by an earlier version.
+  const prior=fs.readFileSync(file);
+  persistBinding(fs,file,'training','desktop-1',devicePolicy);
+  assert.deepEqual(fs.readFileSync(file),prior);
+});
