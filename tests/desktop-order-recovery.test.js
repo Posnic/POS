@@ -328,7 +328,7 @@ test('review uses the submitted cash portion for split change and keeps the jour
  a.recovery.show();
  const cash=a.w.document.querySelector('.recovery-cash');
  const format=new Intl.NumberFormat('ar',{style:'currency',currency:'KWD'});
- assert.deepEqual([...cash.querySelectorAll('bdi')].map(n=>n.textContent),[4.115,10,5.885].map(n=>format.format(n)));
+ assert.deepEqual([...cash.querySelectorAll('bdi')].map(n=>n.textContent),[4.115,12,10,5.885].map(n=>format.format(n)));
  assert.deepEqual(a.journal.pending(),before);
  assert.equal(a.calls.length,0);
 });
@@ -341,10 +341,25 @@ test('review omits ambiguous, unpaid and unrepresentable cash figures',t=>{
  a.journal.saveHold({...bill,idempotencyKey:'held'},money);
  a.journal.save({...bill,idempotencyKey:'legacy'});
  [{cash_received:2},{cash_received:3.333},{cash_received:null},{cash_received:'5x'},
-  {multi_payment:{Cash:2,' cash':1}},{multi_payment:{Card:3}},{unpaid:true},
+  {multi_payment:{Cash:2,' cash':1}},{multi_payment:{Card:3}},{multi_payment:{Cash:2,Other:1}},
+  {multi_payment:{Cash:2,UPI:1,Upi:1}},{multi_payment:{Cash:2,Card:-1}},{unpaid:true},
   {partial_check:'true'},{wallet_check:true},{table_number:'2'},{sale_process:'Edit'}]
  .forEach((change,i)=>a.journal.save({...bill,...change,idempotencyKey:'case-'+i},money));
  a.recovery.show();
  assert.equal(a.w.document.querySelectorAll('.recovery-cash').length,0);
+ assert.equal(a.calls.length,0);
+});
+
+test('review lists submitted tenders without inventing cash handed over',t=>{
+ const a=app();
+ t.after(()=>a.dom.window.close());
+ const money={currency:'USD',digits:2};
+ for(const multi_payment of [{Cash:2,Card:3,Upi:5},{Card:6,UPI:4},{Card:10},{Cash:10}]){
+  a.journal.save({idempotencyKey:JSON.stringify(multi_payment),sales_total:10,multi_payment},money);
+ }
+ a.recovery.show();
+ const rows=[...a.w.document.querySelectorAll('.recovery-cash')];
+ assert.deepEqual(rows.map(row=>[...row.querySelectorAll('[data-t]')].map(n=>n.dataset.t)),
+  [['lang_cash','lang_card','lang_upi'],['lang_card','lang_upi'],['lang_card']]);
  assert.equal(a.calls.length,0);
 });

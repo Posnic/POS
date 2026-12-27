@@ -15,16 +15,36 @@ module.exports=async function reopen(page,db,open){
     await press('F2');await page.keyboard.type('Cro');await press('Enter');
     await page.waitForSelector('#kb-save:enabled');
     await press('F9');await page.waitForSelector('#cash-given',{visible:true});
+    const split=process.argv.includes('--checkout') && process.argv.includes('--upi');
+    if(split){
+        await page.click('#split-toggle');
+        await page.waitForSelector('#split-panel input:focus');
+        await page.keyboard.type('15');await press('Tab');await page.keyboard.type('10');await press('Enter');
+        await page.waitForSelector('#cash-given:focus');
+    }
     await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
     await page.keyboard.type('100');
     await press('Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
-    await page.setOfflineMode(true);
+    // A split first rechecks prices. Interrupt only the following submission.
+    const connection=split?await page.createCDPSession():null;
+    if(connection){
+        await connection.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:'Request'}]});
+        connection.on('Fetch.requestPaused',({requestId,request})=>request.method==='POST'
+            ? connection.send('Fetch.failRequest',{requestId,errorReason:'InternetDisconnected'})
+            : connection.send('Fetch.continueRequest',{requestId}));
+    }else await page.setOfflineMode(true);
     try{
         await press('Enter');
         await page.waitForSelector('#cash[data-retrying]',{timeout:24000});
         await shot('pending-offline');
-    }finally{await page.setOfflineMode(false);}
+    }catch(error){
+        await shot('pending-failure');
+        throw error;
+    }finally{
+        if(connection)await connection.detach();
+        else await page.setOfflineMode(false);
+    }
     const stored=await pending();
     assert.equal(stored.length,1);
     assert.deepEqual(stored[0].money,{currency:'INR',digits:2});
@@ -74,8 +94,12 @@ module.exports=async function reopen(page,db,open){
     await page.waitForFunction((title,button)=>document.querySelector('#desktop-recovery-title').textContent===title &&
         document.activeElement.textContent===button,{timeout:10000},tamil.lang_pending_submissions,tamil.lang_retry);
     const cash=await page.$$eval('#desktop-order-recovery .recovery-cash bdi',els=>els.map(el=>el.textContent));
-    assert.deepEqual(cash,[100,60].map(n=>new Intl.NumberFormat('ta',{style:'currency',currency:'INR'}).format(n)));
+    assert.deepEqual(cash,(split?[15,15,10,100,85]:[100,60]).map(n=>new Intl.NumberFormat('ta',{style:'currency',currency:'INR'}).format(n)));
     assert.ok((await page.$eval('.recovery-cash',el=>el.textContent)).includes(tamil.lang_captain_change_to_return));
+    if(split){
+        const names=await page.$$eval('.recovery-cash > div:first-child [data-t]',els=>els.map(el=>el.textContent));
+        assert.deepEqual(names,[tamil.lang_cash,tamil.lang_card,tamil.lang_upi]);
+    }
     await shot('pending-review');
     const request=page.waitForRequest(r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST',{timeout:10000});
     await press('Enter');
@@ -84,6 +108,6 @@ module.exports=async function reopen(page,db,open){
     assert.equal((await pending()).length,0);
     assert.deepEqual(await counts(),[1,1]);
     const sale=await db.collection('sales').findOne({});
-    assert.deepEqual([sale.cash_received,sale.change_due],[100,60]);
+    assert.deepEqual([sale.cash_received,sale.change_due],[100,split?85:60]);
     console.log('Offline reopen, localized handoff, one intentional retry and one sale and stock entry passed');
 };
