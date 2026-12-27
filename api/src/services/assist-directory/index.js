@@ -248,6 +248,12 @@ async function answer(req, question, extensions = visibleExtensions) {
   if (
     req.assistAccess?.state === 'community' &&
     !req.assistAccess.cloud &&
+    require('../ai-assist-customer-visits').multiMethodRequest(question)
+  )
+    return pageDirections(question, req.user, req.assistFeatureValues, 'customer payment methods');
+  if (
+    req.assistAccess?.state === 'community' &&
+    !req.assistAccess.cloud &&
     require('../ai-assist-team-metrics').productivity(question)
   )
     return pageDirections(question, req.user, req.assistFeatureValues, 'cashier activity measures');

@@ -53931,7 +53931,36 @@ test('saved customer segments respect later session restrictions across detail a
   if(process.env.ASSIST_SESSION_WEB)await require('./session-history-web.cjs')({url,token,branch,result,current});
 });
 
+test('customer payment methods identify separate and split bills without combining names or outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users'),customers=db.collection('customers'),sales=db.collection('sales');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  const accounts=['Maple QA','Oak QA','Zero QA','Other QA','Walk-in','Same QA','Same QA','Returned QA','Old QA'].map(name=>({...scope,name,_id:new ObjectId()}));
+  await customers.insertMany(accounts);
+  const bill=(index,method,extra={})=>({...scope,customer_id:accounts[index]._id,customer_name:accounts[index].name,
+    date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+    items_total:100,sales_total:100,paid_amount:100,payment_mode:method,multi_payment:{[method]:100},...extra});
+  const split={multi_payment:{Cash:40,UPI:60}};
+  const rows=[bill(0,'Cash'),bill(0,'Card',{customer_id:String(accounts[0]._id)}),bill(1,'Split',split),
+    bill(2,'Cash',{multi_payment:{Cash:100,Card:0}}),bill(2,' CASH '),bill(2,'Card',{payment_status:'Cancelled'}),
+    bill(3,'Cash'),bill(3,'Card',{branch_id:otherBranch}),bill(3,'Card',{license:new ObjectId()}),bill(4,'Split',split),
+    bill(5,'Cash'),bill(6,'Card'),bill(7,'Cash'),bill(7,'Split',{...split,sale_process:'PartialReturn',items_total:80,items_return_total:20}),
+    bill(7,'Card',{sale_process:'FullReturn'}),bill(8,'Split',{...split,date:new Date(Date.now()-86400000)})];
+  await sales.insertMany(rows);
+  const snapshot=()=>sales.find({_id:{$in:rows.map(row=>row._id)}}).sort({_id:1}).toArray(),before=await snapshot();
+
+  const questions=["List customers who used more than one payment method.","Can you show me the customers who have used multiple payment methods?","Which shoppers paid with different payment methods today?","List customers who used multiple payment methods yesterday"];
+  for(const [i,question] of questions.entries()){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'multi_method_customers',reply.answer);
+    assert.deepEqual(reply.presentation?.rows,i===3?[['Old QA','Cash, UPI']]:[['Maple QA','Card, Cash'],['Oak QA','Cash, UPI']]);
+    assert.deepEqual(reply.customer_ids,i===3?[String(accounts[8]._id)]:accounts.slice(0,2).map(a=>String(a._id)));
+  }
+  await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
+  assert.deepEqual(await snapshot(),before);
+});
 test('repeat buyers retain their calendar scope across languages and separate bills from shopping days',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const now=require('moment-timezone').tz('Asia/Kolkata'),start=now.clone().startOf('month');
   const prior=start.clone().subtract(1,'month');
@@ -77281,7 +77310,8 @@ test('customer purchase denominator preserves supplier and named buyer filters',
   assert.equal(averageIntent('Average spend per customer today'),'customer_average');
 });
 
-test('customer reports preserve counts and withhold unverified spend after partial returns',async()=>{
+test('customer reports preserve counts and withhold unverified spend after partial returns',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const sales=db.collection('sales'),day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const accounts=['Rina','Dev'].map(name=>({...scope,name,_id:new ObjectId()}));

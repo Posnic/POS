@@ -96,6 +96,12 @@ const reportCapabilities = {
     description:
       'List inactive customers by time since their last purchase. Rolling duration defaults to three months. For retention recommendations and win-back priorities use retentionOpportunities.',
   },
+  multiMethodCustomers: {
+    intent: 'multi_method_customers',
+    permission: 'visitReportAllowed',
+    description:
+      'List customer accounts using multiple payment methods in one outlet over a calendar period, on one bill or across bills. Excludes aggregate payment breakdowns.',
+  },
   repeatBuyers: {
     intent: 'repeat_buyers',
     permission: 'visitReportAllowed',
