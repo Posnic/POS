@@ -70,6 +70,8 @@
     { label: 'Loading...', t: 'lang_loading' },
     { label: 'Cancel', t: 'lang_cancel' },
     { label: 'Guest', t: 'lang_guest' },
+    { label: 'Search', t: 'lang_search' },
+    { label: 'No matches.', t: 'lang_no_matches' },
   ];
   const t = (text) =>
     window.I18N
@@ -221,17 +223,35 @@
         (m === 'Cash' ? '<label>' + esc(t('Cash handed over')) + '<input data-tender="Cash" data-field="received" inputmode="decimal" type="text" dir="ltr" maxlength="32" value="' + esc(v.received || '') + '"></label>' + cashTools() : '<label>' + esc(t('Payment reference (optional)')) + '<input data-tender="' + esc(m) + '" data-field="reference" maxlength="100" value="' + esc(v.reference || '') + '"></label>' + referenceCheckbox(m) + '<label class="cp-confirm"><input type="checkbox" data-tender="' + esc(m) + '" data-field="verified" ' + (v.verified ? 'checked' : '') + '><span>' + esc(t('I verified this payment on the terminal or bank app.')) + '</span></label>') + '</fieldset>';
     }).join('') + '</div>';
   }
-  function render() {
+  function guestRows() {
+    const choose = plan.guests.filter(g => !g.paid).length > 1 && !pending;
+    const label = esc(t("Guest"));
+    const search = choose && plan.guests.length > 10
+      ? '<input type="search" id="cp-filter" autocomplete="off" aria-label="' + esc(t("Search")) + ' · ' + label + '" placeholder="' + esc(t("Search")) + '">'
+      : '';
+    const option = (index, name, value) =>
+      '<button type="button" data-guest="' + index + '" aria-pressed="' + (selected === index) + '"><bdi>' +
+      name + '</bdi><bdi translate="no">' + value + '</bdi></button>';
+    const all = choose ? option("", esc(t("All remaining guests")), esc(money(plan.dueMinor))) : '';
+    const rows = plan.guests.map((guest, index) => {
+      const name = '<span translate="no">' + esc(guest.name) + '</span>';
+      const value = guest.paid ? esc(t("Paid")) : esc(money(guest.totalMinor));
+      return choose && !guest.paid ? option(String(index), name, value)
+        : '<div><bdi>' + name + '</bdi><bdi>' + value + '</bdi></div>';
+    });
+    return search + '<div class="cp-guests" role="group" aria-label="' + label + '">' +
+      all + rows.join("") + '<p hidden role="status">' + esc(t("No matches.")) + '</p></div>';
+  }
+  function render(pickGuest = false) {
     if (!dialog) return;
     let body = "";
     const singleTable = plan?.guests?.length === 1 && plan.guests[0].name === 'Table ' + table &&
       !plan.guests[0].paid && plan.guests[0].totalMinor === plan.dueMinor;
     if (plan) {
       body = `<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>`;
-      if (!singleTable) body += `<div class="cp-guests">${plan.guests.map((g) => `<div><span translate="no">${esc(g.name)}</span><span>${g.paid ? esc(t("Paid")) : `<span translate="no">${esc(money(g.totalMinor))}</span>`}</span></div>`).join("")}</div>`;
+      if (!singleTable) body += guestRows();
       if (plan.dueMinor > 0 && !pending)
         body += `
-        ${plan.guests.filter((g) => !g.paid).length > 1 ? `<label>${esc(t("Guest"))}<select id="cp-guest"><option value="">${esc(t("All remaining guests"))}</option>${plan.guests.map((g, i) => (g.paid ? "" : `<option value="${i}" ${selected === String(i) ? "selected" : ""} translate="no">${esc(g.name)} · ${esc(money(g.totalMinor))}</option>`)).join("")}</select></label>` : ""}
         ${method === 'Cash' && plan.methods.length === 1 ? '' : `<div class="cp-methods" role="group" aria-label="${esc(t("Collect payment"))}">${[...plan.methods, ...(plan.methods.length > 1 ? ["Mixed"] : [])].map((m) => `<button type="button" data-method="${esc(m)}" aria-pressed="${method === m}">${esc(t(m === "Mixed" ? "Split payment" : m === "Upi" ? "UPI" : m))}</button>`).join("")}</div>`}
         ${method === "Mixed" ? splitFields() : method === "Cash" ? `<div class="cp-cash-entry"><label>${esc(t("Cash handed over"))}<input id="cp-received" inputmode="decimal" type="text" dir="ltr" maxlength="32" value="${esc(received)}"></label>${cashTools()}</div>` : `<label>${esc(t("Payment reference (optional)"))}<input id="cp-reference" maxlength="100" value="${esc(reference)}"></label>${referenceCheckbox(method)}<label class="cp-confirm"><input type="checkbox" id="cp-verified" ${verified ? "checked" : ""}><span>${esc(t("I verified this payment on the terminal or bank app."))}</span></label>`}
         <p class="cp-help">${esc(t("Confirm only after receiving the money. This does not charge a card or bank account."))}</p>`;
@@ -245,17 +265,18 @@
     }
     if (receipt) {
       const at = new Date(receipt.at);
-      body = `<section class="cp-review cp-receipt"><h3 role="status">${esc(t("Payment recorded"))}</h3><div><span>${esc(t("Total"))}</span><strong translate="no">${esc(money(receipt.amountMinor))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(receipt.method === "Mixed" ? "Split payment" : receipt.method === "Upi" ? "UPI" : receipt.method))}</strong></div>${receipt.method === "Mixed" ? tenderRows(receipt.tenders) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(receipt.changeMinor))}</strong></div>` : receipt.method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong translate="no">${esc(money(receipt.receivedMinor))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong translate="no">${esc(money(receipt.changeMinor))}</strong></div>` : ''}${receipt.reference ? `<div><span>${esc(t("Payment reference (optional)"))}</span><strong translate="no">${esc(receipt.reference)}</strong></div>` : ''}<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>${Number.isFinite(at.getTime()) ? `<p translate="no">${esc(at.toLocaleString())}</p>` : ''}${receipt.staff ? `<p translate="no">${esc(receipt.staff)}</p>` : ''}</section>`;
+      body = `<section class="cp-review cp-receipt"><h3 role="status">${esc(t("Payment recorded"))}${receipt.guestName ? ' · <bdi translate="no">' + esc(receipt.guestName) + '</bdi>' : ''}</h3><div><span>${esc(t("Total"))}</span><strong translate="no">${esc(money(receipt.amountMinor))}</strong></div><div><span>${esc(t("Collect payment"))}</span><strong>${esc(t(receipt.method === "Mixed" ? "Split payment" : receipt.method === "Upi" ? "UPI" : receipt.method))}</strong></div>${receipt.method === "Mixed" ? tenderRows(receipt.tenders) + `<div><span>${esc(t("Change to return"))}</span><strong>${esc(money(receipt.changeMinor))}</strong></div>` : receipt.method === "Cash" ? `<div><span>${esc(t("Amount received"))}</span><strong translate="no">${esc(money(receipt.receivedMinor))}</strong></div><div><span>${esc(t("Change to return"))}</span><strong translate="no">${esc(money(receipt.changeMinor))}</strong></div>` : ''}${receipt.reference ? `<div><span>${esc(t("Payment reference (optional)"))}</span><strong translate="no">${esc(receipt.reference)}</strong></div>` : ''}<div class="cp-balance"><span>${esc(t("Remaining balance"))}</span><strong translate="no">${esc(money(plan.dueMinor))}</strong></div>${Number.isFinite(at.getTime()) ? `<p translate="no">${esc(at.toLocaleString())}</p>` : ''}${receipt.staff ? `<p translate="no">${esc(receipt.staff)}</p>` : ''}</section>`;
     }
-    dialog.innerHTML = `<header><h2>${esc(t("Collect payment"))} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || table)}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
+    dialog.innerHTML = `<header><h2>${esc(t("Collect payment"))} <small translate="no">${singleTable ? esc(t("Table")) + " " : ""}<bdi>${esc(plan?.table || table)}</bdi></small></h2><button type="button" data-action="close" aria-label="${esc(t("Close"))}">×</button></header><div class="cp-body">${body}${error ? `<p class="cp-error" role="status">${esc(t(error))}</p>` : ""}</div><footer><button type="button" data-action="${reviewing ? "back" : "close"}">${esc(t(reviewing ? "Back" : receipt || plan?.dueMinor === 0 ? "Close" : "Cancel"))}</button>${receipt ? (plan?.dueMinor > 0 ? `<button type="button" class="cp-primary" data-action="continue">${esc(t("Continue"))}</button>` : "") : plan?.dueMinor === 0 ? "" : `<button type="button" class="cp-primary" data-action="record" ${busy ? "disabled" : ""}>${esc(t(busy ? "Loading..." : pending || !plan ? "Retry" : reviewing ? "Record payment" : "Continue"))}${plan && !pending ? ` · <span translate="no">${esc(money(amount()))}</span>` : ""}</button>`}</footer>`;
 
     if (busy || pending)
       dialog
-        .querySelectorAll('input,select,[data-method],[data-action="exact-cash"]')
+        .querySelectorAll('input,select,[data-guest],[data-method],[data-action="exact-cash"]')
         .forEach((el) => (el.disabled = true));
     if (!dialog.open || busy) return;
     // Review must never focus Record payment. A held Enter must not commit money.
     const target = dialog.querySelector('.cp-review h3') ||
+      (pickGuest && dialog.querySelector('#cp-filter, [data-guest][aria-pressed=true]')) ||
       dialog.querySelector('#cp-received, #cp-reference') || dialog.querySelector('[data-method][aria-pressed=true]') ||
       dialog.querySelector('footer [data-action=close]');
     if (target?.tagName === 'H3') target.tabIndex = -1;
@@ -292,7 +313,7 @@
             : "Connect to the shop server before collecting payment. You can still take orders offline.";
     } finally {
       busy = false;
-      render();
+      render(true);
       if (!dialog.open && plan && !plan.paidMinor) close();
     }
   }
@@ -364,6 +385,9 @@
       receipt = result.payments?.find(payment => payment.id === result.confirmed) || {
         ...pending.body, changeMinor: pending.body.receivedMinor - pending.body.amountMinor,
       };
+      if (result.dueMinor > 0 && Number.isInteger(pending.body.guest)) {
+        receipt = { ...receipt, guestName: result.guests?.[pending.body.guest]?.name };
+      }
       plan = result;
       pending = null;
       localStorage.removeItem(key);
@@ -418,6 +442,9 @@
   async function close() {
     reviewing = false;
     dialog.close();
+    if (!pending && !busy && plan?.paidMinor > 0 && plan.dueMinor > 0) {
+      window.dispatchEvent(new CustomEvent('captain:payment-paused', { detail:{ branchId, table } }));
+    }
     if (plan && !pending && !busy && plan.paidMinor === 0)
       request("post", root() + "/release", { planId: plan.id, branchId }).catch(
         () => {},
@@ -431,6 +458,14 @@
     style.textContent += `#captain-payments .cp-split fieldset{border:1px solid var(--theme-border-color,#e4e8ee);border-radius:12px;padding:10px 14px;margin-top:16px}#captain-payments .cp-split legend{font-size:15px;font-weight:600;width:auto;padding:0 5px}#captain-payments .cp-split label{font-size:13px;margin:10px 0}`;
     style.textContent += `
       #captain-payments :focus-visible{outline:2px solid var(--theme-text-primary,#172033)!important;outline-offset:2px}
+      #captain-payments .cp-guests{max-height:clamp(106px,28vh,230px);overflow:auto;padding:5px;scroll-padding:5px;margin-bottom:14px}
+      #captain-payments .cp-guests button:not([hidden]),#captain-payments .cp-guests>div:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;text-align:start;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+      #captain-payments .cp-guests [hidden]{display:none}
+      #captain-payments .cp-guests button+button{margin-top:4px}
+      #captain-payments .cp-guests button[aria-pressed=false]{border-color:transparent}
+      #captain-payments .cp-guests button:hover{border-color:currentColor;cursor:pointer}
+      #captain-payments .cp-guests button[aria-pressed=true] bdi:first-child:before{content:'✓ ';font-weight:700}
+      #captain-payments #cp-filter{margin-bottom:8px}
       #captain-payments .cp-cash-entry{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:16px}
       #captain-payments .cp-cash-entry label{flex:1 1 180px;min-width:0;margin:0}
       #captain-payments .cp-cash-entry [data-action=exact-cash]{min-height:52px;max-width:100%}
@@ -456,6 +491,32 @@
     dialog.setAttribute("aria-label", t("Collect payment"));
     document.body.append(dialog);
     dialog.addEventListener('keydown', e => {
+      const filtering = e.target.id === 'cp-filter';
+      if ((filtering || e.target.hasAttribute('data-guest')) && !e.isComposing &&
+          !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const options = [...dialog.querySelectorAll('[data-guest]:not([hidden]):not(:disabled)')];
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const index = options.indexOf(e.target);
+          const next = e.key === 'ArrowDown' ? index + 1 : index < 0 ? options.length - 1 : index - 1;
+          options[(next + options.length) % options.length]?.focus();
+          return;
+        }
+        if (filtering && e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat && options.length === 1) options[0].click();
+          else options[0]?.focus();
+          return;
+        }
+        if (e.key === 'Escape' && dialog.querySelector('#cp-filter')?.value) {
+          e.preventDefault();
+          const filter = dialog.querySelector('#cp-filter');
+          filter.value = '';
+          filter.dispatchEvent(new Event('input', { bubbles:true }));
+          filter.focus();
+          return;
+        }
+      }
       if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.target.id !== 'cp-received' || busy || pending || reviewing || receipt) return;
       e.preventDefault();
@@ -477,10 +538,23 @@
           input.select();
         }
       }
+      const guest = e.target.closest('[data-guest]')?.dataset.guest;
+      if (guest !== undefined && !busy && !pending && !receipt && !reviewing) {
+        if (guest !== selected) {
+          selected = guest;
+          tenderInputs = {};
+          received = receivedDefault();
+          reference = "";
+          verified = false;
+          error = "";
+        }
+        render();
+        return;
+      }
       if (action === "close") close();
       if (action === "back" && !busy) { reviewing = false; render(); }
       if (action === "record" && !receipt) record();
-      if (action === "continue" && !busy) { receipt = null; render(); }
+      if (action === "continue" && !busy) { receipt = null; render(true); }
       const m = e.target.closest("[data-method]")?.dataset.method;
       if (m) {
         method = m;
@@ -494,13 +568,6 @@
         try { localStorage.setItem(referencePreferenceKey(e.target.dataset.printReference), String(e.target.checked)); }
         catch (_) { error = 'Could not remember the receipt preference. Please retry.'; render(); }
       }
-      if (e.target.id === "cp-guest") {
-        selected = e.target.value;
-        tenderInputs = {};
-        received = receivedDefault();
-        verified = false;
-        render();
-      }
       if (e.target.id === "cp-verified") verified = e.target.checked;
     });
     dialog.addEventListener("focusin", (e) => {
@@ -513,6 +580,14 @@
       e.target.select();
     });
     dialog.addEventListener("input", (e) => {
+      if (e.target.id === 'cp-filter') {
+        const needle = e.target.value.trim().toLocaleLowerCase();
+        const list = dialog.querySelector('.cp-guests');
+        for (const row of list.querySelectorAll('button, div'))
+          row.hidden = !row.textContent.toLocaleLowerCase().includes(needle);
+        list.querySelector('[role=status]').hidden = !!list.querySelector('button:not([hidden]), div:not([hidden])');
+        return;
+      }
       if (e.target.dataset.tender && !busy && !pending) {
         const m = e.target.dataset.tender, field = e.target.dataset.field;
         tenderInputs[m] ||= {};

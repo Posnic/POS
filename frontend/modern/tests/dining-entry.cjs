@@ -569,7 +569,75 @@ module.exports = async function diningEntry(page,{db,origin}) {
                             assert.equal(unpaid.tax,0.64);
                             assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),Array(2).fill(String(target.insertedId)));
                             console.log('STATE keyboard cash 100,00 review 19,11 repeated Enter safe, Escape restored input and released unchanged 80,89 bill');
-                            if(process.argv.includes('--review-table-confirm')){
+                            if(process.argv.includes('--review-table-split')){
+                                assert.notEqual(shop.printall,true);
+                                await page.focus('.kv2-order [data-action=split]');
+                                await page.keyboard.press('Enter');
+                                const guests='.kot-workspace-dialog [name=guests]';
+                                await page.waitForSelector(guests+':focus',{timeout:8000});
+                                await page.keyboard.type('2');
+                                await snap('bill-shares');
+                                await page.keyboard.press('Enter');
+                                await page.waitForSelector('[data-guest=""]:focus',{timeout:9000});
+                                await snap('bill-guests');
+                                await page.keyboard.press('ArrowDown');
+                                await page.waitForSelector('[data-guest="0"]:focus',{timeout:3000});
+                                await page.keyboard.press('Enter');
+                                const ids=[];
+                                for(let i=0;i<2;i++){
+                                    await page.waitForSelector('#cp-received:focus',{timeout:5000});
+                                    await page.keyboard.press('Enter');
+                                    await page.waitForSelector('.cp-review h3:focus',{timeout:4000});
+                                    await page.keyboard.press('Tab');
+                                    await page.keyboard.press('Tab');
+                                    await page.waitForSelector('#captain-payments [data-action=record]:focus',{timeout:3000});
+                                    const recorded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/tablePayments/record') &&
+                                        r.request().method()==='POST',{timeout:12000});
+                                    await page.keyboard.press('Enter');
+                                    const result=await (await recorded).json();
+                                    assert.ok(result.confirmed);
+                                    ids.push(result.confirmed);
+                                    assert.deepEqual(result.payments.map(p=>p.id),ids);
+                                    assert.equal(result.guests.length,2);
+                                    assert.equal(result.guests[0].paid,true);
+                                    assert.equal(result.guests[1].paid,i===1);
+                                    assert.equal(result.dueMinor,i===0?result.guests[1].totalMinor:0);
+                                    assert.equal(result.paidMinor+result.dueMinor,8089);
+                                    const saved=await tickets.findOne(filter);
+                                    assert.equal(saved.payment_status,i===0?'Unpaid':'Paid');
+                                    assert.equal(saved.sales_total,80.89);
+                                    assert.equal(saved.tax,0.64);
+                                    assert.deepEqual(saved.captain_payments.map(p=>p.id),ids);
+                                    console.log('STATE split',i,result.paidMinor,result.dueMinor,saved.payment_status);
+                                    if(i===0){
+                                        await page.waitForSelector('.cp-receipt h3:focus',{timeout:5000});
+                                        assert.equal(await page.$eval('.cp-receipt h3 bdi',el=>el.textContent),result.guests[0].name);
+                                        assert.equal(await page.$eval('#captain-payments footer [data-action=close]',el=>el.textContent),'Close');
+                                        await snap('bill-partial');
+                                        assert.equal(await page.$('.kv2-paid'),null);
+                                        await page.keyboard.press('Tab');
+                                        await page.keyboard.press('Tab');
+                                        await page.waitForSelector('#captain-payments [data-action=continue]:focus',{timeout:3000});
+                                        await page.keyboard.press('Enter');
+                                        await page.waitForSelector('#cp-received:focus',{timeout:4000});
+                                        const expected=await page.$eval('#cp-received',el=>el.value);
+                                        assert.equal(Number(expected.replace(',','.')),result.dueMinor/100);
+                                        await page.keyboard.press('Escape');
+                                        await page.waitForSelector(pay+':focus',{timeout:8000});
+                                        assert.ok(await page.$eval('.kv2-order footer',el=>el.textContent.includes('40,44')));
+                                        await snap('bill-paused');
+                                        await page.keyboard.press('Enter');
+                                        await page.waitForSelector('#cp-received:focus',{timeout:7000});
+                                        assert.equal(await page.$eval('#cp-received',el=>el.value),expected);
+                                        assert.equal(await page.$('[data-guest="0"]'),null);
+                                        assert.deepEqual((await tickets.findOne(filter)).captain_payments.map(p=>p.id),ids);
+                                        await snap('bill-reopened');
+                                    }
+                                }
+                                assert.notEqual(ids[0],ids[1]);
+                                await page.waitForSelector('.kv2-paid h2:focus',{timeout:7000});
+                                await snap('bill-settled');
+                            }else if(process.argv.includes('--review-table-confirm')){
                                 assert.notEqual(shop.printall,true);
                                 await page.keyboard.press('Enter');
                                 await page.waitForSelector('#cp-received:focus',{timeout:8000});

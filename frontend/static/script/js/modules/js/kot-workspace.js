@@ -498,7 +498,10 @@
             d.querySelector('[data-allocations]').innerHTML = !byItem || count < 2 || count > 20 ? '' : snapshot.lines.map((line, i) =>
                 '<label>' + esc(line.quantity + ' × ' + line.name) + '<select name="line' + i + '"><option value="all">' + esc(text('Share equally')) + '</option>' + Array.from({ length: count }, (_, g) => '<option value="' + g + '">' + esc(text('Guest') + ' ' + (g + 1)) + '</option>').join('') + '</select></label>').join('');
         }
-        d.querySelector('[name=guests]').onchange = allocations;
+        const guests = d.querySelector('[name=guests]');
+        guests.onchange = allocations;
+        guests.focus();
+        guests.select();
         d.querySelector('[name=mode]').onchange = allocations;
         d.save(async form => {
             const count = Number(form.get('guests'));

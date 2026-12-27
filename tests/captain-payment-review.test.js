@@ -89,6 +89,42 @@ test('split cash UPI and card is reviewed and retried as one immutable payment',
  w.document.querySelector('[data-action=back]').click();assert.equal(w.document.querySelector('[data-tender=Cash][data-field=amount]').value,'500');w.document.querySelector('[data-action=record]').click();w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.equal(records.length,1);assert.equal(records[0].method,'Mixed');assert.equal(records[0].receivedMinor,110000);assert.deepEqual(records[0].tenders.map(t=>t.amountMinor),[50000,30000,20000]);
  fail=false;w.document.querySelector('[data-action=record]').click();await new Promise(r=>setImmediate(r));assert.deepEqual(records[1],records[0]);assert.match(w.document.querySelector('.cp-receipt').textContent,/UPI/);assert.equal(w.document.querySelector('[data-action=record]'),null);dom.window.close();
 });
+test('large guest list browses and filters without changing the payer until confirmed',async t=>{
+ const dom=new JSDOM('<body></body>',{url:'https://shop.invalid',runScripts:'outside-only'});
+ const w=dom.window,doc=w.document,requests=[];
+ t.after(()=>w.close());
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+ const guests=Array.from({length:12},(_,i)=>({name:'Guest '+(i+1),totalMinor:100,paid:i===0}));
+ const plan={id:'plan',table:'99',currency:'€',currencyDigits:2,dueMinor:1100,paidMinor:100,enabled:true,
+   methods:['Cash'],guests};
+ w.PosnicPro={local:{get:()=> 'branch'},post:(o,ok)=>{requests.push(o.url);ok(plan);}};
+ for(const f of ['captain-money.js','captain-payments.js'])w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core',f),'utf8'));
+ const get=s=>doc.querySelector(s);
+ const type=v=>{const el=get('#cp-filter');el.value=v;el.dispatchEvent(new w.Event('input',{bubbles:true}));};
+ const press=key=>doc.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+ await w.CaptainPayments.open('99');
+ assert.equal(doc.activeElement,get('#cp-filter'));
+ assert.equal(doc.querySelectorAll('[data-guest]').length,12);
+ assert.equal(get('[data-guest="0"]'),null);
+ type('eST 1');press('ArrowDown');
+ assert.equal(doc.activeElement.dataset.guest,'9');
+ press('ArrowDown');assert.equal(doc.activeElement.dataset.guest,'10');
+ press('Escape');assert.equal(doc.activeElement,get('#cp-filter'));
+ assert.equal(get('#cp-filter').value,'');
+ assert.equal(get('[data-guest][aria-pressed=true]').dataset.guest,'');
+ type('No such guest');
+ assert.equal(get('.cp-guests [role=status]').hidden,false);
+ press('Enter');assert.equal(doc.activeElement,get('#cp-filter'));
+ type('EsT 12');press('Enter');
+ assert.equal(get('[data-guest][aria-pressed=true]').dataset.guest,'11');
+ assert.equal(doc.activeElement,get('#cp-received'));
+ assert.equal(Number(doc.activeElement.value),1);
+ get('[data-guest="4"] span').click();
+ assert.equal(get('[data-guest][aria-pressed=true]').dataset.guest,'4');
+ assert.equal(requests.length,1);
+});
+
 test('regional cash keeps review separate and rejects ambiguous split amounts before recording', async t=>{
  const dom=new JSDOM('<html lang="de-DE"><body></body></html>',{url:'https://shop.invalid',runScripts:'outside-only'});
  const w=dom.window,doc=w.document,requests=[];

@@ -443,6 +443,38 @@ test('kitchen payment success dismisses the receipt in favour of a message and a
  assert.ok(h.errors.includes('Payment recorded · Change to return: ₹20.00'));assert.ok(h.effects.includes('payment'));h.close();
 });
 
+test('visible Split payment opens the selected unpaid table once and is absent when paid',async()=>{
+ const h=setup();
+ try {
+  const calls=[];
+  h.w.CaptainPayments={open:()=>assert.fail('must review shares first')};
+  h.w.PosnicPro.kotWorkspace.split=async key=>calls.push(key);
+  h.app.showDataTablePage();await flush();await h.click('table');
+  await h.click('split');
+  assert.deepEqual(calls,[h.sale.table_number]);
+  h.sale.payment_status='Paid';await h.app.refresh();
+  assert.equal(h.w.document.querySelector('.kv2-order [data-action=split]'),null);
+ } finally {h.close();}
+});
+
+test('a paused split refreshes only the matching table and puts the unpaid balance beside Pay',async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();await h.click('table');
+  const doc=h.w.document;
+  Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{get:()=>doc.body});
+  const pause=(branchId,table)=>h.w.dispatchEvent(new h.w.CustomEvent('captain:payment-paused',{detail:{branchId,table}}));
+  const start=h.calls.length;
+  pause('other','6');pause('b','7');await flush();
+  assert.equal(h.calls.length,start);
+  Object.assign(h.sale,{partial_check:true,payment_pending:40.44,paid_amount:40.45,sales_total:80.89});
+  pause('b','6');await flush();
+  assert.equal(doc.activeElement,doc.querySelector('.kv2-order [data-action=pay]'));
+  assert.match(doc.querySelector('.kv2-order footer').textContent,/Remaining balance.*40[.,]44/);
+  assert.match(doc.querySelector('.kv2-bill-summary').textContent,/Total.*80[.,]89.*Paid.*40[.,]45/);
+ }finally{h.close();}
+});
+
 test('partial collection keeps Continue, final collection shows change once and focuses the receipt',async()=>{
  const h=setup();
  try {
