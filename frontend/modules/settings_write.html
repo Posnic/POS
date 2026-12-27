@@ -1036,10 +1036,6 @@
                         <button type="button" class="btn btn-round btn-primary-rgba click-action-button adjuce_left" data-toggle="tooltip" title="Filter" data-t-title="lang_filter">
                             <i class="feather icon-filter" aria-hidden="true"></i>
                         </button>
-                        <a data-module="expense" data-access="write" href='#/expenses/new' onClick="PosnicPro.expenses.addExpensesButton();" class="btn btn-primary-rgba dash_sale_count add_new_tooltip" data-toggle="tooltip" title="New Entry" data-t-title="lang_new_entry">
-                            <i class="feather icon-plus mr-2"></i>
-                            <lang class="lang_addvariant_title">New</lang>
-                        </a>                       
                     </div>
                 </div>                        
             </div> 
@@ -1060,6 +1056,14 @@
         </div>
     </div>
 
+    <!-- Settings hides embedded breadcrumbs and the empty ledger hides its
+         table header. Keep the write-gated entry action outside both. -->
+    <div class="d-flex justify-content-end mb-2">
+        <a data-module="expense" data-access="write" href='#/expenses/new' onClick="PosnicPro.expenses.addExpensesButton();" class="btn btn-primary" title="New Entry" data-t-title="lang_new_entry">
+            <i class="feather icon-plus mr-2"></i>
+            <lang class="lang_addvariant_title">New</lang>
+        </a>
+    </div>
     <!-- Start Contentbar -->
     <div class="contentbar">
         <!-- Start row -->
