@@ -5798,7 +5798,7 @@ $(function () {
         const invoiceRows=report.periodList||report.outstanding||report.entries.some(row=>row.invoiceNumber);
         if(invoiceRows)wrap.addClass('assist-invoice-receipts');
         const table=$('<table>').appendTo(wrap), head=$('<tr>').appendTo($('<thead>').appendTo(table));
-        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList && !report.outstanding?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total'),...(report.outstanding?[i18n.t('lang_balance_due_2','Balance due')]:[])])$('<th scope="col">').text(label).appendTo(head);
+        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList && !report.outstanding?[i18n.t('lang_payment','Payment')]:[]),i18n.t('lang_total','Total'),...(report.outstanding?[i18n.t('lang_balance_due_2','Balance due')]:[])])$('<th scope="col">').text(label).appendTo(head);
         const body=$('<tbody>').appendTo(table);
         for(const row of report.entries){
             const tr=$('<tr>').appendTo(body),receipt=$('<td>').appendTo(tr);
