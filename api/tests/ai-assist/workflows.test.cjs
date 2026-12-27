@@ -9162,6 +9162,16 @@ test('last weekday sales use outlet midnight and preserve the requested report a
     {...bill(sunday,222),payment_status:'Cancelled'},
   ];
   await db.collection('sales').insertMany(sales);
+  for (const question of [
+    'What were the sales figures from last Sunday alone?',
+    'How much did we sell last Sunday alone?',
+    'Show me the sales numbers from last Sunday.',
+  ]) {
+    const result = await ask(question);
+    assert.equal(result.intent, 'recorded_total');
+    assert.match(result.answer, /Sunday .*INR 115\.00 across 2 bills/);
+  }
+  assert.equal((await ask('How much did we sell last Sunday and today?')).intent, 'clarification');
   const first=await ask('Show sales for last Sunday only.');
   assert.equal(first.intent,'recorded_total');
   assert.match(first.answer,/Sunday .*INR 115\.00 across 2 bills/);

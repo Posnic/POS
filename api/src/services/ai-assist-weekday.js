@@ -20,7 +20,7 @@ const measures = [
   ],
   [
     'recorded_total',
-    /^(?:(?:show|give|tell|calculate|check|what were|what was|what is) (?:me )?)?(?:(?:our|my|the) )?(?:total )?(?:sales(?: total)?|revenue|turnover)$|^how much did (?:we|i) sell$/,
+    /^(?:(?:show|give|tell|calculate|check|what were|what was|what is) (?:me )?)?(?:(?:our|my|the) )?(?:total )?(?:sales(?: (?:total|figures|numbers))?|revenue|turnover)$|^how much did (?:we|i) sell$/,
   ],
   [
     'receipt_average',
@@ -40,7 +40,7 @@ function clean(input) {
     .trim()
     .replace(/^please /, '')
     .replace(/[?.!]+$/, '')
-    .replace(/ only$/, '');
+    .replace(/ (?:only|alone)$/, '');
 }
 function sameDayMeasure(text) {
   const subject = text
@@ -124,7 +124,7 @@ function request(input, previous) {
       ...(previous.intent === 'recent_sales' && { recent: { periodList: true } }),
     };
   if (
-    /\b(?:sales|profit|revenue|turnover|bills|receipts|cogs)\b/.test(text) &&
+    /\b(?:sales|sell|sold|profit|revenue|turnover|bills|receipts|cogs)\b/.test(text) &&
     !/\b(?:customer|employee|cashier|supplier|product|sku|staff|every|schedule|send|remind|add|edit|delete)\b/.test(
       text
     )
