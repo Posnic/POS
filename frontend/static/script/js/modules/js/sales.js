@@ -720,6 +720,7 @@ PosnicPro.sales = {
         PosnicPro.listFilter.mount({
             onRefresh: function () { return PosnicPro.sales.loadHistory(); },
             key: 'sales',
+            shopTime: true,
             onClear: function () { PosnicPro.sales._saleFacets = {}; },
             primaryControls: function (row, state, filterButton) {
                 var self = PosnicPro.sales;
