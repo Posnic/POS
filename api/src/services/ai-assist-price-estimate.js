@@ -1289,7 +1289,9 @@ async function fromChat(req, question, prefs, selected) {
   const simulation =
     readPrice && (taxComparison.parse(text, true) || (await clarification.request(req, text)));
   let comparison = simulation?.scenario || selected?.comparison;
-  const detail = readPrice && (simulation?.prompt || productPrice.productPriceQuestion(text));
+  const count =
+    readPrice && !simulation && req.body.conversation_id && productPrice.possibleCount(text);
+  let detail = readPrice && (simulation?.prompt || productPrice.productPriceQuestion(text));
   if (detail) text = detail;
   const why =
     readPrice &&
@@ -1736,9 +1738,22 @@ async function fromChat(req, question, prefs, selected) {
         response.answer = response.summary = 'No eligible variant found for this quantity.';
       }
     } else {
-      const draft = await drafts.prepare(model, { lines_text: lines }, true, 'pos', {
-        requireStock: false,
-      });
+      const quoteLines = (lines_text) =>
+        drafts.prepare(model, { lines_text }, true, 'pos', { requireStock: false });
+      let draft;
+      try {
+        draft = await quoteLines(lines);
+      } catch (error) {
+        if (!count || follow || error.picker?.query !== count || error.picker.choices.length)
+          throw error;
+        const last = await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        });
+        const id = require('./ai-assist-product-context').productForRead(req, last);
+        if (!/^[a-f0-9]{24}$/i.test(id)) throw error;
+        draft = await quoteLines(count + ' x @item:' + id);
+        detail = true;
+      }
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
       const quote = priceBasket(branch, draft.lines);
       const { currency, header, tax, rows } = quote;

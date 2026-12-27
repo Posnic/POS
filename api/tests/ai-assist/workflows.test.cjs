@@ -5815,6 +5815,61 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog follow-ups quote the current item without shadowing numeric codes', async () => {
+  const { read } = await taxCorrectionFixture();
+  const made = await ask('add coke to the items price 40rs plus tax');
+  assert.match(made.answer, /18% default tax/);
+  const before = await read();
+  const chat = question => post('ask', { question, conversation_id: made.conversation_id });
+  for (const [question, expected] of [
+    ['what will customer pay?', '47.20'],
+    ['what is its selling price?', '47.20'],
+    ['is it inclusive or exclusive?', '47.20'],
+    ['what would 2 cost including tax?', '94.40'],
+    ['how much tax for 3?', '141.60'],
+    ['what is the price for 5?', '236.00'],
+    ['what is the total for 2 including GST?', '94.40'],
+  ]) {
+    await chat('we have coke already ?');
+    const reply = await chat(question);
+    assert.equal(reply.intent, 'price_estimate', question);
+    assert.match(reply.answer, /coke .*INR 40\.00 plus 18% tax/i);
+    assert.ok(reply.answer.endsWith('Total INR ' + expected + '.'), reply.answer);
+    assert.ok(!reply.proposal && !reply.cash_review && !reply.action);
+  }
+  assert.equal((await ask('what is the price for 5?')).intent, 'price_estimate_help');
+  await item('5', { name: 'Tea', selling_price: 30 });
+  await chat('we have coke already ?');
+  const code = await chat('what is the price for 5?');
+  assert.match(code.answer, /INR 30\.00/);
+  assert.deepEqual(await read(), before);
+  assert.equal(await db.collection('sales').countDocuments(scope), 0);
+});
+
+test('catalog follow-ups keep shorthand price edits behind approval even in auto mode', async () => {
+  const { read } = await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const before = await read();
+  let review;
+  for (const question of ['make it 45', 'set the price to 45', 'change it to 45rs']) {
+    const found = await ask('we have coke already ?');
+    review = await post('ask', { question, conversation_id: found.conversation_id });
+    assert.equal(review.intent, 'catalog_review');
+    assert.equal(review.catalog_kind, 'price');
+    assert.match(review.answer, /coke .*from INR 40 to INR 45/i);
+    assert.deepEqual(await read(), before);
+  }
+  const confirm = 'reviews/' + review.proposal + '/confirm';
+  const receipt = await post(confirm);
+  const saved = await read();
+  assert.equal(saved.selling_price, 45);
+  assert.equal(saved.available_quantity, before.available_quantity);
+  assert.equal(saved.tax, before.tax);
+  const replay = await post(confirm);
+  assert.equal(replay.answer, receipt.answer);
+  assert.deepEqual(await read(), saved);
+});
+
 test('catalog tax dialogue keeps manual prices readable with and without currency',async()=>{
   cloud=false;
   const before=await db.collection('items').countDocuments(scope);
