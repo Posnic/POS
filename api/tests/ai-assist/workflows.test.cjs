@@ -14569,6 +14569,9 @@ test('short page directions distinguish how to find stock from a live stock requ
     cloud=edition;
     for(const [question,pattern] of [
       ['Where is the reorder list?',/^Open Low Stock/],
+      ['Where is the list of items below their reorder levels?',/below the reorder point/],
+      ['Where can we see a list of products at their reorder points?',/equal to the reorder point/],
+      ['How do I find the list of items at or below their stock alert levels?',/^Open Low Stock/],
       ['Where can I check items below reorder level?',/below the reorder point/],
       ['Where can we see products at their reorder points?',/equal to the reorder point/],
       ['How can I restock an item?',/^Open Low Stock/],
@@ -14611,7 +14614,7 @@ test('short page directions distinguish how to find stock from a live stock requ
   }
   assert.equal((await ask('Show low stock')).intent,'low_stock');
   const directory=require('../../src/services/assist-directory');
-  for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
+  for(const question of ['How do I change the low stock alert?', 'Where is the list of products below their reorder levels at Outlet 2?', 'Where is the list of items below minimum stock yesterday?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
     assert.equal(await directory.answer({},question),null);
 });
 test('mobile report directions offer live stock only in the active authorized outlet',async()=>{
