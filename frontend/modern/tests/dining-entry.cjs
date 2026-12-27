@@ -560,6 +560,16 @@ module.exports = async function diningEntry(page,{db,origin}) {
     console.log('STATE second ticket ready after document load ms',Date.now()-readyAt);
     await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
     console.log('STATE second ticket focus confirmed ms',Date.now()-readyAt);
+    const reads=await page.evaluate(id=>{
+        const resources=performance.getEntriesByType('resource');
+        const matches=path=>resources.filter(entry=>new URL(entry.name).pathname.endsWith('/'+path));
+        const list=matches('sales').find(entry=>new URL(entry.name).searchParams.get('limit')==='1000');
+        const detail=matches('sales/'+id);
+        return {list:!!list,details:detail.length,
+            overlap:!!list && !!detail.length && detail[0].startTime<list.responseEnd};
+    },String(target.insertedId));
+    console.log('STATE ticket reads',JSON.stringify(reads));
+    assert.ok(reads.overlap,'selected ticket read starts before the list finishes');
     // A direct ticket skips report work. Opening reports later must still
     // initialize the filters and restore the signed-in branch before use.
     const reports=await page.evaluate(async()=>{

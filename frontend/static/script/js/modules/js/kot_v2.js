@@ -15,9 +15,9 @@
             root()?.style.display === 'block';
     }
 
-    function showSettingsStatus(message, retry = false) {
+    function showSettingsStatus(message, retry = false, actionName = 'retrySettings') {
         const back = fromTableFinder() ? button(P.i18n.t('lang_back', 'Back'), 'finderBack', 'aria-keyshortcuts="Escape"') : '';
-        const action = retry ? button(P.i18n.t('lang_retry', 'Retry'), 'retrySettings') : '';
+        const action = retry ? button(P.i18n.t('lang_retry', 'Retry'), actionName) : '';
         root().innerHTML = `<div class="kv2-heading">${back}<h1>${esc(P.i18n.t('lang_table_orders', 'Table orders'))}</h1></div>
             <p role="status">${esc(message)}</p>${action}`;
     }
@@ -283,20 +283,36 @@
         state.paymentMessage = '';
         state.expanded = false;
         state.filter = 'active';
-        render();
-        if (!saleId || !fromTableFinder()) return void run(refresh);
+        if (!saleId || !fromTableFinder()) {
+            render();
+            return void run(refresh);
+        }
+        run(()=>loadFinderTicket(saleId));
+    }
+    async function loadFinderTicket(saleId) {
         const hash = location.hash;
+        const scope = scopeKey();
+        showSettingsStatus(P.i18n.t('lang_loading_3', 'Loading…'));
+        const loading = root().querySelector('[role=status]');
+        loading.dataset.ticketStatus = 'loading';
         const initial = document.activeElement;
-        run(async () => {
+        try {
             await refresh(saleId);
-            // An extra scanner Enter must not invoke a ticket action. Give the
-            // verified title focus once, unless staff already moved elsewhere.
-            if (location.hash !== hash || !root()?.offsetParent || !fromTableFinder() ||
-                (String(state.sale?._id) !== String(saleId) && !root().querySelector('.kv2-unavailable')) ||
-                (document.activeElement !== document.body && document.activeElement !== initial) ||
-                document.querySelector('dialog[open],.modal.show,#posnic-lock.is-open')) return;
-            focusFinderTicket();
-        });
+        } catch (error) {
+            if (!loading.isConnected || loading.dataset.ticketStatus !== 'loading' ||
+                location.hash !== hash || scope !== scopeKey() || !fromTableFinder() ||
+                state.selected !== saleId || root()?.style.display !== 'block') return;
+            showSettingsStatus(P.i18n.t('lang_refresh_failed_try_again', 'Refresh failed. Try again.'), true, 'retryTicket');
+            root().querySelector('[role=status]').dataset.ticketStatus = 'failed';
+            return;
+        }
+        // An extra scanner Enter must not invoke a ticket action. Give the
+        // verified title focus once, unless staff already moved elsewhere.
+        if (location.hash !== hash || !root()?.offsetParent || !fromTableFinder() ||
+            (String(state.sale?._id) !== String(saleId) && !root().querySelector('.kv2-unavailable')) ||
+            (document.activeElement !== document.body && document.activeElement !== initial) ||
+            document.querySelector('dialog[open],.modal.show,#posnic-lock.is-open')) return;
+        focusFinderTicket();
     }
     function focusFinderTicket() {
         const title = root().querySelector('.kv2-order header h2');
@@ -348,13 +364,20 @@
     const activeTakeaway = sale => isTakeaway(sale) && sale.floor_lifecycle === true && !sale.floor_closed_at && !['Cancelled'].includes(sale.payment_status) && ['KOT', 'Add', 'Edit'].includes(sale.sale_process);
     async function refresh(finderId = null) {
         const generation = ++state.generation;
-        const [floor, list] = await Promise.all([
-            api('get', 'captain/v1/tables', { branchId: branch() }),
+        // Only an explicit finder link may overlap these three scoped reads.
+        // A saved draft and the normal floor still follow their own selection.
+        const direct = finderId && finderId === state.selected && fromTableFinder() &&
+            /^[a-f0-9]{24}$/i.test(finderId);
+        const timeout = direct ? 10000 : 0;
+        const [floor, list, detail] = await Promise.all([
+            api('get', 'captain/v1/tables', { branchId: branch() }, timeout),
             api('get', 'sales', {
                 page: 1,
                 limit: 1000,
                 filters: JSON.stringify(activeOrderFilter()),
-            }),
+            }, timeout),
+            direct ? api('get', 'sales/' + finderId, undefined, timeout)
+                .then(sale => ({sale}), error => ({error})) : null,
         ]);
         if (generation !== state.generation) return;
         P.restaurantFeedback?.apply(floor.orderFeedback, branch());
@@ -367,19 +390,27 @@
                 page: ++page,
                 limit: 1000,
                 filters: JSON.stringify(activeOrderFilter()),
-            });
+            }, timeout);
             if (generation !== state.generation) return;
             if (!more.list?.length) break;
             state.sales.push(...more.list);
         }
         const requested = state.selected;
         const finder = finderId && requested === finderId && fromTableFinder();
-        if (!state.draft && !state.sales.some((sale) => String(sale._id) === String(state.selected))) {
+        const listed = state.sales.find(sale => String(sale._id) === String(requested));
+        if (!state.draft && !listed) {
             state.selected = null;
             state.sale = null;
         }
         if (state.selected) {
-            const sale = await api('get', 'sales/' + encodeURIComponent(state.selected));
+            if (finder && detail?.error) throw detail.error;
+            let sale = finder ? detail?.sale : null;
+            // Concurrent reads may describe different moments. Only reuse a
+            // detail that agrees with the active list on a known revision.
+            const revision = order => order?.order_revision || order?.updated_date;
+            if (!sale || !revision(listed) || revision(listed) !== revision(sale)) {
+                sale = await api('get', 'sales/' + encodeURIComponent(state.selected), undefined, timeout);
+            }
             if (generation !== state.generation) return;
             // The floor list and detail can straddle a settlement on another till.
             // Do not expose actions for a closed ticket or a different record.
@@ -1475,10 +1506,24 @@ default: return text; } };
     async function onClick(e) {
         const b = e.target.closest('[data-action]');
         if (!b || b.disabled || b.getAttribute('aria-busy') === 'true') return;
+        // Back remains available during this read-only wait. Never bypass
+        // the busy guard for sends, payments or another operation.
+        const status = root()?.querySelector('[data-ticket-status]');
+        if (status && b.dataset.action === 'finderBack' && b.isConnected && fromTableFinder()) {
+            if (status.dataset.ticketStatus === 'leaving') return;
+            status.dataset.ticketStatus = 'leaving';
+            state.generation++;
+            window.history.back();
+            return;
+        }
         await run(async () => {
             const a = b.dataset.action,
                 s = state.sale;
             if (['discard', 'qty', 'removeDraft', 'draftNote'].includes(a) && pendingSendReview()) return;
+            if (a === 'retryTicket') {
+                if (b.isConnected && state.selected && fromTableFinder()) await loadFinderTicket(state.selected);
+                return;
+            }
             if (a === 'retrySettings') {
                 const pending = waitingForSettings;
                 if (!pending || !currentEntry(pending) || !b.isConnected) return;
@@ -1736,7 +1781,14 @@ default: return text; } };
     document.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.shiftKey ||
             !root()?.offsetParent || document.querySelector('dialog[open],.modal.show,.sidebarview,.sidebarshow,.swal2-show,#posnic-lock.is-open,.select2-container--open')) return;
-        if (state.busy || activeScope !== scopeKey()) return;
+        if (activeScope !== scopeKey()) return;
+        if (!e.ctrlKey && e.key === 'Escape' && root().querySelector('[data-ticket-status]') &&
+            (e.target === document.body || root().contains(e.target)) && fromTableFinder()) {
+            e.preventDefault();
+            root().querySelector('[data-action="finderBack"]')?.click();
+            return;
+        }
+        if (state.busy) return;
         if (!e.ctrlKey && e.key === 'Escape') {
             if (e.target.id === 'kv2-search' && !e.target.value && emptyRound &&
                 state.draft && !state.draft.items.length && JSON.stringify(state.draft) === emptyRound) {

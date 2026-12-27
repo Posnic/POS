@@ -723,6 +723,75 @@ test('F2 uses the selected ticket, empty Escape returns to it and nonempty round
     assert.equal(h.calls.some(c=>c.method==='post'),false);
 });
 
+test('finder overlaps reads but shows no ticket actions before membership and revision checks',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app,sale}=h,doc=w.document;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    const requests=[];
+    w.PosnicPro.get=(o,done,fail)=>requests.push({url:o.url,done,fail});
+    app.showDataTablePage(sale._id);
+    const details=()=>requests.filter(r=>r.url==='sales/'+sale._id);
+    assert.equal(details().length,1);
+    assert.equal(doc.querySelector('#kot_v2 [data-action=new]'),null);
+    details()[0].done(sale);
+    await flush();
+    assert.equal(app.state.sale,null);
+    const changed={...sale,updated_date:'2026-10-05T07:00:00Z',sales_total:120};
+    requests.find(r=>r.url==='sales').done({list:[changed],total:1});
+    requests.find(r=>r.url==='captain/v1/tables').done({tables:[]});
+    await flush();
+    assert.equal(details().length,2);
+    assert.equal(app.state.sale,null);
+    details()[1].done(changed);
+    await flush();
+    assert.equal(app.state.sale.sales_total,120);
+    assert.ok(doc.querySelector('.kv2-order [data-action=add]'));
+});
+
+test('Escape can leave a slow finder read and late results cannot reopen the bill',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app,sale}=h,doc=w.document;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    let returned=0;
+    w.history.back=()=>returned++;
+    const get=w.PosnicPro.get;
+    let finish;
+    w.PosnicPro.get=(o,done,fail)=>{
+        assert.equal(o.timeout,10000);
+        if(o.url==='sales/'+sale._id)finish=()=>done(sale);
+        else get(o,done,fail);
+    };
+    app.showDataTablePage(sale._id);
+    Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{value:doc.body});
+    for(let i=0;i<2;i++)doc.body.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    assert.equal(returned,1);
+    finish();
+    await flush();
+    assert.equal(app.state.sale,null);
+    assert.equal(doc.querySelector('.kv2-order'),null);
+});
+
+test('a failed finder read keeps the bill available to retry without a new order',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app,sale}=h,doc=w.document;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    const get=w.PosnicPro.get;
+    w.PosnicPro.get=(o,done,fail)=>o.url==='sales/'+sale._id?fail({status:503}):get(o,done,fail);
+    app.showDataTablePage(sale._id);
+    await flush();
+    assert.ok(doc.querySelector('[data-action=retryTicket]'));
+    assert.equal(doc.querySelector('#kot_v2 [data-action=new]'),null);
+    assert.equal(app.state.sale,null);
+    w.PosnicPro.get=get;
+    await h.click('retryTicket');
+    assert.equal(app.state.sale._id,sale._id);
+    assert.equal(app.state.draft,null);
+    assert.ok(h.calls.every(c=>c.method==='get'));
+});
+
 test('a table lost between list and detail offers Escape instead of order actions',async t=>{
     for(const change of [{payment_status:'Paid'},{floor_closed_at:new Date()},{order_state:'rejected'},
         {order_state:'cancelled'},{_id:'other'},{dine_type:'Take away'}]){
