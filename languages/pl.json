@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Dowolna kwota",
+  "lang_record_sale": "Zarejestruj sprzedaż",
+  "lang_quick_default_name": "Domyślna nazwa towaru",
+  "lang_quick_default_method": "Domyślna metoda płatności",
+  "lang_select_payment_methods": "Wybierz metody płatności",
   "lang_invoice_caption": "Dziękujemy za zakup! Oto faktura.",
   "lang_invoice_attachment": "Załącznik PDF",
   "lang_invoice_pdf_link": "Link do pobrania PDF",

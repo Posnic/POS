@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "ഇഷ്ടമുള്ള തുക",
+  "lang_record_sale": "വിൽപ്പന രേഖപ്പെടുത്തുക",
+  "lang_quick_default_name": "ഇനത്തിന്റെ ഡിഫോൾട്ട് പേര്",
+  "lang_quick_default_method": "ഡിഫോൾട്ട് പണമടയ്ക്കൽ രീതി",
+  "lang_select_payment_methods": "പേയ്മെന്റ് രീതികൾ തിരഞ്ഞെടുക്കുക",
   "lang_invoice_caption": "വാങ്ങിയതിന് നന്ദി! ഇതാ നിങ്ങളുടെ ബിൽ.",
   "lang_invoice_attachment": "അറ്റാച്ച് ചെയ്ത PDF",
   "lang_invoice_pdf_link": "PDF ഡൗൺലോഡ് ലിങ്ക്",

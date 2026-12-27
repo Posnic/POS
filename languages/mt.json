@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Ammont personalizzat",
+  "lang_record_sale": "Irreġistra bejgħ",
+  "lang_quick_default_name": "Isem predefinit tal-oġġett",
+  "lang_quick_default_method": "Metodu ta’ ħlas predefinit",
+  "lang_select_payment_methods": "Agħżel metodi ta' ħlas",
   "lang_invoice_caption": "Grazzi tax-xiri tiegħek! Hawn il-fattura tiegħek.",
   "lang_invoice_attachment": "PDF mehmuż",
   "lang_invoice_pdf_link": "Link biex tniżżel il-PDF",

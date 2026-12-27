@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "مبلغ دلخواه",
+  "lang_record_sale": "ثبت فروش",
+  "lang_quick_default_name": "نام پیش‌فرض کالا",
+  "lang_quick_default_method": "روش پرداخت پیش‌فرض",
+  "lang_select_payment_methods": "روش های پرداخت را انتخاب کنید",
   "lang_invoice_caption": "از خرید شما متشکریم! این هم فاکتور شما.",
   "lang_invoice_attachment": "پیوست PDF",
   "lang_invoice_pdf_link": "پیوند دانلود PDF",

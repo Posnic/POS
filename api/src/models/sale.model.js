@@ -473,6 +473,8 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    cash_received: Number,
+    change_due: Number,
     payment_mode: {
       type: String,
       default: 'Cash',

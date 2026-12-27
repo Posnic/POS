@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "मनाप्रमाणे रक्कम",
+  "lang_record_sale": "विक्री नोंदवा",
+  "lang_quick_default_name": "वस्तूचे डीफॉल्ट नाव",
+  "lang_quick_default_method": "पैसे देण्याची डीफॉल्ट पद्धत",
+  "lang_select_payment_methods": "देय पद्धती निवड",
   "lang_invoice_caption": "खरेदीबद्दल धन्यवाद! हे तुमचे बिल आहे.",
   "lang_invoice_attachment": "जोडलेली PDF",
   "lang_invoice_pdf_link": "PDF डाउनलोड लिंक",

@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Shumë e personalizuar",
+  "lang_record_sale": "Regjistro shitjen",
+  "lang_quick_default_name": "Emri i parazgjedhur i artikullit",
+  "lang_quick_default_method": "Mënyra e parazgjedhur e pagesës",
+  "lang_select_payment_methods": "Zgjidh metodat e pagesës",
   "lang_invoice_caption": "Faleminderit për blerjen! Ja fatura juaj.",
   "lang_invoice_attachment": "PDF i bashkëngjitur",
   "lang_invoice_pdf_link": "Lidhja për shkarkimin e PDF-së",

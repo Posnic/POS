@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Özel tutar",
+  "lang_record_sale": "Satışı kaydet",
+  "lang_quick_default_name": "Varsayılan ürün adı",
+  "lang_quick_default_method": "Varsayılan ödeme yöntemi",
+  "lang_select_payment_methods": "Ödeme yöntemlerini seçin",
   "lang_invoice_caption": "Alışverişiniz için teşekkürler! İşte faturanız.",
   "lang_invoice_attachment": "PDF eki",
   "lang_invoice_pdf_link": "PDF indirme bağlantısı",

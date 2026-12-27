@@ -5099,6 +5099,16 @@ class SalesRepository {
         (typeof payload.discount_description === 'string' ? payload.discount_description : null);
 
       const originalSaleItems = Array.isArray(saleDocument.items) ? saleDocument.items : [];
+      // Only a persisted receipt line can authorize a non-catalogue refund.
+      const amountId = require('../services/quick-sale').identity(saleDocument.license);
+      const savedAmount = (item) =>
+        String(item.item_id || item.item || item.id) === amountId &&
+        originalSaleItems.find(
+          (line) =>
+            line.item_status === 'instant' &&
+            String(line.item_id) === amountId &&
+            normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
+        );
 
       const itemsSale = [];
 
@@ -5114,7 +5124,7 @@ class SalesRepository {
           ...(licenseId ? { license: licenseId } : {}),
         };
 
-        const itemDoc = await itemsCollection.findOne(itemFilter);
+        const itemDoc = savedAmount(item) || (await itemsCollection.findOne(itemFilter));
         if (!itemDoc) {
           continue;
         }
@@ -5229,7 +5239,7 @@ class SalesRepository {
           ...(licenseId ? { license: licenseId } : {}),
         };
 
-        const itemDoc = await itemsCollection.findOne(itemFilter);
+        const itemDoc = savedAmount(item) || (await itemsCollection.findOne(itemFilter));
         if (!itemDoc) {
           continue;
         }
@@ -5443,6 +5453,7 @@ class SalesRepository {
         const stockLogsRepository = new StockLogsRepository();
 
         for (const item of returnItems) {
+          if (savedAmount(item)) continue;
           const rawItemId = item.item_id || item.item || item.id;
           if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
             continue;

@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "ಇಚ್ಛೆಯ ಮೊತ್ತ",
+  "lang_record_sale": "ಮಾರಾಟ ದಾಖಲಿಸಿ",
+  "lang_quick_default_name": "ಪೂರ್ವನಿಯೋಜಿತ ವಸ್ತುವಿನ ಹೆಸರು",
+  "lang_quick_default_method": "ಪೂರ್ವನಿಯೋಜಿತ ಪಾವತಿ ವಿಧಾನ",
+  "lang_select_payment_methods": "ಪಾವತಿ ವಿಧಾನಗಳನ್ನು ಆಯ್ಕೆ ಮಾಡಿ",
   "lang_invoice_caption": "ಖರೀದಿಗೆ ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಬಿಲ್ ಇಲ್ಲಿದೆ.",
   "lang_invoice_attachment": "ಲಗತ್ತಿಸಿದ PDF",
   "lang_invoice_pdf_link": "PDF ಡೌನ್‌ಲೋಡ್ ಲಿಂಕ್",

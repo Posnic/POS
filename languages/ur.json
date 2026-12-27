@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "حسبِ منشا رقم",
+  "lang_record_sale": "فروخت درج کریں",
+  "lang_quick_default_name": "آئٹم کا طے شدہ نام",
+  "lang_quick_default_method": "ادائیگی کا طے شدہ طریقہ",
+  "lang_select_payment_methods": "ادائیگی کے طریقوں کا انتخاب",
   "lang_invoice_caption": "خریداری کا شکریہ! یہ رہا آپ کا بل۔",
   "lang_invoice_attachment": "منسلک PDF",
   "lang_invoice_pdf_link": "PDF ڈاؤن لوڈ لنک",

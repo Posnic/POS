@@ -842,6 +842,10 @@ class SalesController extends BaseController {
 
       // Build Context for Service
       const context = await this.buildSaleContext(req);
+      if (payload.quick_sale) {
+        context.counterCheckout = true;
+        context.quickSaleAllowed = require('../services/quick-sale').allowed(user);
+      }
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       // Delegate core Add / Hold business logic to salesService.processSale,

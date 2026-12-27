@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Сума по избор",
+  "lang_record_sale": "Запиши продажбата",
+  "lang_quick_default_name": "Име на артикул по подразбиране",
+  "lang_quick_default_method": "Начин на плащане по подразбиране",
+  "lang_select_payment_methods": "Изберете начини на плащане",
   "lang_invoice_caption": "Благодарим за покупката! Ето вашата фактура.",
   "lang_invoice_attachment": "Прикачен PDF",
   "lang_invoice_pdf_link": "Връзка за изтегляне на PDF",

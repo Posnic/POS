@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "任意の金額",
+  "lang_record_sale": "売上を記録",
+  "lang_quick_default_name": "既定の商品名",
+  "lang_quick_default_method": "既定の支払い方法",
+  "lang_select_payment_methods": "支払い方法を選択する。",
   "lang_invoice_caption": "お買い上げありがとうございます。こちらが請求書です。",
   "lang_invoice_attachment": "PDF添付ファイル",
   "lang_invoice_pdf_link": "PDFダウンロードリンク",

@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "নিজস্ব পরিমাণ",
+  "lang_record_sale": "বিক্রয় নথিভুক্ত করুন",
+  "lang_quick_default_name": "পণ্যের ডিফল্ট নাম",
+  "lang_quick_default_method": "ডিফল্ট পেমেন্ট পদ্ধতি",
+  "lang_select_payment_methods": "পেমেন্ট পদ্ধতি নির্বাচন",
   "lang_invoice_caption": "কেনাকাটার জন্য ধন্যবাদ! এই নিন আপনার চালান।",
   "lang_invoice_attachment": "সংযুক্ত PDF",
   "lang_invoice_pdf_link": "PDF ডাউনলোড লিংক",

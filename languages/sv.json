@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Valfritt belopp",
+  "lang_record_sale": "Registrera försäljning",
+  "lang_quick_default_name": "Standardnamn för vara",
+  "lang_quick_default_method": "Standardbetalningsmetod",
+  "lang_select_payment_methods": "Välj betalningsmetoder",
   "lang_invoice_caption": "Tack för ditt köp! Här är din faktura.",
   "lang_invoice_attachment": "Bifogad PDF",
   "lang_invoice_pdf_link": "Nedladdningslänk för PDF",

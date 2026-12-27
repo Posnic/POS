@@ -583,6 +583,11 @@ class SettingController extends BaseController {
 
   async updateCommonSettings(req, res) {
     try {
+      if (
+        ['quick_sale_name', 'quick_sale_method'].some((key) => req.body?.[key] !== undefined) &&
+        !require('../utils/access-resolver').moduleAccessAllowed(req.user, 'setting', 'write')
+      )
+        return this.error(res, 'Quick sale is not permitted.', 403);
       const messageFields = ['whatsapp_receipt', 'sales_sms', 'sales_mail'];
       if (
         messageFields.some((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key)) &&
@@ -1669,6 +1674,27 @@ class SettingController extends BaseController {
   async getPaymentAll(req, res) {
     try {
       const settingModel = this.createModelWithContext(req);
+      if (req.query?.quick_sale === '1') {
+        const branch = await (
+          await settingModel.getCollection()
+        ).findOne({
+          _id: settingModel.normalizeId(settingModel.branchId),
+          license: settingModel.normalizeId(settingModel.licenseId),
+        });
+        const quick = require('../services/quick-sale');
+        const canEdit = require('../utils/access-resolver').moduleAccessAllowed(
+          req.user,
+          'setting',
+          'write'
+        );
+        if (!branch || (!quick.allowed(req.user) && !canEdit))
+          return this.error(res, 'Quick sale is not permitted.', 403);
+        return res.json({
+          type: 'success',
+          canEdit,
+          data: await quick.configuration(await require('../models/base.model').getDb(), branch),
+        });
+      }
       const result = await settingModel.getPaymentAllModel();
       if (result.status) {
         return res

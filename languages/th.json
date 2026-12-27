@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "จำนวนเงินที่กำหนดเอง",
+  "lang_record_sale": "บันทึกการขาย",
+  "lang_quick_default_name": "ชื่อสินค้าเริ่มต้น",
+  "lang_quick_default_method": "วิธีชำระเงินเริ่มต้น",
+  "lang_select_payment_methods": "เลือกวิธีการชำระเงิน",
   "lang_invoice_caption": "ขอบคุณที่อุดหนุน! นี่คือใบแจ้งหนี้ของคุณ",
   "lang_invoice_attachment": "ไฟล์ PDF แนบ",
   "lang_invoice_pdf_link": "ลิงก์ดาวน์โหลด PDF",

@@ -330,6 +330,33 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    const missingItemOutcome = { submission_outcome: 'not_saved', request_id: data.idempotencyKey };
+    const counterBranch = context.branchSettings;
+    const counter = context.counterCheckout && id === '' && process === 'Add' && !extensionStock;
+    let quickDocument;
+    if (data.quick_sale) {
+      const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
+      if (
+        !counter ||
+        !context.quickSaleAllowed ||
+        !counterBranch?._id ||
+        String(counterBranch._id) !== String(branchId) ||
+        String(counterBranch.license) !== String(licenseId)
+      )
+        return refuse('Quick sale is not permitted.');
+      const quick = require('./quick-sale');
+      const config = await quick.configuration(await BaseModel.getDb(), counterBranch);
+      const error = quick.validate(config, data);
+      if (error) return refuse(error);
+      quickDocument = quick.documentFor(counterBranch, data.items[0], config.tax);
+      if (
+        counterBranch.cash_register_enable !== false &&
+        counterBranch.register?.length &&
+        !data.register_id
+      )
+        return refuse('Open or resume a register at this outlet before taking payment.');
+    }
+
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
@@ -340,7 +367,7 @@ const processSale = async (
       if (!registerSession.status) {
         return {
           status: false,
-          data: null,
+          data: quickDocument ? missingItemOutcome : null,
           message:
             registerSession.message ||
             'This cash register session is locked by another user or device.',
@@ -501,7 +528,23 @@ const processSale = async (
       const itemId = item.item_id;
 
       // Fetch Item from DB via repository
-      const document = await itemRepository.findItemById(itemId);
+      // The saved receipt (never a submitted status flag) authorizes edits
+      // to a non-catalogue amount. Keep its original label, tax and price.
+      const savedQuick = existingSale?.items?.find(
+        (line) =>
+          String(line.item_id) === itemId &&
+          line.item_status === 'instant' &&
+          itemId === require('./quick-sale').identity(licenseId)
+      );
+      const document =
+        quickDocument ||
+        (savedQuick
+          ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
+              name: savedQuick.tax_name,
+              value: savedQuick.tax,
+              fields: savedQuick.tax_fields,
+            })
+          : await itemRepository.findItemById(itemId));
 
       if (!document) {
         return {
@@ -1169,6 +1212,13 @@ const processSale = async (
     // Partial / payment status (PHP parity - exact match to salesInsertUpdate lines 544-579)
     let partialCheck = false;
     let partialBalance = finalSaleTotAmount;
+    if (quickDocument && salesTotalForDoc !== submittedPayload.sales_total)
+      return {
+        status: false,
+        data: missingItemOutcome,
+        message: 'Review the rounded bill total in checkout.',
+      };
+
     let paymentStatus = 'Paid';
     let paymentPending = 0.0;
 
@@ -1299,6 +1349,9 @@ const processSale = async (
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
     }
+
+    if (quickDocument && (paymentStatus !== 'Paid' || paidAmount !== submittedPayload.sales_total))
+      return { status: false, data: missingItemOutcome, message: 'Review payment in checkout.' };
 
     // A full payment must cover the server-calculated bill, including tax;
     // an explicit partial tender must cover the amount being recorded as paid.
@@ -1472,6 +1525,9 @@ const processSale = async (
       partial_balance: partialBalance,
       payment_status: paymentStatus,
       payment_pending: paymentPending,
+      ...(quickDocument && data.payment_mode === 'Cash'
+        ? { cash_received: data.cash_received, change_due: 0 }
+        : {}),
       payment_mode: (data.payment_mode || '').trim(),
       sales_description: (data.sales_description || '').trim(),
       payment_description: (data.payment_description || '').trim(),
@@ -1680,7 +1736,7 @@ const processSale = async (
     }
 
     // Inventory Verification BEFORE Insert (PHP lines 653-690)
-    if (id === '' && !extensionStock) {
+    if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
@@ -1709,7 +1765,7 @@ const processSale = async (
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
-    if (id === '' && !extensionStock) {
+    if (id === '' && !extensionStock && !quickDocument) {
       const stockRequests = new Map();
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
@@ -1948,6 +2004,7 @@ const processSale = async (
       // ADD
 
       for (const item of items) {
+        if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         if (!doc) continue;
 

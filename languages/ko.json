@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "직접 입력 금액",
+  "lang_record_sale": "판매 기록",
+  "lang_quick_default_name": "기본 상품명",
+  "lang_quick_default_method": "기본 결제 수단",
+  "lang_select_payment_methods": "결제 방법 선택",
   "lang_invoice_caption": "구매해 주셔서 감사합니다! 청구서를 보내드립니다.",
   "lang_invoice_attachment": "PDF 첨부 파일",
   "lang_invoice_pdf_link": "PDF 다운로드 링크",

@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Vlastná suma",
+  "lang_record_sale": "Zaznamenať predaj",
+  "lang_quick_default_name": "Predvolený názov položky",
+  "lang_quick_default_method": "Predvolený spôsob platby",
+  "lang_select_payment_methods": "Vyberte spôsoby platby",
   "lang_invoice_caption": "Ďakujeme za nákup! Tu je vaša faktúra.",
   "lang_invoice_attachment": "Príloha PDF",
   "lang_invoice_pdf_link": "Odkaz na stiahnutie PDF",

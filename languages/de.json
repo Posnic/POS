@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Freier Betrag",
+  "lang_record_sale": "Verkauf erfassen",
+  "lang_quick_default_name": "Standardartikelname",
+  "lang_quick_default_method": "Standardzahlungsart",
+  "lang_select_payment_methods": "Wählen Sie Zahlungsmethoden",
   "lang_invoice_caption": "Vielen Dank für Ihren Einkauf! Hier ist Ihre Rechnung.",
   "lang_invoice_attachment": "PDF-Anhang",
   "lang_invoice_pdf_link": "PDF-Downloadlink",

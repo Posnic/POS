@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Προσαρμοσμένο ποσό",
+  "lang_record_sale": "Καταχώριση πώλησης",
+  "lang_quick_default_name": "Προεπιλεγμένο όνομα είδους",
+  "lang_quick_default_method": "Προεπιλεγμένος τρόπος πληρωμής",
+  "lang_select_payment_methods": "Επιλογή τρόπων πληρωμής",
   "lang_invoice_caption": "Ευχαριστούμε για την αγορά σας! Εδώ είναι το τιμολόγιό σας.",
   "lang_invoice_attachment": "Συνημμένο PDF",
   "lang_invoice_pdf_link": "Σύνδεσμος λήψης PDF",

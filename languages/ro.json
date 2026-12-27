@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Sumă personalizată",
+  "lang_record_sale": "Înregistrează vânzarea",
+  "lang_quick_default_name": "Nume implicit al articolului",
+  "lang_quick_default_method": "Metodă de plată implicită",
+  "lang_select_payment_methods": "Selectați metodele de plată",
   "lang_invoice_caption": "Vă mulțumim pentru cumpărături! Iată factura dvs.",
   "lang_invoice_attachment": "PDF atașat",
   "lang_invoice_pdf_link": "Link de descărcare PDF",

@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Произвољан износ",
+  "lang_record_sale": "Забележи продају",
+  "lang_quick_default_name": "Подразумевани назив артикла",
+  "lang_quick_default_method": "Подразумевани начин плаћања",
+  "lang_select_payment_methods": "Izaberite načine plaćanja",
   "lang_invoice_caption": "Хвала на куповини! Ево вашег рачуна.",
   "lang_invoice_attachment": "PDF прилог",
   "lang_invoice_pdf_link": "Веза за преузимање PDF-а",

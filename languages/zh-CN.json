@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "自定义金额",
+  "lang_record_sale": "记录销售",
+  "lang_quick_default_name": "默认商品名称",
+  "lang_quick_default_method": "默认付款方式",
+  "lang_select_payment_methods": "选择付款方式",
   "lang_invoice_caption": "感谢您的购买！这是您的发票。",
   "lang_invoice_attachment": "PDF 附件",
   "lang_invoice_pdf_link": "PDF 下载链接",

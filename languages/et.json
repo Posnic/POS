@@ -1,4 +1,9 @@
 {
+  "lang_custom_amount": "Vaba summa",
+  "lang_record_sale": "Registreeri müük",
+  "lang_quick_default_name": "Kauba vaikenimi",
+  "lang_quick_default_method": "Vaikemakseviis",
+  "lang_select_payment_methods": "Valige makseviisid",
   "lang_invoice_caption": "Täname ostu eest! Siin on teie arve.",
   "lang_invoice_attachment": "PDF-manus",
   "lang_invoice_pdf_link": "PDF-i allalaadimislink",
