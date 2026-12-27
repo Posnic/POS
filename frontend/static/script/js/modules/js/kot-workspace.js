@@ -93,13 +93,23 @@
         return el;
     }
     const field = (label, name, value, attrs = '') => '<label>' + esc(text(label)) + '<input name="' + name + '" value="' + esc(value) + '" ' + attrs + '></label>';
-    const area = (label, name, value, max = 500) => '<label>' + esc(text(label)) + '<textarea name="' + name + '" maxlength="' + max + '">' + esc(value) + '</textarea></label>';
+    const area = (label, name, value, max = 500, tags = []) => '<label>' + esc(text(label)) +
+        (tags.length ? ' <span class="kot-workspace-allergy">' + allergyValues(tags) + '</span>' : '') + '<textarea name="' + name + '" maxlength="' + max + '">' + esc(value) + '</textarea></label>';
     function editPayload(sale, items) {
         return { order_id: sale._id || sale.id, items,
             seen_at: sale.order_revision || sale.updated_date || sale.created_date,
             extra_discount_type: sale.extra_discount_type || 'amount',
             extra_discount: sale.extra_discount || 0,
             discount_description: sale.discount_description || '' };
+    }
+    const allergyTags = line => Array.isArray(line.allergies) ? line.allergies.filter(Boolean) : [];
+    const allergyValues = values => values.map(value => '<bdi>' + esc(value) + '</bdi>').join(' · ');
+    function allergySummary(line) {
+        const values = allergyTags(line);
+        if (line.allergy_note) values.push(line.allergy_note);
+        if (!values.length) return '';
+        return '<div class="kot-workspace-allergy"><strong>' + esc(text('Allergy note')) + '</strong> · ' +
+            allergyValues(values) + '</div>';
     }
     async function notes(saleId) {
         const sale = await request('get', 'sales/' + saleId);
@@ -109,7 +119,7 @@
                 area('Item note', 'note' + i, line.item_description || '') + '<div class="fields">' +
                 field('Seat', 'seat' + i, line.seat || 0, 'type="number" min="0" max="99" step="1"') +
                 field('Course', 'course' + i, line.course || '', 'maxlength="40"') + '</div>' +
-                area('Allergy note', 'allergy' + i, line.allergy_note || '', 200) +
+                area('Allergy note', 'allergy' + i, line.allergy_note || '', 200, allergyTags(line)) +
                 '<label class="check"><input type="checkbox" name="held' + i + '" ' + (line.held ? 'checked' : '') + '> ' + esc(text('Hold for later')) + '</label></fieldset>').join('');
         d.save(async form => {
             const items = sale.items.map((line, i) => Object.assign(P.kot.editLine(line), {
@@ -501,6 +511,20 @@
         const id = String(sale._id || sale.id);
         const anchor = $('#kot_table_details .kot-modify-btn').filter(function () { return String($(this).attr('data-sale-id')) === id; }).closest('.kot-item');
         if (!anchor.length) return;
+        // The compact sales list omits allergies. Reuse this authorized full
+        // ticket and match preparations by line, never by product or position.
+        const lines = new Map();
+        for (const item of sale.items || []) {
+            if (!item?.line_id) continue;
+            const key = String(item.line_id);
+            lines.set(key, lines.has(key) ? null : item);
+        }
+        anchor.find('[data-dish-line]').each(function () {
+            const cell = $(this);
+            cell.children('.kot-workspace-allergy').remove();
+            const item = lines.get(this.dataset.dishLine);
+            if (item) cell.append(allergySummary(item));
+        });
         anchor.find('.kot-workspace-tools').remove();
         const tools = $('<section class="kot-workspace-tools"></section>');
         const actions = $('<div class="kot-workspace-actions"></div>');
@@ -531,7 +555,9 @@
                 round.items.forEach(line => {
                     const row = $('<div class="kot-workspace-line"></div>');
                     const label = $('<div></div>').append($('<strong></strong>').text(line.quantity + ' × ' + line.name));
-                    label.append($('<small></small>').text([line.note, line.course, line.seat ? text('Seat') + ' ' + line.seat : '', line.allergy_note].filter(Boolean).join(' · ')));
+                    const prep = [line.note, line.course, line.seat ? text('Seat') + ' ' + line.seat : ''].filter(Boolean);
+                    if (prep.length) label.append($('<small></small>').text(prep.join(' · ')));
+                    label.append(allergySummary(line));
                     row.append(label, $('<span></span>').text(line.served + '/' + line.quantity + ' ' + text('Served')));
                     if (line.remaining > 0) row.append(button(line.held ? PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen') : PosnicPro.i18n.t('lang_kot_workspace_serve', 'Mark served'), function () {
                         run(this, async () => {
@@ -558,6 +584,7 @@
     style.textContent += '.kot-workspace-dialog.kot-guests-dialog{width:min(460px,calc(100vw - 32px))}.kot-guests-dialog .kot-action-context{font-size:15px;margin-top:8px;color:var(--theme-text-primary,#183153)}.kot-guest-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:22px}.kot-guest-presets button{min-height:48px;font-size:18px}.kot-guest-presets button[aria-pressed=true]{background:var(--theme-primary,#0667ed);color:#fff;border-color:var(--theme-primary,#0667ed)}.kot-guest-count{display:flex;align-items:flex-end;justify-content:center;gap:12px}.kot-guest-count label{width:110px;margin:0;text-align:center}.kot-guest-count input{text-align:center;font-size:22px;height:48px;appearance:textfield}.kot-guest-count input::-webkit-inner-spin-button{appearance:none}.kot-guest-count button{width:48px;height:48px;font-size:22px;flex:none}.kot-guests-dialog [role=alert]:empty{display:none}';
         style.textContent += '.kot-handover-dialog section{min-height:0}.kot-handover-dialog header,.kot-handover-dialog footer{flex-shrink:0}.kot-staff-help{font-size:14px;color:var(--theme-text-muted,#66758a);margin:0 0 12px}.kot-staff-list{max-height:320px;overflow:auto;display:grid;gap:8px;padding:3px}.kot-handover-dialog .kot-staff-choice{display:flex;align-items:center;gap:12px;margin:0;padding:14px;border:1px solid var(--theme-border-color,#dce3ed);border-radius:10px;cursor:pointer}.kot-staff-choice:hover,.kot-staff-choice:has(input:checked){background:var(--theme-table-row-hover,#eef5ff);border-color:#0969da}.kot-handover-dialog .kot-staff-choice input[type=radio]{width:18px;height:18px;min-height:18px;margin:0;padding:0;flex:none;accent-color:#0969da}.kot-staff-choice span{min-width:0;overflow-wrap:anywhere}.kot-staff-choice strong{font-size:16px}.kot-staff-choice small{display:block;margin-top:4px;font-size:13px;color:var(--theme-text-muted,#66758a)}.kot-handover-dialog [hidden]{display:none!important}';
     style.textContent += '.kot-transfer-dialog .kot-action-context{overflow-wrap:anywhere}.kot-transfer-fields .select2-container{margin-top:6px}.kot-transfer-dialog .select2-selection--single{display:flex;align-items:center;min-height:46px;height:auto;border-radius:8px}.kot-transfer-dialog .select2-selection--single .select2-selection__rendered{white-space:normal;overflow-wrap:anywhere}.kot-transfer-dialog .select2-selection--single .select2-selection__arrow{height:100%}.kot-transfer-dialog .select2-results__option{min-height:44px;overflow-wrap:anywhere}.kot-transfer-dialog .select2-results__options{max-height:min(180px,30vh)}';
+    style.textContent += '.kot-workspace-allergy{margin-block:4px;padding-inline-start:6px;border-inline-start:3px solid var(--theme-danger-color,#f04438);overflow-wrap:anywhere}';
     document.head.append(style);
     const layout = document.createElement('style');
     layout.textContent = '#kot_tables_grid .kot-table-box{aspect-ratio:auto!important;min-height:74px!important;margin-bottom:0!important}#kot_tables_grid .kot-table-box h2{font-size:26px!important;color:#125b42!important}#kot_table_details .kot-item>div>div:last-child{flex-wrap:wrap;gap:12px}#kot_table_details .kot-item .btn{min-height:38px}#infobar-settings-sidebar-table-selection.sidebarview,#infobar-settings-sidebar-table-selection.sidebarshow{width:min(1040px,100vw)}#infobar-settings-sidebar-table-selection .contentbar-new{padding:24px}#infobar-settings-sidebar-table-selection .card{border-radius:14px;box-shadow:none}#infobar-settings-sidebar-table-selection .card-header{background:transparent;text-align:left!important}#infobar-settings-sidebar-table-selection .table_select{height:64px!important;border-width:1px!important}#infobar-settings-sidebar-table-selection .table_select>div{border:0!important}#infobar-settings-sidebar-table-selection .person_select{height:56px!important;flex-direction:row!important;gap:8px}#infobar-settings-sidebar-table-selection .person_select>div{display:none}#infobar-settings-sidebar-table-selection #custom_table_input,#infobar-settings-sidebar-table-selection #kot_custom_person_input{height:56px!important}#infobar-settings-sidebar-table-selection #kot_order_next_btn{background:#0869da;color:#fff;border-color:#0869da;min-height:44px}@media(max-width:767px){#kot_tables_grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}#infobar-settings-sidebar-table-selection .contentbar-new{padding:12px}}';

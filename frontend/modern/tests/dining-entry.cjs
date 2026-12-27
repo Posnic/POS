@@ -155,16 +155,41 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const table=String(10000+parseInt(String(target.insertedId).slice(-5),16));
         const line={...base.items[0],item_id:new shop._id.constructor(),item_description:'No sugar'};
         const ticket=await tickets.findOne(filter);
-        const initial=floorReview?{...line,item_quantity:3,total_amount:90,item_subtotal:90}:line;
+        const initial=floorReview?{...line,item_quantity:3,total_amount:90,item_subtotal:90}:{...line};
+        if(!floorReview)Object.assign(initial,{allergies:['milk'],allergy_note:'No nuts'});
         if(releaseReview)Object.assign(initial,{held:true,course:'Dessert',seat:2,allergies:['milk'],allergy_note:'No nuts'});
         await tickets.updateOne(filter,{$set:{table_number:table,items:[initial],sales_total:floorReview?90:60,
-            ...(releaseReview?{changes:[{timestamp:now,items:[{...initial,process:'add'}]}]}:{}),
+            ...((releaseReview || !floorReview)?{changes:[{timestamp:now,items:[{...initial,process:'add'}]}]}:{}),
             updated_date:new Date(Date.now()-5000)}});
         const trigger=floorReview?'.kv2-order [data-action=actions]':'[data-cancel-ticket-id="'+target.insertedId+'"]';
         const dialog='#kot-history-detail[open]';
         const confirm=dialog+' [data-confirm-cancel]';
         await page.goto(origin+'/public/dashboard.html#/'+(floorReview?'kot_v2/'+target.insertedId:'kot/'+table),{waitUntil:'domcontentloaded'});
         await page.waitForSelector(trigger,{visible:true,timeout:20000});
+        if(!floorReview){
+            const warning='.kot-workspace-line .kot-workspace-allergy';
+            await page.waitForSelector(warning,{visible:true,timeout:8000});
+            assert.deepEqual(await page.$$eval(warning+' bdi',nodes=>nodes.map(node=>node.textContent)),['milk','No nuts']);
+            const summary='#kot_table_details td .kot-workspace-allergy';
+            assert.deepEqual(await page.$$eval(summary+' bdi',nodes=>nodes.map(node=>node.textContent)),['milk','No nuts']);
+            assert.ok(await page.$eval(summary,node=>{
+                const r=node.getBoundingClientRect();
+                return r.height>0 && r.top>=0 && r.bottom<=innerHeight &&
+                    node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+            }));
+            await snap('kitchen-warning');
+            const details='.kot-workspace-actions button:first-child';
+            await page.focus(details);
+            await page.keyboard.press('Enter');
+            const editor='dialog[open] fieldset';
+            await page.waitForSelector(editor+' .kot-workspace-allergy',{visible:true,timeout:8000});
+            assert.deepEqual(await page.$$eval(editor+' .kot-workspace-allergy bdi',nodes=>nodes.map(node=>node.textContent)),['milk']);
+            assert.equal(await page.$eval(editor+' [name=allergy0]',field=>field.value),'No nuts');
+            await snap('kitchen-note');
+            await page.keyboard.press('Escape');
+            await page.waitForSelector(editor,{hidden:true,timeout:5000});
+            console.log('STATE summary, kitchen progress and note editor include tag and note');
+        }
         if(serviceReview){
             const service='.kv2-order [data-action=serve]';
             const pending='.kv2-order [data-action=pending]';
@@ -435,6 +460,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
                 console.log('STATE last dish edit reviewed and kept with focus restored');
             }
             await open();
+            if(!floorReview){
+                const values=await page.$$eval(dialog+' .kot-history-allergy bdi',nodes=>nodes.map(node=>node.textContent));
+                assert.deepEqual(values,['milk','No nuts']);
+                console.log('STATE ticket review includes allergy tag and note');
+            }
             await snap('table-review');
             if(floorReview){
                 await page.type(dialog+' textarea','  ');
@@ -479,6 +509,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
             assert.ok(await page.$(trigger+':focus'));
             await open();
             assert.ok(await page.$eval(dialog,el=>el.textContent.includes('Late addition')));
+            if(!floorReview){
+                assert.deepEqual(await page.$$eval(dialog+' li',rows=>rows.map(row=>row.querySelectorAll('.kot-history-allergy').length)),[1,0]);
+            }
             await snap('table-changed');
             assert.equal((await cancel()).type,'success');
             await page.waitForSelector(trigger,{hidden:true,timeout:8000});

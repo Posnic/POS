@@ -378,10 +378,14 @@ PosnicPro.kothistory = {
             }
             const note = item.item_note || (item.line_id && item.item_description);
             if (note) $('<div dir="auto">').text(note).appendTo(dish);
-            if (item.allergy_note) {
+            const warnings = [...(Array.isArray(item.allergies) ? item.allergies : []), item.allergy_note].filter(Boolean);
+            if (warnings.length) {
                 const alert = $('<div class="kot-history-allergy">').appendTo(dish);
                 $('<strong>').text(t('lang_kot_workspace_allergy','Allergy note')+' · ').appendTo(alert);
-                $('<bdi>').text(item.allergy_note).appendTo(alert);
+                warnings.forEach((value,index) => {
+                    if (index) alert.append(' · ');
+                    $('<bdi>').text(value).appendTo(alert);
+                });
             }
             $('<bdi>').text('× '+(item.item_quantity ?? item.quantity ?? item.sale_inline_item_qty ?? 0)).appendTo(row);
         }

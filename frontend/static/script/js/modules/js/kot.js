@@ -620,7 +620,7 @@ PosnicPro.kot = {
                         itemsListHtml += `
                             <tr style="border-bottom: 1px solid #f0f0f0;">
                                 <td style="padding: 6px 0; width: 30px;">${idx + 1}.</td>
-                                <td style="padding: 6px 0;">${displayName}</td>
+                                <td style="padding: 6px 0;" data-dish-line="${PosnicPro.escapeHtml(item.line_id || '')}">${displayName}</td>
                                 <td style="padding: 6px 0; text-align: right; width: 80px;">
                                     <span class="kot-item-price-display" data-sale-id="${kot._id}" data-item-id="${itemId}" style="font-weight: 600; color: #28a745;">₹${itemPrice.toFixed(2)}</span>
                                 </td>

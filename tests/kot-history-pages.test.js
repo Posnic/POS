@@ -238,8 +238,8 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     const view=$('[data-ticket-view]').first()[0];
     const show=data=>history.showHistoryTicket(data,view,()=>true);
     show({sales_id:'K-21',items:[
-        {item_name:'<em>Tea</em>',quantity:2,item_note:'Light ice',item_description:'Unrelated',allergy_note:'No milk'},
-        {item_name:'Extra',item_quantity:0,item_description:'Stock label'},
+        {item_name:'<em>Tea</em>',quantity:2,item_note:'Light ice',item_description:'Unrelated',allergies:['<em>nuts</em>'],allergy_note:'No milk'},
+        {item_name:'Extra',item_quantity:0,item_description:'Stock label',allergies:['milk']},
         {item_name:'Removed',status:'CANCELED'},
         {item_name:'Returned',return:true}
     ]});
@@ -247,7 +247,8 @@ test('inspection labels removed dishes, isolates kitchen notes and does not open
     assert.equal(ticket.find('em,input').length,0);
     assert.match(ticket.text(),/<em>Tea<\/em>/);
     assert.match(ticket.text(),/Light ice/);
-    assert.match(ticket.text(),/No milk/);
+    assert.deepEqual(Array.from(ticket.find('.kot-history-allergy bdi'),el=>el.textContent),['<em>nuts</em>','No milk','milk']);
+    assert.equal(ticket.find('.kot-history-allergy').length,2);
     assert.doesNotMatch(ticket.text(),/Unrelated|Stock label/);
     assert.equal(ticket.find('[data-inactive]').length,2);
     assert.match(ticket.text(),/Already Returned/);

@@ -26,11 +26,39 @@ test('individual serving uses the exact KOT round line and absolute quantity; he
   buttons[1].click();await flush();assert.equal(calls[1].url,'sales/fireKitchenItems');assert.deepEqual(calls[1].body.items,['c1i0']);
   dom.window.close();
 });
+test('table summary follows exact dish lines and removes stale warnings on refresh',()=>{
+  const {dom,w,app}=setup();
+  const parent=w.document.querySelector('.kot-item');
+  parent.insertAdjacentHTML('afterbegin','<div data-dish-line="a"></div><div data-dish-line="b"></div>');
+  const sale={_id:'sale',items:[{line_id:'b',item_name:'Tea',allergies:['milk']},{line_id:'a',item_name:'Tea'}]};
+  app.mount(sale);app.mount(sale);
+  assert.equal(parent.querySelectorAll('[data-dish-line] bdi').length,1);
+  assert.equal(parent.querySelector('[data-dish-line="b"] bdi').textContent,'milk');
+  sale.items.push({line_id:'b',item_name:'Tea'});
+  app.mount(sale);
+  assert.equal(parent.querySelector('[data-dish-line] .kot-workspace-allergy'),null);
+  dom.window.close();
+});
+test('progress separates allergy tags from preparation and omits unused space',()=>{
+  const {dom,w,app}=setup();
+  const line={id:'a',name:'Tea',quantity:1,served:0,remaining:1};
+  app.mount({_id:'sale',restaurant_details:{rounds:[{items:[
+    {...line,note:'Warm',allergies:['milk','<img>'],allergy_note:'بدون مكسرات'}, {...line,id:'b'}
+  ]}]}});
+  const [first,plain]=w.document.querySelectorAll('.kot-workspace-line');
+  assert.equal(first.querySelector('small').textContent,'Warm');
+  assert.deepEqual([...first.querySelectorAll('.kot-workspace-allergy bdi')].map(el=>el.textContent),['milk','<img>','بدون مكسرات']);
+  assert.equal(first.querySelector('img'),null);
+  assert.equal(plain.querySelector('.kot-workspace-allergy,small'),null);
+  dom.window.close();
+});
 test('notes preserve line identity, modifiers, allergies, prices and observed revision',async()=>{
   const sale={_id:'sale',updated_date:'2026-10-05T06:00:00Z',items:[{line_id:'line-one',item_name:'Tea <img src=x>',price:10,modifiers:[{id:'sugar'}],allergies:['milk'],item_quantity:2}],extra_discount:5,extra_discount_type:'percent'};
   const {dom,w,calls,app}=setup({get:(_o,done)=>done({type:'success',data:sale})});
   await app.notes('sale');
   assert.equal(w.document.querySelector('dialog img'),null);
+  assert.equal(w.document.querySelector('dialog .kot-workspace-allergy bdi').textContent,'milk');
+  assert.equal(w.document.querySelector('[name=allergy0]').value,'');
   w.document.querySelector('[name=note0]').value='No sugar';
   w.document.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await flush();
   const saved=calls[0].body;assert.equal(saved.seen_at,sale.updated_date);assert.equal(saved.items[0].line_id,'line-one');assert.deepEqual(saved.items[0].allergies,['milk']);assert.equal(saved.items[0].item_description,'No sugar');assert.equal(saved.extra_discount,5);assert.equal('person_count' in saved,false);
