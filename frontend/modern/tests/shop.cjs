@@ -46,6 +46,8 @@ exports.start = async function ({restricted=false}={}) {
         await db.collection('categories').insertOne({ _id:category, license, category_name:'Food', name:'Food', status:'active' });
         const menu=[['Croissant',40],['Cinnamon Roll',60],['Sourdough',85],['Danish Pastry',70]];
         const withPhoto=menu.length;
+        if(process.argv.includes('--find-return'))menu.push(['Espresso',45],['Tea',40],['Latte',90],
+            ['Mango shake',75],['Lemon tart',60],['Apple juice',70],['Guava juice',80],['Orange juice',65]);
         if(process.argv.includes('--dining-entry'))menu.push(['Espresso',45],['Flat white',75],['Green tea',40],
             ['Iced latte',90],['Orange juice',65],['Toast',40],['Water',20],['抹茶',75]);
         for (const [index,[name, price]] of menu.entries()) {

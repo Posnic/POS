@@ -217,11 +217,21 @@ module.exports=async function cashReturn(page,{db},session){
                 }
             }
         }
+        assert.equal(await page.$('#refund-find'),null);
         await capture('quantity'+i);
         await key('Enter');
         await page.waitForFunction(amount=>!document.querySelector('#refund input') &&
             document.querySelector('#refund section').textContent.includes(amount),{timeout:10000},digits(40));
         assert.equal(await page.$eval('#refund .primary',el=>el.textContent),labels.lang_modern_record_return);
+        if(i===0){
+            const back='#refund footer button[type=button]:focus';
+            await wait(back);
+            await key('Enter');
+            await wait('#refund .refund-line input:focus');
+            assert.equal(await page.$eval('#refund .refund-line input',el=>el.value),digits(1));
+            await key('Enter');
+            await wait(back);
+        }
         await capture('review'+i);
         assert.equal(await stock(),before-3+i);
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund footer button[type=button]')),true);

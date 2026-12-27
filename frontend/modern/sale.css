@@ -1452,6 +1452,30 @@
 .modern-sale #refund :is(section,details) > div > bdi { margin-inline-start: auto; }
 .modern-sale #refund :is(section,details) bdi { flex: none; max-inline-size: 100%; display: inline-block; }
 .modern-sale #refund small { display: block; margin-block-start: 4px; }
+.modern-sale #refund:has(.refund-find) { width: min(42rem,95vw); }
+.modern-sale #refund .refund-find {
+    display: grid; grid-template-columns: minmax(0,1fr) auto 44px 44px; align-items: center; gap: 6px;
+}
+.modern-sale #refund #refund-find { min-width: 0; width: 100%; text-align: start; }
+.modern-sale #refund .refund-find button { padding-inline: 0; min-height: 44px; }
+.modern-sale #refund .refund-find output { max-width: 12em; font-variant-numeric: tabular-nums; }
+.modern-sale #refund:has(.refund-find) .refund-line { padding-inline: 8px; }
+.modern-sale #refund .refund-line[data-match] {
+    box-shadow: inset 0 0 0 2px var(--theme-primary-color);
+    background: color-mix(in srgb, var(--theme-primary-color) 7%, transparent);
+    border-radius: 8px;
+}
+@media (max-width: 520px) {
+    .modern-sale #refund:has(.refund-find) { padding: 12px; }
+    .modern-sale #refund:has(.refund-find) form {
+        display: flex; flex-direction: column; max-height: calc(100dvh - 68px);
+    }
+    .modern-sale #refund:has(.refund-find) form > :not(section) { flex: none; }
+    .modern-sale #refund:has(.refund-find) section { min-height: 8rem; margin-block: 6px; }
+    .modern-sale #refund:has(.refund-find) p { margin-block-end: 8px; }
+    .modern-sale #refund .refund-find { grid-template-columns: minmax(0,1fr) 44px 44px; }
+    .modern-sale #refund .refund-find output { grid-area: 2 / 1 / auto / -1; max-width: none; }
+}
 .modern-sale #refund .refund-line { flex-wrap: wrap; }
 .modern-sale #refund .refund-line span:last-child { display: flex; gap: 5px; }
 .modern-sale #refund .refund-line button { width: 44px; padding-inline: 0; }

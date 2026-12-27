@@ -1,0 +1,85 @@
+const assert=require('node:assert/strict');
+module.exports=async function findReturn(page,{db}){
+    assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:9000});
+    const press=key=>page.keyboard.press(key);
+    const shot=name=>process.env.BOARD && page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    const stock=async()=>Object.fromEntries((await db.collection('items').find({track_inventory:true}).toArray())
+        .map(item=>[item.item_name,item.available_quantity]));
+    const original=await stock();
+    await wait('#product-query:focus');
+    const codes=['Cro','Cin','Sou','Dan','Esp','Tea','Lat','Man','Lem','App','Gua','Ora'];
+    for(const [i,code] of codes.entries()){
+        await page.focus('#product-query');
+        await page.keyboard.type(code,{delay:25});
+        await press('Enter');
+        await page.waitForFunction(n=>document.querySelectorAll('.lines > div').length===n &&
+            document.querySelector('#kb-save:enabled'),{timeout:8000},i+1);
+    }
+    await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
+    await wait('#sale-cart .receipt-number');
+    await page.click('.kb-extra summary');await page.click('#browse-receipts');
+    await wait('#receipt-picker li > button');
+    await press('ArrowDown');await press('Enter');
+    await wait('#receipt-picker .return-items');await press('Tab');await press('Enter');
+    await wait('#refund .refund-line input');
+    await shot('choose');
+    const search='#refund-find',qty='#refund .refund-line input:focus';
+    await wait(search+':focus');
+    await page.keyboard.type('JuIcE');
+    await wait('#refund [data-match]');
+    await press('ArrowDown');
+    await page.click('#refund-next');
+    const viewport=page.viewport();
+    await page.setViewport({width:320,height:568});
+    await page.waitForFunction(()=>document.querySelector('#refund').clientWidth<=320);
+    await shot('compact-match');
+    assert.ok(await page.$eval('#refund',d=>d.scrollWidth<=d.clientWidth &&
+        ['#refund-find','#refund-next','.refund-line[data-match] input'].every(selector=>{
+            const el=d.querySelector(selector),r=el.getBoundingClientRect();
+            return el===document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        })));
+    await page.setViewport(viewport);
+    await page.focus(search);
+    await press('Enter');
+    await wait(qty);
+    assert.match(await page.$eval(qty,e=>e.getAttribute('aria-label')),/Orange juice/);
+    await press('+');
+    assert.equal(await page.$eval(qty,e=>e.value),'1');
+    await page.keyboard.down('Control');await press('f');await page.keyboard.up('Control');
+    await wait(search+':focus');
+    await page.keyboard.type('missing');
+    await press('Enter');
+    assert.equal(await page.$('#refund [data-match]'),null);
+    assert.ok(await page.$(search+':focus'));
+    await press('Escape');
+    await page.keyboard.type('roiss');
+    await press('Enter');await wait(qty);
+    await press('ArrowUp');
+    assert.equal(await page.$$eval('#refund .refund-line input',xs=>xs.filter(e=>e.value==='1').length),2);
+    await shot('chosen');
+    await press('Enter');
+    await wait('#refund footer button:first-child:focus');
+    const summary=()=>page.$eval('#refund section',el=>el.innerText);
+    assert.match(await summary(),/Croissant/);
+    assert.match(await summary(),/Orange juice/);
+    assert.doesNotMatch(await summary(),/Guava/);
+    await shot('review');
+    await press('Enter');await wait(qty);
+    assert.match(await page.$eval(qty,e=>e.getAttribute('aria-label')),/Croissant/);
+    await press('-');
+    await press('Enter');await wait('#refund footer button:first-child:focus');
+    assert.doesNotMatch(await summary(),/Croissant/);
+    assert.match(await summary(),/Orange juice/);
+    await page.click('#refund .primary');
+    await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
+        document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:9000});
+    const after=await stock();
+    assert.equal(after['Orange juice'],original['Orange juice']);
+    assert.equal(after.Croissant,original.Croissant-1);
+    const sales=await db.collection('sales').find({}).toArray();
+    assert.equal(sales.length,1);assert.equal(sales[0].sale_process,'PartialReturn');
+    assert.equal(Number(sales[0].items_return_total),65);
+    await press('Escape');await wait('#receipt-picker li > button:focus .return-state');
+    console.log('STATE twelve items, one partial refund, stock and receipt focus verified');
+};
