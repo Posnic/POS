@@ -3,6 +3,59 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
 
+test('module menu changes only its own visibility and stops measuring at the first visible entry', t => {
+  const html = fs.readFileSync('frontend/layouts/sidebar.html', 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window, $ = w.$ = require('jquery')(w);
+  const source = fs.readFileSync('frontend/static/script/js/core/PosnicPro.js', 'utf8');
+  const start = source.indexOf('    applyModuleSidebar: function () {');
+  const end = source.indexOf('\n    },', start);
+  const apply = w.eval('(' + source.slice(start, end + 6).replace('applyModuleSidebar:', '') + ')');
+  const settings = { module_demo_data_enable: false };
+  w.PosnicPro = { local: { get: k => k === 'general_settings' ? JSON.stringify(settings) : null },
+    demoSamples: {}, extensions: { refreshMenu() {} } };
+  let reads = 0;
+  const style = w.getComputedStyle.bind(w);
+  w.getComputedStyle = (el, ...args) => {
+    if (el.id.startsWith('manage_li_')) reads++;
+    return style(el, ...args);
+  };
+  const row = id => w.document.getElementById('manage_li_' + id);
+  const header = w.document.getElementById('manage_modules_header');
+  const tax = row('taxmodule');
+  tax.style.display = 'flex';
+  const target = tax.querySelector('a');
+  target.focus();
+  apply();
+  apply();
+  assert.equal(reads, 2);
+  assert.equal(w.document.activeElement, target);
+  assert.equal(row('ai').style.display, 'none');
+  assert.equal(row('billingoutlets').style.display, 'none');
+  settings.ask_posnic_enabled = settings.module_billing_outlets_enable = true;
+  settings.module_tax_enable = false;
+  apply();
+  assert.equal(tax.style.display, 'none');
+  assert.equal(row('ai').style.display, '');
+  assert.equal(row('billingoutlets').style.display, '');
+  settings.module_tax_enable = true;
+  apply();
+  assert.equal(tax.style.display, 'flex');
+  // ACL removes links. A feature refresh must not recreate them or leave an empty group.
+  $('[id^="manage_li_"]').empty();
+  apply();
+  assert.equal(header.style.display, 'none');
+  assert.equal(tax.querySelector('a'), null);
+  const extra = $('<li id="manage_li_extra"><a href="#/extra">Extra</a></li>').insertAfter(header)[0];
+  $('<style>#manage_li_extra {display:none}</style>').appendTo('head');
+  apply();
+  assert.equal(header.style.display, 'none');
+  extra.style.display = 'list-item';
+  apply();
+  assert.equal(header.style.display, '');
+});
+
 test('AI Assist menu follows its opt-in, even when other AI features are enabled', () => {
   const dom = new JSDOM('<li id="manage_li_ai"></li><a data-ask-entry></a>', { runScripts: 'outside-only' });
   const w = dom.window;

@@ -143,7 +143,7 @@ test('each channel entry follows its own feature switch', () => {
    */
   const wrong = [];
   for (const { module, section } of CHANNELS) {
-    const sidebarGate = new RegExp(`#manage_li_${section}'\\)\\.toggle\\(on\\('${module}'\\)`);
+    const sidebarGate = new RegExp(`entry\\('${section}', on\\('${module}'\\)`);
     const pillGate = new RegExp(`#v-pills-${section}-tab'\\)\\.toggle\\(on\\('${module}'\\)`);
     if (!sidebarGate.test(CORE_JS)) wrong.push(`sidebar entry ${section} is not gated on ${module}`);
     if (!pillGate.test(SETTINGS_JS)) wrong.push(`pill ${section} is not gated on ${module}`);

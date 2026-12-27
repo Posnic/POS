@@ -3215,6 +3215,22 @@ PosnicPro = {
         var s = {};
         try { s = JSON.parse(PosnicPro.local.get('general_settings') || '{}'); } catch (e) { /* defaults */ }
         var on = function (k) { return s[k] !== false; };
+        // Only change the feature's own inline gate. Asking jQuery to show
+        // every enabled row reads computed styles between unrelated writes
+        // and can override stylesheet restrictions. Removed ACL links stay gone.
+        function entry(id, enabled) {
+            const row = document.getElementById('manage_li_' + id);
+            if (!row) return;
+            if (!enabled && row.style.display !== 'none') {
+                row.dataset.moduleDisplay = row.style.display;
+                row.style.display = 'none';
+            } else if (enabled && row.style.display === 'none' &&
+                (row.dataset.moduleDisplay !== undefined || id === 'ai' || id === 'billingoutlets')) {
+                // These two opt-in rows start hidden in the sidebar template.
+                row.style.display = row.dataset.moduleDisplay || '';
+                delete row.dataset.moduleDisplay;
+            }
+        }
         /*
          * One switch, not two.
          *
@@ -3251,15 +3267,15 @@ PosnicPro = {
         // Keep historical logs available by URL; hide stock tools when tracking is off.
         if (PosnicPro.quickstock) PosnicPro.quickstock.refresh();
         $('#stockModule, #inventoryCountsModule, #itemLowModule').toggle(on('stock_management'));
-        $('#manage_li_taxmodule').toggle(on('module_tax_enable'));
-        $('#manage_li_tableorder').toggle(PosnicPro.local.get('table_options') === 'enable');
-        $('#manage_li_cashregister').toggle(on('cash_register_enable'));
-        $('#manage_li_salesteam').toggle(s.sales_team_enable === true);
-        $('#manage_li_workforce').toggle(on('staff_shifts_enable'));
-        $('#manage_li_cashbook').toggle(on('module_cashbook_enable'));
+        entry('taxmodule', on('module_tax_enable'));
+        entry('tableorder', PosnicPro.local.get('table_options') === 'enable');
+        entry('cashregister', on('cash_register_enable'));
+        entry('salesteam', s.sales_team_enable === true);
+        entry('workforce', on('staff_shifts_enable'));
+        entry('cashbook', on('module_cashbook_enable'));
         $('#li_quotes').toggle(on('quotes_enable'));
         $('#li_invoices').toggle(on('invoices_enable'));
-        $('#manage_li_credit').toggle(on('module_credit_enable'));
+        entry('credit', on('module_credit_enable'));
         /*
          * Customer Dues on the dashboard follows the same switch.
          *
@@ -3274,27 +3290,28 @@ PosnicPro = {
         if (!creditOn) $('.sale-customer-account').empty().hide();
         $('#dashboard_dues_col').toggle(creditOn);
         $('#dashboard_best_col').toggleClass('col-md-8', creditOn).toggleClass('col-md-12', !creditOn);
-        $('#manage_li_marketingmodule').toggle(on('module_marketing_enable'));
-        $('#manage_li_messagingmodule').toggle(on('module_messaging_enable'));
+        entry('marketingmodule', on('module_marketing_enable'));
+        entry('messagingmodule', on('module_messaging_enable'));
         $('.sale-done-send').prop('hidden', !on('module_messaging_enable') && document.documentElement.dataset.receiptDemo !== 'true');
         /* Each channel's entry follows its own feature switch. module_channels_enable
            is the derived roof - true when any of them is on - so gating on it here
            would show all four the moment a shop enabled one. */
-        $('#manage_li_onlineordering').toggle(on('module_online_ordering_enable'));
-        $('#manage_li_kioskmachine').toggle(on('module_kiosk_enable'));
-        $('#manage_li_captainapp').toggle(on('module_captain_enable'));
-        $('#billing_outlets_open, #manage_li_billingoutlets').toggle(s.module_billing_outlets_enable === true);
-        $('#manage_li_deliverypartners').toggle(on('module_delivery_partners_enable'));
-        $('#manage_li_webshop').toggle(on('module_webshop_enable'));
-        $('#manage_li_theme').toggle(on('module_themes_enable'));
-        $('#manage_li_ai').toggle(s.ask_posnic_enabled === true);
+        entry('onlineordering', on('module_online_ordering_enable'));
+        entry('kioskmachine', on('module_kiosk_enable'));
+        entry('captainapp', on('module_captain_enable'));
+        $('#billing_outlets_open').toggle(s.module_billing_outlets_enable === true);
+        entry('billingoutlets', s.module_billing_outlets_enable === true);
+        entry('deliverypartners', on('module_delivery_partners_enable'));
+        entry('webshop', on('module_webshop_enable'));
+        entry('theme', on('module_themes_enable'));
+        entry('ai', s.ask_posnic_enabled === true);
         $('[data-ask-entry]').toggle(s.ask_posnic_enabled === true);
         if (PosnicPro.askposnic) PosnicPro.askposnic.setEnabled(![false, 'false', 0, '0'].includes(s.module_ai_assist_enable));
-        $('#manage_li_recyclebin').toggle(on('module_recyclebin_enable'));
+        entry('recyclebin', on('module_recyclebin_enable'));
         /* One system, owner's rule: a feature's card explains it; a
            feature's CONFIGURATION lives here, in its own entry - the same
            door for every feature, however many we grow. */
-        $('#manage_li_demodata').toggle(on('module_demo_data_enable'));
+        entry('demodata', on('module_demo_data_enable'));
         /*
          * And say so on every page while it is on. Hidden for the rest of
          * the day per device once somebody has read it - the line is there to
@@ -3310,12 +3327,18 @@ PosnicPro = {
             // Public receipts and sign-in have no authenticated demo controls.
             if (!document.querySelector('body[data-public-receipt], #login_form')) PosnicPro.demoSamples.load();
         }
-        $('#manage_li_quotes').toggle(on('quotes_enable'));
-        $('#manage_li_invoices').toggle(on('invoices_enable'));
-        $('#manage_li_tillpin').toggle(s.till_lock_enable === true);
-        $('#manage_modules_header').toggle(
-            $('[id^="manage_li_"]').filter(function () { return $(this).css('display') !== 'none'; }).length > 0
-        );
+        entry('quotes', on('quotes_enable'));
+        entry('invoices', on('invoices_enable'));
+        entry('tillpin', s.till_lock_enable === true);
+        const header = document.getElementById('manage_modules_header');
+        if (header) {
+            const rows = document.querySelectorAll('[id^="manage_li_"]');
+            const visible = Array.prototype.some.call(rows, row =>
+                row.firstElementChild && !row.hidden && row.style.display !== 'none' &&
+                window.getComputedStyle(row).display !== 'none');
+            if (!visible && header.style.display !== 'none') header.style.display = 'none';
+            if (visible && header.style.display === 'none') header.style.removeProperty('display');
+        }
 
         var themesOn = on('module_themes_enable');
         $('.themebar').closest('li').toggle(themesOn);
