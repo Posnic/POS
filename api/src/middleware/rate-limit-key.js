@@ -87,6 +87,44 @@ function perShopKey(req) {
   return shop ? `${shop}|${ip}` : ip;
 }
 
+// Automatic floor reads must not spend every other phone's or the till's
+// allowance when staff share a public IP. Only a server-signed paired session
+// gets its own read budget. Authentication, revocation and branch checks still
+// run at the route; this key never grants access. Login, pairing, writes and
+// unsigned callers retain the original shop/IP allowance.
+const captainFloorReads = new Set([
+  '/sales/getTablesWithActiveOrders',
+  '/sales/getListKot',
+  '/sales/pendingOnlineOrders',
+  '/captain/v1/bill',
+  '/captain/v1/kitchen-ready',
+  '/captain/v1/tables',
+]);
+function perAvailabilityKey(req) {
+  const base = perShopKey(req);
+  if (req.method !== 'GET' || !captainFloorReads.has(req.path)) return base;
+  const match = /^Bearer ([^\s]+)$/i.exec(req.headers?.authorization || '');
+  if (!match) return base;
+  try {
+    const secret = require('../db/tenant-context').currentSecret(
+      'JWT_SECRET',
+      process.env.JWT_SECRET
+    );
+    if (!secret) return base;
+    const token = require('jsonwebtoken').verify(match[1], secret, { algorithms: ['HS256'] });
+    if (
+      !/^[a-f0-9]{24}$/i.test(token.captain_session || '') ||
+      !/^captain-[a-f0-9]{40}$/i.test(token.device_id || '') ||
+      !/^[a-f0-9]{24}$/i.test(token.id || '') ||
+      !/^[a-f0-9]{24}$/i.test(token.branch_id || '')
+    )
+      return base;
+    return `${base}|captain-read:${token.captain_session}`;
+  } catch {
+    return base;
+  }
+}
+
 /**
  * Key for a limiter guarding credentials: per client, across every shop.
  *
@@ -130,4 +168,11 @@ function perPlacedOrderKey(req) {
   return order ? `${base}|${order}` : base;
 }
 
-module.exports = { perShopKey, perClientKey, perPlacedOrderKey, clientAddress, shopOf };
+module.exports = {
+  perShopKey,
+  perAvailabilityKey,
+  perClientKey,
+  perPlacedOrderKey,
+  clientAddress,
+  shopOf,
+};
