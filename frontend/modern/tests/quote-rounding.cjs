@@ -2,15 +2,20 @@
 const assert = require('node:assert/strict');
 
 // Isolated Test Bakery only. No card or provider charge.
-exports.exercise = async (page, { db, capture, productName = 'Croissant' }, session) => {
+exports.exercise = async (
+  page,
+  { db, capture, invoice = false, productName = 'Croissant' },
+  session
+) => {
   const branch = await db.collection('branches').findOne({ branch_name: 'Test Bakery' });
   assert.equal(String(branch._id), session.branch);
   const scope = { branch_id: branch._id, license: branch.license };
   const items = db.collection('items'),
-    quotes = db.collection('quotes'),
+    ledger = db.collection(invoice ? 'invoices' : 'quotes'),
     sales = db.collection('sales');
   const base = await items.findOne({ ...scope, item_name: productName });
-  assert.ok(branch.roundOff && !branch.custom_charges_enable);
+  assert.ok(branch.roundOff);
+  const manual = invoice && branch.custom_charges_enable;
   const product = base;
   assert.ok(product.available_quantity >= 2);
   const wait = (selector) => page.waitForSelector(selector, { visible: true, timeout: 10000 });
@@ -26,26 +31,41 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
   await wait('#product-query:focus');
   const click = (selector) => page.click(selector);
 
+  const kind = invoice ? 'invoice' : 'quote';
+  const buyer =
+    invoice &&
+    (
+      await db.collection('customers').insertOne({
+        ...scope,
+        name: 'Rounding QA ' + require('node:crypto').randomUUID().slice(0, 8),
+        is_deleted: false,
+        creditLimit: 500,
+        balance: 0,
+        status: 'active',
+      })
+    ).insertedId;
   const post = (draft) =>
     page.evaluate(
       (data) =>
         new Promise((resolve, reject) =>
           window.PosnicPro.post(
             {
-              url: 'sales/keyboard-quotation',
-              data: JSON.stringify(data),
+              url: data.url,
+              data: JSON.stringify(data.payload),
             },
             resolve,
             (xhr) => reject(Error('quotation ' + xhr.status))
           )
         ),
-      draft
+      { url: invoice ? 'sales/keyboard-invoice' : 'sales/keyboard-quotation', payload: draft }
     );
   let stock = product.available_quantity;
-  for (const [discount, rounding, total, label] of [
-    [1.8, -0.2, 38, 'down'],
-    [1.2, 0.2, 39, 'up'],
-  ]) {
+  for (const [discount, rounding, total, label] of manual
+    ? [[1, 0, 42, 'manual']]
+    : [
+        [1.8, -0.2, 38, 'down'],
+        [1.2, 0.2, 39, 'up'],
+      ]) {
     const draft = {
       expectedUser: session.user,
       expectedBranch: session.branch,
@@ -53,9 +73,11 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
       currency: session.currency,
       digits: session.digits,
       items: [{ item_id: String(product._id), item_quantity: 1 }],
-      customer_id: '',
+      customer_id: invoice ? String(buyer) : '',
+      ...(invoice && branch.sales_team_enable && { salesperson_code: 'S014' }),
       extra_discount_type: 'price',
       extra_discount: discount,
+      ...(manual && { charges: [{ name: 'Rounding', amount: 3, taxed: false }] }),
       action: 'review',
     };
     const preview = await post(draft);
@@ -66,11 +88,11 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
       key: require('node:crypto').randomUUID(),
       revision: preview.revision,
     });
-    const doc = await quotes.findOne({ ...scope, quote_id: issued.number });
+    const doc = await ledger.findOne({ ...scope, [kind + '_id']: issued.number });
     assert.equal(doc.total, total);
     assert.equal(doc.charges.length, 1);
-    assert.equal(doc.charges[0].source, 'rounding');
-    assert.equal(doc.charges[0].computed * doc.charges[0].sign, rounding);
+    assert.equal(doc.charges[0].source, manual ? 'manual' : 'rounding');
+    assert.equal(doc.charges[0].computed * doc.charges[0].sign, manual ? 3 : rounding);
     try {
       if (branch.sales_team_enable && !(await page.$('.seller-trigger.assigned'))) {
         await click('.seller-trigger');
@@ -79,25 +101,66 @@ exports.exercise = async (page, { db, capture, productName = 'Croissant' }, sess
         await wait('.seller-trigger.assigned');
       }
       if (!(await page.$('.kb-extra[open]'))) await click('.kb-extra summary');
-      await wait('#saved-quotes');
-      await click('#saved-quotes');
-      await wait('#quote-browser .qb-rows button');
+      await wait('#saved-' + kind + 's');
+      await click('#saved-' + kind + 's');
+      await wait('#' + kind + '-browser .qb-rows button');
       async function open(number) {
-        await wait('#quote-query');
-        await page.focus('#quote-query');
+        await wait('#' + kind + '-query');
+        await page.focus('#' + kind + '-query');
         await change(number);
         await page.waitForFunction(
-          (n) =>
-            document.querySelector('#quote-browser .qb-rows')?.innerText.includes(n) &&
-            document.querySelectorAll('#quote-browser .qb-rows button').length === 1,
+          ([n, kind]) =>
+            document.querySelector('#' + kind + '-browser .qb-rows')?.innerText.includes(n) &&
+            document.querySelectorAll('#' + kind + '-browser .qb-rows button').length === 1,
           { timeout: 8000 },
-          number
+          [number, kind]
         );
-        await click('#quote-browser .qb-rows button');
-        await wait('#quote-browser .qb-detail');
+        await click('#' + kind + '-browser .qb-rows button');
+        await wait('#' + kind + '-browser .qb-detail');
       }
 
       await open(issued.number);
+
+      if (invoice) {
+        await wait('#invoice-issue');
+        await click('#invoice-issue');
+        await wait('#invoice-cancel-issue:focus');
+        await snap('confirm-' + label);
+        await press('Tab');
+        await wait('#invoice-confirm-issue:focus');
+        await press('Enter');
+        await wait('#invoice-browser h2:focus');
+        await wait('#invoice-browser .qb-detail dl');
+        await snap('issued-' + label);
+        const saved = await ledger.findOne({ ...scope, _id: doc._id });
+        assert.deepEqual([saved.status, saved.balance], ['unpaid', total]);
+        const posted = await sales.find({ ...scope, source_invoice_id: doc._id }).toArray();
+        assert.equal(posted.length, 1);
+        const sale = posted[0];
+        assert.deepEqual(
+          [
+            sale.items.length,
+            sale.round_off,
+            sale.sale_extra_discount,
+            sale.sales_total,
+            sale.payment_pending,
+          ],
+          [manual ? 2 : 1, rounding, discount, total, total]
+        );
+        assert.equal(String(sale.customer_id), String(buyer));
+        if (branch.sales_team_enable) assert.equal(sale.salesperson_credit.code, 'S014');
+        assert.equal((await items.findOne({ _id: product._id })).available_quantity, --stock);
+        await click('#invoice-browser .qb-head button:last-child');
+        await page.waitForSelector('#invoice-browser:not([open])');
+        console.log(
+          'STATE invoice rounding',
+          label,
+          rounding,
+          total,
+          manual ? 'manual fee preserved' : 'single item and correct outstanding'
+        );
+        continue;
+      }
       await wait('#quote-to-sale');
       await snap('quote-' + label);
       await click('#quote-to-sale');

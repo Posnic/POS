@@ -1591,10 +1591,15 @@ const processSale = async (
 
     // Do not post a different debt than the one authorized under the customer claim.
     const invoiceHeader =
-      context.invoiceBookingId && context.invoiceCreditTotal !== undefined
+      context.invoiceBookingId && (context.invoiceCreditTotal !== undefined || context.invoiceRounding)
         ? calculateSaleHeader(data, sale_tot_amount, context)
         : null;
-    if (invoiceHeader && invoiceHeader.salesTotalForDoc !== context.invoiceCreditTotal)
+    if (
+      invoiceHeader &&
+      ((context.invoiceCreditTotal !== undefined &&
+        invoiceHeader.salesTotalForDoc !== context.invoiceCreditTotal) ||
+        (context.invoiceRounding && invoiceHeader.roundOffForDoc !== context.invoiceRounding))
+    )
       return { status: false, code: 'INVOICE_TOTAL', message: 'Review the invoice total.' };
 
     // Generate Sales ID if New.

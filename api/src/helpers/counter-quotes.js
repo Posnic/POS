@@ -308,7 +308,7 @@ async function save(db, scope, id, proposal, res, invoice = false) {
   const result = invoice
     ? await new (require('../repositories/invoice.repository'))().upsertInvoice(proposal.data, '', {
         ...scope,
-        counterInvoice: request,
+        counterInvoice: { ...request, rounding: proposal.rounding },
       })
     : await new QuoteRepository().upsertQuote(proposal.data, '', {
         ...scope,
@@ -360,8 +360,11 @@ async function issue({ db, scope, access, price, filter, input, res }) {
     amount: c.sign * c.computed,
     taxed: false,
   }));
-  // Generated rounding is reapplied by the sale engine, never as a manual fee.
-  if (charges.at(-1)?.name === 'Rounding') charges.pop();
+  // Older till drafts have no source. Only accept their trailing adjustment
+  // when recalculating the original reviewed invoice reproduces it exactly.
+  const last = doc.charges?.at(-1);
+  const generated = last?.source === 'rounding' || (!last?.source && last?.name === 'Rounding');
+  const rounding = generated ? charges.pop().amount : 0;
   if (charges.length && scope.branchSettings.custom_charges_enable !== true) return refuse();
   const draft = {
     items,
@@ -386,6 +389,7 @@ async function issue({ db, scope, access, price, filter, input, res }) {
     doc.counter_seller
   );
   if (
+    proposal.rounding !== rounding ||
     proposal.revision !== doc.counter_revision ||
     proposal.total !== doc.total ||
     proposal.lines.some((item, index) => {
@@ -408,7 +412,7 @@ async function issue({ db, scope, access, price, filter, input, res }) {
     if (roster.mode === 'required') return refuse();
   }
   const result = await booking.issueInvoice(input.id, scope, {
-    review: { at: input.reviewedAt, total: input.reviewedTotal },
+    review: { at: input.reviewedAt, total: input.reviewedTotal, rounding },
   });
   if (!result.status) return refuse(result.code);
   return res.json({ pending: result.data.mirrored === false });

@@ -447,6 +447,15 @@ class InvoiceRepository extends BaseModel {
       if (context.counterInvoice) {
         doc._id = context.counterInvoice.id;
         doc.counter_revision = context.counterInvoice.revision;
+        const last = doc.charges.at(-1);
+        if (context.counterInvoice.rounding) {
+          if (!last || last.sign * last.computed !== context.counterInvoice.rounding)
+            return { status: false, data: null, message: 'Review invoice rounding.' };
+          last.source = 'rounding';
+        } else if (last?.name === 'Rounding') {
+          // Distinguish a fee named by the operator from older generated rows.
+          last.source = 'manual';
+        }
         // Only the reviewed counter path can attach a verified roster identity.
         if (data.counter_seller) doc.counter_seller = data.counter_seller;
       }

@@ -358,6 +358,28 @@ test.each(['busy', 'declined', 'unknown', 'displaced', 'unavailable'])(
   }
 );
 
+test.each([-0.2, 0.2])('counter rounding %s remains separate from items and discounts', async (amount) => {
+  const at = '2026-01-01T00:00:00Z';
+  const adjustment = {
+    name: 'Rounding', source: 'rounding', computed: Math.abs(amount), sign: Math.sign(amount),
+  };
+  const doc = invoice({
+    counter_revision: 'reviewed', updated_date: new Date(at),
+    charges: [...invoice().charges, adjustment],
+  });
+  mockGetInvoice.mockResolvedValue({ status: true, data: doc });
+  const review = { at, total: doc.total, rounding: amount };
+  const disabled = await booking.issueInvoice(INVOICE, ctx, { review });
+  expect(disabled.code).toBe('INVOICE_TOTAL');
+  expect(mockClaim).not.toHaveBeenCalled();
+  mockEnrich.mockImplementation(async (c) => ({ ...c, roundOff: true }));
+  await booking.issueInvoice(INVOICE, ctx, { review });
+  const [payload, , , context] = mockProcessSale.mock.calls[0];
+  expect(context.invoiceRounding).toBe(amount);
+  expect(payload.extra_discount).toBe(20);
+  expect(payload.items).toHaveLength(3);
+});
+
 test('a reviewed total cannot silently change with branch rounding', async () => {
   const at = '2026-01-01T00:00:00Z';
   mockEnrich.mockImplementation(async (c) => ({ ...c, roundOff: true }));

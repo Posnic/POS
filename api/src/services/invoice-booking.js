@@ -181,6 +181,9 @@ async function buildSalePayload(invoice, context, itemRepository, beforeItems) {
   let extraDiscount =
     invoice.discount && invoice.discount.computed > 0 ? round2(invoice.discount.computed) : 0;
   for (const c of invoice.charges || []) {
+    // The sale engine posts rounding on the header. Never represent it as
+    // a product or inflate the discount used by returns and reports.
+    if (context.invoiceRounding && c === invoice.charges.at(-1)) continue;
     if (!c || !(Number(c.computed) > 0)) continue;
     if (Number(c.sign) === -1) {
       extraDiscount = round2(extraDiscount + Number(c.computed));
@@ -340,6 +343,18 @@ async function issueInvoice(invoiceId, context = {}, { payment, checkOnly, revie
     };
   }
   saleContext.invoiceBookingId = invoice._id;
+  const last = invoice.charges?.at(-1);
+  if (invoice.counter_revision && (last?.source === 'rounding' || review?.rounding)) {
+    const rounding = last?.sign * last?.computed;
+    if (
+      !saleContext.roundOff ||
+      !Number.isFinite(rounding) ||
+      !rounding ||
+      (review && rounding !== review.rounding)
+    )
+      return { status: false, code: 'INVOICE_TOTAL', message: 'Review invoice rounding.' };
+    saleContext.invoiceRounding = rounding;
+  }
   const { roundSaleTotal } = require('./sale-header');
   const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);
   const estimate = roundSaleTotal(invoice.total, saleContext.roundOff, currencyDigits).total;
