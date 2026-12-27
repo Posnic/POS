@@ -127,3 +127,31 @@ test('legacy desktop card and Captain card payments are combined under Card', as
     { method: 'Cash', amount: 25 },
   ]);
 });
+
+test('completed imports include open credit without booking it as paid', async () => {
+  const sale = {
+    sales_total: 15,
+    external_sale: { paymentBasis: 'customer-credit', currency: 'HKD' },
+  };
+  await Model.insertMany([
+    { ...sale, payment_status: 'Unpaid', payment_pending: 15 },
+    { ...sale, payment_status: 'Partial', payment_pending: 5, paid_amount: 10 },
+    { ...sale, payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash' },
+    { ...sale, payment_status: 'Cancelled', payment_pending: 15 },
+  ]);
+  const result = await summary(Model, {});
+  expect(result).toMatchObject({
+    count: 1,
+    cancelled: 1,
+    completedCount: 3,
+    currencies: [
+      {
+        currencyCode: 'HKD',
+        total: 15,
+        completedTotal: 45,
+        outstanding: 20,
+        payments: [{ method: 'Cash', amount: 15 }],
+      },
+    ],
+  });
+});

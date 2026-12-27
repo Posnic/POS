@@ -25,6 +25,29 @@ test('unpaid and historical mixed bills never invent collected money', () => {
   assert.deepEqual(rows({ payment_mode: 'Card', payment_status: 'Paid', sales_total: 500 }), [{ method: 'Card', amount: 500 }]);
 });
 
+test('credit receipts show collected tenders without exposing internal payment notes', () => {
+  const sale = { payment_mode: 'Credit', paid_amount: 19, external_sale: { paymentBasis: 'customer-credit' },
+    invoice_payment_receipts: [
+      { amount: 10, input: { method: 'Bank transfer', note: 'internal' } },
+      { amount: 9, input: { method: 'Bank transfer', reference: 'private' } }
+    ] };
+  assert.deepEqual(rows(sale), [{ method: 'Bank transfer', amount: 19 }]);
+  assert.deepEqual(rows({ ...sale, paid_amount: 20 }), []);
+  assert.deepEqual(rows({ ...sale, invoice_payment_receipts: undefined }), []);
+  assert.deepEqual(rows({ ...sale, multi_payment: { Cash: 19 } }), [{ method: 'Cash', amount: 19 }]);
+});
+
+test('settled imports without a journal retain the recorded tender only', () => {
+  const sale = { external_sale: { paymentBasis: 'customer-credit' }, sales_total: 15,
+    payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash' };
+  assert.deepEqual(rows(sale), [{ method: 'Cash', amount: 15 }]);
+  assert.deepEqual(rows({ ...sale, payment_mode: 'Credit' }), []);
+  assert.deepEqual(rows({ ...sale, payment_pending: 10 }), []);
+  assert.deepEqual(rows({ ...sale, payment_status: 'Unpaid', paid_amount: 15 }), []);
+  assert.deepEqual(rows({ ...sale, invoice_payment_receipts: 'unknown' }), []);
+  assert.deepEqual(rows({ ...sale, invoice_payment_receipts: [{ amount: 1 }], paid_amount: 15 }), []);
+});
+
 test('background bill payload retains recorded payment allocations', () => {
   const { buildBillPayload } = require('../api/src/helpers/bill-payload');
   const sale = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', paid_amount: 500,
@@ -46,6 +69,18 @@ test('sale sheet and designed receipts display the same split and escape method 
   const start = source.indexOf('    buildSaleSheet: function');
   const end = source.indexOf('\n    },', start);
   w.eval('PosnicPro.sales.buildSaleSheet = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
+  const receipt = { sales_id: 'S-2', payment_status: 'Unpaid', payment_mode: 'Credit',
+    sales_sub_total: 19, discount: 1, sales_total: 19, payment_pending: 19,
+    items: [{ item_name: 'Tea', item_base_price: 10, item_quantity: 2 }],
+    external_sale: { sourceOrder: { reference: 'ORDER-1 <test>' } } };
+  const sheet = w.$('<div>').html(w.PosnicPro.sales.buildSaleSheet(receipt));
+  assert.equal(sheet.find('.q-num').text(), 'ORDER-1 <test>');
+  assert.equal(sheet.find('test').length, 0);
+  assert.match(sheet.text(), /Subtotal.*20\.00Discount.*1\.00TOTAL.*19\.00/i);
+  delete receipt.external_sale;
+  const ordinary = w.$('<div>').html(w.PosnicPro.sales.buildSaleSheet(receipt));
+  assert.equal(ordinary.find('.q-num').text(), 'S-2');
+  assert.match(ordinary.text(), /Subtotal.*19\.00Discount/);
   const data = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', multi_payment: '{"Upi":300,"Cash":200}', items: [], items_total: 500, sales_total: 500 };
   data.receipt_designs = w.PosnicPro.receiptDesigner.defaults(data);
   const htmls = [w.PosnicPro.sales.buildSaleSheet(data), ...['a4', '80', '58'].map(format => w.PosnicPro.receiptDesigner.render(data, format, false))];
