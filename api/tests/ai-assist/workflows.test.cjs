@@ -6730,6 +6730,17 @@ test('inclusive item creation keeps the final price and waits for an outlet tax'
   const row=await db.collection('items').findOne({_id:new ObjectId(saved.itemId),...scope});
   assert.equal(row.selling_price,45);assert.equal(row.tax,5);assert.equal(row.tax_type,'inclusive');
 });
+test('inline item details distinguish untracked quantities from tracked zero stock',async()=>{
+  const items=db.collection('items');
+  for(const flag of [false,'false',true,'true']){
+    const {insertedId}=await items.insertOne({...scope,name:'Stock check',track_inventory:flag,available_quantity:0,tax:18});
+    const row=await call(assistant+'catalog/'+insertedId);
+    const tracked=String(flag)==='true';
+    assert.equal(row.track_inventory,tracked);
+    assert.equal(row.available_quantity,tracked?0:undefined);
+    assert.equal(row.tax,18);
+  }
+});
 test('create item and confirm twice, then read the saved SKU and price',async()=>{
   const review=await ask('Add Diet Coke Rs70');
   const saved=await post('reviews/'+review.proposal+'/confirm');
