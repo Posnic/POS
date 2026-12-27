@@ -10099,6 +10099,7 @@ $(function () {
             $('<button type="button" data-pending-change data-park-action>').text(i18n.t('lang_confirm_hold', 'Confirm hold')).hide().appendTo(choices).on('click',()=>reply('hold'));
             $('<button type="button" data-park-action>').text(i18n.t('lang_back_to_checkout', 'Back to checkout')).hide().appendTo(choices).on('click',()=>reply('back'));
         }
+        if(bill?.can_hold && bill.hold_requested)chooseHold(true);
         refreshApprovalButtons();
     }
     function kitchenDish(result,row){
@@ -10990,7 +10991,7 @@ $(function () {
                 // Do not interrupt someone composing a follow-up or navigating away.
                 const fromComposer=keyboardChoice && document.activeElement===input[0] &&
                     !input.val() && !queue.length && !panel.prop('hidden');
-                if(fromComposer || document.activeElement===pending[0]){
+                if(!r.receipt_summary?.hold_requested && (fromComposer || document.activeElement===pending[0])){
                     const cash=feed.find('.assist-sale-review .assist-cash-tender input:enabled').last();
                     (cash.length?cash:input).trigger('focus');
                 }

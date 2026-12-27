@@ -22494,6 +22494,56 @@ for(const failure of ['none','before','after'])test(
   }));
 });
 
+test('stock targets and deferred checkout use live inventory and require explicit reservation',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+  const sku=await item('T-01',{name:'Tea',selling_price:16.75,tax:0,available_quantity:4,track_inventory:true});
+  const prompts=["How many Tea short of ten are we?","We are short by how many teas compared to ten?","Sell Tea but don't take a payment yet.","Just sell the Tea, but hold off on processing any payment for now."];
+  const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
+  const noPayment=async()=>assert.equal(await db.collection('transaction').countDocuments(scope),0);
+  for(const question of prompts.slice(0,2)){
+    const check=await ask(question);
+    assert.equal(check.intent,'item_availability');
+    assert.deepEqual(check.presentation.rows,[['Tea',10,4,'Short by 6']]);
+    assert.equal(check.answer,'Tea · Short by 6\n4 on hand. Target 10.');
+    assert(!check.cash_review&&!check.action);
+  }
+  const first=await ask(prompts[2]);
+  assert.equal(first.receipt_summary.hold_requested,true);
+  await post('cash-sales/'+first.cash_review+'/cancel',{revision:0});
+  const review=await ask(prompts[3]);
+  assert.equal(review.receipt_summary.hold_requested,true);
+  assert.equal(review.receipt_summary.can_hold,true);
+  assert.equal(await stock(),4);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await noPayment();
+  const hold='cash-sales/'+review.cash_review+'/hold';
+  const saved=await post(hold);
+  const again=await post(hold);
+  assert.equal(again.duplicate,true);
+  assert.equal(saved.sales_id,again.sales_id);
+  const held=await db.collection('sales').findOne(scope);
+  assert.deepEqual([held.sale_process,held.payment_status,held.payment_mode,held.cash_received],['Hold','Unpaid','',undefined]);
+  assert.equal(await stock(),3);
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  await noPayment();
+  const next=await ask(prompts[1]);
+  assert.deepEqual(next.presentation.rows,[['Tea',10,3,'Short by 7']]);
+  await item('T-02',{name:'Teas',available_quantity:12,track_inventory:true});
+  assert.deepEqual((await ask(prompts[1])).presentation.rows,[['Teas',10,12,'Available']]);
+  cloud=false;subscriptionState='community';
+  for(const question of prompts){
+    const guide=await ask(question);
+    assert.equal(guide.intent,'help');
+    assert.match(guide.answer,question.includes('short')?/Subtract it from 10/:/choose Park Sale/);
+    assert.doesNotMatch(guide.answer,/select Pay/);
+    assert(!guide.cash_review&&!guide.action);
+  }
+  assert.equal(await stock(),3);
+  await noPayment();
+});
+
 test('parked checkout reserves stock once and resumes through the native sale without prior payment',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
