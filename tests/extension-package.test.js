@@ -50,3 +50,26 @@ test('report extensions reject older hosts before installation', () => {
     }), {code: 'extension_incompatible'});
   }
 });
+
+test('basket details must opt into a supported capability in the signed package', () => {
+  const capability = 'sales.basket-details.v1';
+  const contributes = { basketDetails: { version: 1, fields: ['barcode'] } };
+  const missing = bundle({ contributes });
+  assert.throws(() => verifyExtensionPackage(missing.manifest, missing.contents, options),
+    { code: 'extension_basket_details_capability_required' });
+  const b = bundle({ contributes, requiredCapabilities: [capability], commands: {}, initialState: 'state.json',
+    ui: { html: 'view.html', css: 'view.css', script: 'view.js' } },
+    ['state.json', 'view.html', 'view.css', 'view.js'].map(name => [name, Buffer.from(name === 'state.json' ? '{}' : ' ')]));
+  assert.throws(() => verifyExtensionPackage(b.manifest, b.contents, options), { code: 'extension_incompatible' });
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'basket-contract-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(b.manifest));
+    for (const [name, bytes] of b.contents) fs.writeFileSync(path.join(dir, name), bytes);
+    const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
+    assert.deepEqual(loadVerifiedDirectory(dir, keys.publicKey).descriptor.basketDetails, ['barcode']);
+  } finally {
+    for (const name of ['manifest.json', ...b.contents.keys()]) fs.unlinkSync(path.join(dir, name));
+    fs.rmdirSync(dir);
+  }
+});

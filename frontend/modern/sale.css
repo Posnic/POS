@@ -605,6 +605,22 @@
     box-shadow:inset 0 0 0 2px var(--theme-primary-color); border-radius:7px;
 }
 .modern-sale #basket-matches [role=option]:hover { background:var(--tint); }
+.modern-sale #basket-finder[open]:has(.basket-details:not(:empty)) {
+    display:flex; flex-direction:column;
+    & > :not(#basket-matches) { flex:none; }
+    & #basket-matches { min-height:min(90px,24dvh); }
+}
+.modern-sale #basket-finder .basket-details:empty { display:none; }
+.modern-sale #basket-finder .basket-details:not(:empty) {
+    display:flex; flex-wrap:wrap; max-height:none;
+    gap:10px; margin:12px 0 0; padding:12px; background:var(--tint); border-radius:8px;
+    overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.modern-sale #basket-finder .basket-details div { display:flex; flex-direction:column; justify-content:space-between; flex:1 1 100px; min-width:0; }
+.modern-sale #basket-finder .basket-details [data-field=barcode] { flex-basis:170px; }
+.modern-sale #basket-finder .basket-details :is(dt,dd) { border:0; padding:0; text-align:start; }
+.modern-sale #basket-finder .basket-details dt { font-size:.85em; font-weight:500; }
+.modern-sale #basket-finder .basket-details dd { margin:4px 0 0; font-size:1rem; font-weight:650; }
 .modern-sale #basket-finder [role=status] { margin-block-start:10px; }
 .modern-sale:not(.keyboard-sale) .lines > div:focus-within { outline:2px solid var(--theme-primary-color); outline-offset:-2px; }
 .modern-sale #barcode-picker output:not([hidden]) {

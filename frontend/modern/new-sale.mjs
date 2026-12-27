@@ -32,7 +32,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { displayCheck, branchCountry, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -892,7 +892,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             }
             line.showPrice=price=>{
                 line.price=price;
-                unitPrice.textContent=money(price)+(showUnit?' / '+unit:'');
+                unitPrice.textContent=line.unitLabel=money(price)+(showUnit?' / '+unit:'');
             };
             line.showPrice(item.price);
             if (item.weighed) {
@@ -1175,11 +1175,13 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             return action;
         }
     }
+    let refreshBasketDetails;
     async function update(typing=false,firstPrice) {
         clearTimeout(discountTimer);
         const version = ++revision;
         keyboard.clear();
         quote = null;
+        refreshBasketDetails?.();
         display?.publish();
         review.textContent = cashReview;
         controls();
@@ -1284,6 +1286,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
             if (stockCorrection()) return;
             quote = { draft, pricing, total, key: crypto.randomUUID() };
+            refreshBasketDetails?.();
             display?.publish();
             controls();
         } catch (error) {
@@ -2036,7 +2039,11 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             return {kind:cart.size?'pending':'empty'};
         }
     });
-    mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact,revealLine});
+    refreshBasketDetails=mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact,revealLine,loadBasketFields,
+        signal:life.signal,lineTotal(i){
+            const value=quote?.pricing.items[i]?.total;
+            return Number.isFinite(value)?money(value):'';
+        }});
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
     shelf();
     update();

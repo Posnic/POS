@@ -22,9 +22,30 @@ function uiContributions(contributes = {}, hasView = false) {
     ...(contributes?.printProfiles !== undefined
       ? { printProfiles: printProfiles(contributes.printProfiles, hasView) }
       : {}),
+    ...(contributes?.basketDetails !== undefined
+      ? { basketDetails: basketDetails(contributes.basketDetails, hasView) }
+      : {}),
     menu: hasView ? menu : null,
     page: Object.freeze({ header: page?.header || 'host' }),
   };
+}
+
+// A field request only arranges values already rendered by the host. It
+// cannot declare a property path, receive a cart, or change the sale.
+const basketFields = Object.freeze(['barcode', 'unit-price', 'line-total']);
+function basketDetails(value, hasView) {
+  if (
+    !hasView ||
+    !value ||
+    value.version !== 1 ||
+    Object.keys(value).some((key) => !['version', 'fields'].includes(key)) ||
+    !Array.isArray(value.fields) ||
+    !value.fields.length ||
+    value.fields.length > basketFields.length ||
+    new Set(value.fields).size !== value.fields.length ||
+    value.fields.some((field) => !basketFields.includes(field))
+  ) throw new Error('extension_basket_details_invalid');
+  return Object.freeze(basketFields.filter((field) => value.fields.includes(field)));
 }
 
 function printProfiles(value, hasView) {
@@ -56,4 +77,4 @@ function printProfiles(value, hasView) {
   });
 }
 
-module.exports = { uiContributions };
+module.exports = { uiContributions, basketFields };

@@ -39,9 +39,9 @@ test('native Pay uses the extension only for an eligible new checkout',()=>{
  assert.ok(start >= 0, 'native payment function must be present');
  const end=source.indexOf('        // Load methods',start);
  const body=source.slice(source.indexOf('{',start)+1,end);
- for(const scenario of [{enabled:true,paymentOnly:false,kot:false,expected:0},{enabled:false,paymentOnly:false,kot:false,expected:1},{enabled:true,paymentOnly:true,kot:false,expected:1},{enabled:true,paymentOnly:false,kot:true,expected:1}]) {
+ for(const scenario of [{changedHold:true,enabled:true,expected:0},{enabled:true,paymentOnly:false,kot:false,expected:0},{enabled:false,paymentOnly:false,kot:false,expected:1},{enabled:true,paymentOnly:true,kot:false,expected:1},{enabled:true,paymentOnly:false,kot:true,expected:1}]) {
   let native=0;
-  const context={window:{location:{hash:'#/sales/new'}},$:()=>({val:()=> 'walk-in-id'}),PosnicPro:{sales:{paymentOnlyMode:scenario.paymentOnly,saleProcess:scenario.kot?'KOT':'add'},saleExtensions:{dispatch:event=>{assert.equal(event,'checkout');return scenario.enabled;}}},nativeTender:()=>native++};
+  const context={window:{location:{hash:'#/sales/new'}},$:()=>({val:()=> 'walk-in-id'}),PosnicPro:{sales:{reviewChangedHold:()=>!!scenario.changedHold,paymentOnlyMode:scenario.paymentOnly,saleProcess:scenario.kot?'KOT':'add'},saleExtensions:{dispatch:event=>{assert.ok(!scenario.changedHold);assert.equal(event,'checkout');return scenario.enabled;}}},nativeTender:()=>native++};
   vm.runInNewContext('(function(){'+body+'nativeTender();})()',context);
   assert.equal(native,scenario.expected);
  }

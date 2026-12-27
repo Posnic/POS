@@ -7,6 +7,8 @@ module.exports=async function findReturn(page,{db}){
     const stock=async()=>Object.fromEntries((await db.collection('items').find({track_inventory:true}).toArray())
         .map(item=>[item.item_name,item.available_quantity]));
     const original=await stock();
+    const requests=[];
+    page.on('request',r=>{if(new URL(r.url()).searchParams.get('kind')==='basket-details')requests.push(r.method());});
     await wait('#product-query:focus');
     const codes=['Cro','Cin','Sou','Dan','Esp','Tea','Lat','Man','Lem','App','Gua','Ora'];
     for(const [i,code] of codes.entries()){
@@ -23,6 +25,8 @@ module.exports=async function findReturn(page,{db}){
     const basketBefore=await page.$eval('.lines',el=>el.innerText);
     await jump();
     assert.equal((await page.$$('#basket-matches [role=option]')).length,12);
+    assert.equal(await page.$('#basket-finder .basket-details'),null);
+    assert.deepEqual(requests,[]);
     await page.keyboard.type('jUiCe');
     await press('ArrowDown');
     await shot('find-juice');

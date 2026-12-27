@@ -645,6 +645,17 @@ async function keyboardSale(req, res, next, operation) {
         canFind,
       });
     }
+    if (operation === 'sale' && req.method === 'GET' && req.query.kind === 'basket-details') {
+      res.set('Cache-Control', 'no-store');
+      if (
+        req.query.expectedBranch !== String(branchId) ||
+        req.query.expectedUser !== String(scope.userId) ||
+        String(req.tenantContext?.branchId) !== String(branchId) ||
+        String(req.tenantContext?.licenseId) !== String(license)
+      ) return res.sendStatus(409);
+      const fields = await require('../services/extension-directory').basketFieldsFor(req);
+      return res.json({ branch: String(branchId), user: String(scope.userId), fields });
+    }
     async function catalogFilter() {
       return {
         license,
@@ -800,6 +811,9 @@ async function keyboardSale(req, res, next, operation) {
       const quotes = kind === 'tiles' && start === 0 ? quoteAccess() : undefined;
       return res.json({
         ...(firstPricing ? { firstPricing } : {}),
+        ...(kind === 'tiles' && start === 0 &&
+          require('../services/extension-runtime').list().some((item) => item.basketDetails?.length)
+          ? { basketDetailsAvailable: true } : {}),
         branch: String(branchId),
         user: String(scope.userId),
         shop: branch.branch_name,

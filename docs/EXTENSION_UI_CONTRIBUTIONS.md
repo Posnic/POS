@@ -54,3 +54,39 @@ Local coverage: menu placement, safe labels, disabled/unknown contributions,
 branch-change races, revoked navigation, page reset, signed loading and rejection
 by a host missing the capability. These checks do not establish independent
 HKTVmall connector storage or deployment readiness.
+
+## Basket finder details
+
+For a signed extension with a view, add the following entries to its manifest.
+Keep any other capabilities your extension needs.
+
+```json
+{
+  "requiredCapabilities": ["sales.basket-details.v1"],
+  "contributes": {
+    "basketDetails": {
+      "version": 1,
+      "fields": ["barcode", "unit-price", "line-total"]
+    }
+  }
+}
+```
+
+In Keyboard, Touch and Modern, open the line count or press Alt+J. Each
+selection shows the requested details under the matches. A barcode is the
+first catalog barcode for that item. If the row already shows that same
+code, the detail does not repeat it. The host supplies the localized unit
+price and the priced line total. Missing values are omitted. No extension
+receives basket contents or runs a command to render these details.
+
+Choose any nonempty subset. Unknown keys, unsupported versions and repeated
+fields within one declaration fail validation. Several extensions can
+request the same field. Posnic displays each field once in the order above.
+This does not claim the Sales workspace or change Classic.
+
+The till checks host support when opening Sales. Reopen Sales after loading
+the first package. Each finder opening resolves current branch installations,
+package digests, staff read permissions and enabled state. Changes take
+effect on reopening the finder. A failed or late request leaves ordinary
+basket search and checkout available. No new setting, record, sync lane or
+navigation destination is introduced.

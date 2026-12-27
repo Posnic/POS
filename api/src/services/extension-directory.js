@@ -42,6 +42,7 @@ async function visibleExtensions(req, registry = runtime) {
       version: item.version,
       ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
       salesWorkspace: item.salesWorkspace || null,
+      ...(item.basketDetails?.length && !disabled.has(item.id) && { basketDetails: item.basketDetails }),
       printProfiles: disabled.has(item.id) ? [] : item.printProfiles || [],
       ...(item.search?.length &&
         !disabled.has(item.id) && { searchPages: item.search.filter((page) => !page.records) }),
@@ -51,4 +52,10 @@ async function visibleExtensions(req, registry = runtime) {
   return { extensions, canManage };
 }
 
-module.exports = { visibleExtensions };
+async function basketFieldsFor(req, registry = runtime) {
+  const { extensions } = await visibleExtensions(req, registry);
+  const requested = new Set(extensions.flatMap((item) => item.basketDetails || []));
+  return require('./extension-ui-contributions').basketFields.filter((field) => requested.has(field));
+}
+
+module.exports = { visibleExtensions, basketFieldsFor };

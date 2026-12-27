@@ -348,6 +348,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--basket-fields')){
+            await require('./basket-fields.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--find-return')){
             await require('./find-return.cjs')(page,fixture);
             assert.deepEqual(errors,[]);

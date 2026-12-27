@@ -76,3 +76,36 @@ test('any authorized extension can own its header and the next page resets it', 
     assert.equal(w.document.querySelector('#extensions .crumbbar_padding').style.display, '');
   } finally { dom.window.close(); }
 });
+
+test('basket field requests require a signed view and only accept named host values', () => {
+  const valid = { version: 1, fields: ['line-total', 'barcode'] };
+  const read = (basketDetails, view = true) => uiContributions({ basketDetails }, view).basketDetails;
+  assert.deepEqual(read(valid), ['barcode', 'line-total']);
+  assert.ok(Object.isFrozen(read(valid)));
+  assert.throws(() => read(valid, false), /extension_basket_details_invalid/);
+  for (const invalid of [null, {}, { ...valid, version: 2 }, { ...valid, script: 'x' },
+    ...[[], ['item.cost'], ['barcode', 'barcode'], 'barcode'].map(fields => ({ ...valid, fields }))]) {
+    assert.throws(() => read(invalid), /extension_basket_details_invalid/);
+  }
+});
+
+test('basket contributions require current staff permission and matching branch package', async () => {
+  const { basketFieldsFor } = require('../api/src/services/extension-directory');
+  const licenseId = 'ab'.repeat(12), branchId = 'cd'.repeat(12);
+  const registry = { list: () => [{ id: 'example.pick', view: {}, packageDigest: 'a', basketDetails: ['barcode'] }] };
+  const req = { tenantContext: { licenseId, branchId }, user: { usertype: 'cashier' },
+    db: { collection: name => ({
+      findOne: async q => String(q._id) === branchId && String(q.license) === licenseId ? {} : null,
+      find(q) {
+        assert.equal(String(q.license), licenseId);
+        assert.equal(String(q.branch_id), branchId);
+        return { toArray: async () => name === 'extension_installations'
+          ? [{ extensionId: 'example.pick', packageDigest: 'a' }] : [] };
+      }
+    }) } };
+  assert.deepEqual(await basketFieldsFor(req, registry), []);
+  req.user.access = { extensions: { read: true } };
+  assert.deepEqual(await basketFieldsFor(req, registry), ['barcode']);
+  assert.deepEqual(await basketFieldsFor(req, { list: () => [{ ...registry.list()[0], packageDigest: 'b' }] }), []);
+  await assert.rejects(basketFieldsFor({ ...req, isApiKey: true }, registry), { status: 403 });
+});

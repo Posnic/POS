@@ -1,5 +1,5 @@
 // Browse the current sale only. A match moves focus, never adds an item.
-export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact,revealLine}){
+export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact,revealLine,loadBasketFields,signal,lineTotal}){
     const trigger=root.querySelector('#find-basket-line');
     const title=t('lang_search_items','Search items')+' · '+root.querySelector('#sale-cart').getAttribute('aria-label');
     trigger.title=title;
@@ -22,6 +22,36 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
     close.textContent=t('lang_close','Close');
     const fold=s=>s.normalize().toLocaleLowerCase(locale);
     let entries=[],matches=[],index=-1;
+    // Details stay outside the list. Optional fields arriving while the
+    // operator is choosing a line must never move a touch target.
+    const details=loadBasketFields?document.createElement('dl'):null;
+    let fields=[];
+    if(details){
+        details.className='basket-details';
+        status.before(details);
+    }
+    function renderDetails(){
+        if(!details)return;
+        if(!dialog.open)return;
+        details.replaceChildren();
+        const line=matches[index]?.line;
+        if(!dialog.open || !line || !fields.length || !line.row.isConnected)return;
+        function column(key,label,value){
+            if(!fields.includes(key) || !value)return;
+            const cell=document.createElement('div');
+            const heading=document.createElement('dt'),data=document.createElement('dd');
+            heading.textContent=label;
+            data.dir=key==='barcode'?'ltr':'auto';
+            data.textContent=value;
+            cell.dataset.field=key;
+            cell.append(heading,data);
+            details.append(cell);
+        }
+        const barcode=line.item.barcodes?.[0];
+        column('barcode',t('lang_barcode_title','Barcode'),typeof barcode==='string' && barcode!==line.item.sku?barcode:'');
+        column('unit-price',t('lang_unit_price','Unit price'),line.unitLabel);
+        column('line-total',t('lang_line_total','Line total'),lineTotal(matches[index].position-1));
+    }
     function select(i){
         const option=results.children[i];
         if(!option)return;
@@ -29,6 +59,7 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
         index=i;
         option.setAttribute('aria-selected','true');
         field.setAttribute('aria-activedescendant',option.id);
+        renderDetails();
         option.scrollIntoView({block:'nearest'});
     }
     function draw(){
@@ -59,6 +90,7 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
         status.textContent=matches.length?t('lang_lines','Lines')+' · '+number(matches.length):
             t('lang_no_matches_found','No results');
         if(matches.length)select(term?0:Math.max(0,matches.findIndex(entry=>entry.line.row.hasAttribute('data-current'))));
+        else renderDetails();
     }
     function choose(i){
         const entry=matches[i];
@@ -78,12 +110,22 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
             const sku=line.item.sku||'';
             const discount=line.action?.hasAttribute('data-applied')?line.action.textContent:'';
             const detail=[sku,discount].filter(Boolean).join(' · ');
-            return {key,line,label,detail,position:i+1,text:fold(label+' '+sku)};
+            return {key,line,label,detail,position:i+1,text:fold([label,sku,...(line.item.barcodes||[])].join(' '))};
         });
+        fields=[];
         field.value='';
         dialog.showModal();
         draw();
         field.focus();
+        if(loadBasketFields){
+            const current=entries;
+            Promise.resolve().then(loadBasketFields).then(result=>{
+                if(signal.aborted || !dialog.open || entries!==current || !Array.isArray(result))return;
+                fields=result;
+                renderDetails();
+                results.children[index]?.scrollIntoView({block:'nearest'});
+            }).catch(()=>{}); // Optional presentation never blocks a sale.
+        }
     });
     on(field,'input',draw);
     on(field,'keydown',event=>{
@@ -106,9 +148,12 @@ export function mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact
     on(close,'click',()=>dialog.close());
     on(dialog,'close',()=>{
         if(dialog.open)return;
+        details?.replaceChildren();
+        fields=[];
         entries=[];
         matches=[];
         results.replaceChildren();
         field.value='';
     });
+    return renderDetails;
 }

@@ -54,6 +54,7 @@ exports.start = async function ({restricted=false}={}) {
             await db.collection('items').insertOne({ license, branch_id:branch, category_id:category,
                 category_name:'Food', branch_access:[{branch_id:branch}], name, itemid:name.slice(0,3), item_name:name, selling_price:price,
                 price, unit:'Pc', available_quantity:stock, quantity:stock, track_inventory:true, tax:0,
+                ...(process.argv.includes('--basket-fields') && index===0 && {barcodes:['8123000001199']}),
                 tax_type:'exclusive', item_status:'regular', demo_pack:'training', status:'active',
                 image:index>=withPhoto?'item.svg':'/static/images/demo/bakery-' + name.toLowerCase().replaceAll(' ', '-') + '.webp' });
         }
@@ -66,6 +67,16 @@ exports.start = async function ({restricted=false}={}) {
                 name:'Unavailable',selling_price:25,item_status:'regular',...hidden});
         }
         const app=api('./app');
+        if(process.argv.includes('--basket-fields')){
+            const registry=api('./src/services/extension-runtime');
+            const {uiContributions}=api('./src/services/extension-ui-contributions');
+            for(const [id,fields] of [['example.pick',['barcode','unit-price']],['example.total',['unit-price','line-total']]]){
+                const packageDigest=(id==='example.pick'?'a':'b').repeat(64);
+                registry.registerVerified({id,view:{},plan(){throw Error('unexpected invocation')},
+                    ...uiContributions({basketDetails:{version:1,fields}},true)},packageDigest);
+                await db.collection('extension_installations').insertOne({license,branch_id:branch,enabled:true,extensionId:id,packageDigest});
+            }
+        }
         server=app.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');
         return {db,password,close,origin:'http://127.0.0.1:'+server.address().port};
