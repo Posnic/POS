@@ -54,6 +54,23 @@ export function tableOrders(main,primary,client,owner,t){
     main.append(box);
     let timer,serial=0,start=0,pending=false,enter=false,unique=false;
     let review;
+    function showSummary(summary,{dishes,more}){
+        summary.replaceChildren();
+        if(more)dishes=dishes.slice(0,2);
+        if(dishes.length>2)toggle.hidden=false;
+        let group=summary;
+        for(const [index,dish] of dishes.entries()){
+            if(index===2){
+                add('span',summary,' …').className='dish-overflow';
+                group=add('span',summary);
+            }
+            if(index)group.append(' · ');
+            const line=add('bdi',group,quantity.format(dish.quantity)+' × ');
+            line.dir='ltr';
+            add('bdi',line,dish.name);
+        }
+        if(more)group.append(' …');
+    }
     function reviewItems(row,source,link){
         if(!sameScope() || review?.open)return;
         const generation=serial;
@@ -73,7 +90,7 @@ export function tableOrders(main,primary,client,owner,t){
         lines.setAttribute('aria-label',t('lang_all_items','All items'));
         lines.tabIndex=0;
         const retry=add('button',dialog,t('lang_retry','Retry'));
-        retry.onclick=read;
+        retry.onclick=()=>read();
         const actions=add('footer',dialog);
         const count=add('span',actions);
         const open=add('button',actions);
@@ -81,10 +98,9 @@ export function tableOrders(main,primary,client,owner,t){
         open.disabled=true;
         open.setAttribute('aria-keyshortcuts','Enter');
         add('kbd',open,'Enter').dir='ltr';
+        let reviewed;
         open.onclick=()=>{
-            if(!current() || generation!==serial || !link.isConnected || open.disabled)return;
-            dialog.close();
-            link.click();
+            if(!open.disabled && reviewed && current())read(true);
         };
         lines.onkeydown=event=>{
             if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
@@ -98,10 +114,16 @@ export function tableOrders(main,primary,client,owner,t){
             if(source.isConnected && sameScope())source.focus({preventScroll:true});
         });
         function current(){
-            return review===dialog && dialog.open && box.isConnected && sameScope();
+            return review===dialog && dialog.open && box.isConnected && sameScope() &&
+                generation===serial && link.isConnected;
         }
         function failed(xhr){
             if(!current())return;
+            reviewed=null;
+            lines.replaceChildren();
+            lines.hidden=true;
+            count.textContent='';
+            close.focus();
             note.textContent=t('lang_unavailable','Unavailable');
             if([403,404,409].includes(xhr?.status)){
                 // The ticket may have been settled while reviewing the list.
@@ -110,21 +132,37 @@ export function tableOrders(main,primary,client,owner,t){
                 },{once:true});
             }else retry.hidden=false;
         }
-        function read(){
+        function read(opening=false){
             if(!current())return;
-            if(document.activeElement===retry)close.focus();
+            if(document.activeElement===retry || document.activeElement===open)close.focus();
+            open.disabled=true;
             retry.hidden=true;
-            lines.hidden=true;
+            lines.hidden=!opening;
             note.textContent=t('lang_loading_3','Loading…');
             client.get({url:'sales/keyboard-preview',timeout:10000,quietStatuses:[403,404,409],
                 data:{kind:'table-orders',expectedUser:session.user,expectedBranch:session.branch,ticket:row.id}},data=>{
                 if(!current())return;
                 if(data?.user!==session.user || data.branch!==session.branch || data.ticket!==row.id ||
-                    data.table!==row.table || data.order!==row.order || !Array.isArray(data.dishes))return failed();
+                    !Array.isArray(data.dishes))return failed();
+                if(data.table!==row.table || data.order!==row.order)return failed({status:409});
                 if(!data.dishes.length){
+                    failed({status:409});
                     note.textContent=t('lang_no_matches','No matches.');
                     return;
                 }
+                // Compare only what the operator saw. The destination still
+                // rechecks the live bill, permissions and any existing draft.
+                const snapshot=JSON.stringify(data.dishes.map(dish=>[dish.name,dish.quantity]));
+                if(opening && reviewed===snapshot){
+                    dialog.close();
+                    link.click();
+                    return;
+                }
+                // Keep the row under the dialog in sync without replacing
+                // the link that receives focus on Escape.
+                const summary=link.querySelector('small');
+                if(summary)showSummary(summary,{dishes:data.dishes,more:data.dishes.length>2 && row.preview.more});
+                reviewed=snapshot;
                 const items=document.createDocumentFragment();
                 for(const dish of data.dishes){
                     const line=add('li',items);
@@ -135,7 +173,8 @@ export function tableOrders(main,primary,client,owner,t){
                 lines.hidden=false;
                 count.textContent=t('lang_lines','Lines')+' · '+numbers.format(data.dishes.length);
                 open.disabled=false;
-                note.textContent='';
+                note.textContent=opening?t('lang_hold_clear_changed','The list changed. Review it again.'):'';
+                lines.scrollTop=0;
                 if(document.activeElement===close)lines.focus({preventScroll:true});
             },failed);
         }
@@ -196,8 +235,8 @@ export function tableOrders(main,primary,client,owner,t){
                     link.href='dashboard.html#/kot_v2/'+encodeURIComponent(row.id);
                     if(focus?.ticket===row.id)selected=link;
                     link.addEventListener('click',event=>{
-                        if(event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-                            !sameScope() || token!==serial)return;
+                        if(!sameScope() || token!==serial)return event.preventDefault();
+                        if(event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
                         remember({user:session.user,branch:session.branch,term:input.value,start,ticket:row.id});
                     });
                     add('bdi',add('strong',link,t('lang_table','Table')+' '),row.table);
@@ -218,22 +257,7 @@ export function tableOrders(main,primary,client,owner,t){
                             event.preventDefault();
                             if(!event.repeat && token===serial)reviewItems(row,link,link);
                         });
-                        const summary=add('small',link);
-                        const {more}=row.preview;
-                        const dishes=more?row.preview.dishes.slice(0,2):row.preview.dishes;
-                        if(dishes.length>2)toggle.hidden=false;
-                        let group=summary;
-                        for(const [index,dish] of dishes.entries()){
-                            if(index===2){
-                                add('span',summary,' …').className='dish-overflow';
-                                group=add('span',summary);
-                            }
-                            if(index)group.append(' · ');
-                            const line=add('bdi',group,quantity.format(dish.quantity)+' × ');
-                            line.dir='ltr';
-                            add('bdi',line,dish.name);
-                        }
-                        if(more)group.append(' …');
+                        showSummary(add('small',link),row.preview);
                     }
                     if(row.order)add('bdi',add('span',link,t('lang_order','Order')+' '),row.order);
                     if(row.preview?.more){

@@ -207,9 +207,68 @@ test('directional review reads only the chosen bill and allows opening it after 
             assert.deepEqual(opened,[]);
         } else {
             key('Enter');
+            key('Enter');
+            assert.deepEqual(opened,[]);
+            assert.equal(query('dialog footer button').disabled,true);
+            const check=await next();
+            assert.equal(check.ticket,'B');
+            check.done({branch:'a',user:'u',ticket:'B',table:'B',order:'S-B',dishes:[{name:'Tea',quantity:1}]});
             assert.deepEqual(opened,['#/kot_v2/B']);
         }
     }
+});
+
+test('review checks changed quantities, a moved table, and dismissal during verification',async ctx=>{
+    const {doc,next,query,key}=await setup(ctx);
+    const proto=doc.defaultView.HTMLDialogElement.prototype;
+    proto.showModal=function(){this.open=true;this.querySelector('button').focus();};
+    proto.close=function(){this.open=false;this.dispatchEvent(new doc.defaultView.Event('close'));};
+    const reply={branch:'a',user:'u',ticket:'A',table:'A',order:'S-A',dishes:[{name:'Tea',quantity:1}]};
+    (await next()).send(['A'],false,[],{dishes:reply.dishes});
+    let opened=0;
+    const link=query('nav a');
+    link.addEventListener('click',event=>{
+        if(!event.defaultPrevented)opened++;
+        event.preventDefault();
+    });
+    link.focus();
+    key('ArrowRight');
+    (await next()).done(reply);
+    key('Enter');
+    assert.equal(opened,0);
+    (await next()).fail({status:503});
+    assert.equal(query('dialog li'),null);
+    assert.ok(query('dialog footer button').disabled);
+    query('dialog > button').click();
+    (await next()).done(reply);
+    assert.equal(opened,0,'retry only restores review, never an earlier request to open');
+    key('Enter');
+    const changed={...reply,dishes:[{name:'Tea',quantity:2}]};
+    (await next()).done(changed);
+    assert.equal(doc.activeElement,query('dialog ol'));
+    assert.match(query('dialog li').textContent,/2 ×/);
+    assert.match(query('nav a small').textContent,/2 × Tea/);
+    assert.match(query('dialog [role=status]').textContent,/changed/);
+    key('Enter');
+    const late=await next();
+    query('dialog header button').click();
+    late.done(changed);
+    assert.equal(doc.activeElement,link);
+    assert.equal(opened,0);
+    key('ArrowRight');
+    (await next()).done(changed);
+    query('dialog footer button').click();
+    (await next()).done({...changed,table:'Z'});
+    assert.equal(query('dialog li'),null);
+    assert.ok(query('dialog footer button').disabled);
+    assert.equal(query('dialog > button').hidden,true);
+    query('dialog header button').click();
+    assert.equal(opened,0);
+    assert.equal(query('nav a'),null);
+    assert.equal((await next()).offset,0);
+    const stale=new doc.defaultView.MouseEvent('click',{bubbles:true,cancelable:true});
+    link.dispatchEvent(stale);
+    assert.equal(opened,0,'detached links no longer open the stale order');
 });
 
 test('long order retries keep the same ticket and ignore closed or cross-branch replies',async ctx=>{

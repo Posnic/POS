@@ -527,6 +527,33 @@ module.exports = async function diningEntry(page,{db,origin}) {
     console.log('STATE keyboard ticket review ms',Date.now()-reviewStart);
     assert.ok(await page.$eval(sheet+' header strong',el=>el.textContent.includes('K-204')));
     assert.ok(await page.$eval(sheet+' footer button',b=>!b.disabled));
+    const beforeReview=page.url();
+    const initialQuantity=selectedOrder.items[0].item_quantity;
+    const otherQuantity=Number(initialQuantity)+1;
+    const quantityChange=await tickets.updateOne({_id:target.insertedId,'items.0.item_quantity':initialQuantity},
+        {$set:{'items.0.item_quantity':otherQuantity}});
+    assert.equal(quantityChange.modifiedCount,1);
+    const waitForChanged=quantity=>page.waitForFunction(expected=>{
+        const dialog=document.querySelector('.table-dishes[open]');
+        return dialog?.querySelector('ol:focus li bdi')?.textContent===expected+' ×' &&
+            dialog.querySelector('[role=status]').textContent && !dialog.querySelector('footer button').disabled;
+    },{timeout:10000},quantity);
+    try{
+        await page.keyboard.press('Enter');
+        await waitForChanged(otherQuantity);
+        assert.equal(page.url(),beforeReview);
+        assert.equal(await page.$eval(rows+' small bdi',el=>el.firstChild.textContent.trim()),otherQuantity+' ×');
+        await snap('changed-dishes');
+    }finally{
+        const restoredQuantity=await tickets.updateOne({_id:target.insertedId,'items.0.item_quantity':otherQuantity},
+            {$set:{'items.0.item_quantity':initialQuantity}});
+        assert.equal(restoredQuantity.modifiedCount,1);
+    }
+    await page.click(sheet+' footer button');
+    await waitForChanged(initialQuantity);
+    assert.equal(page.url(),beforeReview);
+    assert.deepEqual(await tickets.findOne({_id:target.insertedId}),selectedOrder);
+    console.log('STATE changed quantity held review on keyboard and pointer, original bill restored');
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     const readyAt=Date.now();
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'),{timeout:90000});
