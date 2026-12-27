@@ -334,13 +334,31 @@ const countRequest = conversational(productCount, { report: true });
 // immediately preceding answer in this user's outlet can supply the subject.
 function refinement(question) {
   const text = conversationalBody(question).replace(/^(?:and|also) /, '');
+  if (
+    /^how (?:to|(?:do|can) (?:i|we)) (?:order more|restock|reorder)(?: (?:these|them|those|these items))?$/.test(
+      text
+    )
+  )
+    return { directions: true };
   if (/^(?:yes|yes please|yes, please|sure|ok|okay)$/.test(text)) return { offer: true };
   if (
     /^(?:(?:which|what) ones(?: are they)?|show (?:me )?(?:them|those|the list)|list them|how many(?: are there)?)$/.test(
       text
     )
   )
-    return { repeat: true };
+    return { repeat: true, explicitList: /^(?:show|list) /.test(text) };
+  if (
+    /^(?:show me|show (?:me )?(?:the )?(?:items|products|list)|let me see(?: them)?|list them all)(?: please)?$/.test(
+      text
+    )
+  )
+    return { repeat: true, explicitList: true };
+  if (
+    /^(?:show (?:me )?)?(?:only |just )(?:the )?(?:(?:ones|items|products) (?:that |which )?(?:are )?)?(?:ran out|have run out|sold out|out of stock)$/.test(
+      text
+    )
+  )
+    return { count: { report: 'depletedStock' }, subset: true };
   const condition = text.replace(/^(?:how many|which ones|what about) /, '');
   if (condition === text && !/^(?:below|under|(?:exactly )?at|negative|zero|out of) /.test(text))
     return;
@@ -355,6 +373,17 @@ function refinement(question) {
   if (count) return { count, thresholdReference: !!reference };
 }
 
+function restockDirections(request, previous, branch) {
+  if (!request?.directions || !previous) return false;
+  return (
+    (previous.intent === 'help' &&
+      ['low', 'zero', 'negative', 'depleted'].includes(previous.stock_guide)) ||
+    (previous.intent === 'low_stock' && previous.scope?.branch_id === branch) ||
+    (['out_of_stock', 'negative_stock', 'zero_stock'].includes(previous.intent) &&
+      previous.catalog_branch === branch)
+  );
+}
+
 function resolveRefinement(request, previous, branch) {
   if (!previous || !request) return;
   const { reportCapabilities } = require('./ai-assist-report-capabilities');
@@ -364,13 +393,21 @@ function resolveRefinement(request, previous, branch) {
       return { intent: low, stockComparison: { below: false } };
     return;
   }
+  // The authenticated conversation store already scopes help turns to the
+  // signed-in user and outlet. Resolve a report afresh, never reuse its rows.
+  const guide = previous.intent === 'help' && previous.stock_guide === 'low';
+  // A guide is not a list. Only an explicit request can open one.
+  if (guide && !request.explicitList && !request.subset) return;
+  if (guide && request.repeat) return { intent: low, stockComparison: { below: false } };
   const watchlist = previous.intent === low && previous.scope?.branch_id === branch;
   const balance =
     previous.catalog_branch === branch &&
     ['zeroStock', 'negativeStock', 'depletedStock'].some(
       (key) => reportCapabilities[key].intent === previous.intent
     );
-  if (!watchlist && !balance) return;
+  if (request.directions) return;
+  if (request.subset && !guide && !(watchlist && previous.link === '#/lowstockitems')) return;
+  if (!guide && !watchlist && !balance) return;
   if (request.repeat) {
     if (balance) return { intent: previous.intent };
     const link = previous.link;
@@ -385,7 +422,7 @@ function resolveRefinement(request, previous, branch) {
       stockComparison: { below: link.endsWith('/below'), exact: link.endsWith('/at') },
     };
   }
-  if (request.thresholdReference && !watchlist) return;
+  if (request.thresholdReference && !watchlist && !guide) return;
   const count = request.count;
   return count.report
     ? { intent: reportCapabilities[count.report].intent }
@@ -496,7 +533,7 @@ function stockCondition(subject) {
       return { below: false };
   }
   if (
-    /^(?:low inventory|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
+    /^(?:low inventory|stock (?:is )?running low|what (?:is |s )?(?:nearly|almost) (?:finished|sold out|out of stock)|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
       subject
     )
   )
@@ -591,6 +628,7 @@ module.exports = {
   comparisonChoice,
   refinement,
   resolveRefinement,
+  restockDirections,
   unresolvedCount,
   quantityReport,
   zeroNow,

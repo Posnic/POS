@@ -2332,7 +2332,16 @@ class AskPosnicController {
       }
       if (platform.capabilityAllowed(preferences, 'help', req.user)) {
         const directory = require('../services/assist-directory');
-        const answer = await directory.answer(req, question);
+        const guideDestination = stockLanguage.restockDirections(
+          stockRequest,
+          lastStockTurn,
+          String(req.tenantContext.branchId)
+        )
+          ? 'low stock'
+          : undefined;
+        const answer = guideDestination
+          ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
+          : await directory.answer(req, question);
         const guide =
           !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
@@ -2355,7 +2364,7 @@ class AskPosnicController {
             conversation_id &&
             req.assistAccess.cloud &&
             platform.capabilityAllowed(preferences, 'insights', req.user) &&
-            directory.mobileReport(question, req.user);
+            directory.mobileReport(question, req.user, guideDestination);
           const localized =
             guide?.answer ||
             (await require('../services/ai-assist-feature-guides').localized(
@@ -2373,7 +2382,8 @@ class AskPosnicController {
             'assistant',
             guide
               ? { ...data, stock_guide: guide.topic }
-              : directory.mobileReport(question, req.user)?.prompt === 'Show low stock'
+              : directory.mobileReport(question, req.user, guideDestination)?.prompt ===
+                  'Show low stock'
                 ? { ...data, stock_guide: 'low' }
                 : data
           );
