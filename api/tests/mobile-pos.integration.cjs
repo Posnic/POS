@@ -3523,7 +3523,12 @@ test('mobile item and sale discounts credit active branch staff once without cha
     const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
     assert.equal(stored.salesperson_credit.id, person.id);
     assert.equal(String(stored.created_by_id), String(user._id));
-    assert.equal(stored.notes, 'Thanks');
+    assert.equal(stored.sales_description, 'Thanks');
+    const payload = require('../src/helpers/bill-payload');
+    const receiptDoc = payload.receiptDocument(stored,branch,payload.buildBillPayload(stored,branch));
+    assert.equal(receiptDoc.sales_description,'Thanks');
+    assert.equal(receiptDoc.items[0].receipt_item_note,'Gift wrap');
+    assert.ok(!JSON.stringify(receiptDoc).includes('PRIVATE948'));
     assert.equal(stored.items[0].item_description, 'Gift wrap');
     assert.equal(stored.discount, 3);
     assert.equal(stored.tax, 0.85);

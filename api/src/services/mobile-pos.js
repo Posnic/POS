@@ -1054,7 +1054,6 @@ async function finish(db, intent, c, deps = {}) {
       created_date: at,
       updated_date: new Date(),
       ...(intent.seller ? { salesperson_credit: intent.seller } : {}),
-      ...(sale.cart.details?.receiptNote ? { notes: sale.cart.details.receiptNote } : {}),
       created_by: intent.userName || sale.staffId,
       created_by_id: c.userId,
       updated_by: intent.userName || sale.staffId,
@@ -1125,7 +1124,7 @@ async function finish(db, intent, c, deps = {}) {
             ? 'Staff-confirmed Card: ' + String(sale.payment.reference || '').slice(0, 100)
             : '',
       sales_description:
-        'Mobile POS ' + sale.receipt + (intent.exchangeReturn ? ' / ' + intent.exchangeReturn : ''),
+        sale.cart.details?.receiptNote || 'Mobile POS ' + sale.receipt + (intent.exchangeReturn ? ' / ' + intent.exchangeReturn : ''),
       printing_address: c.branch.printing_address || '',
     });
     // Counters are per branch, but bill numbers are unique across the licence.
