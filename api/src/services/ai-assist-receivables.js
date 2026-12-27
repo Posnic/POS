@@ -4,7 +4,34 @@ const moment = require('moment-timezone');
 const money = require('../utils/currency');
 const { customerFilter } = require('./ai-assist-largest-bill');
 
+// Keep a threshold attached to the exact read. It must never relax the
+// separate reminder or export rules, or silently include all overdue bills.
+function overdueThreshold(question) {
+  const q = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  const match =
+    /^(?:(?:can|could|would) you )?(?:(?:show|list|find|display)(?: me)? |which )?(?:(?:the|all) )?(?:customer )?(debts?|receivables?|outstanding balances?|unpaid (?:bills?|invoices?)|customers?) (?:(?:that|which|who) )?(?:are |is )?(older than|more than|over|at least) ([0-9]{1,5}) days?(?: (overdue|past[ -]due|late))?$/i.exec(
+      q
+    );
+  if (!match || (!match[4] && (!/^older than$/i.test(match[2]) || /^customers?$/i.test(match[1]))))
+    return null;
+  const days = Number(match[3]);
+  const inclusive = /^at least$/i.test(match[2]);
+  if (inclusive && !days) return null;
+  return {
+    min: days + (inclusive ? 0 : 1),
+    label:
+      (inclusive ? 'at least ' : 'more than ') +
+      days +
+      (days === 1 ? ' day' : ' days') +
+      ' past due',
+  };
+}
+
 function intentFrom(question) {
+  if (overdueThreshold(question)) return 'overdue_customers';
   if (
     /\b(?:prepare|draft|compose|write|create|generate)\b/i.test(question) &&
     /\b(?:reminders?|messages?|notices?)\b/i.test(question) &&
@@ -59,14 +86,17 @@ const bands = [
   'No due date',
 ];
 const isOverdueBand = (age) => age >= 2 && age <= 5;
-function bucket(value, now) {
-  if (!value) return 6;
+function daysPastDue(value, now) {
+  if (!value) return null;
   const due =
     typeof value === 'string'
       ? moment.tz(value, moment.ISO_8601, true, now.tz())
       : moment.tz(value, now.tz());
-  if (!due.isValid()) return 6;
-  const days = now.diff(due.startOf('day'), 'days');
+  return due.isValid() ? now.diff(due.startOf('day'), 'days') : null;
+}
+function bucket(value, now) {
+  const days = daysPastDue(value, now);
+  if (days === null) return 6;
   return days < 0 ? 0 : days === 0 ? 1 : days <= 30 ? 2 : days <= 60 ? 3 : days <= 90 ? 4 : 5;
 }
 
@@ -495,6 +525,7 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
       /\b(?:each|per|every|individual)\s+(?:(?:unpaid|overdue|late|outstanding|past[- ]due)\s+)?(?:bill|invoice|receipt)s?\b/i.test(
         question
       ));
+  const threshold = intent === 'overdue_customers' ? overdueThreshold(question) : null;
   const overdueOnly = drafts || intent === 'overdue_customers';
   const instructions = question.replace(
     /\b(?:don['’]?t|do not|never|without)\s+(?:send(?:ing)?|contact(?:ing)?|notify(?:ing)?)\b/gi,
@@ -511,6 +542,7 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
     );
   if (
     overdueOnly &&
+    !threshold &&
     /\b(?:send|notify|schedule|deliver|text them|every day|weekly|daily|automatically|tomorrow|except|excluding|only|named|specific|suppliers?|vendors?|payables?)\b|\d|@/i.test(
       instructions
     )
@@ -519,6 +551,7 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
       'I can prepare drafts for all overdue customers at this outlet. Nothing was sent or scheduled.'
     );
   if (
+    !threshold &&
     /\d|\b(?:last|yesterday|tomorrow|since|between|before|after|except|excluding|above|below|only|across|branches|month|week|year)\b/i.test(
       question
     )
@@ -638,7 +671,9 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
       continue;
     }
     if (!due) continue;
-    const age = bucket(invoice?.due_date ?? sale.due_date, now);
+    const dueDate = invoice?.due_date ?? sale.due_date;
+    if (threshold && (daysPastDue(dueDate, now) ?? 0) < threshold.min) continue;
+    const age = bucket(dueDate, now);
     if (overdueOnly && !isOverdueBand(age)) continue;
     ids.add(id);
     const key = JSON.stringify([currency, setting.currencyDigits]);
@@ -756,26 +791,28 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
   }
   if (rows.length > 500)
     return prompt('This report exceeds the chat limit. Review balances in Invoices.');
-  const answer = drafts
-    ? rows.length
-      ? 'Review ' +
-        rows.length +
-        ' payment reminder draft' +
-        (rows.length === 1 ? '' : 's') +
-        '. Nothing was sent.'
-      : 'No verified overdue balances are eligible for reminders. Nothing was sent.'
-    : overdueOnly
-      ? bills
-        ? 'Past-due balances by customer and currency.'
-        : 'No verified overdue balances for visible customers.'
-      : bills
-        ? 'Open balances for ' +
-          ids.size +
-          (ids.size === 1 ? ' customer' : ' customers') +
-          ' across ' +
-          bills +
-          (bills === 1 ? ' bill.' : ' bills.')
-        : 'No verified outstanding balances for visible customers.';
+  const answer = threshold
+    ? (bills ? 'Customer balances ' : 'No verified customer balances ') + threshold.label + '.'
+    : drafts
+      ? rows.length
+        ? 'Review ' +
+          rows.length +
+          ' payment reminder draft' +
+          (rows.length === 1 ? '' : 's') +
+          '. Nothing was sent.'
+        : 'No verified overdue balances are eligible for reminders. Nothing was sent.'
+      : overdueOnly
+        ? bills
+          ? 'Past-due balances by customer and currency.'
+          : 'No verified overdue balances for visible customers.'
+        : bills
+          ? 'Open balances for ' +
+            ids.size +
+            (ids.size === 1 ? ' customer' : ' customers') +
+            ' across ' +
+            bills +
+            (bills === 1 ? ' bill.' : ' bills.')
+          : 'No verified outstanding balances for visible customers.';
   const note =
     (drafts
       ? 'Confirm the recipient and current balance before sharing. Drafts include only amounts past due.'
@@ -800,7 +837,9 @@ async function read(req, model, intent, question, ageSummary = false, asOf = new
       title: drafts
         ? 'Payment reminder drafts'
         : overdueOnly
-          ? 'Overdue customers'
+          ? threshold
+            ? 'Balances ' + threshold.label
+            : 'Overdue customers'
           : ageing
             ? 'Accounts receivable ageing'
             : 'Customer balances',

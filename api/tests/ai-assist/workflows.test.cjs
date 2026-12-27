@@ -55589,6 +55589,22 @@ test('customer debt reconciles open bills and local ageing buckets',async t=>{
   }
   assert.deepEqual(runs[0].reply.presentation.rows,[['Bala','INR',3,'183.00','183.00'],['Asha','INR',5,'116.75','56.75'],['Bala','KWD',1,'1.235','1.235']]);
   assert.deepEqual(runs[1].reply.presentation.rows.map(r=>r[3]),['30.00','20.00','46.75','41.00','61.00','91.00','10.00','0.000','0.000','1.235','0.000','0.000','0.000','0.000']);
+  for(const question of ['Show debts older than 60 days.','List the debts that are more than 60 days past due.','Which customers are over 60 days overdue?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'overdue_customers',reply.answer);
+    assert.match(reply.answer,/more than 60 days past due/);
+    assert.deepEqual(reply.presentation.rows,[['Bala','INR',2,'152.00']]);
+    assert.deepEqual(reply.customer_ids,[String(b)]);
+    assert(!reply.accounts_export&&!reply.proposal&&!reply.action);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const inclusive=await ask('List receivables at least 60 days past due');
+  assert.deepEqual(inclusive.presentation.rows,[['Bala','INR',2,'152.00'],['Asha','INR',1,'10.00']]);
+  const older=await ask('Show debts older than 30 days');
+  assert.deepEqual(older.presentation.rows,[['Bala','INR',3,'183.00'],['Asha','INR',1,'10.00']]);
+  const none=await ask('Show debts older than 91 days');
+  assert.match(none.answer,/No verified customer balances more than 91 days past due/);
+  assert.deepEqual(none.presentation.rows,[]);
   const ageing={report_branch:String(branch),intent:'receivable_ageing',check:runs[1].reply.accounts_export};
   assert.deepEqual((await post('reports/accounts',ageing)).view,runs[1].reply.presentation);
   if(process.env.ACCOUNT_WEB)await require('./accounts-web.cjs')(t,{url,token,branch,db,cases:runs.slice(1),target:receipts[1]});
@@ -82677,4 +82693,51 @@ test('customer directory guidance distinguishes phone and export help from a req
  assert.match(pageDirections(prompts[0],{role:'cashier',access:{customer:{read:true,write:false}}}),/edit access/);
  assert.doesNotMatch(pageDirections(prompts[2],{role:'cashier',access:{customer:{read:false,write:false}}}),/Everything matching/);
  for(const command of ["Change Mira's phone number to 2025550125","Export all customers with balances","Send all customer phone numbers"])assert.ok(!pageDirections(command));
+});
+test('customer birthdays use the outlet calendar without exposing birth years or sending messages',async t=>{
+ const zone='Pacific/Kiritimati';
+ await useReportTestZone(t,zone);
+ const moment=require('moment-timezone'),today=moment.tz(zone),month=today.format('MM'),next=today.clone().add(1,'month').format('MM');
+ const customers=db.collection('customers');
+ await customers.deleteMany({license});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+ const person=(name,date_of_birth,extra={})=>({...scope,_id:new ObjectId(),name,date_of_birth,phone:'2025550149',email:'qa@example.test',...extra});
+ const people=[person('Late','1980-'+month+'-21'),person('Early','1992-'+month+'-01'),person('Next','1991-'+next+'-07'),
+   person('Invalid','1989-'+month+'-32'),person('Removed','1981-'+month+'-02',{is_deleted:true}),
+   person('Shared','1982-'+month+'-11',{branch_id:otherBranch}),
+   person('Elsewhere','1982-'+month+'-03',{license:new ObjectId()}),person('Walk-in','1990-'+month+'-04'),person('No date','')];
+ await customers.insertMany(people);
+ const snapshot=()=>customers.find({_id:{$in:people.map(p=>p._id)}}).sort({_id:1}).toArray(),before=await snapshot();
+ const share=enabled=>call('/api/settings/group/sharing',{method:'PUT',body:{share_customers:enabled}});
+ await share(false);t.after(()=>share(false));
+ const questions=['Which customers have a birthday this month?','Who are the customers whose birthdays fall in this month?','Show customer birthdays next month'];
+ for(const [i,question] of questions.entries()){
+   const reply=await ask(question);
+   assert.equal(reply.intent,'customer_birthdays',reply.answer);
+   const m=today.format('MMM');
+   assert.deepEqual(reply.presentation?.rows,i===2?[['Next','7 '+today.clone().add(1,'month').format('MMM')]]:[['Early','1 '+m],['Late','21 '+m]]);
+   assert.doesNotMatch(JSON.stringify(reply),/1980-|1992-|1991-|2025550149|qa@example|date_of_birth/);
+   assert(!reply.proposal&&!reply.action&&!reply.customer_ids);
+ }
+ await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
+ const {visitIntent}=require('../../src/services/ai-assist-customer-visits');
+ for(const q of ['Send customer birthdays today','List customer birthdays this month with email','Show customer birthdays and ages today'])assert.equal(visitIntent(q),undefined);
+ await share(true);
+ const shared=await ask(questions[0]);
+ assert.deepEqual(shared.presentation.rows.map(row=>row[0]),['Early','Shared','Late']);
+ await share(false);
+ for(const [period,offset] of [['today',0],['tomorrow',1]]){
+   const date=today.clone().add(offset,'day');
+   const guest=person('Daily '+offset,'2000-'+date.format('MM-DD'));
+   await customers.insertOne(guest);
+   const daily=await ask('List customer birthdays '+period);
+   assert.equal(daily.intent,'customer_birthdays',daily.answer);
+   assert(daily.presentation.rows.some(([name,day])=>name===guest.name&&day===date.format('D MMM')));
+   assert(daily.presentation.rows.every(([,day])=>day===date.format('D MMM')));
+ }
+ cloud=false;
+ const guide=await ask(questions[0]);
+ assert.match(guide.answer,/Customers.*\n.*Date of birth/);
+ assert(!guide.presentation);
+ assert.deepEqual(await snapshot(),before);
 });
