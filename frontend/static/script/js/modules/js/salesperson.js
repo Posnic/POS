@@ -1,7 +1,8 @@
 // Shared by Classic and Modern. The sale API validates the selection again.
 (function (host) {
   host.salespersonPicker = function (mount, client, previous, focusItems, translate, view) {
-    const t = typeof translate === "function" ? translate : (_, text) => text;
+    const t = typeof translate === "function" ? translate :
+      (key, text) => host.PosnicPro?.i18n?.t?.(key, text) || text;
     let generation = 0,
       pending = true,
       queuedBadge,
@@ -151,18 +152,34 @@
     trigger.onclick = openPicker;
     mount.replaceChildren(trigger, picker);
     mount.hidden = false;
+    function clearPrompt() {
+      delete trigger.dataset.tTitle;
+      delete trigger.dataset.enTitle;
+    }
     function apply(p) {
       selected = p;
-      const label = view ? t("lang_seller", "Seller") : host.PosnicPro?.i18n?.t?.("lang_seller", "Seller") || "Seller";
-      caption.textContent = p?.name || label + (mode === "required" ? " *" : "");
+      const required = mode === "required" ? " *" : "";
+      caption.textContent = p?.name || t("lang_seller", "Seller") + required;
+      if (!view && !p) {
+        // Translate only the role. A later locale change must never restore
+        // an old caption or tooltip over an assigned name and badge.
+        const role = document.createElement("lang");
+        role.className = "lang_seller";
+        role.textContent = "Seller";
+        caption.replaceChildren(role, required);
+        trigger.title = "Name, code or badge";
+        trigger.dataset.tTitle = "lang_seller_query";
+        host.PosnicPro?.i18n?.apply?.(trigger);
+      } else {
+        clearPrompt();
+        trigger.title = p ? p.name + " · " + p.code : t("lang_seller_query", "Name, code or badge");
+      }
       if (p) {
         const badge = document.createElement("small");
         badge.textContent = p.code;
         caption.append(badge);
       }
       clear.hidden = !p || mode === "required";
-      trigger.title = p ? p.name + " · " + p.code :
-        view ? t("lang_seller_query", "Name, code or badge") : "Scan a salesperson badge or choose a seller";
       trigger.classList.toggle("assigned", !!p);
       trigger.classList.remove("invalid");
       control.selected = p;
@@ -206,6 +223,7 @@
       invalid = true;
       clear.hidden = !mode || mode === "required";
       caption.textContent = t("lang_seller_check", "Check seller");
+      clearPrompt();
       trigger.title = text;
       trigger.classList.remove("assigned");
       trigger.classList.add("invalid");

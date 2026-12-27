@@ -430,6 +430,7 @@ module.exports=async(page,{db},reload=false)=>{
         console.log('Restored parked seller, quantity and total with one roster lookup');
         if(process.argv.includes('--classic-notes')){
             await require('./classic-notes.cjs')(page,snap);
+            assert.equal(lookups,1);
             assert.equal(await page.evaluate(()=>PosnicPro.sales.seller.value()),'S014');
             assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
             assert.deepEqual(await sales.findOne({}),held);

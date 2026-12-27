@@ -9270,6 +9270,14 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
 #sales_new .sale-actionbar .note-inline-ok { flex: none; }
 #sales_new .sale-actionbar .sale-chip.is-set lang { white-space: normal; line-height: 1.3; }
 
+@container seller-tools (min-width: 500px) and (max-width: 620px) {
+    #classic-salesperson .seller-trigger:has(.lang_seller) {
+        width: max-content;
+        min-width: 166px;
+        max-width: min(220px, 44cqw);
+    }
+}
+
 /* Keep all recorded amounts visible without scrolling across a narrow receipt. */
 #sales_view .invoice-summary td { font-variant-numeric: tabular-nums; }
 #sales_view .display-currency { unicode-bidi: isolate; }
