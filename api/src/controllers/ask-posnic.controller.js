@@ -2997,6 +2997,23 @@ class AskPosnicController {
             ' with ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax.';
+        if (
+          state === 'community' &&
+          op?.kind === 'create' &&
+          op.name &&
+          op.currency &&
+          Number.isFinite(op.amount) &&
+          !op.exclusive &&
+          !op.inclusive
+        )
+          answer =
+            'Nothing was added. Check Inventory → Items for “' +
+            op.name +
+            '”.\nIf new, enter ' +
+            op.currency +
+            ' ' +
+            op.amount +
+            ', check the default tax and save.';
         if (state === 'community' && ['price', 'cost'].includes(op?.kind))
           answer =
             'Nothing changed. Open Inventory → Items and edit the product.\n' +

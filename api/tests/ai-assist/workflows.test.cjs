@@ -181,6 +181,8 @@ beforeEach(async()=>{
   staffToken=jwt.sign({id:String(cashier)},secret,{expiresIn:'1h'});
   // Reset the payment and stock ledgers together with their sales so that
   // checkout invariants hold in the full run as well as filtered reruns.
+  // Reset the branch reference with the tax records so the next test cannot inherit a deleted rate.
+  await db.collection('branches').updateOne({_id:branch,license},{$unset:{default_tax:'',tax_type:''}});
   for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','invoices','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false,onStatus}={}){
@@ -6917,6 +6919,72 @@ test('quoted product edits ask for a SKU after a mixed basket or a different ope
   assert.equal(cost.proposal,undefined);
   assert.equal(cost.intent,'catalog_price_input');
   assert.deepEqual(await read(),before);
+});
+
+test('catalog name dialogue uses outlet default tax and reviews price and cost independently', async () => {
+  await setMode('auto');
+  const { insertedId } = await db
+    .collection('grouptax')
+    .insertOne({ ...scope, name: 'Standard', rate: 18 });
+  const branches = db.collection('branches');
+  await branches.updateOne({ _id: branch, license }, { $set: { default_tax: insertedId } });
+  const created = await ask('Add a new product called Coca-Cola 500ml for ₹40.');
+  assert.equal(created.intent, 'catalog_created', created.answer);
+  assert.match(created.answer, /including 18% default tax/);
+  const follow = (question) => post('ask', { question, conversation_id: created.conversation_id });
+  const read = async () => {
+    const r = await db.collection('items').findOne({ _id: new ObjectId(created.itemId) });
+    return [r.selling_price, r.company_price, r.tax, r.tax_type];
+  };
+  await item('REMOTE', { branch_id: otherBranch, name: 'Coca-Cola 500ml' });
+  for (const [question, kind, value, before, after] of [
+    ['Update the selling price of a particular product.', 'price', '₹45', [40, 0], [45, 0]],
+    ['Change the purchase cost of a product.', 'cost', '₹28', [45, 0], [45, 28]],
+  ]) {
+    assert.equal((await follow(question)).catalog_kind, kind);
+    const named = await follow('coca-cola 500ML');
+    assert.equal(named.target, 'Coca-Cola 500ml');
+    assert.equal(named.search, false);
+    const review = await follow(value);
+    assert.equal(review.catalog_kind, kind);
+    assert.ok(review.proposal);
+    assert.deepEqual(await read(), [...before, 18, 'inclusive']);
+    assert.equal((await post('reviews/' + review.proposal + '/confirm')).itemId, created.itemId);
+    assert.deepEqual(await read(), [...after, 18, 'inclusive']);
+  }
+  await branches.updateOne({ _id: branch, license }, { $set: { tax_type: 'exclusive' } });
+  const added = await ask('Add a product called Spring Water for ₹20');
+  assert.match(added.answer, /plus 18% default tax/);
+});
+test('catalog name dialogue resolves ambiguity and rejects a replacement before amount entry', async () => {
+  const id = await item('P1', { name: 'Coffee Beans' });
+  const start = await ask('Change the purchase cost of a product.');
+  const follow = (question) => post('ask', { question, conversation_id: start.conversation_id });
+  assert.equal((await follow('Coffee Beans')).target, 'Coffee Beans');
+  await db.collection('items').updateOne({ _id: id }, { $set: { name: 'Old Beans' } });
+  await item('P2', { name: 'Coffee Beans' });
+  await post('ask', { question: '25', conversation_id: start.conversation_id }, { status: 409 });
+  await item('P3', { name: 'Coffee Beans' });
+  await follow('Change the purchase cost of a product.');
+  const ambiguous = await follow('Coffee Beans');
+  assert.match(ambiguous.answer, /Several products/);
+  assert.ok(!ambiguous.proposal);
+  const review = await follow('SKU P2 25');
+  assert.ok(review.proposal);
+  assert.equal(review.catalog_kind, 'cost');
+});
+
+test('catalog name dialogue guides Community through item defaults without claiming a save', async () => {
+  cloud = false;
+  subscriptionState = 'community';
+  const answer = await ask('Add a new product called Coca-Cola 500ml for ₹40.');
+  assert.equal(answer.intent, 'help');
+  assert.match(answer.answer, /Nothing was added.*Coca-Cola 500ml.*\n.*INR 40.*default tax/);
+  assert.ok(!answer.proposal && !answer.action);
+  assert.equal(
+    await db.collection('items').countDocuments({ ...scope, name: 'Coca-Cola 500ml' }),
+    0
+  );
 });
 
 test('price follow-ups after creation and exact lookup use the last item and preserve default tax',async()=>{

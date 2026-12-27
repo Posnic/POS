@@ -647,7 +647,7 @@ async function lookup(db, req, op, allowChoice = false) {
     .collection('branches')
     .findOne(
       { _id: scope.branch_id, license: scope.license },
-      { projection: { currency: 1, branch_name: 1, default_tax: 1 } }
+      { projection: { currency: 1, branch_name: 1, default_tax: 1, tax_type: 1 } }
     );
   if (!branch) fail('The current outlet is unavailable.');
   if (op.kind === 'category') {
@@ -799,7 +799,13 @@ async function lookup(db, req, op, allowChoice = false) {
         )
     );
   }
-  return { branch: branch.branch_name, currency, item, defaultTax: branch.default_tax };
+  return {
+    branch: branch.branch_name,
+    currency,
+    item,
+    defaultTax: branch.default_tax,
+    exclusiveDefault: branch.tax_type === 'exclusive',
+  };
 }
 
 function existingItem(req, item, branch, currency, op, conversation_id) {
@@ -1136,7 +1142,13 @@ async function resumePrice(req, question) {
   if (!req.body.conversation_id) return;
   const product = /^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
   const amount = /^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?)[.!]?$/i;
-  if (!product && !amount.test(question)) return;
+  const nameReply = !product && !amount.test(question);
+  if (
+    nameReply &&
+    (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&'()+/-]{0,199}$/u.test(question) ||
+      /^(cancel|stop|undo|yes|no|help|confirm|skip|never mind)$/i.test(question))
+  )
+    return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -1146,16 +1158,48 @@ async function resumePrice(req, question) {
     !['price', 'cost'].includes(last.catalog_kind)
   )
     return;
-  const value = product
-    ? product[2]
-      ? amount.exec(product[2])?.[1]
-      : last.value
-    : amount.exec(question)[1];
+  let target = last.target;
+  let selectedItemId = last.selectedItemId;
+  if (nameReply) {
+    if (last.sku || target) return;
+    await authorize(req, last.catalog_kind);
+    const db = await Base.getDb();
+    const matches = await db
+      .collection('items')
+      .find(
+        {
+          ...outlet(req),
+          ...activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          name: question,
+          is_deleted: { $ne: true },
+        },
+        { projection: { name: 1 } }
+      )
+      .collation({ locale: 'en', strength: 2 })
+      .limit(2)
+      .toArray();
+    if (!matches.length) return;
+    if (matches.length === 1) {
+      target = matches[0].name;
+      selectedItemId = String(matches[0]._id);
+    }
+  }
+  const value = nameReply
+    ? last.value
+    : product
+      ? product[2]
+        ? amount.exec(product[2])?.[1]
+        : last.value
+      : amount.exec(question)[1];
   if (product?.[2] && !value) return;
   return {
     kind: last.catalog_kind,
     priceIntake: true,
     sku: product?.[1] || last.sku,
+    target: product ? undefined : target,
+    selectedItemId: product ? undefined : selectedItemId,
+    ambiguousName: nameReply && !target,
     value,
     expectedCurrency: last.currency,
   };
@@ -1173,7 +1217,7 @@ async function priceInput(req, db, question, op) {
     fail('The outlet currency changed. Start the price change again.', 409);
   const field = op.kind === 'cost' ? 'purchase cost' : 'selling price';
   const value = op.value && (/^\d/.test(op.value) ? currency + ' ' + op.value : op.value);
-  let selectedItemId;
+  let selectedItemId = op.selectedItemId;
   if (op.previousItem && req.body.conversation_id) {
     const last = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
@@ -1212,18 +1256,27 @@ async function priceInput(req, db, question, op) {
     conversation_id,
     sku: op.sku,
     value,
-    answer: op.sku
-      ? 'What should the new ' + field + ' be for SKU ' + op.sku + ' in ' + currency + '?'
-      : 'Which product needs a new ' +
-        field +
-        '? Enter SKU followed by its code' +
-        (value ? ' to review ' + value : ' and the amount in ' + currency) +
-        '.',
+    target: op.target,
+    selectedItemId,
+    answer: op.target
+      ? 'What should the new ' + field + ' be for ' + op.target + ' in ' + currency + '?'
+      : op.sku
+        ? 'What should the new ' + field + ' be for SKU ' + op.sku + ' in ' + currency + '?'
+        : op.ambiguousName
+          ? 'Several products match. Enter SKU followed by the item code.'
+          : 'Which product needs a new ' +
+            field +
+            '? Enter the product name or SKU code' +
+            (value ? ' to review ' + value : ' and the amount in ' + currency) +
+            '.',
   };
   await platform.saveMessage(req, conversation_id, 'assistant', data);
   const prefs = await platform.getPreferences(req);
   return {
-    prompt: { ...data, search: !op.sku && platform.capabilityAllowed(prefs, 'insights', req.user) },
+    prompt: {
+      ...data,
+      search: !op.target && !op.sku && platform.capabilityAllowed(prefs, 'insights', req.user),
+    },
   };
 }
 
@@ -1517,6 +1570,14 @@ async function propose(req, question, op) {
     const data = existingItem(req, item, branch, currency, op, conversation_id);
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
+  }
+  // Match the new-item form when the request does not specify a tax treatment.
+  if (op.kind === 'create' && !op.inclusive && !op.exclusive && result.defaultTax) {
+    op = {
+      ...op,
+      implicitTax: true,
+      ...(result.exclusiveDefault ? { exclusive: true } : { inclusive: true }),
+    };
   }
   if (op.inclusive || op.exclusive) {
     const rates =
@@ -2541,6 +2602,7 @@ async function applyReview(req, id, automatic) {
         del_status: { $nin: [1, '1', true] },
       });
       if (
+        (op.implicitTax && current.exclusiveDefault !== Boolean(op.exclusive)) ||
         (op.useDefaultTax && String(current.defaultTax) !== op.taxId) ||
         !usableItemTax(currentTax) ||
         Number(currentTax.rate) !== op.taxRate ||
