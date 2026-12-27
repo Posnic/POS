@@ -22,6 +22,51 @@ function setup(){
  return {dom,w,app,calls,effects,errors,sale,click,search:()=>search,close:()=>dom.window.close()};
 }
 test('add again stays in a durable draft, preserves original quantity, sends one additional line',async()=>{const h=setup();h.app.state.selected=h.sale._id;h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('again');h.w.document.querySelector('dialog form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.calls.filter(c=>c.method==='post').length,0);assert.equal(h.sale.items[0].item_quantity,2);assert.equal(h.app.state.draft.items[0].quantity,1);assert.notEqual(h.app.state.draft.items[0].line_id,'original');assert.ok(h.w.localStorage.length);await h.click('send');const sent=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(sent.body.items.length,2);assert.equal(sent.body.items[0].quantity,2);assert.equal(sent.body.items[1].quantity,1);assert.deepEqual(h.effects,['first','sent']);assert.equal(h.app.state.draft,null);h.close();});
+test('off-menu creation validates before writing and never appends a delayed item to a different draft',async()=>{
+ const h=setup();
+ try{
+  const doc=h.w.document;
+  doc.documentElement.lang='de-DE';
+  h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();
+  await h.click('add');await h.click('offmenu');
+  const form=doc.querySelector('dialog form'),fields=form.elements;
+  const submit=()=>form.dispatchEvent(new h.w.Event('submit',{cancelable:true}));
+  const writes=[];
+  h.w.PosnicPro.post=(o,ok)=>writes.push({payload:JSON.parse(o.data),ok});
+  for(const [name,price,qty,field] of [['   ','5','1','name'],['Tea','1,234','1','price'],
+   ['Tea','1000001','1','price'],['Tea','25,50','0,0001','qty'],['Tea','25,50','1,2,3','qty']]){
+   fields.namedItem('name').value=name;fields.price.value=price;fields.qty.value=qty;
+   submit();await flush();
+   assert.equal(doc.activeElement.name,field);
+   assert.equal(writes.length,0);
+  }
+  fields.qty.value='٠٫٥';submit();submit();await flush();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].payload.items_selling_price,25.5);
+  const first=h.app.state.draft;
+  h.app.state.draft={...first,key:'another',table:'8',items:[]};
+  writes[0].ok({type:'success',data:{id:'instant',selling_price:25.5}});await flush();
+  assert.equal(first.items.length,0);
+  assert.equal(h.app.state.draft.items.length,0);
+  assert.ok(!doc.querySelector('dialog[open]'));
+ }finally{h.close();}
+});
+
+test('quick price follows the ticket currency and keeps the service limit independent of portion limits',()=>{
+ const h=setup();
+ try{
+  h.w.document.documentElement.lang='de-DE';
+  const format=h.w.PosnicPro.kot.tableFormat({currencyCode:'KWD',currencyDigits:3});
+  assert.equal(format.readQuickPrice('9,125'),9.125);
+  assert.ok(Number.isNaN(format.readQuickPrice('9,1251')));
+  assert.equal(format.readQuickPrice('1000000'),1000000);
+  assert.ok(Number.isNaN(format.read('1000000')));
+  const yen=h.w.PosnicPro.kot.tableFormat({currencyCode:'JPY',currencyDigits:0});
+  assert.ok(Number.isNaN(yen.readQuickPrice('1,5')));
+  assert.equal(yen.readQuickPrice('１２３'),123);
+ }finally{h.close();}
+});
+
 test('off-menu creation does not submit a kitchen ticket',async()=>{const h=setup();h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();assert.equal(h.w.document.querySelector('[data-action=offmenu]'),null);await h.click('add');assert.ok(h.w.document.querySelector('.kv2-search-row [data-action=offmenu]'));await h.click('offmenu');h.w.document.querySelector('[name=name]').value='Soup';h.w.document.querySelector('[name=price]').value='25';h.w.document.querySelector('dialog form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.app.state.draft.items[0].name,'Soup');assert.equal(h.calls.filter(c=>c.url==='sales/updateOrder'||c.url==='sales/qrOrder').length,0);const payload=h.calls.find(c=>c.url==='items/instanceItemInsert').body;assert.equal(payload.quick_sale_default_tax,true);assert.equal(payload.quick_sale_tax.rate,5);h.close();});
 test('failed send retains immutable request and has no success animation',async()=>{const h=setup();h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('add');h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});setup.failure=true;await h.click('send');const saved=JSON.stringify(h.app.state.draft.intent);await h.click('send');assert.equal(JSON.stringify(h.app.state.draft.intent),saved);assert.equal(h.effects.includes('sent'),false);assert.equal(h.errors.length,2);setup.failure=false;h.close();});
 test('serving a portion targets the exact round without opening confirmation',async()=>{const h=setup();h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('serve');assert.equal(h.w.document.querySelector('dialog'),null);assert.deepEqual(h.calls.find(c=>c.url==='sales/serveKitchenItems').body.items,[{id:'c0i0',quantity:1}]);h.close();});
@@ -194,6 +239,27 @@ test('changing tables offers review or explicit discard and preserves uncertain 
  h.app.state.draft.intent={key:'pending'};await other();d=h.w.document.querySelector('dialog');assert.doesNotMatch(d.querySelector('footer').textContent,/Discard/);d.querySelector('[data-close]').click();delete h.app.state.draft.intent;
  await other();d=h.w.document.querySelector('dialog');Array.from(d.querySelectorAll('button')).find(b=>b.textContent==='Discard draft').click();await flush();assert.equal(h.app.state.draft,null);assert.ok(h.w.document.querySelector('.kv2-seating-dialog'));assert.equal(h.calls.some(c=>c.method==='post'),false);h.close();
 });
+test('an explicit ticket link bypasses only an empty saved-bill editor',async t=>{
+ const h=setup();t.after(()=>h.close());
+ const key='posnic.kot-v2.draft:http://localhost:b:owner';
+ const empty={key:'existing',saleId:'b'.repeat(24),table:'7',items:[]};
+ for(const extra of [{items:[{name:'Tea',quantity:1,price:25}]},{intent:{id:'pending'}},
+  {saleId:null,guests:3},{extensionField:'retain'},{}]){
+  const stored=JSON.stringify({...empty,...extra});
+  h.app.state.draft=null;h.w.localStorage.setItem(key,stored);
+  h.app.showDataTablePage(h.sale._id);await flush();
+  if(Object.keys(extra).length){
+   assert.equal(h.w.localStorage.getItem(key),stored);
+   assert.ok(h.app.state.draft);
+  }else{
+   assert.equal(h.app.state.draft,null);
+   assert.equal(h.w.localStorage.getItem(key),null);
+   assert.equal(h.app.state.sale._id,h.sale._id);
+  }
+ }
+ assert.equal(h.calls.filter(c=>c.method==='post').length,0);
+});
+
 test('an empty draft does not block a different table',async()=>{
  const h=setup();h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('add');h.app.state.filter='all';await h.click('expand');h.w.document.querySelector('[data-table="t7"]').click();await flush();assert.equal(h.app.state.draft,null);assert.ok(h.w.document.querySelector('.kv2-seating-dialog'));assert.equal(h.errors.length,0);h.close();
 });

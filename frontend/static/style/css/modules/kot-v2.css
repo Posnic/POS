@@ -509,6 +509,15 @@
 #kot_v2 .kv2-stepper button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #kot_v2 .kv2-draft-line>small { white-space:pre-wrap; overflow-wrap:anywhere; }
 .kv2-line-editor h3 { overflow-wrap:anywhere; }
+.kv2-dialog .kv2-round-values {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));
+    gap:0 16px;
+    align-items:end;
+}
+.kv2-round-values label { min-width:0; overflow-wrap:anywhere; }
+.kv2-round-values input { display:block; font-variant-numeric:tabular-nums; }
+.kv2-round-values + p { margin:0; overflow-wrap:anywhere; }
 
 #kot_v2 .kv2-draft-line>small {
     display:block; font-size: max(14px,.95em); font-weight:500; line-height:1.4;

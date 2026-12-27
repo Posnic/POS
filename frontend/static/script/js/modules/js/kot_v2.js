@@ -335,6 +335,19 @@
                 P.alert('error', 'The saved draft could not be read.');
             }
         }
+        // Add items opens an empty editor on an already saved bill. An explicit link
+        // to a different bill takes precedence over that shell. Customer changes for
+        // saved bills are already posted by orderCustomer. Protect new seating,
+        // unsent dishes, pending sends, plugin fields and changes from another tab.
+        const draft = state.draft;
+        if (/^[a-f0-9]{24}$/i.test(saleId) && draft?.saleId && String(draft.saleId) !== saleId &&
+            Array.isArray(draft.items) && draft.items.length === 0 &&
+            Object.keys(draft).every(key => ['key','saleId','table','customer','items'].includes(key)) &&
+            localStorage.getItem(activeScope) === JSON.stringify(draft)) {
+            state.draft = null;
+            emptyRound = null;
+            persist();
+        }
         // A page visit must not reuse the last table from this module's lifetime.
         // Explicit order links and durable drafts retain their own recovery context.
         state.sale = null;
@@ -983,7 +996,7 @@
         const d = state.draft;
         const reference = d.saleId && String(d.saleId) === String(state.sale?._id) ? orderReference(state.sale) : '';
         if (d.intent) return pendingRoundHTML(d, reference);
-        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div></header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${roomChargeSummary(d)}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
+        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div></header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body">${draftPanels()}<section id="kv2-catalogue" class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button(P.i18n.t('lang_new_item','New item'), 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside id="kv2-round" class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint" role="status"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map(draftLineHTML).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${roomChargeSummary(d)}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(draftAmount(d))}</strong></div></aside></div><footer>${button(d.items.length ? P.i18n.t('lang_iv2_discard', 'Discard draft') : P.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small><span class="kv2-draft-count">${draftCount(d)}</span> <lang class="lang_items">Items</lang></small>${button(PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" aria-keyshortcuts="Control+Enter" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render(unavailable = false) {
         const desktopTools = document.getElementById('posnic-desktop-fab');
@@ -2034,31 +2047,70 @@ default: return text; } };
     }
     async function offmenu() {
         if (pendingSendReview()) return;
-        if (!state.draft && !state.sale) throw new Error('Start a table or takeaway order first.');
+        const draft = state.draft, route = location.hash, scope = scopeKey();
+        const current = () => draft && state.draft === draft && !draft.intent &&
+            location.hash === route && activeScope === scope && scopeKey() === scope &&
+            localStorage.getItem(scope) === JSON.stringify(draft);
+        if (!current()) throw new Error(draftChanged());
+        const format = P.kot.tableFormat(state.sale || {});
+        const t = (key, fallback) => P.i18n.t(key, fallback);
         const tax = await api('get', 'items/instantItemTax');
-        dialog(
-            'Item not on menu',
-            '<label>Item name<input name="name" maxlength="100" required></label><label>Price<input name="price" type="number" min="0.01" step="0.01" required></label><p>' +
-                esc(tax?.rate ? tax.name + ' · ' + tax.rate + '% tax added to price' : 'No default tax') +
-                '</p><label>Quantity<input name="qty" type="number" min="1" value="1" required></label>',
-            async (form) => {
+        if (!current()) return;
+        const modal = dialog(
+            t('lang_new_item','New item'),
+            '<label>' + esc(t('lang_item_name','Item name')) + '<input name="name" maxlength="100" required></label>' +
+            '<div class="kv2-round-values"><label>' + esc(t('lang_price_title','Price')) + ' <bdi>' + esc(format.currency) +
+            '</bdi><input name="price" type="text" inputmode="decimal" dir="ltr" required></label>' +
+            roundQuantityInput(format,1) + '</div><p>' +
+            esc(tax?.rate ? tax.name + ' · ' + format.quantity(tax.rate) + '% · ' +
+                t('lang_tax_added_to_price','Tax added to price') : t('lang_no_tax','No tax')) +
+            '</p>',
+            async (form, dialogNode) => {
+                if (!current()) throw new Error(draftChanged());
+                const name = form.get('name').trim();
+                const price = format.readQuickPrice(form.get('price'));
+                const qty = format.read(form.get('qty'));
+                const invalid = (field, message) => {
+                    const control = dialogNode.querySelector('[name=' + field + ']');
+                    control.setAttribute('aria-invalid','true');
+                    control.setAttribute('aria-describedby','kv2-item-error');
+                    control.focus();
+                    control.select();
+                    throw new Error(message);
+                };
+                if (!name) invalid('name',t('lang_enter_item_name','Enter Item Name'));
+                if (!Number.isFinite(price)) invalid('price',t('lang_enter_a_valid_amount','Enter a valid amount.'));
+                if (!Number.isFinite(qty) || qty < 0.001) invalid('qty',t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
                 const made = await api('post', 'items/instanceItemInsert', {
-                    items_name: form.get('name'),
-                    items_selling_price: Number(form.get('price')),
+                    items_name: name,
+                    items_selling_price: price,
                     items_quantity: 1,
                     quick_sale_default_tax: true,
                     quick_sale_tax: tax,
                     items_unit: 'qty',
                 });
-                addLine({
-                    product_id: made.id || made._id,
-                    name: form.get('name'),
-                    price: Number(made.selling_price ?? form.get('price')),
-                    quantity: Number(form.get('qty')),
-                });
+                // Creation has already succeeded. Do not attach to another table or offer a second insert.
+                if (!current()) {
+                    dialogNode.close();
+                    P.alert('error',draftChanged());
+                    return;
+                }
+                addLine({product_id: made.id || made._id, name, price: Number(made.selling_price ?? price), quantity: qty});
             },
-            'Add to round',
+            t('lang_add_to_order','Add to order'),
         );
+        const error = modal.querySelector('[role=alert]');
+        error.id = 'kv2-item-error';
+        modal.addEventListener('input', ({target}) => {
+            if (target.hasAttribute('aria-invalid')) {
+                target.removeAttribute('aria-invalid');
+                target.removeAttribute('aria-describedby');
+                error.textContent = '';
+            }
+        });
+        modal.addEventListener('close', () => {
+            if (current()) root()?.querySelector('#kv2-search')?.focus();
+        });
     }
     async function serveFeedback(control, action) {
         const label = control.innerHTML;

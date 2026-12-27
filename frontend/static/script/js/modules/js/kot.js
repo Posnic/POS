@@ -811,15 +811,23 @@ PosnicPro.kot = {
             numerals.set(quantity.format(n),String(n));
             for (const zero of [0x660,0x6f0,0xff10]) numerals.set(String.fromCharCode(zero+n),String(n));
         }
+        // Amounts and portions share local digits, but have different precision and limits.
+        const decimalText = value => Array.from(String(value).trim(),ch=>numerals.get(ch) ?? ch).join('')
+            .replace(decimal,'.').replace('٫','.');
         return kot._tableFormat = {
             key, digits, currency:policy?.currencyCode || currencySymbol,
             money: value => (policy?.currencyCode ? '' : currencySymbol) + amount.format(Number(value)),
             quantity: value => quantity.format(value),
+            readQuickPrice(value) {
+                const text = decimalText(value);
+                if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) || (text.split('.')[1] || '').length > digits) return NaN;
+                const price = Number(text);
+                return price > 0 && price <= 1000000 ? price : NaN;
+            },
             read(value,allowZero = false) {
                 // No grouping in an editable quantity. Reject partial parses,
                 // pasted formulas and multiple separators instead of guessing.
-                const text = Array.from(String(value).trim(),ch=>numerals.get(ch) ?? ch).join('')
-                    .replace(decimal,'.').replace('٫','.');
+                const text = decimalText(value);
                 if (!/^(?:\d+(?:\.\d{1,12})?|\.\d{1,12})$/.test(text)) return NaN;
                 const number = Number(text);
                 return (number>0 || (allowZero && number===0 && !/[1-9]/.test(text))) && number<=100000 ? number : NaN;

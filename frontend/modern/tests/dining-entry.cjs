@@ -412,7 +412,83 @@ module.exports = async function diningEntry(page,{db,origin}) {
                     assert.deepEqual(await tickets.findOne(filter),record);
                     assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
                     console.log('STATE repeated quarter portion, edited half and discarded, bill and print count unchanged');
-                    console.log('STATE table to floor reduced 0.5 to 0.25, saved 2.25 for 67.50 with one reason and handoff');
+                    const shopKey={_id:shop._id,license:shop.license};
+                    assert.equal(shop.branch_name,'Test Bakery');
+                    const savedTax=Object.hasOwn(shop,'default_tax')?{default_tax:shop.default_tax}:{default_tax:{$exists:false}};
+                    const taxId=(await db.collection('grouptax').insertOne({
+                        branch_id:shop._id,license:shop.license,name:'QA service tax',rate:5
+                    })).insertedId;
+                    assert.equal((await branches.updateOne({...shopKey,...savedTax},{$set:{default_tax:taxId}})).matchedCount,1);
+                    try{
+                        await page.focus('.kv2-order [data-action=add][aria-keyshortcuts=F2]');
+                        await page.keyboard.press('Enter');
+                        const create='.kv2-search-row [data-action=offmenu]';
+                        await page.waitForSelector(create,{visible:true,timeout:5000});
+                        await page.focus(create);
+                        await page.keyboard.press('Enter');
+                        await page.waitForSelector(modal+' [name=name]:focus',{timeout:5000});
+                        const special='QA soup '+String(target.insertedId).slice(-10);
+                        const createdItem={name:special,license:shop.license};
+                        await page.keyboard.type(special);
+                        await page.keyboard.press('Tab');
+                        await page.keyboard.type('25,50');
+                        await page.keyboard.press('Tab');
+                        await page.keyboard.down('Control');
+                        await page.keyboard.press('a');
+                        await page.keyboard.up('Control');
+                        await page.keyboard.type('0');
+                        await page.keyboard.press('Enter');
+                        await page.waitForSelector(modal+' [role=alert]:not(:empty)',{timeout:4000});
+                        assert.ok(await page.$(qty+':focus'));
+                        assert.equal(await db.collection('items').countDocuments(createdItem),0);
+                        await page.keyboard.type('0,5');
+                        assert.ok(await page.$eval(modal,el=>{
+                            const price=el.querySelector('[name=price]').getBoundingClientRect();
+                            const qty=el.querySelector('[name=qty]').getBoundingClientRect();
+                            return !el.querySelector('[role=alert]').textContent && !el.querySelector('[aria-invalid=true]') &&
+                                el.scrollWidth<=el.clientWidth+1 && (el.clientWidth<620 || Math.abs(price.top-qty.top)<1);
+                        }));
+                        await snap('custom-dish');
+                        if(!desktop){
+                            const viewport=page.viewport();
+                            try{
+                                await page.setViewport({width:390,height:844});
+                                assert.ok(await page.$eval(modal,el=>{
+                                    const price=el.querySelector('[name=price]').getBoundingClientRect();
+                                    const qty=el.querySelector('[name=qty]').getBoundingClientRect();
+                                    return price.bottom<=qty.top && qty.right<=innerWidth &&
+                                        el.scrollWidth<=el.clientWidth+1 && el.querySelector('section').scrollWidth<=el.clientWidth+1;
+                                }));
+                                await snap('custom-dish-narrow');
+                            }finally{await page.setViewport(viewport);}
+                        }
+                        await page.keyboard.press('Enter');
+                        await page.waitForSelector(amountKey,{visible:true,timeout:6500});
+                        assert.equal(await page.$eval(amountKey,el=>el.textContent),'0,5');
+                        assert.ok(await page.$('#kv2-search:focus'));
+                        const rows=await db.collection('items').find(createdItem).toArray();
+                        assert.equal(rows.length,1);
+                        assert.equal(rows[0].selling_price,25.5);
+                        assert.equal(rows[0].track_inventory,false);
+                        assert.equal(rows[0].tax,5);
+                        assert.equal(String(rows[0].tax_id),String(taxId));
+                        assert.equal(await page.evaluate(()=>window.PosnicPro.kot_v2.state.draft.items[0].quantity),0.5);
+                        await page.focus('.kv2-editor footer [data-action=discard]');
+                        await page.keyboard.press('Enter');
+                        await page.waitForSelector(modal+' [type=submit]:focus',{timeout:5000});
+                        await page.focus(modal+' footer [type=button]:first-child');
+                        await page.keyboard.press('Enter');
+                        await page.waitForFunction(()=>!window.PosnicPro.kot_v2.state.draft,{timeout:4000});
+                        assert.deepEqual(await tickets.findOne(filter),record);
+                        assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
+                        console.log('STATE off-menu rejected zero before insert, one 25.50 item, draft half, search focused and bill unchanged');
+                        console.log('STATE table to floor reduced 0.5 to 0.25, saved 2.25 for 67.50 with one reason and handoff');
+                    }finally{
+                        const restore=Object.hasOwn(shop,'default_tax')?{$set:savedTax}:{$unset:{default_tax:1}};
+                        assert.equal((await branches.updateOne({...shopKey,default_tax:taxId},restore)).matchedCount,1);
+                        assert.ok(await branches.findOne({...shopKey,...savedTax}));
+                        console.log('STATE synthetic default tax restored');
+                    }
                 }finally{
                     await page.evaluate(()=>{
                         if(window.fractionProbe.alert){
