@@ -14369,6 +14369,31 @@ test('short page directions follow the current operator grants on every turn',as
   assert.doesNotMatch((await askStaff('Where is low stock?')).answer,/Open |Restock/);
   assert.match((await ask('how to find low stock ?')).answer,/Restock/);
 });
+test('spoken stock thresholds keep strict and inclusive rows separate from restocking help',async()=>{
+  await item('T-01',{name:'Tea',available_quantity:4,reorder_point:10});
+  await item('C-01',{name:'Coffee',available_quantity:5,reorder_point:5});
+  await item('R-01',{name:'Rice',available_quantity:6,reorder_point:5});
+  for(const [question,expected] of [
+    ['What items are currently exactly at their alert level?',['Coffee']],
+    ['Which items on the list are below their reorder points?',['Tea']],
+    ['Which products are at or below their alert level?',['Coffee','Tea']]
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,'low_stock',question);
+    assert.deepEqual(result.presentation.rows.map(row=>row[0]).sort(),expected);
+  }
+  for(const [question,answer] of [
+    ['How do I add more stock to an item?',/^Open Low Stock/],
+    ['What’s the way to see which items are running low in stock?',/^Open Low Stock/],
+    ['If I shut the restock basket, what will occur?',/leaves stock unchanged/],
+    ['What is the process for checking the current stock levels of Tea?',/4 on hand/]
+  ]){
+    const reply=await ask(question);
+    assert.match(reply.answer,answer);
+    assert(!reply.action&&!reply.proposal);
+  }
+});
+
 test('informal stock directions preserve product, branch and time qualifiers',async()=>{
   const directory=require('../../src/services/assist-directory');
   const client={surface:'mobile',platform:'android'};

@@ -513,7 +513,7 @@ function comparisonChoice(question) {
 // match whole conditions so a product, outlet or exception stays in scope.
 function stockCondition(subject) {
   const phrase = subject.replace(
-    /^(?:which |what |the )?(?:items|products|goods|skus) (?:that )?(?:are )?/,
+    /^(?:which |what |the )?(?:items|products|goods|skus) (?:on the list )?(?:that )?(?:are )?(?:currently )?/,
     ''
   );
   if (phrase !== subject) {
@@ -526,7 +526,7 @@ function stockCondition(subject) {
       return { below: !comparison[1].startsWith('at or ') };
     }
     if (
-      /^(?:running low|low on stock|need (?:reordering|restocking)|about to run out|(?:almost|nearly) (?:out of stock|sold out))$/.test(
+      /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking)|about to run out|(?:almost|nearly) (?:out of stock|sold out))$/.test(
         phrase
       )
     )
