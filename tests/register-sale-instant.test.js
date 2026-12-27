@@ -47,27 +47,47 @@ test('keep the separate edit picker contract and already qualified timestamps in
   assert.deepEqual(dates(now, 'America/New_York', now), Array(4).fill(now));
 });
 
-test('opening the picker keeps the selected outlet date instead of resetting it to terminal time', () => {
+test('outlet clock refresh preserves edits, calendar ownership and unrelated controls', t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<input class="commonDate" id="sale"><input class="commonDate" id="purchase">' +
+    '<input id="other"><section><input class="field" value="keep"></section>', { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window, $ = w.$ = w.jQuery = require('jquery')(w);
+  for (const script of ['moment.js', 'moment-timezone-with-data.min.js',
+    '../../style/plugins/datepicker/datepicker.js', '../../style/plugins/datepicker/i18n/datepicker.en.js']) {
+    w.eval(read(script));
+  }
   const core = read('core/PosnicPro.js');
-  const body = core.slice(core.indexOf('commonDate: function'), core.indexOf('okButtonClickListener: function'));
-  let selected = '2026/12/25 09:14 PM';
-  let options;
-  let click;
-  const field = {
-    datepicker(config) { options = config; },
-    click(handler) { click = handler; },
-    show() {},
-    val() { return selected; },
-    data() { return { selectDate() { selected = 'overwritten'; } }; }
-  };
-  const $ = () => field;
-  $.fn = field;
-  const context = vm.createContext({ $, PosnicPro: { timeZone: () => 'America/New_York' } });
-  for (const script of ['moment.js', 'moment-timezone-with-data.min.js']) vm.runInContext(read(script), context);
-  vm.runInContext('({' + body.slice(0, body.indexOf("$('.field:last-child')")) + '}}).commonDate()', context);
-  options.onShow?.();
-  click();
-  assert.equal(selected, '2026/12/25 09:14 PM');
+  const body = core.slice(core.indexOf('commonDate: function'), core.indexOf('commonEditDate: function'));
+  w.PosnicPro = w.eval('({' + body + '})');
+  w.PosnicPro.timeZone = () => 'America/New_York';
+  $('#other').datepicker({ language: 'en' });
+  const other = $('#other').data('datepicker');
+  const field = $('.field')[0];
+  w.PosnicPro.commonDate();
+  w.PosnicPro.commonDate();
+  const picker = $('#sale').data('datepicker');
+  const button = picker.$datepicker.find('[data-outlet-date-ok]')[0];
+  assert.equal($('[data-outlet-date-ok]').length, 2);
+  assert.equal(other.$datepicker.find('button[data-outlet-date-ok]').length, 0);
+  const selected = '2026/12/25 09:14 PM';
+  $('#sale').val(selected).trigger('focus').trigger('click');
+  assert.equal($('#sale').val(), selected);
+  assert.equal(picker.visible, true);
+  assert.equal(other.visible, false);
+  w.PosnicPro.commonDate(true);
+  assert.equal($('#sale').val(), selected);
+  button.click();
+  assert.equal(picker.visible, false);
+  $('#purchase').val('previous').attr('data-outlet-clock', 'previous');
+  w.PosnicPro.commonDate(true);
+  assert.equal($('#sale').val(), selected);
+  assert.notEqual($('#purchase').val(), 'previous');
+  assert.equal($('.field')[0], field);
+  assert.equal(field.getAttribute('style'), null);
+  w.PosnicPro.commonDate();
+  assert.equal(picker.$datepicker.find('[data-outlet-date-ok]')[0], button);
+  assert.equal($('[data-outlet-date-ok]').length, 2);
 });
 
 test('a locked date uses checkout time even when the cart was opened earlier', () => {

@@ -4107,15 +4107,21 @@ PosnicPro = {
         try { return moment.tz.guess(); } catch (e) { return 'Asia/Kolkata'; }
     },
 
-    commonDate: function () {
+    commonDate: function (clockTick = false) {
         // The shared minute timer also runs on lightweight pages without date fields.
         if (typeof $.fn.datepicker !== 'function') return;
         let timeZone = PosnicPro.timeZone();
+        // Background ticks may advance an untouched clock, never a cashier's selection.
+        const fields = $('.commonDate').filter(function () {
+            if (clockTick !== true) return true;
+            const picker = $(this).data('datepicker');
+            return !picker?.visible && (!this.value || this.value === this.dataset.outletClock);
+        });
+        if (!fields.length) return;
         let dateTime = new Date();
         let currentDateTimeCentralTimeZone = moment(dateTime).tz(timeZone).format('YYYY/MM/DD hh:mm A');
         let currentDate = new Date(currentDateTimeCentralTimeZone);
-        currentDate.toLocaleString('en', { timeZone: timeZone });
-        $('.commonDate').datepicker({
+        fields.datepicker({
             language: 'en',
             dateFormat: 'yyyy/mm/dd',
             maxDate: currentDate,
@@ -4127,43 +4133,24 @@ PosnicPro = {
             todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
             toggleSelected: false
         });
-        // Opening the calendar must not replace the outlet date with the PC clock.
-        $('.commonDate').click(function () {
-            $(".datepicker").show();
-        });
+        fields.each(function () {
+            this.value = currentDateTimeCentralTimeZone;
+            this.dataset.outletClock = this.value;
+            const picker = $(this).data('datepicker');
+            const panel = picker?.$datepicker?.[0];
+            if (!panel || panel.querySelector('[data-outlet-date-ok]')) return;
 
-        $('.field:last-child').remove();
-        var r = $('<input/>').attr({
-            type: "button",
-            class: "field",
-            value: "OK",
-            onclick: "PosnicPro.okButtonClickListener()"
+            // The picker owns focus, positioning and visibility. Only its own
+            // confirmation button closes it. Other forms may also use .field.
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.outletDateOk = '';
+            button.className = 'btn btn-sm btn-primary';
+            button.style.cssText = 'display:block;margin:4px;margin-inline-start:auto;min-width:44px;min-height:32px';
+            button.textContent = 'OK';
+            button.addEventListener('click', () => picker.hide());
+            panel.append(button);
         });
-        $(".datepicker").append(r);
-        $('.field').css({
-            'margin-left': '210px',
-            'border-radius': '4px',
-            'color': '#4EB5E6',
-            'display': 'inline-flex',
-            'justify-content': 'center',
-            'align-items': 'center',
-            'height': '25px',
-            'cursor': 'pointer',
-            'border': 'none',
-            'background-color': '#fff',
-            'font-weight': '350'
-        });
-        $('.field').mouseenter(function () {
-            $('.field').css({ 'background-color': '#E7E7E7', 'color': '#4A4A4A' });
-        });
-        $('.field').mouseleave(function () {
-            $('.field').css({ 'background-color': '#fff', 'color': '#4EB5E6' });
-        });
-        $(".commonDate").val(currentDateTimeCentralTimeZone);
-    },
-
-    okButtonClickListener: function () {
-        $(".datepicker").hide();
     },
 
     commonEditDate: function (date) {
@@ -5865,8 +5852,9 @@ $(".newbranch").on('change', function () {
     var date = new Date();
 
     setTimeout(function () {
-        setInterval(PosnicPro.commonDate, 60000);
-        PosnicPro.commonDate();
+        const tick = () => PosnicPro.commonDate(true);
+        setInterval(tick, 60000);
+        tick();
     }, (60 - date.getSeconds()) * 1000);
 }(jQuery));
 
