@@ -270,6 +270,59 @@ function pageDirections(question, user, features, destination = directionDestina
   }
   return null;
 }
+// The About dialog reads the client version. A paired desktop and its
+// server can run different releases, so never substitute the server build.
+function productGuide(req, question, env = process.env) {
+  const topic = words(question)
+    .replace(
+      /^(?:(?:can|could) you (?:please )?(?:tell|show) me |i (?:need|want) to know |please )/,
+      ''
+    )
+    .replace(
+      /^(?:(?:how|where) (?:(?:can|do|should) (?:i|we)|to) |where (?:is|are) |where to )/,
+      ''
+    )
+    .replace(/^(?:find|view|see|open|check|show|display|access|locate) (?:me )?/, '')
+    .replace(/^(?:my|our|the|this|current) /, '');
+  const mobile = req.body?.client?.surface === 'mobile';
+  if (
+    /^(?:(?:what|which) (?:is )?(?:the |my |our )?)?(?:(?:posnic |pos )?(?:app |desktop |server |software )?version|version of (?:the |my )?(?:app|posnic|pos|software))(?: (?:am i|are we|i m|i am|we re) (?:running|using))?$/.test(
+      topic
+    )
+  ) {
+    if (mobile)
+      return {
+        answer:
+          'Open your device settings and find Posnic in the list of apps.\nCheck the installed version in the app details.',
+      };
+    return {
+      tool: 'about',
+      answer:
+        'Open About Posnic at the bottom of the screen.\nCheck the server version and, on desktop, the app version.',
+    };
+  }
+  if (
+    !/^(?:posnic )?(?:cloud (?:plan|account|subscription)|subscription plan|subscription)(?: details| status| information)?$/.test(
+      topic
+    )
+  )
+    return;
+  if (!require('../../utils/account-authority').installationOwner(req.user))
+    return { answer: 'Ask the installation owner to check the Cloud plan.' };
+  const runtime = require('../../utils/runtime-info');
+  if (!runtime.hasAccount(env, runtime.resolveMode(env)))
+    return {
+      answer:
+        'Cloud account details are unavailable here.\nCheck the profile menu in your connected Cloud shop.',
+    };
+  return {
+    answer:
+      (mobile ? 'In web POS, open' : 'Open') +
+      ' your profile menu and select Cloud Account.\nIf the option is hidden, check with your service provider.',
+    ...(!mobile && { tool: 'cloud_account' }),
+  };
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
   if (
@@ -424,6 +477,7 @@ function needsDirections(question) {
 }
 module.exports = {
   expiryDirections,
+  productGuide,
   answer,
   supportGuide,
   needsDirections,

@@ -2483,9 +2483,10 @@ class AskPosnicController {
               expenses.matches(question)
             ? 'expense entry'
             : undefined;
+        const product = !guideDestination && directory.productGuide(req, question);
         const answer = guideDestination
           ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
-          : await directory.answer(req, question);
+          : product?.answer || (await directory.answer(req, question));
         const guide =
           !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
@@ -2519,6 +2520,7 @@ class AskPosnicController {
             ));
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
           if (guide) data.cloud_offer = 'signup';
+          if (product?.tool) data.tool = product.tool;
           if (answer === directory.supportGuide) data.tool = 'support';
           await platform.saveMessage(
             req,
