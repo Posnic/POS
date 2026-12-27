@@ -1358,7 +1358,7 @@ PosnicPro.sales = {
         var form = $('<form class="border rounded p-3 m-2 bg-white" data-credit-form></form>');
         if (d.credit_payment_resume) {
             trigger.disabled = true;
-            function failed(){trigger.disabled=false;PosnicPro.alert('error','Refresh the receipt to check the payment.');}
+            function failed(){trigger.disabled=false;PosnicPro.alert('error', PosnicPro.i18n.t('lang_refresh_sale', 'Refresh sale'));}
             PosnicPro.post({url:'sales/credit-collection/'+id,data:JSON.stringify({request_id:d.credit_payment_resume,customer_id:d.customer_id,resume:true})},function(r){
                 if (!r || r.type !== 'success') return failed();
                 if (trigger.isConnected && PosnicPro.sales._openDocId === id) {PosnicPro.sales.loadHistory();PosnicPro.sales.openDoc(id);}
@@ -1369,9 +1369,9 @@ PosnicPro.sales = {
         var request = Array.from(crypto.getRandomValues(new Uint32Array(4)), function(n){return n.toString(16).padStart(8,'0');}).join('');
         form.append($('<div class="font-weight-bold mb-2"></div>').text(d.customer_name + ' · ' + (d.external_sale.currency || '') + ' ' + due.toFixed(2) + ' outstanding'));
         form.append('<div class="form-row"><label class="col-sm-6">Amount received<input class="form-control" type="number" name="received" min="0.01" step="0.01" required></label>'
-            + '<label class="col-sm-6">Method<select class="form-control" name="methodName"><option>Bank transfer</option><option>Cash</option><option>Card</option><option>Cheque</option><option>UPI</option><option>Other</option></select></label></div>'
+            + '<label class="col-sm-6">Method<select class="form-control" name="methodName"><option value="Bank transfer" data-t="lang_bank_transfer">Bank transfer</option><option value="Cash" data-t="lang_cash_title">Cash</option><option value="Card" data-t="lang_card">Card</option><option value="Cheque" data-t="lang_cheque_title">Cheque</option><option value="UPI" data-t="lang_upi">UPI</option><option value="Other" data-t="lang_feedback_other">Other</option></select></label></div>'
             + '<label class="w-100">Reference (optional)<input class="form-control" name="reference" maxlength="80"></label>'
-            + '<div role="alert" class="text-danger mb-2"></div><button type="submit" class="btn btn-primary mr-2">Record payment</button><button type="button" class="btn btn-light">Cancel</button>');
+            + '<div role="alert" class="text-danger mb-2"></div><button type="submit" class="btn btn-primary mr-2"><lang class="lang_record_payment">Record payment</lang></button><button type="button" class="btn btn-light"><lang class="lang_cancel_title">Cancel</lang></button>');
         var amount = form.find('[name=received]').attr('max',due.toFixed(2)).val(due.toFixed(2));
         form.find('button[type=button]').on('click',function(){form.remove();trigger.focus();});
         var busy = false;
@@ -1418,7 +1418,7 @@ PosnicPro.sales = {
             + '<span class="p-doc-title">' + esc(d.external_sale?.sourceOrder?.reference || d.sales_id) + '</span>' + pill
             + '<span class="ml-auto"></span>'
             + ((unpaid || d.credit_payment_resume) && !cancelled && creditOrder
-                ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" data-credit-collect><i class="feather icon-credit-card mr-1"></i>' + (d.credit_payment_resume ? 'Finish recording payment' : 'Take Payment') + '</button>'
+                ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" data-credit-collect><i class="feather icon-credit-card mr-1"></i>' + (d.credit_payment_resume ? PosnicPro.i18n.t('lang_resume', 'Resume') : PosnicPro.i18n.t('lang_settlement', 'Take Payment')) + '</button>'
                 : unpaid && !cancelled
                 ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.sales.showPayment(\'' + esc(id) + '\');"><i class="feather icon-credit-card mr-1"></i><lang class="lang_settlement">Take Payment</lang></button>'
                 : '')

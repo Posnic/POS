@@ -854,8 +854,11 @@ const parseSalesFilters = (rawFilters = {}) => {
         if (range.$lte) {
           const end = parseSaleDate(range.$lte);
           if (end) {
-            // Set to end of day
-            end.setHours(23, 59, 59, 999);
+            // Preserve explicit picker instants, including the shop's UTC offset.
+            // Only legacy calendar dates need an inclusive end of day.
+            if (typeof range.$lte === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(range.$lte)) {
+              end.setUTCHours(23, 59, 59, 999);
+            }
             filter[finalKey].$lte = end;
           }
         }

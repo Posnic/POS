@@ -149,6 +149,27 @@ test('collect imported credit through the authenticated sales API and preserve i
     assert.equal(res.status, expected, result.message);
     return result.data;
   }
+  // The order belongs to 2 January HKT. Exclude it from 1 January even on a UTC host.
+  for (const [day, expected] of [
+    ['01', 0],
+    ['02', 1],
+  ]) {
+    const filters = JSON.stringify({
+      date: {
+        $gte: new Date('2020-01-' + day + 'T00:00:00+08:00').toISOString(),
+        $lte: new Date('2020-01-' + day + 'T23:59:59.999+08:00').toISOString(),
+      },
+    });
+    const query = new URLSearchParams({ filters, customerLookup: String(customerId) });
+    const response = await fetch(
+      'http://127.0.0.1:' + server.address().port + '/api/sales?' + query,
+      {
+        headers: { Authorization: 'Bearer ' + cashier, 'x-branch-id': String(branchId) },
+      }
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.total, expected);
+  }
   const first = {
     customer_id: String(customerId),
     method: 'Bank transfer',
