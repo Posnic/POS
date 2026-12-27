@@ -123,12 +123,14 @@ if (!window.location?.hash?.startsWith('#/kot_v2/') &&
 const branchSearchAdapters = new WeakSet();
 function prepareBranchSearch() {
     const page = this.closest('.page_loader');
+    const userEditor = this.closest('#infobar-settings-sidebar-users');
     const selection = $(this).data('select2')?.selection;
-    if (!page || typeof selection?.resizeSearch !== 'function' || branchSearchAdapters.has(selection)) return;
+    if ((!page && !userEditor) || typeof selection?.resizeSearch !== 'function' || branchSearchAdapters.has(selection)) return;
     const resize = selection.resizeSearch;
     selection.resizeSearch = function (...args) {
         const input = this.$search?.[0];
-        if (input && !input.value && input.placeholder === '' && page.style.display === 'none') {
+        const hidden = userEditor ? !userEditor.classList.contains('sidebarshow') : page.style.display === 'none';
+        if (input && !input.value && input.placeholder === '' && hidden) {
             input.style.width = '0.75em';
             return;
         }
@@ -773,7 +775,12 @@ PosnicPro = {
         $('#branch_name').html(ChangeBranchOption);
         var branch_id = PosnicPro.local.get('branch_id_set');
         $("#branch_name option[value='" + branch_id + "']").attr("selected", true);
-        $(".select-current-branches").select2().val(branch_id).trigger("change");
+        $(".select-current-branches").each(function () {
+            const field = $(this);
+            if (!field.data('select2')) field.select2();
+            prepareBranchSearch.call(this);
+            field.val(branch_id).trigger('change');
+        });
     },
     renderBranchSwitcher: function (data) {
         var current = String(PosnicPro.local.get('branch_id_set') || '');
