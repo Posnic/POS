@@ -3070,7 +3070,10 @@ class AskPosnicController {
         if (peakDay)
           answer = 'Open Sales Reports and compare the daily totals for the period. ' + answer;
         if (state === 'community') {
-          if (manualQuantity)
+          if (cashLines?.holdRequested)
+            answer =
+              'In New Sale, add the items and choose Park Sale.\nResume the bill from Parked when ready to pay.';
+          else if (manualQuantity)
             answer =
               'In New Sale, set the item quantity to ' +
               manualCount +
