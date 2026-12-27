@@ -2303,6 +2303,13 @@ const processSale = async (
         stockReservations.set(String(request.itemId), {
           itemId: request.itemId,
           quantity: request.quantity,
+          // Log the identity at deduction time. A later edit or deletion must
+          // not change the movement. Lost-reply proofs only provide a balance.
+          movementItem:
+            String(reserved._id) === String(request.itemId) &&
+            (reserved.track_inventory === true || reserved.track_inventory === 'true')
+              ? { _id: reserved._id, track_inventory: true, barcode_id: reserved.barcode_id }
+              : null,
           opening: stockBalance(reserved.available_quantity, request.quantity),
           closing: Number(reserved.available_quantity),
         });
@@ -2722,7 +2729,9 @@ const processSale = async (
 
       for (const item of items) {
         if (quickDocument) continue;
-        const doc = await itemRepository.findItemById(item.item_id);
+        const doc =
+          stockReservations.get(String(item.item_id))?.movementItem ||
+          (await itemRepository.findItemById(item.item_id));
         if (!doc) {
           if (assistPosting) postingIncomplete = true;
           continue;

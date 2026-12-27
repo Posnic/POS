@@ -229,6 +229,29 @@ describe('SalesService', () => {
     mockRegisterRepositoryInstance.validateSessionOwner.mockResolvedValue({ status: true });
   });
 
+  test('log the tracked item from the atomic deduction even if its barcode changes later', async () => {
+    const repo = mockItemRepositoryInstance;
+    repo.findItemById.mockResolvedValue(makeItemDoc({ barcode_id: 'earlier' }));
+    repo.deductStockIfAvailable.mockResolvedValueOnce({
+      _id: ITEM_ID,
+      available_quantity: 38,
+      track_inventory: true,
+      barcode_id: 'at-deduction',
+    });
+    const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
+    expect(result.status).toBe(true);
+    expect(repo.findItemById).toHaveBeenCalledTimes(2);
+    expect(repo.deductStockIfAvailable).toHaveBeenCalledTimes(1);
+    expect(repo.updateStock).not.toHaveBeenCalled();
+    expect(mockStockLogsRepositoryInstance.createStockLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        item_barcode_id: 'at-deduction',
+        opening_balance: 40,
+        closing_balance: 38,
+      })
+    );
+  });
+
   test('new counter sale saves the configured quote, ignoring client supplied text', async () => {
     mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
     const result = await salesService.processSale(
