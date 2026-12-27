@@ -518,7 +518,7 @@ function stockCondition(subject) {
   );
   if (phrase !== subject) {
     const comparison =
-      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum stock(?: levels?)?|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
+      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum stock(?: levels?)?|(?:reorder|restock) (?:points?|levels?|thresholds?)|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
         phrase
       );
     if (comparison) {
