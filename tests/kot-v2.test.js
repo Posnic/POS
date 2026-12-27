@@ -447,6 +447,36 @@ test('reconnecting refreshes the open item picker without changing a pending rou
  } finally { h.close(); }
 });
 
+test('a stalled kitchen entry retries only branch settings and handles a late reply once', async t => {
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app}=h, doc=w.document;
+    const get=w.PosnicPro.local.get, schedule=w.setTimeout;
+    let active=false, expire;
+    const requests=[];
+    w.PosnicPro.local.get=k=>k==='table_options'?(active?'enable':null):get(k);
+    w.PosnicPro.settings={viewSettings:id=>requests.push(id)};
+    w.setTimeout=(fn,delay,...args)=>delay===15000?(expire=fn,777):schedule(fn,delay,...args);
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    app.showDataTablePage(h.sale._id);
+    assert.ok(doc.querySelector('[data-action=finderBack]'));
+    assert.equal(doc.querySelector('[data-action=retrySettings]'),null);
+    expire();
+    assert.match(doc.querySelector('#kot_v2 [role=status]').textContent,/Try again/);
+    await h.click('retrySettings');
+    assert.deepEqual(requests,['b']);
+    assert.equal(h.calls.length,0);
+    assert.equal(doc.querySelector('#kot_v2 [role=status]').textContent,'Loading…');
+    active=true;
+    app.settingsLoaded();
+    app.settingsLoaded();
+    await flush();
+    expire();
+    assert.equal(h.calls.filter(c=>c.url==='sales/'+h.sale._id).length,1);
+    assert.equal(doc.querySelector('[data-action=retrySettings]'),null);
+    assert.ok(h.calls.every(c=>c.method==='get'));
+});
+
 test('late branch settings resume only the same visible kitchen link once', async () => {
     for(const change of ['same','disabled','branch','navigation','hidden']){
         const h=setup();
@@ -457,11 +487,18 @@ test('late branch settings resume only the same visible kitchen link once', asyn
                 k==='branch_id_set' && active && change==='branch'?'other':get(k);
             h.app.showDataTablePage();
             assert.equal(h.calls.length,0);
+            const status=()=>h.w.document.querySelector('#kot_v2 [role=status]')?.textContent;
+            assert.equal(status(),'Loading…');
             active=change!=='disabled';
             if(change==='navigation')h.w.location.hash='#/dashboard';
             if(change==='hidden')h.w.document.querySelector('#kot_v2').style.display='none';
             h.app.settingsLoaded();
             h.app.settingsLoaded();
+            if(change==='disabled'){
+                assert.equal(status(),'Enable Restaurant to use table orders.');
+                h.app.showDataTablePage();
+                assert.equal(status(),'Enable Restaurant to use table orders.');
+            }
             await flush();
             assert.equal(h.calls.filter(c=>c.url==='captain/v1/tables').length,change==='same'?1:0);
             assert.ok(h.calls.every(c=>c.method==='get'));

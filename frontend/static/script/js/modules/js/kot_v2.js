@@ -8,6 +8,33 @@
         ['enable', 'true', '1', 'enabled'].includes(String(P.local.get('table_options')).toLowerCase());
     let activeScope = '';
     let waitingForSettings = null;
+    let settingsScope = '';
+
+    function currentEntry(pending) {
+        return pending.scope === scopeKey() && pending.hash === location.hash &&
+            root()?.style.display === 'block';
+    }
+
+    function showSettingsStatus(message, retry = false) {
+        const back = fromTableFinder() ? button(P.i18n.t('lang_back', 'Back'), 'finderBack', 'aria-keyshortcuts="Escape"') : '';
+        const action = retry ? button(P.i18n.t('lang_retry', 'Retry'), 'retrySettings') : '';
+        root().innerHTML = `<div class="kv2-heading">${back}<h1>${esc(P.i18n.t('lang_table_orders', 'Table orders'))}</h1></div>
+            <p role="status">${esc(message)}</p>${action}`;
+    }
+
+    function awaitSettings(pending) {
+        if (settingsScope === pending.scope) {
+            showSettingsStatus(P.i18n.t('lang_enable_restaurant_to_use_table_orders', 'Enable Restaurant to use table orders.'));
+            return;
+        }
+        waitingForSettings = pending;
+        showSettingsStatus(P.i18n.t('lang_loading_3', 'Loading…'));
+        pending.timer = setTimeout(() => {
+            if (pending === waitingForSettings && currentEntry(pending)) {
+                showSettingsStatus(P.i18n.t('lang_refresh_failed_try_again', 'Refresh failed. Try again.'), true);
+            }
+        }, 15000);
+    }
     const state = {
         floor: [],
         sales: [],
@@ -233,12 +260,12 @@
             el.addEventListener('click', onClick);
         }
         root().style.display = 'block';
+        clearTimeout(waitingForSettings?.timer);
         waitingForSettings = null;
         if (!enabled()) {
-            // A direct link can open before the branch settings have arrived.
-            waitingForSettings = { scope: activeScope, saleId, hash: location.hash };
-            root().innerHTML =
-                '<p><lang class="lang_enable_restaurant_to_use_table_orders">Enable Restaurant to use table orders.</lang></p>';
+            // A cached off value is inconclusive until this branch has replied.
+            state.generation++;
+            awaitSettings({ scope: activeScope, saleId, hash: location.hash });
             return;
         }
         if (!state.draft) {
@@ -1374,6 +1401,13 @@ default: return text; } };
             const a = b.dataset.action,
                 s = state.sale;
             if (['discard', 'qty', 'removeDraft', 'draftNote'].includes(a) && pendingSendReview()) return;
+            if (a === 'retrySettings') {
+                const pending = waitingForSettings;
+                if (!pending || !currentEntry(pending) || !b.isConnected) return;
+                awaitSettings(pending);
+                P.settings.viewSettings(branch());
+                return;
+            }
             if (a === 'finderBack') {
                 if (fromTableFinder() && b.isConnected && !document.querySelector('dialog[open],.modal.show')) {
                     window.history.back();
@@ -1576,11 +1610,12 @@ default: return text; } };
     }
     P.kot_v2 = {
         settingsLoaded() {
+            settingsScope = scopeKey();
             const pending = waitingForSettings;
             if (!pending) return;
+            clearTimeout(pending.timer);
             waitingForSettings = null;
-            if (pending.scope !== scopeKey() || pending.hash !== location.hash ||
-                root()?.style.display !== 'block' || !enabled()) return;
+            if (!currentEntry(pending)) return;
             open(pending.saleId);
         },
         showDataTablePage: open,
