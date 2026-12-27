@@ -235,6 +235,7 @@
         return d;
     }
     function open(saleId = null) {
+        emptyRound = null;
         if (activeScope !== scopeKey()) {
             activeScope = scopeKey();
             state.draft = null;
@@ -294,38 +295,41 @@
                 (String(state.sale?._id) !== String(saleId) && !root().querySelector('.kv2-unavailable')) ||
                 (document.activeElement !== document.body && document.activeElement !== initial) ||
                 document.querySelector('dialog[open],.modal.show,#posnic-lock.is-open')) return;
-            const title = root().querySelector('.kv2-order header h2');
-            const back = root().querySelector('[data-action="finderBack"]');
-            if (!title || !back) return;
-            // Keep the matching table visible without moving the whole workspace
-            // or putting scanner focus on a button.
-            const card = root().querySelector('.kv2-grid .kv2-table.selected');
-            if (card) {
-                const grid = card.parentElement;
-                const area = grid.getBoundingClientRect();
-                const rect = card.getBoundingClientRect();
-                if (rect.top < area.top) grid.scrollTop += rect.top - area.top;
-                else if (rect.bottom > area.bottom) grid.scrollTop += rect.bottom - area.bottom;
-            }
-            title.tabIndex = 0;
-            const hint = document.createElement('bdi');
-            hint.dir = 'ltr';
-            hint.textContent = 'Esc';
-            // Keep the target stable from pointer down through click.
-            for (const control of [title, back]) {
-                control.addEventListener('focus', () => {
-                    back.setAttribute('aria-keyshortcuts', 'Escape');
-                    back.append(hint);
-                });
-                control.addEventListener('blur', event => {
-                    if (event.relatedTarget === title || event.relatedTarget === back) return;
-                    hint.remove();
-                    back.removeAttribute('aria-keyshortcuts');
-                });
-            }
-            title.focus({preventScroll:true});
-            title.scrollIntoView?.({block:'nearest',inline:'nearest'});
+            focusFinderTicket();
         });
+    }
+    function focusFinderTicket() {
+        const title = root().querySelector('.kv2-order header h2');
+        const back = root().querySelector('[data-action="finderBack"]');
+        if (!title || !back) return;
+        // Keep the matching table visible without moving the whole workspace
+        // or putting scanner focus on a button.
+        const card = root().querySelector('.kv2-grid .kv2-table.selected');
+        if (card) {
+            const grid = card.parentElement;
+            const area = grid.getBoundingClientRect();
+            const rect = card.getBoundingClientRect();
+            if (rect.top < area.top) grid.scrollTop += rect.top - area.top;
+            else if (rect.bottom > area.bottom) grid.scrollTop += rect.bottom - area.bottom;
+        }
+        title.tabIndex = 0;
+        const hint = document.createElement('bdi');
+        hint.dir = 'ltr';
+        hint.textContent = 'Esc';
+        // Keep the target stable from pointer down through click.
+        for (const control of [title, back]) {
+            control.addEventListener('focus', () => {
+                back.setAttribute('aria-keyshortcuts', 'Escape');
+                back.append(hint);
+            });
+            control.addEventListener('blur', event => {
+                if (event.relatedTarget === title || event.relatedTarget === back) return;
+                hint.remove();
+                back.removeAttribute('aria-keyshortcuts');
+            });
+        }
+        title.focus({preventScroll:true});
+        title.scrollIntoView?.({block:'nearest',inline:'nearest'});
     }
     function activeOrderFilter() {
         return {
@@ -602,7 +606,7 @@
         const s = state.sale;
         if (!s) return emptyOrderHTML();
         const details = s.restaurant_details || {};
-        return `<section class="kv2-order"><header><div><h2>${esc(s.dine_type === 'Take away' ? 'Takeaway ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[esc(s.person_count || 0) + ' guests', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${iconButton('move', 'Move table')}${iconButton('merge', 'Merge tables')}${iconButton('split', 'Split payment')}${button('Actions', 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer">Customer <strong>${esc(s.customer_name || 'Walk-in customer')}</strong> ${esc(s.customer_phone || '')}${button('Choose customer', 'customer')}</div><nav>${button('Order', 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button('Activity', 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${button(state.pending ? 'Pending only ✓' : 'Pending only', 'pending')}${button(isTakeaway(s) ? P.i18n.t('lang_takeaway_given', 'Given to customer') : 'Serve all', 'serveAll')}${s.payment_status === 'Paid' ? '' : button('＋ Add items', 'add', 'class="primary"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>Bill breakdown & kitchen note</summary><div class="kv2-bill-content"><div class="kv2-bill-summary"><p>Subtotal <b>${esc(money(s.sales_sub_total || s.subtotal || 0))}</b></p><p>Tax <b>${esc(money(s.tax || 0))}</b></p>${taxBreakdown(s)}${(s.charges || []).map(c => `<p><span>${esc(c.name + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : ''))}</span><b>${esc(money(c.amount))}</b></p>`).join('')}<p>Discount <b>${esc(money(Number(s.discount || 0) + Number(s.sale_extra_discount || 0)))}</b></p>${Number(s.round_off || s.sales_round_off) ? `<p>Rounding <b>${esc(money(s.round_off || s.sales_round_off))}</b></p>` : ''}</div><div class="kv2-bill-notes"><p>${esc(details.preparation_note || 'No kitchen note')}</p><div class="kv2-bill-actions">${s.payment_status === 'Paid' ? '' : button('Additional charges', 'charges') + button('Edit details', 'notes')}</div></div></div></details><footer><div><small><lang class="lang_total_title">Total</lang></small><strong>${esc(money(s.sales_total))}</strong></div>${s.payment_status === 'Paid' ? '' : button('Discount', 'discount')}${button('Print bill', 'printBill')}${button('Print KOT', 'printKOT')}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button('Take payment', 'pay', 'class="primary"')}</footer></section>`;
+        return `<section class="kv2-order"><header><div><h2>${esc(s.dine_type === 'Take away' ? 'Takeaway ' + (s.takeaway_number || s.token_id || '') : s.dine_type === 'Room' ? s.venue?.label || s.table_number : P.i18n.t('lang_table', 'Table') + ' ' + s.table_number)}${orderReference(s)}</h2>${takeawayStatus(s)}<small>${[esc(s.person_count || 0) + ' guests', esc(details.taken_by), esc(time(s.created_date))].filter(Boolean).join(' · ')}</small></div><div>${iconButton('move', 'Move table')}${iconButton('merge', 'Merge tables')}${iconButton('split', 'Split payment')}${button('Actions', 'actions', 'aria-haspopup="true" aria-expanded="false" aria-controls="kv2-actions-menu"')}</div></header><div class="kv2-customer">Customer <strong>${esc(s.customer_name || 'Walk-in customer')}</strong> ${esc(s.customer_phone || '')}${button('Choose customer', 'customer')}</div><nav>${button('Order', 'tab', `data-value="order" class="kv2-tab ${state.tab === 'order' ? 'active' : ''}"`)}${button('Activity', 'tab', `data-value="activity" class="kv2-tab ${state.tab === 'activity' ? 'active' : ''}"`)}${button(state.pending ? 'Pending only ✓' : 'Pending only', 'pending')}${button(isTakeaway(s) ? P.i18n.t('lang_takeaway_given', 'Given to customer') : 'Serve all', 'serveAll')}${s.payment_status === 'Paid' ? '' : button('＋ Add items', 'add', 'class="primary" aria-keyshortcuts="F2" title="F2"')}</nav><div class="kv2-lines">${state.tab === 'activity' ? (details.events || []).map((e) => `<article><strong>${esc(e.kind)}</strong> · ${esc(time(e.at))} · ${esc(e.actor)}<p>${esc((e.items || []).map((l) => l.quantity + ' × ' + l.name).join(', '))}</p></article>`).join('') : roundHTML(s)}</div><details class="kv2-breakdown"><summary>Bill breakdown & kitchen note</summary><div class="kv2-bill-content"><div class="kv2-bill-summary"><p>Subtotal <b>${esc(money(s.sales_sub_total || s.subtotal || 0))}</b></p><p>Tax <b>${esc(money(s.tax || 0))}</b></p>${taxBreakdown(s)}${(s.charges || []).map(c => `<p><span>${esc(c.name + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : ''))}</span><b>${esc(money(c.amount))}</b></p>`).join('')}<p>Discount <b>${esc(money(Number(s.discount || 0) + Number(s.sale_extra_discount || 0)))}</b></p>${Number(s.round_off || s.sales_round_off) ? `<p>Rounding <b>${esc(money(s.round_off || s.sales_round_off))}</b></p>` : ''}</div><div class="kv2-bill-notes"><p>${esc(details.preparation_note || 'No kitchen note')}</p><div class="kv2-bill-actions">${s.payment_status === 'Paid' ? '' : button('Additional charges', 'charges') + button('Edit details', 'notes')}</div></div></div></details><footer><div><small><lang class="lang_total_title">Total</lang></small><strong>${esc(money(s.sales_total))}</strong></div>${s.payment_status === 'Paid' ? '' : button('Discount', 'discount')}${button('Print bill', 'printBill')}${button('Print KOT', 'printKOT')}${s.payment_status === 'Paid' ? '<strong>' + esc(P.i18n.t('lang_paid', 'Paid')) + '</strong>' : button('Take payment', 'pay', 'class="primary"')}</footer></section>`;
     }
     function catalogueHTML() {
         return state.catalogue.map((item, i) => {
@@ -660,7 +664,8 @@
     }
     function draftHTML() {
         const d = state.draft;
-        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span></h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : button('Discard draft', 'discard')}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body"><section class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map((l, i) => `<div class="kv2-draft-line"><div class="kv2-draft-name"><strong>${esc(l.name)}</strong><span>${esc(money(l.price * l.quantity))}</span></div>${l.item_description ? `<small>${esc(l.item_description)}</small>` : ''}<div class="kv2-stepper">${button('−', 'qty', `data-index="${i}" data-delta="-1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} −"`)}<b>${l.quantity}</b>${button('+', 'qty', `data-index="${i}" data-delta="1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} +"`)}${button('Note', 'draftNote', `data-index="${i}"`)}${button(PosnicPro.i18n.t('lang_remove','Remove'), 'removeDraft', `data-index="${i}" class="kv2-remove"`)}</div></div>`).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(money(d.items.reduce((sum, l) => sum + Number(l.price) * Number(l.quantity), 0)))}</strong></div></aside></div><footer>${button(PosnicPro.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small>${d.items.reduce((n, l) => n + Number(l.quantity), 0)} <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
+        const reference = d.saleId && String(d.saleId) === String(state.sale?._id) ? orderReference(state.sale) : '';
+        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span>${reference}</h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : button('Discard draft', 'discard')}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body"><section class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" aria-keyshortcuts="F2" aria-label="${esc(P.i18n.t('lang_search_name_sku_barcode_or_quick_code','Search name, SKU, barcode or quick code'))}" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map((l, i) => `<div class="kv2-draft-line"><div class="kv2-draft-name"><strong>${esc(l.name)}</strong><span>${esc(money(l.price * l.quantity))}</span></div>${l.item_description ? `<small>${esc(l.item_description)}</small>` : ''}<div class="kv2-stepper">${button('−', 'qty', `data-index="${i}" data-delta="-1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} −"`)}<b>${l.quantity}</b>${button('+', 'qty', `data-index="${i}" data-delta="1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} +"`)}${button('Note', 'draftNote', `data-index="${i}"`)}${button(PosnicPro.i18n.t('lang_remove','Remove'), 'removeDraft', `data-index="${i}" class="kv2-remove"`)}</div></div>`).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(money(d.items.reduce((sum, l) => sum + Number(l.price) * Number(l.quantity), 0)))}</strong></div></aside></div><footer>${button(PosnicPro.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small>${d.items.reduce((n, l) => n + Number(l.quantity), 0)} <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render(unavailable = false) {
         const desktopTools = document.getElementById('posnic-desktop-fab');
@@ -706,7 +711,10 @@
         const tools = document.getElementById('posnic-desktop-fab');
         if (tools && !/^#\/kot(?:_v2)?(?:\/|$)/.test(location.hash)) document.body.append(tools);
     });
-    function startDraft(meta) {
+    // Escape can back out of a newly opened, untouched round. Restored drafts
+    // and customer edits always need the existing explicit discard action.
+    let emptyRound;
+    function startDraft(meta, firstLine) {
         state.paymentMessage = '';
         state.expanded = false;
         if (!state.draft)
@@ -718,21 +726,25 @@
                 items: [],
                 ...meta,
             };
+        if (firstLine) {
+            emptyRound = null;
+            state.draft.items.push({ ...firstLine, line_id: id() });
+        }
         persist();
         render();
     }
     function addLine(line) {
         if (state.draft?.intent) throw new Error('Retry the saved send before changing this draft.');
-        startDraft();
         if (!line.product_id) throw new Error('Item is unavailable. Search again.');
-        state.draft.items.push({ ...line, line_id: id() });
-        persist();
-        render();
+        startDraft(null, line);
         P.restaurantFeedback?.play(state.draft.items.length === 1 ? 'first' : 'add');
     }
     function bindSearch() {
         const input = $('#kv2-search');
+        const draft = state.draft;
+        const current = () => input[0]?.isConnected && state.draft === draft && activeScope === scopeKey();
         P.kot.bindProductSearch(input, (data, quantity, done) => {
+            if (!current() || state.busy) return done(false);
             try {
                 const price = Number(
                     data.items_selling_price ?? data.selling_price ?? data.item_price ?? data.price ?? 0,
@@ -749,12 +761,15 @@
                     quantity,
                 });
                 done(true);
+                root()?.querySelector('#kv2-search')?.focus();
             } catch (e) {
                 P.alert('error', e.message);
                 done(false);
             }
         });
-        if ($.fn.autocomplete) input.autocomplete('setOptions', {onSelect: suggestion => chooseProduct(suggestion.data)});
+        if ($.fn.autocomplete) input.autocomplete('setOptions', {onSelect: suggestion => {
+            if (current() && !state.busy) chooseProduct(suggestion.data);
+        }});
     }
     function quantityDialog(data, quantity) {
         dialog(
@@ -1460,7 +1475,13 @@ default: return text; } };
             else if (a === 'rooms') await newRoomOrder();
             else if (a === 'takeaway') await newOrder(true);
             else if (a === 'changeDraftTable') await newOrder(false, '', state.draft);
-            else if (a === 'add') startDraft();
+            else if (a === 'add') {
+                if (!b.isConnected || state.draft || activeScope !== scopeKey() || !s?._id ||
+                    String(state.selected) !== String(s._id) || s.payment_status === 'Paid') return;
+                startDraft();
+                emptyRound = JSON.stringify(state.draft);
+                root()?.querySelector('#kv2-search')?.focus();
+            }
             else if (a === 'offmenu') await offmenu();
             else if (a === 'send') await send();
             else if (a === 'rebase') {
@@ -1471,8 +1492,11 @@ default: return text; } };
                         'Retry the saved send before discarding; it may already have reached the kitchen.',
                     );
                 state.draft = null;
+                emptyRound = null;
                 persist();
                 render();
+                if (fromTableFinder()) focusFinderTicket();
+                else root()?.querySelector('[data-action="add"]')?.focus();
             } else if (a === 'removeDraft') {
                 if (state.draft.intent) throw new Error('Retry the saved send first.');
                 state.draft.items.splice(Number(b.dataset.index), 1);
@@ -1649,7 +1673,14 @@ default: return text; } };
     document.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.shiftKey ||
             !root()?.offsetParent || document.querySelector('dialog[open],.modal.show,.sidebarview,.sidebarshow,.swal2-show,#posnic-lock.is-open,.select2-container--open')) return;
+        if (state.busy || activeScope !== scopeKey()) return;
         if (!e.ctrlKey && e.key === 'Escape') {
+            if (e.target.id === 'kv2-search' && !e.target.value && emptyRound &&
+                state.draft && !state.draft.items.length && JSON.stringify(state.draft) === emptyRound) {
+                e.preventDefault();
+                root().querySelector('[data-action="discard"]')?.click();
+                return;
+            }
             const back = root().querySelector('[data-action="finderBack"][aria-keyshortcuts="Escape"]');
             if (back && (e.target === back || e.target === root().querySelector('.kv2-order header h2')) &&
                 !state.busy && fromTableFinder()) {
@@ -1660,8 +1691,13 @@ default: return text; } };
         }
         if (!e.ctrlKey && e.key === 'F2') {
             e.preventDefault();
-            if (!state.draft) startDraft();
-            $('#kv2-search').trigger('focus');
+            if (state.draft) {
+                if (!pendingSendReview()) root().querySelector('#kv2-search')?.focus();
+            } else if (state.sale) {
+                root().querySelector('[data-action="add"]')?.click();
+            } else if (!state.selected && !root().querySelector('.kv2-unavailable')) {
+                root().querySelector('[data-action="new"]')?.click();
+            }
         }
         if (e.ctrlKey && e.key === 'Enter' && state.draft) {
             e.preventDefault();

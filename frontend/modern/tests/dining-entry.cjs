@@ -367,6 +367,45 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await tickets.countDocuments(),count);
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     console.log('STATE active table paging, literal search, exclusions and keyboard detail passed');
+    const selectedOrder=await tickets.findOne({_id:target.insertedId});
+    const addRound='.kv2-order [data-action="add"][aria-keyshortcuts="F2"]';
+    assert.ok(await page.$(addRound));
+    await page.keyboard.press('F2');
+    await page.waitForSelector('#kv2-search:focus',{timeout:12000});
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
+    assert.ok(await page.$eval(ticketTitle+' .kv2-reference bdi',el=>el.textContent.endsWith('K-204')));
+    await page.click(addRound);
+    await page.waitForSelector('#kv2-search:focus');
+    await page.waitForSelector('.kv2-product',{timeout:18000});
+    for(let i=0;i<18 && !await page.$('.kv2-product:focus');i++)await page.keyboard.press('Tab');
+    assert.ok(await page.$('.kv2-product:focus'));
+    await page.keyboard.press('Enter');
+    const qty='.kv2-product-dialog[open] [name=qty]';
+    await page.waitForSelector(qty+':focus',{timeout:8000});
+    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+    await page.keyboard.type('2');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.kv2-draft-line',{timeout:8000});
+    await page.waitForSelector('#kv2-search:focus');
+    await page.keyboard.press('Escape');
+    const draft=await page.evaluate(()=>{
+        const d=window.PosnicPro.kot_v2.state.draft;
+        return d && [String(d.saleId),d.items.length,d.items[0]?.quantity,!!d.intent];
+    });
+    assert.deepEqual(draft,[String(target.insertedId),1,2,false]);
+    assert.ok(await page.$eval('.kv2-editor header .kv2-reference bdi',el=>el.textContent.endsWith('K-204')));
+    assert.ok(await page.$eval('#kv2-search',el=>{
+        const placeholder=getComputedStyle(el,'::placeholder');
+        return el===document.activeElement && el.getAttribute('aria-label') &&
+            parseFloat(getComputedStyle(el).outlineWidth)>=2 &&
+            parseFloat(placeholder.opacity)>=.8 && placeholder.color===getComputedStyle(el).color;
+    }));
+    await snap('round');
+    await page.click('.kv2-editor header [data-action="discard"]');
+    await page.waitForSelector(ticketTitle+':focus',{timeout:8000});
+    assert.deepEqual(await tickets.findOne({_id:target.insertedId}),selectedOrder);
+    console.log('STATE F2 and Add items focused search, keyboard quantity two, empty Escape and explicit discard restored K-204');
     const back='.kv2-heading [data-action="finderBack"]';
     await page.waitForSelector(back,{visible:true,timeout:10000});
     assert.ok(await page.$eval(back,b=>{
@@ -445,6 +484,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const unavailable='.kv2-unavailable h2:focus';
         await page.waitForSelector(unavailable,{timeout:90000});
         assert.equal(await page.$('.kv2-order button'),null);
+        await page.keyboard.press('F2');
+        assert.ok(await page.$(unavailable));
+        assert.equal(await page.$('#kv2-search'),null);
         await page.keyboard.press('Enter');
         assert.ok(await page.$(unavailable));
         const quantities=await page.$$eval('.kv2-table[data-sale] strong',labels=>labels.map(label=>[

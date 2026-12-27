@@ -579,6 +579,46 @@ test('ticket arrival leaves shortcuts scoped to the title and respects interveni
     assert.equal(returns,1);
 });
 
+test('F2 uses the selected ticket, empty Escape returns to it and nonempty rounds survive',async t=>{
+    const h=setup();
+    t.after(()=>h.close());
+    const {w,app}=h,doc=w.document;
+    w.navigation={currentEntry:{index:1},entries:()=>[{url:'http://localhost/keyboard-sale.html'},{url:w.location.href}]};
+    const key=async key=>{
+        doc.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+        await flush();
+    };
+    app.showDataTablePage(h.sale._id);
+    Object.defineProperty(doc.querySelector('#kot_v2'),'offsetParent',{value:doc.body,configurable:true});
+    await key('F2');
+    assert.equal(app.state.draft,null,'loading must not create a draft');
+    await key('F2');
+    assert.equal(doc.activeElement.id,'kv2-search');
+    assert.equal(app.state.draft.saleId,h.sale._id);
+    assert.equal(app.state.draft.table,'6');
+    const stale=h.search();
+    const customer=app.state.draft.customer;
+    app.state.draft.customer={name:'Customer B'};
+    await key('Escape');
+    assert.equal(app.state.draft.customer.name,'Customer B');
+    app.state.draft.customer=customer;
+    await key('Escape');
+    assert.equal(app.state.draft,null);
+    assert.equal(doc.activeElement,doc.querySelector('.kv2-order header h2'));
+    assert.equal(doc.querySelector('[data-action=finderBack]').getAttribute('aria-keyshortcuts'),'Escape');
+    await h.click('add');
+    assert.equal(doc.activeElement.id,'kv2-search');
+    const item={item_id:'tea',selling_price:30,item_name:'Tea'};
+    stale(item,3,ok=>assert.equal(ok,false));
+    assert.equal(app.state.draft.items.length,0);
+    h.search()(item,2,ok=>assert.equal(ok,true));
+    assert.equal(doc.activeElement.id,'kv2-search');
+    await key('Escape');
+    assert.equal(app.state.draft.items[0].quantity,2);
+    assert.equal(app.state.draft.saleId,h.sale._id);
+    assert.equal(h.calls.some(c=>c.method==='post'),false);
+});
+
 test('a table lost between list and detail offers Escape instead of order actions',async t=>{
     for(const change of [{payment_status:'Paid'},{floor_closed_at:new Date()},{order_state:'rejected'},
         {order_state:'cancelled'},{_id:'other'},{dine_type:'Take away'}]){
@@ -599,6 +639,10 @@ test('a table lost between list and detail offers Escape instead of order action
         assert.equal(app.state.selected,null);
         assert.equal(app.state.sale,null);
         assert.equal(app.state.sales.length,0);
+        title.dispatchEvent(new w.KeyboardEvent('keydown',{key:'F2',bubbles:true}));
+        await flush();
+        assert.equal(app.state.draft,null);
+        assert.equal(doc.activeElement,title);
         let returns=0;
         w.history.back=()=>returns++;
         title.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));

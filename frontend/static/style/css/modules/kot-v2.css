@@ -413,6 +413,14 @@
 .kv2-room-dialog :is(header,footer){flex:none}
 
 /* Arrival from the table finder */
+#kot_v2 #kv2-search::placeholder {
+    color:var(--theme-text-primary, currentColor) !important;
+    opacity:.82 !important;
+}
+#kot_v2 #kv2-search:focus {
+    outline:2px solid var(--theme-primary-color, currentColor) !important;
+    outline-offset:2px;
+}
 #kot_v2 .kv2-order header h2[tabindex]:focus {
     outline:2px solid currentColor !important;
     outline-offset:3px;
