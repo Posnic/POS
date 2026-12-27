@@ -794,7 +794,12 @@ async function read(
         ' from your session start at ' +
         moment(start).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z')
       : periodLabel;
+  // Count posted bills by sale date. A tender name alone does not prove settlement.
+  const paidOnly =
+    intent === 'recorded_total' &&
+    (measure === 'paid_count' || measure === 'paid_amount' || receiptCountRequest(question, true));
   const match = model.getContextMatch({
+    ...(paidOnly && { payment_status: /^paid$/i }),
     date: { ...(start ? { $gte: start } : {}), $lte: end },
     ...postedSales(
       collections && !net ? ['Add', 'Edit', 'PartialReturn', 'FullReturn'] : undefined
@@ -1541,17 +1546,23 @@ async function read(
       .toArray();
     if (
       intent === 'recorded_total' &&
-      (measure === 'receipt_count' || receiptCountRequest(question))
+      (measure === 'receipt_count' || measure === 'paid_count' || receiptCountRequest(question))
     ) {
       if (summaries.some((row) => row.invalidReceipt)) throw receiptError();
       const bills = summaries.reduce((total, row) => total + row.count, 0);
       const label = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
       return {
-        answer: bills + (bills === 1 ? ' bill' : ' bills') + ' recorded for ' + label + '.',
+        answer:
+          bills +
+          (paidOnly ? ' paid' : '') +
+          (bills === 1 ? ' bill' : ' bills') +
+          ' recorded for ' +
+          label +
+          '.',
         period: range.period,
-        metrics: [{ label: 'Bills', value: String(bills) }],
+        metrics: [{ label: paidOnly ? 'Paid bills' : 'Bills', value: String(bills) }],
         scope: {
-          measure: 'receipt_count',
+          measure: paidOnly ? 'paid_count' : 'receipt_count',
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),
@@ -1645,7 +1656,9 @@ async function read(
           ? 'Sales recorded by ' + employeeName
           : intent === 'customer_revenue'
             ? 'Recorded sales for ' + customerName
-            : 'Total recorded sales';
+            : paidOnly
+              ? 'Paid sales'
+              : 'Total recorded sales';
       return {
         answer: daily
           ? daily.receipts(amount, count)
@@ -1673,7 +1686,7 @@ async function read(
         ...(intent === 'customer_revenue'
           ? { customer_name: customerName, customer_id: resolvedCustomerId }
           : {}),
-        ...(intent === 'recorded_total'
+        ...(intent === 'recorded_total' && !paidOnly
           ? {
               sales_export: {
                 tender,
@@ -1691,7 +1704,10 @@ async function read(
               },
             }
           : {}),
-        ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
+        ...(!paidOnly &&
+        ['today', 'all_time'].includes(range.period) &&
+        intent === 'recorded_total' &&
+        !tender
           ? {
               sales_summary: {
                 ...(daily && { labels: daily.summaryLabels }),
@@ -1712,6 +1728,7 @@ async function read(
             }
           : {}),
         scope: {
+          ...(paidOnly && { measure: 'paid_amount' }),
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),

@@ -567,3 +567,70 @@ test('Classic split validation detects a single missing or extra fils', () => {
     }
   } finally { dom.window.close(); }
 });
+
+function billCalculator(digits = 2) {
+  const { dom, $, sales, win } = savedOrderSetup();
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
+  $('body').append(html.match(/<button [^>]*id="bill_discount_adjust"[\s\S]*?<\/button>/)[0],
+    html.match(/<dialog id="bill_discount_dialog"[\s\S]*?<\/dialog>/)[0]);
+  const dialog = $('#bill_discount_dialog')[0];
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; $(dialog).triggerHandler('close'); };
+  $.fn.editable = function () { return this; };
+  sales.SaleAction = 'add';
+  sales.paymentOnlyMode = false;
+  sales.saleProcess = 'sale';
+  sales.currencyDigits = digits;
+  $('#sales_new_items_table tbody').append('<tr>' + '<td>1</td>'.repeat(10) + '</tr>');
+  $('#grand_total').val('1448');
+  $('#percentIcon').removeClass('d-none');
+  $('#extraDisc').text('10');
+  win.eval(source.slice(source.indexOf('// Bill discount calculator'), source.indexOf('// End bill discount calculator')));
+  sales.calculation.extraDiscoundCalculation();
+  $('#bill_discount_adjust').trigger('click');
+  return { dom, $, sales, win, dialog };
+}
+
+test('Add a reduction to a percentage once and retain the combined fixed discount', () => {
+  const { dom, $, sales, dialog } = billCalculator();
+  try {
+    assert.equal(sales.extraDiscount.sale_new_tot, 1303.2);
+    $('#bill_extra').val('50').trigger('input');
+    assert.equal($('#bill_target').val(), '1253.20');
+    $('#bill_apply').trigger('click');
+    assert.equal(dialog.open, false);
+    assert.equal($('#extraDisc').text(), '194.80');
+    assert.ok($('#percentIcon').hasClass('d-none'));
+    sales.calculation.extraDiscoundCalculation();
+    assert.equal(sales.extraDiscount.sale_new_tot, 1253.2);
+  } finally { dom.window.close(); }
+});
+
+for (const digits of [0, 2, 3]) {
+  test('Target total, cancel, invalid and stale changes at precision ' + digits, () => {
+    const { dom, $, sales, dialog } = billCalculator(digits);
+    try {
+      for (const input of ['-1', '1304', '0', '12e2', '1.12345']) {
+        $('#bill_target').val(input).trigger('input');
+        assert.equal($('#bill_apply').prop('disabled'), true);
+      }
+      $('#bill_target').val('1300').trigger('input');
+      assert.equal($('#bill_extra').val(), (digits ? 3.2 : 3).toFixed(digits));
+      $('#bill_cancel').trigger('click');
+      assert.equal($('#extraDisc').text(), '10');
+      $('#bill_discount_adjust').trigger('click');
+      $('#bill_target').val('1300').trigger('input');
+      $('#grand_total').val('1500');
+      $('#bill_apply').trigger('click');
+      assert.equal(dialog.open, true);
+      assert.equal($('#bill_changed').prop('hidden'), false);
+      assert.equal($('#extraDisc').text(), '10');
+      $('#bill_cancel').trigger('click');
+      sales.calculation.extraDiscoundCalculation();
+      $('#bill_discount_adjust').trigger('click');
+      $('#bill_target').val('1300').trigger('input');
+      $('#bill_apply').trigger('click');
+      assert.equal(sales.extraDiscount.sale_new_tot, 1300);
+    } finally { dom.window.close(); }
+  });
+}

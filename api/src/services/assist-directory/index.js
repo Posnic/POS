@@ -86,13 +86,39 @@ function permittedDirections(user, route, text, workflow, features) {
   }
   if (
     workflow?.readOnlyGuide &&
-    !workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission))
+    (!workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission)) ||
+      (workflow.posPermission &&
+        user.access?.pos?.[workflow.posPermission] === false &&
+        !require('../../utils/account-authority').moduleAdminType(user.usertype || user.role)))
   )
     return workflow.readOnlyGuide;
   return text;
 }
 function directionDestination(question) {
   const topic = directionQuestion(question);
+  if (
+    /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can) (?:i|we))|(?:in )?which (?:page|section|screen) (?:do|can) (?:i|we)) (?:configure|set up|enable|add|enter|change|update) (?:my |our |the |branch )*upi(?: id| payments?)?$/.test(
+      topic
+    )
+  )
+    return 'branch upi setup';
+  const serviceSetup = topic.replace(
+    /^(?:how (?:to|(?:do|can|should) (?:i|we))|can (?:i|we)|(?:i|we) (?:need|want) to) /,
+    ''
+  );
+  if (
+    serviceSetup !== topic &&
+    /^(?:configure|add|create|set up|sell) (?:a |a new )?service(?: item)?(?: here)?(?: (?:without (?:tracking|monitoring)|(?:that|which) (?:does not|doesn t|won t|will not) (?:track|monitor)) (?:inventory|stock)(?: levels| quantities)?)?$/.test(
+      serviceSetup
+    )
+  )
+    return 'service item setup';
+  if (
+    /^how (?:to|(?:do|can) (?:i|we)) (?:record|add|enter|log|post) (?:an? )?(?:(?!purchase |supplier |item |product )[a-z]+ )?expense$/.test(
+      topic
+    )
+  )
+    return 'expense entry';
   if (
     /^(?:what (?:happens|will happen) if (?:i|we) (?:close|shut|dismiss) (?:the |my )?restock basket|if (?:i|we) (?:close|shut|dismiss) (?:the |my )?restock basket what (?:happens|will (?:happen|occur)))$/.test(
       topic
@@ -351,4 +377,11 @@ function needsDirections(question) {
     ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
   );
 }
-module.exports = { answer, supportGuide, needsDirections, pageDirections, mobileReport };
+module.exports = {
+  answer,
+  supportGuide,
+  needsDirections,
+  pageDirections,
+  mobileReport,
+  canNavigate,
+};

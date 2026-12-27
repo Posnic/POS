@@ -641,9 +641,18 @@ function invoiceSearch(question) {
   const openText = time ? text.slice(0, time.index) : text;
   const combined = customerProductSearch(openText, time?.[1]);
   if (combined) return combined;
+  // Keep the whole invoice subject and customer filter. A list of balances
+  // cannot identify individual receipts that still need payment.
+  const subject = openText.replace(
+    /^(?:please )?(?:(?:find|locate|show|list|get)(?: me)? |which |are there )(?:any |all |the )?/i,
+    ''
+  );
   const open =
-    /^(?:(?:please )?(?:find|show|list|get)(?: me)?\s+)?(?:all\s+)?(?:unpaid|outstanding)\s+(?:sales?\s+)?(?:invoices?|bills?|receipts?)(?:\s+for\s+(?:customer\s+)?(.+))?$/iu.exec(
-      openText
+    /^(?:all )?(?:unpaid|outstanding|unsettled) (?:sales? )?(?:invoices?|bills?|receipts?)(?: for (?:customer )?(.+))?$/iu.exec(
+      subject
+    ) ||
+    /^(?:sales? )?(?:invoices?|bills?|receipts?) (?:(?:that|which) )?(?:(?:are|is|remain|remains) (?:still )?(?:unpaid|outstanding|unsettled)|(?:(?:have not|has not|haven['’]t|hasn['’]t) been|(?:have|has) yet to be) (?:fully )?paid(?: yet)?)(?: for (?:customer )?(.+))?$/iu.exec(
+      subject
     );
   if (open) return { field: 'unpaid', customer: open[1], period: time?.[1] };
   const request =

@@ -38,7 +38,7 @@ function paymentMetrics(overview, currencyDigits = 2) {
   }));
 }
 
-async function paymentGroups(model, range, outletCurrency) {
+async function paymentGroups(model, range, outletCurrency, paidOnly = false) {
   const sales = await model.getCollection('sales');
   const outletCode = outletCurrency.currencyCode || outletCurrency.currencySymbol;
   const [groups] = await sales
@@ -46,6 +46,7 @@ async function paymentGroups(model, range, outletCurrency) {
       {
         $match: model.getContextMatch({
           ...postedSales(),
+          ...(paidOnly && { payment_status: /^paid$/i }),
           date: { $gte: range.starting_date, $lte: range.ending_date },
         }),
       },
@@ -103,7 +104,9 @@ async function paymentReport(req, model, range, period, question, preference, pr
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
   const outlet = policy(branch);
-  const groups = await paymentGroups(model, range, outlet);
+  const selection =
+    require('./ai-assist-daily-measure').paymentSelection(question) || priorSelection;
+  const groups = await paymentGroups(model, range, outlet, selection?.modes.length === 1);
   return paymentViews(groups, outlet, period, question, preference, priorSelection);
 }
 
@@ -215,6 +218,7 @@ function paymentViews(groups, outlet, period, question = '', preference, priorSe
         /unallocated|unreconciled/i.test(mode) ||
         (selection && /^(?:other|unknown|multi(?:ple)?|split)$/i.test(mode))
     );
+    let singleMethod;
     if (selected && !unclear) {
       const parts = rows.filter(([mode]) =>
         selected.includes(
@@ -233,28 +237,49 @@ function paymentViews(groups, outlet, period, question = '', preference, priorSe
           statusCode: 409,
         });
       const subtotal = code + ' ' + (sum / scale).toFixed(digits);
-      notes.push(
-        t
-          ? selected.map((mode) => t.modes?.[mode] || mode).join(' + ') +
-              ' · ' +
-              subtotal +
-              '\n' +
-              t.all +
-              ' ·'
-          : selected.join(' + ') + ' combined · ' + subtotal + '. All methods ·'
-      );
+      if (selected.length === 1) singleMethod = subtotal;
+      else
+        notes.push(
+          t
+            ? selected.map((mode) => t.modes?.[mode] || mode).join(' + ') +
+                ' · ' +
+                subtotal +
+                '\n' +
+                t.all +
+                ' ·'
+            : selected.join(' + ') + ' combined · ' + subtotal + '. All methods ·'
+        );
     }
     const total = code + ' ' + group.amount.toFixed(digits);
-    notes.push(
-      t
-        ? (!selected ? t.sales + ' · ' : unclear ? t.all + ' · ' : '') + total
-        : total + ' across ' + group.bills + (group.bills === 1 ? ' bill.' : ' bills.')
-    );
+    if (selected?.length === 1) {
+      const method = selected[0];
+      notes.push(
+        singleMethod
+          ? method +
+              ' sales for ' +
+              period.replace(/_/g, ' ') +
+              ' · ' +
+              singleMethod +
+              '.\nFully paid bills, including split payments.'
+          : method +
+              ' sales for ' +
+              period.replace(/_/g, ' ') +
+              ' could not be confirmed for ' +
+              code +
+              '.'
+      );
+    } else
+      notes.push(
+        t
+          ? (!selected ? t.sales + ' · ' : unclear ? t.all + ' · ' : '') + total
+          : total + ' across ' + group.bills + (group.bills === 1 ? ' bill.' : ' bills.')
+      );
     if (unclear)
       notes.push(
         t?.review ||
           'Some balances could not be assigned to a payment method. Review the affected receipts.'
       );
+    if (selected?.length === 1) return null;
     metrics.push(...amounts.map((m) => ({ ...m, label: m.label + ' · ' + code })));
     return {
       version: 1,
@@ -282,16 +307,25 @@ function paymentViews(groups, outlet, period, question = '', preference, priorSe
       : {}),
     link: '#/paymentReport',
     metrics,
-    answer: t
-      ? t[period] +
-        ' · ' +
-        (views.length
-          ? notes.join(' ') + (selection.locale === 'pt' && t.basis ? '\n' + t.basis : '')
-          : t.empty)
-      : views.length
-        ? 'Sales by payment method for ' + period.replace(/_/g, ' ') + '. ' + notes.join(' ')
-        : 'No sales were recorded for ' + period.replace(/_/g, ' ') + '.',
-    ...(views.length === 1 ? { presentation: views[0] } : { presentations: views }),
+    answer:
+      selected?.length === 1
+        ? views.length
+          ? notes.join('\n')
+          : 'No fully paid bills for ' + period.replace(/_/g, ' ') + '.'
+        : t
+          ? t[period] +
+            ' · ' +
+            (views.length
+              ? notes.join(' ') + (selection.locale === 'pt' && t.basis ? '\n' + t.basis : '')
+              : t.empty)
+          : views.length
+            ? 'Sales by payment method for ' + period.replace(/_/g, ' ') + '. ' + notes.join(' ')
+            : 'No sales were recorded for ' + period.replace(/_/g, ' ') + '.',
+    ...(selected?.length === 1
+      ? {}
+      : views.length === 1
+        ? { presentation: views[0] }
+        : { presentations: views }),
   };
 }
 

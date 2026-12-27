@@ -316,6 +316,9 @@
   "Bill saved. Restore the missing stock history without taking payment again.": [
     "src/services/sale.service.js"
   ],
+  "Bills": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
   "Birthday sending permission required": [
     "src/services/customer-messaging-options.js"
   ],
@@ -2426,6 +2429,9 @@
   ],
   "PIN must be 4 to 8 digits": [
     "src/services/authorization.service.js"
+  ],
+  "Paid bills": [
+    "src/services/ai-assist-largest-bill.js"
   ],
   "Password mismatch": [
     "src/controllers/users.controller.js",

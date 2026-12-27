@@ -100,6 +100,11 @@ function expenseBasis(question) {
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/[-\s]+/gu, ' ')
+    .replace(/\bhow much did (we|i|the shop) (?:really|actually) make\b/g, 'how much did $1 make')
+    .replace(
+      /\bafter (?:deducting |subtracting )?all costs(?= (?:today|yesterday|(?:this|last) (?:week|month|year))[?.!]*$|[?.!]*$)/,
+      'after expenses'
+    )
     // Only normalize exclusions of overheads. Product costs, tax and
     // specific expense categories cannot be substituted for all overheads.
     .replace(

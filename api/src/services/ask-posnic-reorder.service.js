@@ -127,8 +127,36 @@ function coverWindow(question) {
   return history ? { days, lookback_days: history.days } : { days };
 }
 
+// Do not treat the basis of a shop-wide forecast as a product name.
+function outletForecast(question) {
+  if (
+    /^(?:(?:what are|show(?: me)?|list|give me) )?(?:(?:the|our|my) )?(?:suggested|recommended) (?:reorder|restock|purchase|replenishment) (?:amounts|quantities|units)[?.!]*$/i.test(
+      question.trim()
+    )
+  )
+    return true;
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |(?:can|could) you )/, '')
+    .replace(/^(?:recommend|suggest|estimate|calculate|work out|tell me) /, '');
+  const request =
+    /^how (?:many(?: units| items)?|much(?: stock| inventory)?) (?:to|should (?:i|we)) (?:buy|order|reorder|restock|purchase) (?:based on|depending on|using|given|according to) (.+)$/.exec(
+      text
+    );
+  return (
+    !!request &&
+    /^(?:(?:the |our )?(?:forecast|expected|projected|anticipated|predicted) (?:demand|sales)|how much (?:we think |i think )?(?:people|customers|shoppers) will (?:buy|want|need))$/.test(
+      request[1]
+    )
+  );
+}
+
 // Preserve product text until the operator and outlet have been checked.
 function productRequest(question) {
+  if (outletForecast(question)) return;
   const text = question
     .trim()
     .replace(/[?.!]+$/, '')
@@ -946,6 +974,7 @@ function planningExport(result, intent, operator) {
 }
 
 module.exports = {
+  outletForecast,
   productRequest,
   productChange,
   productTarget,

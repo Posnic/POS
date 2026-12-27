@@ -1464,7 +1464,12 @@ class AskPosnicController {
           (communityPurchases && (await supplierPrices.guideFollowup(req, question))));
       const purchaseHelp =
         !req.body.checkout_draft &&
-        (deliveryService.guidance(question, communityPurchases) ||
+        (deliveryService.guidance(
+          question,
+          communityPurchases,
+          req.user,
+          req.assistFeatureValues
+        ) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
           supplierBalances.guidance(question, communityPurchases) ||
@@ -1481,7 +1486,9 @@ class AskPosnicController {
           intent: 'help',
           mode: 'purchase_guide',
           answer: purchaseHelp,
-          link: '#/purchaseorders',
+          ...(require('../services/assist-directory').canNavigate(req.user, 'purchaseorders')
+            ? { link: '#/purchaseorders' }
+            : {}),
           conversation_id,
         };
         const savedGuide =
@@ -2367,7 +2374,11 @@ class AskPosnicController {
           String(req.tenantContext.branchId)
         )
           ? 'low stock'
-          : undefined;
+          : !req.assistAccess.cloud &&
+              req.assistAccess.state === 'community' &&
+              expenses.matches(question)
+            ? 'expense entry'
+            : undefined;
         const answer = guideDestination
           ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
           : await directory.answer(req, question);
@@ -2975,14 +2986,17 @@ class AskPosnicController {
           answer =
             'No product was changed. Open Inventory → Items and check the exact SKU before changing availability. ' +
             answer;
+        const manualPrice = op?.useOutletCurrency
+          ? op.amount + ' in shop currency'
+          : op?.currency
+            ? op.currency + ' ' + op.amount
+            : '';
         if (op?.kind === 'create' && (op.exclusive || op.inclusive))
           answer =
             'Nothing was added. Open Inventory → Items and search for “' +
             op.name +
             '” first. If it is new, enter ' +
-            op.currency +
-            ' ' +
-            op.amount +
+            manualPrice +
             ' as the selling price and select the applicable ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax. ' +
@@ -2992,9 +3006,7 @@ class AskPosnicController {
             'Nothing was added. In Items, check “' +
             op.name +
             '” first. If new, use ' +
-            op.currency +
-            ' ' +
-            op.amount +
+            manualPrice +
             ' with ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax.';

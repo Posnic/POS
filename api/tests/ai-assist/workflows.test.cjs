@@ -5815,6 +5815,40 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('catalog tax dialogue keeps manual prices readable with and without currency',async()=>{
+  cloud=false;
+  const before=await db.collection('items').countDocuments(scope);
+  for(const [question,amount] of [
+    ['Create Lime Soda at 55 including GST.',/55 in shop currency with inclusive tax/],
+    ['add coke to the items price 40rs plus tax',/INR 40 with exclusive tax/]
+  ]){
+    const r=await ask(question);
+    assert.match(r.answer,amount);
+    assert.doesNotMatch(r.answer,/undefined|null|NaN/);
+    assert(!r.proposal&&!r.action);
+  }
+  assert.equal(await db.collection('items').countDocuments(scope),before);
+});
+test('catalog tax dialogue binds an explicit local price to the outlet without guessing a pack size',async t=>{
+  const {items}=await taxCorrectionFixture();
+  const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
+  const bottle=await ask('Add a new product, Coca-Cola 500ml, priced at ₹40.');
+  const saved=await items.findOne({...scope,name:'Coca-Cola 500ml'});
+  assert.ok(saved,JSON.stringify(bottle));
+  assert.deepEqual([saved.selling_price,saved.tax],[40,18]);
+  t.after(()=>outlets.updateOne({_id:branch},{$set:{currency:original.currency}}));
+  await outlets.updateOne({_id:branch},{$set:{currency:'USD'}});
+  const r=await ask('Create Lime Soda at 55 including GST.');
+  assert.match(r.answer,/USD 55 including 18% default tax/);
+  const lime=await items.findOne({...scope,name:'Lime Soda'});
+  assert.deepEqual([lime.selling_price,lime.tax,lime.tax_type],[55,18,'inclusive']);
+  const mint=await ask('Create a product called Mint Soda at 25 plus tax');
+  assert.match(mint.answer,/USD 25 plus 18% default tax/);
+  const catalog=require('../../src/services/ai-assist-catalog');
+  assert(!catalog.parse('Create Soda 500 plus tax')?.useOutletCurrency);
+  assert(!catalog.parse('Add Soda to my cart at 25 plus tax')?.useOutletCurrency);
+});
+
 test('catalog tax dialogue resolves the active duplicate and keeps pending and confirmed totals distinct', async () => {
   const { read, standard, reduced, items } = await taxCorrectionFixture();
   const sales = await ask('what is the sales today ?');
@@ -6560,6 +6594,32 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
+test('service setup directions preserve the no stock option and never run a stock report',async()=>{
+  await setMode('auto');
+  const items=db.collection('items'),before=await items.countDocuments(scope);
+  for(const q of ['I need to set up a service that does not track stock.', 'Can I configure a service here that won’t monitor inventory levels?', 'How do I add a service item without tracking stock?']){
+    const reply=await ask(q);
+    assert.match(reply.answer,/Standard item.*\n.*Service \(no stock\)/,JSON.stringify(reply));
+    assert.ok(!reply.action&&!reply.presentation&&!reply.proposal);
+  }
+  assert.equal(await items.countDocuments(scope),before);
+});
+test('menu visibility lists explicit exclusions independently of selling channels and stock',async()=>{
+  await setMode('read');
+  const q="Could you show me the items that aren't visible on the online menu?";
+  await item('VISIBLE',{available_quantity:0,ecommerce:false});
+  for(const extra of [{is_deleted:true},{del_status:1},{branch_id:otherBranch},{license:new ObjectId()},{item_status:'draft'}])
+    await item('IGNORE',{show_on_menu:false,...extra});
+  const empty=await ask('Can you list products hidden from the online menu?');
+  assert.match(empty.answer,/No active items/,JSON.stringify(empty));
+  await item('MENU1',{name:'Tea',show_on_menu:false,ecommerce:true});
+  await item('MENU2',{name:'Coffee',show_on_menu:false,available_quantity:0});
+  const r=await ask(q);
+  assert.equal(r.intent,'item_availability',r.answer);
+  assert.deepEqual(r.presentation.rows,[['Coffee','MENU2','Off'],['Tea','MENU1','Off']]);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:q},{bearer:staffToken,status:403});
+});
 test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
   await setMode('read');
   await item('CK01',{name:'Coke',available_quantity:7,selling_price:40});
@@ -6571,7 +6631,8 @@ test('counter product questions after a sales report distinguish catalog, availa
   const sales=await ask('What are sales today?');
   assert.equal(sales.intent,'sales');
   const chat=question=>post('ask',{conversation_id:sales.conversation_id,question});
-  for(const question of ['Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
+  for(const question of ['Do I already have an item named Coke?','Have I already got a product called Coke?',
+    'Do we have a product named Coke?', 'Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
     'Coke already added?','Is Coke in my item list?','Does Coke exist?','Check if we already have Coke','Do we sell Coke?']){
     const reply=await chat(question);
     assert.equal(reply.intent,'item_availability',question);
@@ -14245,6 +14306,33 @@ test('scoped menu directions stay short across editions and distinguish matching
   }
 });
 
+test('partial receiving directions explain outstanding quantities and respect purchase access',async()=>{
+  const question='How do I receive part of a purchase order?';
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const prompt of [question,'Can I get a portion of my purchase order delivered?',
+      'How to partially receive a PO?', 'How can we record a partial delivery against our purchase order?']){
+      const reply=await ask(prompt);
+      assert.equal(reply.mode,'purchase_guide',prompt+' '+reply.answer);
+      assert.match(reply.answer,/Purchases.*Receive.*Partially.*\n.*zero/);
+      assert.ok(!reply.action&&!reply.proposal&&!reply.citations);
+    }
+  }
+  const staff=()=>post('ask',{question},{bearer:staffToken});
+  const grant=(read,write)=>db.collection('users').updateOne({_id:cashier},
+    {$set:{'access.receiving.read':read,'access.receiving.write':write}});
+  await grant(false,false);
+  const denied=await staff();
+  assert.match(denied.answer,/admin for access to Purchases/);
+  assert.equal(denied.link,undefined);
+  await grant(true,false);
+  assert.match((await staff()).answer,/Ask someone/);
+  await grant(true,true);
+  assert.match((await staff()).answer,/Set other lines to zero/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.pos.purchase_receive':false}});
+  assert.match((await staff()).answer,/Ask someone/);
+});
+
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
   for(const edition of [false,true]){
     cloud=edition;
@@ -19471,7 +19559,11 @@ test('localized stock language keeps cost substrings separate from earnings and 
   const svc=require('../../src/services/ask-posnic.service');
   for(const q of ['costume','customary costume sales','costuma','costumé','costos','acostumamos','profiteroles'])
     assert.notEqual(svc.intentFrom(q),'profit',q);
-  for(const q of ['profit','profits today','costs yesterday','cost']) assert.equal(svc.intentFrom(q),'profit',q);
+  for(const q of ['profit','profits today']) assert.equal(svc.intentFrom(q),'profit',q);
+  for(const q of ['costs yesterday','cost','Show me operating costs for today'])
+    assert.equal(svc.intentFrom(q),'expense_categories',q);
+  for(const q of ['product costs yesterday','inventory costs today','supplier costs yesterday'])
+    assert.notEqual(svc.intentFrom(q),'expense_categories',q);
   const language=require('../../src/services/ai-assist-report-language');
   for(const q of ['Quais itens estão abaixo do nível mínimo que costumamos repor?',
     'Quais produtos estão agora abaixo do nível mínimo de reposição?']){
@@ -23658,10 +23750,24 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   },null,2));
 });
 
+test('UPI setup explains the branch setting without reporting sales or changing payment details',async()=>{
+  await setMode('ask');
+  const branches=db.collection('branches'),before=await branches.findOne({_id:branch});
+  for(const question of ['Where do I configure UPI?', 'In which section can I set up UPI?', 'How do I change my UPI ID?']){
+    const reply=await ask(question);
+    assert.match(reply.answer,/Indian outlet.*Branches.*\n.*Pay by UPI/,JSON.stringify(reply));
+    assert(!reply.action&&!reply.presentation&&!reply.proposal);
+  }
+  const after=await branches.findOne({_id:branch});
+  assert.equal(after.branch_upi_id,before.branch_upi_id);
+});
 test('an unavailable split method can be replaced without taking payment or leaking into other chats',async()=>{
   await setMode('ask');
   await db.collection('branches').updateOne({_id:branch},{$set:{country:'US',currency:'USD'}});
   const first=await ask('Split payment between cash, card and UPI.');
+  const byMethod=await ask('Pay with cash, card, and UPI for the split payment.');
+  assert.equal(byMethod.answer,first.answer);
+  assert(!byMethod.cash_review&&!byMethod.action);
   assert.match(first.answer,/UPI is unavailable.*\n.*Cash, Card/);
   assert(!first.item_picker&&!first.cash_review);
   const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
@@ -23745,6 +23851,9 @@ test('an open bill can be split between cash, card and UPI before approval',asyn
   const conversation_id=draft.conversation_id;
   const follow=question=>post('ask',{question,conversation_id});
   const form=await follow('Split payment between cash, card and UPI.');
+  const alternate=await follow('Pay with cash, card, and UPI for the split payment.');
+  assert.deepEqual(alternate.split_amounts,form.split_amounts,alternate.answer);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
   assert.deepEqual(form.split_amounts,{methods:['Cash','Card','Upi'],total:90,review:draft.cash_review+':0',currency:'INR',digits:2});
   const even=await follow('Split payment evenly between cash, card and UPI.');
   assert.deepEqual(even.receipt_summary?.allocation,{Cash:30,Card:30,Upi:30},JSON.stringify(even));
@@ -40128,6 +40237,19 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   assert.equal(first.recent_sales.entries[0].amount,'INR 125.00');
   const all=await ask('Find unpaid sales invoices');
   assert.deepEqual(pairs(all),[['DIFFERENT','INR 25.00'],['OPEN-1','INR 125.00'],['OPEN-2','INR 46.75']]);
+  const alternate='Locate any sales invoices that haven’t been paid yet.';
+  const {invoiceSearch}=require('../../src/services/ask-posnic-routing');
+  for(const other of ['Find supplier invoices that remain unpaid','Which invoices are fully paid?', 'Pay the outstanding invoices']){
+    assert.ok(!invoiceSearch(other),other);
+  }
+  for(const prompt of [alternate,"Show me bills that haven't been fully paid yet",'Which invoices are still outstanding?']){
+    const result=await ask(prompt);
+    assert.deepEqual(pairs(result),pairs(all),prompt+' '+result.answer);
+    assert(!result.action&&!result.proposal&&!result.sales_export);
+  }
+  const customerQuery='Find sales invoices that have not been paid for customer Nila Credit yesterday';
+  assert.deepEqual(pairs(await ask(customerQuery)),pairs(first));
+
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});
   const paymentBody={id:String(customer),sales:[{id:String(rows.insertedIds[1]),amount:46.75,paidamount:78.25}]};
   await db.collection('transaction').insertOne({...scope,customer_id:customer,type:'in',amount:46.75});
@@ -40153,6 +40275,8 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   const entry=await db.collection('transaction').findOne({_id:ledger.insertedId});
   assert.deepEqual([entry.amount,entry.pending],[46.75,0]);
   assert.equal((await db.collection('customers').findOne({_id:customer})).balance,0);
+  assert.deepEqual(pairs(await ask(alternate)),[['DIFFERENT','INR 25.00'],['OPEN-1','INR 125.00']]);
+  assert.deepEqual(pairs(await ask(customerQuery)),[['OPEN-1','INR 125.00']]);
   const after=await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id});
   assert.deepEqual(pairs(after),[['OPEN-1','INR 125.00']]);
   if(process.env.UNPAID_LOOKUP)fs.writeFileSync(process.env.UNPAID_LOOKUP,JSON.stringify({first,all,after,settled:{total:settled.sales_total,paid:settled.partial_balance,wallet:settled.wallet_amount,pending:settled.payment_pending,status:settled.payment_status,ledgerDebit:entry.amount}},null,2));
@@ -53477,6 +53601,19 @@ test('demand reports reconcile outlet stock, days left, velocity and purchases o
   function fulfilled(rows){return Object.fromEntries(rows.map(row=>[row[0],row.at(-1)]));}
   assert.deepEqual(idle,[['Jam','pieces',7,0,0]]);
   assert.deepEqual(purchase,buy);
+  assert.deepEqual((await ask('What are the suggested reorder amounts?')).presentation.rows,buy);
+  for(const question of ['Suggest how many to buy depending on how much we think people will want.',
+    'How many units should we order based on forecast demand?', 'Estimate how much stock to purchase given expected sales.']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'reorder_suggestions',reply.answer);
+    assert.deepEqual(reply.presentation.rows,buy);
+    await post('ask',{question},{bearer:staffToken,status:403});
+    assert.equal(await orders.countDocuments(),before);
+  }
+  const {outletForecast}=require('../../src/services/ask-posnic-reorder.service');
+  for(const q of ['How many units of Tea should we order based on expected sales?',
+    'How much should we buy based on our budget?', 'Order 50 based on demand'])
+    assert.equal(outletForecast(q),false);
   assert.deepEqual(buy,[['Bread',14,0,0,14,60,'Bread','pieces'],['Coffee',7,3,4,14,60,'Coffee','pieces'],['Rice',0.25,1.5,0,1.75,7.5,'Rice','kg']]);
   const question='Which items will run out within 6 days?';
   const limited=await ask(question);
@@ -55300,7 +55437,43 @@ test('operator metrics retain employee grouping even when the planner proposes o
   assert.equal(await select('cashierComparison',false),undefined);
 });
 
+test('daily operating costs separate money out from sales, credits and other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const debit={...scope,date:today.clone().subtract(1,'hour').toDate(),category:'Fuel',type:'debit',amount:75};
+  await db.collection('expenses').insertMany([debit,{...debit,type:'credit'},{...debit,branch_id:otherBranch},
+    {...debit,date:today.toDate(),amount:22}]);
+  for(const [question,period,value] of [['costs yesterday','yesterday','75.00'],['Show me operating costs for today','today','22.00']]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'expense_categories',reply.answer);
+    assert.equal(reply.period,period);
+    assert.deepEqual(reply.presentation.rows,[['Fuel','INR',1,value]]);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+});
+
+test('empty audit replies distinguish missing history from checked expenses and no price changes',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true,'access.user.read':true,'access.sales.read':true}});
+  const overrides=await ask('Find instances where prices were changed by hand too often.');
+  assert.match(overrides.answer,/No manual price changes were recorded/);
+  const q='Identify unnecessary or unusually high expenses this month';
+  const empty=await ask(q);
+  assert.equal(empty.answer,'No recorded Money Out entries for this period.');
+  const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const expenses=db.collection('expenses'),current={...scope,date:now.toDate(),amount:20,type:'debit',category:'Fuel'};
+  await expenses.insertOne({...current});
+  const unassessed=await ask(q);
+  assert.match(unassessed.answer,/enough history/);
+  await expenses.insertMany([16,19,21].map(amount=>({...current,amount,date:now.clone().subtract(1,'day').toDate()})));
+  const clean=await ask(q);
+  assert.match(clean.answer,/No expenses reached twice/);
+  for(const reply of [empty,unassessed,clean])assert(!reply.expense_export&&!reply.presentation);
+});
+
 test('expense reports reconcile money out and compare categories to prior medians',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),expenses=db.collection('expenses');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
   const now=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
@@ -55321,6 +55494,10 @@ test('expense reports reconcile money out and compare categories to prior median
     await post('ask',{question},{bearer:staffToken,status:403});
     runs.push({question,reply});
   }
+  const costs=await ask('Show me the cost differences from this month and last month.');
+  assert.equal(costs.intent,'expense_comparison');
+  assert.deepEqual(costs.presentation.rows,runs[1].reply.presentation.rows);
+  assert.equal((await ask('Point out any costs that are not needed or are way too high.')).intent,'expense_outliers');
   assert.ok(runs[0].reply.answer.includes('INR 324.99 across 3 entries. Largest category was Rent (INR 225.00).'));
   assert.ok(runs[0].reply.answer.includes('KWD 12.345 across 1 entry.'));
   assert.ok(runs[1].reply.answer.includes('INR 324.99, down 125.01 from 450.00 in the previous period.'));
@@ -55636,6 +55813,7 @@ test('hourly gross profit reconciles tax returns costs and scoped statement down
 });
 
 test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const {receipts,expenses,bill}=await seedEarnings();
   const runs=[];
   for (const question of ['Calculate gross profit last month','Calculate net profit last month','Prepare a financial performance summary for the business owner last month']){
@@ -55651,6 +55829,8 @@ test('earnings statement separates gross net tax and expenses by currency across
   for (const run of runs.slice(1)) assert.deepEqual(run.reply.metrics.map(m=>m.value),['48.25','0.900']);
   const basisCases=[
     ['What did we earn before operating expenses last month?','gross_profit'],
+    ['How much did I really make after all costs last month?','profit'],
+    ['How much did we actually make after deducting all costs last month?','profit'],
     ["How much did we make in profit from last month's sales before paying other costs?",'gross_profit'],
     ["How much did we make in profit from last month's sales after paying other costs?",'profit'],
     ['What was our profit last month before we take any expenses into account?','gross_profit'],
@@ -55719,6 +55899,9 @@ test('earnings statement separates gross net tax and expenses by currency across
   const actual=await ask('What is my actual net profit this month?');
   assert.equal(actual.period,'month');
   assert.deepEqual(actual.metrics,[{label:'Net profit',value:'45.00'}]);
+  const afterCosts=await ask('How much did I really make after all costs this month?');
+  assert.equal(afterCosts.intent,'profit');
+  assert.deepEqual(afterCosts.metrics,actual.metrics);
   const sales=db.collection('sales');
   const download=reply=>({report_branch:String(branch),from:reply.scope.from,to:reply.scope.to,...reply.earnings_export});
   const route='reports/earnings';
@@ -56275,6 +56458,9 @@ test('register reconciliation compares actual close snapshots and current cash a
   const cash=await check('Find discrepancies in the cash register.','register_variance');
   assert.deepEqual(cash.stats.map(r=>r[1]),['2','1','1']);
   const all=await check("Reconcile today's cash, card and UPI payments.",'tender_reconciliation');
+  const matched=await ask('Match up the cash, card, and UPI payments from today.');
+  assert.equal(matched.intent,'tender_reconciliation',matched.answer);
+  assert.deepEqual(matched.presentation.rows,all.rows);
   assert.deepEqual(all.stats.map(r=>r[1]),['2','2','1']);
   assert.deepEqual(all.rows.filter(r=>r[0].startsWith('Front')).map(r=>r.slice(1)),
     [['167.50','165.00','Short 2.50'],['100.00','101.00','Over 1.00'],['30.00','30.00','Balanced']]);
@@ -56670,6 +56856,46 @@ test('Cash Book decisions recheck active policy before changing a pending review
   if(process.env.ASSIST_EXPENSE_RECHECK)fs.writeFileSync(process.env.ASSIST_EXPENSE_RECHECK,JSON.stringify({
     question,answer:draft.answer,stats:draft.presentation.stats,states,final:after.state,expenseCount:initial.length
   },null,2));
+});
+
+test('manual expense directions explain the Cash Book step without submitting anything',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
+  cloud=false;
+  for(const question of ['Log five thousand rupees as an electricity cost.','How do I add an electricity expense?']){
+    const reply=await ask(question);
+    assert.match(reply.answer,/Cash Book.*Money Out/);
+    assert(!reply.expense_review&&!reply.action&&!reply.proposal);
+  }
+  assert.equal(await db.collection('expenses').countDocuments(scope),0);
+});
+
+test('spoken rupee costs require one exact amount and a matching outlet currency',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true},'access.report.read':true}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
+  const ledger=db.collection('expenses'),before=await ledger.find(scope).toArray();
+  const q='Log five thousand rupees as an electricity cost.';
+  for(const [question,expected] of [[q,'5000.00'],['Record 250 rupees as a courier expense','250.00'],
+    ['Enter twenty-five rupees for a cleaning cost','25.00']]){
+    const r=await ask(question);
+    assert.equal(r.intent,'expense_action',r.answer);
+    assert.deepEqual(r.presentation.stats[1],['Amount','INR '+expected]);
+    const cancellation=await post('expenses/decision',{review:r.expense_review,decision:'cancel'});
+    assert.equal(cancellation.cancelled,true);
+  }
+  for(const question of ['Log -25 rupees as a cleaning cost','Log one or two rupees as a fuel cost','Log 500 rupees as a courier cost yesterday','What did Tea cost?']){
+    const answer=await ask(question);
+    assert.notEqual(answer.intent,'profit');
+    assert(!answer.expense_review);
+  }
+  const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'currency')?{$set:{currency:original.currency}}:{$unset:{currency:''}}));
+  await outlets.updateOne({_id:branch},{$set:{currency:'USD'}});
+  const foreign=await ask(q);
+  assert.equal(foreign.intent,'expense_help');
+  assert(!foreign.expense_review);
+  assert.deepEqual(await ledger.find(scope).toArray(),before);
 });
 
 test('Cash Book expense review enforces approval, cancellation and exactly one debit on retry',async()=>{
@@ -59181,7 +59407,7 @@ test('physical stock review applies damage, loss and counts once with branch iso
     assert.ok(r.stock_review,JSON.stringify(r));
     return 'physical-stock/'+r.stock_review+'/';
   };
-  for(const question of ['Adjust damaged stock.','Record physical inventory counts.']){
+  for(const question of ['Adjust damaged stock.','Record physical inventory counts.', 'Count the items in the store exactly as they are right now.']){
     const r=await ask(question);
     assert.ok(r.stock_form,JSON.stringify(r));
     events.push({question,r});
@@ -60759,6 +60985,14 @@ test('product category creation resolves a follow-up and verifies a single outle
   const staff={bearer:staffToken};
   await post('ask',{question:request},{...staff,status:403});
   await setMode('auto');
+  for(const q of ['Can you add a new product category for us?', 'Please create a category for my shop.', 'Create a category for me please.']){
+    const missing=await ask(q);
+    assert.equal(missing.pendingCategory,true,JSON.stringify(missing));
+    assert.ok(!missing.proposal);
+  }
+  const named=await ask('Create a product category called For Us');
+  assert.ok(named.proposal);
+  assert.match(named.answer,/For Us/);
   const prompt=await ask(question);
   assert.equal(prompt.pendingCategory,true,JSON.stringify(prompt));
   const follow=await post('ask',{question:'Call it '+name,conversation_id:prompt.conversation_id});
@@ -65851,6 +66085,10 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
  assert.match(runs[0].reply.answer,/450 completed minutes/);
  assert.deepEqual(runs[0].reply.presentation.rows[1],['Mira',local.format('YYYY-MM-DD')+' 22:00',local.clone().add(1,'day').format('YYYY-MM-DD')+' 06:00','450 min']);
  assert.deepEqual(runs[3].reply.presentation.rows,[[local.format('YYYY-MM-DD'),'Mira','3','2']]);
+ const overrides=await ask('Find instances where prices were changed by hand too often last month.');
+ assert.equal(overrides.intent,'override_activity',overrides.answer);
+ assert.deepEqual(overrides.presentation.rows,runs[3].reply.presentation.rows);
+ await post('ask',{question:'Find instances where prices were changed by hand too often.'},{bearer:staffToken,status:403});
  assert.equal(runs[4].reply.presentation.rows[3][3],(await users.findOne({_id:owner})).username);
  const follow=await post('ask',{conversation_id:runs[0].reply.conversation_id,question:'Today'});
  assert.equal(follow.intent,'staff_attendance');
@@ -71653,6 +71891,55 @@ test('recent receipts retain method, limit and dates across corrections and empt
   for(const q of ['Refund latest card sale','last 3 cash and UPI bills','show cash sales except yesterday',
     'last 4 cash sales and delete them','show last 4 sales by cashier','show last 4 cash sales by card'])
     assert.equal(service.recentRequest(q),null,q);
+});
+
+test('paid counts and tender amounts distinguish split receipts and outstanding balances',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sale=(days,payment_mode,extra={})=>({...scope,date:day.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',payment_mode,sales_total:40,items_total:40,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    sale(0,'Cash'),sale(0,'Card',{multi_payment:{Card:35,Cash:5}}),
+    sale(0,'Credit',{payment_status:'Unpaid'}),sale(0,'Cash',{payment_status:'Partial'}),
+    sale(0,'Cash',{payment_status:null}),sale(0,'Cash',{training:true}),sale(0,'Cash',{branch_id:otherBranch}),
+    sale(1,'Card',{multi_payment:{Cash:7,Card:33}}),sale(1,'Cash',{license:new ObjectId()})
+  ]);
+  const trace=[];
+  async function turn(question,prior){
+    const r=await post('ask',{question,conversation_id:prior?.conversation_id});
+    trace.push({question,intent:r.intent,answer:r.answer,metrics:r.metrics,selection:r.payment_selection});
+    if(process.env.PAID_PROOF)fs.writeFileSync(process.env.PAID_PROOF,JSON.stringify(trace,null,2));
+    assert(!r.action&&!r.proposal&&!r.sales_export);
+    return r;
+  }
+  for(const q of ['How many transactions have been paid for today?','What is the count of paid transactions today?']){
+    const count=await turn(q);
+    assert.match(count.answer,/^2 paid bills recorded for today/,JSON.stringify(trace));
+    const amount=await turn('How much?',count);
+    assert.match(amount.answer,/Paid sales.*80\.00 across 2 bills/);
+    const yesterday=await turn('Yesterday',amount);
+    assert.match(yesterday.answer,/Paid sales.*40\.00 across 1 bill/);
+    assert.match((await turn('Just the count',yesterday)).answer,/^1 paid bill recorded for yesterday/);
+  }
+  for(const q of ['What were my cash sales yesterday?','How much did I make in cash sales yesterday?']){
+    const cash=await turn(q);
+    assert(!cash.presentation&&!cash.presentations);
+    assert.match(cash.answer,/Cash sales for yesterday.*INR 7\.00.*split/s);
+    assert.match((await turn('What about today?',cash)).answer,/Cash sales for today.*INR 45\.00/);
+  }
+  assert.match((await turn('How much was paid by card yesterday?')).answer,/Card sales for yesterday.*33\.00/);
+  assert.match((await turn('What were our UPI sales yesterday?')).answer,/UPI sales for yesterday.*0\.00/);
+  await sales.insertOne(sale(1,'Split',{multi_payment:{Card:2,Cash:1}}));
+  const ambiguous=await turn('What were my cash sales yesterday?');
+  assert.match(ambiguous.answer,/could not be confirmed/);
+  assert.doesNotMatch(ambiguous.answer,/INR \d/);
+  await post('ask',{question:'How many fully paid bills today?'},{bearer:staffToken,status:403});
+  cloud=false;subscriptionState='community';
+  assert.match((await ask('How many transactions have been paid for today?')).answer,/Open Sales History.*\nCount bills marked Paid/);
+  assert.match((await ask('How much did I make in cash sales yesterday?')).answer,/Open Payment Report.*\nCheck the Cash amount/);
+  cloud=true;
+  await post('ask',{question:'What were my cash sales yesterday?'},{bearer:staffToken,status:403});
 });
 
 test('receipt counts follow period and tender corrections without changing the measure',async t=>{

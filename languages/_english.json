@@ -602,6 +602,7 @@
   "lang_bill_date": "Bill date",
   "lang_bill_date_oldest": "Bill date: oldest",
   "lang_bill_discount": "Bill discount (%)",
+  "lang_bill_discount_changed": "The bill changed. Close and try again.",
   "lang_bill_no": "Bill no",
   "lang_bill_number_year": "Bill number year",
   "lang_bill_print_covers": "Covers",

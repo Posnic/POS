@@ -378,13 +378,21 @@ function resolve(question, previous, { community = false } = {}) {
     ['recorded_total', 'sales'].includes(previous?.intent) &&
     previous.scope?.branch_id &&
     previous.scope.to &&
-    (previous.scope.measure === 'receipt_count' || previous.sales_export)
+    (['receipt_count', 'paid_count', 'paid_amount'].includes(previous.scope.measure) ||
+      previous.sales_export)
   ) {
-    const isCount = previous.scope.measure === 'receipt_count';
+    const isCount = ['receipt_count', 'paid_count'].includes(previous.scope.measure);
+    const paidOnly = ['paid_count', 'paid_amount'].includes(previous.scope.measure);
     if (countOnly.test(question.trim()) || (isCount && amountOnly.test(question.trim()))) {
       return {
         intent: 'recorded_total',
-        measure: countOnly.test(question.trim()) ? 'receipt_count' : 'amount',
+        measure: countOnly.test(question.trim())
+          ? paidOnly
+            ? 'paid_count'
+            : 'receipt_count'
+          : paidOnly
+            ? 'paid_amount'
+            : 'amount',
         reuseReportWindow: true,
         keepTender: true,
         period: previous.period,
@@ -394,13 +402,13 @@ function resolve(question, previous, { community = false } = {}) {
   }
   if (
     previous?.intent === 'recorded_total' &&
-    previous.scope?.measure === 'receipt_count' &&
+    ['receipt_count', 'paid_count', 'paid_amount'].includes(previous.scope?.measure) &&
     previous.scope.branch_id &&
     previous.scope.to
   ) {
     const count = {
       intent: 'recorded_total',
-      measure: 'receipt_count',
+      measure: previous.scope.measure,
       receiptBranch: previous.scope.branch_id,
     };
     const phrase = question.trim();

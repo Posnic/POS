@@ -107,7 +107,13 @@ function parse(question) {
     /^(?:(?:please|could you|can you)\s+)*(?:add|create|make|set up)\s+(?:(?:a|the|new)\s+)*(?:(?:item|product|catalogue?)\s+)?category(?:\s+(?:(?:called|named)\s+)?(.+?))?[.!?]?$/i.exec(
       text
     );
-  if (category) return { kind: 'category', name: (category[1] || '').trim() };
+  if (category) {
+    const name = (category[1] || '').trim();
+    const explicit = /\bcategory\s+(?:named|called)\s+/i.test(text);
+    const filler =
+      /^(?:please|for (?:us|me|(?:my|our|this|the) (?:shop|store|outlet|branch)))(?:,? please)?$/i;
+    return { kind: 'category', name: !explicit && filler.test(name) ? '' : name };
+  }
   const priceBatch =
     batches.merge_items.parse(text) ||
     batches.cost_prices.parse(text) ||
@@ -248,6 +254,11 @@ function parse(question) {
     itemText = itemText
       .replace(/\s+/g, ' ')
       .trim()
+      .replace(/^((?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product)),\s+/i, '$1 ')
+      .replace(
+        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
+        ' at '
+      )
       .replace(
         /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
         ' '
@@ -281,13 +292,19 @@ function parse(question) {
     itemText = 'Edit ' + (costRequest[1] || costRequest[2]) + ' to ' + costRequest[3];
   } else if (/^(?:change|edit|update)\b.*\b(?:cost|purchase price|buying price)\b/i.test(itemText))
     return null;
+  // A counted pack size alone is not a price. Only use the shop currency
+  // for an explicit price with a tax qualifier on a new catalog item.
+  const local =
+    taxSuffix &&
+    /^(?:please )?(?:create|add) .+ (?:at|price) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText);
   const match = itemText.match(
-    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£]))(?: item)?[.!]?$/i
+    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
   );
   if (!match) return null;
-  const token = (match[3] || match[6]).toUpperCase();
+  const token = (match[3] || match[6])?.toUpperCase();
   const currency = aliases.get(token) || token;
-  if (currency !== '$' && !knownCurrencies.has(currency)) return null;
+  if (!currency && !local) return null;
+  if (currency && currency !== '$' && !knownCurrencies.has(currency)) return null;
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
   const name = match[2].trim();
@@ -312,7 +329,7 @@ function parse(question) {
       : {}),
     ...(sku ? { sku: sku[1].trim() } : {}),
     amount: Number(match[4] || match[5]),
-    currency,
+    ...(currency ? { currency } : { useOutletCurrency: true }),
   };
 }
 
@@ -1283,6 +1300,17 @@ async function priceInput(req, db, question, op) {
 async function propose(req, question, op) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
+  if (op.kind === 'create' && op.useOutletCurrency) {
+    const scope = outlet(req);
+    const branch = await db
+      .collection('branches')
+      .findOne({ _id: scope.branch_id, license: scope.license }, { projection: { currency: 1 } });
+    const currency =
+      currencyCode(branch?.currency) || aliases.get(String(branch?.currency).toUpperCase());
+    if (!knownCurrencies.has(currency)) fail('Set the outlet currency before entering a price.');
+    op = { ...op, currency };
+    delete op.useOutletCurrency;
+  }
   if (op.kind === 'item_tax')
     return require('./ai-assist-item-tax').propose(req, db, question, op, {
       scope: outlet(req),
