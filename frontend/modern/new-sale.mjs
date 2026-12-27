@@ -145,7 +145,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
         <div id="change-panel" hidden>
           <label>Cash received<input id="cash-given" inputmode="decimal" autocomplete="off" aria-describedby="change-result"></label>
           <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
-        </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div id="cash-notes" hidden></div><div role="alert"></div>
+        </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div id="cash-notes" hidden></div><div id="cash-alert" role="alert"></div>
         <button type="button" id="sale-time" aria-haspopup="dialog" hidden></button>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
@@ -1901,6 +1901,20 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, rec
             given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;
             get('#cancel').disabled = uncertain;
             dialog.toggleAttribute('data-retrying',uncertain);
+            if(uncertain){
+                get('#cash-title').textContent=t('lang_payment_details_2','Payment details');
+                // This is the submitted cash allocation, not a second request for payment.
+                const cash=t('lang_cash','Cash');
+                if(quote?.allocation)get('#split-due span').textContent=cash;
+                else if(!changePanel.hidden){
+                    const label=get('#cash dl dt[data-tender]:last-of-type');
+                    if(label)label.textContent=cash;
+                }
+                confirm.setAttribute('aria-describedby','cash-alert');
+            }else{
+                get('#split-due span').textContent=cashText.due;
+                confirm.removeAttribute('aria-describedby');
+            }
             if (uncertain && dialog.open) {
                 // Keep the original tender breakdown in view even for a long basket.
                 const details=get('#cash dl'), body=get('#cash .tender-body');

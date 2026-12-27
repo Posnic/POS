@@ -2358,7 +2358,7 @@
 }
 
 /* Counting cash is optional. Keep the standard and split tenders unchanged. */
-.modern-sale #cash[open]:has(#split-panel[hidden]):has(#change-panel:not([hidden]) #cash-count[open]) {
+.modern-sale #cash[open]:where(:not([data-retrying])):has(#split-panel[hidden]):has(#change-panel:not([hidden]) #cash-count[open]) {
     padding:12px;
     max-height:calc(100dvh - 20px);
     & > p:first-of-type { margin-block:2px 6px; }
@@ -2399,7 +2399,7 @@
    the same row while the cashier counts notes. */
 @media (min-width:760px) and (max-height:720px),
        (min-width:760px) and (max-width:999px) and (max-height:800px) {
-    .modern-sale #cash[open]:has(#split-panel:not([hidden])):has(#change-panel:not([hidden]) #cash-count[open]) {
+    .modern-sale #cash[open]:where(:not([data-retrying])):has(#split-panel:not([hidden])):has(#change-panel:not([hidden]) #cash-count[open]) {
         display:grid;
         grid-template-columns:1.25fr 1fr 1.1fr;
         column-gap:14px;
@@ -2449,6 +2449,60 @@
         }
         & #cash-count input { min-width:0; }
         & footer { margin-top:4px; }
+        & footer button { min-height:44px; padding-block:6px; }
+    }
+}
+
+/* A lost response is a review of the original payment. Keep the warning
+   and retry action together while the item list scrolls independently. */
+.modern-sale #cash[open][data-retrying]:has(#cash-alert) {
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    max-height:calc(100dvh - 20px);
+    padding:16px;
+    & :is(#payment-note,#cash-count,#cancel) { display:none; }
+    & > p:first-of-type, & #change-panel, & dl { margin:0; }
+    & .tender-body { display:block; min-height:64px; overflow:auto; flex:0 1 auto; margin:0; padding:0; }
+    & dl { max-height:none; overflow:visible; row-gap:4px; }
+    & #cash-given:disabled {
+        opacity:1;
+        padding:0;
+        background:transparent;
+        border:none;
+        min-height:0;
+        color:inherit;
+        margin:0;
+        font-size:1.125em;
+        font-weight:700;
+    }
+    & #change-panel:not([hidden]) { display:grid; align-items:center; gap:8px; }
+    & #change-result { overflow-wrap:anywhere; }
+    & [role=alert]:not(:empty) {
+        margin:0;
+        padding:10px 12px;
+        font-weight:650;
+        border-inline-start:4px solid var(--accent);
+        background:var(--soft);
+        color:var(--ink);
+    }
+    & footer { padding:4px; }
+    @media (min-width:700px) {
+        width:min(740px,95vw);
+        & #cash-notes:not([hidden]) {
+            display:grid;
+            grid-template-columns:fit-content(35%) minmax(0,1fr);
+            gap:4px 12px;
+            margin:0;
+        }
+        & #change-panel:not([hidden]) { grid-template-columns:1fr 1fr; }
+    }
+    @media (max-height:540px) {
+        gap:4px;
+        padding:10px 14px;
+        & #cash-title { font-size:1.2em; }
+        & #split-due { padding-block:2px; }
+        & #cash-alert { padding-block:6px; }
         & footer button { min-height:44px; padding-block:6px; }
     }
 }

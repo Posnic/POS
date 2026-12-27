@@ -549,6 +549,7 @@ async function editPayment(page,shot){
         await shot('correction-retry');
         await press('Enter');
         await closed();
+        assert.equal(await page.$('#cash[data-retrying],#confirm[aria-describedby="cash-alert"]'),null);
         assert.equal(attempts.length,2);
         assert.deepEqual(attempts[0],attempts[1]);
         console.log('STATE interrupted correction reused the same request and amounts');
@@ -571,6 +572,37 @@ async function recoverSplit(page,db,shot,expected=2){
         await page.keyboard.press('Enter');
         await page.waitForSelector('#cash[data-retrying]',{timeout:12000});
         await shot('lost-response');
+        assert.equal(await page.$eval('#cash',dialog=>{
+            const selector=dialog.querySelector('#split-due').hidden?'dl dt:last-of-type':'#split-due span';
+            return dialog.querySelector(selector).textContent;
+        }),'Cash');
+        const size=page.viewport();
+        try{
+            for(const [width,height] of [[1366,768],[960,480],[760,480],[390,740]]){
+                await page.setViewport({width,height});
+                await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+                const view=await page.evaluate(()=>{
+                    const dialog=document.querySelector('#cash');
+                    const visible=el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
+                            el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                    };
+                    const targets=['[role=alert]','#confirm','#cash-given','#change-result','dl dd:last-child'];
+                    if(!dialog.querySelector('#split-panel').hidden)targets.push('#split-due');
+                    return {clipped:targets.filter(s=>!visible(dialog.querySelector(s))),
+                        count:visible(dialog.querySelector('#cash-count summary')),
+                        focus:document.activeElement.id,overflow:dialog.scrollWidth-dialog.clientWidth};
+                });
+                console.log('STATE unknown',width,height,JSON.stringify(view));
+                await shot('retry-'+width);
+                assert.deepEqual(view.clipped,[],width+'x'+height);
+                assert.equal(view.focus,'confirm');
+                assert.equal(view.count,false);
+                assert.ok(view.overflow<=1);
+                assert.equal(await page.$eval('#confirm',el=>el.getAttribute('aria-describedby')),'cash-alert');
+            }
+        }finally{await page.setViewport(size);}
         assert.equal(await db.collection('sales').countDocuments(),expected);
         assert.equal(await db.collection('stocklogs').countDocuments(),expected);
         assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
@@ -580,6 +612,7 @@ async function recoverSplit(page,db,shot,expected=2){
         assert.equal(await page.$eval('#cash',e=>e.open),true);
         await page.keyboard.press('Enter');
         await page.waitForFunction(()=>!document.querySelector('#cash').open,{timeout:12000});
+        assert.equal(await page.$('#cash[data-retrying],#confirm[aria-describedby="cash-alert"]'),null);
         assert.equal(attempts.length,2);
         assert.ok(attempts[0].payload.idempotencyKey);
         assert.deepEqual(attempts[0].payload,attempts[1].payload);
