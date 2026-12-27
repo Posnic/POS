@@ -1252,7 +1252,13 @@ async function receiptView(req, question, ref, prefs) {
       window.range,
       undefined,
       undefined,
-      { count: ref.window?.findOne ? '11' : '1', single: true, displayed }
+      {
+        count: ref.window?.findOne ? '11' : '1',
+        single: true,
+        displayed,
+        earliest: ref.earliest,
+        mine: ref.mine,
+      }
     );
     result = { ...report, intent: 'recent_sales', mode: 'direct', source: 'Sales report' };
     const list = result.recent_sales;
@@ -1283,14 +1289,28 @@ async function receiptView(req, question, ref, prefs) {
 }
 
 async function propose(req, question, ref, prefs) {
-  if (ref.field === 'view' && ref.position !== undefined && !req.assistAccess.cloud) {
+  if (
+    ref.field === 'view' &&
+    (ref.position !== undefined || ref.earliest) &&
+    !req.assistAccess.cloud
+  ) {
+    if (!platform.capabilityAllowed(prefs, 'help', req.user))
+      throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
+        statusCode: 403,
+      });
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
     const result = {
       intent: 'receipt_help',
-      answer:
-        'Open Sales History and filter by customer or date.\nSelect the matching receipt to see its items and total.',
+      answer: ref.earliest
+        ? 'Open Sales History for ' +
+          (ref.window.day ? 'yesterday' : 'today') +
+          ' and sort by sale date and time, oldest first.\n' +
+          (ref.mine
+            ? 'Open the first receipt with your name under Sold by.'
+            : 'Open the first recorded sale.')
+        : 'Open Sales History and filter by customer or date.\nSelect the matching receipt to see its items and total.',
     };
     await platform.saveMessage(req, conversation_id, 'assistant', result);
     return { ...result, conversation_id };
