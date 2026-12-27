@@ -313,6 +313,58 @@ module.exports = async function diningEntry(page,{db,origin}) {
                         delete window.tableReadProbe;
                     });
                 }
+                await page.goto(origin+'/public/dashboard.html#/kot_v2/'+target.insertedId,{waitUntil:'domcontentloaded'});
+                const newest='.kv2-lines .kv2-line:last-child [data-action=editLine]';
+                await page.waitForSelector(newest,{visible:true,timeout:18000});
+                const reviewed=await tickets.findOne(filter);
+                await page.evaluate(()=>{
+                    const p=window.PosnicPro;
+                    window.fractionProbe={lang:document.documentElement.lang,save:p.kotPrint.afterSave,prints:[]};
+                    document.documentElement.lang='de-DE';
+                    p.kotPrint.afterSave=id=>window.fractionProbe.prints.push(id);
+                });
+                try{
+                    await page.focus(newest);
+                    await page.keyboard.press('Enter');
+                    const modal='.kv2-dialog[open]';
+                    const qty=modal+' [name=qty]';
+                    await page.waitForSelector(qty+':focus',{timeout:5000});
+                    assert.equal(await page.$eval(qty,el=>el.value),'0,5');
+                    await page.keyboard.press('0');
+                    await page.keyboard.press(',');
+                    await page.keyboard.press('2');
+                    await page.keyboard.press('5');
+                    assert.equal(await page.$eval(modal+' [data-quantity-change]',el=>el.textContent),'0,5 → 0,25');
+                    const reason=modal+' [name=reason]';
+                    assert.ok(await page.$eval(reason,el=>el.required));
+                    await page.type(reason,'Quarter portion requested');
+                    await snap('floor-fraction');
+                    const changed=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/updateOrder') &&
+                        r.request().method()==='POST',{timeout:10000});
+                    await page.focus(modal+' [type=submit]');
+                    await page.keyboard.press('Enter');
+                    const response=await changed;
+                    const result=await response.json();
+                    assert.equal(result.type,'success',result.message);
+                    await page.waitForFunction(()=>window.PosnicPro.kot_v2.state.sale?.sales_total===67.5,{timeout:9000});
+                    const record=await tickets.findOne(filter);
+                    assert.equal(record.items[0].item_quantity,2.25);
+                    assert.equal(record.sales_total,67.5);
+                    assert.equal(record.captain_audit.length,reviewed.captain_audit.length+1);
+                    assert.equal(record.captain_audit.at(-1).reason,'Quarter portion requested');
+                    assert.equal(record.changes.at(-1).items[0].item_quantity,0.25);
+                    assert.deepEqual(record.items[0].allergies,['milk']);
+                    assert.deepEqual(await page.evaluate(()=>window.fractionProbe.prints),[String(target.insertedId)]);
+                    assert.ok(await page.$eval('.kv2-order footer strong',el=>el.textContent.includes('67,50')));
+                    await snap('floor-saved');
+                    console.log('STATE table to floor reduced 0.5 to 0.25, saved 2.25 for 67.50 with one reason and handoff');
+                }finally{
+                    await page.evaluate(()=>{
+                        document.documentElement.lang=window.fractionProbe.lang;
+                        window.PosnicPro.kotPrint.afterSave=window.fractionProbe.save;
+                        delete window.fractionProbe;
+                    });
+                }
                 return;
             }
             const details='.kot-workspace-actions button:first-child';

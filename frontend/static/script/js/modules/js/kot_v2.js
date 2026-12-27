@@ -54,9 +54,19 @@
         busy: false,
         generation: 0,
     };
-    const money = (v) =>
-        (P.local.get('currencySign') || '') +
-        Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const money = (value, ticket = state.sale) => P.kot.tableFormat(ticket || {}).money(value || 0);
+    function tableAmounts(sales) {
+        // Shared tables can include tickets opened under different currency policies.
+        const groups = new Map();
+        for (const ticket of sales) {
+            const format = P.kot.tableFormat(ticket);
+            const group = groups.get(format.key) || {format,total:0};
+            group.total += Number(ticket.sales_total || 0);
+            groups.set(format.key,group);
+        }
+        return [...groups.values()].map(({format,total}) =>
+            '<bdi>' + esc(format.money(total)) + '</bdi>').join(' · ');
+    }
     const paymentTable = (s) =>
         /^take[\s_-]*away$/i.test(s.dine_type) ? 'takeaway:' + s._id : s.table_number;
     const time = (v) =>
@@ -682,7 +692,7 @@
                     const reference = t.sales.length === 1 && labels.get(String(t.tableorder_value)) > 1
                         ? orderReference(t.sales[0]) : '';
                     const room = t.sales.length && t.sales.every(s => s.dine_type === 'Room') ? t.sales[0] : null;
-                    return `<button class="kv2-table ${room ? 'kv2-room' : ''} ${t.sales.some((s) => String(s._id) === state.selected) ? 'selected' : ''}" data-action="table" data-table="${esc(t.id)}" data-sale="${esc(t.sales[0]?._id || '')}" data-opened="${t.sales.length ? Math.min(...t.sales.map((s) => Date.parse(s.created_date) || Date.now())) : ''}" data-age="${!t.sales.length ? '' : minutes >= 30 ? 'late' : minutes >= 15 ? 'waiting' : 'fresh'}"><strong>${room ? `${icon('room')} <span>${esc(P.i18n.t('lang_room', 'Room'))} ${esc(room.venue?.unit || room.table_number)}${room.venue?.venue_name ? `<small>${esc(room.venue.venue_name)}</small>` : ''}</span>` : `${icon(t.id.startsWith('takeaway-') ? 'takeaway' : 'table')} ${esc(t.tableorder_value)}`}</strong>${reference}<small>${t.sales.length ? floorCounts(t.sales) : esc(t.status)}</small>${t.sales.length ? `<b>${esc(money(t.sales.reduce((n, s) => n + Number(s.sales_total || 0), 0)))}</b><small data-elapsed>${esc(elapsedLabel(minutes))}</small>` : ''}</button>`;
+                    return `<button class="kv2-table ${room ? 'kv2-room' : ''} ${t.sales.some((s) => String(s._id) === state.selected) ? 'selected' : ''}" data-action="table" data-table="${esc(t.id)}" data-sale="${esc(t.sales[0]?._id || '')}" data-opened="${t.sales.length ? Math.min(...t.sales.map((s) => Date.parse(s.created_date) || Date.now())) : ''}" data-age="${!t.sales.length ? '' : minutes >= 30 ? 'late' : minutes >= 15 ? 'waiting' : 'fresh'}"><strong>${room ? `${icon('room')} <span>${esc(P.i18n.t('lang_room', 'Room'))} ${esc(room.venue?.unit || room.table_number)}${room.venue?.venue_name ? `<small>${esc(room.venue.venue_name)}</small>` : ''}</span>` : `${icon(t.id.startsWith('takeaway-') ? 'takeaway' : 'table')} ${esc(t.tableorder_value)}`}</strong>${reference}<small>${t.sales.length ? floorCounts(t.sales) : esc(t.status)}</small>${t.sales.length ? `<b>${tableAmounts(t.sales)}</b><small data-elapsed>${esc(elapsedLabel(minutes))}</small>` : ''}</button>`;
                 })
                 .join('') || `<div class="kv2-floor-empty">${icon('table')}<p><lang class="lang_no_orders_here">No orders here.</lang></p>${state.filter === 'active' ? button(PosnicPro.i18n.t('lang_choose_a_table', 'Choose a table'), 'filter', 'data-value="available"') : ''}</div>`
         }</div></aside>`;
@@ -740,7 +750,7 @@
                 .map((r, i) => {
                     const lines = r.items.filter((l) => !state.pending || l.remaining > 0);
                     if (!lines.length) return '';
-                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(l.quantity)}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
+                    return `<div class="kv2-round"><strong>${i ? PosnicPro.i18n.t('lang_additional_order', 'Additional order') : PosnicPro.i18n.t('lang_first_order', 'First order')} · KOT ${i + 1}</strong><small>${esc(time(r.ordered_at || r.fired_at))}</small></div>${lines.map((l) => `<div class="kv2-line"><b>${esc(floorLocale().numbers.format(l.quantity))}</b><div><strong>${esc(l.name)}</strong>${dishInstructions(l)}</div>${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_increase_quantity', 'Increase quantity'), 'again', `data-line="${esc(l.id)}"`)}<span>${esc(lineAmount(sale, l))}</span>${serveButton(l)}${sale.payment_status === 'Paid' ? '' : button(PosnicPro.i18n.t('lang_edit_dish', 'Edit dish'), 'editLine', `data-line="${esc(l.id)}"`) + (l.remaining > 0 ? button(PosnicPro.i18n.t('lang_cancel_item_action', 'Cancel item'), 'cancelLine', `data-line="${esc(l.id)}"`) : '')}</div>`).join('')}`;
                 })
                 .join('') ||
             '<p class="kv2-empty"><lang class="lang_no_pending_portions">No pending portions.</lang></p>'
@@ -1198,7 +1208,7 @@
         const saved = originalLine(sale, line);
         if (!saved) return '';
         return money(
-            Number(saved.unit_price ?? saved.item_base_price ?? saved.item_price ?? 0) * line.quantity,
+            Number(saved.unit_price ?? saved.item_base_price ?? saved.item_price ?? 0) * line.quantity, sale,
         );
     }
     function acceptsRound(sale) {
@@ -1791,11 +1801,12 @@ default: return text; } };
         const context = floorReviewContext(sale,trigger);
         const t = (key,fallback)=>P.i18n.t(key,fallback);
         const save = t('lang_save_changes','Save changes');
+        const format = P.kot.tableFormat(sale);
         const modal = dialog(
             (cancelling ? t('lang_cancel_item','Cancel item:') : t('lang_edit_title','Edit')) + ' ' + line.name,
             '<label>' + esc(t('lang_quantity','Quantity')) + ' · <bdi dir="ltr" data-quantity-change></bdi>' +
-            '<input name="qty" type="number" min="' + esc(line.served) + '" step="1" required value="' +
-            esc(cancelling ? line.served : line.quantity) + '"></label>' +
+            '<input name="qty" type="text" inputmode="decimal" dir="ltr" required value="' +
+            esc(format.quantity(cancelling ? line.served : line.quantity)) + '"></label>' +
             '<strong role="status" data-last-dish hidden></strong>' +
             (cancelling ? '' : '<label>' + esc(t('lang_kot_workspace_note','Kitchen note')) +
                 '<textarea name="note" maxlength="500">' + esc(line.note) + '</textarea></label>' +
@@ -1807,13 +1818,13 @@ default: return text; } };
             '</summary>' + templates(cancellationReasons(), 'reason') + '</details></details>',
             async (f) => {
                 if (!context.valid()) throw new Error(t('lang_unavailable','Unavailable'));
-                const qty = Number(f.get('qty')),
+                const qty = format.read(f.get('qty'),true),
                     note = cancelling ? line.note : String(f.get('note'));
-                if (!Number.isInteger(qty) || qty < line.served || qty < 0) throw new Error('Check the quantity.');
+                if (!Number.isFinite(qty) || qty < line.served) throw new Error(t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
                 if (cancelling && qty >= line.quantity) throw new Error('Reduce the quantity to cancel an item.');
                 if (qty > line.quantity) {
                     addLine({
-                        ...P.kot.editLine(original, qty - line.quantity),
+                        ...P.kot.editLine(original, Number((qty - line.quantity).toFixed(12))),
                         name: line.name,
                         item_description: note,
                     });
@@ -1834,7 +1845,7 @@ default: return text; } };
                     .map((i) => {
                         const edit = P.kot.editLine(i);
                         if (i === original) {
-                            edit.quantity = Number(i.item_quantity) - (line.quantity - qty);
+                            edit.quantity = Number((Number(i.item_quantity) - (line.quantity - qty)).toFixed(12));
                             edit.item_description = note;
                         }
                         return edit;
@@ -1888,21 +1899,34 @@ default: return text; } };
         const panel = modal.querySelector('[data-reason-panel]');
         const reason = panel.querySelector('[name=reason]');
         const updateImpact = () => {
-            const reducing = cancelling || quantity.valueAsNumber < line.quantity;
+            const next = format.read(quantity.value,true);
+            const valid = Number.isFinite(next) && next >= line.served;
+            quantity.setCustomValidity(valid ? '' : t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
+            const reducing = cancelling || (valid && next < line.quantity);
             modal.querySelector('[data-quantity-change]').textContent =
-                line.quantity + (quantity.value && quantity.valueAsNumber !== Number(line.quantity) ? ' → ' + quantity.value : '');
+                format.quantity(line.quantity) + (valid && next !== Number(line.quantity) ? ' → ' + format.quantity(next) : '');
             if (reducing || reason.value) panel.open = true;
             else if (reason.required) panel.open = false;
             panel.querySelector('summary').hidden = reducing;
             reason.required = reducing;
             panel.querySelector('[data-reason-label]').textContent = reducing ?
                 t('lang_reason_required','Reason (required)') : t('lang_note_reason','Note / reason');
-            const last = quantity.valueAsNumber === 0 && Number(original.item_quantity) === Number(line.quantity) &&
+            const last = next === 0 && valid && Number(original.item_quantity) === Number(line.quantity) &&
                 !sale.items.some(i=>i!==original && Number(i.item_quantity)>0);
             warning.hidden = !last;
             warning.textContent = last ? t('lang_cancel_whole_order','Cancel the whole order') + ' · ' + (sale.sales_id || sale._id) : '';
             modal.querySelector('[type=submit]').textContent = last ? t('lang_review_change','Review change') : save;
         };
+        quantity.addEventListener('keydown',event=>{
+            if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+                !['ArrowUp','ArrowDown','+','-'].includes(event.key)) return;
+            event.preventDefault();
+            const next = format.read(quantity.value,true) + (event.key==='ArrowUp' || event.key==='+' ? 1 : -1);
+            if (next >= line.served && next <= 100000) {
+                quantity.value = format.quantity(next);
+                updateImpact();
+            }
+        });
         quantity.addEventListener('input',updateImpact);
         updateImpact();
     }
@@ -2175,7 +2199,7 @@ default: return text; } };
                                 .filter((v) => ids.includes(String(v._id)))
                                 .map((v) =>
                                     button(
-                                        v.sales_id + ' · ' + money(v.sales_total),
+                                        v.sales_id + ' · ' + money(v.sales_total,v),
                                         'selectOrder',
                                         `data-sale="${esc(v._id)}"`,
                                     ),

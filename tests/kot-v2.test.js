@@ -12,6 +12,11 @@ function setup(){
  let search;
  w.PosnicPro={posCan:()=>true,i18n:{t:(_,fallback)=>fallback},local:{get:k=>({table_options:'enable',branch_id_set:'b',username:'owner',currencySign:'₹'}[k])},escapeHtml:s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),HideSideBarModal(){},alert:(_,m)=>errors.push(m),restaurantFeedback:{apply(){},load(){},play:k=>effects.push(k)},kot:{bindProductSearch:(_,callback)=>search=callback,editLine:(l,q)=>({product_id:l.item_id,line_id:l.line_id,quantity:q??l.item_quantity,price:l.item_price}),},kotWorkspace:{editPayload:(s,items)=>({order_id:s._id,items,seen_at:s.updated_date})}};
  for(const method of ['get','post','put'])w.PosnicPro[method]=(o,done,fail)=>{const body=typeof o.data==='string'?JSON.parse(o.data):o.data;calls.push({method,url:o.url,body});if(setup.failure&&method==='post'){fail({responseJSON:setup.failureResponse||{message:'Offline'}});return;}let data={};if(o.url==='captain/v1/tables')data={guestsRequired:setup.guestsRequired===true,roomVenues:setup.roomVenues||[],tables:[{id:'t6',tableorder_value:'6',status:'occupied',orders:[{id:sale._id}]},{id:'t7',tableorder_value:'7',status:'available',orders:[]}]};else if(o.url==='sales')data={list:sale.payment_status==='Paid'&&!sale.floor_lifecycle?[]:[sale],total:1};else if(o.url==='sales/'+sale._id)data=JSON.parse(JSON.stringify(sale));else if(o.url==='items/instantItemTax')data={id:'tax',rate:5,name:'GST'};else if(o.url==='items/instanceItemInsert')data={id:'instant',selling_price:25};done({type:'success',data});};
+ const stub=w.PosnicPro.kot;
+ const classic=fs.readFileSync('frontend/static/script/js/modules/js/kot.js','utf8');
+ w.eval(classic.slice(0,classic.indexOf('\n};')+3));
+ Object.assign(w.PosnicPro.kot,stub);
+ w.CaptainMoney=require('../frontend/static/script/js/core/captain-money.js');
  w.eval(source);const app=w.PosnicPro.kot_v2;
  const click=async a=>{w.document.querySelector('[data-action="'+a+'"]').click();await flush();};
  return {dom,w,app,calls,effects,errors,sale,click,search:()=>search,close:()=>dom.window.close()};
@@ -1559,4 +1564,52 @@ test('note templates are optional and append once without replacing or truncatin
     editor.querySelector('[data-template="No ice"]').click();
     assert.equal(field.value,'a'.repeat(500));
     assert.match(editor.querySelector('[role=alert]').textContent,/500/);
+});
+
+test('shared table separates currency totals and opens the selected ticket at saved precision',async t=>{
+ const h=setup();t.after(h.close);
+ const doc=h.w.document;
+ doc.documentElement.lang='de-DE';
+ Object.assign(h.sale,{currencyDigits:3,currencyCode:'KWD',sales_total:12.345});
+ h.app.showDataTablePage();await flush();await h.click('table');
+ assert.match(doc.querySelector('.kv2-order footer strong').textContent,/12,345.*KWD/);
+ const second={...h.sale,_id:'b'.repeat(24),currencyCode:'JPY',currencyDigits:0,sales_total:750};
+ h.app.state.sales.push(second);
+ h.app.state.floor[0].orders.push({id:second._id});
+ await h.click('filter');
+ const amounts=Array.from(doc.querySelectorAll('.kv2-table[data-table="t6"] b bdi'),node=>node.textContent);
+ assert.equal(amounts.length,2);
+ assert.match(amounts[0],/12,345.*KWD/);
+ assert.match(amounts[1],/750.*(¥|JPY)/);
+ await h.click('table');
+ const choices=doc.querySelectorAll('dialog [data-action=selectOrder]');
+ assert.equal(choices.length,2);
+ assert.ok(choices[1].textContent.includes(amounts[1]));
+});
+
+test('fractional saved dishes retain served floor, localized entry and reduction reason',async t=>{
+ const h=setup();t.after(h.close);
+ const doc=h.w.document;
+ doc.documentElement.lang='de-DE';
+ h.sale.items[0].item_quantity=2.5;
+ Object.assign(h.sale.restaurant_details.rounds[0].items[0],{quantity:2.5,served:1.25,remaining:1.25});
+ h.app.showDataTablePage();await flush();await h.click('table');await h.click('editLine');
+ const d=doc.querySelector('dialog'),qty=d.querySelector('[name=qty]'),reason=d.querySelector('[name=reason]');
+ const set=value=>{qty.value=value;qty.dispatchEvent(new h.w.Event('input'));};
+ assert.equal(qty.value,'2,5');
+ for(const value of ['1,0','1,2.5','0','-1','1e2','0,0000000000001']){
+  set(value);assert.equal(qty.checkValidity(),false);
+  assert.equal(d.querySelector('[data-last-dish]').hidden,true);
+ }
+ set('١٫٥');
+ assert.ok(qty.checkValidity());
+ assert.equal(d.querySelector('[data-quantity-change]').textContent,'2,5 → 1,5');
+ assert.equal(reason.required,true);
+ qty.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'ArrowDown'}));
+ assert.equal(qty.value,'١٫٥');
+ reason.value='Changed portion';d.querySelector('[type=submit]').click();await flush();
+ const writes=h.calls.filter(c=>c.url==='sales/updateOrder');
+ assert.equal(writes.length,1);
+ assert.equal(writes[0].body.items[0].quantity,1.5);
+ assert.equal(writes[0].body.change_reason,'Changed portion');
 });

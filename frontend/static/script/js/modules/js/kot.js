@@ -815,14 +815,14 @@ PosnicPro.kot = {
             key, digits, currency:policy?.currencyCode || currencySymbol,
             money: value => (policy?.currencyCode ? '' : currencySymbol) + amount.format(Number(value)),
             quantity: value => quantity.format(value),
-            read(value) {
+            read(value,allowZero = false) {
                 // No grouping in an editable quantity. Reject partial parses,
                 // pasted formulas and multiple separators instead of guessing.
                 const text = Array.from(String(value).trim(),ch=>numerals.get(ch) ?? ch).join('')
                     .replace(decimal,'.').replace('٫','.');
-                if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) return NaN;
+                if (!/^(?:\d+(?:\.\d{1,12})?|\.\d{1,12})$/.test(text)) return NaN;
                 const number = Number(text);
-                return number>0 && number<=100000 ? number : NaN;
+                return (number>0 || (allowZero && number===0 && !/[1-9]/.test(text))) && number<=100000 ? number : NaN;
             }
         };
     },
