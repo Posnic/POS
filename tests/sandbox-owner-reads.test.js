@@ -38,3 +38,43 @@ test('develop owner reads are temporary, membership-bound and never extend other
     assert.equal(g.userId,admin._id);
   }
 });
+
+// Exercise the exact entry point the develop deployment runs. There is no
+// database or application in the fixture, so any attempt to load one fails.
+test('owner-read CLI needs no application outside its time window and still reports in-window failures', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'owner-read-'));
+  const app = path.join(home, 'posnic-develop');
+  const script = path.join(app, 'seed.js');
+  const clock = path.join(home, 'clock.cjs');
+  fs.mkdirSync(app);
+  t.after(() => {
+    for (const file of [script, clock]) fs.rmSync(file, { force: true });
+    fs.rmdirSync(app);
+    fs.rmdirSync(home);
+  });
+  fs.copyFileSync(require.resolve('../scripts/sandbox/seed'), script);
+  fs.writeFileSync(clock, `
+    const NativeDate = Date;
+    global.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [process.env.TEST_NOW])); }
+      static now() { return NativeDate.parse(process.env.TEST_NOW); }
+    };
+  `);
+  const run = now => spawnSync(process.execPath, ['--require', clock, script, '--owner-reads'], {
+    cwd: app, encoding: 'utf8', timeout: 10000,
+    env: { SystemRoot: process.env.SystemRoot, HOME: home, SEED_APP_DIR: app, TEST_NOW: now }
+  });
+  for (const date of ['2026-12-25T12:00:00.000Z', '2026-12-23T23:59:59.999Z']) {
+    const result = run(date);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Temporary owner read grants added: 0/);
+  }
+  for (const date of ['2026-12-24T00:00:00.000Z', '2026-12-25T11:59:59.999Z']) {
+    const result = run(date);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Sandbox read grants unavailable/);
+  }
+});

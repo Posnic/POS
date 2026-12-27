@@ -313,9 +313,11 @@ async function main() {
 }
 
 // Explicit develop-only opt-in. Never part of normal seed, reset or tenant startup.
+const qaStart = new Date('2026-12-24T00:00:00Z');
 const qaExpiry = new Date('2026-12-25T12:00:00Z');
+const inOwnerReadWindow = now => now >= qaStart && now < qaExpiry;
 async function ownerReads(db, access, ObjectId, now) {
-  if (db.databaseName !== 'PosnicDevelop' || now >= qaExpiry || now < new Date('2026-12-24T00:00:00Z')) return 0;
+  if (db.databaseName !== 'PosnicDevelop' || !inOwnerReadWindow(now)) return 0;
   const license = new ObjectId(Buffer.from('developsandbox').toString('hex').slice(0, 24));
   const user = await db.collection('users').findOne({
     license, email: USERS[0].email, usertype: 'super_admin',
@@ -342,6 +344,12 @@ async function ownerReads(db, access, ObjectId, now) {
 }
 
 async function seedOwnerReads() {
+  // The temporary task has no work outside this window. Check again after
+  // connecting in case the window closes while MongoDB starts.
+  if (!inOwnerReadWindow(new Date())) {
+    say('Temporary owner read grants added: 0');
+    return;
+  }
   const dir = path.join(process.env.HOME, 'posnic-develop');
   if (APP_DIR !== dir || __dirname !== dir || process.argv.length !== 3) return;
   const uri = 'mongodb://127.0.0.1:27017/PosnicDevelop';
