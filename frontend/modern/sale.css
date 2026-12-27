@@ -250,6 +250,9 @@
 .modern-sale #sale-coupon { width: min(400px,95vw); }
 .modern-sale #sale-coupon form { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
 .modern-sale #coupon bdi { display: inline; }
+/* Wrap the saving as a unit. An unusually long currency value can still
+   break inside the button instead of covering the next adjustment. */
+.modern-sale #coupon .coupon-saving { display:inline-block; max-inline-size:100%; }
 .modern-sale #coupon-code[aria-invalid=true] { border: 2px solid currentColor; }
 .modern-sale #sale-coupon h2 { margin: 0; }
 .modern-sale #coupon-name { overflow-wrap: anywhere; }
@@ -2234,7 +2237,7 @@
     background:color-mix(in srgb,var(--theme-primary-color) 12%,transparent);
 }
 
-@media (min-width:350px) and (max-width:760px), (min-width:761px) and (max-height:560px) {
+@media (min-width:350px) and (max-width:760px), (min-width:761px) and (max-height:680px) {
     /* Share one row only when both pickers are present. A deferred
        customer with an Edit action retains the normal stacked layout. */
     .modern-sale:where(:not(.keyboard-sale)) #sale-cart .cart-people:has(#choose-customer):has(#seller-selection:not([hidden])):has(#edit-sale-customer[hidden]) {
@@ -2245,9 +2248,17 @@
         }
     }
 }
-@media (min-width:960px) and (max-height:520px) {
+/* Leave room for one complete basket line and Pay, including when
+   the adjustment controls wrap onto a second row. */
+@media (min-width:960px) and (max-height:620px) {
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines { min-height:66px; }
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .bill-actions button {
+        min-height:44px;
+        padding:4px 6px;
+    }
+}
+@media (min-width:960px) and (max-height:540px) {
     .modern-sale:where(:not(.keyboard-sale)) #sale-cart { padding-block:6px; gap:4px; }
-    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines { min-height:80px; }
 }
 
 .modern-sale > header > strong:has(#review-shift) {

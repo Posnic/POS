@@ -433,3 +433,29 @@
         margin: 0;
     }
 }
+
+/* Short landscape tills need room for applied adjustments and checkout.
+   Let the item list shrink to one complete line before the cart scrolls. */
+@media (min-width:960px) and (max-height:640px) {
+    .modern-sale.keyboard-sale #sale-cart .kb-tools > button,
+    .modern-sale.keyboard-sale #sale-cart .kb-tools .kb-extra summary { padding-inline:6px; }
+    .modern-sale.keyboard-sale #sale-cart .lines { flex:1 0 52px; min-height:52px; }
+    .modern-sale.keyboard-sale #sale-cart .kb-foot { min-height:0; padding-block:6px; }
+    .modern-sale.keyboard-sale #sale-cart .kb-tools { padding-block:3px; gap:2px 6px; }
+    .modern-sale.keyboard-sale #products { padding-block:6px 2px; }
+    .modern-sale.keyboard-sale #product-query { min-height:48px; padding-block:8px; font-size:1.15em; }
+    .modern-sale.keyboard-sale .kb-last { min-height:48px; }
+}
+@media (min-width:960px) and (max-height:540px) {
+    .modern-sale.keyboard-sale header { min-height:48px; padding-block:4px; }
+    .modern-sale.keyboard-sale #sale-cart .cart-heading { padding-block:2px; column-gap:6px; }
+    .modern-sale.keyboard-sale #sale-cart .kb-cols { min-height:30px; padding-block:3px; }
+    .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results {
+        margin-block-start:0;
+    }
+    .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button {
+        min-height:48px;
+        padding-block:3px;
+        row-gap:0;
+    }
+}

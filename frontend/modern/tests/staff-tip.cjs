@@ -198,12 +198,12 @@ module.exports=async function staffTip(page,{db,origin}){
     await wait('.kb-menu #coupon');
     await snap('staff-tip-more');
     await db.collection('coupons').insertOne({
-        code:'TIP10',branch_id:branch._id,license:branch.license,active:true,type:'percent',value:10,
+        code:'TIP10CAFE',branch_id:branch._id,license:branch.license,active:true,type:'percent',value:10,
         usage_limit:1,per_customer_limit:0,times_used:0,min_spend:0,max_discount:0
     });
     await page.click('#coupon');
     await wait('#coupon-code:focus');
-    await page.keyboard.sendCharacter('TIP10');
+    await page.keyboard.sendCharacter('TIP10CAFE');
     await press('Enter');
     await wait('#sale-coupon [type=submit]:focus:enabled');
     await press('Enter');
@@ -229,7 +229,7 @@ module.exports=async function staffTip(page,{db,origin}){
         ]);
         await session.send('Fetch.fulfillRequest',{requestId,responseCode:200,
             responseHeaders:[{name:'Content-Type',value:'application/json'}],
-            body:Buffer.from(JSON.stringify({header:{salesTotalForDoc:36},coupon:{code:'TIP10',discount:4}})).toString('base64')
+            body:Buffer.from(JSON.stringify({header:{salesTotalForDoc:36},coupon:{code:'TIP10CAFE',discount:4}})).toString('base64')
         });
         await wait('#sale-coupon [type=submit]:enabled');
         await snap('incomplete-tip');
@@ -254,14 +254,51 @@ module.exports=async function staffTip(page,{db,origin}){
     await wait('#sale-charges .primary:enabled');
     await page.click('#sale-charges .primary');
     await due('46.00');
+    // Applied adjustments can wrap onto another row. Check actual click
+    // targets, including the short landscape case where Pay fell below the fold.
     const original=page.viewport();
+    try{
+        for(const layout of ['keyboard','modern','grid']){
+            await page.select('.layout-choice',layout);
+            for(const [width,height] of [[1366,768],[1024,768],[960,641],[960,600],[960,561],[960,541],[960,521],[960,480]]){
+                await page.setViewport({width,height});
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+                const geometry=await page.evaluate(()=>{
+                    const cart=document.querySelector('#sale-cart');
+                    const visible=el=>{
+                        const b=el.getBoundingClientRect();
+                        return b.height>0 && b.top>=0 && b.bottom<=innerHeight && b.left>=0 && b.right<=innerWidth &&
+                            el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+                    };
+                    const tools=cart.querySelector('.keyboard-sale .kb-tools') || cart.querySelector('.bill-actions');
+                    const pay=cart.querySelector('.keyboard-sale #kb-save') || cart.querySelector('#review');
+                    const saving=document.createRange();
+                    saving.selectNodeContents(cart.querySelector('#coupon .coupon-saving'));
+                    return {
+                        savingRows:new Set([...saving.getClientRects()].map(r=>Math.round(r.top))).size,
+                        lines:cart.querySelector('.lines').clientHeight,tools:tools.clientHeight,
+                        scroll:cart.scrollHeight-cart.clientHeight,first:visible(cart.querySelector('.lines>div')),
+                        pay:visible(pay),adjustments:['coupon','charges','staff-tip'].every(id=>visible(document.getElementById(id))),
+                        overflow:document.documentElement.scrollWidth-innerWidth};
+                });
+                console.log('STATE adjustments',layout,width,height,JSON.stringify(geometry));
+                if(height===480 || height===600)await snap('adjustments-'+layout+'-'+height);
+                assert.ok(geometry.savingRows===1 && geometry.first && geometry.pay && geometry.adjustments &&
+                    geometry.overflow<=1 && geometry.scroll<=1,layout+' '+width+'x'+height+' '+JSON.stringify(geometry));
+            }
+        }
+    }finally{
+        await page.setViewport(original);
+        await page.select('.layout-choice','keyboard');
+        await due('46.00');
+    }
     await press('F4');
     await wait('#park-cart[open] #hold-adjustments button:focus');
     assert.equal(await page.$$eval('#hold-adjustments button',items=>items.length),3);
     assert.ok(await page.$eval('#park-confirm',el=>el.hidden));
     assert.doesNotMatch(await page.$eval('#park-cart',el=>el.innerText),/points/i);
     const details=await page.$$eval('#hold-adjustments button',buttons=>buttons.map(button=>button.innerText));
-    assert.match(details[0],/TIP10.*4[.]00/s);
+    assert.match(details[0],/TIP10CAFE.*4[.]00/s);
     assert.match(details[1],/5[.]00/);
     assert.match(details[2],/5[.]00/);
     await snap('hold-adjustments');
@@ -352,7 +389,7 @@ module.exports=async function staffTip(page,{db,origin}){
     await page.click('.kb-extra summary');
     await page.click('#coupon');
     await wait('#coupon-code:focus');
-    await page.keyboard.sendCharacter('TIP10');
+    await page.keyboard.sendCharacter('TIP10CAFE');
     await press('Enter');
     await wait('#sale-coupon [type=submit]:focus:enabled');
     await press('Enter');
@@ -365,7 +402,7 @@ module.exports=async function staffTip(page,{db,origin}){
     await press('Enter');
     await wait('#product-query:focus');
     await receipt({tip:5,total:41,coupon:4},0,'staff-tip-coupon-receipt');
-    const combined=await db.collection('sales').findOne({coupon_code:'TIP10'});
+    const combined=await db.collection('sales').findOne({coupon_code:'TIP10CAFE'});
     assert.ok(combined);
     assert.deepEqual([combined.sales_total,combined.coupon_discount_value,combined.tip_amount,combined.multi_payment.Cash],[36,4,5,41]);
     assert.equal(await db.collection('sales').countDocuments(),2);
