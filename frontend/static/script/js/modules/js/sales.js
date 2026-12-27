@@ -1254,7 +1254,7 @@ PosnicPro.sales = {
         seller += '</div>';
         var title = '<div class="q-title-block">'
             + '<div class="q-doc-title">' + (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_tax_invoice', 'TAX INVOICE') : PosnicPro.i18n.t('lang_sales_receipt', 'SALES RECEIPT')) + '</div>'
-            + '<div class="q-num">' + esc(d.sales_id) + '</div>'
+            + '<div class="q-num">' + esc(d.external_sale?.sourceOrder?.reference || d.sales_id) + '</div>'
             + '<div class="q-muted">Date: ' + esc(d.string_date ? String(d.string_date).slice(0, 10) : (d.date ? String(d.date).slice(0, 10) : '-')) + '</div>'
             + '<div class="q-status" data-status="' + (cancelled ? 'cancelled' : /return/i.test(proc) ? 'returned' : unpaid ? 'unpaid' : 'paid') + '">' + esc(stamp) + '</div>'
             + '</div>';
@@ -1282,9 +1282,14 @@ PosnicPro.sales = {
                 + '<td class="text-right">' + money(unit) + '</td>'
                 + '<td class="text-right">' + money(l.display_amount != null ? l.display_amount : unit * (Number(l.item_quantity) || 0)) + '</td></tr>';
         });
+        // Extension sales store the net total. This sheet shows the discount separately.
+        var subtotal = d.sales_sub_total;
+        if (d.external_sale && Number(d.discount) > 0 && Number(subtotal) === Number(d.sales_total)) {
+            subtotal = Number(d.sales_total) + Number(d.discount);
+        }
         items += '</tbody><tfoot>'
             + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td>'
-            + '<td class="text-right">' + money(d.sales_sub_total) + '</td></tr>'
+            + '<td class="text-right">' + money(subtotal) + '</td></tr>'
             + (Number(d.discount) > 0
                 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_discount_title">Discount</lang></td><td class="text-right">-' + money(d.discount) + '</td></tr>'
                 : '')
@@ -1361,7 +1366,7 @@ PosnicPro.sales = {
             : unpaid ? '<span class="rs-pill unpaid"><lang class="lang_unpaid">Unpaid</lang></span>' : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
         var toolbar = '<div class="p-doc-toolbar">'
             + '<button type="button" class="btn btn-sm btn-light" title="Show or hide the list" data-t-title="lang_show_or_hide_the_list" aria-label="Show or hide the list" data-t-aria-label="lang_show_or_hide_the_list" onclick="PosnicPro.masterDetail.toggleRail(\'#sales_split\');"><i class="feather icon-sidebar"></i></button>'
-            + '<span class="p-doc-title">' + esc(d.sales_id) + '</span>' + pill
+            + '<span class="p-doc-title">' + esc(d.external_sale?.sourceOrder?.reference || d.sales_id) + '</span>' + pill
             + '<span class="ml-auto"></span>'
             + (unpaid && !cancelled
                 ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.sales.showPayment(\'' + esc(id) + '\');"><i class="feather icon-credit-card mr-1"></i><lang class="lang_settlement">Take Payment</lang></button>'

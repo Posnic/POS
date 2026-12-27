@@ -46,6 +46,18 @@ test('sale sheet and designed receipts display the same split and escape method 
   const start = source.indexOf('    buildSaleSheet: function');
   const end = source.indexOf('\n    },', start);
   w.eval('PosnicPro.sales.buildSaleSheet = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
+  const receipt = { sales_id: 'S-2', payment_status: 'Unpaid', payment_mode: 'Credit',
+    sales_sub_total: 19, discount: 1, sales_total: 19, payment_pending: 19,
+    items: [{ item_name: 'Tea', item_base_price: 10, item_quantity: 2 }],
+    external_sale: { sourceOrder: { reference: 'ORDER-1 <test>' } } };
+  const sheet = w.$('<div>').html(w.PosnicPro.sales.buildSaleSheet(receipt));
+  assert.equal(sheet.find('.q-num').text(), 'ORDER-1 <test>');
+  assert.equal(sheet.find('test').length, 0);
+  assert.match(sheet.text(), /Subtotal.*20\.00Discount.*1\.00TOTAL.*19\.00/i);
+  delete receipt.external_sale;
+  const ordinary = w.$('<div>').html(w.PosnicPro.sales.buildSaleSheet(receipt));
+  assert.equal(ordinary.find('.q-num').text(), 'S-2');
+  assert.match(ordinary.text(), /Subtotal.*19\.00Discount/);
   const data = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', multi_payment: '{"Upi":300,"Cash":200}', items: [], items_total: 500, sales_total: 500 };
   data.receipt_designs = w.PosnicPro.receiptDesigner.defaults(data);
   const htmls = [w.PosnicPro.sales.buildSaleSheet(data), ...['a4', '80', '58'].map(format => w.PosnicPro.receiptDesigner.render(data, format, false))];
