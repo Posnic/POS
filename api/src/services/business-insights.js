@@ -539,4 +539,17 @@ function summarizeInsights(
     fail('summary_unavailable', 503);
   return result;
 }
-module.exports = { readBusinessInsights, summarizeInsights, saleProjection, validDate };
+async function receiptCustomer(db, scope, sale, branch) {
+  const row = customerRow(new Map(), sale, branch);
+  if (row.id === 'walk-in') return row.name;
+  await resolveNames(db, scope, { rows: [row] }, Date.now() + 1000);
+  return row.name;
+}
+
+module.exports = {
+  receiptCustomer,
+  readBusinessInsights,
+  summarizeInsights,
+  saleProjection,
+  validDate,
+};
