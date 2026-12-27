@@ -2571,13 +2571,21 @@ class AskPosnicController {
             'user',
             { question }
           );
-          const data = {
-            intent: 'invoice_search_input',
-            field,
-            conversation_id,
-            branch_id: String(req.tenantContext.branchId),
-            answer: 'Choose how to find the invoice and enter a search value.',
-          };
+          const data =
+            req.assistAccess?.state === 'community'
+              ? {
+                  intent: 'help',
+                  conversation_id,
+                  answer:
+                    'Open Invoices and search by customer name or invoice number.\nFor a receipt, open Sales History and check the bill details.',
+                }
+              : {
+                  intent: 'invoice_search_input',
+                  field,
+                  conversation_id,
+                  branch_id: String(req.tenantContext.branchId),
+                  answer: 'Choose how to find the invoice and enter a search value.',
+                };
           if (conversation_id) await platform.saveMessage(req, conversation_id, 'assistant', data);
           return res.json({ type: 'success', data });
         }
@@ -3722,7 +3730,10 @@ class AskPosnicController {
             preferences,
             req.body?.client
           );
-        if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
+        if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'number')
+          data.answer =
+            'Open Invoices and search by invoice number.\nIf you have a receipt number, search Sales History instead.';
+        else if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
           data.answer =
             'Open Sales History and check unpaid and partially paid bills.\nFor a linked invoice, use its invoice number to record payment.';
         else if (data.cloud_offer === 'signup' && invoiceRequest)

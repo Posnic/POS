@@ -11253,6 +11253,7 @@ $(function () {
                     const text=value.val().trim();
                     const command=order?'Convert sales order #'+text+' to invoice':options[choice.val()][1]+text;
                     input.val(command).trigger('input');
+                    if(!order)input.trigger('focus');
                     composer.trigger('submit');
                 });
                 value.on('input',update).on('keydown',event=>{
