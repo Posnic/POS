@@ -451,7 +451,7 @@ function investigatesSalesChange(question) {
 
 // Only consume filters the posted-receipt query can apply. Leave
 // employees, suppliers and products to their respective reports.
-function receiptCountRequest(question) {
+function receiptCountRequest(question, paidOnly = false) {
   const text = String(question || '')
     .toLowerCase()
     .trim()
@@ -466,6 +466,13 @@ function receiptCountRequest(question) {
     .replace(periods[0] || '', '')
     .trim()
     .replace(/ (?:for|in|on)(?: the)?$/, '');
+  if (
+    /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:what (?:is|was) )?(?:the )?(?:count|number) of) (?:fully )?paid (?:sales|bills|receipts|transactions)|how many (?:sales|bills|receipts|transactions) (?:are|were|have been) (?:fully )?paid(?: for)?)$/.test(
+      request
+    )
+  )
+    return true;
+  if (paidOnly) return false;
   return /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:the )?number of) (?:(?:cash|upi|(?:credit |debit )?card) )?(?:sales|bills|receipts|transactions)(?: did we (?:make|record|have)| were (?:made|recorded|issued))?|(?:sale|bill|receipt|transaction) count)$/.test(
     request
   );

@@ -246,6 +246,18 @@ function parseMeasure(question) {
     .replaceAll('?', ' ? ')
     .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
+  // A single method asks for its allocated share, including split tenders.
+  // Keep explicit receipt totals, counts and employee filters on their own paths.
+  const method =
+    /^(?:what (?:are|were|was) (?:my |our )?|how much (?:did (?:i|we) make (?:in|from) |was (?:paid |taken )?(?:in|by) ))(cash|card|upi)(?: sales)? (today|yesterday)$/.exec(
+      text
+    );
+  if (method)
+    return {
+      intent: 'payment_mix',
+      locale: 'en',
+      modes: [{ cash: 'Cash', card: 'Card', upi: 'UPI' }[method[1]]],
+    };
   // A list ending with “other methods” explicitly requests the whole mix.
   const inclusive = text.replace(
     /\b(?:across|between) (?:cash|cards?|upi)(?:\s+(?:cash|cards?|upi))*\s+and other (?:payment )?methods$/u,
@@ -672,6 +684,11 @@ function summarizeProducts(answer, question, intent, period, preference) {
 }
 
 function manualMeasure(question, intent, preference) {
+  if (
+    intent === 'recorded_total' &&
+    require('./ask-posnic.service').receiptCountRequest(question, true)
+  )
+    return 'Open Sales History and choose the date.\nCount bills marked Paid, including split bills once.';
   if (intent === 'top_items' || intent === 'no_sale_items') {
     const lang = responseLocale(question, intent, preference);
     if (!lang) return null;
@@ -686,6 +703,12 @@ function manualMeasure(question, intent, preference) {
       return 'Abre Payment Report y elige la fecha.\nConsulta las ventas por forma de pago.';
     if (lang === 'hi')
       return 'Payment Report में तारीख चुनें।\nभुगतान के तरीके के अनुसार बिक्री देखें।';
+    if (selection.modes.length === 1 && lang === 'en')
+      return (
+        'Open Payment Report and choose the date.\nCheck the ' +
+        selection.modes[0] +
+        ' amount, including split payments.'
+      );
     if (!selection.modes.length) {
       if (lang === 'ta')
         return 'Payment Report-ல் தேதியைத் தேர்ந்தெடுக்கவும்.\nகட்டண முறைப்படி விற்பனையைப் பாருங்கள்.';

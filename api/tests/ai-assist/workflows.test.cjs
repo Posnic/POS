@@ -40237,6 +40237,19 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   assert.equal(first.recent_sales.entries[0].amount,'INR 125.00');
   const all=await ask('Find unpaid sales invoices');
   assert.deepEqual(pairs(all),[['DIFFERENT','INR 25.00'],['OPEN-1','INR 125.00'],['OPEN-2','INR 46.75']]);
+  const alternate='Locate any sales invoices that haven’t been paid yet.';
+  const {invoiceSearch}=require('../../src/services/ask-posnic-routing');
+  for(const other of ['Find supplier invoices that remain unpaid','Which invoices are fully paid?', 'Pay the outstanding invoices']){
+    assert.ok(!invoiceSearch(other),other);
+  }
+  for(const prompt of [alternate,"Show me bills that haven't been fully paid yet",'Which invoices are still outstanding?']){
+    const result=await ask(prompt);
+    assert.deepEqual(pairs(result),pairs(all),prompt+' '+result.answer);
+    assert(!result.action&&!result.proposal&&!result.sales_export);
+  }
+  const customerQuery='Find sales invoices that have not been paid for customer Nila Credit yesterday';
+  assert.deepEqual(pairs(await ask(customerQuery)),pairs(first));
+
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});
   const paymentBody={id:String(customer),sales:[{id:String(rows.insertedIds[1]),amount:46.75,paidamount:78.25}]};
   await db.collection('transaction').insertOne({...scope,customer_id:customer,type:'in',amount:46.75});
@@ -40262,6 +40275,8 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   const entry=await db.collection('transaction').findOne({_id:ledger.insertedId});
   assert.deepEqual([entry.amount,entry.pending],[46.75,0]);
   assert.equal((await db.collection('customers').findOne({_id:customer})).balance,0);
+  assert.deepEqual(pairs(await ask(alternate)),[['DIFFERENT','INR 25.00'],['OPEN-1','INR 125.00']]);
+  assert.deepEqual(pairs(await ask(customerQuery)),[['OPEN-1','INR 125.00']]);
   const after=await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id});
   assert.deepEqual(pairs(after),[['OPEN-1','INR 125.00']]);
   if(process.env.UNPAID_LOOKUP)fs.writeFileSync(process.env.UNPAID_LOOKUP,JSON.stringify({first,all,after,settled:{total:settled.sales_total,paid:settled.partial_balance,wallet:settled.wallet_amount,pending:settled.payment_pending,status:settled.payment_status,ledgerDebit:entry.amount}},null,2));
@@ -71876,6 +71891,55 @@ test('recent receipts retain method, limit and dates across corrections and empt
   for(const q of ['Refund latest card sale','last 3 cash and UPI bills','show cash sales except yesterday',
     'last 4 cash sales and delete them','show last 4 sales by cashier','show last 4 cash sales by card'])
     assert.equal(service.recentRequest(q),null,q);
+});
+
+test('paid counts and tender amounts distinguish split receipts and outstanding balances',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sale=(days,payment_mode,extra={})=>({...scope,date:day.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',payment_mode,sales_total:40,items_total:40,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    sale(0,'Cash'),sale(0,'Card',{multi_payment:{Card:35,Cash:5}}),
+    sale(0,'Credit',{payment_status:'Unpaid'}),sale(0,'Cash',{payment_status:'Partial'}),
+    sale(0,'Cash',{payment_status:null}),sale(0,'Cash',{training:true}),sale(0,'Cash',{branch_id:otherBranch}),
+    sale(1,'Card',{multi_payment:{Cash:7,Card:33}}),sale(1,'Cash',{license:new ObjectId()})
+  ]);
+  const trace=[];
+  async function turn(question,prior){
+    const r=await post('ask',{question,conversation_id:prior?.conversation_id});
+    trace.push({question,intent:r.intent,answer:r.answer,metrics:r.metrics,selection:r.payment_selection});
+    if(process.env.PAID_PROOF)fs.writeFileSync(process.env.PAID_PROOF,JSON.stringify(trace,null,2));
+    assert(!r.action&&!r.proposal&&!r.sales_export);
+    return r;
+  }
+  for(const q of ['How many transactions have been paid for today?','What is the count of paid transactions today?']){
+    const count=await turn(q);
+    assert.match(count.answer,/^2 paid bills recorded for today/,JSON.stringify(trace));
+    const amount=await turn('How much?',count);
+    assert.match(amount.answer,/Paid sales.*80\.00 across 2 bills/);
+    const yesterday=await turn('Yesterday',amount);
+    assert.match(yesterday.answer,/Paid sales.*40\.00 across 1 bill/);
+    assert.match((await turn('Just the count',yesterday)).answer,/^1 paid bill recorded for yesterday/);
+  }
+  for(const q of ['What were my cash sales yesterday?','How much did I make in cash sales yesterday?']){
+    const cash=await turn(q);
+    assert(!cash.presentation&&!cash.presentations);
+    assert.match(cash.answer,/Cash sales for yesterday.*INR 7\.00.*split/s);
+    assert.match((await turn('What about today?',cash)).answer,/Cash sales for today.*INR 45\.00/);
+  }
+  assert.match((await turn('How much was paid by card yesterday?')).answer,/Card sales for yesterday.*33\.00/);
+  assert.match((await turn('What were our UPI sales yesterday?')).answer,/UPI sales for yesterday.*0\.00/);
+  await sales.insertOne(sale(1,'Split',{multi_payment:{Card:2,Cash:1}}));
+  const ambiguous=await turn('What were my cash sales yesterday?');
+  assert.match(ambiguous.answer,/could not be confirmed/);
+  assert.doesNotMatch(ambiguous.answer,/INR \d/);
+  await post('ask',{question:'How many fully paid bills today?'},{bearer:staffToken,status:403});
+  cloud=false;subscriptionState='community';
+  assert.match((await ask('How many transactions have been paid for today?')).answer,/Open Sales History.*\nCount bills marked Paid/);
+  assert.match((await ask('How much did I make in cash sales yesterday?')).answer,/Open Payment Report.*\nCheck the Cash amount/);
+  cloud=true;
+  await post('ask',{question:'What were my cash sales yesterday?'},{bearer:staffToken,status:403});
 });
 
 test('receipt counts follow period and tender corrections without changing the measure',async t=>{
