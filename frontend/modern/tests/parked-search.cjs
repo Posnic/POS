@@ -35,7 +35,9 @@ module.exports=async(page,{db})=>{
         {...sample,license:id()},
         {...sample,_id:completed,sale_process:'Add'},
         {...sample,sales_description:'<em>المساء</em> · 夕方 · மாலை '.repeat(16),customer_name:'Long basket',sales_id:'L-601',items:longItems,number_of_items:24,sales_total:24*items[0].total_amount},
-        ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i}))
+        ...Array.from({length:24},(_,i)=>({...sample,customer_name:'Guest '+i,sales_id:'T-'+i})),
+        ...(process.argv.includes('--parked-layout')?[{...sample,
+            customer_name:'مخبز الورد · Café Morgenstern · 東京店',sales_id:'HK-2048',sales_total:1234567.89}]:[])
     ]);
     await db.collection('settings').insertOne({_id:'parked-clear:'+cleared,kind:'parked_sale_clearance',license:branch.license});
     const collection=db.collection('items');
@@ -60,6 +62,66 @@ module.exports=async(page,{db})=>{
             await press(key);
             await page.keyboard.up('Alt');
         };
+        if(process.argv.includes('--parked-layout')){
+            const previous=await page.evaluate(()=>localStorage.getItem('language_code'));
+            try{
+                for(const [code,width,height,layout] of [['ta',1366,768,'keyboard'],['ar',1024,768,'grid'],
+                    ['ta',390,700,'modern'],['ta',320,600,'keyboard'],['de',683,384,'keyboard']]){
+                    await page.setViewport({width,height});
+                    await page.evaluate(lang=>localStorage.setItem('language_code',lang),code);
+                    await page.reload({waitUntil:'domcontentloaded'});
+                    await page.waitForSelector('#product-query');
+                    await page.select('.layout-choice',layout);
+                    await page.focus('#product-query');
+                    await chord('p');
+                    await waitCount(20);
+                    await page.evaluate(()=>document.fonts.ready);
+                    const metrics=await page.evaluate(()=>{
+                        const dialog=document.querySelector('#parked-list'), scroller=dialog.querySelector('div');
+                        const rows=[...scroller.children], first=rows[0], action=first.lastElementChild;
+                        const range=document.createRange();
+                        range.selectNodeContents(action);
+                        const view=scroller.getBoundingClientRect();
+                        const bounds=rows.map(el=>el.getBoundingClientRect());
+                        const amounts=rows.map(el=>el.querySelector('.parked-amount').getBoundingClientRect());
+                        const rtl=getComputedStyle(first).direction==='rtl';
+                        const start=getComputedStyle(first.querySelector('.parked-amount')).justifySelf==='start';
+                        const edge=start!==rtl?'left':'right';
+                        return {rtl,edge,label:action.textContent,lines:new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size,
+                            visible:bounds.filter(rect=>rect.top>=view.top && rect.bottom<=view.bottom).length,
+                            overflow:Math.max(...[dialog,scroller,...dialog.querySelectorAll('button')].map(el=>el.scrollWidth-el.clientWidth)),
+                            aligned:amounts.every(rect=>Math.abs(rect[edge]-amounts[0][edge])<1),
+                            isolated:first.querySelectorAll('bdi').length,
+                            target:Math.min(action.offsetWidth,action.offsetHeight)};
+                    });
+                    console.log('STATE parked geometry',code,width,JSON.stringify(metrics));
+                    await snap('parked-'+code+'-'+width);
+                    assert.equal(metrics.rtl,code==='ar');
+                    assert.equal(metrics.overflow,0);
+                    assert.equal(metrics.lines,1);
+                    assert.ok(metrics.isolated>=4 && metrics.target>=44);
+                    assert.ok(metrics.visible>=(width>=960?5:1));
+                    assert.ok(metrics.aligned);
+                    if(code==='ar')assert.equal(await page.$eval(box,el=>getComputedStyle(el).direction),'rtl');
+                    if(code==='ta')assert.equal(metrics.label,'பொருட்கள்');
+                    if(code==='ar')assert.equal(metrics.label,'أصناف');
+                    await press('ArrowDown');
+                    await press(metrics.rtl?'ArrowLeft':'ArrowRight');
+                    assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-haspopup')),'dialog');
+                    await press('Enter');
+                    await page.waitForSelector('#leave-hold:focus');
+                    await press('Escape');
+                    await page.waitForSelector('.parked-entry button[aria-haspopup]:focus');
+                    await press('Escape');
+                }
+                assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+                assert.deepEqual(await stock(),stockBefore);
+                console.log('STATE multilingual list passed');
+                return;
+            }finally{
+                await page.evaluate(lang=>lang?localStorage.setItem('language_code',lang):localStorage.removeItem('language_code'),previous);
+            }
+        }
         await press('F2');
         await page.keyboard.sendCharacter('Croissant');
         await press('Enter');

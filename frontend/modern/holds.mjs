@@ -82,10 +82,20 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
             for(const entry of entries){
                 const button=document.createElement('button');
                 button.type='button';
+                // Keep the amount aligned with the till, even for a customer
+                // whose name runs in the opposite direction to the interface.
+                const buyer=document.createElement('bdi'),amount=document.createElement('bdi');
+                buyer.textContent=entry.customer_name || t('lang_walk_in_customer','Walk-in customer');
+                amount.textContent=money(entry.total_amount);
+                amount.className='parked-amount';
                 const detail=document.createElement('small');
-                detail.textContent=[entry.sales_id,parkedTime(entry.parked_at)].filter(Boolean).join(' · ');
-                button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
-                button.dir='auto';
+                for(const value of [entry.sales_id,parkedTime(entry.parked_at)].filter(Boolean)){
+                    const part=document.createElement('bdi');
+                    part.textContent=value;
+                    if(detail.childElementCount)detail.append(' · ');
+                    detail.append(part);
+                }
+                button.append(buyer,detail,amount);
                 if(inspectOnly || pendingCash.has(entry.sales_document_id)){
                     button.setAttribute('aria-haspopup','dialog');
                     button.onclick=()=>inspectHold(entry.sales_document_id,button);
@@ -129,6 +139,8 @@ export function mountHolds(root,{notes,showPaymentStatus,cashRecovery,t=(_,fallb
         inspectOnly=activeBasket;
         list.querySelector('p').textContent=inspectOnly?t('lang_read_only','Read only')+' · '+finish:ordinaryHint;
         search.value='';
+        search.placeholder=matchMedia('(max-width: 30em)').matches?
+            t('lang_search','Search'):search.getAttribute('aria-label');
         readPendingCash();
         list.showModal();
         search.focus();

@@ -941,15 +941,59 @@
 .modern-sale #apply-note kbd { display:inline-block; margin-inline:6px; font:inherit; font-size:.85em; }
 .modern-sale #remove-note { width:100%; }
 .modern-sale .cart-heading h1 { margin-inline-end: auto; }
+.modern-sale #parked-list { inline-size: min(44em, 95vw); }
+.modern-sale #parked-list > div { container-type: inline-size; }
 .modern-sale .parked-entry {
     display: grid;
-    grid-template-columns: minmax(0,1fr) fit-content(35%);
+    grid-template-columns: minmax(0,1fr) fit-content(45%);
     gap: 8px;
-    margin-block-end: 10px;
+    margin-block-end: 8px;
 }
-.modern-sale .parked-entry button { min-inline-size: 0; overflow-wrap: anywhere; }
-.modern-sale .parked-entry button:first-child { text-align: start; }
+.modern-sale .parked-entry button { min-inline-size: 0; overflow-wrap: anywhere; padding: 7px 12px; }
+.modern-sale .parked-entry button:first-child {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) fit-content(45%);
+    column-gap: 12px;
+    text-align: start;
+    align-content: center;
+}
+.modern-sale .parked-entry button > bdi:first-child { justify-self: start; }
+.modern-sale .parked-entry .parked-amount {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+    justify-self: end;
+    font-weight: 700;
+}
+.modern-sale .parked-entry button + button { min-block-size: 46px; }
+@container (inline-size < 30em) {
+    .modern-sale .parked-entry button:first-child { grid-template-columns: minmax(0,1fr); }
+    .modern-sale .parked-entry .parked-amount { grid-area: 2 / 1; justify-self: start; }
+    .modern-sale .parked-entry button { padding-inline: 8px; }
+}
+@container (inline-size < 19em) {
+    .modern-sale .parked-entry { grid-template-columns: minmax(0,1fr); gap: 4px; margin-block-end: 10px; }
+    .modern-sale .parked-entry button:first-child { grid-template-columns: minmax(0,1fr) fit-content(45%); }
+    .modern-sale .parked-entry .parked-amount { grid-area: 1 / 2; justify-self: end; }
+    .modern-sale .parked-entry small { grid-column: 1 / -1; }
+}
 .modern-sale .parked-entry button:only-child { grid-column: 1 / -1; }
+/* Keep totals in the same column when only some rows offer Items. */
+@supports (grid-template-columns: subgrid) {
+    @media (min-width: 40em) {
+        .modern-sale #parked-list > div:has(.parked-entry > button + button) {
+            display: grid;
+            grid-template-columns: minmax(0,1fr) fit-content(40%);
+            column-gap: 8px;
+            align-content: start;
+        }
+        .modern-sale #parked-list > div:has(.parked-entry > button + button) .parked-entry {
+            grid-column: 1 / -1;
+            grid-template-columns: subgrid;
+        }
+        .modern-sale #parked-list .parked-entry button:only-child { grid-column: 1; }
+    }
+}
 .modern-sale .parked-entry button[aria-busy=true] { cursor: progress; }
 .modern-sale #park-cart { inline-size: min(28em,95vw); overflow-wrap: anywhere; }
 .modern-sale #hold-adjustments:not(:empty) { display: grid; gap: 6px; }
@@ -958,7 +1002,7 @@
     gap: 4px 12px; min-inline-size: 0; min-block-size: 44px; text-align: start;
 }
 .modern-sale #hold-adjustments button:is(:hover,:focus-visible) { background: var(--soft); }
-.modern-sale #parked-list small { display: block; margin-block-start: 4px; }
+.modern-sale #parked-list small { display: block; margin-block-start: 2px; font-weight: 400; font-size: .875em; }
 .modern-sale #parked-list footer { margin-block-start: 10px; }
 
 .modern-sale :is(#resume-hold,#parked-list) :is(li,p,button) { max-inline-size:100%; overflow-wrap:anywhere; }
@@ -1035,6 +1079,7 @@
 .modern-sale #parked-list:has(> #check-held-cash:not([hidden])) > p:first-of-type { display: none; }
 .modern-sale #parked-list > #check-held-cash { grid-row: 2; min-block-size: 44px; margin-block: 6px 10px; }
 .modern-sale #parked-list > input { grid-row: 3; width:100%; min-inline-size:0; min-height:44px; }
+.modern-sale #parked-list:dir(rtl) > input:placeholder-shown { direction: rtl; }
 .modern-sale #parked-list > [aria-live] { grid-row: 4; margin-block:12px 6px; }
 .modern-sale #parked-list > div { grid-row: 5; overflow: auto; padding: 5px; scroll-padding-block: 8px; }
 .modern-sale #parked-list > div:not(:empty) { border-block-end: var(--edge); }
@@ -1053,6 +1098,25 @@
     .modern-sale #resume-hold :is(dt,dd):nth-last-child(-n+2) { padding-block:6px; font-size:1.06em; }
     .modern-sale #resume-hold #adjust-held { margin-block-end:0; }
     .modern-sale #resume-hold footer { gap:8px; }
+}
+@media (max-width:480px), (max-height:480px) {
+    .modern-sale #parked-list[open] { max-height: 96dvh; padding: 12px; }
+    .modern-sale #parked-list footer button { padding-inline: 8px; }
+    .modern-sale #parked-list footer { gap: 6px; margin-block-start: 6px; }
+    .modern-sale #parked-list > h2 { font-size: 1.15em; margin-block: 0; }
+    .modern-sale #parked-list > p { margin-block: 4px; }
+}
+@media (min-width: 34em) and (max-height:480px) {
+    .modern-sale #parked-list[open] {
+        grid-template-columns: minmax(0,1fr) fit-content(40%);
+        grid-template-rows: auto auto minmax(0,1fr) auto;
+        gap: 6px 12px;
+    }
+    .modern-sale #parked-list > :is(p:first-of-type,#check-held-cash) { grid-area: 1 / 2; margin: 0; }
+    .modern-sale #parked-list > input { grid-area: 2 / 1; }
+    .modern-sale #parked-list > [aria-live] { grid-area: 2 / 2; align-self: center; }
+    .modern-sale #parked-list > div { grid-area: 3 / 1 / 4 / -1; }
+    .modern-sale #parked-list > footer { grid-area: 4 / 1 / 5 / -1; }
 }
 .modern-sale #hide-parked { border-color: currentColor; }
 
