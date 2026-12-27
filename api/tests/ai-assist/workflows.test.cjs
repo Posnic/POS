@@ -48012,7 +48012,7 @@ test('sales grouping replies use only the last offered choices, outlet and perio
     assert.equal(row.intent,intent,word+' / '+row.answer);
     assert.equal(row.period,period,word);
     if(intent==='outlet_comparison'){
-      assert.equal(row.answer,'Sales by outlet · '+period+'\n1 assigned outlet. Unsynced sales excluded.');
+      assert.equal(row.answer,'Sales by outlet · '+period+'\n1 assigned outlet · excludes unsynced sales.');
       assert.match(row.presentations[0].note,/partial returns.*Fully returned.*outlet currency/);
     }
     if(word==='customer')assert.deepEqual(row.presentation.rows,[['Yesterday shopper','INR 320.00',1]]);

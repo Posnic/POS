@@ -482,7 +482,7 @@ function answer(result, period) {
       ]);
   }
   return {
-    answer: `Sales by outlet · ${windowLabel}\n${outletCount} assigned outlet${outletCount === 1 ? '' : 's'}. Unsynced sales excluded.`,
+    answer: `Sales by outlet · ${windowLabel}\n${outletCount} assigned outlet${outletCount === 1 ? '' : 's'} · excludes unsynced sales.`,
     presentations: [...tables.values()],
     metrics: result.outlets.map((row) => ({
       label: `${row.outlet} (${row.currency || 'Currency not configured'})`,
