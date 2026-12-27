@@ -39944,7 +39944,7 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
 
 test('community invoice search offers directions without asking for a phone number', async () => {
   cloud = false;
-  for (const question of ['Find an invoice', 'Find invoice by phone number']) {
+  for (const question of ['Find an invoice', 'Find invoice by phone number', 'Find invoice number INV-72']) {
     const reply = await ask(question);
     assert.equal(reply.intent, 'help');
     assert.match(reply.answer, /^Open Invoices/);

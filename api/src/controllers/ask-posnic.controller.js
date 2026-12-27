@@ -3730,7 +3730,10 @@ class AskPosnicController {
             preferences,
             req.body?.client
           );
-        if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
+        if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'number')
+          data.answer =
+            'Open Invoices and search by invoice number.\nIf you have a receipt number, search Sales History instead.';
+        else if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
           data.answer =
             'Open Sales History and check unpaid and partially paid bills.\nFor a linked invoice, use its invoice number to record payment.';
         else if (data.cloud_offer === 'signup' && invoiceRequest)
