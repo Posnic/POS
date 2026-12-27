@@ -184,9 +184,14 @@
         var factor=Math.min(3.65,294/w,h?340/h:4), scale=(output?.scale || 100)/100;
         var preview=row.find('.receipt-live').prop('hidden',false);
         preview.find('[data-width-guide]').text(w+' mm');
-        preview.find('[data-paper-sample]').css({width:w*factor+'px',height:h?h*factor+'px':'auto',
-            padding:[m.top+y,m.right+x,m.bottom+y,m.left+x].map(function(n){return n*factor+'px';}).join(' '),
-            fontSize:Math.max(5,3.5*factor*scale)+'px'});
+        // These are CSS dimensions, not measured content sizes. jQuery's width
+        // and height hooks force layout even while printer settings are hidden.
+        preview.find('[data-paper-sample]').each(function () {
+            this.style.width = w * factor + 'px';
+            this.style.height = h ? h * factor + 'px' : 'auto';
+            this.style.padding = [m.top+y,m.right+x,m.bottom+y,m.left+x].map(function(n){return n*factor+'px';}).join(' ');
+            this.style.fontSize = Math.max(5,3.5*factor*scale) + 'px';
+        });
         var content=preview.find('[data-sample-body]').css({color:output?.colour==='colour'?'#0563ba':'#1d2834',
             background:output?.colour==='colour'&&output.background?'#eff7ff':'white'});
         preview.find('[data-cut-guide]').text(h ? (content[0].offsetHeight > (h-m.top-m.bottom-y*2)*factor ? 'Sample exceeds one page' : h+' mm · Page edge') :
@@ -378,7 +383,10 @@
         if(!dimensions) return;
         var panel=fields.closest('[data-print-panel]');
         panel.find('[data-sheet-dimensions]').text(sheets[size]+' · '+dimensions.join(' × ')+' mm');
-        panel.find('.sheet-sample').css({width:dimensions[0]*0.82+'px',aspectRatio:dimensions.join(' / ')});
+        panel.find('.sheet-sample').each(function () {
+            this.style.width = dimensions[0] * 0.82 + 'px';
+            this.style.aspectRatio = dimensions.join(' / ');
+        });
     }
     function purchasePreview(host) {
         var size=host.find('[data-purchase="paperSize"]').val();

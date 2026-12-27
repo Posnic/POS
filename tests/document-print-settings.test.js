@@ -131,6 +131,31 @@ function page(t, desktop = true) {
   return { w, $, store, settings: w.PosnicPro.printSettings, saved: () => clone(saved) };
 }
 
+test('hidden receipt and sheet previews size without reading computed styles', async t => {
+  const p = page(t);
+  p.$('#document-print-settings').hide();
+  const computed = p.w.getComputedStyle;
+  let reads = 0;
+  p.w.getComputedStyle = function (el, ...args) {
+    if (el.matches('[data-paper-sample],.sheet-sample')) reads++;
+    return computed.call(this, el, ...args);
+  };
+  await p.settings.mount({ invoices_enable: true, quotes_enable: true });
+  const roll = p.$('[data-paper-sample]')[0].style;
+  assert.equal(roll.width, '292px');
+  assert.equal(roll.height, 'auto');
+  assert.equal(roll.paddingLeft, '14.6px');
+  assert.equal(roll.paddingRight, roll.paddingLeft);
+  assert.equal(roll.fontSize, '12.775px');
+  const sheets = p.$('.sheet-sample');
+  assert.equal(sheets[0].style.width, '172.2px');
+  assert.equal(sheets[0].style.aspectRatio, '210 / 297');
+  assert.equal(sheets[1].style.aspectRatio, '215.9 / 279.4');
+  p.$('[data-profile="invoice"] [data-setting="paper"]').val('a5').trigger('change');
+  assert.equal(sheets[0].style.aspectRatio, '148 / 210');
+  assert.equal(reads, 0);
+});
+
 test('invoice and quotation controls appear only for enabled features and update without reload', async (t) => {
   const p = page(t);
   for (const off of [false, 'false', undefined, null]) {
