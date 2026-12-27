@@ -1470,7 +1470,12 @@ class AskPosnicController {
         ...creditRequest,
         branch: String(req.tenantContext.branchId),
       };
-      if (creditChoice && (creditRequest.kind === 'menu' || communityPurchases)) {
+      const unverifiedCloud =
+        !req.assistAccess.cloud && !communityPurchases && req.assistAccess.state !== 'expired';
+      if (
+        creditChoice &&
+        (creditRequest.kind === 'menu' || communityPurchases || unverifiedCloud)
+      ) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
             .status(403)
@@ -2304,7 +2309,7 @@ class AskPosnicController {
                       : 'check stock received in chat'
               ),
             };
-        if (movement?.direction === 'damage' && data.cloud_offer === 'signup')
+        if (movement?.direction === 'damage' && (data.cloud_offer === 'signup' || unverifiedCloud))
           data.answer = stockMovements.canRead(req)
             ? 'Open Stock Logs and choose the date range.\nCheck damage entries and their notes for the affected items.'
             : 'Ask your shop admin for access to Stock Logs.';
@@ -3066,25 +3071,23 @@ class AskPosnicController {
           : op?.currency
             ? op.currency + ' ' + op.amount
             : '';
-        if (op?.kind === 'create' && (op.exclusive || op.inclusive))
+        if (op?.kind === 'create' && (op.exclusive || op.inclusive)) {
+          const reason =
+            state === 'expired'
+              ? 'Nothing was added. Cloud has expired.\n'
+              : state === 'community'
+                ? 'Nothing was added. '
+                : 'Nothing was added. Cloud access is unverified.\n';
           answer =
-            'Nothing was added. Open Inventory → Items and search for “' +
-            op.name +
-            '” first. If it is new, enter ' +
-            manualPrice +
-            ' as the selling price and select the applicable ' +
-            (op.exclusive ? 'exclusive' : 'inclusive') +
-            ' tax. ' +
-            answer;
-        if (state === 'community' && op?.kind === 'create' && (op.exclusive || op.inclusive))
-          answer =
-            'Nothing was added. In Items, check “' +
+            reason +
+            'In Items, check “' +
             op.name +
             '” first. If new, use ' +
             manualPrice +
             ' with ' +
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax.';
+        }
         if (
           state === 'community' &&
           op?.kind === 'create' &&
