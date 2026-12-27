@@ -1505,8 +1505,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             ? (quote.printRequested?receiptAction(t,!!savedPreview):t('lang_finish','Complete sale'))
             : selected ? (due?'Confirm wallet and cash':'Confirm wallet') : cashText.confirm;
         if(manual){
-            get('#cash-title').textContent='Record payments';
-            confirm.textContent=t('lang_modern_confirm_payments','Confirm payments');
+            get('#cash-title').textContent=split.labels.title;
+            confirm.textContent=split.labels.confirm;
             if(!manual.allocation){
                 confirm.disabled=true;
                 return;
@@ -1556,7 +1556,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             !Number.isFinite(total) || total<0 || (draft.quote_price_honoured && total!==q.total))
             throw Error(t('lang_modern_quote_mismatch','The quotation cannot match this cart. Your cart is unchanged.'));
         const label=[q.number,draft.quote_price_honoured?'':t('lang_expired','Expired')+' · '+money(q.total),
-            draft.customer_id?draft.customer_name:walkIn].filter(Boolean).join(' · ');
+            draft.customer_id?draft.customer_name:walkIn].filter(Boolean).map(value=>'\u2068'+value+'\u2069').join(' · ');
         const tender=approval=>{
             if(!active() || occupied())return;
             quote={draft,pricing,total,key:crypto.randomUUID(),approval,fromQuotation,label,done};
@@ -1587,7 +1587,16 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
         if(seller)quote.sellerCode=seller.value();
-        get('#cash p').textContent = [quote.label || customerLabel(),sellerLabel(seller?.label()),registerName].filter(Boolean).join(' · ');
+        // Keep each role with its name when the document and the till use different scripts.
+        const identity=get('#cash p');
+        identity.replaceChildren();
+        for(const text of [quote.label || customerLabel(),sellerLabel(seller?.label()),registerName]){
+            if(!text)continue;
+            if(identity.childNodes.length)identity.append(' · ');
+            const group=document.createElement('bdi');
+            group.textContent=text;
+            identity.append(group);
+        }
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>

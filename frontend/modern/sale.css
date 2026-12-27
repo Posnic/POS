@@ -802,7 +802,11 @@
 .modern-sale #points-result:empty { display:none; }
 .modern-sale #points-result { font-weight:600; }
 
-.modern-sale #cash :is(#pay-later,#use-wallet,#split-toggle) { margin-block-end: 8px; width: 100%; }
+.modern-sale #cash :is(#pay-later,#use-wallet,#split-toggle) {
+    margin-block-end: 8px;
+    width: 100%;
+    -webkit-tap-highlight-color: transparent;
+}
 .modern-sale #cash[open]:has(#split-panel:not([hidden])) {
     display:flex;
     flex-direction:column;

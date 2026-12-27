@@ -259,6 +259,7 @@ async function run(){
             console.log('One sale module per cold load, 503 retry and four locales passed');
             return;
         }
+        if(process.argv.includes('--quote-split-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
         if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due') || process.argv.includes('--scan-draft'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);
@@ -282,6 +283,11 @@ async function run(){
         }
         if(counterInvoices){
             await counterInvoices.exercise(page,fixture,session,invoices);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--quote-split')){
+            await require('./quote-split.cjs').exercise(page,fixture,session);
             assert.deepEqual(errors,[]);
             return;
         }

@@ -1,14 +1,23 @@
+import { splitLabels } from './layout.labels.mjs';
+
 // Cash handed over is separate from the net tender. The service verifies change.
 export function tenderAmounts(locale, precision) {
     const format = new Intl.NumberFormat(locale, {useGrouping:false,
         minimumFractionDigits:precision, maximumFractionDigits:precision}).format;
     const digits = new Intl.NumberFormat(locale);
-    const numerals = Array.from({length:10}, (_,i)=>digits.format(i));
+    // A till keyboard can use Arabic or Persian digits even when the browser
+    // formats this locale with Latin digits. Never strip grouping separators.
+    const numerals = new Map();
+    for(let i=0;i<10;i++){
+        numerals.set(digits.format(i),String(i));
+        numerals.set(String.fromCharCode(0x660+i),String(i));
+        numerals.set(String.fromCharCode(0x6f0+i),String(i));
+    }
     const decimal = digits.formatToParts(1.1).find(part=>part.type==='decimal').value;
     const scale = 10**precision;
     function parse(value) {
-        const raw = Array.from(value.trim(), c=>numerals.includes(c)?String(numerals.indexOf(c)):c)
-            .join('').replace(decimal,'.');
+        const raw = Array.from(value.trim(), c=>numerals.get(c) ?? c)
+            .join('').replace(decimal,'.').replace('٫','.');
         if (!/^[0-9]+(?:[.][0-9]+)?$/.test(raw)) return null;
         const [whole,fraction=''] = raw.split('.');
         if (fraction.length>precision) return null;
@@ -76,6 +85,7 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
     const note=panel.querySelector('small');
     const fields=panel.querySelector('div');
     const inputs=new Map();
+    const labels=splitLabels(t);
     on(toggle,'click',()=>{
         panel.hidden=!panel.hidden;
         toggle.setAttribute('aria-expanded',String(!panel.hidden));
@@ -84,6 +94,7 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
     });
     on(fields,'input',refresh);
     return {
+        labels,
         reset(methods) {
             inputs.clear();
             fields.replaceChildren();
@@ -108,15 +119,15 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
                 panel.hidden=true;
                 toggle.setAttribute('aria-expanded','false');
             }
-            toggle.textContent=panel.hidden?t('lang_modern_other_methods','Other payment methods'):due<=0?t('lang_modern_wallet_only','Use wallet only'):t('lang_modern_cash_instead','Use cash instead');
+            toggle.textContent=panel.hidden?labels.other:due<=0?t('lang_modern_wallet_only','Use wallet only'):labels.cash;
             if(panel.hidden) return null;
             const rows=Array.from(inputs,([method,input])=>[method,input.value]);
             const result=allocateTender(rows,due,amounts,scale);
             for(const [method,input] of inputs)
                 input.setAttribute('aria-invalid',String(method===result.invalid));
-            note.textContent=result.invalid ? t('lang_modern_invalid_method','Check the amount for {method}.').replace('{method}',()=> '\u2068'+tenderLabel(t,result.invalid)+'\u2069') :
-                result.excess ? t('lang_modern_reduce_payments','Reduce payments by {amount}.').replace('{amount}',()=>money(result.excess)) :
-                t('lang_modern_record_only','Enter payments already taken. This screen won’t charge a card.');
+            note.textContent=result.invalid ? labels.invalid.replace('{method}',()=> '\u2068'+tenderLabel(t,result.invalid)+'\u2069') :
+                result.excess ? labels.excess.replace('{amount}',()=>money(result.excess)) :
+                labels.note;
             return result;
         },
         lock(value) {

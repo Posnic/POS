@@ -206,6 +206,37 @@ test('sale modes keep a complete translatable heading when the operator switches
   w.close();
 });
 
+test('tender input accepts alternate keypads without guessing grouping or precision', async () => {
+  const { tenderAmounts,allocateTender } = await import('../frontend/modern/tender.mjs');
+  for(const locale of ['ar','ar-EG','ar-u-nu-latn','fa','ta','en-US']){
+    const amounts=tenderAmounts(locale,2);
+    for(const raw of ['٣٠٫٢٥','۳۰٫۲۵','30.25',amounts.format(30.25)])
+      assert.equal(amounts.parse(raw),3025);
+    for(const raw of ['٣٬٠٠٠','۳٫۲.۵','٣٠٫٢٥١','٢-','١٫٢٫٣','1,000'])
+      assert.equal(amounts.parse(raw),null);
+    assert.equal(amounts.change('٦٠٫٠٠',50),10);
+    assert.deepEqual(allocateTender([['Upi','٣٠٫٠٠']],80,amounts,100).allocation,{Cash:50,Upi:30});
+  }
+  assert.equal(tenderAmounts('ar',0).parse('١٫٢'),null);
+  assert.equal(tenderAmounts('ar',3).parse('١٫٢٣٤'),1234);
+});
+
+test('split payment labels preserve amounts and method names in each checkout language', async () => {
+  const { splitLabels } = await import('../frontend/modern/layout.labels.mjs');
+  const tokens = text => (text.match(/\{\w+\}/g) || []).sort();
+  const { context } = require('./tools/i18n-coverage').keysUsed();
+  for (const { code } of config.LANGUAGES) {
+    const pack = code === 'en' ? english : require('../languages/' + code + '.json');
+    splitLabels((key, fallback) => {
+      assert.ok(context.has(key), key);
+      assert.equal(english[key], fallback, key);
+      assert.ok(pack[key]?.trim(), code + ' ' + key);
+      assert.deepEqual(tokens(pack[key]), tokens(fallback), code + ' ' + key);
+      return pack[key];
+    });
+  }
+});
+
 test('return controls and recovery warnings preserve translated amounts', async () => {
   const { refundLabels } = await import('../frontend/modern/refund.labels.mjs');
   const tokens = value => (value.match(/\{\w+\}/g) || []).sort();

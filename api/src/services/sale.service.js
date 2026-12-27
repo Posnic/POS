@@ -704,6 +704,18 @@ const processSale = async (
     if (data.customer_id && !pricingCustomer && !customerPlan?.pending) {
       return { status: false, message: 'Choose a customer available in this outlet.' };
     }
+    // Resolve the name using the same outlet and sharing rules as pricing.
+    // Preserve the original quote. Never trust a stale receipt name on submit.
+    if (sourceReview || (preview && context.reviewQuoteBuyer)) {
+      const name = String(pricingCustomer?.name || '').trim();
+      if ((data.customer_id && !name) || (sourceReview && data.customer_name !== name))
+        return {
+          status: false,
+          data: missingItemOutcome,
+          message: 'The quotation changed. Review it before continuing.',
+        };
+      if (preview) data.customer_name = name;
+    }
     const gstPlace = require('../helpers/gst-place');
     const supplierState = context.branchState || pricingBranch.state || '';
     if (pricingBranch.indian_gst === 'gst_on') gstPlace.validate(data);
@@ -1570,6 +1582,7 @@ const processSale = async (
         require('../utils/currency').counterPolicy(counterBranch).currencyDigits
       );
     }
+    if (preview && context.reviewQuoteBuyer) decisionPricing.quoteBuyerName = data.customer_name;
     if (preview && pointsOffer) decisionPricing.pointsOffer = pointsOffer;
     if (preview && loyalty) decisionPricing.loyalty = loyalty;
     if (preview) return { status: true, data: decisionPricing };

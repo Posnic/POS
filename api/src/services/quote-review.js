@@ -83,7 +83,6 @@ async function prepare(scope, access, ref) {
       source_quote_revision: ref.revision,
       quote_price_honoured: promised,
       customer_id: String(doc.customer_id || ''),
-      customer_name: doc.customer_name || '',
       extra_discount: promised ? doc.discount?.computed || 0 : 0,
       extra_discount_type: 'price',
       dine_type: '',

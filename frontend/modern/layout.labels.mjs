@@ -27,6 +27,18 @@ export function cashLabels(t) {
     };
 }
 
+export function splitLabels(t) {
+    return {
+        title:t('lang_payment_details_2', 'Payment details'),
+        other:t('lang_modern_other_methods', 'Other payment methods'),
+        cash:t('lang_modern_cash_instead', 'Use cash instead'),
+        invalid:t('lang_modern_invalid_method', 'Check the amount for {method}.'),
+        excess:t('lang_modern_reduce_payments', 'Reduce payments by {amount}.'),
+        note:t('lang_modern_record_only', 'Enter payments already taken. This screen won’t charge a card.'),
+        confirm:t('lang_modern_confirm_payments', 'Confirm payments')
+    };
+}
+
 export function customerLabels(t) {
     return {
         save:t('lang_save_title','Save'),

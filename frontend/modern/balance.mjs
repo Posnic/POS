@@ -75,7 +75,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         remainder.hidden=!valid || !manual?.allocation;
         remainder.textContent=manual?.allocation ? cashDue+' · '+money(manual.cash) : '';
         action.disabled=loading || !valid || !!(manual && !manual.allocation);
-        action.textContent=(manual ? t('lang_modern_confirm_payments','Confirm payments') : t('lang_modern_confirm_cash','Confirm cash'))+(valid?' '+money(attempt.amount):'');
+        action.textContent=(manual ? split.labels.confirm : t('lang_modern_confirm_cash','Confirm cash'))+(valid?' '+money(attempt.amount):'');
     }
     let source;
     function open(sale,changed){
