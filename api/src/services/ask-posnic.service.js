@@ -622,6 +622,7 @@ function intentFrom(question) {
   if (activity) return activity;
   const review = require('./ai-assist-reversal-review').intentFrom(question);
   if (review) return review;
+  if (require('./ai-assist-customer-matches').accountName(question)) return 'customer_exists';
   if (require('./ai-assist-customer-matches').matches(question)) return 'customer_matches';
   if (
     /\b(?:cashiers?|employees?|staff|salespeople|salesperson|team)\b/i.test(question) &&
