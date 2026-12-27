@@ -425,7 +425,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             cancel.focus();
         };
     }
-    async function recordInvoice(id,payment,issuing=false,format=amount){
+    async function recordInvoice(id,payment,issuing=false,format=amount,context=[]){
         if(back.disabled || !panel.open)return;
         back.disabled=close.disabled=true;
         const request=begin();
@@ -454,10 +454,16 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 retry.textContent=t('lang_reload','Reload');
                 again=()=>showDocument(id);
             }else{
+                if(uncertain){
+                    for(const part of context){
+                        if(status.childNodes.length)status.append(' · ');
+                        status.append(node('bdi',part));
+                    }
+                }
                 alert.textContent=uncertain?t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.'):
                 t('lang_invoice_review_again','Payment not confirmed. Reload and check the invoice before continuing.');
                 retry.textContent=uncertain && !payment.checkOnly?t('lang_check_status','Check payment status'):t('lang_reload','Reload');
-                again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true},false,format):()=>showDocument(id);
+                again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true},false,format,context):()=>showDocument(id);
             }
             retry.hidden=false;
             retry.focus();
@@ -730,6 +736,7 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
                 offerDraft(q);
             }
             else if(Number.isFinite(q.balance)){
+                if(q.items.length<6)lines.className='invoice-amounts';
                 if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
                 row(t('lang_paid','Paid'),q.paid);
                 row(q.linkedSale?.changed?t('lang_invoice_saved_balance','Previous invoice balance'):t('lang_balance_due_2','Balance due'),q.balance);
@@ -800,7 +807,8 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             }
             if(invoices && (q.collectible || q.check))offerInvoicePayment({
                 q,detail,branchCountry,t,amount,amounts,node,onEdit:()=>{status.textContent='';},
-                record:payment=>recordInvoice(id,payment,false,amount)
+                record:payment=>recordInvoice(id,payment,false,amount,
+                    [buyer(q),amount(payment.amount??q.check?.amount)].filter(Boolean))
             });
             status.textContent='';
             detail.hidden=false;
@@ -937,19 +945,21 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
         load(page);
     });
     on(close,'click',()=>panel.close());
-    on(back,'click',returnToList);
+    function stepBack(){
+        if(back.disabled)return;
+        const previous=detail.querySelector('#invoice-revise,#invoice-cancel-payment,#invoice-keep-draft,#invoice-cancel-issue');
+        if(previous)previous.click();
+        else returnToList();
+    }
+    on(back,'click',stepBack);
     // Navigate one level per keypress, even after repeated native close
     // requests would stop being cancellable.
     on(panel,'keydown',event=>{
-        if(event.key!=='Escape' || event.defaultPrevented || back.hidden)return;
+        if(event.key!=='Escape' || event.defaultPrevented || event.isComposing || back.hidden)return;
         event.preventDefault();
-        if(!back.disabled && !event.repeat){
-            const keep=get('#invoice-keep-draft');
-            if(keep)keep.click();
-            else returnToList();
-        }
+        if(!event.repeat)stepBack();
     });
-    on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();returnToList();}});
+    on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();stepBack();}});
     on(panel,'close',()=>{
         finder.hide();
         generation++;

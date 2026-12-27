@@ -1804,6 +1804,31 @@
     padding-block:12px; border-block-start:var(--edge); overflow-wrap:anywhere;
 }
 .modern-sale #invoice-browser .invoice-payment > :is(form,dl,p,strong,label) { flex:1 1 100%; min-width:0; }
+.modern-sale #invoice-browser.invoice-lookup .qb-detail dl.invoice-amounts {
+    grid-template-columns:minmax(0,1fr) fit-content(52%);
+    gap:8px 0;
+    margin-block:10px;
+}
+.modern-sale #invoice-browser.invoice-lookup .invoice-amounts :is(dt,dd) {
+    padding:0;
+    overflow-wrap:anywhere;
+    font-variant-numeric:tabular-nums;
+}
+.modern-sale #invoice-browser.invoice-lookup .invoice-amounts dd { padding-inline-start:12px; }
+.modern-sale #invoice-browser.invoice-lookup .invoice-amounts :is(dt,dd):nth-last-child(-n+2) {
+    border-block-start:var(--edge);
+    padding-block-start:8px;
+    font-size:1.05em;
+}
+.modern-sale #invoice-browser .invoice-payment #invoice-amount-error:empty { display:none; }
+@media(max-width:520px) {
+    .modern-sale #invoice-browser .invoice-payment form:has(#invoice-received) {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:10px;
+    }
+    .modern-sale #invoice-browser .invoice-payment form:has(#invoice-received) label { grid-column:1/-1; }
+    .modern-sale #invoice-browser .invoice-payment button { overflow-wrap:anywhere; white-space:normal; }
+}
 .modern-sale #invoice-browser .invoice-payment > label { display:grid; gap:6px; }
 .modern-sale #invoice-cancel-note { width:100%; min-width:0; }
 .modern-sale #invoice-browser .invoice-payment dl { grid-template-columns:minmax(0,1fr) minmax(0,auto); margin-block:0; }

@@ -150,6 +150,111 @@ exports.exercise = async (
         assert.equal(String(sale.customer_id), String(buyer));
         if (branch.sales_team_enable) assert.equal(sale.salesperson_credit.code, 'S014');
         assert.equal((await items.findOne({ _id: product._id })).available_quantity, --stock);
+        if (label === 'down') {
+          if (!capture) await page.setViewport({ width: 360, height: 740 });
+          const start = async () => {
+            await wait('#invoice-receive');
+            await page.focus('#invoice-receive');
+            await press('Enter');
+            await wait('#invoice-received:focus');
+          };
+          const remaining = () => page.$eval('#invoice-remaining', (el) => el.value);
+          const confirm = async () => {
+            await press('Tab');
+            await wait('#invoice-confirm:focus');
+            await press('Enter');
+          };
+          await start();
+          assert.match(await remaining(), /0\.00/);
+          await change('39');
+          assert.equal(await remaining(), '—');
+          await press('Enter');
+          await wait('#invoice-received[aria-invalid=true]');
+          await change('10.25');
+          assert.match(await remaining(), /27\.75/);
+          await press('Tab');
+          await press('Tab');
+          await wait('#invoice-reference:focus');
+          await page.keyboard.type('QA-1025');
+          const visibleInDetail = (selector) =>
+            page.$eval(selector, (el) => {
+              const detail = el.closest('.qb-detail');
+              const bounds = detail.getBoundingClientRect();
+              const field = el.getBoundingClientRect();
+              return (
+                field.top >= bounds.top - 1 &&
+                field.bottom <= bounds.bottom + 1 &&
+                detail.scrollWidth <= detail.clientWidth + 1
+              );
+            });
+          assert.ok(await visibleInDetail('#invoice-browser .qb-detail > strong'));
+          assert.ok(await visibleInDetail('#invoice-review'));
+          await snap('collect');
+          await press('Enter');
+          await wait('#invoice-revise:focus');
+          assert.ok(await visibleInDetail('#invoice-confirm'));
+          await snap('review');
+          await press('Escape');
+          await wait('#invoice-received:focus');
+          assert.equal(await page.$eval('#invoice-reference', (el) => el.value), 'QA-1025');
+          assert.match(await remaining(), /27\.75/);
+          await press('Enter');
+          await wait('#invoice-revise:focus');
+          await confirm();
+          await wait('#invoice-receive');
+          const partial = await ledger.findOne({ ...scope, _id: doc._id });
+          assert.deepEqual(
+            [partial.status, partial.paid_amount, partial.balance, partial.payment_revision],
+            ['partial', 10.25, 27.75, 1]
+          );
+          await snap('partial');
+          assert.ok(await visibleInDetail('#invoice-browser .qb-detail dl dd:last-child'));
+          await start();
+          await press('Escape');
+          await wait('#invoice-receive:focus');
+          await start();
+          await press('Enter');
+          await wait('#invoice-revise:focus');
+          // Drop only the successful reply, then check the existing request.
+          await page.evaluate(() => {
+            const client = window.PosnicPro,
+              post = client.post;
+            client.post = function (options, done, fail) {
+              if (options.url !== 'sales/keyboard-invoice') return post.apply(this, arguments);
+              client.post = post;
+              return post.call(this, options, () => fail({ status: 0 }), fail);
+            };
+          });
+          await confirm();
+          await wait('#invoice-retry:focus');
+          const context = await page.evaluate(
+            () => document.querySelector('#invoice-browser [role=status]').innerText
+          );
+          assert.match(context, /Rounding QA/);
+          assert.match(context, /27\.75/);
+          await snap('recovery');
+          const check = page.waitForRequest(
+            (r) => new URL(r.url()).pathname === '/sales/keyboard-invoice' && r.method() === 'POST'
+          );
+          await press('Enter');
+          const request = JSON.parse((await check).postData());
+          assert.equal(request.action, 'check-payment');
+          assert.equal(request.amount, undefined);
+          await wait('#invoice-browser h2:focus');
+          await wait('#invoice-browser .qb-detail dl');
+          assert.equal(await page.$('#invoice-receive'), null);
+          const paid = await ledger.findOne({ ...scope, _id: doc._id });
+          assert.deepEqual(
+            [paid.status, paid.paid_amount, paid.balance, paid.payment_revision],
+            ['paid', 38, 0, 2]
+          );
+          const postedSale = await sales.findOne({ ...scope, _id: sale._id });
+          assert.equal(postedSale.payment_pending, 0);
+          assert.equal((await items.findOne({ _id: product._id })).available_quantity, stock);
+          await snap('paid');
+          console.log('STATE invoice paid 10.25 + 27.75, recovered by status, two payments');
+          if (!capture) await page.setViewport({ width: 1366, height: 768 });
+        }
         await click('#invoice-browser .qb-head button:last-child');
         await page.waitForSelector('#invoice-browser:not([open])');
         console.log(

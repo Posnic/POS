@@ -25,6 +25,7 @@ export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,nod
     const received=t('lang_amount_received','Amount received');
     const due=t('lang_balance_due_2','Balance due');
     const save=t('lang_record_payment','Record payment');
+    const remaining=t('lang_invoice_after_payment',t('lang_captain_remaining_balance','Remaining balance'));
     if(q.check){
         const check=button('resume',checkLabel,()=>record({request_id:q.check.request_id,checkOnly:true}));
         section.append(node('strong',pending),node('p',[methods.get(q.check.method),amount(q.check.amount)].filter(Boolean).join(' · ')),check);
@@ -56,7 +57,22 @@ export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,nod
     error.id='invoice-amount-error';
     error.setAttribute('role','alert');
     input.setAttribute('aria-describedby',error.id);
-    input.oninput=()=>{error.textContent='';input.removeAttribute('aria-invalid');};
+    const balance=Math.round(q.balance*scale);
+    const projection=node('output','');
+    projection.id='invoice-remaining';
+    projection.setAttribute('for',input.id);
+    projection.setAttribute('aria-label',remaining);
+    projection.setAttribute('aria-live','polite');
+    projection.setAttribute('aria-atomic','true');
+    const projectedLabel=node('dt',remaining);
+    const projectedValue=node('dd','');
+    projectedValue.append(projection);
+    input.oninput=()=>{
+        error.textContent='';
+        input.removeAttribute('aria-invalid');
+        const minor=amounts.parse(input.value);
+        projection.value=minor>0 && minor<=balance ? amount((balance-minor)/scale) : '—';
+    };
     const review=node('button',t('lang_review_title','Review'));
     review.id='invoice-review';
     review.type='submit';
@@ -76,9 +92,11 @@ export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,nod
         onEdit?.();
         // Keep the buyer and amount in sight on a narrow till, even with
         // larger type or a validation message. The header keeps the invoice ID.
-        const balance=node('dl','');
-        balance.append(node('dt',due),node('dd',amount(q.balance)));
-        detail.replaceChildren(detail.firstElementChild,balance,section);
+        const totals=node('dl','');
+        totals.className='invoice-amounts';
+        totals.append(node('dt',due),node('dd',amount(q.balance)),projectedLabel,projectedValue);
+        input.oninput();
+        detail.replaceChildren(detail.firstElementChild,totals,section);
         detail.scrollTop=0;
         section.replaceChildren(fields);
         input.focus();
@@ -88,7 +106,6 @@ export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,nod
     fields.onsubmit=event=>{
         event.preventDefault();
         const minor=amounts.parse(input.value);
-        const balance=Math.round(q.balance*scale);
         if(!(minor>0) || minor>balance){
             error.textContent=minor>balance?due+' · '+amount(q.balance):
                 t('lang_enter_a_valid_amount','Enter a valid amount.');
@@ -100,10 +117,17 @@ export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,nod
         }
         const payment={amount:minor/scale,method:method.value,reference:reference.value.trim(),
             expectedBalance:q.balance,paymentReview:q.paymentReview,revision:q.revision,request_id:crypto.randomUUID()};
+        projectedLabel.remove();
+        projectedValue.remove();
         const summary=node('dl','');
+        summary.className='invoice-amounts';
         for(const [name,value] of [[methods.get(payment.method),amount(payment.amount)],
-            [t('lang_reference_title','Reference'),payment.reference],[t('lang_invoice_after_payment','Balance after payment'),amount((balance-minor)/scale)]]){
-            if(value)summary.append(node('dt',name),node('dd',value));
+            [t('lang_reference_title','Reference'),payment.reference],[remaining,amount((balance-minor)/scale)]]){
+            if(value){
+                const field=node('dd','');
+                field.append(node('bdi',value));
+                summary.append(node('dt',name),field);
+            }
         }
         const revise=button('revise',t('lang_back_to_editing','Back to editing'),edit);
         const confirm=button('confirm',save,()=>record(payment));
