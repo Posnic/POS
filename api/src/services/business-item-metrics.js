@@ -37,6 +37,7 @@ function readOrigin(sale) {
       return_refund_transactions: [],
       items_return_total: 0,
       items: stored.lines.map((line) => ({
+        line_id: line?.lineKey,
         item_id: line?.itemId,
         item_name: line?.name,
         item_unit: line?.unit,
@@ -58,6 +59,63 @@ function readOrigin(sale) {
       fail('invalid_original_items');
   }
   return value;
+}
+
+// Follow the same cumulative, half-up minor-unit split as the till. A
+// multi-product return cannot be apportioned by its undiscounted prices.
+function recordedShares(pricing, digits) {
+  if (!pricing?.receipt) return null;
+  const invalid = () => fail('invalid_item_allocation');
+  if (
+    pricing.version !== 1 ||
+    pricing.currencyDigits !== digits ||
+    !Array.isArray(pricing.receipt) ||
+    pricing.receipt.length > MAX_LINES
+  )
+    invalid();
+  const lines = new Map();
+  let total = 0;
+  for (const part of pricing.receipt) {
+    if (
+      !part?.key ||
+      lines.has(part.key) ||
+      !Number.isSafeInteger(part.units) ||
+      part.units <= 0 ||
+      !Number.isSafeInteger(part.paid) ||
+      part.paid < 0
+    )
+      invalid();
+    total = add(total, part.paid);
+    lines.set(part.key, { ...part, returned: 0 });
+  }
+  if (total !== pricing.paidMinor) invalid();
+  return (facts, amount, returning) => {
+    const seen = new Set();
+    let sum = 0;
+    const allocations = facts.map((line) => {
+      const id = line.lineKey || line.itemId;
+      const part = lines.get(id),
+        units = minorUnits(line.quantity, 3);
+      if (!part || seen.has(id) || (!returning && units !== part.units)) invalid();
+      seen.add(id);
+      let paid = part.paid;
+      if (returning) {
+        const share = (qty) =>
+          Number((BigInt(qty) * BigInt(part.paid) + BigInt(part.units) / 2n) / BigInt(part.units));
+        const next = add(part.returned, units);
+        if (next > part.units || part.product !== line.itemId || part.unit !== line.unit) invalid();
+        paid = share(next) - share(part.returned);
+        part.returned = next;
+      } else {
+        part.product = line.itemId;
+        part.unit = line.unit;
+      }
+      sum = add(sum, paid);
+      return { itemId: line.itemId, amountMinor: paid };
+    });
+    if (sum !== amount || (!returning && seen.size !== lines.size)) invalid();
+    return allocations;
+  };
 }
 
 /** Desktop-only item facts. Throws on incomplete history so a publisher cannot
@@ -85,14 +143,17 @@ function itemSaleContribution(sale, branch) {
       });
     return rows.get(identity);
   };
+  const paidShares = recordedShares(sale.coupon_pricing, branch.currencyDigits);
   function apply(lines, amount, day, returning) {
-    const allocations = allocateItemRevenue(
-      amount,
-      lines.map((line) => ({
-        itemId: line.itemId,
-        grossMinor: minorUnits(line.grossAmount, branch.currencyDigits),
-      }))
-    );
+    const allocations = paidShares
+      ? paidShares(lines, amount, returning)
+      : allocateItemRevenue(
+          amount,
+          lines.map((line) => ({
+            itemId: line.itemId,
+            grossMinor: minorUnits(line.grossAmount, branch.currencyDigits),
+          }))
+        );
     for (const allocation of allocations) {
       const target = row(day, allocation.itemId);
       const field = returning ? 'refundsMinor' : 'billedSalesMinor';

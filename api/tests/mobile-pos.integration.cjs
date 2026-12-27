@@ -3,6 +3,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const output = process.env.MOBILE_TEST_OUTPUT || path.resolve(__dirname, '../../tmp');
 const fs = require('node:fs');
 const rateLimit = require('express-rate-limit');
 const crypto = require('node:crypto');
@@ -208,6 +209,20 @@ test('real password login registers phone and downloads live branch catalogue', 
   assert.deepEqual(snapshot.shop.historyPolicy, { days: 90, maxReceipts: 10000 });
 });
 
+test('branch Quick sale defaults refresh offline grants without silently choosing cash', async () => {
+  const filter={_id:branch._id};
+  const branches=db.collection('branches');
+  const initial=await mobile.bootstrap(req);
+  assert.equal(initial.shop.quickDefaults.method,'cash');
+  try {
+    await branches.updateOne(filter,{$set:{quick_sale_name:'  Lunch  ',quick_sale_method:'Unavailable'}});
+    const current=await mobile.bootstrap(req);
+    assert.notEqual(current.shop.snapshotVersion,initial.shop.snapshotVersion);
+    assert.deepEqual(current.shop.quickDefaults,{name:'Lunch',method:'review'});
+  } finally {
+    await branches.updateOne(filter,{$unset:{quick_sale_name:'',quick_sale_method:''}});
+  }
+});
 test('receipt timezone changes issue a new grant and invalid branch settings stay optional', async () => {
   assert.equal(snapshot.shop.timeZone, 'Asia/Kolkata');
   const setZone = (time_zone) =>
@@ -630,7 +645,7 @@ test(
         .getByRole('img', { name: 'Scan to authorize the selected staff account' })
         .waitFor();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-pos-desktop-setup.png'),
+        path: path.join(output, 'mobile-pos-desktop-setup.png'),
         fullPage: true,
       });
       await page.reload();
@@ -648,7 +663,7 @@ test(
         'Shared branch bank'
       );
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/branch-payments.png'),
+        path: path.join(output, 'branch-payments.png'),
         fullPage: true,
       });
       const branches = db.collection('branches');
@@ -680,7 +695,7 @@ test(
           );
           if (country === 'Singapore')
             await page.screenshot({
-              path: path.resolve(__dirname, '../../tmp/singapore-payments.png'),
+              path: path.join(output, 'singapore-payments.png'),
             });
         }
       } finally {
@@ -782,7 +797,7 @@ test(
       if (process.env.MOBILE_CUSTOMER_LOOKUP === '1')
         assert.equal(saved.customer_name, 'Tea shopper');
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-pos-live-sale.png'),
+        path: path.join(output, 'mobile-pos-live-sale.png'),
       });
       await db.collection('mobile_cloud_capabilities').insertOne({
         _id: 'delivery:' + String(branch.license),
@@ -804,7 +819,7 @@ test(
       assert.equal((await (await delivery).json()).receipts.length, 1);
       await expect(page.getByText('Received in cloud', { exact: true })).toBeVisible();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-cloud-delivery.png'),
+        path: path.join(output, 'mobile-cloud-delivery.png'),
       });
       await page.getByRole('tab', { name: 'Receipts', exact: true }).click();
       await page.getByText('Find an older receipt', { exact: true }).click();
@@ -828,10 +843,10 @@ test(
         assert.equal((await previewResponse).status(), 200);
         process.stdout.write('Exchange review ms ' + (Date.now() - started) + '\n');
         await expect(page.getByText('Even exchange', { exact: true })).toBeVisible();
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/exchange-preview.png') });
+        await page.screenshot({ path: path.join(output, 'exchange-preview.png') });
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Exchange recorded/)).toBeVisible();
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/exchange-saved.png') });
+        await page.screenshot({ path: path.join(output, 'exchange-saved.png') });
       } else if (process.env.MOBILE_CASH_RETURNS === '1') {
         await page.getByTestId('return-open').click({ timeout: 5000 });
         await page.getByTestId('return-qty-0').fill('1');
@@ -843,7 +858,7 @@ test(
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
         await page.screenshot({
-          path: require('node:path').resolve(__dirname, '../../tmp/mobile-return-saved.png'),
+          path: path.join(output, 'mobile-return-saved.png'),
         });
       }
       if (process.env.MOBILE_EXCHANGE === '1' || process.env.MOBILE_CASH_RETURNS === '1') {
@@ -860,7 +875,7 @@ test(
         assert.equal(sale.actor, req.user.name || req.user.username);
       }
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/mobile-server-receipt.png'),
+        path: path.join(output, 'mobile-server-receipt.png'),
       });
       // Web preview intentionally never persists bearer/PIN secrets. Reload with
       // API/image access unavailable verifies the durable non-secret image cache.
@@ -2044,6 +2059,153 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   assert.equal(await stock(), before + 1);
 });
 
+test('four tenders preserve two card payments, replay, history and printed amounts', async () => {
+  const branches = db.collection('branches'),
+    scope = { _id: branch._id },
+    old = await branches.findOne(scope);
+  const methods = db.collection('payment_method');
+  const ids = ['Cash', 'Card', 'Bank Transfer'].map(() => new ObjectId());
+  try {
+    await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+    await methods.insertMany(
+      ['Cash', 'Card', 'Bank Transfer'].map((payment_field, i) => ({
+        _id: ids[i],
+        branch_id: branch._id,
+        license: branch.license,
+        payment_field,
+        enabled: true,
+      }))
+    );
+    const { shop } = await mobile.bootstrap(req);
+    const rows = ['cash', 'card', 'transfer', 'card'].map((kind, i) => {
+      const m = shop.tenderMethods.find((m) => m.kind === kind);
+      const applied = [300, 1000, 600, 200][i];
+      return {
+        id: crypto.randomUUID(),
+        methodId: m.id,
+        kind,
+        label: m.label,
+        received: applied,
+        applied,
+        change: 0,
+        reference: i ? 'test-' + i : '',
+      };
+    });
+    const paid = sale({
+      receipt: 'four-tenders',
+      snapshotVersion: shop.snapshotVersion,
+      payment: { method: 'multiple', rows },
+    });
+    const send = (sale) => mobile.ingest({ ...req, body: { sale, idempotencyKey: sale.id } });
+    const modified = (data) =>
+      send({
+        ...paid,
+        payment: { method: 'multiple', rows: [...rows.slice(0, 3), { ...rows[3], ...data }] },
+      });
+    await assert.rejects(modified({ reference: 'test-1' }), /references/);
+    await assert.rejects(modified({ received: 201, change: 1 }), /amounts/);
+    await assert.rejects(modified({ label: 'Cash' }), /disabled/);
+    await assert.rejects(modified({ applied: 199, received: 199 }), /amounts/);
+    const ack = await send(paid);
+    assert.equal((await send(paid)).serverId, ack.serverId);
+    const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.deepEqual(stored.multi_payment, { Cash: 3, Card: 12, 'Bank Transfer': 6 });
+    assert.equal(stored.mobile_tenders.length, 4);
+    const history = async (multiple) =>
+      (await mobile.receipts({ ...req, query: { q: paid.receipt, multiple } })).receipts;
+    assert.equal((await history('0')).length, 0);
+    assert.deepEqual(
+      (await history('1'))[0].tenders,
+      rows.map(({ label, applied, change }) => ({ label, applied, change }))
+    );
+    const print = await call('/mobile/v1/print-jobs', {
+      id: 'receipt:' + paid.id,
+      saleId: paid.id,
+      document: 'receipt',
+    });
+    assert.equal(print.status, 200);
+    const job = await db.collection('printjobs').findOne({ _id: new ObjectId(print.data.id) });
+    assert.deepEqual(
+      job.payload.payments,
+      rows.map((r) => ({ label: r.label, amount: r.applied / 100 }))
+    );
+    const changeSale = sale({
+      receipt: 'cash-change',
+      snapshotVersion: shop.snapshotVersion,
+      payment: {
+        method: 'multiple',
+        rows: [
+          { ...rows[1], reference: 'other-card', received: 300, applied: 300 },
+          { ...rows[0], received: 2000, applied: 1800, change: 200 },
+        ],
+      },
+    });
+    await send(changeSale);
+    const receipt = await call('/mobile/v1/print-jobs', {
+      id: 'receipt:' + changeSale.id,
+      saleId: changeSale.id,
+      document: 'receipt',
+    });
+    const { payload } = await db.collection('printjobs').findOne({ _id: new ObjectId(receipt.data.id) });
+    assert.equal(payload.change, 2);
+    assert.deepEqual(payload.payments, [
+      { label: 'Card', amount: 3 },
+      { label: 'Cash', amount: 18 },
+    ]);
+    if (payload.receiptDocument) {
+      assert.equal(payload.receiptDocument.received_amount, 23);
+      assert.equal(payload.receiptDocument.change_amount, 2);
+    }
+    const actor = { ...req, user: { ...req.user, access: { sales: { write: true, read: true } } } };
+    const receipts = async (q, cashRows = '1') =>
+      (await mobile.receipts({ ...actor, query: { q, multiple: '1', digital: '1', cashRows } }))
+        .receipts[0];
+    assert.equal((await receipts(changeSale.receipt)).returnJournal, undefined);
+    const cashSale = sale({
+      receipt: 'cash-two-rows',
+      snapshotVersion: shop.snapshotVersion,
+      payment: {
+        method: 'multiple',
+        rows: [
+          rows[0],
+          { ...rows[0], id: crypto.randomUUID(), received: 2000, applied: 1800, change: 200 },
+        ],
+      },
+    });
+    const cashAck = await send(cashSale);
+    assert.equal((await receipts(cashSale.receipt, '0')).returnJournal, undefined);
+    const returns = require('../src/services/mobile-returns');
+    for (let count = 0; count < 2; count++) {
+      const original = await receipts(cashSale.receipt);
+      assert.equal(original.cashRows, true);
+      const body = {
+        journal: original.returnJournal,
+        count,
+        reason: 'Wrong size',
+        selection: [{ key: original.lines[0].returnKey, quantity: 1, damaged: false }],
+      };
+      const review = await returns.preview({ ...actor, body });
+      assert.equal(review.amount, 1050);
+      const confirm = () => returns.confirm({ ...actor, body: { review: review.review } });
+      const outcome = await confirm();
+      assert.equal(outcome.amount, 1050);
+      assert.deepEqual(await confirm(), outcome);
+    }
+    assert.equal((await receipts(cashSale.receipt)).lines[0].returnableQuantity, 0);
+    const returned = await db.collection('sales').findOne({ _id: new ObjectId(cashAck.serverId) });
+    assert.equal(returned.sale_process, 'FullReturn');
+    assert.deepEqual(
+      returned.mobile_tenders.map((r) => r.applied),
+      [300, 1800]
+    );
+    await methods.updateOne({ _id: ids[2] }, { $set: { enabled: false } });
+    assert.equal((await send(paid)).serverId, ack.serverId);
+    await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
+  } finally {
+    await methods.deleteMany({ _id: { $in: ids } });
+    await branches.replaceOne(scope, old);
+  }
+});
 test('branch-enabled cash and staff-confirmed UPI split balances, replays once and remains itemized', async () => {
   const branches = db.collection('branches');
   const scope = { _id: branch._id };
@@ -2090,7 +2252,7 @@ test('branch-enabled cash and staff-confirmed UPI split balances, replays once a
     ]);
     if (process.env.MOBILE_PRINT_EVIDENCE === '1')
       require('node:fs').writeFileSync(
-        require('node:path').resolve(__dirname, '../../tmp/mobile-test-print.json'),
+        path.join(output, 'mobile-test-print.json'),
         JSON.stringify(job.payload)
       );
     assert.deepEqual(stored.multi_payment, { Cash: 10, Upi: 11 });
@@ -2121,6 +2283,153 @@ test('branch-enabled cash and staff-confirmed UPI split balances, replays once a
 });
 
 test(
+  'real four-payment checkout reaches the correct stock ledger once after a lost acknowledgement',
+  { skip: !process.env.MOBILE_TENDER_SCREENSHOTS },
+  async () => {
+    const { chromium, expect } = require(
+      process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
+    );
+    const browser = await chromium.launch({ headless: true });
+    const scope = { _id: branch._id };
+    const branches = db.collection('branches');
+    const old = await branches.findOne(scope);
+    const methods = db.collection('payment_method');
+    const ids = ['Cash', 'Card', 'Bank Transfer'].map(() => new ObjectId());
+    const stock = async () =>
+      (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+    const before = await stock();
+    try {
+      await methods.insertMany(
+        ['Cash', 'Card', 'Bank Transfer'].map((payment_field, i) => ({
+          _id: ids[i],
+          branch_id: branch._id,
+          license: branch.license,
+          payment_field,
+          enabled: true,
+        }))
+      );
+      await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.goto(base.slice(0, -4));
+      await page
+        .getByRole('button', { name: 'Connect a local or Community shop', exact: true })
+        .click();
+      await page.getByTestId('manual-server').click();
+      await page.getByTestId('server-input').fill(base);
+      await page.getByTestId('choose-server-next').click();
+      await page.getByRole('textbox', { name: 'Username', exact: true }).fill(user.username);
+      await page.getByRole('textbox', { name: 'Password', exact: true }).fill('test-password');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByTestId('item-' + String(item._id)).click({ timeout: 10000 });
+      await page.getByTestId('view-cart').click();
+
+      page.setDefaultTimeout(6000);
+      const click = (name) =>
+        page.getByRole('button', { name, exact: typeof name === 'string' }).click();
+      const capture = (name) =>
+        page.screenshot({
+          path: require('node:path').join(process.env.MOBILE_TENDER_SCREENSHOTS, name + '.png'),
+        });
+      await page.getByTestId('take-payment').click();
+      await click(/^Split/);
+      const cashRows = process.env.MOBILE_CASH_ROWS === '1';
+      const entries = cashRows
+        ? ['Cash', 'Cash', 'Cash', 'Cash']
+        : ['Cash', 'Card', 'Bank Transfer', 'Card'];
+      for (const [index, method] of entries.entries()) {
+        await click('Add payment');
+        await click(method);
+        const input = page.getByRole('textbox', { name: 'Amount', exact: true });
+        await expect(input).toHaveValue(['10.50', '7.50', '3.50', '1.50'][index]);
+        await input.fill(['3', '4', '2', '1.50'][index]);
+        await click('Save');
+        if (method === 'Cash') await click(/^Cash received/);
+        else {
+          await page.getByRole('textbox', { name: 'Payment reference' }).fill('synthetic-' + index);
+          await page.getByRole('switch', { name: 'I checked the merchant account' }).click();
+          await click(/^Record staff-confirmed payment/);
+        }
+        await expect(page.getByText('Paid', { exact: true })).toHaveCount(index + 1);
+      }
+      await capture('four-payments');
+      const replies = [];
+      await page.route('**/mobile/v1/sales', async (route) => {
+        const response = await route.fetch();
+        const result = await response.json();
+        replies.push({ status: response.status(), id: result.serverId });
+        if (replies.length === 1) return route.abort('failed');
+        return route.fulfill({ response });
+      });
+      await click(/^Record sale/);
+      await expect.poll(() => replies.length).toBe(1);
+      assert.equal(replies[0].status, 200);
+      const number = await page.getByTestId('receipt-number').innerText();
+      await capture('queued');
+      await click('Connection & sync');
+      await click('Sync now');
+      await expect.poll(() => replies.length).toBe(2);
+      assert.deepEqual(replies[0], replies[1]);
+      assert.equal(await stock(), before - 1);
+      const sale = await db
+        .collection('sales')
+        .findOne({ _id: new ObjectId(replies[0].id), branch_id: branch._id });
+      assert.deepEqual(
+        sale.multi_payment,
+        cashRows ? { Cash: 10.5 } : { Cash: 3, Card: 5.5, 'Bank Transfer': 2 }
+      );
+      assert.deepEqual(
+        sale.mobile_tenders.map((r) => r.applied),
+        [300, 400, 200, 150]
+      );
+      if (cashRows) {
+        await page.getByRole('tab', { name: 'Receipts', exact: true }).click();
+        await click('Find an older receipt');
+        await page.getByRole('textbox').fill(number);
+        await click('Find an older receipt');
+        await click(number);
+        await page.getByTestId('return-open').click({ timeout: 6000 });
+        await page.getByTestId('return-qty-0').fill('1');
+        await page.getByTestId('return-reason').fill('Wrong size');
+        await page.getByTestId('return-preview').click();
+        await expect(page.getByTestId('return-confirm')).toContainText('10.50');
+        await capture('cash-rows-review');
+        await page.getByTestId('return-confirm').click();
+        await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
+        await capture('cash-rows-return');
+        assert.equal(await stock(), before);
+        assert.equal(
+          (await db.collection('sales').findOne({ _id: sale._id })).sale_process,
+          'FullReturn'
+        );
+        return;
+      }
+      const { reportPaymentEntries } = require('../src/helpers/reportable-sales');
+      const reported = await db
+        .collection('sales')
+        .aggregate([
+          { $match: { branch_id: branch._id, billing_transaction_id: sale.billing_transaction_id } },
+          { $project: { _id: 0, methods: reportPaymentEntries() } },
+        ])
+        .toArray();
+      assert.deepEqual(reported, [
+        {
+          methods: [
+            { k: 'Cash', v: 3 },
+            { k: 'Card', v: 5.5 },
+            { k: 'Bank Transfer', v: 2 },
+          ],
+        },
+      ]);
+      await capture('reconciled');
+    } finally {
+      await browser.close();
+      await methods.deleteMany({ _id: { $in: ids } });
+      await branches.replaceOne(scope, old);
+    }
+  }
+);
+
+test(
   'cash plus UPI screen charges only the balance and clears confirmation on edits',
   { skip: process.env.MOBILE_SPLIT !== '1' },
   async () => {
@@ -2131,6 +2440,9 @@ test(
     const scope = { _id: branch._id };
     const branches = db.collection('branches');
     const old = await branches.findOne(scope);
+    // The offline journey changes this fixture from 10 to 12. Check the actual
+    // pre-adjustment shelf price in both standalone and combined runs.
+    const shelf = await db.collection('items').findOne({ _id: item._id });
     try {
       await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -2153,7 +2465,7 @@ test(
         await page.getByTestId('save-price').click();
         await expect(page.getByTestId('take-payment')).toContainText('9.45');
         await page.screenshot({
-          path: require('node:path').resolve(__dirname, '../../tmp/price-review.png'),
+          path: path.join(output, 'price-review.png'),
         });
       }
       await page.getByTestId('take-payment').click();
@@ -2175,12 +2487,12 @@ test(
         .fill('qa-only-reference');
       await confirm.click();
       await page.screenshot({
-        path: require('node:path').resolve(__dirname, '../../tmp/split-review.png'),
+        path: path.join(output, 'split-review.png'),
       });
       await record.click();
       await expect(page.getByTestId('receipt-number')).toBeVisible();
       await page.screenshot({
-        path: require('node:path').resolve(__dirname, '../../tmp/split-saved.png'),
+        path: path.join(output, 'split-saved.png'),
       });
       const receipt = await page.getByTestId('receipt-number').innerText();
       const find = () =>
@@ -2188,7 +2500,9 @@ test(
       await expect.poll(find).toBeTruthy();
       const saved = await find();
       if (process.env.MOBILE_PRICE === '1') {
-        assert.equal(saved.discount, 1);
+        assert.ok([10, 12].includes(shelf.selling_price));
+        assert.equal(saved.discount, shelf.selling_price - 9);
+        assert.equal(saved.sales_total, 9.45);
         assert.equal(saved.items[0].mobile_price_review.reason, 'Shelf label');
       }
       assert.equal(saved.multi_payment.Cash, 5);
@@ -2613,7 +2927,7 @@ test(
       await page.getByTestId('adjust-price').fill('9');
       await page.getByTestId('price-reason').fill('Shelf label');
       await expect(page.getByTestId('save-price')).toBeDisabled();
-      await page.screenshot({ path: path.resolve(__dirname, '../../tmp/manager-price.png') });
+      await page.screenshot({ path: path.join(output, 'manager-price.png') });
       await page.getByTestId('price-pin').fill(pin);
       await page.getByTestId('save-price').click();
       await expect(page.getByTestId('take-payment')).toContainText('9.45');
@@ -2640,12 +2954,12 @@ test(
       await page.getByTestId('return-reason').fill('Wrong size');
       await page.getByTestId('return-preview').click();
       await expect(page.getByTestId('return-confirm')).toBeDisabled();
-      await page.screenshot({ path: path.resolve(__dirname, '../../tmp/manager-refund.png') });
+      await page.screenshot({ path: path.join(output, 'manager-refund.png') });
       await page.getByTestId('refund-pin').fill(pin);
       await page.getByTestId('return-confirm').click();
       await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
       await page.screenshot({
-        path: path.resolve(__dirname, '../../tmp/manager-refund-saved.png'),
+        path: path.join(output, 'manager-refund-saved.png'),
       });
     } finally {
       await browser.close();
@@ -2771,11 +3085,11 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
         await expect(page.getByTestId('options-add')).toBeDisabled();
         await page.getByTestId('option-0-1').click();
         await expect(page.getByTestId('options-add')).toContainText('17');
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/variant-selection.png') });
+        await page.screenshot({ path: path.join(output, 'variant-selection.png') });
         await page.getByTestId('options-add').click();
         await page.getByTestId('view-cart').click();
         await expect(page.getByText('Tea Large · Oat', { exact: true })).toBeVisible();
-        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/variant-cart.png') });
+        await page.screenshot({ path: path.join(output, 'variant-cart.png') });
       } finally {
         await browser.close();
       }
@@ -2887,10 +3201,10 @@ test('linked exchange validates the replacement, recovers lost stock response an
 test('offline quick sales respect the original permission and current branch preference', async () => {
   const set = async enabled => db.collection('branches').updateOne({_id:branch._id},
     {$set:{sales_save_quick_items:enabled}});
-  const pay = async grant => {
+  const pay = async (grant,receiptOnly=false) => {
     const s=sale({snapshotVersion:grant.shop.snapshotVersion, total:2000,tax:0,
       payment:{method:'cash',received:2000,change:0}});
-    Object.assign(s.cart.lines[0],{itemId:'',name:'Special Juice',taxBps:0,taxInclusive:true,saveNamedQuick:true});
+    Object.assign(s.cart.lines[0],{receiptOnly,itemId:'',name:'Special Juice',taxBps:0,taxInclusive:true,saveNamedQuick:true});
     const result=await call('/mobile/v1/sales',{idempotencyKey:s.id,sale:s});
     assert.equal(result.status,200,JSON.stringify(result.data));
   };
@@ -2900,6 +3214,8 @@ test('offline quick sales respect the original permission and current branch pre
   await set(true);
   try {
     const on=(await call('/mobile/v1/bootstrap')).data;
+    await pay(on,true);
+    assert.equal(await count(),0);
     await pay(off);
     assert.equal(await count(),0);
     await pay(on);
@@ -2969,5 +3285,176 @@ test('mobile bill retry is bounded and never renumbers a duplicate transaction',
     const journal = await db.collection('mobile_sales').findOne({ 'sale.id': paid.id });
     assert.equal(journal.state, 'pending');
     assert.equal(await db.collection('sales').countDocuments({ _id: journal.serverId }), 0);
+  }
+});
+
+test('addressed receipt only accepts the selected counter and current attempt', async () => {
+  const queue = require('../src/repositories/print-job.repository');
+  const jobs = db.collection('printjobs');
+  const target = 'a'.repeat(64);
+  const other = 'b'.repeat(64);
+  const id = new ObjectId();
+  const branchId = new ObjectId();
+  const tillId = 'counter:' + target;
+  await jobs.insertOne({
+    _id: id,
+    branch_id: branchId,
+    counter_id: target,
+    till_id: tillId,
+    kind: 'bill',
+    payload: {},
+    status: 'queued',
+    attempts: 0,
+    created_at: new Date(),
+  });
+  const claim = async (counterId, branch = branchId) => {
+    const result = await queue.claimPrintJobs({ branchId: branch, tillId, counterId });
+    assert.equal(result.status, true);
+    return result.data.length;
+  };
+  const finish = async (counterId, attempt, ok = true) =>
+    (await queue.finishPrintJob(id, { counterId, attempt, ok })).status;
+  assert.equal(await claim(other), 0);
+  assert.equal(await claim(undefined), 0);
+  assert.equal(await claim(target, new ObjectId()), 0);
+  assert.equal((await Promise.all([claim(target), claim(target)])).sort().join(), '0,1');
+  assert.equal(await finish(other, 1), false);
+  assert.equal(await finish(undefined, 1), false);
+  assert.equal(await finish(target, 1, false), true);
+  assert.equal(await claim(target), 0);
+  assert.equal((await queue.jobsNeedingAttention({ branchId, counterId: other })).data.length, 0);
+  assert.equal((await queue.resolveAttention(id, { counterId: other })).status, false);
+  assert.equal((await queue.resolveAttention(id, { counterId: target })).status, true);
+  assert.equal(await claim(target), 1);
+  assert.equal(await finish(target, 1), false);
+  assert.equal(await finish(target, 2), true);
+  assert.equal(await finish(target, 2), true);
+  assert.equal(await finish(target, 2, false), false);
+  assert.equal(await claim(target), 0);
+  assert.equal((await jobs.findOne({ _id: id })).status, 'done');
+});
+
+test('phone verifies a counter without paper before targeting a test job', async () => {
+  const service = require('../src/services/mobile-receipt-counters');
+  const counter = 'c'.repeat(64);
+  const poll = {
+    db,
+    printCounter: counter,
+    body: { branchId: String(branch._id), counterProtocol: 1, tillId: 'QA till' },
+  };
+  const root = '/mobile/v1/receipt-counters';
+  const doc = { document: 'test', id: 'test-' + crypto.randomUUID() };
+  const path = root + '/' + counter + '/print-jobs';
+  const jobs = db.collection('printjobs');
+  const before = await jobs.countDocuments();
+  assert.equal(await service.poll(poll), null);
+  assert.deepEqual((await call(root)).data.counters, [{ id: counter, name: 'QA till' }]);
+  assert.equal((await call(path, doc)).status, 409);
+  const check = await call(root + '/check', { counter });
+  assert.equal(check.status, 200);
+  const probe = await service.poll(poll);
+  assert.equal(probe, check.data.id);
+  assert.equal((await call(root + '/' + counter + '/' + probe)).data.state, 'waiting');
+  const reply = { ...poll, body: { ...poll.body, probe, ready: true } };
+  assert.equal(await service.reply({ ...reply, printCounter: 'd'.repeat(64) }), false);
+  assert.equal(await service.reply(reply), true);
+  assert.equal(await service.reply(reply), false);
+  assert.equal((await call(root + '/' + counter + '/' + probe)).data.state, 'ready');
+  assert.equal(await jobs.countDocuments(), before);
+  const saved = await call(path, doc);
+  assert.equal(saved.status, 200);
+  assert.equal((await call(path, doc)).data.id, saved.data.id);
+  assert.equal((await call('/mobile/v1/print-jobs', doc)).status, 409);
+  assert.equal((await call(root + '/' + 'd'.repeat(64) + '/print-jobs', doc)).status, 409);
+  assert.equal((await jobs.findOne({ _id: new ObjectId(saved.data.id) })).counter_id, counter);
+  assert.equal(await jobs.countDocuments(), before + 1);
+  const paid = sale({ id: crypto.randomUUID(), receipt: 'copy-' + Date.now() });
+  const posted = await call('/mobile/v1/sales', { idempotencyKey: paid.id, sale: paid });
+  assert.equal(posted.status, 200, JSON.stringify(posted.data));
+  const id = 'receipt:' + paid.id;
+  assert.equal((await call(path, { id, document: 'test' })).status, 400);
+  const original = await call(path, { id, document: 'receipt', saleId: paid.id });
+  const copy = root + '/' + counter + '/reprint/' + paid.id;
+  const data = { confirm: true, completedJob: original.data.id };
+  const status = async () => (await call('/mobile/v1/print-jobs/' + paid.id)).data;
+  assert.equal((await call(copy, data)).status, 409);
+  const mark = async (id, status) =>
+    jobs.updateOne({ _id: new ObjectId(id) }, { $set: { status } });
+  await mark(data.completedJob, 'needs_attention');
+  assert.equal((await call(copy, data)).status, 409);
+  await mark(data.completedJob, 'done');
+  assert.equal((await status()).completedJob, data.completedJob);
+  assert.equal((await call(copy, { ...data, confirm: false })).status, 400);
+  assert.equal((await call(copy.replace(counter, 'd'.repeat(64)), data)).status, 409);
+  const [first, retry] = await Promise.all([call(copy, data), call(copy, data)]);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.id, retry.data.id);
+  assert.equal((await status()).state, 'queued');
+  await mark(first.data.id, 'done');
+  assert.equal((await status()).completedJob, first.data.id);
+  assert.equal((await call(copy, data)).data.id, first.data.id);
+  assert.equal(await jobs.countDocuments({ receipt_root: new ObjectId(data.completedJob) }), 1);
+});
+
+test('desktop counter readiness uses the actual bill poll without sending paper', async () => {
+  const previous = process.env.KIOSK_API_KEY;
+  const key = crypto.randomBytes(32).toString('hex');
+  const express = require('express');
+  const endpoint = express();
+  endpoint.use(express.json());
+  endpoint.use((r, res, next) => {
+    r.db = db;
+    next();
+  });
+  endpoint.use('/sales', require('../src/routes/sales.routes'));
+  const local = endpoint.listen(0, '127.0.0.1');
+  await new Promise((resolve) => local.once('listening', resolve));
+  try {
+    process.env.KIOSK_API_KEY = key;
+    const site = 'http://127.0.0.1:' + local.address().port;
+    const Manager = require('../../src/bill-manager');
+    const branchId = String(branch._id);
+    const root = '/mobile/v1/receipt-counters';
+    const manager = new Manager(
+      { listPrinters: async () => [{ name: 'QA test', status: 0 }] },
+      { branchId, tillId: 'Selected desk', findReceiptPrinter: async () => 'QA test' }
+    );
+    const attempts = [];
+    manager._printOne = async (data) => {
+      attempts.push(data._windowsBillJob);
+      return { ok: true };
+    };
+    const poll = () => manager._drain(site, { key, timeoutMs: 4000 });
+    await poll();
+    const counter = (await call(root)).data.counters.find((c) => c.name === 'Selected desk');
+    assert.ok(counter);
+    const check = await call(root + '/check', { counter: counter.id });
+    assert.equal(check.status, 200);
+    const before = attempts.length;
+    await poll();
+    let state;
+    for (let i = 0; i < 30; i++) {
+      state = (await call(root + '/' + counter.id + '/' + check.data.id)).data.state;
+      if (state !== 'waiting') break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(state, 'ready');
+    assert.equal(attempts.length, before);
+    const saved = await call(root + '/' + counter.id + '/print-jobs', {
+      id: 'test-' + crypto.randomUUID(),
+      document: 'test',
+    });
+    assert.equal(saved.status, 200);
+    await poll();
+    await poll();
+    assert.deepEqual(attempts.slice(before), [saved.data.id]);
+    assert.equal(
+      (await db.collection('printjobs').findOne({ _id: new ObjectId(saved.data.id) })).status,
+      'done'
+    );
+  } finally {
+    await new Promise((resolve) => local.close(resolve));
+    if (previous === undefined) delete process.env.KIOSK_API_KEY;
+    else process.env.KIOSK_API_KEY = previous;
   }
 });

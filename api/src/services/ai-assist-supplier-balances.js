@@ -46,17 +46,179 @@ function matches(question) {
   );
 }
 
+function balanceTarget(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '');
+  if (matches(text)) return;
+  const owe = /^(?:please )?(?:how much|what) do (?:i|we) (?:still )?owe (?:to )?(.+)$/i.exec(text);
+  const specific =
+    /^(?:how much|what) is (?:still )?outstanding (?:with|to) (.+)$/i.exec(text) ||
+    /^(?:show (?:me )?)?(?:pending |unpaid |outstanding )?(?:supplier|vendor) (?:balance|dues|payments) for (.+)$/i.exec(
+      text
+    );
+  const follow = /^(?:just |only |what about |how about )(.+)$/i.exec(text);
+  const label = (owe || specific || follow)?.[1];
+  if (!label) return;
+  const name = label
+    .replace(/^(?:(?:the|our|my) )?(?:supplier|vendor) /i, '')
+    .replace(/ (?:now|after (?:the |that |this )?return)$/i, '');
+  if (
+    !name ||
+    name.length > 120 ||
+    /^(?:customers?|vendors?|suppliers?|staff|employees?|tax|invoices?|rent|today|yesterday|this month|last month)$/i.test(
+      name
+    )
+  )
+    return;
+  if (owe && /^(?:them|this supplier|that supplier|this vendor|that vendor)$/i.test(name))
+    return { relative: true };
+  if (
+    follow &&
+    /\b(?:today|yesterday|tomorrow|week|month|year|sales?|stock|tax|payments?|invoices?|returns?|overdue|purchases?|customers?|branches|outlets?|profit|cash|first|second|third|last)\b/i.test(
+      name
+    )
+  )
+    return;
+  return { name, follow: !!follow && !owe && !specific };
+}
+
+// A generic request opens a choice of unpaid purchases. An incoming payment,
+// named supplier, amount or invoice must never be dropped to fit this route.
+function paymentEntry(text) {
+  return /^(?:please )?(?:record|log|add|enter|save) (?:a |the )?(?:(?:supplier|vendor|purchase) payment|payment (?:for|to) (?:a |the |my |our )?(?:supplier|vendor))$/i.test(
+    text
+  );
+}
+
+function creditPurchases(question) {
+  return /^(?:(?:can|could|would) you )?(?:(?:list|find|show|identify)(?: me)? (?:all |the )?)?(?:(?:supplier )?purchases (?:made |bought )?on (?:credit|account)|(?:credit|on[ -]account) purchases)(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?[?.!]*$/i.test(
+    question.trim().replace(/\s+/g, ' ')
+  );
+}
+
+// A credit clarification is local to the immediately preceding turn and outlet.
+// Save a calendar key, never a client-supplied date range or report filter.
+async function creditChoice(req, question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[.?!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const calendar = require('./ask-posnic.service');
+  if (
+    /^(?:list|identify|show|find)(?: me)? (?:all |the )?transactions paid (?:with|on) credit(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(
+      text
+    )
+  )
+    return { kind: 'menu', period: calendar.periodFrom(text) };
+  if (!req.body.conversation_id) return;
+  const choice =
+    /^(?:(?:show|list)(?: me)? )?(?:the )?(?:(supplier purchases(?: on (?:account|credit))?|on account|first(?: one)?|1)|(customer credit sales|sales on credit|second(?: one)?|2)|(credit[ -]card(?: payments?| sales)?|third(?: one)?|3))(?: (?:for )?(today|yesterday|(?:this|last) (?:week|month|year)))?$/.exec(
+      text
+    );
+  const periodOnly = /^(?:what about )?(today|yesterday|(?:this|last) (?:week|month|year))$/.test(
+    text
+  );
+  if (!choice && !periodOnly) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const saved = last?.credit_choice;
+  if (
+    !saved ||
+    saved.branch !== String(req.tenantContext.branchId) ||
+    !/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(saved.period)
+  )
+    return;
+  if (choice && saved.kind === 'menu')
+    return {
+      kind: choice[1] ? 'supplier' : choice[2] ? 'customer' : 'card',
+      period: choice[4] ? calendar.periodFrom(choice[4]) : saved.period,
+    };
+  if (periodOnly && ['supplier', 'customer', 'card'].includes(saved.kind))
+    return { kind: saved.kind, period: calendar.periodFrom(text) };
+}
+
+function guidance(question, community, user, features) {
+  if (community && creditPurchases(question))
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'on account purchases'
+    );
+  const text = question
+    .trim()
+    .replace(/[.!?]$/, '')
+    .replace(/\s+/g, ' ');
+  const steps = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (.+)$/i.exec(text);
+  if ((community && paymentEntry(text)) || (steps && paymentEntry(steps[1])))
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'supplier payment entry'
+    );
+  const how =
+    /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (?:check|see|find|view) (?:(?:a|the|my|our) )?(?:supplier|vendor) (?:balances?|dues|payments)[?.!]*$/i.test(
+      question.trim()
+    );
+  const target = community && balanceTarget(question);
+  if (!how && !(target && !target.follow)) return;
+  return 'In Purchases, open the order and expand Supplier invoices and payments.\nCheck Supplier balance for the total and Outstanding for each bill.';
+}
+
+async function chatTarget(req, question) {
+  const target = balanceTarget(question);
+  if (!target || (!target.relative && !target.follow)) return target;
+  const previous =
+    req.body.conversation_id &&
+    (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
+  const branch = String(req.tenantContext.branchId);
+  if (previous?.intent === 'supplier_balances' && previous.scope?.branch_id === branch) {
+    if (target.follow) return target;
+    if (previous.scope.supplier)
+      return { name: previous.scope.supplier, priorKey: previous.scope.supplier_key };
+  }
+  if (target.follow) return;
+  const source = previous?.supplier_balance_source;
+  if (previous?.intent === 'purchase_return_review' && source?.branch === branch && source.name)
+    return { name: source.name, priorKey: source.key, receipt: source.receipt };
+  return { clarify: true };
+}
+
+// Match a stored supplier label exactly. Never blend two supplier accounts
+// with the same label or silently pick the first record.
+async function identify(db, scope, target) {
+  if (!target.name) return;
+  const cursor = db
+    .collection('receivings')
+    .find(
+      { ...scope, supplier_name: target.name },
+      { projection: { supplier_id: 1, supplier_name: 1 } }
+    )
+    .collation({ locale: 'en', strength: 2 })
+    .maxTimeMS(15000);
+  let selected,
+    found = !target.receipt;
+  for await (const doc of cursor) {
+    const key = String(doc.supplier_id || '');
+    if (selected && (!key || selected.key !== key)) return { ambiguous: true };
+    if (target.receipt === String(doc._id)) found = true;
+    selected = { key, name: doc.supplier_name, receipt: String(doc._id) };
+  }
+  if (found && selected && (target.priorKey === undefined || selected.key === target.priorKey))
+    return selected;
+}
+
 function paymentRequest(question, allowPosition = false) {
   const text = question
     .trim()
     .replace(/[.!?]$/, '')
     .replace(/\s+/g, ' ');
-  if (
-    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:supplier|vendor|purchase) payment$/i.test(
-      text
-    )
-  )
-    return {};
+  if (paymentEntry(text)) return {};
   // Anchor the target to an explicit purchase. An invoice by itself can
   // equally refer to a customer collection. Never interpret "pay" as "paid".
   const reference = /,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120})$/i.exec(text);
@@ -258,7 +420,7 @@ async function savedAccess(req, prefs, chats) {
     reports.has(payload) && [...reports.get(payload)].every((id) => visible.has(id));
 }
 
-async function read(req, prefs, ageSummary = false) {
+async function read(req, prefs, ageSummary = false, target) {
   if (!canRead(req, prefs))
     throw Object.assign(new Error('Receiving and financial access are required.'), {
       statusCode: 403,
@@ -268,9 +430,12 @@ async function read(req, prefs, ageSummary = false) {
   const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
   const timezone = branchTimezone(branch);
+  const scope = await paymentScope(req.tenantContext);
+  const supplier = target && (await identify(db, scope, target));
+  if (target && !supplier?.name) return { unresolved: true, ambiguous: supplier?.ambiguous };
   const cursor = db
     .collection('receivings')
-    .find(await paymentScope(req.tenantContext), {
+    .find(scope, {
       projection: {
         ...Object.fromEntries(reviewFields.map((key) => [key, 1])),
         total: 1,
@@ -296,6 +461,11 @@ async function read(req, prefs, ageSummary = false) {
     const info = [String(doc.receiving_id || id), String(doc.supplier_name || 'Unassigned'), label];
     const number = info[0].toLowerCase();
     numbers.set(number, (numbers.get(number) || 0) + 1);
+    if (
+      supplier &&
+      (supplier.key ? String(doc.supplier_id) !== supplier.key : id !== supplier.receipt)
+    )
+      continue;
     let value;
     try {
       value = reconcile(doc, policy);
@@ -353,9 +523,20 @@ async function read(req, prefs, ageSummary = false) {
   ]);
   const signature = crypto
     .createHash('sha256')
-    .update(JSON.stringify([rows, ids, unknown, reviewIds, fingerprints, eligible]))
+    .update(
+      JSON.stringify([
+        rows,
+        ids,
+        unknown,
+        reviewIds,
+        fingerprints,
+        eligible,
+        ...(supplier ? [supplier.key, supplier.name] : []),
+      ])
+    )
     .digest('hex');
   return {
+    supplier,
     rows,
     ids,
     unknown,
@@ -377,6 +558,7 @@ async function chatPayment(req, question) {
   });
   if (
     prior?.intent !== 'supplier_balances' ||
+    prior.scope?.on_account ||
     prior.scope?.branch_id !== platform.scope(req).branch_id
   )
     return;
@@ -387,22 +569,112 @@ async function chatPayment(req, question) {
   return {
     ...payment,
     priorSignature: prior.scope.signature,
+    ...(prior.scope.supplier && {
+      target: { name: prior.scope.supplier, priorKey: prior.scope.supplier_key },
+    }),
     selectedId: Array.isArray(displayed) && position > 0 ? displayed[position - 1] : undefined,
   };
 }
 
-async function fromChat(req, question, prefs, payment) {
+// Original receipt terms survive settlement. A remaining balance alone
+// cannot tell us whether a supplier extended credit at purchase time.
+async function onAccount(req, question, prefs, choice) {
+  if (!canRead(req, prefs)) fail('Receiving and financial access are required.', 403);
+  const { licenseId, branchId } = req.tenantContext;
+  const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch) fail('Choose an available outlet.', 403);
+  const timezone = branchTimezone(branch);
+  const calendar = require('./ask-posnic.service');
+  const period = choice?.period || calendar.periodFrom(question);
+  const { start_date, end_date } = calendar.dateRange(period, timezone);
+  const docs = await req.db
+    .collection('receivings')
+    .find(
+      {
+        ...(await paymentScope(req.tenantContext)),
+        payment_mode: /^on account$/i,
+        date: { $gte: new Date(start_date), $lte: new Date(end_date) },
+      },
+      { projection: { date: 1, receiving_id: 1, supplier_name: 1 } }
+    )
+    .sort({ date: -1, _id: -1 })
+    .limit(51)
+    .maxTimeMS(15000)
+    .toArray();
+  const shown = docs.slice(0, 50);
+  const label = (d) => moment(d).tz(timezone).format('YYYY-MM-DD');
+  const dates =
+    label(start_date) === label(end_date)
+      ? 'on ' + label(start_date)
+      : 'from ' + label(start_date) + ' through ' + label(end_date);
+  const answer =
+    (docs.length > 50
+      ? 'Latest 50 purchases'
+      : docs.length + (docs.length === 1 ? ' purchase' : ' purchases')) +
+    ' on account ' +
+    dates +
+    '.';
+  const data = {
+    intent: 'supplier_balances',
+    mode: 'direct',
+    answer,
+    summary: answer,
+    period,
+    credit_choice: { kind: 'supplier', branch: String(branchId), period },
+    scope: { branch_id: String(branchId), timezone, on_account: true },
+    presentation: {
+      version: 1,
+      title: 'Purchases on account',
+      layout: 'priceComparison',
+      paginate: true,
+      columns: ['Purchase', 'Supplier', 'Date'],
+      rows: shown.map((r) => [
+        String(r.receiving_id || r._id),
+        String(r.supplier_name || 'Unassigned'),
+        label(r.date),
+      ]),
+      orderIds: shown.map((r) => String(r._id)),
+      note: 'Includes purchases marked On account even if later paid. Open a purchase to review payments.',
+    },
+  };
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', { ...data, balance_refs: [] });
+  return data;
+}
+
+async function fromChat(req, question, prefs, payment, target = payment?.target) {
   if (payment) await authorize(req);
-  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique } =
-    await read(req, prefs);
-  const summary =
-    (rows.length
-      ? rows.length + (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
-      : 'No confirmed outstanding supplier balances.') +
-    (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
+  const report = await read(req, prefs, false, target);
+  if (report.unresolved) {
+    const answer = report.ambiguous
+      ? 'More than one supplier record uses that name. Check the purchase in Purchases.'
+      : target.clarify
+        ? 'Which supplier do you mean?'
+        : 'I couldn’t verify that supplier at this outlet. Check the name in Purchases.';
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = { intent: 'clarification', answer, conversation_id };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
+  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique, supplier } =
+    report;
+  const totals = stats.map(([label, value]) => label.slice('Due · '.length) + ' ' + value);
+  const summary = supplier
+    ? supplier.name +
+      ' · ' +
+      (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
+      (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
+    : (rows.length
+        ? rows.length + (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
+        : 'No confirmed outstanding supplier balances.') +
+      (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
   const view = {
     version: 1,
-    title: 'Supplier payments due',
+    title: supplier ? 'Payments due · ' + supplier.name : 'Supplier payments due',
     columns,
     rows: rows.slice(0, 50),
     orderIds: ids.slice(0, 50),
@@ -419,7 +691,12 @@ async function fromChat(req, question, prefs, payment) {
     summary,
     link: '#/receivings',
     presentation: view,
-    scope: { branch_id: String(req.tenantContext.branchId), signature, timezone },
+    scope: {
+      branch_id: String(req.tenantContext.branchId),
+      signature,
+      timezone,
+      ...(supplier && { supplier: supplier.name, supplier_key: supplier.key }),
+    },
   };
   if (unknown.length)
     data.presentations = [
@@ -440,6 +717,13 @@ async function fromChat(req, question, prefs, payment) {
   // message and use the report signature for exceptionally large lists.
   let extraIds =
     ids.length + reviewIds.length > 1000 ? null : [...ids.slice(50), ...reviewIds.slice(50)];
+  if (
+    supplier &&
+    extraIds &&
+    !ids.includes(supplier.receipt) &&
+    !reviewIds.includes(supplier.receipt)
+  )
+    extraIds.push(supplier.receipt);
   let reviewOnly = false;
   let paymentPrompt;
   // A list can change between turns. Never apply an old position to a new
@@ -585,11 +869,18 @@ async function fromChat(req, question, prefs, payment) {
   return data;
 }
 
+function requestedSupplier(req) {
+  const name = req.body.supplier;
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 120))
+    fail('Choose a supplier again.');
+  return name ? { name } : undefined;
+}
+
 async function exportRows(req, res) {
   if (req.body.report_branch !== String(req.tenantContext.branchId))
     throw Object.assign(new Error('Open the report in the current outlet.'), { statusCode: 403 });
-  const data = await read(req, await platform.getPreferences(req));
-  if (data.signature !== req.body.signature)
+  const data = await read(req, await platform.getPreferences(req), false, requestedSupplier(req));
+  if (data.unresolved || data.signature !== req.body.signature)
     throw Object.assign(new Error('Supplier balances changed. Refresh the report.'), {
       statusCode: 409,
     });
@@ -741,7 +1032,8 @@ async function review(req, res) {
     _id: new ObjectId(id),
     ...(await paymentScope(req.tenantContext)),
   });
-  const current = await read(req, prefs);
+  const current = await read(req, prefs, false, requestedSupplier(req));
+  if (current.unresolved) fail('Refresh supplier balances and select the purchase again.', 409);
   const index = current.ids.indexOf(id);
   if (
     !doc ||
@@ -913,6 +1205,11 @@ async function confirm(req, res) {
 }
 
 module.exports = {
+  chatTarget,
+  creditPurchases,
+  creditChoice,
+  onAccount,
+  guidance,
   savedAccess,
   reconcile,
   read,

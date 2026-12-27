@@ -631,6 +631,7 @@ const saleSchema = new mongoose.Schema(
     single_use_coupon: String,
     coupon_code: String,
     coupon_discount_value: Number,
+    coupon_pricing: { type: mongoose.Schema.Types.Mixed },
     loyalty_redeem_points: Number,
     loyalty_redeem_value: Number,
 
@@ -652,6 +653,20 @@ const saleSchema = new mongoose.Schema(
     return_extra_discount: {
       type: Number,
       default: 0,
+    },
+    // Ordered mobile payments in minor units. Merchant references stay in the restricted journal.
+    mobile_tenders: {
+      type: [
+        {
+          _id: false,
+          id: String,
+          label: String,
+          received: Number,
+          applied: Number,
+          change: Number,
+        },
+      ],
+      default: undefined,
     },
     // Multi-payment support
     multi_payment: {
@@ -1261,6 +1276,7 @@ class LegacySaleModel {
     extra_discount: { type: 'Number', select: true },
     coupon_code: { type: 'String', select: true },
     coupon_discount_value: { type: 'Number', select: true },
+    coupon_pricing: { type: 'Object', select: true },
     loyalty_redeem_points: { type: 'Number', select: true },
     loyalty_redeem_value: { type: 'Number', select: true },
     tip_amount: { type: 'Number', select: true },

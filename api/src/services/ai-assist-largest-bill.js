@@ -329,6 +329,30 @@ function receiptTender(question) {
   return names[0];
 }
 
+// Credit sales are bills marked Credit. A generic Card tender cannot tell us
+// whether a customer used credit or debit. Match only explicit, positive
+// credit-card portions and display the full receipt total, including splits.
+function creditReceipts(kind) {
+  if (kind === 'customer') return [{ $match: { payment_mode: /^credit$/i } }];
+  const method = { $convert: { input: '$$this.k', to: 'string', onError: '', onNull: '' } };
+  const amount = { $convert: { input: '$$this.v', to: 'decimal', onError: null, onNull: null } };
+  const eligible = {
+    $and: [
+      { $regexMatch: { input: method, regex: /^\s*credit[ -]card\s*$/i } },
+      { $gt: [amount, 0] },
+    ],
+  };
+  const portions = { $map: { input: reportPaymentEntries(), in: eligible } };
+  return [{ $match: { payment_status: /^paid$/i, $expr: { $anyElementTrue: [portions] } } }];
+}
+
+function creditHeading(kind, count, when, more) {
+  const caption = kind === 'card' ? 'Bills with credit card payments' : 'Customer credit sales';
+  return (
+    (count ? caption : 'No ' + caption.toLowerCase()) + ' · ' + when + (more ? ' (latest 50)' : '')
+  );
+}
+
 function receiptsByTender(tender, collections, net) {
   const entries = storedPaymentEntries();
   const modes = tender === 'card' ? ['card', 'credit card', 'debit card'] : [tender];
@@ -740,6 +764,7 @@ async function read(
   )
     tenderQuestion = '';
   const customerProduct = invoiceSelector?.field === 'product' && recent?.customerInvoices;
+  if (recent?.creditKind) tenderQuestion = '';
   const tender = recent?.correctedCustomer
     ? recent.tender
     : customerProduct
@@ -769,7 +794,12 @@ async function read(
   if (req.user.access?.sales?.session_filter === true) {
     const sessions = await model.getCollection('user_sessions');
     const active = await sessions.findOne(
-      model.getContextMatch({ user_id: req.user._id, is_active: true, logout_time: null }),
+      model.getContextMatch({
+        user_id: req.user._id,
+        session_id: req.sessionID || { $exists: false },
+        is_active: true,
+        logout_time: null,
+      }),
       { projection: { login_time: 1 }, sort: { login_time: -1 } }
     );
     const login = active?.login_time && new Date(active.login_time);
@@ -789,7 +819,12 @@ async function read(
         ' from your session start at ' +
         moment(start).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z')
       : periodLabel;
+  // Count posted bills by sale date. A tender name alone does not prove settlement.
+  const paidOnly =
+    intent === 'recorded_total' &&
+    (measure === 'paid_count' || measure === 'paid_amount' || receiptCountRequest(question, true));
   const match = model.getContextMatch({
+    ...(paidOnly && { payment_status: /^paid$/i }),
     date: { ...(start ? { $gte: start } : {}), $lte: end },
     ...postedSales(
       collections && !net ? ['Add', 'Edit', 'PartialReturn', 'FullReturn'] : undefined
@@ -804,12 +839,68 @@ async function read(
         $in: [recent.displayed.customer, new ObjectId(recent.displayed.customer)],
       };
   }
+  const showInvoices =
+    (invoiceSelector || recent?.customerInvoices) &&
+    req.user.access?.sales?.session_filter !== true &&
+    require('./ai-assist-invoice-list').canReadInvoices(req);
+  const invoiceFilter = {
+    license: licenseId,
+    branch_id: branchId,
+    deleted: { $ne: true },
+    is_deleted: { $ne: true },
+    training: { $ne: true },
+    is_training: { $ne: true },
+  };
   if (invoiceSelector?.field === 'number') {
     const number = Number(invoiceSelector.value);
-    match.sales_id =
+    const sales_id =
       Number.isSafeInteger(number) && String(number) === invoiceSelector.value
         ? { $in: [invoiceSelector.value, number] }
         : invoiceSelector.value;
+    const alternatives = [{ sales_id }];
+    if (showInvoices) {
+      // Search the invoice number too, but never relax the original sale scope.
+      // A receipt with the same number is a separate candidate.
+      const invoices = await model.getCollection('invoices');
+      const docs = await invoices
+        .find(
+          {
+            ...invoiceFilter,
+            invoice_id: { $eq: invoiceSelector.value, $type: 'string', $not: { $type: 'array' } },
+          },
+          { projection: { sale_id: 1, customer_id: 1, status: 1 } }
+        )
+        .limit(51)
+        .toArray();
+      const { isPostedInvoice } = require('./ai-assist-receivables');
+      if (docs.length > 50)
+        throw Object.assign(new Error('Too many invoices match. Search by customer instead.'), {
+          statusCode: 400,
+        });
+      for (const doc of docs) {
+        if (
+          !isPostedInvoice(doc) ||
+          !ObjectId.isValid(doc._id) ||
+          !ObjectId.isValid(doc.sale_id) ||
+          (doc.customer_id && !ObjectId.isValid(doc.customer_id))
+        )
+          continue;
+        alternatives.push({
+          _id: new ObjectId(String(doc.sale_id)),
+          source_invoice_id: { $in: [doc._id, String(doc._id)], $not: { $type: 'array' } },
+          ...(doc.customer_id
+            ? {
+                customer_id: {
+                  $in: [String(doc.customer_id), new ObjectId(String(doc.customer_id))],
+                  $not: { $type: 'array' },
+                },
+              }
+            : {}),
+        });
+      }
+    }
+    if (alternatives.length === 1) match.sales_id = sales_id;
+    else match.$and = [...(match.$and || []), { $or: alternatives }];
   } else if (invoiceSelector?.field === 'product') {
     // Use the name recorded at checkout, even if the catalog item was later renamed.
     const literal = invoiceSelector.value.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&');
@@ -1075,7 +1166,11 @@ async function read(
       delete row.receiptAmount;
     }
   }
-  const tenderStages = tender ? receiptsByTender(tender, collections, net) : [];
+  const tenderStages = recent?.creditKind
+    ? creditReceipts(recent.creditKind)
+    : tender
+      ? receiptsByTender(tender, collections, net)
+      : [];
   const pipeline = [
     ...(resolvedEmployeeId
       ? [
@@ -1134,6 +1229,7 @@ async function read(
   const receiptProjection = {
     $project: {
       sales_id: 1,
+      ...(showInvoices ? { source_invoice_id: 1, customer_id: 1 } : {}),
       ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
       ...(collections && { uncertain: 1 }),
       currencyCode: 1,
@@ -1231,6 +1327,37 @@ async function read(
     checkRows(rows);
     const more = rows.length > count;
     if (more) rows.pop();
+    const customerList = list.customerInvoices || invoiceSelector?.field === 'phone';
+    // A receipt and its invoice can have different numbers. Preserve the receipt
+    // for sale actions and show only confirmed, readable invoice references.
+    const numbers = new Map();
+    if (showInvoices) {
+      const linked = rows.filter((row) => /^[a-f0-9]{24}$/i.test(String(row.source_invoice_id)));
+      if (linked.length) {
+        const invoices = await model.getCollection('invoices');
+        const docs = await invoices
+          .find(
+            {
+              ...invoiceFilter,
+              _id: { $in: linked.map((row) => new ObjectId(String(row.source_invoice_id))) },
+            },
+            { projection: { sale_id: 1, customer_id: 1, status: 1, invoice_id: 1 } }
+          )
+          .toArray();
+        const { linkedInvoiceMatches } = require('./ai-assist-receivables');
+        for (const row of linked) {
+          const doc = docs.find(
+            (d) => String(d._id) === String(row.source_invoice_id).toLowerCase()
+          );
+          if (
+            linkedInvoiceMatches(doc, row._id, row.customer_id) &&
+            typeof doc.invoice_id === 'string' &&
+            /^[\w./-]{1,100}$/.test(doc.invoice_id)
+          )
+            numbers.set(row, doc.invoice_id);
+        }
+      }
+    }
     const entries = rows.map((row) => {
       const label = row.currencyCode || currency;
       const digits =
@@ -1253,18 +1380,19 @@ async function read(
           .filter((v) => typeof v === 'string' && v)
           .join(' · '),
         receipt: String(row.sales_id || row._id),
+        ...(numbers.has(row) ? { invoiceNumber: numbers.get(row) } : {}),
         date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
         amount: [label, row.amount.toFixed(digits)].filter(Boolean).join(' '),
       };
     });
-    const customerList = list.customerInvoices || invoiceSelector?.field === 'phone';
+
     const printNote =
       list.printed && entries.length
         ? moment(rows[0].confirmedPrint).tz(timezone).format('YYYY-MM-DD HH:mm z') +
           ' · Current sale details' +
           (tender ? ' · ' + when : '')
         : null;
-    const heading = list.printed
+    const defaultHeading = list.printed
       ? entries.length
         ? 'Last confirmed bill in the print queue'
         : 'No completed bill print matches a posted sale at this outlet for ' +
@@ -1306,6 +1434,9 @@ async function read(
                   (more ? 'latest 50' : rows.length) +
                   ')'
                 : 'No recorded sales for ' + when + '.';
+    const heading = list.creditKind
+      ? creditHeading(list.creditKind, entries.length, when, more)
+      : defaultHeading;
     return {
       period: range.period,
       scope: {
@@ -1333,6 +1464,7 @@ async function read(
           ? { latest: count }
           : {}),
         ...(list.periodList &&
+        !list.creditKind &&
         !customerList &&
         !invoiceSelector &&
         !tender &&
@@ -1347,7 +1479,7 @@ async function read(
       ...((list.single || customerList || invoiceSelector) && entries.length === 1
         ? { receipt_context: entries[0].id }
         : {}),
-      ...(list.periodList && !customerList && !invoiceSelector
+      ...(list.periodList && !list.creditKind && !customerList && !invoiceSelector
         ? { sales_export: { tender, empty: !entries.length } }
         : {}),
       answer: [
@@ -1356,6 +1488,7 @@ async function read(
         ...entries.map((row) =>
           [
             row.receipt,
+            ...(row.invoiceNumber ? ['Invoice ' + row.invoiceNumber] : []),
             row.date,
             row.amount,
             ...(row.returnBreakdown
@@ -1446,17 +1579,23 @@ async function read(
       .toArray();
     if (
       intent === 'recorded_total' &&
-      (measure === 'receipt_count' || receiptCountRequest(question))
+      (measure === 'receipt_count' || measure === 'paid_count' || receiptCountRequest(question))
     ) {
       if (summaries.some((row) => row.invalidReceipt)) throw receiptError();
       const bills = summaries.reduce((total, row) => total + row.count, 0);
       const label = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
       return {
-        answer: bills + (bills === 1 ? ' bill' : ' bills') + ' recorded for ' + label + '.',
+        answer:
+          bills +
+          (paidOnly ? ' paid' : '') +
+          (bills === 1 ? ' bill' : ' bills') +
+          ' recorded for ' +
+          label +
+          '.',
         period: range.period,
-        metrics: [{ label: 'Bills', value: String(bills) }],
+        metrics: [{ label: paidOnly ? 'Paid bills' : 'Bills', value: String(bills) }],
         scope: {
-          measure: 'receipt_count',
+          measure: paidOnly ? 'paid_count' : 'receipt_count',
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),
@@ -1550,7 +1689,9 @@ async function read(
           ? 'Sales recorded by ' + employeeName
           : intent === 'customer_revenue'
             ? 'Recorded sales for ' + customerName
-            : 'Total recorded sales';
+            : paidOnly
+              ? 'Paid sales'
+              : 'Total recorded sales';
       return {
         answer: daily
           ? daily.receipts(amount, count)
@@ -1578,7 +1719,7 @@ async function read(
         ...(intent === 'customer_revenue'
           ? { customer_name: customerName, customer_id: resolvedCustomerId }
           : {}),
-        ...(intent === 'recorded_total'
+        ...(intent === 'recorded_total' && !paidOnly
           ? {
               sales_export: {
                 tender,
@@ -1596,7 +1737,10 @@ async function read(
               },
             }
           : {}),
-        ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
+        ...(!paidOnly &&
+        ['today', 'all_time'].includes(range.period) &&
+        intent === 'recorded_total' &&
+        !tender
           ? {
               sales_summary: {
                 ...(daily && { labels: daily.summaryLabels }),
@@ -1617,6 +1761,7 @@ async function read(
             }
           : {}),
         scope: {
+          ...(paidOnly && { measure: 'paid_amount' }),
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),

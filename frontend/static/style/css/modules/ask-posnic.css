@@ -1129,6 +1129,17 @@ body:has(> #ai-assist-chat:not([hidden])) > #posnic-desktop-fab{display:none}
 .assist-transactions-scroll{overflow:auto;max-height:22rem}.assist-transactions-scroll th{position:sticky;top:0;background:var(--theme-card-bg,#fff)}.assist-transactions-scroll td,.assist-transactions-scroll th{padding-inline:5px}.assist-transactions-scroll small{opacity:.78}
 .assist-transactions-scroll th:first-child,.assist-transactions-scroll td:first-child{width:auto;min-width:7ch}
 .assist-transactions-scroll td:nth-child(2) span,.assist-transactions-scroll td:last-child{white-space:nowrap}
+.assist-invoice-receipts{container-type:inline-size}
+@container (max-width: 390px){
+  .assist-invoice-receipts table,.assist-invoice-receipts tbody{display:block;width:100%}
+  .assist-invoice-receipts thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .assist-invoice-receipts tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;padding-block:10px}
+  .assist-invoice-receipts tbody tr+tr{border-top:1px solid currentColor}
+  .assist-invoice-receipts tbody tr td[data-column]{display:block;text-align:start;min-width:0;white-space:normal;overflow-wrap:anywhere;border:0;padding:0}
+  .assist-invoice-receipts td::before{content:attr(data-column);display:block;opacity:.8;font-size:.9em}
+  .assist-invoice-receipts td:last-child{font-weight:600}
+}
+
 
 
 .assist-file-actions { margin: 6px 0 12px; }

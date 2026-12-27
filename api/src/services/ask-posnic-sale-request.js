@@ -6,19 +6,28 @@ function linesFromQuestion(question) {
   const text = String(question || '').trim();
   const match =
     text.match(
-      /^(?:please\s+)?(?:create|make|prepare|start)\s+(?:(?:a|an|one|new)\s+)?(?:sale|bill|invoice)\s+(?:with|for|of)\s+(.+)$/i
+      /^(?:please\s+)?(?:create|make|prepare|start)\s+(?:(?:a|an|one|new)\s+)?(?:sale|bill|invoice|receipt)\s+(?:with|for|of)\s+(.+)$/i
     ) || text.match(/^(?:please\s+)?sell\s+(.+)$/i);
   if (!match) return null;
   const basket = match[1]
     .replace(/\s+(?:and\s+)?print(?:\s+(?:the\s+)?receipt)?[.!]?$/i, '')
     .replace(/[.!]$/, '');
-  const parts = basket.split(/\s*(?:,|;|\band\b)\s*(?=\d+(?:\.\d+)?\s)/i);
-  if (!parts.length || parts.length > 30) return null;
-  const lines = parts.map((part) => {
-    const row = part.trim().match(/^(\d+(?:\.\d{1,3})?)\s*(?:[x×]\s*)?\s+(.{1,200})$/i);
-    return row && Number(row[1]) > 0 ? row[1] + ' x ' + row[2].trim() : null;
-  });
-  return lines.every(Boolean) ? lines.join('\n') : null;
+  const receipt = /\breceipt\s+(?:with|for|of)\s+/i.test(text);
+  if (
+    receipt &&
+    /\b(?:refunds?|returns?|payments?|paid|last|previous|latest|yesterday|today|sales?|invoices?|bills?|receipts?|orders?|transactions?|copies|copy|duplicates?|prior|past|existing|printing|printed|numbers?|reference|customer|years?|minutes?|dollars?|rupees?|days?|hours?|weeks?|months?|discount|cash|card|upi|reprint|void|cancel)\b|[#₹$]/i.test(
+      basket
+    )
+  )
+    return null;
+  const parts = require('./ai-assist-order-lines').splitCountedBasket(basket);
+  if (
+    !parts.length ||
+    parts.length > 30 ||
+    parts.some((row) => !row || !row.name || row.name.length > 200)
+  )
+    return null;
+  return parts.map((row) => row.qty + ' x ' + row.name).join('\n');
 }
 
 module.exports = { linesFromQuestion };

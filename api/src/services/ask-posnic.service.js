@@ -451,7 +451,7 @@ function investigatesSalesChange(question) {
 
 // Only consume filters the posted-receipt query can apply. Leave
 // employees, suppliers and products to their respective reports.
-function receiptCountRequest(question) {
+function receiptCountRequest(question, paidOnly = false) {
   const text = String(question || '')
     .toLowerCase()
     .trim()
@@ -466,6 +466,13 @@ function receiptCountRequest(question) {
     .replace(periods[0] || '', '')
     .trim()
     .replace(/ (?:for|in|on)(?: the)?$/, '');
+  if (
+    /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:what (?:is|was) )?(?:the )?(?:count|number) of) (?:fully )?paid (?:sales|bills|receipts|transactions)|how many (?:sales|bills|receipts|transactions) (?:are|were|have been) (?:fully )?paid(?: for)?)$/.test(
+      request
+    )
+  )
+    return true;
+  if (paidOnly) return false;
   return /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:the )?number of) (?:(?:cash|upi|(?:credit |debit )?card) )?(?:sales|bills|receipts|transactions)(?: did we (?:make|record|have)| were (?:made|recorded|issued))?|(?:sale|bill|receipt|transaction) count)$/.test(
     request
   );
@@ -500,6 +507,9 @@ function collectedTaxRequest(question) {
 
 function intentFrom(question) {
   if (collectedTaxRequest(question)) return 'tax';
+  const reorder = require('./ask-posnic-reorder.service');
+  if (reorder.outletForecast(question) || reorder.productRequest(question))
+    return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
   if (daily && activityPeriod(question, null)) return daily;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
@@ -626,7 +636,8 @@ function intentFrom(question) {
     )
       return 'employee_discounts';
     if (
-      /\bproductivity\b|\b(?:bills?|transactions?|receipts?|checkouts?)\s+(?:per|an?)\s+(?:(?:clocked|staffed|working)\s+)?hour\b|\bcompar(?:e|ing|ison)\b.*\bperformance\b|\bperformance comparison\b/i.test(
+      require('./ai-assist-team-metrics').productivity(question) ||
+      /\b(?:bills?|transactions?|receipts?|checkouts?)\s+(?:per|an?)\s+(?:(?:clocked|staffed|working)\s+)?hour\b|\bcompar(?:e|ing|ison)\b.*\bperformance\b|\bperformance comparison\b/i.test(
         question
       )
     )
@@ -919,6 +930,16 @@ function intentFrom(question) {
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))
     return 'campaign_action';
+  // A receipt can also mean an existing payment. Only open a new
+  // checkout preview for a complete, explicitly counted basket.
+  if (
+    /^(?:please )?(?:prepare|create|make|start) (?:(?:a|one|new|an) )?receipt (?:for|with|of) /.test(
+      text
+    )
+  )
+    return require('./ask-posnic-sale-request').linesFromQuestion(text)
+      ? 'sale_checkout_action'
+      : 'receipt_help';
   if (
     ((/\b(?:prepare|create|make|start)\b/.test(text) &&
       (/\bsale\b/.test(text) ||
@@ -1058,11 +1079,7 @@ function intentFrom(question) {
     return 'unknown';
   // Match complete words across scripts. An English stem inside a product
   // name or a verb in another language is not a financial request.
-  if (
-    /(?<![\p{L}\p{M}\p{N}_])(?:profits?|profitability|costs?|costing)(?![\p{L}\p{M}\p{N}_])/u.test(
-      text
-    )
-  )
+  if (/(?<![\p{L}\p{M}\p{N}_])(?:profits?|profitability)(?![\p{L}\p{M}\p{N}_])/u.test(text))
     return 'profit';
   // A shop-wide total cannot answer a question about a particular product.
   if (product && /\b(?:sales?|sold|revenue|takings)\b/.test(text)) return 'unknown';

@@ -264,3 +264,17 @@ test('Assist keeps matching menu and settings labels separate on permission chan
     }
   }finally{dom.window.close();}
 });
+
+test('Cash Book exposes one write-gated New action even with the embedded heading and empty table hidden', () => {
+  const settings = fs.readFileSync(path.join(__dirname, '../frontend/modules/settings_write.html'), 'utf8');
+  const ledger = settings.slice(settings.indexOf('<div class="config-embedded-page" id="expenses">'), settings.indexOf('id="expense_import"'));
+  const dom = new JSDOM(ledger);
+  try {
+    const actions = dom.window.document.querySelectorAll('#expenses a[href="#/expenses/new"]');
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].closest('.breadcrumbbar, .expense_header, [hidden]'), null);
+    assert.equal(actions[0].dataset.module, 'expense');
+    assert.equal(actions[0].dataset.access, 'write');
+    assert.match(actions[0].getAttribute('onclick'), /addExpensesButton/);
+  } finally { dom.window.close(); }
+});

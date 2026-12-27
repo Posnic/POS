@@ -1,15 +1,121 @@
 [
   {
+    "page": "sales",
+    "aliases": ["credit card receipts"],
+    "guide": "Open Sales History for the period.\nCheck for Credit Card payments, including split bills."
+  },
+  {
+    "page": "sales",
+    "aliases": ["customer credit receipts"],
+    "guide": "Open Sales History for the period.\nLook for sales recorded as Credit."
+  },
+  {
+    "page": "sales",
+    "aliases": ["customer payment methods"],
+    "guide": "Open Sales History for the period.\nCompare payment methods on each customer’s bills."
+  },
+  {
+    "page": "userreport",
+    "aliases": ["cashier activity measures"],
+    "guide": "Employee Reports → Sales by employee.\nCompare the same branch and dates."
+  },
+  {
+    "page": "inventorycounts",
+    "aliases": ["expired stock entry"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Open Stock Counts → Spoilage / damage.\nAsk someone with item write access to record the expired stock.",
+    "guide": "Stock Counts → Spoilage / damage.\nNew entry → Add products. Set the quantity and choose Expired."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["on account purchases"],
+    "guide": "Open Purchases and check the receipts.\nLook for On account, including bills paid later."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier payment entry"],
+    "actionAccess": [["pos", "supplier_bill_pay"]],
+    "readOnlyGuide": "Open the order in Purchases.\nAsk someone with supplier payment access to record it.",
+    "guide": "Purchases → order → Supplier invoices and payments.\nCheck amount → Record payment."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["partial purchase receipt"],
+    "posPermission": "purchase_receive",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Open Purchases to view the order.\nAsk someone with receiving access to receive it.",
+    "guide": "Open the order in Purchases. Choose Receive, then Partially if shown.\nEnter only what arrived. Set other lines to zero. Leave the rest open."
+  },
+  {
+    "page": "lowstockitems",
+    "aliases": ["close restock basket"],
+    "guide": "Closing the Restock basket leaves stock unchanged.\nReopen it to review the quantities before finishing."
+  },
+  {
     "page": "lowstockitems",
     "mobileReport": {
       "prompt": "Show low stock",
       "guide": "Use “Show low stock” for this branch’s list."
     },
     "actionAccess": [["item", "write"], ["receiving", "write"]],
-    "readOnlyGuide": "Open Low Stock to see what’s running low in this branch.",
+    "readOnlyGuide": "Open Low Stock for this branch.",
     "operation": "get_items_itemLowStockTable",
     "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
-    "guide": "Open Low Stock to see what’s running low in this branch.\nSelect Restock beside an item to add it to your list."
+    "guide": "Open Low Stock for this branch.\nSelect Restock beside the item."
+  },
+  {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["items below minimum stock"],
+    "guide": "Open Low Stock.\nLook for quantities below the reorder point.",
+    "mobileReport": {
+      "prompt": "Show items below minimum stock",
+      "guide": "Use “Show items below minimum stock” to see only shortages in this branch."
+    }
+  },
+  {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["items at minimum stock"],
+    "guide": "Open Low Stock.\nLook for quantities equal to the reorder point.",
+    "mobileReport": {
+      "prompt": "Show items at minimum stock",
+      "guide": "Use “Show items at minimum stock” to see exact matches in this branch."
+    }
+  },
+  {
+    "page": "items",
+    "aliases": ["service item setup"],
+    "actionAccess": [["item", "write"]],
+    "guide": "Open Items → Add items → Standard item.\nSelect Service (no stock), enter the name and price, then save.",
+    "readOnlyGuide": "Ask someone with permission to add items to select Service (no stock)."
+  },
+  {
+    "page": "items",
+    "aliases": ["item reorder point"],
+    "actionAccess": [["item", "write"]],
+    "guide": "Open Items and edit the product.\nSet its Reorder point and save.",
+    "readOnlyGuide": "Ask someone with permission to edit items to change the product’s Reorder point."
+  },
+  {
+    "page": "items",
+    "aliases": ["out of stock report", "out of stock items", "items out of stock", "items that are out of stock", "sold out items", "out of stock products", "products that are out of stock"],
+    "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch upi setup"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "For an Indian outlet, open Branches and edit the branch.\nUnder Pay by UPI, enter the UPI ID and display name, then save.",
+    "readOnlyGuide": "Ask a branch administrator to set up Pay by UPI for your Indian outlet."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
+    "aliases": ["expense entry"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book and choose Money Out.\nCheck the amount and category before saving."
   },
   {
     "page": "settings/cashbook",

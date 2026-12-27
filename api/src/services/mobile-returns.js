@@ -49,7 +49,7 @@ async function preview(req) {
   if (
     !entry ||
     !digital.refundable(entry.sale.payment) ||
-    (entry.sale.payment.method !== 'cash' && req.body.destination !== 'original')
+    (!digital.cashOnly(entry.sale.payment) && req.body.destination !== 'original')
   )
     fail('Receipt unavailable.', 404);
   const sale = await req.db.collection('sales').findOne({
@@ -57,12 +57,11 @@ async function preview(req) {
     license: filter.license,
     branch_id: filter.branchId,
     user_id: filter.userId,
-    payment_mode:
-      entry.sale.payment.method === 'split'
-        ? 'Multiple'
-        : entry.sale.payment.method === 'upi'
-          ? 'Upi'
-          : 'Cash',
+    payment_mode: ['split', 'multiple'].includes(entry.sale.payment.method)
+      ? 'Multiple'
+      : entry.sale.payment.method === 'upi'
+        ? 'Upi'
+        : 'Cash',
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });

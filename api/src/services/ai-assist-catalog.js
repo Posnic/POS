@@ -107,7 +107,13 @@ function parse(question) {
     /^(?:(?:please|could you|can you)\s+)*(?:add|create|make|set up)\s+(?:(?:a|the|new)\s+)*(?:(?:item|product|catalogue?)\s+)?category(?:\s+(?:(?:called|named)\s+)?(.+?))?[.!?]?$/i.exec(
       text
     );
-  if (category) return { kind: 'category', name: (category[1] || '').trim() };
+  if (category) {
+    const name = (category[1] || '').trim();
+    const explicit = /\bcategory\s+(?:named|called)\s+/i.test(text);
+    const filler =
+      /^(?:please|for (?:us|me|(?:my|our|this|the) (?:shop|store|outlet|branch)))(?:,? please)?$/i;
+    return { kind: 'category', name: !explicit && filler.test(name) ? '' : name };
+  }
   const priceBatch =
     batches.merge_items.parse(text) ||
     batches.cost_prices.parse(text) ||
@@ -248,6 +254,11 @@ function parse(question) {
     itemText = itemText
       .replace(/\s+/g, ' ')
       .trim()
+      .replace(/^((?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product)),\s+/i, '$1 ')
+      .replace(
+        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
+        ' at '
+      )
       .replace(
         /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
         ' '
@@ -281,13 +292,19 @@ function parse(question) {
     itemText = 'Edit ' + (costRequest[1] || costRequest[2]) + ' to ' + costRequest[3];
   } else if (/^(?:change|edit|update)\b.*\b(?:cost|purchase price|buying price)\b/i.test(itemText))
     return null;
+  // A counted pack size alone is not a price. Only use the shop currency
+  // for an explicit price with a tax qualifier on a new catalog item.
+  const local =
+    taxSuffix &&
+    /^(?:please )?(?:create|add) .+ (?:at|price) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText);
   const match = itemText.match(
-    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£]))(?: item)?[.!]?$/i
+    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
   );
   if (!match) return null;
-  const token = (match[3] || match[6]).toUpperCase();
+  const token = (match[3] || match[6])?.toUpperCase();
   const currency = aliases.get(token) || token;
-  if (currency !== '$' && !knownCurrencies.has(currency)) return null;
+  if (!currency && !local) return null;
+  if (currency && currency !== '$' && !knownCurrencies.has(currency)) return null;
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
   const name = match[2].trim();
@@ -312,7 +329,7 @@ function parse(question) {
       : {}),
     ...(sku ? { sku: sku[1].trim() } : {}),
     amount: Number(match[4] || match[5]),
-    currency,
+    ...(currency ? { currency } : { useOutletCurrency: true }),
   };
 }
 
@@ -647,7 +664,7 @@ async function lookup(db, req, op, allowChoice = false) {
     .collection('branches')
     .findOne(
       { _id: scope.branch_id, license: scope.license },
-      { projection: { currency: 1, branch_name: 1, default_tax: 1 } }
+      { projection: { currency: 1, branch_name: 1, default_tax: 1, tax_type: 1 } }
     );
   if (!branch) fail('The current outlet is unavailable.');
   if (op.kind === 'category') {
@@ -799,7 +816,13 @@ async function lookup(db, req, op, allowChoice = false) {
         )
     );
   }
-  return { branch: branch.branch_name, currency, item, defaultTax: branch.default_tax };
+  return {
+    branch: branch.branch_name,
+    currency,
+    item,
+    defaultTax: branch.default_tax,
+    exclusiveDefault: branch.tax_type === 'exclusive',
+  };
 }
 
 function existingItem(req, item, branch, currency, op, conversation_id) {
@@ -818,12 +841,96 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
         : '');
   return {
     intent: 'catalog_existing',
+    ...(item.active === true ? { catalog_kind: 'create' } : {}),
     catalogItemName: item.name,
     catalog_branch: String(req.tenantContext.branchId),
     answer,
     conversation_id,
     itemId: String(item._id),
   };
+}
+
+// Read the configured default by ID. A matching percentage or the
+// first configured rate is not evidence that a default was selected.
+async function defaultTaxRead(req, question, prefs) {
+  if (!req.assistAccess.cloud || req.body.cart_review || req.body.checkout_draft) return;
+  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const direct =
+    /^(?:what(?:'s| is)|show(?: me)?|check) (?:(?:the|our|my) )?(?:(?:outlet|branch|shop) )?default (?:tax|gst|vat)(?: rate)?$/.test(
+      text
+    );
+  const compare =
+    /^(?:is that what you (?:used|applied)|does (?:it|that item) use (?:the )?default tax)$/.test(
+      text
+    );
+  if (!direct && !compare) return;
+  const last =
+    req.body.conversation_id &&
+    (await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true }));
+  const scope = outlet(req);
+  const branch = String(scope.branch_id);
+  const previousDefault = last?.catalog_branch === branch && last.defaultTaxRead;
+  const id =
+    compare && previousDefault
+      ? last.defaultItem
+      : require('./ai-assist-product-context').productForRead(req, last);
+  if (compare && !previousDefault && (!id || !text.startsWith('does '))) return;
+  if (!platform.capabilityAllowed(prefs, 'insights', req.user))
+    fail('AI Assist insights are disabled for your role.', 403);
+  right(req, 'setting', 'read');
+  const db = await Base.getDb();
+  const rates = await require('./ai-assist-item-tax').configuredRates(
+    db,
+    req,
+    { useDefaultTax: true },
+    itemTax
+  );
+  const rate = rates.length === 1 && usableItemTax(rates[0]) ? rates[0] : null;
+  let answer = rate
+    ? 'Branch default tax: ' + rate.name + ' (' + Number(rate.rate) + '%).'
+    : 'No usable default tax is configured for this branch.';
+  if (compare && rate) {
+    right(req, 'item', 'read');
+    const item =
+      typeof id === 'string' &&
+      /^[a-f0-9]{24}$/i.test(id) &&
+      (await db.collection('items').findOne(
+        {
+          ...scope,
+          ...activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          _id: new ObjectId(id),
+          is_deleted: { $ne: true },
+        },
+        { projection: { name: 1, tax: 1, tax_id: 1 } }
+      ));
+    if (!item || !Number.isFinite(item.tax))
+      answer += '\nWhich item should I check? Give its name or SKU.';
+    else
+      answer +=
+        '\n' +
+        item.name +
+        (String(item.tax_id) === String(rate._id) && item.tax === Number(rate.rate)
+          ? ' uses this tax.'
+          : ' uses a different tax (' + item.tax + '%).');
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = {
+    intent: 'catalog_existing',
+    catalog_kind: 'tax',
+    catalog_branch: branch,
+    answer,
+    conversation_id,
+  };
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    defaultTaxRead: true,
+    defaultItem: id,
+    compareItemTax: compare,
+  });
+  return data;
 }
 
 function taxLabel(op) {
@@ -1052,7 +1159,13 @@ async function resumePrice(req, question) {
   if (!req.body.conversation_id) return;
   const product = /^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
   const amount = /^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?)[.!]?$/i;
-  if (!product && !amount.test(question)) return;
+  const nameReply = !product && !amount.test(question);
+  if (
+    nameReply &&
+    (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&'()+/-]{0,199}$/u.test(question) ||
+      /^(cancel|stop|undo|yes|no|help|confirm|skip|never mind)$/i.test(question))
+  )
+    return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -1062,16 +1175,48 @@ async function resumePrice(req, question) {
     !['price', 'cost'].includes(last.catalog_kind)
   )
     return;
-  const value = product
-    ? product[2]
-      ? amount.exec(product[2])?.[1]
-      : last.value
-    : amount.exec(question)[1];
+  let target = last.target;
+  let selectedItemId = last.selectedItemId;
+  if (nameReply) {
+    if (last.sku || target) return;
+    await authorize(req, last.catalog_kind);
+    const db = await Base.getDb();
+    const matches = await db
+      .collection('items')
+      .find(
+        {
+          ...outlet(req),
+          ...activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          name: question,
+          is_deleted: { $ne: true },
+        },
+        { projection: { name: 1 } }
+      )
+      .collation({ locale: 'en', strength: 2 })
+      .limit(2)
+      .toArray();
+    if (!matches.length) return;
+    if (matches.length === 1) {
+      target = matches[0].name;
+      selectedItemId = String(matches[0]._id);
+    }
+  }
+  const value = nameReply
+    ? last.value
+    : product
+      ? product[2]
+        ? amount.exec(product[2])?.[1]
+        : last.value
+      : amount.exec(question)[1];
   if (product?.[2] && !value) return;
   return {
     kind: last.catalog_kind,
     priceIntake: true,
     sku: product?.[1] || last.sku,
+    target: product ? undefined : target,
+    selectedItemId: product ? undefined : selectedItemId,
+    ambiguousName: nameReply && !target,
     value,
     expectedCurrency: last.currency,
   };
@@ -1089,7 +1234,7 @@ async function priceInput(req, db, question, op) {
     fail('The outlet currency changed. Start the price change again.', 409);
   const field = op.kind === 'cost' ? 'purchase cost' : 'selling price';
   const value = op.value && (/^\d/.test(op.value) ? currency + ' ' + op.value : op.value);
-  let selectedItemId;
+  let selectedItemId = op.selectedItemId;
   if (op.previousItem && req.body.conversation_id) {
     const last = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
@@ -1128,24 +1273,44 @@ async function priceInput(req, db, question, op) {
     conversation_id,
     sku: op.sku,
     value,
-    answer: op.sku
-      ? 'What should the new ' + field + ' be for SKU ' + op.sku + ' in ' + currency + '?'
-      : 'Which product needs a new ' +
-        field +
-        '? Enter SKU followed by its code' +
-        (value ? ' to review ' + value : ' and the amount in ' + currency) +
-        '.',
+    target: op.target,
+    selectedItemId,
+    answer: op.target
+      ? 'What should the new ' + field + ' be for ' + op.target + ' in ' + currency + '?'
+      : op.sku
+        ? 'What should the new ' + field + ' be for SKU ' + op.sku + ' in ' + currency + '?'
+        : op.ambiguousName
+          ? 'Several products match. Enter SKU followed by the item code.'
+          : 'Which product needs a new ' +
+            field +
+            '? Enter the product name or SKU code' +
+            (value ? ' to review ' + value : ' and the amount in ' + currency) +
+            '.',
   };
   await platform.saveMessage(req, conversation_id, 'assistant', data);
   const prefs = await platform.getPreferences(req);
   return {
-    prompt: { ...data, search: !op.sku && platform.capabilityAllowed(prefs, 'insights', req.user) },
+    prompt: {
+      ...data,
+      search: !op.target && !op.sku && platform.capabilityAllowed(prefs, 'insights', req.user),
+    },
   };
 }
 
 async function propose(req, question, op) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
+  if (op.kind === 'create' && op.useOutletCurrency) {
+    const scope = outlet(req);
+    const branch = await db
+      .collection('branches')
+      .findOne({ _id: scope.branch_id, license: scope.license }, { projection: { currency: 1 } });
+    const currency =
+      currencyCode(branch?.currency) || aliases.get(String(branch?.currency).toUpperCase());
+    if (!knownCurrencies.has(currency)) fail('Set the outlet currency before entering a price.');
+    op = { ...op, currency };
+    delete op.useOutletCurrency;
+  }
   if (op.kind === 'item_tax')
     return require('./ai-assist-item-tax').propose(req, db, question, op, {
       scope: outlet(req),
@@ -1273,6 +1438,30 @@ async function propose(req, question, op) {
   }
   if (Object.hasOwn(batches, op.kind)) {
     const batch = batches[op.kind];
+    let revision;
+    if (op.kind === 'quantity_coupon' && op.revision) {
+      revision = op.revision;
+      const prior = await db.collection('assist_proposals').findOne({
+        ...reviewFilter(req, revision),
+        state: 'pending',
+        'op.kind': 'quantity_coupon',
+      });
+      if (
+        !prior ||
+        typeof prior.conversation_id !== 'string' ||
+        prior.conversation_id !== req.body.conversation_id
+      )
+        fail('This review is no longer pending. Check the record before trying again.', 409);
+      // Preserve the dates actually reviewed, even across local midnight.
+      const { start_date: start, end_date: end } = prior.plan.changes[0];
+      const next = { ...prior.op, start, end, ...op.edit };
+      delete next.weekday;
+      if (!op.edit.weekend) delete next.weekend;
+      if (!op.edit.product && !op.edit.sku && prior.plan.quantityRule.item)
+        next.expectedItem = prior.plan.quantityRule.item;
+      else delete next.expectedItem;
+      op = next;
+    }
     let plan;
     try {
       plan = await batch.review(req, db, op);
@@ -1303,6 +1492,8 @@ async function propose(req, question, op) {
       question,
     });
     if (!plan.changes.length) {
+      if (revision && plan.pendingQuantityCoupon)
+        plan.pendingQuantityCoupon = { kind: op.kind, revision };
       const data = {
         intent: 'catalog_existing',
         catalog_kind: op.kind,
@@ -1333,6 +1524,19 @@ async function propose(req, question, op) {
     }
     const proposals = db.collection('assist_proposals');
     await proposals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+    // Only one edit or confirmation can claim the previous review.
+    if (revision) {
+      const retired = await proposals.updateOne(
+        {
+          ...reviewFilter(req, revision),
+          state: 'pending',
+          conversation_id: String(conversation_id),
+        },
+        { $set: { state: 'cancelled', cancelledAt: new Date() } }
+      );
+      if (!retired.modifiedCount)
+        fail('This review is no longer pending. Check the record before trying again.', 409);
+    }
     const { insertedId } = await proposals.insertOne({
       session: access.session(req),
       op,
@@ -1345,6 +1549,7 @@ async function propose(req, question, op) {
       intent: 'catalog_review',
       catalog_kind: op.kind,
       catalog_branch: String(req.tenantContext.branchId),
+      ...(revision ? { supersedes: revision } : {}),
       proposal: String(insertedId),
       conversation_id,
       ...batch.preview(op, plan),
@@ -1393,6 +1598,14 @@ async function propose(req, question, op) {
     const data = existingItem(req, item, branch, currency, op, conversation_id);
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
+  }
+  // Match the new-item form when the request does not specify a tax treatment.
+  if (op.kind === 'create' && !op.inclusive && !op.exclusive && result.defaultTax) {
+    op = {
+      ...op,
+      implicitTax: true,
+      ...(result.exclusiveDefault ? { exclusive: true } : { inclusive: true }),
+    };
   }
   if (op.inclusive || op.exclusive) {
     const rates =
@@ -1715,13 +1928,17 @@ function reviewFilter(req, id) {
 
 // Discard only the caller's live proposal. This remains available in read-only
 // mode and competes with confirmation for the same pending state.
-async function cancel(req, res) {
-  const filter = reviewFilter(req, req.params.id);
-  const rows = (await Base.getDb()).collection('assist_proposals');
-  const result = await rows.updateOne(
+function discardPending(rows, filter) {
+  return rows.updateOne(
     { ...filter, state: 'pending' },
     { $set: { state: 'cancelled', cancelledAt: new Date() } }
   );
+}
+
+async function cancel(req, res) {
+  const filter = reviewFilter(req, req.params.id);
+  const rows = (await Base.getDb()).collection('assist_proposals');
+  const result = await discardPending(rows, filter);
   if (!result.modifiedCount) {
     const row = await rows.findOne(filter, { projection: { state: 1 } });
     if (!row) fail('This review expired. Ask again.');
@@ -1732,6 +1949,102 @@ async function cancel(req, res) {
     type: 'success',
     data: { state: 'cancelled', answer: 'Review cancelled. Nothing changed.' },
   });
+}
+
+// The button and chat cancellation compete with confirmation for the
+// same pending state. Never reverse a posted catalog change by implication.
+async function reviewStatus(req, question, prefs) {
+  if (
+    !req.assistAccess.cloud ||
+    typeof req.body.conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
+    req.body.cart_review ||
+    req.body.checkout_draft
+  )
+    return;
+  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const discard =
+    /^(?:cancel|discard|undo) (?:that|it|this|the change|the review|that change|this change)(?: please)?$/.test(
+      text
+    );
+  if (
+    !discard &&
+    !/^(?:what (?:did you change|was changed|changed|did you save)|did you (?:save|change|apply) (?:it|that|the change)|(?:has (?:it|that) been|is (?:it|that)) (?:saved|changed|applied)|was (?:it|that) saved)$/.test(
+      text
+    )
+  )
+    return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  // Only a direct price read tied to this review can keep it in scope.
+  const last =
+    prior?.intent === 'price_estimate' && prior.taxReviewId
+      ? {
+          intent: 'catalog_status',
+          catalog_kind: 'item_tax',
+          catalog_branch: prior.scope?.branch_id,
+          catalogReviewId: prior.taxReviewId,
+        }
+      : prior;
+  if (
+    !['catalog_review', 'catalog_saved', 'catalog_status'].includes(last?.intent) ||
+    !['create', 'price', 'cost', 'item_tax'].includes(last.catalog_kind) ||
+    last.catalog_branch !== String(req.tenantContext.branchId)
+  )
+    return;
+  const id = last.catalogReviewId || last.confirmed_review || last.proposal;
+  if (!/^[a-f0-9]{24}$/i.test(id)) return;
+  if (!platform.capabilityAllowed(prefs, 'actions', req.user) || !canReadHistory(req, last, prefs))
+    fail('Your POS role does not have this permission.', 403);
+  const rows = (await Base.getDb()).collection('assist_proposals');
+  const filter = {
+    ...reviewFilter(req, id),
+    conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
+    'op.kind': last.catalog_kind,
+  };
+  if (discard) await discardPending(rows, filter);
+  const row = await rows.findOne(filter);
+  let answer;
+  if (row?.state === 'cancelled') answer = 'Review cancelled. Nothing was saved by this review.';
+  else if (row?.state === 'pending') {
+    answer =
+      row.op.kind === 'item_tax'
+        ? row.before.name +
+          ' tax change from ' +
+          row.before.tax +
+          '% to ' +
+          row.after.tax +
+          '% is awaiting approval.'
+        : 'This change is awaiting approval.';
+    answer += '\nNothing has been saved by this review.';
+  } else if (
+    row?.state === 'done' &&
+    row.result?.intent === 'catalog_saved' &&
+    row.result.catalog_kind === last.catalog_kind
+  ) {
+    answer =
+      row.op.kind === 'item_tax'
+        ? row.before.name + ' tax changed from ' + row.before.tax + '% to ' + row.after.tax + '%.'
+        : row.result.answer;
+    if (discard) answer += '\nReview a new change to reverse it.';
+  } else if (row?.result?.intent === 'catalog_existing')
+    answer = 'The item already existed. No duplicate was created.';
+  else if (row?.state === 'executing')
+    answer = 'The change is still being verified. Check the item before trying again.';
+  else answer = 'I can’t verify this review now. Check the item in Inventory → Items.';
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = {
+    intent: 'catalog_status',
+    catalog_kind: last.catalog_kind,
+    catalog_branch: last.catalog_branch,
+    answer,
+    conversation_id,
+  };
+  await platform.saveMessage(req, conversation_id, 'assistant', { ...data, catalogReviewId: id });
+  return row?.state === 'cancelled' ? { ...data, cancelled_review: id } : data;
 }
 
 async function completedReview(req, row) {
@@ -1777,7 +2090,14 @@ async function completeReview(req, rows, filter, row, result, detail) {
     fail('Check the saved record before trying again. The review could not be completed.', 503);
   }
   const visible = await completedReview(req, { ...row, result, pendingAudit });
-  await platform.saveMessage(req, row.conversation_id, 'assistant', visible);
+  await platform.saveMessage(
+    req,
+    row.conversation_id,
+    'assistant',
+    ['create', 'price', 'cost', 'item_tax'].includes(row.op.kind)
+      ? { ...visible, catalogReviewId: String(row._id) }
+      : visible
+  );
   return visible;
 }
 
@@ -2310,6 +2630,7 @@ async function applyReview(req, id, automatic) {
         del_status: { $nin: [1, '1', true] },
       });
       if (
+        (op.implicitTax && current.exclusiveDefault !== Boolean(op.exclusive)) ||
         (op.useDefaultTax && String(current.defaultTax) !== op.taxId) ||
         !usableItemTax(currentTax) ||
         Number(currentTax.rate) !== op.taxRate ||
@@ -2417,13 +2738,22 @@ async function details(req, res) {
   right(req, 'item', 'read');
   if (!ObjectId.isValid(req.params.id)) fail('Invalid item.');
   const db = await Base.getDb();
-  const item = await db
-    .collection('items')
-    .findOne(
-      { ...outlet(req), _id: new ObjectId(req.params.id), is_deleted: { $ne: true } },
-      { projection: { name: 1, itemid: 1, selling_price: 1, available_quantity: 1, tax: 1 } }
-    );
+  const item = await db.collection('items').findOne(
+    { ...outlet(req), _id: new ObjectId(req.params.id), is_deleted: { $ne: true } },
+    {
+      projection: {
+        name: 1,
+        itemid: 1,
+        selling_price: 1,
+        available_quantity: 1,
+        track_inventory: 1,
+        tax: 1,
+      },
+    }
+  );
   if (!item) fail('Item unavailable in this outlet.');
+  item.track_inventory = String(item.track_inventory) === 'true';
+  if (!item.track_inventory) delete item.available_quantity;
   return res.json({ type: 'success', data: item });
 }
 
@@ -2515,7 +2845,7 @@ function canReadHistory(req, payload, preferences, destinations) {
       );
     if (kind === 'categorise') return read('category') && read('item');
     if (kind === 'category') return read('category');
-    if (kind === 'tax') return read('setting');
+    if (kind === 'tax') return read('setting') && (!payload.compareItemTax || read('item'));
     if (['group_pricing', 'loyalty_program'].includes(kind))
       return read('setting') && read('customer');
     if (['customer', 'customer_contact', 'customer_group'].includes(kind)) return read('customer');
@@ -2549,6 +2879,8 @@ function canReadHistory(req, payload, preferences, destinations) {
 }
 
 module.exports = {
+  reviewStatus,
+  defaultTaxRead,
   resumeAvailability,
   resumeCustomer,
   resumePrice,
