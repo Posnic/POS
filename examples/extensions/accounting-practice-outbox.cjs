@@ -51,6 +51,41 @@ function practiceOutbox(db, shop, company, readEvent) {
       'Original settlement changed'
     );
   }
+  async function reconcile() {
+    const current = await journal.findOne({ _id: key });
+    requireDemo(current?.connected, 'Company disconnected');
+    const records = await receipts.find({ scope: key }).limit(201).toArray();
+    requireDemo(records.length <= 200, 'Check the practice receipt volume');
+    const claims = new Map(current.jobs.map((entry) => [entry.jobId, entry]));
+    const ids = new Set([...claims.keys(), ...records.map((row) => row.jobId)]);
+    const report = [];
+    for (const jobId of ids) {
+      const job = claims.get(jobId);
+      const rows = records.filter((row) => row.jobId === jobId);
+      let status;
+      if (rows.length > 1) status = 'duplicate';
+      else if (!job) status = 'orphan';
+      else if (!rows.length) status = job.posted ? 'missing' : 'uncertain';
+      else {
+        const source = await readEvent(jobId.slice(company.length + 1));
+        try {
+          requireDemo(!job.posted || job.receiptId, 'Receipt conflict');
+          requireDemo(same(job.request, quickbooks.prepare(shop, company, job, source)), 'Event conflict');
+          quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
+          status = job.posted ? 'matched' : 'awaiting-acknowledgement';
+        } catch {
+          status = 'conflict';
+        }
+      }
+      report.push({ jobId, status });
+    }
+    const unchanged = await journal.findOne(
+      { _id: key, connected: true, revision: current.revision },
+      { projection: { _id: 1 } }
+    );
+    requireDemo(unchanged, 'Practice journal changed during reconciliation');
+    return report;
+  }
   async function replay(till, eventId, simulation = {}) {
     requireDemo(demo(eventId), 'Invalid demo event');
     const { state, revision, busy } = await till.read();
@@ -128,7 +163,8 @@ function practiceOutbox(db, shop, company, readEvent) {
         if (latest?.jobs.some((entry) => entry.jobId === jobId)) continue;
         throw Error('Receipt without a journal entry');
       }
-      if (saleId) {
+      async function checkBalance() {
+        if (!saleId) return;
         const sale = current.jobs.find((j) => j.jobId === saleId);
         requireDemo(
           sale?.posted &&
@@ -150,6 +186,7 @@ function practiceOutbox(db, shop, company, readEvent) {
         }
         requireDemo(amountMinor <= remaining, 'Refund exceeds the shared balance');
       }
+      await checkBalance();
       const reservation = { jobId, claimRevision: current.revision + 1, posted: false };
       const claim = await journal.updateOne(expected, {
         $push: { jobs: { ...reservation, document, request } },
@@ -161,11 +198,7 @@ function practiceOutbox(db, shop, company, readEvent) {
         // Evidence and consent may change while the shared reservation is made.
         // A reconnect with the same mapping is a new authorization decision.
         await verifyOriginal({ jobId, document, request });
-        if (saleId) {
-          const original = current.jobs.find((j) => j.jobId === saleId);
-          await verifyOriginal(original);
-          requireDemo(await match(original), 'Original sale is not confirmed');
-        }
+        await checkBalance();
         const local = await till.read();
         requireDemo(
           !local.busy && local.revision === revision && same(local.state.company, state.company),
@@ -200,6 +233,6 @@ function practiceOutbox(db, shop, company, readEvent) {
     }
     return 'uncertain';
   }
-  return { connect, disconnect, replay };
+  return { connect, disconnect, replay, reconcile };
 }
 module.exports = { practiceOutbox };

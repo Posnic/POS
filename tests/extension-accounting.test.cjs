@@ -431,6 +431,44 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(await two.replay(a, beforeSend), 'posted');
   assert.equal(await receipts.countDocuments(beforeKey), 1);
 
+  // The shared balance includes credits issued at other tills. A correction
+  // between claim and dispatch must release only the new unsent reservation.
+  const early = 'demo-early-refund';
+  const earlyKey = { jobId: company + ':' + early };
+  const earlier = await receipts.findOne({ jobId: company + ':' + sharedRefund });
+  await assert.rejects(afterClaim(() => {
+    events.get(sharedRefund).settled = false;
+  }).replay(c, early), /settled demo event/);
+  events.get(sharedRefund).settled = true;
+  await assert.rejects(afterClaim(() => receipts.updateOne(
+    { _id: earlier._id }, { $inc: { 'provider.response.RefundReceipt.TotalAmt': 1 } }
+  )).replay(c, early), /Receipt conflict/);
+  assert.equal(await journal.countDocuments({ 'jobs.jobId': earlyKey.jobId }), 0);
+  assert.equal(await receipts.countDocuments(earlyKey), 0);
+  await receipts.updateOne({ _id: earlier._id }, { $set: { provider: earlier.provider } });
+  assert.equal(await one.replay(c, early, { loseReply: true }), 'uncertain');
+
+  // Auditing never acknowledges or sends, including a lost response.
+  const report = await two.reconcile();
+  const statusOf = (rows, id) => rows.find((row) => row.jobId === company + ':' + id).status;
+  assert.equal(statusOf(report, early), 'awaiting-acknowledgement');
+  assert.equal(statusOf(report, uncertain), 'uncertain');
+  assert.equal(statusOf(report, event), 'matched');
+  assert.equal(statusOf(report, sharedRefund), 'matched');
+  assert.equal(statusOf(await orphan.reconcile(), concurrent), 'orphan');
+  assert.deepEqual(await one.reconcile(), report);
+  assert.equal(await receipts.countDocuments(earlyKey), 1);
+  assert.equal(await two.replay(c, early), 'posted');
+  assert.equal(statusOf(await one.reconcile(), early), 'matched');
+  events.get(early).settled = false;
+  assert.equal(statusOf(await one.reconcile(), early), 'conflict');
+  events.get(early).settled = true;
+  await two.disconnect();
+  await assert.rejects(one.reconcile(), /disconnected/);
+  await two.connect(mapping);
+  await assert.rejects(afterSnapshot(() => two.disconnect()).reconcile(), /changed/);
+  await two.connect(mapping);
+
   // Conflicting or duplicate provider evidence needs human review.
   const { _id, ...copy } = await receipts.findOne(key);
   await receipts.updateOne({ _id }, { $set: { 'provider.response.SalesReceipt.Id': 'different' } });
@@ -442,6 +480,9 @@ test('independent till databases replay only one sale and enforce a shared refun
   await receipts.insertOne(copy);
   await assert.rejects(one.replay(a, interrupted), /Receipt conflict/);
   assert.equal(await receipts.countDocuments(key), 2);
+  assert.equal(statusOf(await one.reconcile(), interrupted), 'duplicate');
+  await receipts.deleteMany(key);
+  assert.equal(statusOf(await one.reconcile(), interrupted), 'missing');
 });
 
 test('two tills review the same synthetic company through the signed frame and durable branch namespace', async (t) => {

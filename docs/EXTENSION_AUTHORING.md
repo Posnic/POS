@@ -99,6 +99,21 @@ Run `node --test tests/extension-quickbooks.test.cjs` from the POS root. This of
 
 The example reads a separate synthetic event feed. It checks the company, shop, transaction identity, date, settlement, currency, amount and mapping labels. Item and account IDs come from the fixture. Each claim stores the complete proposed request. A later change to the mapped QuickBooks ID prevents acknowledgement. The simulated provider returns a separate response with an assigned receipt ID. The journal saves that ID after matching the returned document. A missing readback leaves the claim uncertain.
 
+### Read-only company reconciliation
+
+Call `await outbox.reconcile()` on the connected practice companion to compare journal claims, settled events and simulated provider documents. The result is a snapshot of this shop and company. A change to the journal or connection during the scan requires a fresh scan. The practice scan stops above 200 provider records. It never writes a receipt, acknowledges a till or retries an export.
+
+| Status | What to do |
+|---|---|
+| matched | The shared journal recorded the verified receipt. A till may still need to refresh. |
+| awaiting-acknowledgement | A matching receipt exists after an interrupted reply. Replay the same approved event to record the receipt. |
+| uncertain | A claim has no receipt yet. Wait for evidence before deciding whether it was sent. |
+| missing | A previously confirmed receipt is absent. Investigate the provider history. |
+| duplicate or orphan | Compare the provider records with the journal before any further action. |
+| conflict | Check the settled event, mapping, receipt ID and returned document. |
+
+Before sending another refund, the companion rechecks the sale and all earlier refunds for that sale after reserving the amount. If a prior credit changed, it releases only the new unsent reservation. This exercise uses fixtures throughout.
+
 The request ID is stable for the shop, company and event. The example keeps this ID outside the transaction body and uses a separate short document number. See Intuit’s [request ID guidance](https://static.developer.intuit.com/output_html/qbo/docs/learn/learn-basic-field-definitions.html). The [SalesReceipt reference](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/SalesReceipt) describes the restriction on linking refunds through the API. Posnic retains the original sale reference locally and omits LinkedTxn. The [RefundReceipt reference](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/RefundReceipt) explains the refund account and line requirements.
 
 This exercise assumes synthetic item and account IDs, a non-taxable item and a known USD currency. It cannot validate company settings, posting dates, tax behavior, exchange rates, or whether Intuit preserves every field. A local pass is insufficient evidence for enabling real exports.
