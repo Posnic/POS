@@ -136,7 +136,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 button.append(buyer,detail,amount);
                 if((previewHold && !reviewHold) || inspectOnly || pendingCash.has(entry.sales_document_id)){
                     button.setAttribute('aria-haspopup','dialog');
-                    button.onclick=()=>inspectHold(entry.sales_document_id,button);
+                    button.onclick=()=>inspectHold(entry.sales_document_id,button,entry.matched_item);
                 }else button.onclick=()=>{
                     if(!button.isConnected || !rows.contains(button))return;
                     if(pendingCash.has(entry.sales_document_id))inspectHold(entry.sales_document_id,button);
@@ -722,10 +722,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         search.focus();
         load();
     });
-    function showPreview(info,previous){
+    function showPreview(info,previous,itemQuery=''){
         present({...info,eligible:false,canCancel:false});
         detail.classList.add('parked-preview');
-        if(info.items.length>=6)finder.show();
         detail.querySelector('ul').scrollTop=0;
         get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
         detail.querySelector('dt').textContent=t('lang_total','Total');
@@ -760,6 +759,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 detail.querySelector('dt').replaceChildren(t('lang_current','Current'),prior);
             }
         }else detail.showModal();
+        if(info.items.length>=6)finder.show(itemQuery);
         detail.scrollTop=0;
         const lines=detail.querySelector('ul');
         lines.tabIndex=lines.scrollHeight>lines.clientHeight?0:-1;
@@ -768,7 +768,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         note.tabIndex=note.scrollHeight>note.clientHeight?0:-1;
         leave.focus({preventScroll:true});
     }
-    async function inspectHold(id,trigger){
+    async function inspectHold(id,trigger,matchedItem){
         if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
         trigger.focus();
         const request=++sequence;
@@ -779,7 +779,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             if(request!==sequence || !list.open || open.disabled || !rows.contains(trigger))return;
             message.textContent=showing(rows.childElementCount);
             if(document.activeElement!==trigger)return;
-            showPreview(info);
+            // Only carry a product search into a fresh preview of the same line.
+            const sameItem=matchedItem && info.items.some(item=>item.item_name===matchedItem);
+            showPreview(info,null,sameItem?search.value.trim():'');
         }catch{
             if(request===sequence && list.open)message.textContent=words.load_failed;
         }finally{

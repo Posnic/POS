@@ -145,7 +145,10 @@ module.exports=async(page,{db})=>{
         assert.ok(await page.$eval(row+':focus',el=>el.innerText.includes('L-601')));
         await press('Enter');
         await page.waitForSelector('#resume-hold[open] #held-find',{visible:true,timeout:6000});
-        await page.focus('#held-find');
+        assert.equal(await page.$eval('#held-find',el=>el.value),'கோப்பை · 23');
+        assert.ok(await page.$eval('#resume-hold li[data-match]',el=>el.innerText.includes('· 23')));
+        await snap('parked-hit');
+        await page.keyboard.down('Control');await press('f');await page.keyboard.up('Control');
         await page.keyboard.sendCharacter('抹茶');
         await page.keyboard.down('Shift');await press('Enter');await page.keyboard.up('Shift');
         assert.ok(await page.$eval('#resume-hold li[data-match]',el=>el.innerText.includes('· 23')));

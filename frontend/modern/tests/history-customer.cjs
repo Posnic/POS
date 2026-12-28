@@ -12,12 +12,15 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
     const records=[];
     for(const process of ['Add','Hold']){
         for(const [suffix,name,linked] of [['A','',true],['B','',false],['C','Willow',true]]){
+            const count=suffix==='C'?10:1;
             records.push({...scope,branch:branch._id,_id:id(),sales_id:prefix+process+suffix,
                 customer_id:linked?customer:null,customer_name:name,customer_phone:linked?'2025550189':'',
                 date,created_date:date,updated_date:date,currencyCode:'INR',currencyDigits:2,
                 sale_process:process,payment_status:process==='Hold'?'Unpaid':'Paid',
-                items:[{item_name:suffix==='C'?'Plum + Fig · 焼菓子':'Croissant',item_quantity:1,item_unit:'Pc',total_amount:40}],
-                number_of_items:1,sales_total:40,items_total:40});
+                items:Array.from({length:count},(_,i)=>({
+                    item_name:i===9?'Plum + Fig · 焼菓子':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
+                })),
+                number_of_items:count,sales_total:40,items_total:40});
         }
     }
     assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
@@ -127,6 +130,19 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         });
         console.log('Parked item alignment',offset);
         assert.ok(offset<2);
+        await press('Enter');
+        await wait(row+':focus');
+        await press('Enter');
+        await wait('#resume-hold[open] #leave-hold:focus');
+        await snap('paid');
+        assert.ok(await page.$eval('#resume-hold ul',ul=>{
+            const line=ul.querySelector('li[data-match]');
+            if(!line || !line.textContent.includes('Plum + Fig'))return false;
+            const r=line.getBoundingClientRect(),box=ul.getBoundingClientRect();
+            return r.top>=box.top-1 && r.bottom<=box.bottom+1 && r.bottom<=innerHeight;
+        }),'item hit is visible on opening the order');
+        await press('Escape');
+        await wait(row+':focus');
         await replaceSearch(prefix);
         await read(row,'Hold','bdi');
         await page.focus(ready);

@@ -78,9 +78,9 @@ export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,e
         }
     });
     return {
-        show(){
+        show(initial=''){
             area.before(finder);
-            search.value='';
+            search.value=initial;
             findLines();
         },
         hide(){
