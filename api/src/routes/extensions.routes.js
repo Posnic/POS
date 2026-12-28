@@ -106,6 +106,20 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       });
     }
   });
+  installer.post('/refresh-assignments',
+    rateLimit({ windowMs: 60000, limit: 6, standardHeaders: 'draft-8', legacyHeaders: false }),
+    async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      try {
+        if (req.app?.locals?.extensionSafeMode)
+          access.fail('Assignment checks are paused in safe mode.', 409);
+        const policy = require('../services/extension-device-policy');
+        res.json(await policy.refresh(req.db, req.installScope));
+      } catch (error) {
+        updateError(res, error);
+      }
+    }
+  );
   installer.get('/assignments', async (req, res) => {
     try {
       const items = await require('../services/extension-device-policy').pending(
@@ -361,6 +375,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
+        canRefreshAssignments: !req.app?.locals?.extensionSafeMode &&
+          require('../services/extension-device-policy').canRefresh(req.db),
         assignments:
           process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' ||
           !!process.env.POSNIC_EXTENSION_KIT_DIR,

@@ -129,6 +129,65 @@ test('central and owner revisions cannot replace mandates or replay withdrawn ch
   assert.equal(policy.validRevision(stopped, required), false);
   assert.equal(policy.validRevision({ ...required, ownerAssigned: true, ownerRevision: 1 }), false);
 });
+test('manual branch refresh shares the startup lock and stops with the watcher', async () => {
+  const db = {},
+    scope = { license: 'a'.repeat(24), branchId: 'b'.repeat(24) };
+  let resolve,
+    active = true;
+  const watcher = policy.watch(db, {
+    manual: true,
+    interval: 0,
+    active: () => active,
+    run: () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  });
+  assert.equal(policy.canRefresh({}), false);
+  await assert.rejects(policy.refresh(db, scope), { status: 409 });
+  resolve();
+  await watcher.ready;
+  const retry = policy.refresh(db, scope);
+  await assert.rejects(policy.refresh(db, scope), { status: 409 });
+  resolve({ checked: 1, failed: 0 });
+  assert.deepEqual(await retry, { checked: 1, failed: 0 });
+  active = false;
+  await assert.rejects(policy.refresh(db, scope), { status: 409 });
+  watcher.stop();
+  active = true;
+  assert.equal(policy.canRefresh(db), false);
+});
+test('a scheduled check still covers all branches after a manual retry', async () => {
+  const db = {},
+    scope = { license: 'a'.repeat(24), branchId: 'b'.repeat(24) };
+  let scheduled, finish;
+  const runs = [];
+  const watcher = policy.watch(db, {
+    manual: true,
+    interval: 15,
+    schedule(fn) {
+      scheduled = fn;
+      return {};
+    },
+    clear() {},
+    run: async (database, branch) => {
+      runs.push(branch);
+      if (branch)
+        await new Promise((resolve) => {
+          finish = resolve;
+        });
+      return { checked: 1, failed: 0 };
+    },
+  });
+  await watcher.ready;
+  const manual = policy.refresh(db, scope);
+  const periodic = scheduled();
+  assert.deepEqual(runs, [undefined, scope]);
+  finish();
+  await Promise.all([manual, periodic]);
+  assert.deepEqual(runs, [undefined, scope, undefined]);
+  watcher.stop();
+});
 test('recheck after offline boot is opt-in, serialized and stoppable', async () => {
   let attempt = 0,
     pending,

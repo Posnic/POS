@@ -88,6 +88,29 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('paired assignment refresh uses the manager session and ignores requested branch overrides', async () => {
+  const policy = require('../src/services/extension-device-policy');
+  const endpoint = url.replace('/posnic.example','/installation/refresh-assignments');
+  const send = token => fetch(endpoint, {method:'POST',headers:{Authorization:'Bearer '+token,
+    'Content-Type':'application/json'}, body:JSON.stringify({branchId:String(new ObjectId())})});
+  const calls = [];
+  const watcher = policy.watch(db, {manual:true, interval:0, run:async (database, scope) => {
+    if(scope) calls.push(scope);
+    return {checked:0,failed:0};
+  }});
+  try {
+    await watcher.ready;
+    for(const role of ['reader','key']) assert.equal((await send(role)).status,403);
+    assert.equal(calls.length,0);
+    const response=await send('owner');
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(calls.length,1);
+    assert.equal(String(calls[0].branchId),String(branchId));
+    assert.equal(String(calls[0].license),String(license));
+  } finally { watcher.stop(); }
+  assert.equal((await send('owner')).status,409);
+});
 test('GitHub shortcuts show only current pins for the managed branch', async () => {
   const endpoint = url.replace('/posnic.example','/installation/github-sources');
   const get = token => fetch(endpoint, { headers: { Authorization: 'Bearer ' + token } });

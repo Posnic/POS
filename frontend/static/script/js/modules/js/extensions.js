@@ -751,7 +751,29 @@
       };
       body.append(kit);
     }
-    if (state.assignments) {
+    if (state.canRefreshAssignments && !state.safeMode) {
+      var retryAssignments = document.createElement("button");
+      retryAssignments.className = "btn btn-outline-primary my-2";
+      retryAssignments.textContent = "Check branch assignments";
+      retryAssignments.onclick = async function () {
+        try {
+          current();
+          retryAssignments.disabled = true;
+          retryAssignments.textContent = "Checking branch assignments…";
+          var result = await request("/installation/refresh-assignments", {});
+          current();
+          var message = result.failed ? "Some assignments need attention. Check the list and connection before retrying." :
+            result.checked ? "Branch assignments checked. Review any pending permissions." : "No assignments returned for this branch.";
+          await PosnicPro.extensions.showDataTablePage("installation", message);
+        } catch (error) {
+          note.textContent = error.message;
+          retryAssignments.disabled = false;
+          retryAssignments.textContent = "Check branch assignments";
+        }
+      };
+      body.append(retryAssignments);
+    }
+    if (state.assignments || state.canRefreshAssignments) {
       var assignments = document.createElement("div");
       body.append(assignments);
       request("/installation/assignments").then(function (result) {
@@ -1380,7 +1402,7 @@
         });
       } catch (_) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); /* No extension navigation when the authorised list is unavailable. */ }
     },
-    showDataTablePage: async function (selectedTab) {
+    showDataTablePage: async function (selectedTab, assignmentNotice) {
       var run = show("Extensions");
       var branch = String(PosnicPro.local.get("branch_id_set") || "");
       try {
@@ -1437,7 +1459,7 @@
           return;
         }
         if (installing) {
-          status("Check for updates to your installed extensions.");
+          status(typeof assignmentNotice === "string" ? assignmentNotice : "Check for updates to your installed extensions.");
           await installationControls(run, false, false, data.extensions);
           return;
         }

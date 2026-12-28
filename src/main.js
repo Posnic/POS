@@ -5814,12 +5814,13 @@ function startServer() {
               prepared.then(() => { clearTimeout(timer); resolve(); });
             });
             const watcher = policies.watch(global.mongooseConnection.db, {
-              run: db => policies.sync(db, fetch, async (dependency, binding) => {
+              manual: process.platform === 'win32' && !!process.env.POSNIC_EXTENSION_CLOUD_CONFIG,
+              run: (db, scope) => policies.sync(db, fetch, async (dependency, binding) => {
                 await preparationDeadline;
                 if (!preparationFinished) return "unknown";
                 if (disabledConnectors.has(binding.extensionId)) return 'disabled';
                 return connectorSupervisor.desktopState(dependency.name, dependency.version);
-              }),
+              }, scope),
               active: () => !shutdownInProgress && !extensionStartup.reason && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))
             });
             app.once('will-quit', watcher.stop);

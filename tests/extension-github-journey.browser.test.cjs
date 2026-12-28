@@ -17,7 +17,13 @@ const {
   clientId,
   zip,
 } = require('./helpers/extension-github-fixture.cjs');
-test('GitHub browser installation, restart, withdrawal and approved retry use the same branch pin', async (t) => {
+test('GitHub browser installation, restart, withdrawal and approved retry use the same branch pin', (t) =>
+  runJourney(t));
+for (const mode of ['required', 'optional'])
+  test('a paired manager retries offline startup without repeated downloads · ' + mode, (t) =>
+    runJourney(t, mode)
+  );
+async function runJourney(t, paired = false) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -187,6 +193,125 @@ test('GitHub browser installation, restart, withdrawal and approved retry use th
     });
     await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
   };
+  if (paired) {
+    const policy = require('../api/src/services/extension-device-policy');
+    const sibling = new ObjectId();
+    await db.collection('branches').insertOne({ _id: sibling, license });
+    const base = 'https://example.test/v1/extension-releases/';
+    const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
+    const releaseId = releases[1].sha256;
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      extensions: [
+        {
+          id,
+          version,
+          sha256: releaseId,
+          posnicVersions: '*',
+          url: base + id + '/' + releaseId + '/bundle',
+        },
+      ],
+      appReleases: [],
+      expiresAt: new Date(Date.now() + 60000),
+    });
+    const assignment = {
+      license: String(license),
+      branchId: String(branchId),
+      extensionId: id,
+      mode: paired,
+      ...(paired === 'required'
+        ? { revision: 1 }
+        : { revision: 0, ownerRevision: 1, ownerAssigned: true }),
+      releaseId,
+      catalogue: {
+        payload,
+        signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
+      },
+    };
+    let connected = false;
+    const reports = [];
+    const gateway = async (url, options) => {
+      if (!connected) throw Error('offline');
+      if (String(url) === base + 'assignments')
+        return Response.json({
+          assignments: [assignment, { ...assignment, branchId: String(sibling) }],
+        });
+      assert.equal(String(url), base + 'reports');
+      reports.push(JSON.parse(options.body));
+      return Response.json({});
+    };
+    download.mock.mockImplementation(async () => files.get(13));
+    publish(releases);
+    const watcher = policy.watch(db, {
+      manual: true,
+      interval: 0,
+      warn: () => {},
+      run: (database, scope) =>
+        policy.syncAssignments(database, source, config, gateway, undefined, scope),
+    });
+    t.after(() => watcher.stop());
+    await watcher.ready;
+    await open();
+    const retry = button('Check branch assignments');
+    const consent = button(
+      paired === 'required' ? 'Review required extension' : 'Review assigned extension'
+    );
+    await retry.click();
+    await page.getByText(/Could not check assignments/).waitFor();
+    assert.equal(download.mock.callCount(), 0);
+    connected = true;
+    await retry.click();
+    await consent.waitFor();
+    assert.equal(download.mock.callCount(), 1);
+    assert.equal(await policy.required(db, { license, branchId: sibling }, id), false);
+    assert.equal(await policy.required(db, { license, branchId }, id), paired === 'required');
+    const refreshed = page.waitForResponse((response) =>
+      response.url().endsWith('/installation/assignments')
+    );
+    await retry.click();
+    await refreshed;
+    await consent.click();
+    await button('Apply on next restart').waitFor();
+    assert.deepEqual(
+      reports.map((x) => [x.branchId, x.state]),
+      Array(2).fill([String(branchId), 'needs-approval'])
+    );
+    assert.equal(download.mock.callCount(), 1);
+    assert.equal(queue.read(root), null);
+    assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-branch-retry-' + paired + '.png'),
+        fullPage: true,
+      });
+    await button('Apply on next restart').click();
+    await page.getByText(/is ready to install/).waitFor();
+    feed.configuration.mock.mockImplementation(() => source);
+    const pairedFetch = t.mock.method(global, 'fetch', gateway);
+    try {
+      started = await loader.initializeInstalledExtensions({
+        ...config,
+        db,
+        desktopPolicy: 'paired',
+      });
+    } finally {
+      pairedFetch.mock.restore();
+    }
+    assert.deepEqual(started.failures, []);
+    assert.deepEqual(started.loaded, [id]);
+    assert.equal(queue.read(root), null);
+    await open();
+    await retry.click();
+    await page.getByText(/example.orders 1.0.1 · .* · installed/).waitFor();
+    assert.equal(reports.at(-1).state, 'installed');
+    assert.equal(download.mock.callCount(), 1);
+    assert.equal(queue.read(root), null);
+    assert.equal(await db.collection('extension_installations').countDocuments(), 1);
+    watcher.stop();
+    await open();
+    assert.equal(await retry.count(), 0);
+    return;
+  }
   const restart = async () => {
     await started?.release();
     started = await loader.initializeInstalledExtensions({ ...config, db });
@@ -392,4 +517,4 @@ test('GitHub browser installation, restart, withdrawal and approved retry use th
     ),
     false
   );
-});
+}

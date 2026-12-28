@@ -54,6 +54,12 @@ Choose **Stop future delivery** to withdraw an optional assignment. This keeps i
 
 Operators must opt in with POSNIC_EXTENSION_ASSIGN_TILLS=1 on the hosted API and private delivery service. Keep it off on the till. Paired Windows hosts use POSNIC_EXTENSION_POLICY_SYNC=1 and their provisioned cloud configuration. Startup checks run once by default. An optional POSNIC_EXTENSION_SYNC_MINUTES value of 15 through 1440 schedules checks after each prior one ends. Leave it unset until network, storage and operating costs have been approved. Safe mode skips these checks.
 
+## Reconnect after an offline start
+
+On a paired Windows till, sign in as a manager, choose the branch and open **Extensions → Install or update → Check branch assignments**. This runs one delivery check for the selected branch. It does not turn on scheduled checks. If another check is running, wait for it to finish. If the connection is unavailable, reconnect the till and try again.
+
+Review required and shop-assigned packages separately. The till reuses an unchanged verified package. It still needs permission approval for new access. Finish open sales before restarting. After startup, check the branch again to confirm the installed status. If you see a queued package, follow the displayed restart or recovery instructions first. Safe mode pauses these checks. Disconnected kit installations use **Check offline setup kit** instead.
+
 ## Recovery and limits
 
 The host checks an independent central signature, license, branch, revision, expiry, signed publisher catalogue, approved offline distribution flag, compatibility, ZIP hash, package signature and declared access. The signed inventory is checked before importing any entry. Processing is per package. A storage fault can leave a partially staged kit. Check the assignments and retry with intact files. Rechecking the same kit does not create a second installation.

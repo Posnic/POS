@@ -512,7 +512,7 @@ async function verifyStartup(db, target, grants, mode) {
       fail('extension_assignment_changed');
   }
 }
-async function sync(db, fetcher = fetch, observe) {
+async function sync(db, fetcher = fetch, observe, scope) {
   if (
     process.platform !== 'win32' ||
     process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1' ||
@@ -521,10 +521,20 @@ async function sync(db, fetcher = fetch, observe) {
     return;
   const source = feed.configuration();
   if (!source.authorization) return;
-  const config = queue.configuration();
+  return syncAssignments(db, source, queue.configuration(), fetcher, observe, scope);
+}
+async function syncAssignments(db, source, config, fetcher, observe, scope) {
   const request = gatewayRequest(source, fetcher, 15000);
   const assignments = await readAssignments(request);
+  let checked = 0,
+    failed = 0;
   for (const row of assignments) {
+    if (
+      scope &&
+      (row?.license !== String(scope.license) || row?.branchId !== String(scope.branchId))
+    )
+      continue;
+    checked++;
     try {
       const state = await reconcile(db, row, { ...source, fetcher }, config);
       const report = await request('reports', {
@@ -540,18 +550,39 @@ async function sync(db, fetcher = fetch, observe) {
       });
       await report.body?.cancel();
       if (!report.ok) throw Error('report_unavailable');
+      if (['unavailable', 'conflict', 'quarantined'].includes(state)) failed++;
     } catch {
+      failed++;
       // eslint-disable-next-line no-console
       console.warn('[Extensions] Assignment pending. Existing installation retained.');
     }
   }
+  return { checked, failed };
+}
+// A manager can request a single branch check only on the paired host running
+// the watcher. Use the same database handle, connector observer and busy flag.
+const watchers = new WeakMap();
+function canRefresh(db) {
+  return Boolean(watchers.get(db)?.active());
+}
+async function refresh(db, scope) {
+  if (
+    !canRefresh(db) ||
+    !validScope(String(scope?.license)) ||
+    !validScope(String(scope?.branchId))
+  )
+    throw Object.assign(Error('Paired assignment checks are unavailable on this till.'), {
+      status: 409,
+    });
+  return watchers.get(db).refresh(scope);
 }
 // A paired till may boot offline. Retry only when the deployment explicitly
 // configures a polling interval. Never overlap reconciliation or trigger a restart.
 function watch(
   db,
   {
-    run = sync,
+    run = (database, scope) => sync(database, fetch, undefined, scope),
+    manual = false,
     interval = Number(process.env.POSNIC_EXTENSION_SYNC_MINUTES),
     active = () => true,
     schedule = setTimeout,
@@ -563,10 +594,48 @@ function watch(
 ) {
   let stopped = false,
     timer;
+  let busy;
+  async function execute(scope) {
+    let release;
+    busy = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      return await run(db, scope);
+    } finally {
+      busy = undefined;
+      release();
+    }
+  }
+  const handle = {
+    active: () => !stopped && active(),
+    async refresh(scope) {
+      if (busy)
+        throw Object.assign(Error('An assignment check is already running. Try again shortly.'), {
+          status: 409,
+        });
+      try {
+        const result = await execute(scope);
+        if (!result || !handle.active()) throw Error('unavailable');
+        return result;
+      } catch {
+        throw Object.assign(
+          Error(
+            'Could not check assignments. Check the till connection and pairing, then try again.'
+          ),
+          { status: 503 }
+        );
+      }
+    },
+  };
+  if (manual) watchers.set(db, handle);
   async function check() {
     if (stopped || !active()) return;
     try {
-      await run(db);
+      // A branch-only check cannot replace a scheduled check of every branch.
+      while (busy) await busy;
+      if (stopped || !active()) return;
+      await execute();
     } catch {
       warn();
     }
@@ -580,12 +649,16 @@ function watch(
     ready,
     stop() {
       stopped = true;
+      if (watchers.get(db) === handle) watchers.delete(db);
       if (timer) clear(timer);
     },
   };
 }
 module.exports = {
   watch,
+  syncAssignments,
+  canRefresh,
+  refresh,
   validRevision,
   required,
   pending,
