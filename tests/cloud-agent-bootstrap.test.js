@@ -230,6 +230,28 @@ for (const reply of [null, { deviceToken: {}, deviceId: 'device' }, { deviceToke
 
 test('loopback development servers remain available', () => assert.equal(cloudServerUrl('http://127.0.0.1:8080/'), 'http://127.0.0.1:8080'));
 
+test('wizard drops stale progress and refuses a stale completion during register review', async t => {
+  const sync = { initialProgress: { localDocs: 1, cloudDocs: 2, percent: 50 } };
+  let checks = 0;
+  const harness = wizard(t, { status: async () => ({ sync }), checkData: async () => { checks++; } });
+  const el = id => harness.document.getElementById(id);
+  await harness.run(async () => ({ ok: true }));
+  await harness.tick(2000);
+  assert.match(el('cloudProgressSub').textContent, /1 of 2/);
+  sync.initialProgress = { localDocs: 2, cloudDocs: 1, percent: 100 };
+  await harness.tick(2000);
+  assert.equal(el('cloudProgressSub').textContent, '');
+  assert.doesNotMatch(el('cloudProgressText').textContent, /100%|50%/);
+  assert.notEqual(el('cloudProgBar').style.width, '100%');
+  sync.registerConflict = { incompatible: true };
+  sync.initialSyncComplete = true;
+  await harness.tick(2000);
+  assert.equal(checks, 0);
+  assert.match(el('cloudError').textContent, /compatible/);
+  assert.equal(el('cloudConnectBtn').disabled, false);
+  assert.equal(el('cloudBackBtn').disabled, false);
+});
+
 test('new cloud account continues directly to shop setup after initial sync', async t => {
   const harness = wizard(t, { status: async () => ({ sync: { initialSyncComplete: true } }), checkData: async () => ({ ok: true, users: 0 }) });
   await harness.run(async () => ({ ok: true }), true);

@@ -56,6 +56,23 @@ test('confirmed trial shows the inline check and secure email guidance', async t
   assert.equal(p.d.getElementById('cloudPaused').hidden,true);
 });
 
+test('a pending local upload cannot make initial download look complete', async t => {
+  const sync = { online: true, initialProgress: { localDocs: 2, cloudDocs: 1, percent: 100 },
+    registerConflict: { incompatible: true } };
+  const { w, d } = await windowFor(t, sync);
+  const value = d.getElementById('initialSync');
+  assert.equal(value.textContent, 'Register needs review');
+  sync.registerConflict = null;
+  await w.refreshStatus();
+  assert.equal(value.textContent, 'In progress…');
+  sync.initialProgress = { localDocs: 1, cloudDocs: 2, percent: 50 };
+  await w.refreshStatus();
+  assert.match(value.textContent, /50% .*1 .*2/);
+  sync.initialSyncComplete = true;
+  await w.refreshStatus();
+  assert.equal(value.textContent, 'Complete');
+});
+
 test('a connected till shows the held journal and clears the warning only after recovery', async t => {
   const sync = { online: true, initialSyncComplete: true, failureKind: 'register_conflict', pending: 0 };
   const { w, d } = await windowFor(t, sync);
