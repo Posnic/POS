@@ -6515,5 +6515,8 @@
   "lang_wallet_return_split": "Ingiza kurudisha pesa taslimu ili uone kiasi cha kukopo kwenye mkoba.",
   "lang_wallet_return_unavailable": "Kurudi la mkoba haipatikani. Angalia kitabu cha malipo ya awali na mkoba kwenye mpaka utoaji.",
   "lang_wallet_return_unknown": "Angalia historia ya kurudisha na mkoba wa mteja kabla ya kuchukua hatua yoyote zaidi. Usikopo mara mbili.",
-  "lang_refund_currency_check": "Angalia sarafu na idadi ya nafasi za desimali za risiti katika historia ya mauzo."
+  "lang_refund_currency_check": "Angalia sarafu na idadi ya nafasi za desimali za risiti katika historia ya mauzo.",
+  "lang_sl_label_position": "Lebo ya {current} kati ya {total}",
+  "lang_sl_pending": "Kazi ya uchapishaji inasubiri. Angalia kichapishi na foleni kabla ya kuchapisha tena.",
+  "lang_po_converted_copy": "Faili za PDF za hadi kurasa 20. Nakala iliyobadilishwa umbizo pekee ndiyo huhifadhiwa. Hifadhi faili asili."
 }

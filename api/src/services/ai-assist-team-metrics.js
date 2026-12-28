@@ -2,6 +2,61 @@
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 
+// Match a complete group request before the outlet-wide average resolver.
+// Named people, payment filters and rankings belong to different reports.
+function cashierMetric(question) {
+  const text = String(question || '')
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(
+      / (?:for |during )?(?:today|yesterday|(?:this|last|previous) (?:month|week|year))$/i,
+      ''
+    )
+    .replace(
+      /^(?:please )?(?:(?:compare|show|give|tell)(?: me)?|what is|what's|how many) (?:the )?/i,
+      ''
+    );
+  if (
+    /^(?:average|avg) (?:bill|receipt|ticket|transaction)(?: value| size| amount)? (?:by|per|for each) (?:cashier|employee|staff member|salesperson|checkout operator)s?$/i.test(
+      text
+    )
+  )
+    return 'average';
+  const count = /^(?:bills?|transactions?|receipts?|checkouts?) (.+)$/i.exec(text);
+  if (!count) return;
+  const direct =
+    /^(.+?) (?:by|per|for each) (?:cashier|employee|staff member|salesperson|checkout operator)s?$/i.exec(
+      count[1]
+    );
+  const spoken =
+    /^(?:did|does|do) (?:each|every) (?:cashier|employee|staff member|salesperson|checkout operator) (?:handle|process|ring up|issue|complete) (.+)$/i.exec(
+      count[1]
+    );
+  const rate = direct?.[1] || spoken?.[1];
+  if (/^(?:per|a|each) (?:selling )?day$/i.test(rate)) return 'day';
+  if (/^(?:per|an|each) (?:(?:working|clocked|staffed) )?hour$/i.test(rate)) return 'hour';
+}
+
+function comparisonSummary(rows, metric, clocked) {
+  const visible = rows.length > 3 ? rows.slice(0, 2) : rows;
+  const lines = visible.map(([name, code, , , average, , daily, hour]) => {
+    const prefix = name + ' · ' + code + ' ';
+    if (metric === 'average') return prefix + average + ' average bill';
+    const value = clocked ? hour : daily;
+    const rate =
+      value === '—'
+        ? 'hourly rate unavailable'
+        : value +
+          (value === '1.00' ? ' bill per ' : ' bills per ') +
+          (clocked ? 'clocked hour' : 'selling day');
+    if (metric === 'day' || metric === 'hour') return name + ' (' + code + ') · ' + rate;
+    return prefix + average + ' average · ' + rate;
+  });
+  if (rows.length > 3) lines.push('See all ' + rows.length + ' cashier and currency rows below.');
+  return lines.join('\n');
+}
+
 // Match only complete, non-overlapping timecards clipped to the report.
 // Do not estimate working hours from the first and last sale.
 async function clockedTime(req, names, dates) {
@@ -92,6 +147,7 @@ async function read({
   branch,
   home,
   selection,
+  inheritedMetric,
 }) {
   const discounts = intent === 'employee_discounts';
   const scope = {
@@ -112,6 +168,8 @@ async function read({
     names = new Map([[selection.id, name]]);
     scope.selected_employee = { id: selection.id, name: selection.name };
   }
+  const metric = !discounts && (cashierMetric(question) || inheritedMetric);
+  if (metric) scope.cashier_metric = metric;
   const filters = discounts
     ? question
     : question.replace(
@@ -120,6 +178,7 @@ async function read({
       );
   if (
     !selection &&
+    !metric &&
     /\b(?:hours?|hourly|shifts?|cash|card|upi|credit|manual|coupons?|rewards?|only|excluding|except|across|branches|profit|margins?|named|overtime|attendance|trend|versus|vs)\b/i.test(
       filters
     )
@@ -132,10 +191,13 @@ async function read({
     $lte: new Date(range.end_date),
   };
   const time =
-    !discounts && require('./ai-assist-staff-activity').allowed(req)
+    !discounts &&
+    metric !== 'day' &&
+    metric !== 'average' &&
+    require('./ai-assist-staff-activity').allowed(req)
       ? await clockedTime(req, names, dates)
       : { staff: new Map(), note: 'Selling days count days with recorded bills, not time worked.' };
-  if (filters !== question && !time.staff.size)
+  if ((metric === 'hour' || filters !== question) && !time.staff.size)
     return clarify(time.note + ' A reliable hourly rate is unavailable.');
   const sales = req.db.collection('sales').aggregate(
     [
@@ -344,11 +406,7 @@ async function read({
   const answer = rows.length
     ? discounts
       ? summary.join('\n')
-      : selection
-        ? 'Checkout activity for ' + names.get(selection.id) + '.'
-        : time.staff.size
-          ? 'Average bill and bills per clocked hour by cashier and currency.'
-          : 'Average bill and bills per selling day by cashier and currency.'
+      : comparisonSummary(rows, metric, time.staff.size > 0)
     : 'No qualifying employee bills for this period.';
   return {
     scope,
@@ -408,4 +466,4 @@ function productivity(question) {
     )
   );
 }
-module.exports = { read, productivity };
+module.exports = { read, productivity, cashierMetric };

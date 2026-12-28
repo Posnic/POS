@@ -6434,5 +6434,8 @@
   "lang_wallet_return_split": "Unesite povraćaj gotovine da biste videli iznos za kredit novčaniku.",
   "lang_wallet_return_unavailable": "Povratak novčanika nedostupan. Proverite originalnu knjigu plaćanja i novčanika na datumu za izdavanje.",
   "lang_wallet_return_unknown": "Proverite istoriju povraćaja novca i novčanik kupca pre nego što preduzmete bilo kakve dalje radnje. Ne kreditirajte dva puta.",
-  "lang_refund_currency_check": "U istoriji prodaje proverite valutu i broj decimalnih mesta na računu."
+  "lang_refund_currency_check": "U istoriji prodaje proverite valutu i broj decimalnih mesta na računu.",
+  "lang_sl_label_position": "Етикета {current} од {total}",
+  "lang_sl_pending": "Штампање је на чекању. Проверите штампач и ред за штампање пре поновног штампања.",
+  "lang_po_converted_copy": "PDF датотеке до 20 страница. Чува се само конвертована копија. Сачувајте оригинал."
 }

@@ -6434,5 +6434,8 @@
   "lang_wallet_return_split": "Vnesite vračilo gotovine, da si ogledate znesek, ki ga želite pripisati denarnici.",
   "lang_wallet_return_unavailable": "Vračilo denarnice ni na voljo. Preverite originalno knjigo plačil in denarnice na izdajatelju.",
   "lang_wallet_return_unknown": "Pred nadaljnjim ukrepanjem preverite zgodovino vračila in denarnico strank. Ne kreditujte dvakrat.",
-  "lang_refund_currency_check": "V zgodovini prodaje preverite valuto in število decimalnih mest na računu."
+  "lang_refund_currency_check": "V zgodovini prodaje preverite valuto in število decimalnih mest na računu.",
+  "lang_sl_label_position": "Nalepka {current} od {total}",
+  "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto.",
+  "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik."
 }

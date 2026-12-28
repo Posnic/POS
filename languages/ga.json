@@ -6434,5 +6434,8 @@
   "lang_wallet_return_split": "Cuir isteach an aisíocaíocht airgid chun an méid atá le creidmheas don sparán a fheiceáil.",
   "lang_wallet_return_unavailable": "Tuairisceán sparán ar fáil. Seiceáil an mórleabhar íocaíochta agus sparán bunaidh ar an dtús eisiúna.",
   "lang_wallet_return_unknown": "Seiceáil stair aisíocaíochta agus sparán an chustaiméara sula ndéanann tú aon ghníomh Ná creidmheas faoi dhó.",
-  "lang_refund_currency_check": "Seiceáil airgeadra agus líon na n-ionad deachúlach ar an admháil i stair na ndíolachán."
+  "lang_refund_currency_check": "Seiceáil airgeadra agus líon na n-ionad deachúlach ar an admháil i stair na ndíolachán.",
+  "lang_sl_label_position": "Lipéad {current} as {total}",
+  "lang_sl_pending": "Tá an jab priontála ar feitheamh. Seiceáil an printéir agus an scuaine sula bpriontálann tú arís.",
+  "lang_po_converted_copy": "Comhaid PDF suas le 20 leathanach. Ní shábháiltear ach cóip thiontaithe. Coinnigh an bunchomhad."
 }

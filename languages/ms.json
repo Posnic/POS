@@ -6437,5 +6437,8 @@
   "lang_wallet_return_split": "Masukkan bayaran balik tunai untuk melihat jumlah kredit ke dompet.",
   "lang_wallet_return_unavailable": "Pulangan dompet tidak tersedia. Semak lejar pembayaran asal dan dompet pada tangga penerbitan.",
   "lang_wallet_return_unknown": "Semak sejarah bayaran balik dan dompet pelanggan sebelum mengambil tindakan selanjutnya. Jangan kredit dua kali.",
-  "lang_refund_currency_check": "Semak mata wang dan bilangan tempat perpuluhan pada resit dalam sejarah jualan."
+  "lang_refund_currency_check": "Semak mata wang dan bilangan tempat perpuluhan pada resit dalam sejarah jualan.",
+  "lang_sl_label_position": "Label {current} daripada {total}",
+  "lang_sl_pending": "Cetakan belum selesai. Semak pencetak dan baris gilir sebelum mencetak semula.",
+  "lang_po_converted_copy": "PDF sehingga 20 halaman. Hanya salinan yang telah ditukar format disimpan. Simpan fail asal."
 }

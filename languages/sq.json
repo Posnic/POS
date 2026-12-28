@@ -6434,5 +6434,8 @@
   "lang_wallet_return_split": "Futni rimbursimin e parave të gatshme për të parë shumën për të kredituar në portofol.",
   "lang_wallet_return_unavailable": "Kthimi i portofolit i padispon Kontrolloni librin origjinal të pagesës dhe portofolit në dorën e lëshimit.",
   "lang_wallet_return_unknown": "Kontrolloni historikun e rimbursimit dhe portofolin e klientit përpara se të ndërmerrni ndonjë veprim Mos merrni kreditë dy herë.",
-  "lang_refund_currency_check": "Kontrolloni monedhën dhe numrin e shifrave dhjetore të faturës te historiku i shitjeve."
+  "lang_refund_currency_check": "Kontrolloni monedhën dhe numrin e shifrave dhjetore të faturës te historiku i shitjeve.",
+  "lang_sl_label_position": "Etiketa {current} nga {total}",
+  "lang_sl_pending": "Printimi është në pritje. Kontrolloni printerin dhe radhën para se të printoni përsëri.",
+  "lang_po_converted_copy": "Skedarë PDF deri në 20 faqe. Ruhet vetëm një kopje e konvertuar. Mbajeni origjinalin."
 }
