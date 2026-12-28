@@ -359,7 +359,7 @@ for (const mode of ['revoked', 'missing', 'lost debit reply', 'lost release repl
   });
 }
 
-for (const phase of ['before invoice', 'during insert']) {
+for (const phase of ['before invoice', 'during insert', 'after lost insert permission reply']) {
   test('recover delayed register checkout ' + phase, async t => {
     const license = BaseModel.license, branch_id = new ObjectId(), drawer = new ObjectId();
     const prior = BaseModel.currentBranch;
@@ -394,12 +394,28 @@ for (const phase of ['before invoice', 'during insert']) {
     await products.updateOne({_id:records[0]._id},{$set:{'_syncMeta.src':'remote'}});
     const writer = require('../src/repositories/sale.repository');
     const sibling = new ObjectId();
-    const prefix = 'R2';
+    const loseReply = phase === 'after lost insert permission reply';
+    const prefix = loseReply ? 'R3' : 'R2';
+    let claims = 0;
+    if (loseReply) {
+      // Commit the drawer change in MongoDB, then drop only its acknowledgement.
+      const collection = Object.getPrototypeOf(shifts);
+      const update = collection.updateOne;
+      t.mock.method(collection, 'updateOne', async function (filter, change, ...rest) {
+        const result = await update.call(this, filter, change, ...rest);
+        if (this.collectionName === 'cashregister' && String(filter._id) === String(session) &&
+            change.$set?.['checkout_locks.$.phase'] === 'writing' && result.modifiedCount === 1) {
+          claims++;
+          throw new Error('Lost reply after writing permission');
+        }
+        return result;
+      });
+    }
     const issued = [];
     for (let n = 1; n <= 8; n++) {
       issued.push({ license, branch_id:sibling, sales_id:await writer.buildSalesId(prefix, n) });
     }
-    if (phase === 'during insert') await db.collection('sales').insertMany(issued);
+    if (phase !== 'before invoice') await db.collection('sales').insertMany(issued);
     const method = phase === 'before invoice' ? 'createSaleUnique' : 'create';
     const original = writer[method];
     let observed;
@@ -427,6 +443,7 @@ for (const phase of ['before invoice', 'during insert']) {
         item_id: String(_id), item_quantity: '2', sale_inline_item_price: '45', item_price_total: '90',
       })),
     }, '', 'Add', { ...context, salesPrefix:prefix, branchId: String(branch_id), userId: String(cashier), deviceId, counterCheckout: true });
+    assert.equal(claims, loseReply ? 1 : 0);
     assert.ok(observed, reply.message);
     assert.equal(observed.refused.statusCode,409);
     assert.deepEqual(observed.same,observed.before);
@@ -445,6 +462,10 @@ for (const phase of ['before invoice', 'during insert']) {
       const saved = await db.collection('sales').findOne({cashregister_id:String(session)});
       assert.equal(saved.sales_id, await writer.buildSalesId(prefix,9));
       assert.equal(stored.register_sales[0].sale_no, saved.sales_id);
+      assert.equal(String(saved.branch_id), String(branch_id));
+      assert.equal(String(stored.register_sales[0].sales_id), String(saved._id));
+      assert.equal(stored.register_sales[0].register_amount, 180);
+      assert.equal(stored.register_sales[0].register_paymentmode, 'Cash');
       assert.equal(await db.collection('sales').countDocuments({branch_id:sibling}),8);
     }
     if (abandoned) {
