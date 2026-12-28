@@ -6436,5 +6436,6 @@
   "lang_wallet_return_unknown": "Enne edasiste meetmete võtmist kontrollige tagasimaksete ajalugu ja kliendi rahakotti. Ärge krediteerige kaks korda.",
   "lang_refund_currency_check": "Kontrolli müügiajaloost kviitungi valuutat ja komakohtade arvu.",
   "lang_sl_label_position": "Silt {current}/{total}",
-  "lang_sl_pending": "Prinditöö on ootel. Enne uuesti printimist kontrollige printerit ja prindijärjekorda."
+  "lang_sl_pending": "Prinditöö on ootel. Enne uuesti printimist kontrollige printerit ja prindijärjekorda.",
+  "lang_po_converted_copy": "Kuni 20-leheküljelised PDF-failid. Salvestatakse ainult teisendatud koopia. Hoidke originaal alles."
 }
