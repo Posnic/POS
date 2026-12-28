@@ -64465,6 +64465,70 @@ test('purchase budget quantity guidance keeps manual changes separate from spend
    assert.match(r.answer,/Low Stock.*required quantity.*\nAdjust the quantity/,question+' '+r.answer);
    assert.ok(!r.action&&!r.budget_review&&!r.cash_review&&!r.proposal&&!r.presentation);
  }
+ for(const [question,expected] of [['Order 3 less',/3 units fewer/],['Buy 1 more',/1 unit more/]]){
+   const r=await post('ask',{question,conversation_id:start.conversation_id});
+   assert.match(r.answer,expected);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.action&&!r.budget_review&&!r.cash_review&&!r.proposal&&!r.presentation);
+ }
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('purchase budget product replies complete only the pending quantity change in the same outlet',async()=>{
+ await setMode('ask');
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+ const supplier_id=new ObjectId();
+ await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'East',company_name:'East'});
+ const create=(code,name,extra={})=>item(code,{name,supplier_id,supplier_name:'East',available_quantity:0,reorder_point:4,company_price:20,...extra});
+ const tea=await create('T-11','Green Tea');
+ await create('A100','Milk');
+ await create('987654321','Milk');
+ await create('OUT','Elsewhere',{branch_id:otherBranch});
+ const start=async()=>{
+   const plan=await ask('What can we restock with 350 rupees?');
+   return question=>post('ask',{conversation_id:plan.conversation_id,question});
+ };
+ const follow=await start();
+ const pending=await follow('Order 3 less');
+ assert.match(pending.answer,/Which product/);
+ assert.ok(!pending.budget_review&&!pending.selection&&!pending.budget_selection&&!pending.action);
+ assert.equal(pending.presentation.stats[1][1],'240.00');
+ const revised=await follow('Green Tea');
+ assert.equal(revised.intent,'purchase_budget',revised.answer);
+ assert.equal(revised.presentation.stats[1][1],'180.00');
+ assert.equal(revised.presentation.rows.find(row=>row[0].includes('T-11'))[2],1);
+ const duplicate=await follow('Set Milk to 2');
+ assert.match(duplicate.answer,/Several rows/);
+ assert.ok(!duplicate.budget_review);
+ const exact=await follow('987654321');
+ assert.equal(exact.intent,'purchase_budget',exact.answer);
+ assert.equal(exact.presentation.stats[1][1],'140.00');
+ assert.equal(exact.presentation.rows.find(row=>row[0].includes('987654321'))[2],2);
+ assert.equal(exact.presentation.rows.find(row=>row[0].includes('A100'))[2],4);
+ const review=await follow('Order these');
+ assert.ok(review.budget_review&&!review.action);
+ assert.deepEqual(review.presentation.rows,exact.presentation.rows);
+ const unrelated=await start();
+ await unrelated('Order 3 less');
+ assert.notEqual((await unrelated('How to find low stock?')).intent,'purchase_budget');
+ assert.notEqual((await unrelated('Green Tea')).intent,'purchase_budget');
+ const confused=await start();
+ await confused('Set Milk to 2');
+ assert.notEqual((await confused('Green Tea')).intent,'purchase_budget');
+ const wrong=await start();
+ await wrong('Order 3 less');
+ assert.notEqual((await wrong('Elsewhere')).intent,'purchase_budget');
+ const impatient=await start();
+ await impatient('Order 3 less');
+ const blocked=await impatient('Order these');
+ assert.ok(!blocked.budget_review&&!blocked.action&&!blocked.proposal);
+ const stale=await start();
+ await stale('Order 3 less');
+ await db.collection('items').updateOne({_id:tea},{$set:{company_price:22}});
+ const refresh=await stale('Green Tea');
+ assert.match(refresh.answer,/changed or expired/);
+ assert.ok(!refresh.presentation&&!refresh.action&&!refresh.budget_review);
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });

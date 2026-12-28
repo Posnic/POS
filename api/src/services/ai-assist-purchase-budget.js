@@ -672,23 +672,71 @@ function quantityEdit(question) {
   if (remove) return { name: remove[1], amount: 0, direction: 0 };
 }
 
+function quantityGuide({ name, direction, amount }) {
+  if (!name && direction && amount > 0 && Number.isSafeInteger(amount)) {
+    const units = amount === 1 ? ' unit' : ' units';
+    return (
+      'In Low Stock, find the product and plan for ' +
+      amount +
+      units +
+      (direction < 0 ? ' fewer.' : ' more.') +
+      '\nCheck the new total against your budget before ordering.'
+    );
+  }
+  return 'In Low Stock, check the product’s required quantity and purchase cost.\nAdjust the quantity within your budget before ordering.';
+}
+
+function productKey(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+// Only a direct answer to the last product question may complete this edit.
+// Match the exact choices from that plan before rechecking live stock and costs.
+function quantityChoice(question, previous) {
+  const pending = previous?.budget_selection?.pending;
+  if (previous?.intent !== 'purchase_budget' || !previous.scope?.edited || !pending) return;
+  const name = productKey(sentence(question)).replace(/^barcode\s*:?\s+/, '');
+  if (
+    !name ||
+    /^(?:cancel|stop|never mind|nevermind|no|yes|confirm|approve|ok|thanks|order these|order them)$/.test(
+      name
+    )
+  )
+    return;
+  if (!Array.isArray(pending.choices) || !pending.choices.includes(name)) return;
+  return { name, amount: pending.amount, direction: pending.direction };
+}
+
+function requestProduct(edit, lines, error) {
+  const choices = [
+    ...new Set(
+      lines.flatMap(({ r }) => [productKey(r.item_name), productKey(r.barcode_id)]).filter(Boolean)
+    ),
+  ];
+  return { error, pending: { amount: edit.amount, direction: edit.direction, choices } };
+}
+
 function editBuy(lines, edit, left, lot) {
   if (!edit.name || /^(?:it|that|this|them)$/.test(edit.name))
-    return { error: 'Which product should change? Include its name or barcode and the quantity.' };
-  const key = (value) =>
-    String(value ?? '')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
+    return requestProduct(
+      edit,
+      lines,
+      'Which product should change? Reply with its name or barcode.'
+    );
   const matches = lines.filter(({ r }) =>
-    [r.item_name, r.barcode_id].some((v) => key(v) === edit.name)
+    [r.item_name, r.barcode_id].some((v) => productKey(v) === edit.name)
   );
   if (matches.length !== 1)
-    return {
-      error: matches.length
+    return requestProduct(
+      edit,
+      matches.length ? matches : lines,
+      matches.length
         ? 'Several rows match. Use the product’s barcode.'
-        : 'Use the exact name or barcode from this plan.',
-    };
+        : 'Use the exact name or barcode from this plan.'
+    );
   const line = matches[0];
   const { buy, qty, unit, r } = line;
   const amount = edit.direction ? buy + edit.direction * edit.amount : edit.amount;
@@ -721,7 +769,7 @@ async function plan(req, model, settings, question, prior, saved) {
     code = currency.currencyCode;
   const previous = prior?.budget || prior?.pendingBudget;
   const change = previous && revision(question);
-  const edit = prior?.budget && quantityEdit(question);
+  const edit = prior?.budget && (quantityEdit(question) || quantityChoice(question, saved));
   const rules = lotScope(change || edit ? '' : question, previous);
   if (!rules)
     return {
@@ -802,6 +850,10 @@ async function plan(req, model, settings, question, prior, saved) {
     current && require('node:crypto').createHash('sha256').update(current).digest('hex');
   const restore =
     prior?.edited && (!question || budgetMeasure(question) || shortfallRequest(question));
+  if (!question && saved?.budget_selection?.pending)
+    return clarify(
+      'Choose the product and quantity before reviewing orders. No order was created.'
+    );
   if (edit || restore) {
     if (
       !basis ||
@@ -855,7 +907,14 @@ async function plan(req, model, settings, question, prior, saved) {
   const measure = prior?.budget && budgetMeasure(question);
   // Save quantities in allocation order before the read-only shortage view sorts its rows.
   const edited = !!(restore || edit);
-  const selection = edited || gaps ? { basis, quantities: lines.map((l) => l.buy) } : undefined;
+  const selection =
+    edited || gaps
+      ? {
+          basis,
+          quantities: lines.map((l) => l.buy),
+          ...(adjustment?.pending && { pending: adjustment.pending }),
+        }
+      : undefined;
   const outstanding = lines.filter((l) => l.buy < l.need);
   if (gaps) {
     // Keep the complete allocation for reconciliation, but put gaps first.
@@ -890,7 +949,10 @@ async function plan(req, model, settings, question, prior, saved) {
         ...(supplier ? { supplier } : {}),
       },
     },
-    ...(!gaps && currency.currencyDigits === 2 && lines.some((l) => l.unit && l.r.supplier_name)
+    ...(!adjustment?.pending &&
+    !gaps &&
+    currency.currencyDigits === 2 &&
+    lines.some((l) => l.unit && l.r.supplier_name)
       ? {
           budget_review: {
             version: 1,
@@ -1027,6 +1089,8 @@ module.exports = {
   revision,
   revisionGuide,
   quantityEdit,
+  quantityChoice,
+  quantityGuide,
   budgetQuestion,
   shortfallRequest,
   budgetMeasure,
