@@ -34,11 +34,12 @@ function priceSubject(value) {
 function basket(question) {
   const text = question.trim().replace(/[?.!]$/, '');
   const priced =
-    /^(?:(?:please\s+)?(?:calculate|estimate|show me|give me)\s+(?:the\s+)?(?:total|price|cost)(?:\s+(?:including|with|after)\s+(?:applicable\s+)?(?:tax(?:es)?|GST))?\s+(?:of|for)|how much (?:for|are|is)|what(?:'s| is) the (?:price|cost|total) (?:of|for))\s+([\s\S]+)$/i.exec(
+    /^(?:(?:please\s+)?(?:calculate|estimate|show me|give me)\s+(?:the\s+)?(?:total|price|cost)(?:\s+(?:including|with|after)\s+(?:applicable\s+)?(?:tax(?:es)?|GST))?\s+(?:of|for)|how much (?:for|are|is)|what(?:['’]?s| is) the (?:price|cost|total) (?:of|for))\s+([\s\S]+)$/i.exec(
       text
     );
-  if (!priced) return null;
-  const query = priceSubject(priced[1]);
+  const cost = !priced && /^what does (.+?) cost (?:with|including|after) (?:tax|GST)$/i.exec(text);
+  if (!priced && !cost) return null;
+  const query = priced ? priceSubject(priced[1]) : cost[1];
   // Historical totals and operational metrics have their own scoped report handlers.
   if (
     /\b(?:sales?|transactions?|revenue|profit|inventory|stock|invoices?|bills?|purchases?|refunds?|yesterday|today|this (?:month|week)|last (?:month|week))\b/i.test(
@@ -1000,7 +1001,11 @@ function productQuestion(text, question) {
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
     namedItem ||
-    /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:sell|carry|stock) (.+))$/i.exec(
+    /^(?:do (?:we|you|i) (?:already )?have|have (?:we|you|i) got) (.+?) in (?:my|our|the) (?:shop|store|catalog(?:ue)?|items|item list)$/i.exec(
+      input
+    ) ||
+    (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
+    /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|have (?:we|you) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+))$/i.exec(
       input
     ) ||
     /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
