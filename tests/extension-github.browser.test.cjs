@@ -2,13 +2,15 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 test('private releases show warnings, scope changes stop staging and disconnect clears details', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 910, height: 650 } });
     page.setDefaultTimeout(3000);
     await page.setContent(fs.readFileSync('frontend/modules/extensions.html', 'utf8'));
+    await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
     await page.evaluate(() => {
       window.branch = 'shop';
       window.calls = [];
@@ -39,8 +41,22 @@ test('private releases show warnings, scope changes stop staging and disconnect 
               id: 'example.orders',
               version: '1.0.1',
               recovery: true,
-              accessReview: { permissions: [] },
+              shared: window.sharedRestore,
+              accessReview: {
+                permissions: [
+                  {
+                    id: 'orders.read',
+                    label: 'Read orders',
+                    required: true,
+                    purpose: 'Show orders for the selected branch.',
+                  },
+                ],
+              },
             });
+          }
+          if (p.url.endsWith('/activate')) {
+            window.approved = JSON.parse(p.data);
+            return done({ waiting: 1 });
           }
           if (p.url.endsWith('/marketplace')) {
             if (p.method === 'POST')
@@ -129,6 +145,22 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await button('Check for repair').waitFor();
     await button('Review previous version').click();
     await button('Restore on next restart').waitFor();
+    await page.evaluate(() => {
+      window.sharedRestore = { branch: 'West', count: 2, plan: 'restore-plan' };
+    });
+    await button('Recovery').click();
+    await button('Review previous version').click();
+    await page.getByText(/Both branches must disable/).waitFor();
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-shared-rollback.png'),
+        animations:'disabled',
+        fullPage: true,
+      });
+    await button('Approve rollback for this branch').click();
+    await page.getByText(/Waiting for 1 more branch approval/).waitFor();
+    assert.equal(await page.evaluate(() => window.approved.recovery), true);
+    assert.equal(await page.evaluate(() => window.approved.sharedPlan), 'restore-plan');
     await button('Install or update').click();
     await page.getByText('Connect a GitHub repository').click();
     await page.getByLabel('GitHub repository URL').fill('https://github.com/example/orders');

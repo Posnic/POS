@@ -167,7 +167,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         actor,
         req.body
       );
-      res.set('Cache-Control', 'no-store').json(result);
+      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result));
     } catch (error) {
       if (!error.status)
         return res.status(409).json({
@@ -391,9 +391,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               access.fail('The saved version changed.', 409);
             rollbackFrom = recovery.currentDigest;
           }
-          const impact = await sharedUpdate.inspect(req.db, req.installScope, descriptor);
-          if (impact?.plan !== req.body?.sharedPlan || (impact && rollbackFrom))
-            sharedUpdate.conflict();
+          const impact = await sharedUpdate.inspect(
+            req.db,
+            req.installScope,
+            descriptor,
+            rollbackFrom
+          );
+          if (impact?.plan !== req.body?.sharedPlan) sharedUpdate.conflict();
           const reviewedSource = await queue.checkSource(
             req.db,
             req.installScope,
@@ -409,9 +413,19 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             { pending: true, sharedPlan: impact?.plan, reviewedSource }
           );
           if (impact) {
-            const updated = await sharedUpdate.inspect(req.db, req.installScope, descriptor);
+            const updated = await sharedUpdate.inspect(
+              req.db,
+              req.installScope,
+              descriptor,
+              rollbackFrom
+            );
             if (updated?.plan !== impact.plan) sharedUpdate.conflict();
-            return { reviewedSource, sharedPlan: impact.plan, waiting: updated.waiting };
+            return {
+              reviewedSource,
+              rollbackFrom,
+              sharedPlan: impact.plan,
+              waiting: updated.waiting,
+            };
           }
           return { reviewedSource, rollbackFrom };
         },

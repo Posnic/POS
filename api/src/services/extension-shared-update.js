@@ -14,7 +14,7 @@ function conflict() {
 function affected(rows) {
   return rows.filter((row) => row.enabled || row.packageDigest);
 }
-function fingerprint(rows, target, from) {
+function fingerprint(rows, target, from, rollbackFrom) {
   const identities = rows.map((row) => String(row.license) + ':' + String(row.branch_id)).sort();
   if (
     rows.length < 2 ||
@@ -25,9 +25,12 @@ function fingerprint(rows, target, from) {
     rows.some((row) => !row.enabled || !row.packageDigest)
   )
     conflict();
-  return createHash('sha256')
-    .update(JSON.stringify([target.id, target.packageDigest, from, identities]))
-    .digest('hex');
+  const binding = [target.id, target.packageDigest, from, identities];
+  if (rollbackFrom) {
+    if (rollbackFrom !== from) conflict();
+    binding.push('restore');
+  }
+  return createHash('sha256').update(JSON.stringify(binding)).digest('hex');
 }
 function approved(row, plan, target) {
   const grant = row.pendingAccessConsent;
@@ -40,7 +43,16 @@ function approved(row, plan, target) {
     grant.approvedAt.getTime() > Date.now() - lifetime
   );
 }
-async function inspect(db, scope, target) {
+function assertStopped(state) {
+  if (state?.lifecycle?.enabled !== false || state.lifecycle.installed === false || state.pending)
+    throw Object.assign(
+      new Error(
+        'Disable the extension in this branch and resolve pending work before approving shared recovery.'
+      ),
+      { status: 409, code: 'extension_shared_stop_required' }
+    );
+}
+async function inspect(db, scope, target, rollbackFrom) {
   const rows = affected(
     await db.collection('extension_installations').find({ extensionId: target.id }).toArray()
   );
@@ -51,7 +63,20 @@ async function inspect(db, scope, target) {
   if (!rows.some((r) => r !== own && r.packageDigest !== target.packageDigest)) return;
   // New branches can join after the installed branches agree on a common version.
   if (!own || rows.some((r) => r.packageDigest !== own.packageDigest)) conflict();
-  const plan = fingerprint(rows, target, own.packageDigest);
+  if (!rollbackFrom && rows.some((row) => row.previousApprovedDigest === target.packageDigest))
+    throw Object.assign(new Error('Use Recovery to restore a previous shared release.'), {
+      status: 409,
+      code: 'extension_shared_recovery_required',
+    });
+  if (rollbackFrom) {
+    if (own.previousApprovedDigest !== target.packageDigest)
+      throw Object.assign(
+        new Error('No verified prior installation for this branch. Install a signed repair.'),
+        { status: 409, code: 'extension_previous_installation_required' }
+      );
+    assertStopped(await db.collection('extension_namespaces').findOne(access.key(scope, target)));
+  }
+  const plan = fingerprint(rows, target, own.packageDigest, rollbackFrom);
   return {
     plan,
     branch: scope.branch?.branch_name || String(scope.branchId),
@@ -62,14 +87,19 @@ async function inspect(db, scope, target) {
 }
 async function attach(req, result) {
   if (result.accessReview) {
-    const shared = await inspect(req.db, req.installScope, result);
+    const shared = await inspect(
+      req.db,
+      req.installScope,
+      result,
+      result.recovery ? result.currentDigest : undefined
+    );
     if (shared) result.shared = shared;
   }
   return result;
 }
 // Invoked under the activation lock. A journal may already have promoted some
 // grants. Only the exact same cohort and release may finish that transition.
-async function verify(db, installations, target, plan, scope, journal) {
+async function verify(db, installations, target, plan, scope, journal, rollbackFrom) {
   const rows = affected(installations);
   const from = journal?.previousDigest || rows[0]?.packageDigest;
   if (
@@ -77,7 +107,7 @@ async function verify(db, installations, target, plan, scope, journal) {
     !rows.some(
       (r) => String(r.license) === scope.license && String(r.branch_id) === scope.branchId
     ) ||
-    fingerprint(rows, target, from) !== plan
+    fingerprint(rows, target, from, rollbackFrom) !== plan
   )
     conflict();
   for (const row of rows) {
@@ -94,7 +124,17 @@ async function verify(db, installations, target, plan, scope, journal) {
     const branch = { license: row.license, branchId: row.branch_id };
     if (!(await db.collection('branches').findOne({ _id: row.branch_id, license: row.license })))
       conflict();
-    await require('./extension-device-policy').assertPinned(db, branch, target);
+    if (rollbackFrom) {
+      if (
+        promoted
+          ? !row.quarantinedDigests?.includes(rollbackFrom)
+          : row.previousApprovedDigest !== target.packageDigest
+      )
+        conflict();
+      assertStopped(
+        await db.collection('extension_namespaces').findOne(access.key(branch, target))
+      );
+    } else await require('./extension-device-policy').assertPinned(db, branch, target);
     await require('./extension-install-queue').checkSource(
       db,
       branch,

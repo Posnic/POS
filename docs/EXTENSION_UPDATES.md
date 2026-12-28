@@ -153,6 +153,30 @@ journal without renewing approvals midway through the write.
 This flow covers up to 100 existing installations on the same version with
 a signed access declaration. A new branch can join after the existing group
 finishes updating. A branch that disabled an extension keeps that lifecycle
-state. Mixed versions, shared rollback, archived installation records and
+state. Mixed versions, archived installation records and
 legacy packages require separate host maintenance. Do not force the pointer
 or distribute a private package to another shop.
+
+## Restoring a shared release
+
+1. Complete or reconcile pending work in each affected branch. In **Recovery**
+   choose **Disable and retain data**. Use the independent emergency page if
+   the dashboard cannot start.
+2. In each branch, select **Review previous version**. Confirm the branch,
+   target version and access, then choose **Approve rollback for this branch**.
+   A normal update approval cannot authorize this operation. The 24-hour
+   review window and withdrawal controls also apply to rollback.
+3. After the last approval, restart the host. All branches must still be
+   disabled. Posnic verifies the saved signed package, prior installation,
+   permissions and source status. An unreadable current worker can be
+   replaced using the recorded installation identity. A missing prior
+   installation record, including on older hosts without this record,
+   requires a signed repair instead.
+4. Confirm the previous version in each branch. It stays disabled until a
+   manager deliberately enables it. The replaced digest is quarantined per
+   branch. A mandatory assignment remains in place. Central administrators
+   should publish a corrected version before retrying delivery.
+
+If interrupted after activation begins, resume the same journal on restart.
+Each recorded branch transition includes the quarantine in the same database
+write. Recovery preserves namespace data and does not undo sales or payments.

@@ -369,6 +369,13 @@ test(
         extensionId: id,
         enabled: true,
         packageDigest: old,
+        accessConsent: {
+          packageDigest: old,
+          policyDigest: target.accessReview.digest,
+          permissions: ['orders.read'],
+          approvedBy: String(shop.actor),
+        },
+        accessHistory: [{ packageDigest: old, event: 'installation-approved' }],
         version: '1.0.0',
       });
     }
@@ -490,6 +497,91 @@ test(
       assert.equal(row.packageDigest, packageDigest);
       assert.equal(row.accessConsent.approvedBy, String(shop.actor));
       assert.equal(row.pendingAccessConsent, undefined);
+      assert.equal(row.previousApprovedDigest, old);
     }
+    const review = { id, action: 'previous' };
+    await post(0, 'recovery', review, 409);
+    const states = db.collection('extension_namespaces');
+    const repair = async (index) => {
+      const prior = await post(index, 'recovery', review);
+      assert.equal(prior.packageDigest, old);
+      const body = {
+        id,
+        version: prior.version,
+        sharedPlan: prior.shared.plan,
+        recovery: true,
+        approval: {
+          packageDigest: old,
+          policyDigest: prior.accessReview.digest,
+          expectedRevision: prior.accessRevision,
+          permissions: ['orders.read'],
+        },
+      };
+      if (index === 0) {
+        await assert.rejects(shared.inspect(db, shops[0], prior), /Use Recovery/);
+        await post(0, 'activate', { ...body, sharedPlan }, 409);
+        await post(0, 'activate', { ...body, recovery: false }, 409);
+      }
+      return post(index, 'activate', body);
+    };
+    for (let i = 0; i < shops.length; i++) {
+      await post(i, 'recovery', { id, action: 'disable' });
+      await states.updateOne(
+        { branch_id: shops[i].branchId },
+        { $set: { data: { records: [i] } } }
+      );
+      if (i === 1) {
+        await installations.updateOne(
+          { branch_id: shops[i].branchId },
+          { $unset: { previousApprovedDigest: '' } }
+        );
+        await post(i, 'recovery', review, 409);
+        await installations.updateOne(
+          { branch_id: shops[i].branchId },
+          { $set: { previousApprovedDigest: old } }
+        );
+      }
+      const response = await repair(i);
+      assert.equal(response.restartRequired, i === 2);
+      if (i < 2) assert.equal(queue.read(root), null);
+    }
+    assert.equal(queue.read(root).rollbackFrom, packageDigest);
+    await states.updateOne(first, { $set: { 'lifecycle.enabled': true } });
+    await assert.rejects(queue.apply(config), /Disable the extension/);
+    assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
+    await states.updateOne(first, { $set: { 'lifecycle.enabled': false } });
+    fs.writeFileSync(path.join(root, id, 'versions', version, 'worker.js'), 'damaged');
+    const originalCollection = db.collection.bind(db);
+    const hook = t.mock.method(db, 'collection', (name) => {
+      const c = originalCollection(name);
+      if (name === 'extension_installations') {
+        const write = c.updateOne.bind(c);
+        c.updateOne = async (...args) => {
+          const result = await write(...args);
+          if (args[1].$set?.accessConsent) throw Error('power loss during restoration');
+          return result;
+        };
+      }
+      return c;
+    });
+    await assert.rejects(queue.apply(config), /power loss during restoration/);
+    hook.mock.restore();
+    assert.equal(await installations.countDocuments({ quarantinedDigests: packageDigest }), 1);
+    await queue.apply(config);
+    assert.equal(queue.read(root), null);
+    assert.equal(fs.readFileSync(current, 'utf8').trim(), '1.0.0');
+    for (let i = 0; i < shops.length; i++) {
+      const key = { branch_id: shops[i].branchId };
+      const row = await installations.findOne(key);
+      assert.equal(row.packageDigest, old);
+      assert.deepEqual(row.quarantinedDigests, [packageDigest]);
+      const state = await states.findOne(key);
+      assert.equal(state.lifecycle.enabled, false);
+      assert.deepEqual(state.data, { records: [i] });
+    }
+    fs.writeFileSync(path.join(root, id, 'versions', version, 'worker.js'), 'module.exports = {};');
+    for (let i = 0; i < shops.length; i++)
+      assert.match((await approve(i, 0, sharedPlan, 409)).error.message, /quarantined/);
+    assert.equal(queue.read(root), null);
   }
 );

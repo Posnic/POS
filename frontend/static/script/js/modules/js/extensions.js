@@ -721,6 +721,21 @@
           staged.shared.count + " branches must approve this exact release within 24 hours. " +
           "You are approving only " + staged.shared.branch + ". The last approval queues the update for restart.";
         apply.textContent = "Approve for this branch";
+        if (staged.recovery) {
+          note.textContent = "Each branch must approve the rollback separately.";
+          var warning = document.createElement("div");
+          warning.className = "alert alert-warning mt-3";
+          var summary = document.createElement("strong");
+          summary.textContent = "Restore " + staged.id + " " + staged.version + " for " + staged.shared.branch + "?";
+          var detail = document.createElement("p");
+          detail.className = "mb-0 mt-2";
+          detail.textContent = (staged.shared.count === 2 ? "Both" : "All " + staged.shared.count) +
+            " branches must disable the extension and approve within 24 hours. After restart, the replaced release will be blocked and the extension will stay disabled.";
+          warning.append(summary, detail);
+          panel.insertBefore(warning, permissionPanel);
+          apply.textContent = "Approve rollback for this branch";
+          apply.className = "btn btn-primary";
+        }
         if (staged.shared.approved) offerWithdrawal(staged.accessRevision);
       }
       apply.disabled = false;

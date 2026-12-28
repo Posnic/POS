@@ -199,18 +199,21 @@ async function activateStagedVersion({
             capabilities
           ).packageDigest;
         } catch (error) {
-          // Only a disabled, single-shop rollback may replace unreadable files.
+          // A shared recovery must pass the locked per-branch checks below.
+          // Only stopped installations may replace unreadable files.
           // Never load their state or treat an unreadable package as verified.
-          const owner = installations[0];
           const matches = (r) =>
             String(r.license) === normalized[0].license &&
             String(r.branch_id) === normalized[0].branchId;
+          const owner = normalized.length === 1 && installations.find(matches);
           if (
+            !owner ||
             !requestedByShop ||
             !/^[a-f0-9]{64}$/.test(rollbackFrom || '') ||
             normalized.length !== 1 ||
-            installations.length !== 1 ||
-            !matches(owner) ||
+            (!sharedPlan && installations.length !== 1) ||
+            (sharedPlan &&
+              installations.some((row) => row.packageDigest && row.version !== previous)) ||
             !owner.enabled ||
             owner.version !== previous ||
             owner.packageDigest !== rollbackFrom ||
@@ -251,7 +254,6 @@ async function activateStagedVersion({
       if (
         !requestedByShop ||
         normalized.length !== 1 ||
-        rollbackFrom ||
         !journal.previousDigest ||
         (!resuming &&
           installations.some(
@@ -265,7 +267,8 @@ async function activateStagedVersion({
         targetDescriptor,
         sharedPlan,
         normalized[0],
-        resuming ? journal : null
+        resuming ? journal : null,
+        rollbackFrom
       );
     }
     if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
@@ -289,7 +292,24 @@ async function activateStagedVersion({
       const written = await db.collection('extension_installations').updateOne(
         { _id: row._id, accessRevision: row.accessRevision },
         {
-          $set: { packageDigest: verified.packageDigest, version, accessConsent: grant },
+          $set: {
+            packageDigest: verified.packageDigest,
+            version,
+            accessConsent: grant,
+            ...(row.packageDigest !== verified.packageDigest
+              ? {
+                  previousApprovedDigest:
+                    row.enabled &&
+                    row.accessConsent?.packageDigest === row.packageDigest &&
+                    !row.accessConsent?.revoked
+                      ? row.packageDigest || null
+                      : null,
+                }
+              : {}),
+          },
+          ...(journal.rollbackFrom
+            ? { $addToSet: { quarantinedDigests: journal.rollbackFrom } }
+            : {}),
           $unset: { pendingAccessConsent: '' },
         }
       );
