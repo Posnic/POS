@@ -9,30 +9,7 @@ const { periodFrom } = require('./ask-posnic.service');
 const { reportWindow, calendarOnly, rollingWindows } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
 
-function splitWindow(question) {
-  const cleaned = question
-    .trim()
-    .replace(/[?.!]+$/, '')
-    .replace(/\s+/g, ' ');
-  // A trailing calendar clause can follow a multi-word item name. Only
-  // detach a complete date or rolling period recognized by the report parser.
-  for (const marker of cleaned.matchAll(/ (?:on|from|during|in|over|for) (?:the )?/gi)) {
-    const when = cleaned.slice(marker.index + marker[0].length);
-    const text = cleaned.slice(0, marker.index);
-    // The first "for" can introduce an item whose name resembles a date.
-    if (/^ for /i.test(marker[0]) && /\b(?:transfers?|movements?|history|ledger)$/i.test(text))
-      continue;
-    if (calendarOnly.test(when))
-      return { text, when: /^ from /i.test(marker[0]) ? 'from ' + when : when };
-    if (/^(?:last|past|previous) /i.test(when) && rollingWindows(when)[0]?.[0] === when)
-      return { text, when };
-  }
-  const suffix =
-    /(?:^| )(today|yesterday|(?:this|last|previous) (?:week|month|year)|all time|(?:past|last|previous) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?)$/i.exec(
-      cleaned
-    );
-  return { text: suffix ? cleaned.slice(0, suffix.index) : cleaned, when: suffix?.[1] };
-}
+const { splitWindow } = require('./ai-assist-report-window');
 
 // Parse a correction separately from a fresh report. Only a recent stock
 // answer in the same outlet may supply the filters that were left out.
@@ -51,6 +28,9 @@ function refinement(question) {
   const sku = /(?:^| )(?:for )?sku ([\w.-]+)$/i.exec(phrase);
   const filter = (sku ? phrase.slice(0, sku.index) : phrase).toLowerCase();
   if (!filter && sku) return { item: sku[1], when };
+  const transfer = /^(?:(?:stock|inventory) )?transfers (.+)$/.exec(filter);
+  const flow = transfer && transferDirection(transfer[1]);
+  if (flow) return { filter: flow, item: sku?.[1], when };
   const direction = /^(incoming|outgoing|both)(?: (?:stock )?transfers)?$/.exec(filter);
   if (direction) return { filter: direction[1], item: sku?.[1], when };
   if (['both directions', 'transfers', 'all movements'].includes(filter))
@@ -75,6 +55,40 @@ function refine(change, previous, branch) {
   };
 }
 
+// Only a complete current-outlet phrase can be dropped. A named counterparty
+// needs its own filter and must never be reported as the whole outlet.
+function transferDirection(phrase) {
+  const local = phrase.replace(
+    / (?:this|our|my|the current|the active) (?:outlet|branch|store|shop)$/i,
+    ''
+  );
+  if (
+    /^(?:out|outbound|outgoing)$/i.test(phrase) ||
+    (local !== phrase && /^(?:out of|from)$/i.test(local))
+  )
+    return 'outgoing';
+  if (
+    /^(?:in|inbound|incoming)$/i.test(phrase) ||
+    (local !== phrase && /^(?:in|into|to)$/i.test(local))
+  )
+    return 'incoming';
+}
+
+function transferHistory(text) {
+  const report = text.replace(
+    /^(?:please )?(?:(?:show|list|find|display)(?: me)?|which|what) (?:all |the )?/i,
+    ''
+  );
+  const sku = / for sku ([\w.-]+)$/i.exec(report);
+  const stem = sku ? report.slice(0, sku.index) : report;
+  const movement =
+    /^(?:stock|inventory|items|products|goods|skus) (?:(?:(?:was|were|has been|have been) )?(?:transferred|moved)|did (?:we|i) transfer) (.+)$/i.exec(
+      stem
+    ) || /^(?:stock|inventory) transfers (.+)$/i.exec(stem);
+  const direction = movement && transferDirection(movement[1]);
+  if (direction) return { direction, item: sku?.[1] || '' };
+}
+
 function query(question) {
   const { text, when } = splitWindow(question);
   if (
@@ -85,6 +99,8 @@ function query(question) {
     return { item: '', direction: 'damage', when: when || 'today' };
   const review = require('./ai-assist-stock-outliers').parse(text);
   if (review) return { ...review, when: when || 'today' };
+  const history = transferHistory(text);
+  if (history) return { ...history, when: when || 'today' };
   const transfer =
     /^(?:(?:please )?(?:show|list)(?: me)? )?(?:the )?(?:(incoming|outgoing) )?(?:stock|inventory) transfers?(?: (?:for|of) (.+))?$/i.exec(
       text
@@ -445,13 +461,12 @@ async function answer(
     filter,
     !direction && !!item && tracking
   );
-  const periodLabel =
-    direction === 'damage' && ['week', 'month', 'year'].includes(range.label)
-      ? 'this ' + range.label
-      : range.label;
+  const periodLabel = ['week', 'month', 'year'].includes(range.label)
+    ? 'this ' + range.label
+    : range.label;
   const coverage = tracking
     ? ''
-    : direction === 'damage'
+    : direction
       ? '\nStock management or logging is off. Entries may be missing.'
       : ' Stock management or logging is off for this outlet. Some quantity changes may have no ledger entry.';
   if (!logs.length)
@@ -508,7 +523,13 @@ async function answer(
     result.ledger_export = { ...selection, count: rows.length, check, digest: hash };
     if (exportData) Object.assign(exportData, { check, columns, rows });
   }
-  let summary = direction === 'damage' ? 'See Stock Logs for reversals.' : 'Rows are newest first.';
+  // A single row has no sort order to explain. Keep the coverage warning visible.
+  let summary =
+    direction === 'damage'
+      ? 'See Stock Logs for reversals.'
+      : direction && logs.length === 1
+        ? ''
+        : 'Rows are newest first.';
   let stats;
   if (balances) {
     if (balances.gaps === 0) {
@@ -548,7 +569,7 @@ async function answer(
       ' for ' +
       (item ? item + ' · ' : '') +
       periodLabel +
-      '. ' +
+      (summary ? '. ' : '.') +
       (logs.length > 50
         ? 'Showing the latest 50' + (balances ? ' of ' + balances.count : '') + '. '
         : '') +

@@ -10,6 +10,16 @@ const BaseModel = require('../models/base.model');
 const COLLECTION = 'ask_posnic_schedules';
 const FREQUENCIES = new Set(['daily', 'weekly', 'monthly']);
 const alerts = require('./ai-assist-business-alerts');
+// "My store" can mean this business. A comparison across stores must
+// use the assigned-branch report and its separate permission checks.
+function branchComparison(text) {
+  const locations =
+    /\b(?:branches|outlets|locations|(?:across|all|assigned|compare) (?:stores|shops)|(?:each|every|per) (?:branch|outlet|location|store|shop))\b/i;
+  return (
+    locations.test(text) &&
+    /\b(?:performance|performing|performed|doing|faring|sales|turnover|revenue)\b/i.test(text)
+  );
+}
 const monitors = new Map([
   ...require('./ai-assist-reversal-review').monitors,
   [
@@ -42,6 +52,7 @@ const monitors = new Map([
       label: 'Business performance review',
       privateFinancial: true,
       matches: (text) =>
+        !branchComparison(text) &&
         !require('./ai-assist-business-health').matches(text) &&
         require('./ai-assist-business-review').topic(text) &&
         /\b(?:automatically|each|every|schedule|subscribe|send|email|deliver|receive)\b/i.test(
@@ -110,8 +121,9 @@ const monitors = new Map([
       label: 'Branch performance',
       assignedOutlets: true,
       matches: (text) =>
-        /\b(?:branch(?:es)?|outlets?|locations?)\b/i.test(text) &&
-        /\b(?:performance|performing|sales|turnover|revenue)\b/i.test(text),
+        branchComparison(text) ||
+        (/\b(?:branch(?:es)?|outlets?|locations?)\b/i.test(text) &&
+          /\b(?:performance|performing|sales|turnover|revenue)\b/i.test(text)),
       summary:
         'Compares sales with the preceding period and shows bills and average bill by currency for all assigned branches. Delivered only to your account email.',
     },
@@ -696,7 +708,29 @@ async function managementSummary(context, question = '') {
   };
 }
 
+// Canonicalize a single occurrence per period before both topic and time
+// selection. Keep the original question for chat history and follow-ups.
+function deliveryRequest(question) {
+  return question
+    .replace(/\bonce\s+(?:a|per|every|each)\s+(day|week|month)\b/gi, 'every $1')
+    .replace(/\bforward\s+me\b/gi, 'send me');
+}
+
+function recurringReview(question) {
+  return (
+    /\b(?:check|compare|review)\b/i.test(question) &&
+    /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
+      deliveryRequest(question)
+    )
+  );
+}
+
+// A weekday alone is not permission to collapse a longer interval to weekly.
+const unsupportedInterval =
+  /\b(?:bi[ -]?(?:weekly|monthly)|fortnightly|quarterly|twice|alternate|alternating|(?:every|each|once (?:a|per))\s+(?:other|second|third|fourth|fifth|[0-9]+(?:st|nd|rd|th)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|couple of)\s+(?:days?|weeks?|months?|years?|sundays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?))\b/i;
+
 function setupFromQuestion(question) {
+  question = deliveryRequest(question);
   const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
   const topics = [...monitors].filter(([, definition]) => definition.matches(question));
   const manage =
@@ -816,6 +850,7 @@ function setupFromQuestion(question) {
   const recommendations =
     (reversals && /\b(?:daily|weekly|monthly|every|each)\b/i.test(question)) ||
     staff ||
+    (topics.some(([, topic]) => topic.assignedOutlets) && recurringReview(question)) ||
     review ||
     replenishment ||
     (topics.some(([, topic]) => topic.inventory || topic.assignedOutlets) &&
@@ -834,6 +869,17 @@ function setupFromQuestion(question) {
     )
   )
     return null;
+  if (
+    unsupportedInterval.test(question) &&
+    (topics.length ||
+      lowStock ||
+      expiry ||
+      /\b(?:sales|business summary|profit|income statement)\b/i.test(question))
+  )
+    return {
+      clarification:
+        'Choose daily, weekly or monthly delivery. I can’t schedule skipped weeks or custom intervals.',
+    };
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const weekdays = days.filter((day) => new RegExp('\\b' + day + 's?\\b', 'i').test(question));
   const weekday = days.indexOf(weekdays[0]);
@@ -1998,6 +2044,7 @@ module.exports = {
   managementRequest,
   managementSummary,
   setupFromQuestion,
+  recurringReview,
   reviseClock,
   clockReply,
   save,
