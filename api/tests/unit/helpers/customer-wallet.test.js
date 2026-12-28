@@ -1,0 +1,52 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const { walletMismatch, walletSnapshot } = require('../../../src/helpers/customer-wallet');
+
+const customer = new ObjectId();
+const license = new ObjectId();
+const branch = new ObjectId();
+
+function ledger() {
+  const rows = [5, 3].map(amount => ({ _id: new ObjectId(), branch_id: branch, type: 'in', amount }));
+  return {
+    rows,
+    aggregate: jest.fn(() => ({ toArray: async () => [{ balance: 8, entries: 2, highest: rows[1]._id }] })),
+    find: jest.fn(() => rows),
+  };
+}
+
+test('a synced balance must match individual manual deposits even when count, maximum ID and net agree', async () => {
+  const tx = ledger();
+  const session = {};
+  const snapshot = await walletSnapshot(tx, customer, license, null, { session });
+  const owner = { ...snapshot, _id: customer, _syncMeta: { src: 'issuer' } };
+  expect(tx.find).toHaveBeenCalledWith({
+    customer_id: customer, license, sale_id: { $in: ['', null] },
+  }, {
+    session, projection: { _id: 1, branch_id: 1, type: 1, amount: 1 }, sort: { _id: 1 }, batchSize: 512,
+  });
+  expect(snapshot.wallet_history.manual_v1).toMatch(/^[a-f0-9]{64}$/);
+  const original = tx.rows[0];
+  tx.rows[0] = { ...original, _id: new ObjectId('000000000000000000000001') };
+  expect(await walletMismatch(owner, tx, license)).toBe(true);
+  tx.rows[0] = { ...original, branch_id: new ObjectId() };
+  expect(await walletMismatch(owner, tx, license)).toBe(true);
+  tx.rows[0] = { ...original, amount: 4 };
+  tx.rows[1].amount = 4;
+  expect(await walletMismatch(owner, tx, license)).toBe(true);
+  tx.rows[0] = { ...original, description: 'Note only' };
+  tx.rows[1].amount = 3;
+  expect(await walletMismatch(owner, tx, license)).toBe(false);
+});
+
+test('branch totals, legacy snapshots and mismatched balances skip the extra history read', async () => {
+  const tx = ledger();
+  const totals = await walletSnapshot(tx, customer, license, branch);
+  const owner = { ...totals, _id: customer, _syncMeta: { src: 'peer' } };
+  expect(await walletMismatch(owner, tx, license)).toBe(false);
+  owner.wallet_history.manual_v1 = 'incomplete';
+  owner.balance = 6;
+  expect(await walletMismatch(owner, tx, license)).toBe(true);
+  expect(tx.find).not.toHaveBeenCalled();
+});

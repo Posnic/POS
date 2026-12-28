@@ -1391,10 +1391,24 @@ PosnicPro.transactiondetails = {
             return panel.data('historyRequest') === request && currentHash === route &&
                 outlet === PosnicPro.local.get('branch_id_set');
         };
+        // Keep keyboard focus inside this report when Retry disappears.
+        if (panel.find('#history-retry button').is(':focus')) $('#customer-transaction-tab').trigger('focus');
         panel.find('#history-retry').prop('hidden', true);
         // The server checks report read, financials, outlets and wallet consistency
         // on both requests. A missing client report flag is common for owners.
         const exportButton = panel.find('[data-id="transactionreportexport"]');
+        // A partial ledger may contain plausible rows and attachments. Do not
+        // offer them as the current report, even if the conflict arrived on export.
+        const showConflict = () => {
+            const restoreFocus = exportButton.is(':focus');
+            table.children('tbody').empty();
+            table.data('total', 0);
+            panel.find('dd bdi').text('—');
+            panel.find('#transactionactivity_img_hide,.transactionactivity_content').hide();
+            panel.find('#history-mismatch,#history-retry').prop('hidden', false);
+            exportButton.prop('hidden', true);
+            if (restoreFocus) panel.find('#history-retry button').trigger('focus');
+        };
         if (!exporting) {
             exportButton.prop('hidden', true);
             panel.find('#history-mismatch').prop('hidden', true);
@@ -1429,11 +1443,13 @@ PosnicPro.transactiondetails = {
             branch: branch
         };
         var params = {
+            quietStatuses: [409],
             url: 'customers/transactionDetails',
             data: data
         };
         PosnicPro.get(params, function (response) {
             if (!current()) return;
+            if (response.data?.wallet_mismatch || response.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             if (response.type === 'success') {
                 if (type !== 'transactionreportexport') {
                     table.data('total', response.data.table.data.total);
@@ -1506,13 +1522,8 @@ PosnicPro.transactiondetails = {
 
                     }
 
-                    const { pending, wallet, wallet_mismatch, can_export } = response.data;
-                    panel.find('#history-mismatch').prop('hidden', !wallet_mismatch);
+                    const { pending, wallet, can_export } = response.data;
                     exportButton.prop('hidden', can_export !== true);
-                    if (wallet_mismatch) {
-                        panel.find('#transactionactivity_img_hide').hide();
-                        return;
-                    }
                     const due = wallet < 0 && pending >= 0 ? pending - wallet : pending;
                     for (const key of ['wallet', 'in', 'out', 'pending', 'due']) {
                         panel.find('.transaction_details_' + key).text(amount(key === 'due' ? due : response.data[key]));
@@ -1541,12 +1552,7 @@ PosnicPro.transactiondetails = {
         }, function (xhr) {
             if (!current()) return;
             panel.find('#history-retry').prop('hidden', false);
-            if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') {
-                panel.find('dd bdi').text('—');
-                panel.find('#history-mismatch').prop('hidden', false);
-                exportButton.prop('hidden', true);
-                return;
-            }
+            if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
         });
     },

@@ -325,7 +325,9 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.equal(entries[0].wallet_attachment.content, content);
   const savedCustomer = await customers.findOne({ _id: next.insertedId });
   assert.equal(savedCustomer.balance, 7);
-  assert.deepEqual(savedCustomer.wallet_history, { entries: 1, highest: String(entries[0]._id) });
+  const { manual_v1, ...history } = savedCustomer.wallet_history;
+  assert.match(manual_v1, /^[a-f0-9]{64}$/);
+  assert.deepEqual(history, { entries: 1, highest: String(entries[0]._id) });
   assert.equal(uploadRequests.length, 0);
   assert.deepEqual(files.existsSync(root) ? files.readdirSync(root) : [], []);
   const details = await page.evaluate(id => new Promise(resolve => {
@@ -413,6 +415,39 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   if (clock.zone === 'Asia/Kathmandu') assert.ok(exported.csv.includes('+05:45'));
   if (clock.language === 'ar') assert.doesNotMatch(exported.date, /Jan|Thu|AM/);
   console.log('STATE wallet display and CSV', exported.date, exported.csv.split('\n').at(-1));
+  // Same count, balance and latest ID, but a different manual history on a peer.
+  const refreshHistory = async () => {
+    await page.focus('#customer-detail-tab');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#customer_detail.active.show', { visible: true, timeout: 5000 });
+    await page.focus('#customer-transaction-tab');
+    await page.keyboard.press('Enter');
+  };
+  const peer = { _id: next.insertedId, ...scope };
+  try {
+    assert.equal((await customers.updateOne(peer, { $set: {
+      _syncMeta: { src: 'remote' }, 'wallet_history.manual_v1': '0'.repeat(64),
+    } })).matchedCount, 1);
+    await page.focus(csvButton);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#history-retry button:focus', { visible: true, timeout: 5000 });
+    assert.equal(await page.$(view), null);
+    await refreshHistory();
+    await page.waitForSelector('#history-mismatch:not([hidden])', { visible: true, timeout: 5000 });
+    assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent), '—');
+    assert.ok(await page.$(csvButton + '[hidden]'));
+    assert.equal(await page.$(view), null);
+  } finally {
+    await customers.updateOne(peer, { $set: { 'wallet_history.manual_v1': manual_v1 } });
+  }
+  await page.focus('#history-retry button');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(view, { visible: true, timeout: 5000 });
+  await page.waitForSelector(csvButton, { visible: true, timeout: 5000 });
+  assert.ok(await page.$('#history-mismatch[hidden]'));
+  assert.ok(await page.$('#customer-transaction-tab:focus'));
+  await customers.updateOne(peer, { $unset: { _syncMeta: '' } });
+  console.log('STATE manual history mismatch withheld balance and export, original restored');
   // The issuer subsequently returned to zero. This peer still has no entries.
   await customers.updateOne({ _id: insertedId }, { $set: {
     balance: 0, wallet_history: { entries: 2, highest: String(insertedId) },

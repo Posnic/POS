@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
 
 // Keep this process's posts, removals and bill submissions for one wallet in
@@ -22,7 +23,25 @@ async function withWalletWrite(license, customerId, operation) {
   }
 }
 
-async function walletSnapshot(transactionCollection, customerId, license, branchId, options = {}) {
+// Compare the financial identity of manual entries, independent of arrival
+// order. Stream only the required fields, never attachment bytes or notes.
+// This is a consistency check, not permission to merge or replay a payment.
+async function manualDigest(collection, customerId, license, options) {
+  const rows = collection.find({
+    customer_id: new ObjectId(customerId), license, sale_id: { $in: ['', null] },
+  }, {
+    ...options, projection: { _id: 1, branch_id: 1, type: 1, amount: 1 },
+    sort: { _id: 1 }, batchSize: 512,
+  });
+  const hash = createHash('sha256');
+  for await (const row of rows) {
+    hash.update(JSON.stringify([String(row._id), row.branch_id == null ? null : String(row.branch_id),
+      row.type, row.amount]) + '\n');
+  }
+  return hash.digest('hex');
+}
+
+async function walletTotals(transactionCollection, customerId, license, branchId, options = {}) {
   // Sale-linked entries have their own lifecycle. Track only manual wallet
   // entries here, in the same pass that calculates the full customer balance.
   const standalone = { $eq: [{ $ifNull: ['$sale_id', ''] }, ''] };
@@ -59,18 +78,31 @@ async function walletSnapshot(transactionCollection, customerId, license, branch
   return { balance, wallet_history: { entries, highest: highest == null ? null : String(highest) } };
 }
 
+async function walletSnapshot(collection, customerId, license, branchId, options = {}) {
+  const snapshot = await walletTotals(collection, customerId, license, branchId, options);
+  // Branch-only reads check available funds. Only the full customer record
+  // carries a history reference shared with other tills.
+  if (!branchId && snapshot.wallet_history.entries) {
+    snapshot.wallet_history.manual_v1 = await manualDigest(collection, customerId, license, options);
+  }
+  return snapshot;
+}
+
 // Customer snapshots travel between tills without the wallet history. Never
 // rebuild a synced balance from a local ledger that disagrees with it.
 async function walletMismatch(customer, transactions, license) {
   if (customer._syncMeta?.src == null) return false;
   const stored = Number(customer.balance ?? 0);
-  const local = await walletSnapshot(transactions, customer._id, license);
+  const local = await walletTotals(transactions, customer._id, license);
   if (!Number.isFinite(stored) || stored !== local.balance) return true;
   // Older senders only supplied a balance. Newer snapshots also catch
   // offsetting entries missing on a peer. Equality cannot prove full parity.
   const expected = customer.wallet_history;
-  return expected !== undefined && (expected?.entries !== local.wallet_history.entries ||
-    expected?.highest !== local.wallet_history.highest);
+  if (expected === undefined) return false;
+  if (expected?.entries !== local.wallet_history.entries ||
+      expected?.highest !== local.wallet_history.highest) return true;
+  if (expected.manual_v1 === undefined) return false;
+  return expected.manual_v1 !== await manualDigest(transactions, customer._id, license);
 }
 
 // Settlement debits may share the sale's _id. Retain the original entry
