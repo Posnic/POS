@@ -1849,6 +1849,24 @@ describe('CustomerController — transactionDetails', () => {
     expect(tx.find).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [0, null, true],
+    [2, REFERRER_ID, true],
+    [2, VALID_ID, false],
+  ])('checks zero-net history with %i entries and highest ID %s', async (entries, highest, mismatch) => {
+    const repo = require('../../../src/repositories/customer.repository');
+    jest.spyOn(repo.prototype, 'findById').mockResolvedValue({
+      _id: VALID_ID, balance: 0, _syncMeta: { src: 'remote' },
+      wallet_history: { entries: 2, highest: VALID_ID },
+    });
+    const tx = makeTxnCollection();
+    tx.aggregate.mockReturnValueOnce({ toArray: async () => [{ balance: 0, entries, highest }] });
+    mockGetCollection.mockResolvedValue(tx);
+    const res = mockResponse();
+    await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, history: 'view' } }), res);
+    expect(res.json.mock.calls[0][0].data).toMatchObject({ wallet_mismatch: mismatch, can_export: !mismatch });
+  });
+
   it('rechecks the synced wallet before exporting, even after a successful view', async () => {
     const repo = require('../../../src/repositories/customer.repository');
     const customer = { _id: VALID_ID, balance: 0, _syncMeta: { src: 'peer' } };

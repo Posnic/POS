@@ -14,7 +14,10 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
-async function walletBalance(transactionCollection, customerId, license) {
+async function walletSnapshot(transactionCollection, customerId, license) {
+  // Sale-linked entries have their own lifecycle. Track only manual wallet
+  // entries here, in the same pass that calculates the full customer balance.
+  const standalone = { $eq: [{ $ifNull: ['$sale_id', ''] }, ''] };
   const aggregateResult = await transactionCollection
     .aggregate([
       {
@@ -26,6 +29,8 @@ async function walletBalance(transactionCollection, customerId, license) {
       {
         $group: {
           _id: null,
+          entries: { $sum: { $cond: [standalone, 1, 0] } },
+          highest: { $max: { $cond: [standalone, '$_id', null] } },
           totalIn: {
             $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
           },
@@ -41,7 +46,8 @@ async function walletBalance(transactionCollection, customerId, license) {
       },
     ])
     .toArray();
-  return aggregateResult.length ? aggregateResult[0].balance : 0;
+  const { balance = 0, entries = 0, highest } = aggregateResult[0] || {};
+  return { balance, wallet_history: { entries, highest: highest == null ? null : String(highest) } };
 }
 
 // Customer snapshots travel between tills without the wallet history. Never
@@ -49,8 +55,13 @@ async function walletBalance(transactionCollection, customerId, license) {
 async function walletMismatch(customer, transactions, license) {
   if (customer._syncMeta?.src == null) return false;
   const stored = Number(customer.balance ?? 0);
-  const local = await walletBalance(transactions, customer._id, license);
-  return !Number.isFinite(stored) || stored !== local;
+  const local = await walletSnapshot(transactions, customer._id, license);
+  if (!Number.isFinite(stored) || stored !== local.balance) return true;
+  // Older senders only supplied a balance. Newer snapshots also catch
+  // offsetting entries missing on a peer. Equality cannot prove full parity.
+  const expected = customer.wallet_history;
+  return expected !== undefined && (expected?.entries !== local.wallet_history.entries ||
+    expected?.highest !== local.wallet_history.highest);
 }
 
 // The customer partial_balance flag grants credit. Only receipts and
@@ -73,7 +84,7 @@ function walletConflict(res) {
   return res.status(409).json({
     type: 'error',
     code: 'WALLET_HISTORY_MISMATCH',
-    message: 'Wallet history does not match the synced balance. Check the original till before trying again.',
+    message: 'Wallet history differs between tills. Check the original till before trying again.',
     data: null,
   });
 }
@@ -1341,18 +1352,18 @@ class CustomerController extends BaseController {
       // Insert transaction
       await transactionCollection.insertOne(transactionDoc);
 
-      const newBalance = await walletBalance(transactionCollection, id, BaseModel.license);
+      const snapshot = await walletSnapshot(transactionCollection, id, BaseModel.license);
 
       // Update customer balance
       await customerCollection.updateOne(
         { _id: new ObjectId(id), license: BaseModel.license },
-        { $set: { balance: newBalance, updated_date: new Date() } }
+        { $set: { ...snapshot, updated_date: new Date() } }
       );
 
       return res.status(200).json({
         type: 'success',
         message: 'Add transaction successfully',
-        data: newBalance,
+        data: snapshot.balance,
       });
     } catch (error) {
       console.error('Error in transaction:', error);
@@ -1378,7 +1389,7 @@ class CustomerController extends BaseController {
    * it as sum(in) - sum(out) over every transaction for the customer and $sets
    * the result. So a delete does not need bespoke reversal arithmetic that
    * could drift from the original - it removes the row and re-runs the exact
-   * same derivation. Both paths use walletBalance.
+   * same derivation. Both paths use walletSnapshot.
    *
    * A transaction that belongs to a SALE is refused. The UI already shows a
    * link icon rather than a trash for those, but the server must not trust
@@ -1426,22 +1437,22 @@ class CustomerController extends BaseController {
       const customerCollection = await new BaseModel('customers').getCollection('customers');
       const customer = await customerCollection.findOne(
         { _id: scope.customer_id, license: scope.license },
-        { projection: { balance: 1, '_syncMeta.src': 1 } }
+        { projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 } }
       );
       if (!customer) return res.status(404).json({ type: 'error', message: 'Customer not found', data: null });
       if (await walletMismatch(customer, transactionCollection, scope.license)) return walletConflict(res);
 
       await transactionCollection.deleteOne(scope);
-      const newBalance = await walletBalance(transactionCollection, customer_id, scope.license);
+      const snapshot = await walletSnapshot(transactionCollection, customer_id, scope.license);
       await customerCollection.updateOne(
         { _id: new ObjectId(customer_id), license: BaseModel.license },
-        { $set: { balance: newBalance, updated_date: new Date() } }
+        { $set: { ...snapshot, updated_date: new Date() } }
       );
 
       return res.status(200).json({
         type: 'success',
         message: 'Transaction deleted successfully',
-        data: newBalance,
+        data: snapshot.balance,
       });
     } catch (error) {
       console.error('Error in deleteTransaction:', error);

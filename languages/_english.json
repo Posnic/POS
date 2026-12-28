@@ -6076,7 +6076,7 @@
   "lang_customer_match_hint": "Similar matches. Type an email address to narrow the list.",
   "lang_wallet_entry": "Wallet entry",
   "lang_wallet_time_check": "Check the branch date and time. Choose a time that occurs once.",
-  "lang_wallet_mismatch": "Wallet history does not match the synced balance. Check the original till before trying again.",
+  "lang_wallet_mismatch": "Wallet history differs between tills. Check the original till before trying again.",
   "lang_wallet": "Wallet :",
   "lang_wallet_amount": "Wallet Amount",
   "lang_wallet_balance": "Wallet Balance :",

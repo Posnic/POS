@@ -274,12 +274,25 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   const clock = await page.evaluate(() => {
     const zone = PosnicPro.timeZone();
     $('#transaction_date').val('2026/01/15 12:15 AM').trigger('change');
+    PosnicPro.commonDate(true);
+    if ($('#transaction_date').val() !== '2026/01/15 12:15 AM') throw Error('Clock tick changed the selected date');
     return { zone, language: PosnicPro.i18n.code(), expected: moment.tz('2026-01-15 00:15', 'YYYY-MM-DD HH:mm', zone).toISOString() };
   });
   console.log('STATE wallet clock', clock, 'branch', branch.time_zone);
+  // The drawer can still be sliding after the previous customer's close.
+  // A click outside it dismisses the form, even if the input exists.
+  const reachable = selector => page.waitForFunction(sel => {
+    const node = document.querySelector(sel);
+    const rect = node.getBoundingClientRect();
+    return node.closest('.sidebarshow') && !node.disabled && rect.left >= 0 && rect.right <= innerWidth &&
+      node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }, { timeout: 6000 }, selector);
+  await reachable('#transaction_amount');
   await page.click('#transaction_amount', { clickCount: 3 });
   await page.keyboard.type('7');
+  assert.equal(await page.$eval('#transaction_amount', el => Number(el.value)), 7);
   const content = await attach();
+  await reachable('#transactionSubmitForm');
   const saved = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/customers/transaction'),
     { timeout: 12000 }).catch(() => null);
   await page.click('#transactionSubmitForm');
@@ -310,7 +323,9 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.equal(entries[0].date.toISOString(), clock.expected);
   assert.equal(entries[0].amount, 7);
   assert.equal(entries[0].wallet_attachment.content, content);
-  assert.equal((await customers.findOne({ _id: next.insertedId })).balance, 7);
+  const savedCustomer = await customers.findOne({ _id: next.insertedId });
+  assert.equal(savedCustomer.balance, 7);
+  assert.deepEqual(savedCustomer.wallet_history, { entries: 1, highest: String(entries[0]._id) });
   assert.equal(uploadRequests.length, 0);
   assert.deepEqual(files.existsSync(root) ? files.readdirSync(root) : [], []);
   const details = await page.evaluate(id => new Promise(resolve => {
@@ -398,13 +413,56 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   if (clock.zone === 'Asia/Kathmandu') assert.ok(exported.csv.includes('+05:45'));
   if (clock.language === 'ar') assert.doesNotMatch(exported.date, /Jan|Thu|AM/);
   console.log('STATE wallet display and CSV', exported.date, exported.csv.split('\n').at(-1));
+  // The issuer subsequently returned to zero. This peer still has no entries.
+  await customers.updateOne({ _id: insertedId }, { $set: {
+    balance: 0, wallet_history: { entries: 2, highest: String(insertedId) },
+  } });
+  assert.equal(await db.collection('transaction').countDocuments({ customer_id: insertedId }), 0);
   await page.evaluate(id => hasher.setHash('customerreport/' + id), String(insertedId));
   await page.waitForSelector('#history-mismatch:not([hidden])', {visible: true, timeout: 7500});
   assert.equal(await page.$eval('#history-customer-name', el => el.textContent), name);
   assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent), '—');
   assert.ok(await page.$(csvButton + '[hidden]'));
   assert.equal(await page.$(view), null);
-  console.log('STATE missing history warned, stale rows removed, balance and export withheld');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const topLayer = () => page.evaluate(() => {
+    const el = document.querySelector('#customer-detail-tab');
+    const r = el.getBoundingClientRect();
+    return document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      .slice(0, 4).map(node => node.id || node.className || node.tagName);
+  });
+  console.log('STATE history hit targets', await topLayer());
+  await page.waitForFunction(() => {
+    const tab = document.querySelector('#customer-detail-tab');
+    const r = tab.getBoundingClientRect();
+    return tab.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }, {timeout: 7000});
+  const contrast = await page.$eval('#history-mismatch', el => {
+    const channels = color => color.match(/[0-9.]+/g).map(Number);
+    const over = ([r, g, b, alpha = 1], background) =>
+      [r, g, b].map((channel, i) => alpha * channel + (1 - alpha) * background[i]);
+    const luminance = rgb => rgb.reduce((sum, channel, i) => {
+      const c = channel / 255;
+      return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const label = el.querySelector('lang') || el;
+    const layers = [];
+    for (let node = label; node; node = node.parentElement) layers.push(channels(getComputedStyle(node).backgroundColor));
+    const bg = layers.reduceRight((under, color) => over(color, under), [255, 255, 255]);
+    const fg = over(channels(getComputedStyle(label).color), bg);
+    const a = luminance(fg), b = luminance(bg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  console.log('STATE history warning contrast', contrast);
+  await capture('wallet-mismatch');
+  assert.ok(contrast >= 4.5);
+  await page.click('#customer-detail-tab');
+  await page.waitForSelector('#customer_detail.active.show', { visible: true, timeout: 4000 });
+  await page.click('#customer-transaction-tab');
+  await page.waitForSelector('#history-mismatch:not([hidden])', {visible: true, timeout: 5000});
+  assert.ok(await page.$(csvButton + '[hidden]'));
+  console.log('STATE history mouse round trip passed');
+  console.log('STATE zero-net missing history warned, stale rows removed, balance and export withheld');
   console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
   assert.deepEqual(
     await db

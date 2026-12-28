@@ -3119,7 +3119,7 @@
   "lang_customer_match_hint": "Clientes similares. Escriba un correo electrónico para filtrar la lista.",
   "lang_wallet_entry": "Movimiento de monedero",
   "lang_wallet_time_check": "Revise la fecha y la hora de la sucursal. Elija una hora que no se repita.",
-  "lang_wallet_mismatch": "El historial del monedero no coincide con el saldo sincronizado. Revise la caja original antes de volver a intentarlo.",
+  "lang_wallet_mismatch": "El historial del monedero difiere entre cajas. Revise la caja original antes de volver a intentarlo.",
   "lang_wallet": "Monedero :",
   "lang_wallet_amount": "Importe del monedero",
   "lang_wallet_balance": "Saldo del monedero :",

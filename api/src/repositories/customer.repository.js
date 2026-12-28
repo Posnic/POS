@@ -7,6 +7,12 @@ const { ObjectId } = require('mongodb');
 const { withBranchScope } = require('../services/branch-scope');
 const dataSharing = require('../services/data-sharing');
 
+// The transaction controller derives this from the ledger. Contact edits and
+// imports must not replace it with a stale copy or individual dotted fields.
+function contactData(input) {
+  return Object.fromEntries(Object.entries(input).filter(([key]) => key.split('.')[0] !== 'wallet_history'));
+}
+
 /**
  * Customer Repository
  * Handles all database operations for customers
@@ -186,7 +192,7 @@ class CustomerRepository extends BaseModel {
   async create(customerData) {
     const collection = await this.getCollection(this.collectionName);
     validateBirthDate(customerData.date_of_birth);
-    const normalizedData = { ...customerData };
+    const normalizedData = contactData(customerData);
     if (typeof normalizedData.email !== 'string' || !normalizedData.email.trim()) {
       delete normalizedData.email;
     }
@@ -231,7 +237,7 @@ class CustomerRepository extends BaseModel {
   async update(id, updateData, reviewedContact) {
     const collection = await this.getCollection(this.collectionName);
     validateBirthDate(updateData.date_of_birth);
-    const normalizedData = { ...updateData };
+    const normalizedData = contactData(updateData);
     const unsetEmail =
       Object.prototype.hasOwnProperty.call(normalizedData, 'email') &&
       (typeof normalizedData.email !== 'string' || !normalizedData.email.trim());
@@ -521,7 +527,7 @@ class CustomerRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
 
     const documents = customersData.map((customer) => {
-      const normalized = { ...customer };
+      const normalized = contactData(customer);
       if (typeof normalized.email !== 'string' || !normalized.email.trim()) {
         delete normalized.email;
       }

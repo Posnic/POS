@@ -579,6 +579,12 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
   // ── update ────────────────────────────────────────────────────────────────
 
   describe('update', () => {
+    test('contact edits cannot change the wallet history checkpoint', async () => {
+      await repository.update(FAKE_ID, { name: 'Cafe', wallet_history: {}, 'wallet_history.entries': 0 });
+      const patch = mockCollection.findOneAndUpdate.mock.calls[0][1].$set;
+      expect(Object.keys(patch).sort()).toEqual(['name', 'updated_date']);
+    });
+
     test('unsets email when an update clears the optional value', async () => {
       await repository.update(FAKE_ID, { email: '' });
       const update = mockCollection.findOneAndUpdate.mock.calls[0][1];
