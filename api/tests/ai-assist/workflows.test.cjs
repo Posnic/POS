@@ -184,7 +184,7 @@ beforeEach(async()=>{
   // Reset the branch reference with the tax records so the next test cannot inherit a deleted rate.
   await db.collection('branches').updateOne({_id:branch,license},{$unset:{default_tax:'',tax_type:''}});
   // Expiring proposals from earlier cases can disappear during a read-only count assertion.
-  for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','invoices','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_proposals','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','invoices','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_proposals','assist_cash_reviews','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false,onStatus}={}){
   const endpoint=new URL(route,url);
@@ -38647,6 +38647,7 @@ test('tax estimate to stock and conditional alternatives refresh only shortages 
   const rows=[],sales=db.collection('sales'),reviews=db.collection('assist_cash_reviews');
   const counts=()=>Promise.all([sales.countDocuments(scope),reviews.countDocuments({})]);
   const prior=await counts();
+  assert.deepEqual(prior,[0,0],'Start without sales or cash reviews from earlier workflows');
   let conversation_id;
   let widget;
   async function browserTurn(question){
