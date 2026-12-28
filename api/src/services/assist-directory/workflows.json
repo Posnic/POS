@@ -425,6 +425,35 @@
   {
     "page": "settings/cashbook",
     "operation": "get_expenses",
+    "aliases": ["expense category entry"],
+    "helpTerms": [
+      ["expense", "expenses", "money out", "cash book", "cashbook"],
+      ["add", "enter", "create", "set up", "type"],
+      ["category", "categories"]
+    ],
+    "contextWords": ["for", "in", "to", "on", "my", "new", "another", "name", "custom"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book → Add → Money Out.\nType the new name in Category (3–20 characters) when recording the expense."
+  },
+  {
+    "page": "itemreport",
+    "aliases": ["item profit instructions"],
+    "reportIntent": "product_profit",
+    "helpTerms": [
+      ["profit", "profits", "profitability"],
+      ["item", "items", "product", "products"],
+      ["see", "view", "check", "find", "look up"],
+      ["per", "each", "individual", "by", "every", "breakdown", "item profit", "product profit", "product profitability", "item profitability"]
+    ],
+    "contextWords": ["the", "gross", "on", "for", "of", "from", "report", "my", "sold", "in", "sales", "made"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for item, sales, report and financial access.",
+    "guide": "Reports → Inventory → Item.\nApply dates. Turn off Group by family for profit per item."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
     "aliases": ["expense entry"],
     "actionAccess": [["expense", "write"]],
     "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",

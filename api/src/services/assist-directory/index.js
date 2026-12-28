@@ -87,6 +87,8 @@ function permittedDirections(user, route, text, workflow, features) {
   if (
     workflow?.readOnlyGuide &&
     (!workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission)) ||
+      (workflow.reportIntent &&
+        !require('../ai-assist-product-ranking').canRead(user, workflow.reportIntent)) ||
       (workflow.posPermission &&
         user.access?.pos?.[workflow.posPermission] === false &&
         !require('../../utils/account-authority').moduleAdminType(user.usertype || user.role)))
@@ -184,7 +186,7 @@ function approvalGuide(question) {
 }
 // Fully scoped guides may mention reports or transactions excluded from general navigation.
 const scopedGuides = helpWorkflows.filter(
-  (w) => w.contextWords && ['users', 'quickreport'].includes(w.page)
+  (w) => w.contextWords && (['users', 'quickreport'].includes(w.page) || w.reportIntent)
 );
 function workflowDirections(topic) {
   const scopedGuide = matchedGuide(topic, false, scopedGuides);
