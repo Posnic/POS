@@ -496,7 +496,10 @@ const listBusinessReceipts = wrap(async (req, res) =>
   res.json(
     await require('../services/business-receipts').readReceipts(
       req.db,
-      await req.businessAccess.contextFor(req.businessIdentity.user, { reporting: true }),
+      await require('../services/business-receipts').receiptContext(
+        req.businessAccess,
+        req.businessIdentity.user
+      ),
       req.query,
       req.params.id
     )

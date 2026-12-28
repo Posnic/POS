@@ -278,4 +278,15 @@ async function readReceipts(db, context, query, id) {
     fail(503);
   }
 }
-module.exports = { readReceipts };
+
+async function receiptContext(access, user) {
+  const context = await access.contextFor(user, { reporting: true });
+  const { moduleAccessAllowed } = require('../utils/access-resolver');
+  if (moduleAccessAllowed(user, 'item', 'read')) return context;
+  return {
+    ...context,
+    capabilities: context.capabilities.filter((capability) => capability !== 'items.read'),
+  };
+}
+
+module.exports = { readReceipts, receiptContext };

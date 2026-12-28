@@ -2082,6 +2082,28 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
   assert.equal(open.order.online.fulfilment, 'delivery');
   assert.deepEqual(open.lines, [{ name: 'Tea', unit: 'plate', quantity: 1 }]);
   assert.doesNotMatch(JSON.stringify([list, open]), /DO-NOT-SEND/);
+  // Keep the existing HTTP checks and their shared request budget. Re-read
+  // the cashier's current permissions for each additional service scenario.
+  const { readReceipts, receiptContext } = require('../src/services/business-receipts');
+  const read = async (id, params = {}) => {
+    const user = await db.collection('users').findOne({ _id: f.user._id });
+    const query = { branchId, from: '2026-10-05', to: '2026-10-05', ...params };
+    return readReceipts(db, await receiptContext(f.access, user), query, String(id));
+  };
+  const setItemRead = (allowed) =>
+    db
+      .collection('users')
+      .updateOne({ _id: f.user._id }, { $set: { 'access.item.read': allowed } });
+  await setItemRead(false);
+  const hidden = await read(placed.insertedIds[0], { orders: 'only' });
+  assert.equal(hidden.lines, null);
+  assert.equal(hidden.order.orderTotalMinor, open.order.orderTotalMinor);
+  const limited = await read(large.insertedId);
+  assert.equal(limited.items, null);
+  assert.ok(limited.payments);
+  await setItemRead(true);
+  assert.deepEqual((await read(placed.insertedIds[0], { orders: 'only' })).lines, open.lines);
+  assert.equal((await read(large.insertedId)).items.length, 21);
   await get(orders + '&cursor=' + first.nextCursor, 400);
   await get('sales/' + placed.insertedIds[5] + range + '&orders=only', 404);
   await get('sales/' + rows[0]._id + range + '&orders=only', 404);
