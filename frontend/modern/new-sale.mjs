@@ -133,7 +133,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         <label><span></span><input type="search" autocomplete="off" dir="auto"></label>
         <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
       </dialog>
-      <dialog id="cash" aria-labelledby="cash-title"><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
+      <dialog id="cash" aria-labelledby="cash-title">
+        <span id="cash-progress" role="status" hidden></span><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
         <button type="button" id="payment-note" aria-haspopup="dialog"></button></div>
         <p></p><div class="tender-body"><div class="tender-methods"><button id="use-wallet" aria-pressed="false" hidden></button>
         <button id="split-toggle" aria-expanded="false" aria-controls="split-panel" hidden>Other payment methods</button>
@@ -1730,7 +1731,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     on(review, 'click', event=>{
         if(!unfinishedSearch())openReview(event.detail===0);
     });
-    function openReview(byKey=false,print=false) {
+    const saving=get('#cash-progress');
+    saving.textContent=t('lang_wording_saving','Saving…');
+    function restoreTender(){
+        if(saving.hidden)return;
+        saving.hidden=true;
+        dialog.removeAttribute('data-direct');
+        dialog.setAttribute('aria-labelledby','cash-title');
+    }
+    function openReview(byKey=false,print=false,direct=false) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
@@ -1836,6 +1845,24 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         saleTime?.open(!quote.fromQuotation);
         showTender(false);
         get('#cash [role=alert]').textContent = '';
+        // Keep native modal input protection for one-key saves. While the
+        // request is in flight show progress over the chosen action only.
+        if(direct && !confirm.disabled && !changePanel.hidden && quote.cashDue>0 &&
+            amounts.change(given.value,quote.cashDue)===0){
+            const action=get(print?'#kb-print':'#kb-save');
+            const bounds=action?.getBoundingClientRect();
+            if(bounds?.width && bounds.height){
+                for(const name of ['left','top','width','height'])
+                    dialog.style.setProperty('--action-'+name,bounds[name]+'px');
+                dialog.setAttribute('data-direct',print?'print':'save');
+                dialog.setAttribute('aria-labelledby',saving.id);
+                saving.hidden=false;
+            }
+            dialog.showModal();
+            quote.printRequested=print;
+            confirm.click();
+            return;
+        }
         dialog.showModal();
         if((byKey || keyboard.active()) && quote.total===0 && !confirm.disabled){
             confirm.focus();
@@ -2142,6 +2169,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 confirm.focus();
             });
         } finally {
+            restoreTender();
             pending = false;
             keyboard.lockLayout(uncertain);
             // The basket resets while payment is still pending. Re-enable
@@ -2214,12 +2242,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
                 get('dialog[open]') || quote.fromQuotation || unfinishedSearch())return;
-            const current=quote;
-            openReview(true,print);
-            if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||
-                !current.cashDue || amounts.change(given.value,current.cashDue)!==0)return;
-            current.printRequested=print;
-            confirm.click();
+            openReview(true,print,true);
         }
     });
     const displayButton=get('#open-customer-display');

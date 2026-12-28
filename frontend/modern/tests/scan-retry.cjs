@@ -1,19 +1,25 @@
 const assert=require('node:assert/strict');
 
 // Drop a committed response while the next barcode is arriving.
-module.exports=async function scanRetry(page,db){
+module.exports=async function scanRetry(page,db,{direct=false,preview=false,capture=async()=>{},product='Cro'}={}){
+    const save=async()=>{
+        await page.keyboard.down('Shift');
+        try{await page.keyboard.press('F9');}finally{await page.keyboard.up('Shift');}
+    };
     const key=k=>page.keyboard.press(k);
     const scan=async code=>{await page.keyboard.type(code);await key('Enter');};
     const counts=()=>Promise.all(['sales','stocklogs'].map(n=>db.collection(n).countDocuments()));
     const baseline=await counts();
     const after=baseline.map(n=>n+1);
     await key('F2');
-    await scan('Cro');
+    await scan(product);
     await page.waitForSelector('#kb-save:enabled');
-    await key('F9');
-    await page.waitForSelector('#cash-given',{visible:true});
-    await key('Enter');
-    assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+    if(!direct){
+        await key('F9');
+        await page.waitForSelector('#cash-given',{visible:true});
+        await key('Enter');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+    }
     const session=await page.createCDPSession();
     await session.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:'Response'}]});
     let resolve,requests=0;
@@ -24,27 +30,53 @@ module.exports=async function scanRetry(page,db){
     });
     let timer;
     try{
-        await key('Enter');
+        if(preview)await key('F7');
+        else if(direct)await save();
+        else await key('Enter');
         const event=await Promise.race([held,new Promise((_,reject)=>{
             timer=setTimeout(()=>reject(Error('No sale response')),20000);
         })]);
         assert.ok(event.responseStatusCode>=200 && event.responseStatusCode<300);
         assert.deepEqual(await counts(),after);
+        if(direct){
+            await capture('pending');
+            const aligned=await page.evaluate(print=>{
+                const action=document.querySelector(print?'#kb-print':'#kb-save').getBoundingClientRect();
+                const dialog=document.querySelector('#cash');
+                const status=dialog.getBoundingClientRect();
+                return dialog.matches(':modal') && dialog.getAttribute('aria-labelledby')==='cash-progress' &&
+                    !!dialog.querySelector('#cash-progress').innerText &&
+                    ['left','top','width','height'].every(field=>Math.abs(status[field]-action[field])<2);
+            },preview);
+            assert.ok(aligned,'keep the native lock and place progress on the selected action');
+            await key('Escape');
+            await save();
+            assert.ok(await page.$('#cash[open]'));
+            assert.equal(requests,1);
+            assert.equal(await page.$eval('#cash-given',el=>el.getClientRects().length),0,
+                'exact cash must not flash an editable amount while saving');
+        }
         await scan('8123000001123');
         await session.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'Failed'});
         await page.waitForSelector('#cash[data-retrying] #confirm:enabled',{timeout:24000});
+        if(direct){
+            await page.waitForSelector('#cash[data-retrying] #confirm:focus',{visible:true});
+            assert.equal(await page.$eval('#cash',el=>el.getAttribute('aria-labelledby')),'cash-title');
+            await capture('retry');
+        }
         await page.focus('#confirm');
         await key('Enter');
         await page.waitForFunction(()=>document.activeElement.id==='product-query'&&!document.querySelector('#cash').open);
         assert.deepEqual(await counts(),after);
         assert.equal(await page.$('.lines > div'),null);
+        if(preview)assert.equal(await page.$('.sandbox-receipt[open]'),null,'do not reprint an uncertain save');
         const warned=await page.$eval('.missed-scans',el=>!el.hidden && !!el.innerText.trim());
         console.log('Scan retry',requests,'requests, one saved sale and movement, warning',warned);
         assert.equal(requests,2);
         assert.ok(warned,'Rescan notice lost after retry');
         await key('Escape');
         await page.waitForSelector('.missed-scans',{hidden:true});
-        await scan('Cro');
+        await scan(product);
         await page.waitForSelector('#kb-save:enabled');
         assert.equal(await page.$$eval('.lines > div',rows=>rows.length),1);
         assert.deepEqual(await counts(),after);

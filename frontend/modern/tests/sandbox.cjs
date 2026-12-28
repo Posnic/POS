@@ -501,7 +501,11 @@ async function run(){
             return;
         }
         if(process.argv.includes('--scan-retry')){
-            await require('./scan-retry.cjs')(page,fixture.db);
+            await require('./scan-retry.cjs')(page,fixture.db,{
+                direct:process.argv.includes('--direct-save') || process.argv.includes('--direct-preview'),
+                preview:process.argv.includes('--direct-preview'),
+                capture:async name=>{if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});}
+            });
             assert.deepEqual(errors,[]);
             return;
         }

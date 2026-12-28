@@ -306,6 +306,29 @@
 .keyboard-sale #products #product-results img{display:none}
 .keyboard-sale #products #product-results>button:focus{background:var(--kb-active);outline:2px solid var(--kb-mark);outline-offset:-2px}
 
+/* Keep exact cash in the basket. The native dialog blocks input until
+   the server replies and becomes the regular tender on failure. */
+.keyboard-sale #cash[open][data-direct] {
+    position:fixed;
+    inset:clamp(0px,var(--action-top),100vh - var(--action-height)) auto auto clamp(0px,var(--action-left),100vw - var(--action-width));
+    margin:0;
+    padding:0 4px;
+    box-sizing:border-box;
+    width:var(--action-width);
+    min-height:var(--action-height);
+    display:grid;
+    place-items:center;
+    text-align:center;
+    background:var(--paper);
+    color:var(--ink);
+    font-weight:700;
+    overflow-wrap:anywhere;
+    border:2px solid var(--kb-mark);
+    box-shadow:none;
+}
+.keyboard-sale #cash[open][data-direct="print"] { background:var(--kb-done); }
+.keyboard-sale #cash[open][data-direct]::backdrop { background:transparent; }
+.keyboard-sale #cash[open][data-direct] > :not(#cash-progress) { display:none; }
 /* Keep the in-cart customer actions on a shared baseline. The picker dialog
    supplies its own spacing when the controls return to Touch. */
 .modern-sale header .layout-choice {
