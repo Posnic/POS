@@ -80,6 +80,22 @@ The test creates the databases, runs the worker and checks these outcomes.
 
 Every till must supply the same stable event identity for the same business transaction. The shared journal reserves the event and refund balance together before the simulated provider write. The receipt collection allows duplicates so the test can detect accidental extra writes. A local acknowledgement uses the till revision captured before dispatch.
 
+### Check QuickBooks Online practice documents
+
+Run `node --test tests/extension-quickbooks.test.cjs` from the POS root. This offline check uses synthetic US, USD, non-taxable, single-line sales and refunds. The companion in `examples/extensions/quickbooks-practice.cjs` has no HTTP client. Use the independent till exercise above to test its integration with the shared practice queue.
+
+| Source evidence | Practice document | Readback check |
+|---|---|---|
+| Settled $19.99 sale | SalesReceipt with one line of 19.99 | Item, account, amount, quantity, unit price, date, currency and zero tax must match. |
+| Settled $0.01 refund | RefundReceipt with a positive line of 0.01 | Confirm the original sale and remaining balance in the shared journal. A changed provider receipt ID stops replay. |
+| Missing event, altered amount, unknown tax or unsupported currency | No new claim | Resolve the difference before attempting another export. |
+
+The example reads a separate synthetic event feed. It checks the company, shop, transaction identity, date, settlement, currency, amount and mapping labels. Item and account IDs come from the fixture. Each claim stores the complete proposed request. A later change to the mapped QuickBooks ID prevents acknowledgement. The simulated provider returns a separate response with an assigned receipt ID. The journal saves that ID after matching the returned document. A missing readback leaves the claim uncertain.
+
+The request ID is stable for the shop, company and event. The example keeps this ID outside the transaction body and uses a separate short document number. See Intuit’s [request ID guidance](https://static.developer.intuit.com/output_html/qbo/docs/learn/learn-basic-field-definitions.html). The [SalesReceipt reference](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/SalesReceipt) describes the restriction on linking refunds through the API. Posnic retains the original sale reference locally and omits LinkedTxn. The [RefundReceipt reference](https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/RefundReceipt) explains the refund account and line requirements.
+
+This exercise assumes synthetic item and account IDs, a non-taxable item and a known USD currency. It cannot validate company settings, posting dates, tax behavior, exchange rates, or whether Intuit preserves every field. A local pass is insufficient evidence for enabling real exports.
+
 ### Before the QuickBooks Online sandbox
 
 The exercise uses synthetic records only. A real connector still needs a supervised shared service, authenticated till and company binding, Intuit authorization and revocation, protected token storage, verified source events, provider-specific mappings, remote receipt matching, and checks for tax, rounding and expired consent. Keep production endpoints disabled.

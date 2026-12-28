@@ -2,6 +2,7 @@
 // Companion for the accounting practice worker. Runs outside the signed ZIP.
 // No remote client, credentials, real POS sales or production collection names.
 const { isDeepStrictEqual: same } = require('node:util');
+const quickbooks = require('./quickbooks-practice.cjs');
 const demo = (value) => typeof value === 'string' && /^demo-[a-zA-Z0-9-]{1,35}$/.test(value);
 function requireDemo(condition, reason) {
   if (!condition) throw Error(reason);
@@ -9,7 +10,7 @@ function requireDemo(condition, reason) {
 
 // One small company journal lets the simulator reserve a refund and claim its
 // event in one compare-and-swap, even on a standalone MongoDB test server.
-function practiceOutbox(db, shop, company) {
+function practiceOutbox(db, shop, company, readEvent) {
   requireDemo(demo(shop) && demo(company), 'Invalid demo scope');
   const journal = db.collection('practice_export_journal');
   const receipts = db.collection('practice_provider_receipts');
@@ -32,8 +33,11 @@ function practiceOutbox(db, shop, company) {
   async function match(job) {
     const rows = await receipts.find({ scope: key, jobId: job.jobId }).limit(2).toArray();
     if (!rows.length) return false;
-    requireDemo(rows.length === 1 && same(rows[0].document, job.document), 'Receipt conflict');
-    return true;
+    requireDemo(
+      rows.length === 1 && job.request && (!job.posted || job.receiptId),
+      'Receipt conflict'
+    );
+    return quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
   }
   async function replay(till, eventId, simulation = {}) {
     requireDemo(demo(eventId), 'Invalid demo event');
@@ -62,6 +66,7 @@ function practiceOutbox(db, shop, company) {
       'Invalid document or mapping'
     );
     if (simulation.offline) return 'offline';
+    const source = await readEvent(eventId);
 
     for (let attempt = 0; attempt < 12; attempt++) {
       const current = await journal.findOne({ _id: key });
@@ -74,11 +79,19 @@ function practiceOutbox(db, shop, company) {
       if (prior) {
         requireDemo(same(prior.document, document), 'Event conflict');
         // Absence is inconclusive even if the original writer disappeared.
-        if (!(await match(prior))) return 'uncertain';
+        requireDemo(
+          same(prior.request, quickbooks.prepare(shop, company, job, source)),
+          'Event conflict'
+        );
+        const receiptId = await match(prior);
+        if (!receiptId) return 'uncertain';
         if (!prior.posted) {
           const result = await journal.updateOne(
             { ...expected, 'jobs.jobId': jobId },
-            { $set: { 'jobs.$.posted': true }, $inc: { revision: 1 } }
+            {
+              $set: { 'jobs.$.posted': true, 'jobs.$.receiptId': receiptId },
+              $inc: { revision: 1 },
+            }
           );
           if (!result.modifiedCount) continue;
         }
@@ -92,7 +105,8 @@ function practiceOutbox(db, shop, company) {
         job.status === 'queued' && current.jobs.length < 100,
         'Check the practice journal'
       );
-      requireDemo(!(await match(job)), 'Receipt without a journal entry');
+      const request = quickbooks.prepare(shop, company, job, source);
+      requireDemo(!(await match({ ...job, request })), 'Receipt without a journal entry');
       if (saleId) {
         const sale = current.jobs.find((j) => j.jobId === saleId);
         requireDemo(
@@ -100,6 +114,9 @@ function practiceOutbox(db, shop, company) {
             sale.document.kind === 'SalesReceipt' &&
             sale.document.item === item &&
             sale.document.account === account &&
+            sale.request?.body.DepositToAccountRef.value === source.accountId &&
+            sale.request.body.Line[0].SalesItemLineDetail.ItemRef.value === source.itemId &&
+            sale.request.body.TxnDate <= source.date &&
             (await match(sale)),
           'Original sale is not confirmed'
         );
@@ -111,14 +128,18 @@ function practiceOutbox(db, shop, company) {
         requireDemo(amountMinor <= remaining, 'Refund exceeds the shared balance');
       }
       const claim = await journal.updateOne(expected, {
-        $push: { jobs: { jobId, document, posted: false } },
+        $push: { jobs: { jobId, document, request, posted: false } },
         $inc: { revision: 1 },
       });
       if (!claim.modifiedCount) continue;
       if (simulation.stopBeforeWrite) return 'uncertain';
       // Only the winning claimant can reach this simulated provider. The
       // receipt collection deliberately has no event uniqueness constraint.
-      await receipts.insertOne({ scope: key, jobId, document });
+      await receipts.insertOne({
+        scope: key,
+        jobId,
+        provider: quickbooks.simulateReceipt(request),
+      });
       if (simulation.loseReply) return 'uncertain';
     }
     return 'uncertain';

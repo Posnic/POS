@@ -181,7 +181,40 @@ test('independent till databases replay only one sale and enforce a shared refun
   const b = await till('practice_till_b');
   const shared = await database('practice_coordinator');
   const receipts = shared.collection('practice_provider_receipts');
-  const coordinator = (db) => practiceOutbox(db, 'demo-shop', company);
+  // Independent synthetic event feed. Amounts and dates do not come from
+  // the queued documents or the simulated provider's response.
+  const events = new Map(
+    [
+      ['demo-sale', 2500],
+      ['demo-second', 600],
+      ['demo-stopped', 125],
+      ['demo-amount', 350],
+      ['demo-disconnect', 900],
+      ['demo-shared-refund', 500, event],
+      ['demo-early-refund', 100, event],
+      ['demo-refund-a', 1500, event],
+      ['demo-refund-b', 1500, event],
+    ].map(([eventId, amountMinor, saleId]) => [
+      eventId,
+      {
+        eventId,
+        amountMinor,
+        company,
+        shop: 'demo-shop',
+        settled: true,
+        taxMinor: 0,
+        currency: 'USD',
+        item: 'demo-item',
+        itemId: '51',
+        account: 'demo-account',
+        accountId: '27',
+        ...(saleId
+          ? { saleId, kind: 'refund', date: '2026-11-02' }
+          : { kind: 'sale', date: '2026-11-01' }),
+      },
+    ])
+  );
+  const coordinator = (db) => practiceOutbox(db, 'demo-shop', company, (id) => events.get(id));
   const one = coordinator(shared);
   const two = coordinator(await database('practice_coordinator'));
   await one.connect(mapping);
@@ -199,6 +232,9 @@ test('independent till databases replay only one sale and enforce a shared refun
   await two.connect({ ...mapping, item: 'demo-changed' });
   await assert.rejects(one.replay(a, event), /mapping/);
   await two.connect(mapping);
+  events.get(event).accountId = '29';
+  await assert.rejects(two.replay(b, event), /Event conflict/);
+  events.get(event).accountId = '27';
   assert.equal(await two.replay(b, event), 'posted');
   assert.equal(await coordinator(shared).replay(a, event), 'posted');
   assert.equal(await receipts.countDocuments(), 1);
@@ -229,11 +265,13 @@ test('independent till databases replay only one sale and enforce a shared refun
   const loser = race.findIndex((r) => r.status === 'rejected');
   assert.match(race[loser].reason.message, /shared balance|pending refund/);
   await assert.rejects(one.replay([a, b][loser], refunds[loser]), /shared balance/);
-  const credits = await receipts.find({ 'document.kind': 'RefundReceipt' }).toArray();
+  const credits = await receipts
+    .find({ 'provider.response.RefundReceipt': { $exists: true } })
+    .toArray();
   assert.equal(credits.length, 2);
   assert.equal(
-    credits.reduce((total, row) => total + row.document.amountMinor, 0),
-    2000
+    credits.reduce((total, row) => total + row.provider.response.RefundReceipt.TotalAmt, 0),
+    20
   );
 
   const next = 'demo-second';
@@ -282,9 +320,12 @@ test('independent till databases replay only one sale and enforce a shared refun
 
   // Conflicting or duplicate provider evidence needs human review.
   const { _id, ...copy } = await receipts.findOne(key);
-  await receipts.updateOne({ _id }, { $inc: { 'document.amountMinor': 1 } });
+  await receipts.updateOne({ _id }, { $set: { 'provider.response.SalesReceipt.Id': 'different' } });
   await assert.rejects(one.replay(a, interrupted), /Receipt conflict/);
-  await receipts.updateOne({ _id }, { $set: { document: copy.document } });
+  await receipts.updateOne({ _id }, { $set: { provider: copy.provider } });
+  await receipts.updateOne({ _id }, { $inc: { 'provider.response.SalesReceipt.TotalAmt': 1 } });
+  await assert.rejects(one.replay(a, interrupted), /Receipt conflict/);
+  await receipts.updateOne({ _id }, { $set: { provider: copy.provider } });
   await receipts.insertOne(copy);
   await assert.rejects(one.replay(a, interrupted), /Receipt conflict/);
   assert.equal(await receipts.countDocuments(key), 2);
