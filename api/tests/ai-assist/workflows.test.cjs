@@ -84628,3 +84628,37 @@ test('Approval directions separate unfinished Assist actions from manual online 
  assert.doesNotMatch(local.answer,/Show my pending AI Assist actions/);
  assert.deepEqual(await snapshot(),before);
 });
+test('employee permission guides distinguish staff settings from sales and preserve access',async()=>{
+ const users=db.collection('users');
+ const snapshot=()=>users.find({license},{projection:{access:1,role_id:1}}).sort({_id:1}).toArray();
+ await users.updateOne({_id:owner},{$set:{'access.user.read':true,'access.user.write':true}});
+ const before=await snapshot();
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   ['How do I give a cashier access to returns?',/Refund . return/],
+   ['How can we allow employees to issue refunds?',/Refund . return/],
+   ['Where can I change who can see purchase costs?',/Dashboard.*Financial figures/],
+   ['How do I hide costs from cashiers?',/Dashboard.*Financial figures/],
+   ['How do I stop staff from issuing discounts?',/turn off Apply discount/i],
+   ['How can we disable discounts for employees?',/turn off Apply discount/i]
+  ]){
+   const result=await ask(question);
+   assert.match(result.answer,expected,question+' '+result.answer);
+   assert.match(result.answer,/Employees.*Edit.*Custom.*\n.*Save/i);
+   assert.equal(result.mode,'directory');
+   assert.ok(!result.action&&!result.proposal&&!result.presentation&&!result.tool);
+   const restricted=await post('ask',{question},{bearer:staffToken});
+   assert.match(restricted.answer,/shop admin|employee write access/i);
+   assert.doesNotMatch(restricted.answer,/Custom/);
+  }
+ }
+ assert.deepEqual(await snapshot(),before);
+ const directory=require('../../src/services/assist-directory');
+ for(const q of ['Give cashiers access to returns','How do I return a sale?','How do I apply a staff discount?',
+  'Where do I see purchase costs?','How do I stop staff from returning damaged items?',
+  'How do I remove a staff discount?','How do I change employee costs?',
+  'How do I give staff access to returns and discounts?','How do I change purchase costs?']){
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Custom/,q);
+ }
+});

@@ -182,7 +182,11 @@ const approvalGuides = helpWorkflows.filter((w) => w.contextWords && w.page === 
 function approvalGuide(question) {
   return matchedGuide(directionQuestion(question), false, approvalGuides);
 }
+// Staff permissions can mention transactions excluded from general navigation.
+const employeeGuides = helpWorkflows.filter((w) => w.page === 'users' && w.contextWords);
 function workflowDirections(topic) {
+  const employeeGuide = matchedGuide(topic, false, employeeGuides);
+  if (employeeGuide) return employeeGuide;
   if (
     !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
     /\d|\b(?:not|cannot|failed|missing|error|broken|offline|supplier|purchase|receipt|refund|yesterday|today|profit|cost|costs|online|report|orders|sales history|shipping|parcel|delivery|discount|tax|fails|without)\b/.test(
