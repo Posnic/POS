@@ -23,7 +23,7 @@ const groups = {
     'afterHours accessDenials staffCommission shiftPerformance staffAttendance staffSignals staffActivity sensitiveActivity overrideActivity operationalAudit reversalReview refundPatterns cancellationPatterns teamDiscounts cashierComparison teamSales employeeLeader employee',
   Promotions: 'promotionMargin promotionWindows promotionLosses promotions dailyDiscounts',
   Finance:
-    'productMargin negativeProductMargin zeroTaxSales profitOpportunities productLoss productRevenue productProfit grossProfit costOfGoodsSold businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillOutliers openTillStatus openTillReview tillVariance reconcileTenders tax',
+    'productMargin negativeProductMargin zeroTaxSales profitOpportunities productLoss productRevenue productProfit grossProfit costOfGoodsSold businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillPaidOuts tillOutliers openTillStatus openTillReview tillVariance reconcileTenders tax',
   Sales:
     'quoteFunnel fewestOutletBills weakestOutlet performance total unspecifiedSalesAverages averageTransactionValue averageCustomerSpend latest averageRevenuePerCalendarDay items peak bill slow categories segments busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyRefunds dailyTrend salesByTender',
 };

@@ -879,6 +879,12 @@ const reportCapabilities = {
     description:
       'Operating money coming in and going out across customer collections, supplier payments and cash book entries by payment date. All tenders, not forecasts or till balances.',
   },
+  tillPaidOuts: {
+    intent: 'till_paid_outs',
+    permission: 'registerAllowed',
+    description:
+      'Total dated cash withdrawals from tills by register, excluding reversals, refunds and change.',
+  },
   tillBalance: {
     intent: 'cash_balance',
     permission: 'registerAllowed',
