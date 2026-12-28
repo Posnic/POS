@@ -534,6 +534,24 @@ async function runJourney(t, paired = false) {
         await button('Review assignments').click();
         await retry.waitFor();
         await button('Your extensions (2)').click();
+        const pendingState = db.collection('extension_namespaces');
+        await require('../api/src/services/extension-namespace').setEnabled(
+          db,
+          { license, branchId },
+          runtime.get(id),
+          { userId: String(actor), permissions: ['manage'] },
+          true
+        );
+        await pendingState.updateOne(key, { $set: { pending: { test: true } } });
+        await required.getByRole('button', { name: 'Open recovery for ' + id }).click();
+        const busyPanel = page.getByRole('group', { name: 'Recovery for ' + id });
+        await busyPanel.getByText(/Unfinished operation/).waitFor();
+        assert.equal(await busyPanel.getByRole('button').count(), 1);
+        assert.deepEqual((await pendingState.findOne(key)).pending, { test: true });
+        await pendingState.updateOne(key, { $unset: { pending: 1 } });
+        await busyPanel.getByRole('button', { name: 'Refresh status' }).click();
+        await busyPanel.getByRole('button', { name: 'Disable and retain data' }).waitFor();
+        await button('Your extensions (2)').click();
         // A broken signing-key path must not hide the emergency stop.
         queue.configuration.mock.mockImplementation(() => {
           throw Error('missing key');

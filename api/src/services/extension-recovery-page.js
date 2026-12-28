@@ -52,7 +52,8 @@ function show(data,token) {
     const info = element('div','');
     info.append(element('strong',item.id), element('small', 'Version ' + item.version + (item.enabled ? ' · Enabled' : ' · Disabled')));
     row.append(info);
-    if (item.enabled) row.append(button('Disable', () => {
+    if (item.busy) info.append(element('small', 'Unfinished operation. Check the original transaction before retrying. Refresh after it is resolved.'));
+    else if (item.enabled) row.append(button('Disable', () => {
       const confirm = button('Confirm disable', () => request({id:item.id,action:'disable',confirmation:item.confirmation},token));
       confirm.className = 'danger';
       const cancel = button('Cancel', () => request());

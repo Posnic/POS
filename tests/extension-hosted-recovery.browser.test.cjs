@@ -111,6 +111,18 @@ test('dashboard-independent emergency stop checks browser, actor, branch and sav
   await states.updateOne(key, { $set: { pending: { test: true } } });
   await click('Confirm disable');
   await page.getByText(/pending operations/).waitFor();
+  await click('Refresh');
+  await page.getByText(/Unfinished operation/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Disable', exact: true }).count(), 0);
+  const inventory = await (await page.request.get(base + '/installation/emergency')).json();
+  assert.equal(inventory.items[0].busy, true);
+  assert.equal('confirmation' in inventory.items[0], false);
+  assert.equal('pending' in inventory.items[0], false);
+  assert.deepEqual((await states.findOne(key)).pending, { test: true });
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR, 'Recovery-pending.png'),
+    });
   await states.updateOne(key, { $unset: { pending: 1 } });
   await click('Refresh');
   await click('Disable');

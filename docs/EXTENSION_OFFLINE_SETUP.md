@@ -82,6 +82,8 @@ Only central Posnic administrators can make an extension mandatory. Required ext
 
 ## Recovery and limits
 
+**Unfinished operation** means an extension still has work recorded against the branch. Recovery withholds changes for that extension until the work is resolved. Check the original sale, payment or export and reconcile its outcome. Do not start a duplicate transaction or clear saved work manually. If the result is uncertain, leave the record intact and contact support. After resolution choose **Refresh status** in Extensions or **Refresh** on the independent recovery page. A queued installation alone does not prevent emergency disablement.
+
 The host checks an independent central signature, license, branch, revision, expiry, signed publisher catalogue, approved offline distribution flag, compatibility, ZIP hash, package signature and declared access. The signed inventory is checked before importing any entry. Processing is per package. A storage fault can leave a partially staged kit. Check the assignments and retry with intact files. Rechecking the same kit does not create a second installation.
 
 The kit includes at most 20 assignments, 24 MiB per ZIP, 64 MiB combined ZIP bytes and a 1 MiB index. Validity is at most seven days, shortened by catalogue or entitlement expiry. Renew expired kits to complete a pending install. Expiration does not disable an already installed release. A disconnected till cannot know about newer server changes until it receives a new kit or reconnects.

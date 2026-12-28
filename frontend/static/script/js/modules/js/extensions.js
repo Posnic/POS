@@ -280,9 +280,21 @@
           };
           panel.append(button);
         }
-        if (item.enabled) recoveryAction("Disable and retain data","disable");
-        else if (!stopOnly && !state.safeMode) recoveryAction("Check for repair","repair");
-        if (!stopOnly) recoveryAction("Review previous version","previous");
+        if (item.busy) {
+          message.textContent += " · Unfinished operation. Check the original transaction before retrying.";
+          var refresh = document.createElement("button");
+          refresh.className = "btn btn-light mr-2 mb-2";
+          refresh.textContent = "Refresh status";
+          refresh.onclick = function () {
+            current();
+            return PosnicPro.extensions.showDataTablePage("recovery", null, item.id);
+          };
+          panel.append(refresh);
+        } else {
+          if (item.enabled) recoveryAction("Disable and retain data","disable");
+          else if (!stopOnly && !state.safeMode) recoveryAction("Check for repair","repair");
+          if (!stopOnly) recoveryAction("Review previous version","previous");
+        }
         if (item.id === recoveryId) {
           panel.tabIndex = -1;
           panel.focus();

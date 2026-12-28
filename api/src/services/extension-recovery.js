@@ -44,17 +44,18 @@ async function list(db, scope, actor) {
   const states = await db
     .collection('extension_namespaces')
     .find({ license: scope.license, branch_id: scope.branchId })
-    .project({ extensionId: 1, lifecycle: 1 })
+    .project({ extensionId: 1, lifecycle: 1, busy: { $toBool: '$pending' } })
     .toArray();
   return rows.flatMap((row) => {
-    const lifecycle = states.find((entry) => entry.extensionId === row.extensionId)?.lifecycle;
+    const { lifecycle, busy } = states.find((entry) => entry.extensionId === row.extensionId) || {};
     if (lifecycle?.installed === false) return [];
     return [
       {
         id: row.extensionId,
         version: row.version,
         enabled: lifecycle?.enabled !== false,
-        ...(actor ? { confirmation: confirmation(scope, actor, row, lifecycle) } : {}),
+        ...(busy ? { busy: true } : {}),
+        ...(actor && !busy ? { confirmation: confirmation(scope, actor, row, lifecycle) } : {}),
       },
     ];
   });
