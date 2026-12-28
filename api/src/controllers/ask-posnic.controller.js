@@ -6862,6 +6862,8 @@ class AskPosnicController {
             (req.assistAccess.cloud &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
               ranking.canRead(req.user, intent, message.payload.components))) &&
+          (!message.payload.quote_profit ||
+            require('../services/ai-assist-quote-profit').permitted(req, preferences)) &&
           (!['item_availability', 'price_estimate', 'price_estimate_help'].includes(intent) ||
             (req.assistAccess.cloud &&
               require('../services/ai-assist-operator').allowed(req.user, 'item', 'read') &&
@@ -7208,11 +7210,16 @@ class AskPosnicController {
           };
         }
         if (
+          message.payload.quoted_price ||
           message.payload.manual_cash_branch ||
           message.payload.basket_context ||
           message.payload.invoice_payment_source
         ) {
           const payload = { ...message.payload };
+          delete payload.quoted_price;
+          delete payload.awaiting_quote_method;
+          delete payload.quote_basis;
+          delete payload.quote_profit;
           delete payload.manual_cash_branch;
           delete payload.awaiting_cash_quantity;
           delete payload.basket_context;

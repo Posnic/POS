@@ -1434,7 +1434,8 @@ async function propose(
 }
 
 // Resolved references must never be reparsed as product names or bundle offers.
-async function reviewSelection(req, question, linesText, discountQuote) {
+async function reviewSelection(req, question, linesText, discountQuote, method) {
+  const tender = method && method !== 'Cash' ? { method } : undefined;
   const preferences = await authorize(req);
   const review = await prepareReview(
     req,
@@ -1443,11 +1444,11 @@ async function reviewSelection(req, question, linesText, discountQuote) {
     undefined,
     undefined,
     discountQuote?.rate,
-    undefined,
+    tender,
     req.body,
     { discountQuote }
   );
-  return saveReview(req, question, review);
+  return saveReview(req, question, review, tender);
 }
 
 async function saveReview(req, question, review, tender) {
