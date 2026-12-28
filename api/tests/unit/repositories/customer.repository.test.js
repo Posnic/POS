@@ -1090,6 +1090,19 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
       expect(r).toEqual({ wallet: 0, sales: [] });
     });
 
+    test('keeps a zero balance and lists only bills for the active branch', async () => {
+      const previous = BaseModel.currentBranch;
+      try {
+        BaseModel.currentBranch = FAKE_BRANCH_ID;
+        mockCollection.findOne.mockResolvedValueOnce({ ...FAKE_CUSTOMER, balance: 0, wallet_balance: 75 });
+        const details = await repository.getPaymentDetails(FAKE_ID);
+        expect(details.wallet).toBe(0);
+        expect(String(mockSalesCollection.find.mock.calls[0][0].branch_id)).toBe(FAKE_BRANCH_ID);
+      } finally {
+        BaseModel.currentBranch = previous;
+      }
+    });
+
     test('calls sales collection find for partially paid sales', async () => {
       mockCollection.findOne.mockResolvedValueOnce(FAKE_CUSTOMER);
       await repository.getPaymentDetails(FAKE_ID);

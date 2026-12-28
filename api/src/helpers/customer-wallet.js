@@ -2,7 +2,27 @@
 
 const { ObjectId } = require('mongodb');
 
-async function walletSnapshot(transactionCollection, customerId, license) {
+// Keep this process's posts, removals and bill submissions for one wallet in
+// order. A different customer can proceed immediately. This is not a lock
+// across independent installations or API processes.
+const writes = new Map();
+async function withWalletWrite(license, customerId, operation) {
+  if (!customerId) return operation();
+  const key = String(license).toLowerCase() + '/' + String(customerId).toLowerCase();
+  const previous = writes.get(key);
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  writes.set(key, current);
+  try {
+    if (previous) await previous;
+    return await operation();
+  } finally {
+    release();
+    if (writes.get(key) === current) writes.delete(key);
+  }
+}
+
+async function walletSnapshot(transactionCollection, customerId, license, branchId) {
   // Sale-linked entries have their own lifecycle. Track only manual wallet
   // entries here, in the same pass that calculates the full customer balance.
   const standalone = { $eq: [{ $ifNull: ['$sale_id', ''] }, ''] };
@@ -12,6 +32,7 @@ async function walletSnapshot(transactionCollection, customerId, license) {
         $match: {
           customer_id: new ObjectId(customerId),
           license,
+          ...(branchId ? { branch_id: new ObjectId(branchId) } : {}),
         },
       },
       {
@@ -52,4 +73,4 @@ async function walletMismatch(customer, transactions, license) {
     expected?.highest !== local.wallet_history.highest);
 }
 
-module.exports = { walletSnapshot, walletMismatch };
+module.exports = { walletSnapshot, walletMismatch, withWalletWrite };

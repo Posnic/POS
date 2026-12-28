@@ -603,7 +603,7 @@ class CustomerRepository extends BaseModel {
     }
 
     // Get wallet balance from customer record
-    const walletBalance = customer.balance || customer.wallet_balance || 0;
+    const walletBalance = customer.balance ?? customer.wallet_balance ?? 0;
 
     // Get partially paid sales for this customer
     const salesCollection = await this.getCollection('sales');
@@ -611,6 +611,7 @@ class CustomerRepository extends BaseModel {
     const salesQuery = {
       customer_id: new ObjectId(customerId),
       payment_status: 'Partialy Paid',
+      ...(BaseModel.currentBranch ? { branch_id: new ObjectId(BaseModel.currentBranch) } : {}),
       license: BaseModel.license,
     };
 
@@ -636,6 +637,7 @@ class CustomerRepository extends BaseModel {
         _id: sale._id.toString(),
         sales_id: sale.sales_id || '',
         date: formattedDate,
+        issued_at: sale.date || sale.sale_date || sale.created_date || sale.updated_date,
         payment_pending: sale.payment_pending || 0,
         partial_balance: sale.partial_balance || 0,
       };

@@ -134,6 +134,51 @@ const FAKE_CUSTOMER = '64f9a1c2e3b4d5e6f7000004';
 const FAKE_ITEM = '64f9a1c2e3b4d5e6f7000005';
 
 describe('wallet settlement', () => {
+  test.each([
+    ['INR', 2, 5, 3, 3],
+    ['JPY', 0, 500, 250, 251],
+    ['KWD', 3, 1.001, 0.501, 0.501],
+  ])('checks the full %s selection before posting a debit', async (currencyCode, currencyDigits, balance, a, b) => {
+    const customers = { findOne: jest.fn().mockResolvedValue({ _id: FAKE_CUSTOMER, balance }), updateOne: jest.fn() };
+    const sale = (_id, due) => ({
+      _id, customer_id: FAKE_CUSTOMER, currencyCode, currencyDigits, payment_status: 'Unpaid',
+      sale_process: 'Add', payment_pending: due,
+    });
+    const sales = {
+      findOne: jest.fn().mockResolvedValueOnce(sale(FAKE_ID, a)).mockResolvedValueOnce(sale(FAKE_ITEM, b)),
+      updateOne: jest.fn(),
+    };
+    const transaction = { aggregate: () => ({ toArray: async () => [{ balance }] }), updateOne: jest.fn() };
+    BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers })[name] });
+    const result = await salesRepository.salesPaymentCloseModel({
+      id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
+      sales: [{ id: FAKE_ID, amount: a }, { id: FAKE_ITEM, amount: b }],
+    });
+    expect(result.message).toBe('WALLET_FUNDS_CHANGED');
+    expect(sales.updateOne).not.toHaveBeenCalled();
+    expect(transaction.updateOne).not.toHaveBeenCalled();
+    expect(customers.updateOne).not.toHaveBeenCalled();
+  });
+
+  test('a failed writer releases its wallet without delaying another customer', async () => {
+    const { withWalletWrite } = require('../../../src/helpers/customer-wallet');
+    const events = [];
+    let finish;
+    const gate = new Promise(resolve => { finish = resolve; });
+    const first = withWalletWrite(FAKE_LICENSE, FAKE_CUSTOMER, async () => {
+      events.push('first');
+      await gate;
+      throw new Error('cancelled');
+    });
+    const second = withWalletWrite(FAKE_LICENSE, FAKE_CUSTOMER.toUpperCase(), async () => events.push('second'));
+    await withWalletWrite(FAKE_LICENSE, FAKE_ITEM, async () => events.push('other'));
+    expect(events).toEqual(['first', 'other']);
+    finish();
+    await expect(first).rejects.toThrow('cancelled');
+    await second;
+    expect(events).toEqual(['first', 'other', 'second']);
+  });
+
   test('refuses an incomplete replicated wallet before touching any sale or debit', async () => {
     const customers = { findOne: jest.fn().mockResolvedValue({
       _id: FAKE_CUSTOMER, balance: 5, _syncMeta: { src: 'remote' },

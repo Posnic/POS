@@ -660,56 +660,31 @@
                         <div id="settlement-mismatch" role="alert" class="alert alert-warning text-body mt-3 mx-3" hidden>
                             <lang class="lang_wallet_mismatch">Wallet history differs between tills. Check the original till before trying again.</lang>
                         </div>
-                        <div class="row customer-payment-details">
-
-                            <div class="col-xs-12 col-sm-12 col-lg-3 col-md-3">
-                                <div class="portlet light slider-portlet-vh">
-                                    <div class="portlet-body">
-                                        <div class="row">
-                                            <div class="col-lg-12 col-xl-12">
-                                                <div class="card bg-info-rgba m-b-30">
-                                                    <div class="card-body">
-                                                        <div class="row align-items-center">
-                                                            <div class="col-12 text-center">
-                                                                <h5 class="card-title mb-1 font-16"><lang class="lang_wallet_balance_2">Wallet Balance</lang></h5>
-                                                            </div>
-                                                            <div class="col-12 text-center">
-                                                                <span class="closedsale_details_wallet text-dark font-18">₹ 0.00</span>
-                                                            </div>
-                                                        </div>
-
-                                                    </div>
-                                                </div>
-                                                <div class="card m-b-30" id='walletamount' style='display:none;'>
-                                                    <div class="card-body">
-                                                        <h6><lang class="lang_insufficient">Insufficient</lang> <span class="text-danger"><lang class="lang_wallet_balance_3">Wallet balance</lang></span></h6>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                        <section class="px-3 py-2" aria-labelledby="customer-closed-tab">
+                            <div class="d-flex flex-wrap align-items-center border-bottom pb-2">
+                                <div class="flex-grow-1 my-2">
+                                    <lang class="lang_wallet_balance_2">Wallet Balance</lang>
+                                    <strong class="d-block font-18"><bdi dir="ltr" class="closedsale_details_wallet">—</bdi></strong>
                                 </div>
-                            </div>
-
-                            <div class="col-xs-12 col-sm-12 col-lg-3 col-md-3">
-                                <div class="chat-list">
-                                    <div class="chat-user-list">
-                                        <div class="slimScrollDiv" style="position: relative; overflow: scroll ; width: auto; height: 340px;">
-                                            <ul class="list-unstyled mb-0" style="overflow: scroll ; width: auto; height: 320px;" id="listpayment">
-
-                                            </ul>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <button type="button" class="btn btn-primary btn-block" id="walletsubmitbutton" onclick="return PosnicPro.closesalesdetails.paymentClose();" disabled><lang class="lang_submit">Submit</lang></button>
-                                    </div>
+                                <div class="flex-grow-1 my-2" aria-live="polite">
+                                    <lang class="lang_captain_remaining_balance">Remaining balance</lang>
+                                    <strong class="d-block font-18"><bdi dir="ltr" id="wallet-remaining">—</bdi></strong>
                                 </div>
+                                <button type="button" class="btn border text-body my-2" id="wallet-refresh"
+                                        onclick="PosnicPro.closesalesdetails.closesalesdetailsTable(true)">
+                                    <lang class="lang_refresh_balance">Refresh balance</lang>
+                                </button>
                             </div>
-                        </div>  
-                        <div class="row customer-payment-details-hide">
-                            <img src="static/images/general/nodata.svg" class="img-fluid"
-                                 style="opacity: 0.6;width: 100%;height: 500px;" alt="" loading="lazy" decoding="async">    
-                        </div>
+                            <div role="alert" id="walletamount" class="alert alert-warning text-body mt-3" hidden></div>
+                            <div class="py-3" id="wallet-empty" role="status" hidden><lang class="lang_no_records">No Records</lang></div>
+                            <ul class="list-unstyled mb-2" id="listpayment" style="max-height:45vh;overflow-y:auto"></ul>
+                            <div class="d-flex flex-wrap align-items-center justify-content-end">
+                                <button type="button" class="btn btn-primary px-4 py-2" id="walletsubmitbutton"
+                                        onclick="return PosnicPro.closesalesdetails.paymentClose();" disabled>
+                                    <lang class="lang_pay_2">Pay</lang> <bdi dir="ltr" id="wallet-selected"></bdi>
+                                </button>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </div>

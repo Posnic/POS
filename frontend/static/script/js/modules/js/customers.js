@@ -1593,107 +1593,91 @@ PosnicPro.closesalesdetails = {
         const state = PosnicPro.closesalesdetails;
         state.partialy_checkbox = [];
         state.fixedwalletbalance = state.walletbalance = 0;
-        $('#walletsubmitbutton').prop('disabled', true);
-        $('#listpayment').empty();
-        $('.closedsale_details_wallet').text('—');
-        $('#sale_closed .customer-payment-details,#sale_closed .customer-payment-details-hide').hide();
+        $('#walletsubmitbutton').prop('disabled', true).prop('hidden', true);
+        $('#walletamount,#wallet-empty').prop('hidden', true);
+        $('#wallet-selected,#listpayment').empty();
+        $('.closedsale_details_wallet,#wallet-remaining').text('—');
         $('#settlement-mismatch').prop('hidden', !mismatch);
     },
-    closesalesdetailsTable: function () {
+    warn: function (message) {
+        $('#walletamount').text(message).prop('hidden', false);
+    },
+    closesalesdetailsTable: function (manual = false) {
         const state = PosnicPro.closesalesdetails;
         const request = { route: currentHash, branch: PosnicPro.local.get('branch_id_set') };
         state.request = request;
         state.resetSettlement(false);
         const current = () => request === state.request && currentHash === request.route &&
             PosnicPro.local.get('branch_id_set') === request.branch;
-
-        let customer_id = currentHash.split('/');
-        let data = {
-            customer_id: customer_id[1]
+        const failed = () => {
+            if (current()) state.warn(PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
         };
-        var params = {
-            url: 'customers/customerPaymentDetails',
-            data: data
-        };
+        const params = { url: 'customers/customerPaymentDetails', data: { customer_id: currentHash.split('/')[1] } };
         PosnicPro.get(params, function (response) {
             if (!current()) return;
-            if (response.type === 'success') {
-                if (response.data.wallet_mismatch) return state.resetSettlement(true);
-                PosnicPro.closesalesdetails.partialy_checkbox = [];
-                let currency = PosnicPro.local.get('currencySign');
-                PosnicPro.closesalesdetails.walletbalance = response.data.wallet;
-                PosnicPro.closesalesdetails.fixedwalletbalance = response.data.wallet;
-                $('.closedsale_details_wallet').html(currency + ' ' + response.data.wallet.toFixed(2));
-                $('#listpayment').html('');
-                $('.customer-payment-details').hide();
-                $('.customer-payment-details-hide').show();
-                for (var i = 0; i < response.data.sales.length; i++) {
-                    let row = response.data.sales[i];
-                    $('.customer-payment-details-hide').hide();
-                    $('.customer-payment-details').show();
-                    let row_no = i + 1;
-                    var checkboxvalue = '';
-                    if (response.data.wallet > 0) {
-                        $('#walletamount').hide();
-                        if (PosnicPro.closesalesdetails.walletbalance >= row.payment_pending) {
-                            checkboxvalue = '<input type="checkbox" class="ml-4" id="' + row._id + '" data-amount="' + row.payment_pending + '" data-paidamount="' + row.partial_balance + '" name="id[]" value="' + row._id + '" checked onclick="PosnicPro.closesalesdetails.checkboxSelectOne(this,\'partialy\');">';
-                            PosnicPro.closesalesdetails.walletbalance = PosnicPro.closesalesdetails.walletbalance - row.payment_pending;
-                            PosnicPro.closesalesdetails["partialy_checkbox"][PosnicPro.closesalesdetails["partialy_checkbox"].length] = {id: row._id, amount: row.payment_pending, paidamount: row.partial_balance};
-                            $('#walletsubmitbutton').removeAttr('disabled');
-                        } else {
-                            checkboxvalue = '<input type="checkbox" class="ml-4" id="' + row._id + '" data-amount="' + row.payment_pending + '" data-paidamount="' + row.partial_balance + '" name="id[]" value="' + row._id + '" onclick="PosnicPro.closesalesdetails.checkboxSelectOne(this,\'partialy\');">';
-                        }
-
-                    } else {
-                        $('#walletamount').show();
-                        $('#walletsubmitbutton').attr('disabled', 'disabled');
-                        checkboxvalue = '<input type="checkbox" class="ml-4" disabled="disabled">';
-                    }
-
-                    let trow = '<li class="media">' +
-                            '<div class="media-body">' +
-                            '<h5><span>' + row_no + ')&nbsp;&nbsp;</span>' + row.sales_id + '<span class="badge badge-success ml-3 number">' + currency + ' ' + row.payment_pending.toFixed(2) + '</span> ' + checkboxvalue + ' </h5>' +
-                            '<p class="timing ml-3 font-10">Partially Paid :' + currency + ' ' + row.partial_balance.toFixed(2) + '</p>' +
-                            '<span class="timing ml-3">' + row.date + '</span>' +
-                            '</div>' +
-                            '</li>';
-                    $('#listpayment').append(trow);
-                }
+            if (response.type !== 'success') return failed();
+            const { wallet, sales, wallet_mismatch } = response.data;
+            if (wallet_mismatch) return state.resetSettlement(true);
+            const digits = PosnicPro.sales?.currencyDigits ?? 2;
+            const factor = 10 ** digits;
+            const sign = PosnicPro.local.get('currencySign') || '';
+            const format = minor => (sign + ' ' + (minor / factor).toFixed(digits)).trim();
+            const minor = value => Math.round(Number(value) * factor);
+            const balance = minor(wallet);
+            if (!Number.isSafeInteger(balance)) return failed();
+            state.fixedwalletbalance = Number(wallet);
+            $('.closedsale_details_wallet').text(format(balance));
+            $('#wallet-empty').prop('hidden', sales.length > 0);
+            const list = $('#listpayment');
+            const options = [];
+            let available = balance;
+            function update() {
+                const selected = options.filter(item => item.input.checked);
+                const total = selected.reduce((sum, item) => sum + item.due, 0);
+                state.partialy_checkbox = selected.map(item => item.payment);
+                state.walletbalance = (balance - total) / factor;
+                $('#wallet-remaining').text(format(balance - total));
+                $('#wallet-selected').text(total > 0 ? format(total) : '');
+                $('#walletsubmitbutton').prop('hidden', !sales.length).prop('disabled', total <= 0 || total > balance);
             }
-        }, function (xhr) {
-            if (!current()) return;
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
-
+            for (const row of sales) {
+                const due = minor(row.payment_pending);
+                const eligible = Number.isSafeInteger(due) && due > 0;
+                const selected = !manual && eligible && due <= available;
+                if (selected) available -= due;
+                const label = $('<label class="d-flex align-items-center flex-wrap py-3 mb-0 border-bottom">');
+                const input = $('<input type="checkbox" class="mx-2">').val(row._id)
+                    .prop('checked', selected).prop('disabled', !eligible)[0];
+                options.push({ input, due, payment: { id: row._id, amount: row.payment_pending, paidamount: row.partial_balance } });
+                const bill = $('<span class="flex-grow-1 mx-2">');
+                bill.append($('<strong>').append($('<bdi>').text(row.sales_id || row._id)),
+                    $('<bdi class="d-block">').text(PosnicPro.customers.walletDate({date: row.issued_at, string_date: row.date})));
+                label.append(input, bill);
+                for (const [key, text, value] of [
+                    ['lang_paid', 'Paid', minor(row.partial_balance)],
+                    ['lang_balance_due_2', 'Amount due', due]
+                ]) {
+                    label.append($('<span class="mx-3">').text(PosnicPro.i18n.t(key, text))
+                        .append($('<strong class="d-block">').append($('<bdi dir="ltr">').text(Number.isSafeInteger(value) ? format(value) : '—'))));
+                }
+                input.addEventListener('change', () => {
+                    if (input.checked && options.reduce((sum, item) => sum + (item.input.checked ? item.due : 0), 0) > balance) {
+                        input.checked = false;
+                        state.warn(PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.'));
+                    } else {
+                        $('#walletamount').prop('hidden', true);
+                    }
+                    update();
+                });
+                list.append($('<li>').append(label));
+            }
+            update();
+            if (sales.length && !options.some(item => item.due > 0 && item.due <= balance)) {
+                state.warn(PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.'));
+            }
+            if (manual && $('#sale_closed').hasClass('active')) list.find('input:enabled').first().trigger('focus');
+        }, failed);
     },
-    checkboxSelectOne: function (element, module) {
-        if ($(element).prop("checked") === true) {
-            PosnicPro.closesalesdetails[module + "_checkbox"][PosnicPro.closesalesdetails[module + "_checkbox"].length] = {id: $(element).val(), amount: $(element).data('amount'), paidamount: $(element).data('paidamount')};
-            $('#walletsubmitbutton').removeAttr('disabled');
-        } else if ($(element).prop("checked") === false) {
-            var removeIndex = PosnicPro.closesalesdetails.partialy_checkbox.map(function (item) {
-                return item.id === $(element).val() ? $(element).val() : '';
-            }).indexOf($(element).val());
-            PosnicPro.closesalesdetails.partialy_checkbox.splice(removeIndex, 1);
-        }
-        var checkedWalletBalance = 0;
-        PosnicPro.closesalesdetails.partialy_checkbox.map(function (item) {
-            checkedWalletBalance += item.amount;
-        });
-        if (PosnicPro.closesalesdetails.fixedwalletbalance < checkedWalletBalance) {
-            $(element).prop("checked", false);
-            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.'));
-            var removeRmIndex = PosnicPro.closesalesdetails.partialy_checkbox.map(function (item) {
-                return item.id === $(element).val() ? $(element).val() : '';
-            }).indexOf($(element).val());
-            PosnicPro.closesalesdetails.partialy_checkbox.splice(removeRmIndex, 1);
-        }
-        if (checkedWalletBalance === 0) {
-            $('#walletsubmitbutton').attr('disabled', 'disabled');
-        }
-    },
-
     paymentClose: function () {
 
         const state = PosnicPro.closesalesdetails;
@@ -1713,22 +1697,37 @@ PosnicPro.closesalesdetails = {
                 "id": customer_id[1]
             })
         };
+        if (request.saving) return false;
+        request.saving = true;
+        $('#walletsubmitbutton,#wallet-refresh,#listpayment input').prop('disabled', true);
+        const unlock = () => {
+            request.saving = false;
+            $('#wallet-refresh').prop('disabled', false);
+        };
         PosnicPro.request(params, function (response) {
+            unlock();
             if (request !== state.request || request.route !== currentHash ||
                 request.branch !== PosnicPro.local.get('branch_id_set')) return;
             if (response.type === 'success') {
-                let currency = PosnicPro.local.get('currencySign');
-                $('.closedsale_details_wallet').html(currency + ' ' + response.data.toFixed(2));
                 PosnicPro.alert(response.type, response.message);
                 PosnicPro.closesalesdetails.closesalesdetailsTable();
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
         }, function (xhr) {
+            unlock();
             if (request !== state.request || request.route !== currentHash ||
                 request.branch !== PosnicPro.local.get('branch_id_set')) return;
             if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return state.resetSettlement(true);
-            if (xhr.status === 409 || !xhr.responseJSON?.message) {
+            if (xhr.status === 409) {
+                state.resetSettlement(false);
+                state.warn(xhr.responseJSON?.code === 'WALLET_FUNDS_CHANGED'
+                    ? PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.')
+                    : PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance'));
+                $('#wallet-refresh').trigger('focus');
+                return;
+            }
+            if (!xhr.responseJSON?.message) {
                 PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
             }
         });

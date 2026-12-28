@@ -7869,7 +7869,12 @@ class SalesRepository {
     return Model.sendDailySalesMail(input, shopTransport);
   }
 
-  async salesPaymentCloseModel(data, { SaleModel } = {}) {
+  async salesPaymentCloseModel(data) {
+    const { withWalletWrite } = require('../helpers/customer-wallet');
+    return withWalletWrite(data.license, data.id, () => this.settleWalletBills(data));
+  }
+
+  async settleWalletBills(data) {
     try {
       if (!data.sales || data.sales.length === 0) {
         return {
@@ -7904,7 +7909,15 @@ class SalesRepository {
         }
       }
 
-      // Process each sale
+      // Validate the full selection before the first write. A later stale bill
+      // must not leave earlier bills paid. Replays only repair prior postings.
+      const { walletSnapshot } = require('../helpers/customer-wallet');
+      const money = require('../utils/currency');
+      const walletBranch = branch_id && ObjectId.isValid(branch_id) ? branch_id : null;
+      const plans = [];
+      const seen = new Set();
+      let denomination;
+      let required = 0;
       for (const saleData of data.sales) {
         // Build query filter
         const saleQuery = {
@@ -7924,7 +7937,9 @@ class SalesRepository {
 
         if (data.id && String(saleDetails.customer_id) !== String(data.id))
           throw new Error('order_changed');
-        const money = require('../utils/currency');
+        const id = String(saleDetails._id);
+        if (seen.has(id)) throw new Error('order_changed');
+        seen.add(id);
         const currency = money.snapshot(saleDetails);
         const amount = Number(saleData.amount);
         if (
@@ -7933,7 +7948,7 @@ class SalesRepository {
           money.fromMinor(money.toMinor(amount, currency), currency) !== amount
         )
           throw new Error('Enter a valid settlement amount.');
-        let settlement = saleDetails.wallet_settlement;
+        const settlement = saleDetails.wallet_settlement;
         const status = String(saleDetails.payment_status || '')
           .trim()
           .toLowerCase();
@@ -7962,8 +7977,31 @@ class SalesRepository {
             money.toMinor(saleData.paidamount ?? 0, currency) !== paid
           )
             throw new Error('order_changed');
-          settlement = { amount, at: new Date() };
+          if (denomination && (denomination.currencyDigits !== currency.currencyDigits ||
+              denomination.currencyCode !== currency.currencyCode)) throw new Error('order_changed');
+          denomination = currency;
+          required += due;
+          if (!Number.isSafeInteger(required)) throw new Error('order_changed');
           const wallet = money.toMinor(saleDetails.wallet_amount ?? 0, currency);
+          plans.push({ saleDetails, saleQuery, currency, amount, paid, due, wallet });
+        } else if (settlement) {
+          if (settlement.amount !== amount) throw new Error('order_changed');
+          plans.push({ saleDetails, saleQuery, currency, amount, settlement });
+        }
+      }
+
+      if (data.id && required > 0) {
+        const ledger = await walletSnapshot(transactionCollection, data.id, license, walletBranch);
+        if (money.toMinor(ledger.balance, denomination) < required) {
+          return { status: false, data: null, message: 'WALLET_FUNDS_CHANGED' };
+        }
+      }
+
+      for (const plan of plans) {
+        const { saleDetails, saleQuery, currency, amount, paid, due, wallet } = plan;
+        let settlement = plan.settlement;
+        if (!settlement) {
+          settlement = { amount, at: new Date() };
           const changed = await saleCollection.updateOne(
             {
               ...saleQuery,
@@ -7997,8 +8035,6 @@ class SalesRepository {
               throw new Error('order_changed');
             settlement = current.wallet_settlement;
           }
-        } else if (!settlement) {
-          continue;
         }
         if (settlement.amount !== amount) throw new Error('order_changed');
 
@@ -8077,41 +8113,9 @@ class SalesRepository {
         return { status: true, data: 0, message: 'Sales settled successfully' };
       }
 
-      // Recalculate customer balance
-      const filters = {
-        customer_id: new ObjectId(data.id),
-        license,
-      };
-
-      if (branch_id && ObjectId.isValid(branch_id)) {
-        filters.branch_id = new ObjectId(branch_id);
-      }
-
-      const aggregateResult = await transactionCollection
-        .aggregate([
-          { $match: filters },
-          {
-            $group: {
-              _id: null,
-              totalInAmount: {
-                $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
-              },
-              totalOutAmount: {
-                $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
-              },
-            },
-          },
-          {
-            $addFields: {
-              totalAmountDue: {
-                $subtract: ['$totalInAmount', '$totalOutAmount'],
-              },
-            },
-          },
-        ])
-        .toArray();
-
-      const totalWalletAmount = aggregateResult.length > 0 ? aggregateResult[0].totalAmountDue : 0;
+      const { balance: totalWalletAmount } = await walletSnapshot(
+        transactionCollection, data.id, license, walletBranch
+      );
 
       // Build customer update filter
       const customerFilter = {

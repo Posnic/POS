@@ -471,6 +471,45 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.keyboard.press('Enter');
   await page.waitForSelector('#walletsubmitbutton:enabled', {visible: true, timeout: 8000});
   assert.equal(await page.$$eval('#listpayment input:checked', rows => rows.length), 1);
+  const billBox = '#listpayment input';
+  const fullyShown = () => page.waitForFunction(() => {
+    const pane = document.querySelector('#sale_closed');
+    return pane.classList.contains('show') && getComputedStyle(pane).opacity === '1';
+  }, {timeout: 8000});
+  await fullyShown();
+  await page.focus(billBox);
+  await page.keyboard.press('Space');
+  assert.ok(await page.$('#walletsubmitbutton:disabled'));
+  assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /5[.]00$/);
+  await page.keyboard.press('Space');
+  assert.match(await page.$eval('#wallet-selected', el => el.textContent), /5[.]00$/);
+  assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /0[.]00$/);
+  await capture('wallet-picked');
+  // The local ledger has no available credit when the cashier submits.
+  await customers.updateOne(otherWallet, { $set: { balance: 0 } });
+  const changed = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sales/salesPaymentClose'),
+    {timeout: 12000}).catch(() => null);
+  await page.focus('#walletsubmitbutton');
+  await page.keyboard.press('Enter');
+  const declined = await changed;
+  assert.equal(declined?.status(), 409);
+  assert.equal((await declined.json()).code, 'WALLET_FUNDS_CHANGED');
+  await page.waitForSelector('#wallet-refresh:focus', {timeout: 5000});
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(billBox + ':focus', {timeout: 7000});
+  await page.keyboard.press('Space');
+  assert.equal(await page.$(billBox + ':checked'), null);
+  assert.ok(await page.$('#walletsubmitbutton:disabled'));
+  assert.ok(await page.$('#walletamount:not([hidden])'));
+  assert.equal(await page.$eval('#wallet-selected', el => el.textContent), '');
+  await capture('wallet-insufficient');
+  await customers.updateOne(otherWallet, { $set: { balance: 5 } });
+  await page.click('#wallet-refresh');
+  await page.waitForSelector(billBox + ':focus', {timeout: 7000});
+  assert.equal(await page.$(billBox + ':checked'), null);
+  await page.click('#listpayment label strong');
+  assert.ok(await page.$('#walletsubmitbutton:enabled'));
+  console.log('STATE funds changed 409, keyboard refresh, insufficient funds, explicit reselection');
   await customers.updateOne(otherWallet, { $set: {
     _syncMeta: { src: 'remote' }, wallet_history: { entries: 1, highest: String(other.insertedId) },
   } });

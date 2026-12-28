@@ -14,7 +14,15 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
-const { walletSnapshot, walletMismatch } = require('../helpers/customer-wallet');
+const { walletSnapshot, walletMismatch, withWalletWrite } = require('../helpers/customer-wallet');
+
+function walletHandler(customerField, write) {
+  return asyncHandler((req, res) => withWalletWrite(
+    req.tenantContext?.licenseId || req.user?.license || BaseModel.license,
+    req.body?.[customerField],
+    () => write(req, res)
+  ));
+}
 
 // The customer partial_balance flag grants credit. Only receipts and
 // outstanding ledger entries establish a debt. Query one visible page at a time.
@@ -1203,7 +1211,7 @@ class CustomerController extends BaseController {
    * Create customer transaction (wallet transaction)
    * POST /customers/transaction
    */
-  transaction = asyncHandler(async (req, res) => {
+  transaction = walletHandler('id', async (req, res) => {
     this.setRequestContext(req);
 
     try {
@@ -1348,7 +1356,7 @@ class CustomerController extends BaseController {
    * that: deleting one would leave the sale believing it had been paid while
    * the customer's ledger says otherwise, and nothing would flag the gap.
    */
-  deleteTransaction = asyncHandler(async (req, res) => {
+  deleteTransaction = walletHandler('customer_id', async (req, res) => {
     try {
       const { id, customer_id } = req.body || {};
       if (!id || !customer_id) {
