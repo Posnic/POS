@@ -75,7 +75,31 @@ function facts(kind, row, branch, business) {
   };
 }
 
-async function compareRecoveredSale(db, business, branch, copy) {
+function validComparison(data) {
+  const ids = ['businessId', 'branchId', 'saleId', 'drawerId', 'movementId', 'itemId'];
+  const positive = ['saleAt', 'drawerAt', 'units'];
+  const amounts = ['billedMinor', 'taxMinor', 'expectedMinor', 'countedMinor'];
+  return (
+    data &&
+    typeof data === 'object' &&
+    !Array.isArray(data) &&
+    Object.keys(data).length === ids.length + positive.length + amounts.length + 4 &&
+    data.version === 'cash-sale-v1' &&
+    ids.every((k) => typeof data[k] === 'string' && /^[a-f0-9]{24}$/.test(data[k])) &&
+    positive.every((k) => Number.isSafeInteger(data[k]) && data[k] > 0) &&
+    data.saleAt <= 8640000000000000 &&
+    data.drawerAt <= data.saleAt &&
+    amounts.every((k) => Number.isSafeInteger(data[k]) && data[k] >= 0) &&
+    typeof data.currency === 'string' &&
+    /^[A-Z]{3}$/.test(data.currency) &&
+    [0, 1, 2, 3].includes(data.digits) &&
+    typeof data.number === 'string' &&
+    /^[A-Za-z0-9_./-]{1,128}$/.test(data.number)
+  );
+}
+
+// Read only these scalar facts from the local backup. No raw documents cross origins.
+function recoveryFacts(business, branch, copy) {
   requireFact(copy?.sale && copy.drawer && copy.movement);
   const sale = facts('sale', copy.sale, branch, business);
   const drawer = facts('drawer', copy.drawer, branch, business);
@@ -88,6 +112,60 @@ async function compareRecoveredSale(db, business, branch, copy) {
       movement.at === sale.at
   );
 
+  const data = {
+    version: 'cash-sale-v1',
+    businessId: business,
+    branchId: branch.id,
+    currency: branch.currency,
+    digits: branch.currencyDigits,
+    saleId: sale.id,
+    saleAt: sale.at,
+    number: sale.number,
+    itemId: sale.item,
+    units: sale.units,
+    billedMinor: sale.billed,
+    taxMinor: sale.tax,
+    drawerId: drawer.id,
+    drawerAt: drawer.at,
+    expectedMinor: drawer.expected,
+    countedMinor: drawer.counted,
+    movementId: movement.id,
+  };
+  requireFact(validComparison(data));
+  return data;
+}
+
+async function compareRecoveredSale(db, business, branch, data) {
+  requireFact(
+    validComparison(data) &&
+      data.branchId === branch.id &&
+      data.businessId === business &&
+      data.currency === branch.currency &&
+      data.digits === branch.currencyDigits
+  );
+  const sale = {
+    id: data.saleId,
+    at: data.saleAt,
+    number: data.number,
+    drawer: data.drawerId,
+    item: data.itemId,
+    units: data.units,
+    billed: data.billedMinor,
+    tax: data.taxMinor,
+  };
+  const drawer = {
+    id: data.drawerId,
+    at: data.drawerAt,
+    expected: data.expectedMinor,
+    counted: data.countedMinor,
+  };
+  const movement = {
+    id: data.movementId,
+    at: data.saleAt,
+    number: data.number,
+    item: data.itemId,
+    units: data.units,
+  };
   const ids = (id) => ({ $in: [new ObjectId(key(id)), id] });
   const scope = { license: ids(business), branch_id: ids(branch.id) };
   async function compare(collection, kind, expected, alternate, fields) {
@@ -161,4 +239,4 @@ async function compareRecoveredSale(db, business, branch, copy) {
   return { receipt, shift, stock, reviewRequired: true };
 }
 
-module.exports = { compareRecoveredSale };
+module.exports = { compareRecoveredSale, recoveryFacts };

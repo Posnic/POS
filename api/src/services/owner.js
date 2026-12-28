@@ -91,6 +91,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       context.businessId,
       branch(id),
       body.copy
+        ? require('./recovered-sale').recoveryFacts(context.businessId, branch(id), body.copy)
+        : body
     );
     await verify();
     check(read.expiresAt > new Date());
