@@ -1056,9 +1056,13 @@
     for (const page of pages) {
       if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
       for (const label of [page.name, ...(page.phrases || [])]) {
-        // The Add menu abbreviates "Add Branch" to "Branch". Keep the
-        // complete action link, never the field name in "Choose Branch".
-        if (page.create && page.name.toLowerCase().endsWith(' ' + label.toLowerCase())) continue;
+        // Header shortcuts abbreviate "Add Branch" to "Branch". A menu
+        // generated from the list may instead call it "New Branches".
+        // A field name alone must never open the creation page.
+        if (page.create && !/\s/.test(label.trim())) {
+          register('Add ' + label, page.hash);
+          continue;
+        }
         register(label, page.hash);
       }
       if (page.hash === 'stocklogs') register('Inventory logs', page.hash);

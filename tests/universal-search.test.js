@@ -191,10 +191,10 @@ test('label designer is discoverable from All and Inventory only with item read 
   dom.window.close();
 });
 test('Assist fields do not become create links from the header Add menu', () => {
-  const dom = new JSDOM('<nav class="add_dropdown"><a href="#/branches/new" data-module="branch" data-access="write">Branch</a><a href="#/users/new" data-module="user" data-access="write">Employee</a></nav>', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
+  const dom = new JSDOM('<nav class="vertical-menu"><a href="#/branches" data-module="branch" data-access="read">Branches</a></nav><nav class="add_dropdown"><a href="#/branches/new" data-module="branch" data-access="write">Branch</a><a href="#/users/new" data-module="user" data-access="write">Employee</a></nav>', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
   try {
     const w=dom.window;
-    w.PosnicPro={userACL:{user:{read:true,write:true},branch:{write:true}},authority:{installationOwner:()=>false},local:{get:()=>null}};
+    w.PosnicPro={branches:{showAdd(){}},userACL:{user:{read:true,write:true},branch:{read:true,write:true}},authority:{installationOwner:()=>false},local:{get:()=>null}};
     w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
     const answer=w.document.createElement('div');
     const links=text=>{
