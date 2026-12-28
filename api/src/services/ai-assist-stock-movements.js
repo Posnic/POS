@@ -591,4 +591,4 @@ async function exportLedger(req, preferences, ticket) {
     changed();
   return data;
 }
-module.exports = { query, refinement, refine, answer, canRead, exportLedger };
+module.exports = { splitWindow, query, refinement, refine, answer, canRead, exportLedger };
