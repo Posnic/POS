@@ -447,7 +447,7 @@
     "contextWords": ["for", "in", "to", "on", "my", "new", "another", "name", "custom"],
     "actionAccess": [["expense", "write"]],
     "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
-    "guide": "Open Cash Book → Add → Money Out.\nType the new name in Category (3–20 characters) when recording the expense."
+    "guide": "Open Cash Book → Add → Money Out.\nType the new name in Category (3 to 20 characters) when recording the expense."
   },
   {
     "page": "itemreport",

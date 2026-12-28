@@ -244,9 +244,7 @@ function alternateSupplier(topic) {
 }
 // Recognize a receiving error stated before the question. Keep the quantity
 // context so an unrelated receipt or an instruction to change data cannot match.
-const receivingGuides = helpWorkflows.filter(
-  (w) => w.page === 'purchaseorders' && w.contextWords
-);
+const receivingGuides = helpWorkflows.filter((w) => w.page === 'purchaseorders' && w.contextWords);
 function receivingCorrection(topic) {
   // Move a short first-person problem statement after the question so
   // the same workflow vocabulary checks both clauses in full.

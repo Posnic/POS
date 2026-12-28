@@ -84700,7 +84700,7 @@ test('Item profit and expense category directions distinguish help from live rep
    [profit,/Reports.*Inventory.*Item.*\nApply dates.*off Group by family.*profit per item/],
    ['How do we check gross profit by product?',/Group by family/],
    ['Where can I view product profitability?',/Group by family/],
-   [category,/Cash Book.*Money Out.*\n.*Category.*3–20/],
+   [category,/Cash Book.*Money Out.*\n.*Category.*3 to 20/],
    ['How do I create a new category for expenses?',/Money Out.*\n.*Category/],
    ['Where can we enter a category in Cash Book?',/Money Out.*\n.*Category/]
   ]){
@@ -84718,7 +84718,7 @@ test('Item profit and expense category directions distinguish help from live rep
  }
  assert.match(directory.pageDirections(category,{access:{expense:{read:true,write:false}}}),/shop admin/);
  for(const q of ['Calculate product profitability.','Show gross profit by product today','How to change product prices?','How do I add an item category?','Add a new expense category','How can I see the profit on each item after tax?']){
-  assert.doesNotMatch(directory.pageDirections(q)||'',/Group by family|3–20/,q);
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Group by family|3 to 20/,q);
  }
 });
 test('Receiving correction directions distinguish mistakes from returns and new inventory changes',async()=>{
