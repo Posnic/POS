@@ -1,0 +1,80 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+
+const folder = path.join(__dirname, '../frontend/static/script/js');
+const source = fs.readFileSync(path.join(folder, 'core/PosnicPro.js'), 'utf8');
+const start = source.indexOf('var counterBox =');
+const end = source.indexOf("            $dd.on('shown.bs.dropdown'", start);
+
+function inbox(t) {
+  assert.ok(start > 0 && end > start);
+  const dom = new JSDOM('<div id="bell"><div id="bell_feed_list"></div></div>',
+    { runScripts: 'outside-only', pretendToBeVisual: true });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.eval(fs.readFileSync(path.join(folder, 'jquery.min.js'), 'utf8'));
+  const $ = w.jQuery;
+  const calls = [];
+  const feed = { _badge() {} };
+  w.PosnicPro = {
+    counterInboxEnabled: true, bellFeed: feed,
+    i18n: { t(key, fallback) { return fallback; } },
+    get(args, ok, fail) { calls.push({ args, ok, fail }); },
+    request() { assert.fail('Reading history must not send a response'); },
+  };
+  w.Function('$dd', source.slice(start, end))($('#bell'));
+  $('#bell').trigger('shown.bs.dropdown');
+  const answer = (index, text, session = 'till-a', next = null) => calls[index].ok({
+    data: { session, next, messages: [{ id: text, text, createdAt: Date.now() }] },
+  });
+  return { $, calls, answer, feed };
+}
+
+test('retry an interrupted older page once without losing the current page', t => {
+  const { $, calls, answer } = inbox(t);
+  answer(0, 'Current', 'till-a', 'cursor');
+  $('button:contains("Load more")').trigger('click');
+  calls[1].fail({ status: 503 });
+  assert.equal($('section p').text(), 'Current');
+  const retry = $('button:contains("Retry")');
+  assert.equal(retry.length, 1);
+  retry.trigger('click').trigger('click');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].args.data.before, 'cursor');
+  assert.equal(calls[2].args.data.session, 'till-a');
+  answer(2, 'Earlier');
+  assert.deepEqual(Array.from($('section p')).map(p => p.textContent), ['Current', 'Earlier']);
+  assert.equal($('button:contains("Retry")').length, 0);
+});
+
+test('a temporary first page failure has a retry, and dismissal ignores late results', t => {
+  const { $, calls, answer } = inbox(t);
+  calls[0].fail({ status: 0 });
+  assert.equal($('section').prop('hidden'), false);
+  $('button:contains("Retry")').trigger('click');
+  assert.equal(calls.length, 2);
+  $('#bell').trigger('hidden.bs.dropdown');
+  answer(1, 'Late');
+  assert.equal($('section').prop('hidden'), true);
+  assert.equal($('section').text(), '');
+});
+
+for (const change of [401, 403, 404, 'switch', 'reset']) {
+  test('counter history clears after ' + change, t => {
+    const { $, calls, answer, feed } = inbox(t);
+    answer(0, 'Current', 'till-a', 'cursor');
+    $('button:contains("Load more")').trigger('click');
+    if (change === 'switch') answer(1, 'Other', 'till-b');
+    else if (change === 'reset') {
+      feed.checkCounters(true);
+      calls[1].fail({ status: 503 });
+    } else calls[1].fail({ status: change });
+    assert.equal($('section').prop('hidden'), true);
+    assert.equal($('section').text(), '');
+  });
+}

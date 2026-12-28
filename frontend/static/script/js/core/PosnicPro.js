@@ -1979,7 +1979,14 @@ PosnicPro = {
             function loadInbox(before) {
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
                 var version = ++generation;
-                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet}, function (reply) {
+                function pageButton(label, cursor) {
+                    $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
+                        event.stopPropagation();
+                        $(this).remove();
+                        if (version === generation) loadInbox(cursor);
+                    });
+                }
+                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
                     if (version !== generation) return;
                     var data = reply.data;
                     if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
@@ -2017,9 +2024,16 @@ PosnicPro = {
                             if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
                     });
-                    if (data.next) $('<button type="button" class="btn btn-sm btn-light">').text(PosnicPro.i18n.t('lang_load_more', 'Load more'))
-                        .appendTo(counterBox).on('click',function(e){e.stopPropagation();$(this).remove();loadInbox(data.next);});
-                }, function(){if (version === generation) clearInbox();});
+                    if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
+                }, function (xhr) {
+                    if (version !== generation) return;
+                    if (!xhr || [0, 500, 502, 503, 504].indexOf(xhr.status) < 0) return clearInbox();
+                    if (!before) {
+                        currentSession = null;
+                        counterBox.empty().prop('hidden', false).append($('<strong class="d-block">').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
+                    }
+                    pageButton(PosnicPro.i18n.t('lang_retry', 'Retry'), before);
+                });
             }
             $dd.on('hidden.bs.dropdown', clearInbox).on('shown.bs.dropdown', function(){loadInbox();});
             $dd.on('shown.bs.dropdown', function () {
