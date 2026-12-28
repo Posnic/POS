@@ -593,13 +593,12 @@ async function start(client) {
             const result=await fetchPage({kind:'search',query});
             return {items:result.catalog,truncated:result.truncated};
         },
-        ...(session.next!=null ? {
-            firstPage:{products:session.catalog,offset:0,next:session.next},
-            async loadTiles(offset){
-                const page=await fetchPage({offset});
-                return {products:page.catalog,offset:page.offset,previous:page.previous,next:page.next};
-            },
-        } : {}),
+        // Even a single page needs new prices after a checkout correction.
+        firstPage:{products:session.catalog,offset:0,next:session.next ?? null},
+        async loadTiles(offset){
+            const page=await fetchPage({offset});
+            return {products:page.catalog,offset:page.offset,previous:page.previous,next:page.next ?? null};
+        },
         // A label can be reassigned or shared after this till opens.
         lookupFirst:query=>fetchPage({kind:'barcode',query,firstUnit:'true'}),
         lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog,

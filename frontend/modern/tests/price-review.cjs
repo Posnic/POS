@@ -49,6 +49,10 @@ module.exports=async function priceReview(page,{db,origin}){
     await wait(touch?'#confirm:enabled':'#confirm:focus:enabled');
     const items=db.collection('items');
     assert.equal((await items.updateOne({_id:item._id},{$set:{selling_price:next,price:next}})).matchedCount,1);
+    const delay=process.argv.includes('--price-focus') && variant!=='keyboard';
+    const session=delay && await page.createCDPSession();
+    if(delay)await session.send('Fetch.enable',{patterns:[{urlPattern:origin+'/sales/keyboard-preview*offset=*',requestStage:'Response'}]});
+    const pending=delay && new Promise(resolve=>session.once('Fetch.requestPaused',resolve));
     const response=page.waitForResponse(r=>r.url()===origin+'/sales' && r.request().method()==='POST',{timeout:12000});
     if(touch)await page.tap('#confirm');
     else await press('Enter');
@@ -65,6 +69,23 @@ module.exports=async function priceReview(page,{db,origin}){
     assert.equal(await page.$eval('#cash',el=>el.open),false);
     const message=await page.$eval('#sale-cart > [role=status]',el=>el.innerText);
     assert.ok(message.includes('40.00') && message.includes(total) && message.includes('→'),message);
+    if(delay){
+        try{
+            let timer;
+            const timeout=new Promise(resolve=>{timer=setTimeout(resolve,5000);});
+            const event=await Promise.race([pending,timeout]);
+            clearTimeout(timer);
+            assert.ok(event,'expected a catalogue refresh after amount review');
+            const tile=await page.evaluateHandle(()=>Array.from(document.querySelectorAll('.shelf button')).find(b=>b.innerText.includes('Croissant')));
+            await tile.evaluate(button=>button.focus());
+            assert.equal(await page.$eval('.shelf button:focus b',el=>el.innerText.includes('40.00')),true);
+            await session.send('Fetch.continueRequest',{requestId:event.requestId});
+            await page.waitForFunction(amount=>document.querySelector('.shelf button:focus')?.innerText.includes('Croissant') &&
+                document.querySelector('.shelf button:focus b')?.innerText.includes(amount),{timeout:4000},total);
+            await snap('focused-price');
+            await page.focus(payment);
+        }finally{await session.detach();}
+    }
     await snap('changed-price');
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);

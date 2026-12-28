@@ -637,6 +637,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         return b;
     }
     let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
+    const tileProducts=new WeakMap();
     let visibleCatalogue, pageTiles, catalogueDeferred=false;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
     const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
@@ -692,7 +693,14 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 paging=false;
                 pager();
                 // A new search or scan takes priority over refreshing the shelf.
-                if (!grid.contains(document.activeElement)) showCatalogue();
+                // Restore the product by identity. A different item can now
+                // occupy its position, so never move focus by index.
+                const focused=tileProducts.get(document.activeElement);
+                showCatalogue();
+                if(focused!=null){
+                    const replacement=Array.from(grid.children).find(tile=>tileProducts.get(tile)===focused);
+                    (replacement || search).focus({preventScroll:true});
+                }
                 return;
             }
             shelf();
@@ -852,6 +860,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) : money(product.price);
             const count=family ? t('lang_options','Options')+' '+number(group.length) : '';
             const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
+            tileProducts.set(b,product.id);
             if (family) variants.bind(b,group,label);
             const price = document.createElement('b');
             price.textContent = display;
