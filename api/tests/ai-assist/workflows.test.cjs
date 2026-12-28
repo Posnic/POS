@@ -6670,6 +6670,48 @@ test('outlet default tax yields to explicit percent words in the request and fol
   assert.equal(conflict.proposal,undefined);
   assert.match(conflict.answer,/Nothing was added/);
 });
+test('resume a pending item with a newly configured outlet default without guessing a tax',async()=>{
+  await setMode('ask');
+  const taxes=db.collection('grouptax'),items=db.collection('items');
+  const start=await ask('add coke to the items price 40rs plus tax');
+  assert.equal(start.intent,'catalog_review');
+  assert.match(start.answer,/Tax Defaults|Ask your admin/);
+  assert.match(start.answer,/use default tax/i);
+  assert.doesNotMatch(start.answer,/Which configured tax|created/i);
+  assert(!start.proposal&&!start.suggestions?.length);
+  const chat=question=>post('ask',{conversation_id:start.conversation_id,question});
+  await taxes.insertMany(Array.from({length:7},(_,i)=>({...scope,name:'Bad '+i,rate:null})));
+  const {insertedId}=await taxes.insertOne({...scope,name:'Standard GST',rate:18});
+  const unselected=await chat('use default tax');
+  assert(!unselected.proposal);
+  assert.match(unselected.answer,/Which configured tax/);
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  const preview=await chat('Use the default tax.');
+  assert.ok(preview.proposal,preview.answer);
+  assert.match(preview.review_details.additionalTax,/Default.*18%/);
+  assert.equal(await items.countDocuments(scope),0);
+  const receipt=await post('reviews/'+preview.proposal+'/confirm');
+  assert.match(receipt.answer,/created at INR 40 plus 18% default tax/i);
+  const row=await items.findOne({...scope,_id:new ObjectId(receipt.itemId)});
+  assert.deepEqual([row.name.toLowerCase(),row.selling_price,row.tax,row.tax_type],['coke',40,18,'exclusive']);
+  assert.equal(await items.countDocuments(scope),1);
+  const orphan=await ask('Use default tax');
+  assert(!orphan.proposal&&!orphan.action);
+  assert.equal(await items.countDocuments(scope),1);
+});
+test('a pending explicit item tax changes to the default only on request',async()=>{
+  await setMode('auto');
+  const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  const start=await ask('Add Lime Soda Rs55 including 12% tax');
+  assert.match(start.answer,/Which configured tax/);
+  assert.equal(await db.collection('items').countDocuments(scope),0);
+  const saved=await post('ask',{conversation_id:start.conversation_id,question:'Use default tax'});
+  assert.match(saved.answer,/created at INR 55 including 18% default tax/i);
+  const row=await db.collection('items').findOne({...scope,_id:new ObjectId(saved.itemId)});
+  assert.deepEqual([row.selling_price,row.tax,row.tax_type],[55,18,'inclusive']);
+});
+
 test('outlet default tax respects review mode, explicit rates and changes before confirmation',async()=>{
   await setMode('ask');
   const taxes=db.collection('grouptax');
@@ -6703,7 +6745,8 @@ test('outlet default tax never substitutes a foreign, deleted or invalid rate or
     const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Unavailable',rate:18,...data});
     await select(insertedId);
     const q=await ask('Add Cola Rs40 plus tax');
-    assert.equal(q.proposal,undefined);assert.match(q.answer,/Which configured tax/);
+    assert.equal(q.proposal,undefined);assert.match(q.answer,/Tax Defaults|Ask your admin/);
+    assert.doesNotMatch(q.answer,/Which configured tax/);
   }
   const zero=await db.collection('grouptax').insertOne({...scope,name:'Exempt',rate:0});
   await select(zero.insertedId);
@@ -17728,7 +17771,8 @@ if(process.env.TAX_HANDSET)for(const width of [320,390,768])test('mobile checks 
   assert.deepEqual(trace.filter(r=>r.pathname.endsWith('/reports/tax')).map(r=>r.status),[200,409]);
 });
 
-test('named tax windows retain local boundaries, follow-up periods and the checked download',async()=>{
+test('named tax windows retain local boundaries, follow-up periods and the checked download',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const {first,march,question,at}=await namedTaxFixture();
   const reply=await ask(question);
   const proof={question,reply};
