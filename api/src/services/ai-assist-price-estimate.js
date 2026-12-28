@@ -441,7 +441,7 @@ function thresholdRead(question) {
   )
     return { kind: 'stock', threshold: true };
   if (
-    /^how (?:many|much)(?: more)?(?: units?| pieces?)? (?:should (?:i|we) (?:order|reorder|restock)|(?:do (?:i|we) need )?to (?:get |go )?above (?:the |its )?(?:alert(?: level)?|reorder (?:point|level)))$/i.test(
+    /^how (?:many|much)(?: more)?(?: units?| pieces?)? (?:(?:should (?:i|we)|do (?:i|we) need to) (?:order|reorder|restock)|(?:do (?:i|we) need )?to (?:get |go )?above (?:the |its )?(?:alert(?: level)?|reorder (?:point|level)))$/i.test(
       text
     )
   )
@@ -758,7 +758,7 @@ async function quotedCheckout(req, input) {
   };
 }
 
-async function followUp(req, text, subject, local) {
+async function followUp(req, text, subject, local, fragment) {
   if (req.body.cart_review) return null;
   const input = text
     .toLowerCase()
@@ -892,7 +892,7 @@ async function followUp(req, text, subject, local) {
       (savedProduct && (price || unit || stock || available || sale))) &&
     !(sale && (req.body.checkout_draft || req.body.cart_review || prior.checkout_draft_active)) &&
     !subject &&
-    !revision &&
+    (!revision || (prior.intent === 'item_availability' && quantityOnly?.name === 'them')) &&
     !ordinal &&
     local?.position === undefined;
   if (fromCatalog) {
@@ -1033,12 +1033,16 @@ async function followUp(req, text, subject, local) {
     lines: lines.map(([id, qty]) => qty + ' x @item:' + id).join('\n'),
     kind,
     shortagesOnly,
+    ...(revision && kind === 'availability' && counted ? { quantity: counted.quantity } : {}),
     ...(checkout && sale ? { method: checkout.method } : {}),
     ...(checkout?.basket
       ? { discountQuote: { basis: prior.quote_basis.lines, rate: checkout.rate } }
       : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
-    ...(quoted && revision && kind === 'price' && quoted.mode !== 'gross'
+    ...(quoted &&
+    (revision || (discount && fragment?.keepDiscount)) &&
+    kind === 'price' &&
+    quoted.mode !== 'gross'
       ? { comparison: { mode: quoted.mode, rate: quoted.rate } }
       : {}),
     chooseQuantity: choose ? (counted?.quantity ?? 1) : undefined,
@@ -1469,6 +1473,14 @@ function stockTarget(text) {
 
 // Keep only the purpose of the last manual check. A guide is never a saved
 // product, a live quote or an instruction to edit a checkout.
+function manualQuantityGuide(qty) {
+  return (
+    'In an empty New Sale, set the item quantity to ' +
+    qty +
+    ' and check the total with tax.\nRemove the item when you finish checking.'
+  );
+}
+
 async function manualPriceFollowUp(req, text) {
   if (!req.body.conversation_id) return;
   const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
@@ -1491,10 +1503,45 @@ async function manualPriceFollowUp(req, text) {
   });
   if (prior?.intent !== 'help' || prior.manualPriceGuide !== true) return;
   return validQuantity(qty)
-    ? 'In an empty New Sale, set the item quantity to ' +
-        qty +
-        ' and check the total with tax.\nRemove the item when you finish checking.'
+    ? manualQuantityGuide(qty)
     : 'In an empty New Sale, search for the other item and check its total with tax.\nRemove it when you finish checking.';
+}
+
+// Resolve conversational fragments through the same scoped reads as a full
+// question. Never strip a product name, date, outlet, or additional instruction.
+function shortProductRead(text) {
+  // Keep existing stock questions on the original basket and clarification path.
+  if (remainingStock(text)) return;
+  const phrase = text
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:and|so) /, '')
+    .replace(/ (?:right now|now|please)$/, '');
+  if (
+    /^how many(?: (?:units|pieces))?(?: of (?:these|those|them|it))? (?:do (?:we|i) (?:still )?have(?: left| in stock| on hand| in hand)?|(?:are )?in hand|can (?:we|i) sell)$/.test(
+      phrase
+    ) ||
+    /^do (?:we|i) (?:still )?have any(?: of (?:these|those|them|it))? (?:left|in stock|on hand)$/.test(
+      phrase
+    ) ||
+    /^(?:what|how) about (?:its|the) (?:stock|quantity on hand)$/.test(phrase)
+  )
+    return { query: 'How much stock is left' };
+  if (
+    /^(?:how much (?:each|apiece|per (?:item|unit|piece))|(?:what(?:'s|s| is) )?the (?:selling |unit )?price|(?:selling |unit )price)$/.test(
+      phrase
+    )
+  )
+    return {
+      query: 'How much for 1 of them including tax',
+      qty: 1,
+      unit: true,
+      keepDiscount: !phrase.includes('selling'),
+    };
+  const count = /^(?:how much|(?:the )?price) for (.+?) of (?:those|these|them)$/.exec(phrase);
+  const qty = count && standaloneQuantity(count[1]);
+  if (qty && validQuantity(qty))
+    return { query: 'How much for ' + qty + ' of them including tax', qty, keepDiscount: true };
 }
 
 async function fromChat(req, question, prefs, selected) {
@@ -1503,6 +1550,8 @@ async function fromChat(req, question, prefs, selected) {
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const fragment = readPrice && req.body.conversation_id && shortProductRead(text);
+  if (fragment) text = fragment.query;
   const quoteProfit = require('./ai-assist-quote-profit');
   if (quoteProfit.requested(text)) return quoteProfit.answer(req, question, prefs);
   const coverage = readPrice && orderCoverage(text);
@@ -1515,7 +1564,9 @@ async function fromChat(req, question, prefs, selected) {
   let comparison = simulation?.scenario || selected?.comparison;
   const count =
     readPrice && !simulation && req.body.conversation_id && productPrice.possibleCount(text);
-  let detail = readPrice && (simulation?.prompt || productPrice.productPriceQuestion(text));
+  let detail =
+    readPrice &&
+    (simulation?.prompt || (fragment?.unit ? text : productPrice.productPriceQuestion(text)));
   if (detail) text = detail;
   const why =
     readPrice &&
@@ -1562,7 +1613,10 @@ async function fromChat(req, question, prefs, selected) {
       return data;
     }
     // Unverified access permits manual guidance only. Never resolve a product or quote here.
-    const guide = readPrice && !simulation && (await manualPriceFollowUp(req, text));
+    const guide =
+      readPrice &&
+      !simulation &&
+      (fragment?.qty ? manualQuantityGuide(fragment.qty) : await manualPriceFollowUp(req, text));
     const manualPrice =
       guide ||
       (readPrice && comparison?.mode === 'discount') ||
@@ -1575,7 +1629,10 @@ async function fromChat(req, question, prefs, selected) {
       selected ||
       req.body.cart_review ||
       (req.assistAccess.state !== 'community' &&
-        !((manualPrice || coverage || estimate) && req.assistAccess.state === 'unknown'))
+        !(
+          (manualPrice || coverage || estimate || fragment) &&
+          req.assistAccess.state === 'unknown'
+        ))
     )
       return null;
     const { price, unit, includesTax } = priceReference(text);
@@ -1667,7 +1724,8 @@ async function fromChat(req, question, prefs, selected) {
         ? check.name
           ? { ...check, lines: '1 x ' + check.name }
           : await stockReference(req, prefs, check)
-        : (await followUp(req, text, subject, local)) || (await switchProduct(req, prefs, text)));
+        : (await followUp(req, text, subject, local, fragment)) ||
+          (await switchProduct(req, prefs, text)));
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
