@@ -663,6 +663,13 @@ function requireQuoteRead(req) {
     });
 }
 
+function checkoutPrompt(input) {
+  const text = input.toLowerCase().replace(/^(?:yes|ok|okay)[, ]+/, '');
+  return /^(?:complete (?:the |this )?sale|bill (?:it|them|these|this)|make (?:a |the )?bill for (?:it|them|these|this))$/.test(
+    text
+  );
+}
+
 // A tender is a request for a review, never confirmation of a payment.
 // Only use a bare method after we explicitly asked how to pay.
 async function quotedCheckout(req, input) {
@@ -671,10 +678,7 @@ async function quotedCheckout(req, input) {
     .replace(/^(?:yes|ok|okay)[, ]+/, '')
     .replace(/^ring (it|them|these|those) up /, 'ring up $1 ');
   const choice = /^(?:by |in )?(cash|card|upi)$/.exec(text);
-  const prompt =
-    /^(?:complete (?:the |this )?sale|bill (?:it|them|these|this)|make (?:a |the )?bill for (?:it|them|these|this))$/.test(
-      text
-    );
+  const prompt = checkoutPrompt(text);
   const sale =
     /^(?:sell|bill|ring up) (.+?) (cash|card|upi)(?: (with (?:that|this|the) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
       text
@@ -1498,6 +1502,23 @@ async function fromChat(req, question, prefs, selected) {
       text
     );
   if (!req.assistAccess.cloud) {
+    if (
+      readPrice &&
+      ['community', 'unknown'].includes(req.assistAccess.state) &&
+      checkoutPrompt(text)
+    ) {
+      const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+        question,
+      });
+      const data = {
+        intent: 'help',
+        conversation_id,
+        answer:
+          'In New Sale, check the items, quantities and total. Select Pay.\nChoose the payment method and confirm after receiving payment. Nothing was charged here.',
+      };
+      await platform.saveMessage(req, conversation_id, 'assistant', data);
+      return data;
+    }
     // Unverified access permits manual guidance only. Never resolve a product or quote here.
     const guide = readPrice && !simulation && (await manualPriceFollowUp(req, text));
     const manualPrice =

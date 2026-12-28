@@ -83096,6 +83096,18 @@ async function discountedQuoteFixture(){
  };
  return {start,id,items:db.collection('items')};
 }
+for(const state of ['community','unknown'])
+test('manual checkout after a price check explains payment without pretending to charge in '+state,async()=>{
+ cloud=false;
+ subscriptionState=state;
+ const {conversation_id}=await ask('whats the price of coke after tax?');
+ for(const question of ['OK, bill it','complete the sale','make a bill for this']){
+   const reply=await post('ask',{question,conversation_id});
+   assert.match(reply.answer,/New Sale.*Select Pay\.\n.*Nothing was charged/);
+   assert.ok(!reply.cloud_offer&&!reply.action&&!reply.cash_review&&!reply.proposal);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('a quoted sale asks for a method, requires review, and reconciles partial returns on retry',async()=>{
  const {id,items,start}=await discountedQuoteFixture();
  await items.updateOne({_id:id},{$set:{company_price:20}});
