@@ -1,0 +1,58 @@
+{
+  "id": "example.accounting",
+  "displayName": "Accounting practice",
+  "version": "1.0.0",
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "entrypoint": "worker.cjs",
+  "initialState": "state.json",
+  "commands": {
+    "connect": [
+      "manage"
+    ],
+    "disconnect": [
+      "manage"
+    ],
+    "preview": [
+      "write"
+    ],
+    "approve": [
+      "manage"
+    ],
+    "flush": [
+      "manage"
+    ]
+  },
+  "requiredCapabilities": [
+    "access.consent.v1"
+  ],
+  "accessPolicy": {
+    "version": 1,
+    "permissions": [
+      {
+        "id": "state.write",
+        "required": true,
+        "purpose": "Keep synthetic accounting records in this branch."
+      }
+    ],
+    "commands": {
+      "connect": [
+        "state.write"
+      ],
+      "disconnect": [
+        "state.write"
+      ],
+      "preview": [
+        "state.write"
+      ],
+      "approve": [
+        "state.write"
+      ],
+      "flush": [
+        "state.write"
+      ]
+    },
+    "connectorOperations": {},
+    "destinations": []
+  }
+}
