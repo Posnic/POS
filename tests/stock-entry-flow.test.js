@@ -71,3 +71,16 @@ test('a separately counted receipt keeps the invoice without promising more stoc
  assert.match($('#receiving_entry_hint').text(),/Saving adds/);
  } finally {dom.window.close();}
 });
+
+test('pasting a quantity recalculates a receipt without a key release',()=>{
+ const {dom,w,$,app}=setup();try {
+ const line=source.split('\n').find(line=>line.includes('id="addReceivingLineItemQty_'));
+ const handler=line.match(/oninput="([^"]+)"/)[1];
+ assert.match(handler,/minmax.*addLineReceivingChangeQty/);
+ w.PosnicPro.receiving_lineitems={x:{item_quantity:3}};
+ $('#line').append('<td id="addpurchasePrice_x">2.00</td><td id="addReceivingLineItemPrice_x">2.00</td>');
+ app.addReceivingTableRowCalc=()=>{};
+ app.addLineReceivingChangeQty('x');
+ assert.equal($('#addReceivingLineItemTotal_x').text(),'6.00');
+ } finally {dom.window.close();}
+});
