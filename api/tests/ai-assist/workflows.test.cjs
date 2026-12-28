@@ -69297,7 +69297,19 @@ test('outlet setup guides preserve delivery and promotion requests without chang
    'access.report.read':true,'access.category.read':true,'access.sales.session_filter':false}});
  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
    {$set:{allowed_actions:['purchase_receive']}},{upsert:true});
- const counts=()=>Promise.all(['assist_proposals','coupons','stocklogs','receivings'].map(name=>db.collection(name).countDocuments()));
+ // Earlier tests leave short-lived proposals. Compare IDs so expiry cannot
+ // hide a new proposal or look like a write by the setup guide.
+ const counts=()=>Promise.all([
+   db.collection('assist_proposals').find({},{projection:{_id:1,expires:1}}).sort({_id:1}).toArray(),
+   ...['coupons','stocklogs','receivings'].map(name=>db.collection(name).countDocuments())
+ ]);
+ const unchanged=(actual,expected)=>{
+   const ids=new Set(actual[0].map(row=>String(row._id)));
+   const now=Date.now();
+   const retained=expected[0].filter(row=>ids.has(String(row._id))||
+     !(row.expires instanceof Date && row.expires.getTime()<=now));
+   assert.deepEqual(actual,[retained,...expected.slice(1)]);
+ };
  const before=await counts();
  const goods='Record goods received from a supplier.';
  const weekend='Set a weekend discount for all clothing products.';
@@ -69329,7 +69341,7 @@ test('outlet setup guides preserve delivery and promotion requests without chang
  const restricted=await ask(goods);
  assert.equal(restricted.page,undefined);
  assert.match(restricted.answer,/administrator/);
- assert.deepEqual(await counts(),before);
+ unchanged(await counts(),before);
  await users.updateOne({_id:owner},{$set:{'access.setting.write':true}});
  await branches.updateOne({_id:branch},{$set:{stock_management:true,time_zone:'Asia/Kolkata'}});
  assert.equal((await ask(goods)).intent,'purchase_receive');
@@ -69349,7 +69361,9 @@ test('outlet setup guides preserve delivery and promotion requests without chang
  await branches.updateOne({_id:branch},{$set:{stock_management:false}});
  await post('deliveries/review',payload,{status:409});
  await post('deliveries/confirm',{token:first.token},{status:409});
- assert.deepEqual(await read(),reviewed);
+ const after=await read();
+ unchanged(after.pop(),reviewed.pop());
+ assert.deepEqual(after,reviewed);
 });
 
 test('weekend category offer binds approval, local calendar and checkout to the reviewed products',async t=>{
