@@ -57096,6 +57096,7 @@ test('register report permissions follow the current employee across questions, 
     cash_balance:"Show today's cash balance.",
     register_variance:'Find discrepancies in the cash register today',
     tender_reconciliation:"Reconcile today's cash, card and UPI payments.",
+    open_registers:'Which cash registers are open right now?',
     stale_registers:'Which tills were left open?',
     register_outliers:'Identify unusual cash register discrepancies yesterday'
   };
@@ -57104,6 +57105,7 @@ test('register report permissions follow the current employee across questions, 
     cash_balance:['100.00'],
     register_variance:['100.00','112.00','Over 12.00'],
     tender_reconciliation:['100.00','112.00','Over 12.00'],
+    open_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open'],
     stale_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open 24h+'],
     register_outliers:['Over 12.00','0.00',8,'Unusual']
   };
