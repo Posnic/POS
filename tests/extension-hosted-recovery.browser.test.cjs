@@ -6,7 +6,7 @@ const { MongoClient, ObjectId } = require('mongodb');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createRouter } = require('../api/src/routes/extensions.routes');
 const csrf = require('../api/src/middleware/csrf');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { renderer } = require('./helpers/extension-renderer.cjs');
 
 test('dashboard-independent emergency stop checks browser, actor, branch and saved installation', async (t) => {
   const mongo = await MongoMemoryServer.create();
@@ -66,9 +66,7 @@ test('dashboard-independent emergency stop checks browser, actor, branch and sav
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   t.after(() => server.close());
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1050, height: 650 } });
+  const page = await renderer(t, { width: 1050, height: 650 });
   page.setDefaultTimeout(4000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -126,14 +124,55 @@ test('dashboard-independent emergency stop checks browser, actor, branch and sav
   await states.updateOne(key, { $unset: { pending: 1 } });
   await click('Refresh');
   await click('Disable');
+  // A different package at the same version invalidates an open confirmation.
+  await db.collection('extension_installations').updateOne(key, {
+    $set: { packageDigest: 'b'.repeat(64) },
+  });
+  await click('Confirm disable');
+  await page.getByText(/pending operations/).waitFor();
+  assert.equal(await states.countDocuments({ 'lifecycle.enabled': false }), 0);
+  const config = t.mock.method(
+    require('../api/src/services/extension-install-queue'),
+    'configuration',
+    () => { throw Error('Package volume unavailable'); }
+  );
+  await click('Refresh');
+  await click('Disable');
   await click('Confirm disable');
   await page.getByText('sample.stock disabled.').waitFor();
   await page.reload();
   await page.getByText(/Version 1.2.0 · Disabled/).waitFor();
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR, 'Recovery-disabled.png'),
+    });
   const row = await states.findOne(key);
   assert.equal(row.lifecycle.enabled, false);
   assert.deepEqual(row.data, { retained: true });
   assert.equal(await db.collection('extension_lifecycle_events').countDocuments(key), 1);
   assert.equal(await states.countDocuments({ branch_id: second }), 0);
+  assert.equal(config.mock.callCount(), 0);
+  // The second branch has never opened this extension. Defer its initial
+  // state until a verified descriptor is available during explicit re-enable.
+  branchId = second;
+  const other = { ...key, branch_id: second };
+  await click('Refresh');
+  await click('Disable');
+  await click('Confirm disable');
+  await page.getByText('sample.stock disabled.').waitFor();
+  const deferred = await states.findOne(other);
+  assert.equal(deferred.lifecycle.enabled, false);
+  assert.equal('data' in deferred, false);
+  assert.equal(config.mock.callCount(), 0);
+  await require('../api/src/services/extension-namespace').setEnabled(
+    db,
+    { license, branchId: second },
+    { id: key.extensionId, version: '1.2.0', initialState: { ready: true } },
+    { userId: actor, permissions: ['manage'] },
+    true
+  );
+  assert.deepEqual((await states.findOne(other)).data, { ready: true });
+  assert.deepEqual((await states.findOne(key)).data, { retained: true });
+  assert.equal((await states.findOne(key)).lifecycle.enabled, false);
   assert.deepEqual(errors, []);
 });

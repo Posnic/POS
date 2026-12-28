@@ -77,6 +77,20 @@ async function recover(db, scope, userId, input, emergency = false) {
       input.confirmation !== confirmation(scope, userId, row, state?.lifecycle))
   )
     fail('The branch or installation changed. Reload Recovery.');
+  if (emergency) {
+    // The confirmation above binds this actor to the exact branch installation.
+    // A damaged or disconnected package volume must not delay an emergency stop.
+    // Leave first-use data initialization to a verified re-enable.
+    if (!row.version || !/^[a-f0-9]{64}$/.test(row.packageDigest))
+      fail('Invalid installation record.');
+    return namespace.setEnabled(
+      db,
+      scope,
+      { id, version: row.version, packageDigest: row.packageDigest },
+      { userId, permissions: ['manage'] },
+      false
+    );
+  }
   if (input.action === 'disable') {
     let current;
     try {

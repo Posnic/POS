@@ -106,6 +106,8 @@ Only central Posnic administrators can make an extension mandatory. Required ext
 
 ## Recovery and limits
 
+If the dashboard fails but the shop API still responds, open `/api/extensions/v1/recovery` on your own shop host. Sign in as a manager with extension access, check the branch and version, and choose **Disable** followed by **Confirm disable**. Refresh if the branch or installation changed. This emergency stop uses the saved branch record without opening the package folder or signing key. It retains existing data. For an extension never opened in this branch, initial data is created only when a verified version is enabled. Other branches keep their settings.
+
 **Unfinished operation** means an extension still has work recorded against the branch. Recovery withholds changes for that extension until the work is resolved. Check the original sale, payment or export and reconcile its outcome. Do not start a duplicate transaction or clear saved work manually. If the result is uncertain, leave the record intact and contact support. After resolution choose **Refresh status** in Extensions or **Refresh** on the independent recovery page. A queued installation alone does not prevent emergency disablement.
 
 The host checks an independent central signature, license, branch, revision, expiry, signed publisher catalogue, approved offline distribution flag, compatibility, ZIP hash, package signature and declared access. The signed inventory is checked before importing any entry. Processing is per package. A storage fault can leave a partially staged kit. Check the assignments and retry with intact files. Rechecking the same kit does not create a second installation.
