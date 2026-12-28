@@ -140,10 +140,16 @@ router.post(
   })
 );
 const stockPreference = require('../services/item-stock-preference');
+const { BranchAccessError } = require('../utils/branch-access');
+const { AppError } = require('../middleware/errorHandler');
 const preferenceHandler = (fn) => async (req, res, next) => {
   try {
     res.json({ type: 'success', data: await fn(req) });
   } catch (error) {
+    // Only expose the service's explicit permission and validation messages.
+    if (error instanceof BranchAccessError && [403, 422].includes(error.status)) {
+      return next(new AppError(error.message, error.status));
+    }
     next(error);
   }
 };
