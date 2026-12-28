@@ -19,10 +19,12 @@ const {
 } = require('./helpers/extension-github-fixture.cjs');
 test('GitHub browser installation, restart, withdrawal and approved retry use the same branch pin', (t) =>
   runJourney(t));
-for (const mode of ['required', 'optional'])
+for (const mode of ['required', 'optional', 'mixed'])
   test('a paired manager retries offline startup without repeated downloads · ' + mode, (t) =>
     runJourney(t, mode)
   );
+test('mixed offline kit installs two assignments separately without network access', (t) =>
+  runJourney(t, 'kit'));
 async function runJourney(t, paired = false) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
@@ -199,6 +201,15 @@ async function runJourney(t, paired = false) {
     await db.collection('branches').insertOne({ _id: sibling, license });
     const base = 'https://example.test/v1/extension-releases/';
     const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
+    const offline = paired === 'kit';
+    const mixed = offline || paired === 'mixed';
+    const mode = mixed ? 'required' : paired;
+    const otherId = 'example.deliveries';
+    const otherBytes = mixed && (await zip(version, true, false, otherId));
+    const otherRelease = mixed && AssetUpdater.hash(otherBytes);
+    const suggestedId = 'example.reports';
+    const suggestedRelease =
+      mixed && AssetUpdater.hash(await zip(version, true, false, suggestedId));
     const releaseId = releases[1].sha256;
     const payload = JSON.stringify({
       schemaVersion: 1,
@@ -207,9 +218,29 @@ async function runJourney(t, paired = false) {
           id,
           version,
           sha256: releaseId,
+          allowOfflineKit: offline,
           posnicVersions: '*',
           url: base + id + '/' + releaseId + '/bundle',
         },
+        ...(mixed
+          ? [
+              {
+                id: suggestedId,
+                version,
+                sha256: suggestedRelease,
+                posnicVersions: '*',
+                url: base + suggestedId + '/' + suggestedRelease + '/bundle',
+              },
+              {
+                id: otherId,
+                version,
+                sha256: otherRelease,
+                allowOfflineKit: offline,
+                posnicVersions: '*',
+                url: base + otherId + '/' + otherRelease + '/bundle',
+              },
+            ]
+          : []),
       ],
       appReleases: [],
       expiresAt: new Date(Date.now() + 60000),
@@ -218,8 +249,8 @@ async function runJourney(t, paired = false) {
       license: String(license),
       branchId: String(branchId),
       extensionId: id,
-      mode: paired,
-      ...(paired === 'required'
+      mode,
+      ...(mode === 'required'
         ? { revision: 1 }
         : { revision: 0, ownerRevision: 1, ownerAssigned: true }),
       releaseId,
@@ -228,43 +259,208 @@ async function runJourney(t, paired = false) {
         signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
       },
     };
+    const second = {
+      ...assignment,
+      extensionId: otherId,
+      releaseId: otherRelease,
+      mode: 'optional',
+      revision: 0,
+      ownerAssigned: true,
+      ownerRevision: 1,
+    };
+    const suggested = {
+      ...assignment,
+      extensionId: suggestedId,
+      mode: 'recommended',
+      releaseId: suggestedRelease,
+    };
     let connected = false;
     const reports = [];
     const gateway = async (url, options) => {
       if (!connected) throw Error('offline');
       if (String(url) === base + 'assignments')
         return Response.json({
-          assignments: [assignment, { ...assignment, branchId: String(sibling) }],
+          assignments: [
+            assignment,
+            { ...assignment, branchId: String(sibling) },
+            ...(mixed ? [second, suggested] : []),
+          ],
         });
       assert.equal(String(url), base + 'reports');
       reports.push(JSON.parse(options.body));
       return Response.json({});
     };
-    download.mock.mockImplementation(async () => files.get(13));
-    publish(releases);
-    const watcher = policy.watch(db, {
-      manual: true,
-      interval: 0,
-      warn: () => {},
-      run: (database, scope) =>
-        policy.syncAssignments(database, source, config, gateway, undefined, scope),
-    });
-    t.after(() => watcher.stop());
-    await watcher.ready;
-    await open();
-    const retry = button('Check branch assignments');
-    const consent = button(
-      paired === 'required' ? 'Review required extension' : 'Review assigned extension'
+    download.mock.mockImplementation(async (url) =>
+      mixed && url.includes('/' + otherId + '/') ? otherBytes : files.get(13)
     );
-    await retry.click();
-    await page.getByText(/Could not check assignments/).waitFor();
-    assert.equal(download.mock.callCount(), 0);
-    connected = true;
+    publish(
+      mixed
+        ? [
+            ...releases,
+            { ...releases[1], id: otherId, sha256: otherRelease, repository: 'example/deliveries' },
+          ]
+        : releases
+    );
+    let watcher;
+    let outbound = 0;
+    if (offline) {
+      const kit = path.join(root, '.kit');
+      fs.mkdirSync(kit);
+      const policyKeys = crypto.generateKeyPairSync('ed25519');
+      const keyFile = path.join(root, '.policy.pem');
+      const pem = (key) => key.export({ type: 'spki', format: 'pem' });
+      config.publicKey = pem(publicKey);
+      fs.writeFileSync(keyFile, pem(policyKeys.publicKey));
+      const issuedAt = Date.now();
+      const contents = JSON.stringify({
+        kind: 'posnic.extension-kit.v1',
+        issuedAt,
+        expiresAt: issuedAt + 60000,
+        license: String(license),
+        branchId: String(branchId),
+        assignments: [assignment, second, suggested],
+      });
+      fs.writeFileSync(
+        path.join(kit, 'kit.json'),
+        JSON.stringify({
+          payload: contents,
+          signature: crypto
+            .sign(null, Buffer.from(contents), policyKeys.privateKey)
+            .toString('base64'),
+        })
+      );
+      fs.writeFileSync(path.join(kit, releaseId + '.zip'), files.get(13));
+      fs.writeFileSync(path.join(kit, otherRelease + '.zip'), otherBytes);
+      for (const [name, value] of Object.entries({
+        POSNIC_EXTENSION_KIT_DIR: kit,
+        POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE: keyFile,
+        POSNIC_EXTENSION_POLICY_SYNC: '0',
+      })) {
+        const previous = process.env[name];
+        process.env[name] = value;
+        t.after(() => {
+          if (previous === undefined) delete process.env[name];
+          else process.env[name] = previous;
+        });
+      }
+      t.mock.method(global, 'fetch', async () => {
+        outbound++;
+        throw Error('offline');
+      });
+    } else {
+      watcher = policy.watch(db, {
+        manual: true,
+        interval: 0,
+        warn: () => {},
+        run: (database, scope) =>
+          policy.syncAssignments(database, source, config, gateway, undefined, scope),
+      });
+      t.after(() => watcher.stop());
+      await watcher.ready;
+    }
+    await open();
+    const retry = button(offline ? 'Check offline setup kit' : 'Check branch assignments');
+    const consent = button(
+      mode === 'required' ? 'Review required extension' : 'Review assigned extension'
+    );
+    if (!offline) {
+      await retry.click();
+      await page.getByText(/Could not check assignments/).waitFor();
+      assert.equal(download.mock.callCount(), 0);
+      connected = true;
+    }
     await retry.click();
     await consent.waitFor();
+    if (mixed) {
+      const assigned = button('Review assigned extension');
+      await assigned.waitFor();
+      assert.equal(download.mock.callCount(), offline ? 0 : 2);
+      feed.configuration.mock.mockImplementation(() => source);
+      const boot = async (expected) => {
+        await started?.release();
+        const pairedFetch = offline ? null : t.mock.method(global, 'fetch', gateway);
+        try {
+          started = await loader.initializeInstalledExtensions({
+            ...config,
+            db,
+            desktopPolicy: offline ? 'kit' : 'paired',
+          });
+        } finally {
+          pairedFetch?.mock.restore();
+        }
+        assert.deepEqual(started.failures, []);
+        assert.deepEqual(started.loaded.sort(), expected.slice().sort());
+        assert.equal(queue.read(root), null);
+      };
+      const approve = async (buttonToUse, expected) => {
+        await buttonToUse.click();
+        await button('Apply on next restart').click();
+        await page.getByText(/is ready to install/).waitFor();
+        assert.equal(queue.read(root).id, expected);
+      };
+      const refresh = async () => {
+        await open();
+        await retry.waitFor();
+        const previous = await retry.elementHandle();
+        await retry.click();
+        await previous.waitForElementState('hidden');
+        await retry.waitFor();
+      };
+      await boot([]);
+      assert.equal(runtime.get(otherId), null);
+      await approve(consent, id);
+      await boot([id]);
+      assert.equal(await db.collection('extension_installations').countDocuments(), 1);
+      await refresh();
+      await page.getByText(/example.orders 1.0.1 · Required by Posnic · installed/).waitFor();
+      await approve(assigned, otherId);
+      await boot([id, otherId]);
+      await refresh();
+      await page.getByText(/example.deliveries 1.0.1 · Assigned by shop · installed/).waitFor();
+      await page.getByText(/example.orders 1.0.1 · Required by Posnic · installed/).waitFor();
+      if (process.env.PRINT_EVIDENCE_DIR)
+        await page.screenshot({
+          path: path.join(
+            process.env.PRINT_EVIDENCE_DIR,
+            offline ? 'Local-mixed-kit.png' : 'Local-mixed-assignments.png'
+          ),
+          fullPage: true,
+        });
+      await boot([id, otherId]);
+      assert.equal(download.mock.callCount(), offline ? 0 : 2);
+      assert.equal(await db.collection('extension_installations').countDocuments(), 2);
+      assert.equal(outbound, 0);
+      assert.equal(runtime.get(suggestedId), null);
+      assert.equal(fs.existsSync(path.join(root, suggestedId)), false);
+      assert.equal(
+        await db
+          .collection('extension_device_assignments')
+          .countDocuments({ extensionId: suggestedId, state: 'recommended' }),
+        1
+      );
+      if (!offline)
+        assert.deepEqual(
+          reports.slice(-3).map((x) => x.state),
+          ['installed', 'installed', 'recommended']
+        );
+      // Stale pending assignment metadata cannot conceal damage to an installed copy.
+      await db
+        .collection('extension_device_assignments')
+        .updateOne({ extensionId: otherId }, { $set: { state: 'needs-approval' } });
+      await started.release();
+      fs.unlinkSync(path.join(root, otherId, 'current'));
+      started = await loader.initializeInstalledExtensions({
+        ...config,
+        db,
+        desktopPolicy: 'paired',
+      });
+      assert.deepEqual(started.loaded, [id]);
+      assert.deepEqual(started.failures, [{ id: otherId, code: 'ENOENT' }]);
+      return;
+    }
     assert.equal(download.mock.callCount(), 1);
     assert.equal(await policy.required(db, { license, branchId: sibling }, id), false);
-    assert.equal(await policy.required(db, { license, branchId }, id), paired === 'required');
+    assert.equal(await policy.required(db, { license, branchId }, id), mode === 'required');
     const refreshed = page.waitForResponse((response) =>
       response.url().endsWith('/installation/assignments')
     );

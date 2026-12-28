@@ -10,6 +10,12 @@ Use a kit for a standalone Windows till whose local database already has the int
 4. Start normally after setup review. Alternatively open Extensions → Install or update → Check offline setup kit on a configured standalone host. Check the product, version and access. A package with no matching permission grant waits for review. Choose Review required extension or Review assigned extension and apply only if the permissions are correct. Finish open sales before restarting from the tray.
 5. Reopen Extensions after restart and verify the installed version. One activation fits in the host queue at a time. Repeat for outstanding packages. Optional policy preserves existing data and recommended products remain suggestions. Kits can carry both required releases and eligible shop assignments.
 
+## Several assignments on the same till
+
+The same branch can receive a required extension, a shop assignment and a recommendation together. Check the label beside each item. Required and assigned packages can download in the same check. A recommendation remains optional.
+
+Review one package and apply it on restart. Reopen **Extensions → Install or update** and check the branch or offline kit again. The first package should show **installed**. The other package waits for its own approval. Review it and restart once more. Confirm both installed versions. If the till starts before any approval, neither waiting package should load or be reported as a failed installation.
+
 ## If a till assignment changes during setup
 
 Review the branch and ZIP approval status before granting access. A central requirement or a shop assignment does not establish that Posnic reviewed the ZIP. An unavailable review list on an unconfigured offline till shows a warning. A blocked release stays blocked.

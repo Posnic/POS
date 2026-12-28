@@ -6,9 +6,9 @@ const id = 'example.orders';
 const version = '1.0.1';
 const repository = 'https://github.com/example/orders';
 const clientId = 'Iv' + '1'.repeat(18);
-async function zip(version = '1.0.1', withView = false, store = false) {
+async function zip(version = '1.0.1', withView = false, store = false, extensionId = id) {
   const metadata = {
-    id,
+    id: extensionId,
     version,
     manifestVersion: 1,
     apiVersion: 1,
@@ -34,7 +34,7 @@ async function zip(version = '1.0.1', withView = false, store = false) {
     'state.json': '{}',
   };
   const manifest = {
-    kind: 'extension:' + id,
+    kind: 'extension:' + extensionId,
     version,
     files: Object.entries(files).map(([path, v]) => ({
       path,

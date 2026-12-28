@@ -141,6 +141,55 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
   };
 }
 
+// A fresh till may have several verified assignments awaiting separate
+// approvals. Only one can become current per restart. Never suppress missing
+// files for a previously installed package, including a different branch.
+async function awaitingFirstApproval(db, directory, extensionId) {
+  if (
+    !db ||
+    fs.lstatSync(path.join(directory, 'current'), { throwIfNoEntry: false }) ||
+    fs.lstatSync(path.join(directory, 'previous'), { throwIfNoEntry: false })
+  )
+    return false;
+  const row = await db
+    .collection('extension_device_assignments')
+    .findOne(
+      { extensionId, state: 'needs-approval' },
+      { projection: { version: 1, packageDigest: 1, releaseId: 1 } }
+    );
+  if (
+    !row ||
+    !/^[a-f0-9]{64}$/.test(row.packageDigest) ||
+    !/^[a-f0-9]{64}$/.test(row.releaseId) ||
+    !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(row.version)
+  )
+    return false;
+  if (
+    !fs
+      .lstatSync(path.join(directory, '.archive-receipts', row.packageDigest, row.releaseId), {
+        throwIfNoEntry: false,
+      })
+      ?.isFile() ||
+    !fs
+      .lstatSync(path.join(directory, 'versions', row.version, 'manifest.json'), {
+        throwIfNoEntry: false,
+      })
+      ?.isFile()
+  )
+    return false;
+  return !(await db.collection('extension_installations').findOne(
+    {
+      extensionId,
+      $or: [
+        { enabled: true },
+        { packageDigest: { $exists: true } },
+        { accessConsent: { $exists: true } },
+      ],
+    },
+    { projection: { _id: 1 } }
+  ));
+}
+
 async function initializeInstalledExtensions({
   db,
   safeMode = false,
@@ -175,6 +224,8 @@ async function initializeInstalledExtensions({
       if (fs.existsSync(path.join(directory, 'activation.pending.json')))
         throw new Error('extension_activation_recovery_required');
       const pointer = path.join(directory, 'current');
+      if (!fs.existsSync(pointer) && (await awaitingFirstApproval(db, directory, entry.name)))
+        continue;
       const version = readExtensionFile(pointer, 100).toString('utf8').trim();
       if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version))
         throw new Error('extension_version_invalid');
