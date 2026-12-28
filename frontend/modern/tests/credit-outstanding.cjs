@@ -15,7 +15,16 @@ module.exports = async function creditList(page, db, capture) {
     const receipt = {...scope,customer_id:customer,customer_name:name,sales_id:'QA-'+customer,
         payment_status:'Partialy Paid',sale_process:'Add',sales_total:80,partial_balance:75,
         payment_pending:5,_syncMeta:{src:'remote'}};
-    const id = (await sales.insertOne(receipt)).insertedId;
+    const id = (await sales.insertOne({...receipt})).insertedId;
+    const scale = process.argv.includes('--credit-list-scale');
+    if(scale){
+        const names = Array.from({length:1000},(_,i)=>['Café','கடை','مكتبة','商店'][i%4]+' '+(i+1));
+        const inserted = await customers.insertMany(names.map(label=>({...scope,name:label})));
+        await sales.insertMany(names.map((label,i)=>({
+            ...receipt,customer_id:inserted.insertedIds[i],customer_name:label,sales_id:'QA-SCALE-'+i,
+            sales_total:81+i,payment_pending:6+i,
+        })));
+    }
     const row = '#credit_outstanding_body tr';
     const find = () => page.$$eval(row, (rows,name) => {
         const el = rows.find(r=>r.cells[0].textContent.trim()===name);
@@ -38,10 +47,35 @@ module.exports = async function creditList(page, db, capture) {
     await page.waitForFunction(()=>location.hash==='#/dashboard');
     await page.evaluate(()=>{location.hash='#/settings/general';});
     await page.waitForSelector('#manage_sec_credit',{visible:true,timeout:45000});
+    if(scale)await page.evaluate(()=>{
+        const body=document.querySelector('#credit_outstanding_body');
+        window.creditRender={batches:0};
+        const observer=new MutationObserver(records=>{
+            window.creditRender.batches+=records.filter(r=>r.addedNodes.length).length;
+            if(body.rows.length===1001){
+                window.creditRender.ready=performance.now();
+                observer.disconnect();
+            }
+        });
+        observer.observe(body,{childList:true});
+    });
     const shared = await read();
     assert.equal(shared.due,5);
     assert.equal(shared.canRemind,false);
     await page.waitForFunction(n=>document.querySelector('#credit_outstanding_body')?.textContent.includes(n),{},name);
+    if(scale){
+        const metrics=await page.evaluate(()=>{
+            const rows=document.querySelector('#credit_outstanding_body').rows;
+            const resource=performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/credit/outstanding')).pop();
+            return {count:rows.length,first:rows[0].cells[0].textContent,last:rows[rows.length-1].cells[0].textContent,
+                batches:window.creditRender.batches,afterResponseMs:Math.round(window.creditRender.ready-resource.responseEnd)};
+        });
+        console.log('STATE credit render',JSON.stringify(metrics));
+        assert.equal(metrics.count,1001);
+        assert.equal(metrics.first,'商店 1000');
+        assert.equal(metrics.last,name);
+        assert.equal(metrics.batches,1);
+    }
     const display = await find();
     assert.match(display.amount,/5\.00/);
     assert.ok(display.label && !display.remind);

@@ -1338,6 +1338,56 @@ test('active register and reprint share the outlet calendar, including nested sa
   assert.deepEqual(await rows.findOne(key), before);
 });
 
+test('credit list batches customer details and keeps mixed receipts scoped and ordered', async () => {
+  const Credit = require('../src/services/credit.service');
+  const credit = new Credit();
+  const { branchId, user } = await fixture();
+  const previous = [BaseModel.license, BaseModel.database];
+  const reader = await MongoClient.connect(mongo.getUri(), { monitorCommands: true });
+  try {
+    BaseModel.license = user.license;
+    BaseModel.database = reader.db(db.databaseName);
+    const scope = { license: user.license, branch_id: new ObjectId(branchId) };
+    const customers = Array.from({ length: 1001 }, (_, i) => ({
+      ...scope, _id: new ObjectId(), name: 'Shop ' + i, phone: 'test-' + i, creditLimit: i + 10,
+    }));
+    await db.collection('customers').insertMany(customers);
+    const sales = customers.map((c, i) => ({
+      ...scope, _id: new ObjectId(), customer_id: c._id, sale_process: 'Add',
+      payment_status: 'Partialy Paid', payment_pending: i + 1, sales_total: i + 2,
+      ...(i % 2 ? { _syncMeta: { src: 'remote' } } : {}),
+    }));
+    await db.collection('sales').insertMany(sales);
+    await db.collection('transaction').insertMany(sales.filter(s => !s._syncMeta).map(s => ({
+      ...scope, customer_id: s.customer_id, sale_id: String(s._id), pending: s.payment_pending,
+    })));
+    let lookups = 0;
+    reader.on('commandStarted', ({ command }) => {
+      if (command.find === 'customers') lookups++;
+    });
+    const start = performance.now();
+    const { data } = await credit.outstanding(branchId);
+    const elapsed = performance.now() - start;
+    const single = performance.now();
+    assert.equal(await credit.checkoutDue(customers[1000]._id), 1001);
+    console.log('Credit scale', data.length, 'customer queries', lookups, 'list ms', elapsed.toFixed(1),
+      'one balance ms', (performance.now() - single).toFixed(1));
+    assert.equal(data.length, 1001);
+    for (const [index, row] of data.entries()) {
+      const n = 1000 - index;
+      assert.equal(row.phone, 'test-' + n);
+      assert.equal(row.credit_limit, n + 10);
+      assert.equal(row.due, n + 1);
+      assert.equal(row.canRemind, n % 2 === 0);
+    }
+    assert.ok(lookups <= 3, 'customer reads must be batched');
+    assert.equal((await credit.outstanding(branchId, { minDue: 1000 })).data.length, 1);
+  } finally {
+    [BaseModel.license, BaseModel.database] = previous;
+    await reader.close();
+  }
+});
+
 test('synced credit informs the balance without creating a second reminder sender', async () => {
   const Credit = require('../src/services/credit.service');
   const credit = new Credit();

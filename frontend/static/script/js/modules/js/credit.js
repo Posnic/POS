@@ -72,19 +72,22 @@ PosnicPro.credit = {
         return;
       }
       var total = 0;
-      rows.forEach(function (r) {
+      var esc = PosnicPro.credit.esc;
+      var remind = esc(PosnicPro.i18n.t('lang_payment_reminder', 'Payment Reminder'));
+      var readOnly = esc(PosnicPro.i18n.t('lang_read_only', 'Read only'));
+      var prefix = esc(sign);
+      var html = rows.map(function (r) {
         total += Number(r.due) || 0;
-        body.append(
-          '<tr>' +
-            '<td>' + PosnicPro.credit.esc(r.name) + '</td>' +
-            '<td>' + PosnicPro.credit.esc(r.phone || '') + '</td>' +
-            '<td class="text-right text-danger">' + PosnicPro.credit.esc(sign) + (Number(r.due) || 0).toFixed(2) + '</td>' +
-            '<td class="text-center">' + (r.canRemind === true
-              ? '<button type="button" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + PosnicPro.credit.esc(r.customer_id) + '">' + PosnicPro.credit.esc(PosnicPro.i18n.t('lang_payment_reminder', 'Payment Reminder')) + '</button>'
-              : PosnicPro.credit.esc(PosnicPro.i18n.t('lang_read_only', 'Read only'))) + '</td>' +
-          '</tr>'
-        );
+        return '<tr>' +
+          '<td><bdi>' + esc(r.name) + '</bdi></td>' +
+          '<td><bdi dir="ltr">' + esc(r.phone || '') + '</bdi></td>' +
+          '<td class="text-right text-danger">' + prefix + (Number(r.due) || 0).toFixed(2) + '</td>' +
+          '<td class="text-center">' + (r.canRemind === true
+            ? '<button type="button" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + esc(r.customer_id) + '">' + remind + '</button>'
+            : readOnly) + '</td>' +
+          '</tr>';
       });
+      body.append(html.join(''));
       $('#credit_outstanding_total').text(sign + total.toFixed(2));
     });
   },

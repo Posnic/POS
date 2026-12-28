@@ -35,6 +35,9 @@ function makeCollection(seed = [], aggResult = null) {
   const docs = seed.map((d) => ({ ...d }));
   return {
     _docs: docs,
+    find(q) {
+      return { toArray: async () => docs.filter(d => matches(d, q)) };
+    },
     async findOne(q) {
       return docs.find((d) => matches(d, q)) || null;
     },
@@ -223,6 +226,16 @@ describe('CreditService reminders', () => {
     const second = await svc.runReminders(BRANCH, { now });
     expect(second.data.sent).toBe(0);
     expect(second.data.skipped).toBe(1);
+  });
+
+  test('bulk reminders skip read-only balances before any send attempt', async () => {
+    const db = reminderDb();
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ credit_settings: db.settings }));
+    svc.outstanding = jest.fn().mockResolvedValue({ data: [{ customer_id: CUST, canRemind: false }] });
+    const send = jest.spyOn(svc, 'sendReminder');
+    const result = await svc.runReminders(BRANCH, { dryRun: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(result.data).toMatchObject({ total: 1, skipped: 1, sent: 0 });
   });
 
   test('runReminders does nothing when reminders are off', async () => {

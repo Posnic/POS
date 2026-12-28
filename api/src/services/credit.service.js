@@ -463,18 +463,30 @@ class CreditService {
     const minimum = Math.max(0, Number(minDue) || 0);
 
     const custCol = db.collection('customers');
+    // The balance query determines membership and order. Only fetch contact
+    // fields for the customers above the threshold, in bounded batches.
+    const eligible = grouped.filter(row => round2(row.due) > minimum);
     const list = [];
-    for (const g of grouped) {
-      if (round2(g.due) <= minimum) continue;
-      const cust = await custCol.findOne({ _id: g._id, license: BaseModel.license });
-      list.push({
-        customer_id: g._id,
-        name: g.name || (cust && cust.name) || '',
-        phone: (cust && cust.phone) || '',
-        due: round2(g.due),
-        canRemind: g.canRemind === true,
-        credit_limit: (cust && Number(cust.creditLimit)) || 0,
-      });
+    const batchSize = 500;
+    const key = id => typeof id + ':' + String(id);
+    for (let offset = 0; offset < eligible.length; offset += batchSize) {
+      const batch = eligible.slice(offset, offset + batchSize);
+      const contacts = await custCol.find(
+        { license: BaseModel.license, _id: { $in: batch.map(row => row._id) } },
+        { projection: { name: 1, phone: 1, creditLimit: 1 } }
+      ).toArray();
+      const byId = new Map(contacts.map(cust => [key(cust._id), cust]));
+      for (const row of batch) {
+        const cust = byId.get(key(row._id));
+        list.push({
+          customer_id: row._id,
+          name: cust?.name || row.name || '',
+          phone: cust?.phone || '',
+          due: round2(row.due),
+          canRemind: !!cust && row.canRemind === true,
+          credit_limit: Number(cust?.creditLimit) || 0,
+        });
+      }
     }
     return { status: true, data: list, message: 'Outstanding customers' };
   }
@@ -604,6 +616,10 @@ class CreditService {
     let failed = 0;
     let skipped = 0;
     for (const c of customers) {
+      if (!c.canRemind) {
+        skipped += 1;
+        continue;
+      }
       // once per customer per day
       const already = await remCol.findOne({
         customer_id: oid(c.customer_id),
