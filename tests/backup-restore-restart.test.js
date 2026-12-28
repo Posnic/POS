@@ -60,4 +60,3 @@ test('connected or failed restore never requests a restart', async () => {
     assert.equal(ctx.restart, undefined);
   }
 });
-
