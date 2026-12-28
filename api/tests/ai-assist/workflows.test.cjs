@@ -55768,6 +55768,27 @@ test('customer match review groups exact contacts without exposing contacts or m
   if(process.env.MATCH_PROOF)fs.writeFileSync(process.env.MATCH_PROOF,JSON.stringify({records,runs,refused,empty},null,2));
 });
 
+test('cashier metric guidance keeps the unit and respects staff access',async()=>{
+  cloud=false;
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  for(const [question,pattern] of [
+    ['Show average bill by employee',/each currency/],
+    ['Compare receipts per selling day by employee',/days they made sales/],
+    ['How many bills did each cashier process per hour?',/hours worked after breaks/],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.link,'#/sales',r.answer);
+    assert.match(r.answer,pattern);
+    assert(!r.cloud_offer&&!r.presentation&&!r.action);
+  }
+  const denied=await post('ask',{question:'Show average bill by employee'},{bearer:staffToken});
+  assert.match(denied.answer,/access/);
+  assert(!denied.link&&!denied.presentation);
+  const {cashierMetric}=require('../../src/services/ai-assist-team-metrics');
+  for(const question of ['Average bill for Maya','Average bill for the whole outlet','Refund one bill per cashier','How many bills per hour by cashier excluding cash?','Show average bill per employee for Maya','Pay each cashier per hour','Bills per day by customer'])
+    assert.equal(cashierMetric(question),undefined,question);
+});
+
 test('cashier comparisons reconcile discounted bills and active outlet days by currency', async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales');
@@ -55823,6 +55844,37 @@ test('cashier comparisons reconcile discounted bills and active outlet days by c
     assert.deepEqual(reply.presentation.rows.map(r=>r.slice(5)),[[2,'4.00','0.50'],[2,'7.50','0.27'],[1,'7.50','0.13']]);
     timed.push({question,reply});
   }
+  const dailyQuestions=['How many bills does each cashier handle per day last month?',
+    'Compare receipts per selling day by employee last month','How many receipts per day by cashier last month?'];
+  for(const q of dailyQuestions){
+    const actual=await ask(q);
+    assert.equal(actual.intent,'cashier_comparison',q+' '+actual.answer);
+    assert.deepEqual(actual.presentation.rows,runs[2].reply.presentation.rows);
+    assert.match(actual.answer,/Mira.*1.50.*selling day/);
+    assert.match(actual.answer,/Ravi.*2.00.*selling day/);
+    assert.match(actual.answer,/Ravi .*KWD.*1\.00 bill per selling day/);
+    assert.ok(actual.answer.split('\n').length<=3);
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
+  for(const q of ['What is the average bill by cashier last month?','Show me the average bill per employee last month']){
+    const actual=await ask(q);
+    assert.equal(actual.intent,'cashier_comparison',q+' '+actual.answer);
+    assert.match(actual.answer,/Mira.*INR 33.33/);
+    assert.match(actual.answer,/Ravi.*INR 60.01/);
+    assert.match(actual.answer,/Ravi.*KWD 1.235/);
+  }
+  const daily=await ask(dailyQuestions[0]);
+  const filtered=await post('ask',{conversation_id:daily.conversation_id,question:'Just Mira'});
+  assert.deepEqual(filtered.presentation?.rows,[runs[2].reply.presentation.rows[0]],filtered.answer);
+  const allDaily=await post('ask',{conversation_id:filtered.conversation_id,question:'All time'});
+  assert.equal(allDaily.presentation?.columns.at(-1),'Bills per day',allDaily.answer);
+  assert.equal(allDaily.period,'all_time');
+  const byHour=await ask('How many bills did each cashier process per hour last month?');
+  assert.deepEqual(byHour.presentation?.rows,timed[0].reply.presentation.rows,byHour.answer);
+  assert.match(byHour.answer,/Mira.*0.50.*hour/);
+  const just=await post('ask',{conversation_id:byHour.conversation_id,question:'Just Ravi'});
+  assert.equal(just.presentation?.rows.length,2,just.answer);
+  assert.match(just.answer,/Ravi.*0.27.*hour/);
   const hourly=await ask(hourlyQuestion);
   assert.deepEqual(hourly.presentation?.rows,timed[0].reply.presentation.rows);
   await shifts.updateOne({_id:times[0]._id},{$set:{break_minutes:20}});
