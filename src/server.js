@@ -387,7 +387,14 @@ module.exports = async function startServer(options = {}) {
     app.locals.extensionSafeMode = !!app.locals.extensionSafeReason;
     try {
       const result = await require(path.join(apiPath, 'src/services/extension-package-loader'))
-        .initializeInstalledExtensions({ db: mongoose.connection.db, safeMode: app.locals.extensionSafeMode });
+        .initializeInstalledExtensions({
+          db: mongoose.connection.db,
+          safeMode: app.locals.extensionSafeMode,
+          desktopPolicy: fs.existsSync(path.join(electronApp.getPath('userData'), '.setup-review'))
+            ? 'setup'
+            : process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' ? 'paired'
+            : process.env.POSNIC_EXTENSION_KIT_DIR ? 'kit' : 'unconfigured',
+        });
       app.locals.releaseExtensionRuntime = result.release;
       for (const failure of result.failures)
         console.error('[EXTENSIONS] Package not activated:', failure.id || 'configuration', failure.code);

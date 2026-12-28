@@ -15,6 +15,7 @@ function configuration() {
     throw Object.assign(new Error('extension_install_not_configured'), { status: 409 });
   return { root, publicKey };
 }
+const startupHolds = new Map();
 function file(root) {
   return path.join(root, '.activation-request.json');
 }
@@ -106,6 +107,7 @@ function persist(root, request) {
   }
   try {
     fs.linkSync(temporary, file(root));
+    startupHolds.delete(root);
   } finally {
     fs.unlinkSync(temporary);
   }
@@ -123,6 +125,7 @@ function cancel({ root, scope }) {
     throw Object.assign(new Error('extension_install_scope_mismatch'), { status: 403 });
   assertCancellable(root, request);
   fs.unlinkSync(file(root));
+  startupHolds.delete(root);
 }
 async function checkSource(db, scope, id, packageDigest, required = false) {
   const filter = require('./extension-access').key(scope, { id });
@@ -176,11 +179,12 @@ async function reviewPending(db, root, request) {
       const decision = row.pendingAccessConsent?.archiveReview;
       if (decision) review.checkReceipt(root, request, decision);
     }
+    return startupHolds.get(root);
   } catch {
     return 'review-required';
   }
 }
-async function apply({ root, publicKey, db }) {
+async function apply({ root, publicKey, db, desktopPolicy }) {
   const request = read(root);
   if (!request) return null;
   validate(request);
@@ -199,6 +203,7 @@ async function apply({ root, publicKey, db }) {
     await require('./extension-device-policy').assertPinned(db, request, request);
   await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
+    desktopPolicy,
     root,
     publicKey,
     db,
@@ -208,8 +213,18 @@ async function apply({ root, publicKey, db }) {
     sharedPlan: request.sharedPlan,
     rollbackFrom: request.rollbackFrom,
     enableScopes: [{ license: request.license, branchId: request.branchId }],
+  }).catch((error) => {
+    const hold = {
+      extension_assignment_changed: 'review-required',
+      extension_assignment_offline: 'waiting-network',
+      extension_assignment_kit_unavailable: 'waiting-kit',
+      extension_assignment_setup_pending: 'waiting-setup',
+    }[error.code];
+    if (hold) startupHolds.set(root, hold);
+    throw error;
   });
   fs.unlinkSync(file(root));
+  startupHolds.delete(root);
   return result;
 }
 module.exports = {

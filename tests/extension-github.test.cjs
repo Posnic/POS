@@ -465,7 +465,65 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(queue.read(root), null);
   assert.equal(await assignment(4), 'needs-approval');
   await accept(await post('assignments', { id }));
-  await queue.apply({ ...options, db });
+  const latest = {
+    ...row,
+    branchId: String(other),
+    revision: 3,
+    mode: 'optional',
+    ownerRevision: 4,
+    ownerAssigned: true,
+  };
+  const loader = require('../api/src/services/extension-package-loader');
+  t.mock.method(feed, 'configuration', () => source);
+  let remote,
+    checks = 0;
+  t.mock.method(global, 'fetch', async (url, init) => {
+    checks++;
+    assert.equal(String(url), origin + 'assignments');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.redirect, 'error');
+    assert.ok(init.signal);
+    if (!remote) throw Error('offline');
+    return Response.json({ assignments: remote });
+  });
+  const boot = async (extra = {}) => {
+    const result = await loader.initializeInstalledExtensions({
+      ...options,
+      db,
+      desktopPolicy: 'paired',
+      ...extra,
+    });
+    result.release?.();
+    return result;
+  };
+  assert.equal((await boot({ safeMode: true })).safeMode, true);
+  assert.equal(
+    (await boot({ desktopPolicy: 'setup' })).failures[0].code,
+    'extension_assignment_setup_pending'
+  );
+  assert.equal(checks, 0);
+  assert.equal((await boot()).failures[0].code, 'extension_assignment_offline');
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'waiting-network');
+  for (const stale of [
+    [],
+    [{ ...latest, ownerRevision: 5, ownerAssigned: false }],
+    [{ ...latest, branchId: String(branchId) }],
+    [{ ...latest, catalogue: null }],
+    [latest, latest],
+  ]) {
+    remote = stale;
+    assert.equal((await boot()).failures[0].code, 'extension_assignment_changed');
+    assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
+    assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+  }
+  remote = [latest];
+  assert.deepEqual((await boot()).loaded, [id]);
+  assert.equal(queue.read(root), null);
+  const count = checks;
+  remote = null;
+  assert.deepEqual((await boot()).loaded, [id]);
+  assert.equal(checks, count);
+  require('../api/src/services/extension-runtime').clear();
   const active = await db
     .collection('extension_installations')
     .findOne({ ...key, branch_id: till.branchId });
@@ -583,6 +641,21 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
   );
   const service = require('../api/src/services/extension-device-policy');
   const review = await service.review(db, scope, id);
+  const grants = [{ row: { license, branch_id: branchId }, grant: review }];
+  await service.verifyStartup(db, review, grants, 'kit');
+  write({ assignments: [{ ...row, revision: 4, mode: 'optional' }] });
+  await assert.rejects(service.verifyStartup(db, review, grants, 'kit'), {
+    code: 'extension_assignment_changed',
+  });
+  write({ license: String(new ObjectId()) });
+  await assert.rejects(service.verifyStartup(db, review, grants, 'kit'), {
+    code: 'extension_assignment_kit_unavailable',
+  });
+  write({ expiresAt: Date.now() - 1 });
+  await assert.rejects(service.verifyStartup(db, review, grants, 'kit'), {
+    code: 'extension_assignment_kit_unavailable',
+  });
+  write();
   await db
     .collection('extension_device_assignments')
     .updateOne({ extensionId: id }, { $set: { kitExpiresAt: Date.now() - 1 } });

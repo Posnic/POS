@@ -20,6 +20,17 @@ A paired till reuses a staged package only when the branch assignment still poin
 
 An offline till cannot learn about a remote change until it receives a new policy or kit. Previously recorded permissions that predate assignment tracking retain their existing compatibility checks.
 
+## Restart with a queued assignment
+
+A new desktop activation for an assigned package checks the current assignment before beginning a version switch. This happens before the background sync starts. The till checks the branch, policy and shop revisions, ZIP, catalogue signature and host compatibility. It uses one assignment request even when several branches share the queue.
+
+- **Paired till**. Allow up to three seconds for the Gateway assignment request. If pairing or connectivity is unavailable, keep using the currently installed version. Reconnect and restart Posnic to retry. A routine offline launch with nothing queued needs no activation request.
+- **Standalone till**. Keep the signed setup kit in place through restart. The till rechecks its signed policy, expiry, target and catalogue locally. If the kit is unavailable, restore it and restart. An updated assignment requires a new review.
+- **Setup pending**. Finish setup and configure the extension source before restarting. Safe mode skips the queue.
+- **Withdrawn or changed assignment**. Cancel the queued installation or withdraw the affected branch approval. Refresh the assignments and review the current version. Reconnecting alone never authorizes a changed assignment.
+
+These checks apply to new assignment approvals. They do not initiate a download or provider operation. Existing installations, independent ZIP uploads and recovery of a switch that already started retain their existing behavior.
+
 ## Review or dismiss a recommendation
 
 Open **Extensions → Install or update** on the paired till. A recommendation is optional. Receiving, dismissing or restoring it does not download the package, create an installation or grant access.

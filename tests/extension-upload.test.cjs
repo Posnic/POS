@@ -4,9 +4,10 @@ test('queued installation explains a real restart instead of closing to tray', a
   const w = dom.window;
   try {
     w.$ = () => ({hide(){}, show(){}});
+    let queueStatus;
     w.PosnicPro = {HideSideBarModal(){}, local:{get:()=> 'branch'}, request(p,ok){
       ok(p.url.endsWith('/installation/status')
-        ? {available:true,busy:true,pending:{id:'example.test',version:'1.0.0'}}
+        ? {available:true,busy:true,queueStatus,pending:{id:'example.test',version:'1.0.0'}}
         : {canManage:true,extensions:[]});
     }};
     w.eval(fs.readFileSync('frontend/static/script/js/modules/js/extensions.js','utf8'));
@@ -16,6 +17,17 @@ test('queued installation explains a real restart instead of closing to tray', a
     assert.match(text, /choose Restart App/);
     assert.match(text, /Clicking X only hides Posnic/);
     assert.doesNotMatch(text, /close Posnic and reopen/);
+    for (const [hold,expected] of [
+      ['waiting-network',/Waiting for assignment confirmation/],
+      ['waiting-kit',/Restore a valid signed kit/],
+      ['waiting-setup',/Finish setting up this till/],
+    ]) {
+      queueStatus=hold;
+      await w.PosnicPro.extensions.showDataTablePage('installation');
+      const message=w.document.getElementById('extensions_content').textContent;
+      assert.match(message,expected);
+      assert.doesNotMatch(message,/ready to install/);
+    }
     assert.ok([...w.document.querySelectorAll('button')].some(b=>b.textContent==='Cancel queued installation' && !b.disabled));
   } finally {w.close();}
 });

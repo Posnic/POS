@@ -52,6 +52,7 @@ async function activateStagedVersion({
   enableScopes = [],
   capabilities = runtime.capabilities,
   afterPointer,
+  desktopPolicy,
   requestedByShop = false,
   sharedPlan,
   rollbackFrom,
@@ -272,6 +273,15 @@ async function activateStagedVersion({
       );
     }
     if (!resuming) {
+      if (desktopPolicy)
+        await require('./extension-device-policy').verifyStartup(
+          db,
+          targetDescriptor,
+          consentRows.filter(
+            ({ row, grant }) => grant === row.pendingAccessConsent && grant.assignment
+          ),
+          desktopPolicy
+        );
       // Check each new grant before switching the host, leaving existing and
       // offline installations alone. A journal already in progress must finish.
       for (const { row, grant } of consentRows) {

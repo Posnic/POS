@@ -181,6 +181,12 @@
         note.textContent = "An interrupted installation needs recovery. Restart Posnic to resume it before changing approvals.";
         return;
       }
+      if (state.queueStatus === "waiting-network")
+        note.textContent = "Waiting for assignment confirmation. Check the till’s connection and pairing, then restart Posnic. The queued version has not been applied.";
+      if (state.queueStatus === "waiting-kit")
+        note.textContent = "The offline setup kit could not be verified. Restore a valid signed kit and restart Posnic.";
+      if (state.queueStatus === "waiting-setup")
+        note.textContent = "Finish setting up this till and its extension source, then restart Posnic to confirm the assignment.";
       if (state.queueStatus === "review-required") {
         note.textContent = "Release approval changed or could not be verified. Check the till assignment and review status. The queued version has not been applied. " +
           (state.withdrawal ? "Withdraw your approval and review the release again." : "Cancel the queued installation and review the release again.");

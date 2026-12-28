@@ -144,6 +144,7 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
 async function initializeInstalledExtensions({
   db,
   safeMode = false,
+  desktopPolicy,
   root = process.env.POSNIC_EXTENSIONS_ROOT,
   publicKey = process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
     (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&
@@ -158,7 +159,7 @@ async function initializeInstalledExtensions({
   const queueFailures = [];
   if (db) {
     try {
-      await require('./extension-install-queue').apply({ root, publicKey, db });
+      await require('./extension-install-queue').apply({ root, publicKey, db, desktopPolicy });
     } catch (error) {
       queueFailures.push({ code: error.code || error.message });
     }

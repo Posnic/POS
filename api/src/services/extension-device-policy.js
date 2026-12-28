@@ -399,16 +399,8 @@ async function connectorState(db, row, state, observe) {
     return 'unknown';
   }
 }
-async function sync(db, fetcher = fetch, observe) {
-  if (
-    process.platform !== 'win32' ||
-    process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1' ||
-    !process.env.POSNIC_EXTENSION_CLOUD_CONFIG
-  )
-    return;
-  const source = feed.configuration();
-  if (!source.authorization) return;
-  const config = queue.configuration();
+
+function gatewayRequest(source, fetcher, timeout) {
   const base = new URL(source.authorization.url);
   if (
     base.protocol !== 'https:' ||
@@ -423,13 +415,15 @@ async function sync(db, fetcher = fetch, observe) {
     authorization: 'Bearer ' + source.authorization.token,
     'content-type': 'application/json',
   };
-  const request = (name, options) =>
+  return (name, options) =>
     fetcher(new URL('/v1/extension-releases/' + name, base), {
       headers,
       redirect: 'error',
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeout),
       ...options,
     });
+}
+async function readAssignments(request) {
   const response = await request('assignments', { method: 'GET' });
   if (!response.ok) throw Error('policy_unavailable');
   const chunks = [];
@@ -441,6 +435,95 @@ async function sync(db, fetcher = fetch, observe) {
   }
   const { assignments } = JSON.parse(Buffer.concat(chunks));
   if (!Array.isArray(assignments) || assignments.length > 500) throw Error('policy_limit');
+  return assignments;
+}
+
+// A paired till may have been offline when a shop withdrew a queued assignment.
+// Only read the latest policy here. Sync, reporting and downloads run after startup.
+async function verifyStartup(db, target, grants, mode) {
+  if (!grants.length) return;
+  const fail = (code) => {
+    throw Object.assign(new Error(code), { code, status: 409 });
+  };
+  let assignments, source;
+  const paired = mode === 'paired';
+  if (paired) {
+    try {
+      source = feed.configuration();
+      if (!source.authorization) throw Error('missing_pairing');
+      assignments = await readAssignments(gatewayRequest(source, fetch, 3000));
+    } catch {
+      fail('extension_assignment_offline');
+    }
+  } else if (mode === 'kit') {
+    try {
+      const first = grants[0].row;
+      const policy = await require('./extension-offline-kit').readPolicy(db, {
+        license: first.license,
+        branchId: first.branch_id,
+      });
+      assignments = policy.assignments.filter(
+        (item) => item.license === policy.license && item.branchId === policy.branchId
+      );
+      source = policy.config;
+    } catch {
+      fail('extension_assignment_kit_unavailable');
+    }
+  } else fail('extension_assignment_setup_pending');
+  for (const { row, grant } of grants) {
+    const candidates = assignments.filter(
+      (item) =>
+        item?.license === String(row.license) &&
+        item.branchId === String(row.branch_id) &&
+        item.extensionId === target.id
+    );
+    const item = candidates[0];
+    if (
+      candidates.length !== 1 ||
+      !validRevision(item) ||
+      !matchesAssignment({ ...item, branch_id: item.branchId }, grant.assignment) ||
+      item.releaseId !== grant.archiveReview?.sha256
+    )
+      fail('extension_assignment_changed');
+    let entry;
+    try {
+      entry = feed
+        .verify(item.catalogue, source.publicKey)
+        .extensions.find(
+          (e) => e.id === target.id && e.version === target.version && e.sha256 === item.releaseId
+        );
+    } catch {
+      fail('extension_assignment_changed');
+    }
+    if (
+      !entry ||
+      !semver.satisfies(
+        process.env.POSNIC_DESKTOP_VERSION || require('../../package.json').version,
+        entry.posnicVersions
+      ) ||
+      (paired
+        ? entry.url !==
+          new URL(
+            '/v1/extension-releases/' + target.id + '/' + item.releaseId + '/bundle',
+            source.authorization.url
+          ).href
+        : entry.allowOfflineKit !== true)
+    )
+      fail('extension_assignment_changed');
+  }
+}
+async function sync(db, fetcher = fetch, observe) {
+  if (
+    process.platform !== 'win32' ||
+    process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1' ||
+    !process.env.POSNIC_EXTENSION_CLOUD_CONFIG
+  )
+    return;
+  const source = feed.configuration();
+  if (!source.authorization) return;
+  const config = queue.configuration();
+  const request = gatewayRequest(source, fetcher, 15000);
+  const assignments = await readAssignments(request);
   for (const row of assignments) {
     try {
       const state = await reconcile(db, row, { ...source, fetcher }, config);
@@ -512,4 +595,5 @@ module.exports = {
   sync,
   assertPinned,
   assertAssignment,
+  verifyStartup,
 };

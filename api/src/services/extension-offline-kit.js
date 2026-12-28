@@ -14,7 +14,7 @@ const policy = require('./extension-device-policy');
 function check(value) {
   if (!value) throw Error('offline_kit_invalid');
 }
-async function provision(db, scope) {
+async function readPolicy(db, scope) {
   const directory = process.env.POSNIC_EXTENSION_KIT_DIR;
   const keyFile = process.env.POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE;
   check(path.isAbsolute(directory || '') && path.isAbsolute(keyFile || ''));
@@ -54,6 +54,13 @@ async function provision(db, scope) {
     await db.collection('branches').findOne({ _id: target.branch_id, license: target.license })
   );
   check(Array.isArray(assignments) && assignments.length && assignments.length <= 20);
+  return { assignments, config, directory, target, license, branchId, expiresAt };
+}
+async function provision(db, scope) {
+  const { assignments, config, directory, target, license, branchId, expiresAt } = await readPolicy(
+    db,
+    scope
+  );
   const seen = new Set(),
     bundles = new Map();
   let total = 0;
@@ -119,4 +126,4 @@ async function provision(db, scope) {
   }
   return results;
 }
-module.exports = { provision };
+module.exports = { provision, readPolicy };
