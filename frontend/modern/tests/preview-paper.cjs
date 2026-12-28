@@ -43,7 +43,29 @@ module.exports=async function previewPaper(page,{db}){
         const region=document.querySelector('.sandbox-receipt section');
         return region.scrollTop>0 && region.scrollTop+region.clientHeight>=region.scrollHeight-1;
     });
-    await printProof(page,folder+'/paper.pdf');
+    const file=folder+'/paper.pdf';
+    await printProof(page,file);
+    // Inspect actual printed pages. Screen layout cannot prove header repetition.
+    const api=require('node:module').createRequire(require('node:path').resolve(__dirname,'../../../api/package.json'));
+    const {PDFParse}=api('pdf-parse');
+    const pdf=new PDFParse({data:fs.readFileSync(file)});
+    try {
+        const {pages}=await pdf.getText();
+        assert.ok(pages.length>=2);
+        const bill=(await sales.findOne({})).sales_id;
+        for(const sheet of pages){
+            assert.ok(sheet.text.includes('#'+bill),'Missing receipt number on sheet '+sheet.num);
+            assert.match(sheet.text,/Test Bakery · Sandbox/);
+            assert.doesNotMatch(sheet.text,/Preview|Sale recorded/);
+        }
+        const printed=pages.map(sheet=>sheet.text).join('\n');
+        assert.deepEqual(printed.match(/Roll-\d+/g),records.map(row=>row.name.slice(0,7)));
+        assert.equal(printed.match(/Sale total/g)?.length,1);
+        assert.match(pages.at(-1).text,/Sale total\s*₹960[.]00/);
+        console.log('STATE verified all item rows and repeated receipt number on',pages.length,'sheets');
+    } finally {
+        await pdf.destroy();
+    }
     await key('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     assert.equal(await sales.countDocuments(),1);

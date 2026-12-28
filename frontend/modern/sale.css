@@ -2645,10 +2645,17 @@
     }
     /* Keep the shop (including Sandbox) and bill number on paper. */
     .modern-sale .sandbox-receipt[open] {
-        padding: 3mm min(4mm, 4%); box-sizing:border-box; max-width:125mm; margin-inline:auto;
+        padding: 0 min(4mm, 4%) 3mm; box-sizing:border-box; max-width:125mm; margin-inline:auto;
     }
-    .modern-sale .sandbox-receipt > :is(h2,p) { text-align:center; }
-    .modern-sale .sandbox-receipt > :is(h2,p) > span { display:none; }
+    /* Let the print engine reserve space for the same bill on every sheet. */
+    .modern-sale .sandbox-receipt[open][data-verified-print] {
+        display:table; table-layout:fixed; width:100%; border-spacing:0;
+    }
+    .modern-sale .sandbox-receipt .receipt-heading {
+        display:table-header-group; break-inside:avoid; text-align:center;
+    }
+    .modern-sale .sandbox-receipt .receipt-heading h2 { padding-block-start:3mm; }
+    .modern-sale .sandbox-receipt .receipt-heading > :is(h2,p) > span { display:none; }
     .modern-sale .sandbox-receipt dl + dl { border-color:currentColor; }
     .modern-sale .sandbox-receipt dl > div { column-gap:2mm; }
     @media (max-width:85mm) {
