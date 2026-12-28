@@ -640,13 +640,13 @@ PosnicPro.sales.view = {
                         $('.page_loader,#osk-container,#clearSaleButton,.return_discount_show').hide();
                         if (PosnicPro.sales && PosnicPro.sales.syncActionTooltips) { PosnicPro.sales.syncActionTooltips(); }
                         $('.page-title-box,#sales_new_item_name,#sales_new,#closeSaleButton,.return_discount_hide').show();
-                        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+                        $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
                     }
                     // As an additional safeguard, if this edit page was reached via
                     // the dedicated KOT route (#/kotsales/{id}/edit), always show
                     // "Update" on the primary button so it never falls back to "Save".
                     if (typeof isKotEditRoute !== 'undefined' && isKotEditRoute) {
-                            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+                            $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
                     }
                     $("#tax").prop('disabled', false);
                     //                    $(".changeSalesBtnText").text(PosnicPro.i18n.t('lang_refresh_title', 'Update'));

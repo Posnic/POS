@@ -237,6 +237,7 @@ module.exports=async(page,{db},reload=false)=>{
                             const b=el.getBoundingClientRect();
                             return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
                         }));
+                        if(process.argv.includes('--arabic-tender'))await module.exports.checkTenderLanguage(page);
                         await snap('corrected-tender');
                         if(process.argv.includes('--arabic-tender')){
                             const hint=await page.$eval(drawer+' .lang_alt_1_9_to_focus_a_payment_method_space_to',el=>el.innerText);
@@ -561,4 +562,40 @@ module.exports=async(page,{db},reload=false)=>{
         try{await restoreRoster?.();}
         finally{await channel.send('Fetch.disable');await channel.detach();}
     }
+};
+
+// Change only presentation while cash is already in the drawer.
+module.exports.checkTenderLanguage=async page=>{
+    const assertLabels=async(status,action)=>{
+        const labels=await page.evaluate(()=>['#payment_status_label','#save_btn .changeSalesBtnText']
+            .map(sel=>document.querySelector(sel).textContent.trim()));
+        assert.deepEqual(labels,[status,action]);
+    };
+    await assertLabels('مدفوعة','حفظ');
+    await page.focus('#tendered_amount');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.type('100');
+    const draft=()=>page.evaluate(()=>({
+        amount:document.querySelector('#tendered_amount').value,
+        paid:document.querySelector('#unpaid_payment_toggle').checked,
+        seller:PosnicPro.sales.seller.value(),
+        total:document.querySelector('#grand_total').value
+    }));
+    const saved=await draft();
+    assert.equal(Number(saved.amount),100);
+    assert.equal(saved.paid,true);
+    assert.equal(saved.seller,'QA0592');
+    for(const [language,status,action] of [['en','Paid','Save'],['ar','مدفوعة','حفظ']]){
+        // A hidden desktop webview may release the remote Promise. Observe
+        // the actual redraw before checking the payment fields.
+        await page.evaluate(code=>{ PosnicPro.i18n.change(code); },language);
+        await page.waitForFunction((state,label)=>document.querySelector('#payment_status_label')?.textContent.trim()===state &&
+            document.querySelector('#save_btn .changeSalesBtnText')?.textContent.trim()===label,
+            {timeout:20000,polling:100},status,action);
+        await assertLabels(status,action);
+        assert.deepEqual(await draft(),saved);
+    }
+    console.log('Arabic, English, Arabic paid and save labels preserved 100 tendered, total and seller');
 };

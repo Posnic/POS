@@ -159,7 +159,7 @@ PosnicPro.sales = {
         /* The words are the same call either way; only the type sizes below
            still depend on the language. */
         $("#sales-text-change").html('<lang class="lang_new_sale">New sale</lang>');
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+        $('.changeSalesBtnText').html('<lang class="lang_save_title">Save</lang>');
         if (PosnicPro.i18n.is('ta')) {
             $('.payment_detail').addClass('tm_payment');
             $('.sales_new_class th').addClass('tm_fontsize');
@@ -1902,7 +1902,7 @@ PosnicPro.sales = {
             var return_line_total = updateReturnLineTotal + addSalesReturnTaxValue;
             //            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_return_title', 'Return'));
             $('.salesBalanceAmount').hide();
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_action_return_sale_btn', 'Return'));
+            $('.changeSalesBtnText').html('<lang class="lang_action_return_sale_btn">Return</lang>');
             $('#closeSaleButton').show();
             $("#return_disc").css("display", "none");
             $('#sales_new_customer_name').val(PosnicPro.sales.EditRecentSaleParams.customer_name);
@@ -2594,7 +2594,7 @@ PosnicPro.sales = {
 
         // In payment-only flow (from unpaid payment toggle), label the main action as 'Pay'
         if (PosnicPro.sales.paymentOnlyMode === true) {
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_pay_2', 'Pay'));
+            $('.changeSalesBtnText').html('<lang class="lang_pay_2">Pay</lang>');
         }
 
         var isKotPaymentOnlyFlow = (PosnicPro.sales.kotPaymentMode === true &&
@@ -5856,7 +5856,7 @@ PosnicPro.sales.editSale = {
                     }
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
                     PosnicPro.sales.salesId = '';
-                    $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+                    $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
 
     
                     // Cache proceeded KOT sale ids locally so Sales History can
@@ -8290,9 +8290,9 @@ PosnicPro.sales.setSaleDefaults = function () {
     }
 
     if (isKotEditFlow) {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+        $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
     } else {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+        $('.changeSalesBtnText').html('<lang class="lang_save_title">Save</lang>');
     }
 
     $('#sales_new_item_name').focus();
@@ -8366,9 +8366,9 @@ PosnicPro.sales.setDefaults = function () {
     }
 
     if (isKotEditFlow) {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+        $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
     } else {
-        $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+        $('.changeSalesBtnText').html('<lang class="lang_save_title">Save</lang>');
     }
 
     $('#discount_sale_amount,#tax').text('0.00');
@@ -9940,7 +9940,7 @@ PosnicPro.sales.recentMenu = {
             // For all KOT edit screens (including kotorder/{id}/edit and
             // kotsales/{id}/edit), always show "Update" as the primary
             // action label.
-                $(".changeSalesBtnText").text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+                $(".changeSalesBtnText").html('<lang class="lang_updatebtn_title">Update</lang>');
 
             // And use the *current* date/time as the updated date instead of
             // the original sale date when we are in a KOT edit flow.
@@ -9974,7 +9974,7 @@ PosnicPro.sales.recentMenu = {
                 }
             });
 
-                $(".changeSalesBtnText").text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+                $(".changeSalesBtnText").html('<lang class="lang_save_title">Save</lang>');
 
             $('#closeSaleButton').hide();
             PosnicPro.collapseMenuForWorkspace();
@@ -14399,21 +14399,23 @@ function updatePaymentStatusLabel() {
     const isPaid = $('#unpaid_payment_toggle').is(':checked');
     const customerPartialBalance = $('#sales_new_customer_partial_balance').val();
     
-    let statusText = 'Unpaid';
+    // Static English markup lets the language observer restore the current
+    // state on a live switch. Never insert translated text as HTML.
+    let statusLabel = '<lang class="lang_unpaid">Unpaid</lang>';
     let statusClass = 'text-warning';
     
     if (isPaid) {
         if (customerPartialBalance === 'Partial') {
-            statusText = 'Partially Paid';
+            statusLabel = '<lang class="lang_partially_paid_2">Partially paid</lang>';
             statusClass = 'text-info';
         } else {
-            statusText = 'Paid';
+            statusLabel = '<lang class="lang_paid">Paid</lang>';
             statusClass = 'text-success';
         }
     }
     
     $('#payment_status_label')
-        .text(statusText)
+        .html(statusLabel)
         .removeClass('text-success text-warning text-info')
         .addClass(statusClass);
 }
@@ -14478,7 +14480,7 @@ PosnicPro.kotsales.showEdit = function (id) {
     // primary action button label is shown as "Update" instead of "Save".
     // This keeps the UI consistent with other edit flows.
     if (typeof $ !== 'undefined') {
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+            $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
     }
 
     // Now close any open sidebars/overlays (such as the KOT table
@@ -14507,7 +14509,7 @@ PosnicPro.sales.ensureKotEditButtonLabel = function () {
 
     /* No branch: t() already answers "Update" in English, so asking the
        language first only gave two ways to say the same thing. */
-    $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+    $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
 };
 
 // Run the KOT edit label helper on page load and whenever

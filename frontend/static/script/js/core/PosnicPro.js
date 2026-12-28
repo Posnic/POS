@@ -565,9 +565,9 @@ PosnicPro = {
         }
 
         if (isKotEditFlow) {
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_updatebtn_title', 'Update'));
+            $('.changeSalesBtnText').html('<lang class="lang_updatebtn_title">Update</lang>');
         } else {
-            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+            $('.changeSalesBtnText').html('<lang class="lang_save_title">Save</lang>');
         }
 
     },

@@ -64,6 +64,49 @@ const TA = {
   lang_blank: '   ',
 };
 
+test('changing language preserves the current tender status and action', async () => {
+  const dom = page('<input type="checkbox" id="unpaid_payment_toggle"><input id="sales_new_customer_partial_balance">'
+    + '<span id="payment_status_label"></span><span class="changeSalesBtnText"></span>');
+  const $ = require('jquery')(dom.window);
+  const ar = require('../languages/ar.json');
+  const { PosnicPro } = loadI18n(dom, ar);
+  const i18n = PosnicPro.i18n;
+  const observer = i18n.watch(dom.window.document.body);
+  try {
+    const source = fs.readFileSync(path.resolve(path.dirname(CORE), '../modules/js/sales.js'), 'utf8');
+    const status = source.match(/function updatePaymentStatusLabel\(\) \{[\s\S]*?\n\}/)[0];
+    const update = new Function('$', status + '\nupdatePaymentStatusLabel();');
+    const actions = [...new Set(source.split('\n').map(line => line.trim())
+      .filter(line => line.startsWith("$(") && line.includes('.changeSalesBtnText')))];
+    const tested = new Set();
+    for (const action of actions) {
+      for (const [paid, partial, key, fallback] of [
+        [false, '', 'lang_unpaid', 'Unpaid'],
+        [true, '', 'lang_paid', 'Paid'],
+        [true, 'Partial', 'lang_partially_paid_2', 'Partially paid'],
+      ]) {
+        i18n._dict = ar;
+        $('#unpaid_payment_toggle').prop('checked', paid);
+        $('#sales_new_customer_partial_balance').val(partial);
+        update($);
+        new Function('$', action)($);
+        await Promise.resolve();
+        const actionKey = $('.changeSalesBtnText lang').attr('class');
+        tested.add(actionKey);
+        assert.strictEqual($('#payment_status_label').text(), ar[key]);
+        assert.strictEqual($('.changeSalesBtnText').text(), ar[actionKey]);
+        i18n.restore();
+        assert.strictEqual($('#payment_status_label').text(), fallback);
+        assert.strictEqual($('.changeSalesBtnText').text(), require('../languages/_english.json')[actionKey]);
+      }
+    }
+    assert.deepStrictEqual([...tested].sort(), ['lang_action_return_sale_btn', 'lang_pay_2', 'lang_save_title', 'lang_updatebtn_title']);
+  } finally {
+    observer.disconnect();
+    dom.window.close();
+  }
+});
+
 test('custom English wording applies to existing and inserted labels and restores cleanly', async () => {
   const dom = page('<lang class="lang_takeaway">Takeaway</lang><span translate="no">Product name</span>');
   const { PosnicPro } = loadI18n(dom, null);
