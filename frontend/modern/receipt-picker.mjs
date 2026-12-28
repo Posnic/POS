@@ -51,11 +51,13 @@ function paymentDetails(read,t,format,active,denied){
     const body=document.createElement('div');
     panel.append(label,body);
     let attempt=0;
-    panel.ontoggle=async()=>{
+    async function load(){
         const token=++attempt;
         const live=()=>token===attempt && panel.open && active() && panel.isConnected;
         body.replaceChildren();
+        body.removeAttribute('aria-busy');
         if(!live())return;
+        body.setAttribute('aria-busy','true');
         body.textContent=t('lang_loading','Loading…');
         try{
             const result=await read();
@@ -79,10 +81,26 @@ function paymentDetails(read,t,format,active,denied){
             // A revoked history permission invalidates the entire open list,
             // even if the cashier collapsed this payment during the request.
             if(active() && denied(reason))return;
-            if(live())body.textContent=t('lang_unavailable','Unavailable');
+            if(!live())return;
+            body.textContent=t('lang_unavailable','Unavailable');
+            // A missing or ineligible payment cannot be fixed by replaying the read.
+            if(reason?.uncertain){
+                const retry=document.createElement('button');
+                retry.type='button';
+                retry.textContent=t('lang_retry','Retry');
+                retry.onclick=()=>{
+                    if(!live())return;
+                    label.focus({preventScroll:true});
+                    load();
+                };
+                body.append(retry);
+            }
+        }finally{
+            if(live())body.removeAttribute('aria-busy');
         }
         if(live() && document.activeElement===label)panel.scrollIntoView({block:'nearest'});
-    };
+    }
+    panel.ontoggle=load;
     return panel;
 }
 

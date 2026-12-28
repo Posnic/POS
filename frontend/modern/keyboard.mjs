@@ -454,7 +454,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const brief=onLine?keys('0–9 · + − · Esc'):keys('↑ ↓ · 0–9 · + −');
         if(shortHelp.textContent!==brief)shortHelp.textContent=brief;
         if(shortHelp.title!==text)shortHelp.title=text;
-        help.classList.add('kb-guidance');
+        if(!help.classList.contains('kb-guidance'))help.classList.add('kb-guidance');
     }
     const clearQuery=make('button','clear-query',t('lang_assist_clear_search','Clear search'));
     clearQuery.type='button';
@@ -491,7 +491,14 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     on(lines,'focusin',resetHelp);
     on(search,'focus',resetHelp);
-    on(search,'input',()=>{resetHelp();sync();});
+    on(search,'input',()=>{
+        // Only the first digit changes toolbar ownership. The catalogue still
+        // receives every digit and review/receipt changes have their own observer.
+        if(search.value.trim() && root.classList.contains('kb-searching') &&
+            help.classList.contains('kb-guidance'))return;
+        resetHelp();
+        sync();
+    });
     const observer=new MutationObserver(sync);
     observer.observe(review,{attributes:true,attributeFilter:['disabled']});
     if(receiptStatus)observer.observe(receiptStatus,{childList:true});

@@ -90,6 +90,13 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await sales.insertMany(records);
         await page.setViewport({width:1366,height:768});
         await page.select('.layout-choice','keyboard');
+        await press('F2');await wait('#product-query:focus');
+        await page.keyboard.type('8123000002124');
+        assert.ok(await page.$('.kb-searching #kb-save:disabled'));
+        await press('Escape');
+        await page.waitForFunction(()=>!document.querySelector('.kb-searching') &&
+            document.activeElement.id==='product-query' && !document.activeElement.value);
+        assert.equal(await page.$('.lines > div'),null);
         const expected=await page.$eval('.customer-label',el=>el.textContent.trim());
         const guest=await page.$eval('#choose-customer',el=>el.textContent.trim());
         await page.click('.kb-extra summary');
@@ -198,11 +205,58 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 const values=await page.$$eval(panel+' bdi',els=>els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
                 assert.deepEqual(values.map(text=>text.match(/[0-9]+/)[0]),['15','15','10','100','85']);
                 await snap('payment-down');
+                if(!desktop || routeHistory){
+                    // A paid bill remains readable while just its tender lookup is interrupted.
+                    await press('Enter');
+                    await page.waitForFunction(sel=>!document.querySelector(sel+' bdi'),{},panel);
+                    let reads=0;
+                    const failRead=req=>{
+                        if(new URL(req.url()).pathname==='/sales/keyboard-receipt'){
+                            reads++;
+                            if(reads===1)return req.respond({status:503,contentType:'application/json',body:'{}'});
+                            if(reads===2)return req.abort('failed');
+                        }
+                        return req.continue();
+                    };
+                    if(routeHistory)routeHistory(failRead);
+                    else{
+                        await page.setRequestInterception(true);
+                        page.on('request',failRead);
+                    }
+                    try{
+                        await press('Enter');
+                        for(const n of [1,2]){
+                            await wait(panel+' button');
+                            assert.equal(reads,n);
+                            assert.ok(await page.$(panel+' summary:focus'));
+                            assert.equal(await page.$(panel+' bdi'),null);
+                            assert.ok(await page.$('#receipt-picker .receipt-line-amount'));
+                            await press('Tab');await wait(panel+' button:focus');
+                            if(n===1)await snap('payment-retry');
+                            await press('Enter');
+                        }
+                        await wait(panel+' bdi');
+                        assert.equal(reads,3);
+                        assert.ok(await page.$(panel+' summary:focus'));
+                        assert.equal(await page.$(panel+' button'),null);
+                        assert.deepEqual(await page.$$eval(panel+' bdi',els=>els.map(el=>
+                            el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632))),values);
+                        await snap('payment-recovered');
+                        console.log('Two interrupted tender reads recovered with keyboard, no automatic requests');
+                    }finally{
+                        if(routeHistory)routeHistory(null);
+                        else{
+                            page.off('request',failRead);
+                            await page.setRequestInterception(false);
+                        }
+                    }
+                }
             }else{
-                await page.waitForFunction(sel=>document.querySelector(sel+' > div').textContent.length>0,{},panel);
+                await wait(panel+' > div:not([aria-busy]):not(:empty)');
                 assert.equal(await page.$(panel+' bdi'),null);
+                assert.equal(await page.$(panel+' button'),null);
                 assert.ok(await page.$('#receipt-picker .receipt-line-amount'));
-                await snap('problem');
+                await snap('payment-unavailable');
             }
         }
         await page.click('#receipt-picker form button[type=button]');

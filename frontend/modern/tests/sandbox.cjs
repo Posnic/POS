@@ -873,8 +873,15 @@ async function run(){
         // Measure real Enter → enabled Save separately from the driver delay.
         const readiness=await page.evaluateHandle(()=>{
             const samples=[];
+            const hint=document.querySelector('.kb-line-help');
+            let hintWrites=0;
+            const changes=new MutationObserver(records=>{hintWrites+=records.length;});
+            if(hint)changes.observe(hint,{attributes:true,attributeFilter:['class']});
             const down=event=>{
-                if(event.key==='Enter')samples.push({enter:performance.now()});
+                if(event.key==='Enter'){
+                    samples.push({enter:performance.now(),hintWrites});
+                    hintWrites=0;
+                }
                 if(event.key==='F9' && event.shiftKey && samples.length)samples.at(-1).save=performance.now();
             };
             const observer=new MutationObserver(()=>{
@@ -888,6 +895,7 @@ async function run(){
             return ()=>{
                 document.removeEventListener('keydown',down,true);
                 observer.disconnect();
+                changes.disconnect();
                 return samples;
             };
         });
@@ -940,6 +948,9 @@ async function run(){
             samples[i].readyToSave=save-ready;
         }
         if(barcodes){
+            const writes=events.reduce((sum,event)=>sum+event.hintWrites,0);
+            console.log('Scanner guidance class writes',writes);
+            assert.ok(writes<=count,'Do not rewrite keyboard guidance for each scanner digit');
             assert.equal(scans,count,'each fresh sale uses one live scan');
             if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
             assert.equal(receiptReads,0,'ordinary sales do not fetch a receipt preview');
