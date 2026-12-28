@@ -54,6 +54,7 @@ async function activateStagedVersion({
   afterPointer,
   desktopPolicy,
   requestedByShop = false,
+  reviewedSource = false,
   sharedPlan,
   rollbackFrom,
 } = {}) {
@@ -293,12 +294,6 @@ async function activateStagedVersion({
             targetDescriptor,
             grant.assignment
           );
-        if (grant.archiveReview)
-          require('./extension-release-review').checkReceipt(
-            root,
-            targetDescriptor,
-            grant.archiveReview
-          );
       }
       // A queued package may reuse a grant with no assignment metadata.
       // Check the requesting till before committing, including local ZIPs.
@@ -309,6 +304,25 @@ async function activateStagedVersion({
             .filter(({ row, grant }) => grant === row.pendingAccessConsent)
             .map(({ row }) => row.branch_id),
         ]);
+      // Startup may have waited for device or branch checks. Finish all asynchronous
+      // reads before evaluating release decisions and committing the journal.
+      const pending = consentRows.filter(({ row, grant }) => grant === row.pendingAccessConsent);
+      const sources = sharedPlan
+        ? pending.filter(({ grant }) => grant.reviewedSource)
+            .map(({ row }) => ({ license: row.license, branchId: row.branch_id }))
+        : reviewedSource ? normalized : [];
+      const review = require('./extension-release-review');
+      if (sources.length) {
+        const queue = require('./extension-install-queue');
+        const pins = await Promise.all(sources.map((scope) =>
+          queue.readSource(db, scope, id, verified.packageDigest, true)
+        ));
+        const decisions = review.approvals();
+        for (const source of pins) queue.assertSource(id, source, decisions);
+      }
+      review.assertAllowed({ root, id, packageDigest: verified.packageDigest });
+      for (const { grant } of pending)
+        if (grant.archiveReview) review.checkReceipt(root, targetDescriptor, grant.archiveReview);
       atomicWrite(journalFile, JSON.stringify(journal));
     }
     if (journal.previous && journal.previous !== version)

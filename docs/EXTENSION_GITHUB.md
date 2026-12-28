@@ -8,6 +8,8 @@ Open **Extensions → Install or update → Connect a GitHub repository**. A man
 
 Only a newer approved release for the selected extension offers **Verify and review access**. A matching version or older release remains visible for comparison. Use **Recovery** for rollback. If the installed package changes during the check, reopen Extensions. A missing shortcut can mean the installed package has no matching GitHub release record, the extension was removed or the host has no GitHub App configured.
 
+On a shared host, Posnic checks every participating branch’s approval before suggesting a restart. If a private release loses approval, a saved release reference disappears or a branch approval expires, the update needs review. The other shops see the hold without seeing the repository or branch that caused it. Keep the current version running while the affected manager reviews the release. Posnic checks again after startup preparation and before switching versions.
+
 ## If GitHub access changes
 
 If you choose **Check authorization** too soon, the device code stays visible. Wait the indicated time before checking again. Enter the code only on GitHub. If you decline or the connection expires, choose **Connect with GitHub** to start again.

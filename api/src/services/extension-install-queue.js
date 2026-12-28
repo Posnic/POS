@@ -127,19 +127,25 @@ function cancel({ root, scope }) {
   fs.unlinkSync(file(root));
   startupHolds.delete(root);
 }
-async function checkSource(db, scope, id, packageDigest, required = false) {
+async function readSource(db, scope, id, packageDigest, required = false) {
   const filter = require('./extension-access').key(scope, { id });
   const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
   if (!pin && !required) return;
-  if (!pin) throw Object.assign(new Error('Missing release approval.'), { status: 409 });
-  const review = require('./extension-release-review');
-  const current = review.verdict(review.approvals(), pin.source);
-  if (current.status !== 'approved' || current.id !== id || current.version !== pin.source.version)
+  if (!pin?.source) throw Object.assign(new Error('Missing release approval.'), { status: 409 });
+  return pin.source;
+}
+function assertSource(id, source, decisions) {
+  const current = require('./extension-release-review').verdict(decisions, source);
+  if (current.status !== 'approved' || current.id !== id || current.version !== source.version)
     throw Object.assign(
       new Error('Release approval unavailable or withdrawn. Review the release again.'),
       { status: 409 }
     );
   return true;
+}
+async function checkSource(db, scope, id, packageDigest, required = false) {
+  const source = await readSource(db, scope, id, packageDigest, required);
+  if (source) return assertSource(id, source, require('./extension-release-review').approvals());
 }
 // Report only the outcome to members of this queue. Never return another
 // branch's approval, repository or archive identity to the requesting shop.
@@ -151,6 +157,12 @@ async function reviewPending(db, root, request) {
     const { id, packageDigest, sharedPlan } = request;
     review.assertAllowed({ root, id, packageDigest });
     await checkSource(db, request, id, packageDigest, request.reviewedSource);
+    if (sharedPlan) {
+      const impact = await require('./extension-shared-update').inspect(
+        db, request, request, request.rollbackFrom
+      );
+      if (impact?.plan !== sharedPlan || impact.waiting) return 'review-required';
+    }
     const filter = sharedPlan
       ? { extensionId: id, 'pendingAccessConsent.sharedPlan': sharedPlan }
       : require('./extension-access').key(request, request);
@@ -162,6 +174,7 @@ async function reviewPending(db, root, request) {
           projection: {
             license: 1,
             branch_id: 1,
+            'pendingAccessConsent.reviewedSource': 1,
             'pendingAccessConsent.assignment': 1,
             'pendingAccessConsent.archiveReview': 1,
           },
@@ -169,6 +182,8 @@ async function reviewPending(db, root, request) {
       )
       .toArray();
     for (const row of rows) {
+      if (sharedPlan && row.pendingAccessConsent?.reviewedSource)
+        await checkSource(db, { license: row.license, branchId: row.branch_id }, id, packageDigest, true);
       if (row.pendingAccessConsent?.assignment)
         await require('./extension-device-policy').assertAssignment(
           db,
@@ -251,6 +266,7 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     version: request.version,
     requestedByShop: true,
     sharedPlan: request.sharedPlan,
+    reviewedSource: request.reviewedSource,
     rollbackFrom: request.rollbackFrom,
     enableScopes: [{ license: request.license, branchId: request.branchId }],
   }).catch((error) => {
@@ -274,6 +290,8 @@ module.exports = {
   cancel,
   apply,
   checkSource,
+  readSource,
+  assertSource,
   assertCancellable,
   reviewPending,
   checkPausedAssignment,

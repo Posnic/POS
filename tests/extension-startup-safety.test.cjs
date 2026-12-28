@@ -663,6 +663,15 @@ test(
     await users.updateOne(account, { $set: { branch_access: [assignments[0]] } });
     assert.deepEqual(await inventory(), [{ ...north, approved: true }]);
     assert.equal(queue.read(root), null);
+    const source = { id, version, repository: 'demo/private-releases', tag: 'v' + version,
+      asset: 'release.zip', assetId: 17, sha256: 'b'.repeat(64) };
+    const pins = db.collection('extension_release_pins');
+    const remotePin = { license: shops[2].license, branch_id: shops[2].branchId,
+      extensionId: id, packageDigest, source };
+    await pins.insertOne(remotePin);
+    const archiveOnly = decisions;
+    const githubOnly = [{ ...source, status: 'approved' }];
+    decisions = [...archiveOnly, ...githubOnly];
     assert.equal((await approve(1, 0)).waiting, 1);
     assert.equal((await approve(2, 0)).restartRequired, true);
     const withdrawal = { id, packageDigest, sharedPlan, expectedRevision: 1 };
@@ -679,7 +688,30 @@ test(
     await post(0, 'withdraw-shared', withdrawal, 409);
 
     const approvedDecisions = decisions;
-    decisions = [];
+    assert.equal(await queue.reviewPending(db, root, queue.read(root)), undefined);
+    decisions = archiveOnly;
+    active = shops[0];
+    const paused = await (
+      await fetch('http://127.0.0.1:' + server.address().port + '/installation/status')
+    ).json();
+    assert.equal(paused.queueStatus, 'review-required');
+    assert.equal(JSON.stringify(paused).includes(source.repository), false);
+    await assert.rejects(queue.apply(config), /withdrawn/);
+    decisions = approvedDecisions;
+    await pins.deleteOne({ _id: remotePin._id });
+    assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
+    await pins.insertOne(remotePin);
+    // The approval list can change while the remaining startup checks await I/O.
+    const verify = shared.verify;
+    const lateWithdrawal = t.mock.method(shared, 'verify', async (...args) => {
+      await verify(...args);
+      decisions = archiveOnly;
+    });
+    await assert.rejects(queue.apply(config), /withdrawn/);
+    lateWithdrawal.mock.restore();
+    assert.equal(fs.existsSync(path.join(root, id, 'activation.pending.json')), false);
+    assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
+    decisions = githubOnly;
     assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
     await assert.rejects(queue.apply(config), { code: 'extension_review_changed' });
     assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
@@ -688,6 +720,7 @@ test(
     await installations.updateOne(first, {
       $set: { 'pendingAccessConsent.approvedAt': new Date(0) },
     });
+    assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
     await assert.rejects(queue.apply(config), /Shared installations/);
     assert.equal(fs.readFileSync(current, 'utf8'), '1.0.0');
     await installations.updateOne(first, {
