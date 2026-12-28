@@ -44,8 +44,10 @@ Rollback does not cancel previously saved delivery instructions. To stop an exis
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.
 2. Prepare a signed approval list outside the app. Set `POSNIC_EXTENSION_REVIEWS_FILE` to its absolute local path. Use an audience-specific list kept outside public assets. Private product names and repository metadata must stay private. Refresh before expiry.
-3. Use Extensions → Install or update → Connect a GitHub repository. Enter the repository URL. Confirm the app identity, permissions and code at GitHub's device authorization page. Check authorization and refresh releases as needed. Disconnect to drop the in-memory connection. Revoke the GitHub grant separately in GitHub settings.
+3. Use Extensions → Install or update → Connect a GitHub repository. Enter the repository URL. Confirm the app identity, permissions and code at GitHub's device authorization page. Check authorization and refresh releases as needed.
 4. Check the tag, ZIP and Posnic verdict. Only approved matches offer verification. Review permissions and explicitly apply on restart. Check the resulting installed version. If multiple branches use a shared pointer, coordinate the upgrade with the host operator.
+
+**Disconnect** stays available while checking authorization, listing releases and downloading a package. When the host receives the request, it cancels pending GitHub transfers and clears the local connection. Late replies cannot reopen a review. Files already verified may remain staged. Disconnect does not undo an installation or cancel a restart you already approved. Use **Install or update** to cancel a queued change and GitHub settings to revoke repository access.
 
 The connection is scoped to the application instance, database, license, branch and manager. It expires within 15 minutes. Use consistent routing for the short authorization flow. No refresh token is stored. Device flow requires GitHub access through the host. A server without a configured GitHub App does not render this section.
 

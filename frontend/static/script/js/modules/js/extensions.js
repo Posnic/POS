@@ -1074,7 +1074,7 @@
       };
       sourcePanel.append(summary, instructions, saved, repo, manifest, connect, disconnect, message, results);
       body.append(sourcePanel);
-      var connection, devicePrompt;
+      var connection, devicePrompt, githubGeneration = 0;
       function resetGitHub() {
         connection = devicePrompt = null;
         results.textContent = "";
@@ -1084,11 +1084,12 @@
       }
       function githubCall(payload) {
         current();
+        var attempt = githubGeneration;
         return request("/installation/github", payload).then(function (result) {
           current();
           return result;
         }).catch(function (error) {
-          if (error.code === "extension_github_reconnect") resetGitHub();
+          if (attempt === githubGeneration && error.code === "extension_github_reconnect") resetGitHub();
           throw error;
         });
       }
@@ -1169,25 +1170,35 @@
           card.append(stage);
           stage.onclick = async function () {
             if (connect.disabled) return;
-            stage.disabled = true;
-            connect.disabled = disconnect.disabled = true;
+            var attempt = githubGeneration;
+            stage.disabled = connect.disabled = true;
             try {
               var staged = await githubCall({action:"stage",ref:connection,assetId:asset.assetId,sha256:asset.sha256});
-              reviewAccess(staged, card, stage);
+              if (attempt !== githubGeneration) return;
+              var reviewStatus = document.createElement("p");
+              reviewStatus.setAttribute("role", "status");
+              card.insertBefore(reviewStatus, stage);
+              var permissions = reviewAccess(staged, card, stage, reviewStatus);
               if (staged.lockfile) {
                 card.append(lockButton("Save version lock", staged.lockfile));
                 recordPin(asset, staged.lockfile);
               }
-              stage.focus();
+              permissions.tabIndex = -1;
+              if (document.activeElement === document.body) permissions.focus();
             } catch (error) {
+              if (attempt !== githubGeneration) return;
               message.textContent = error.message;
               stage.disabled = false;
-            } finally { connect.disabled = disconnect.disabled = false; }
+            } finally {
+              if (attempt === githubGeneration) connect.disabled = false;
+            }
           };
         });
       }
       connect.onclick = async function () {
-        connect.disabled = disconnect.disabled = true;
+        var attempt = githubGeneration;
+        connect.disabled = true;
+        disconnect.disabled = false;
         try {
           if (!connection) {
             if (!/^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+\/?$/i.test(repo.value.trim())) {
@@ -1226,6 +1237,7 @@
             results.textContent = "";
             message.textContent = "Checking GitHub releases…";
             var response = await githubCall({action:"list",ref:connection});
+            if (attempt !== githubGeneration) return;
             if (response.retry) {
               message.textContent = devicePrompt + " Wait " + Math.ceil(response.retry/1000) + " seconds before checking again.";
               connect.textContent = "Check authorization";
@@ -1236,11 +1248,13 @@
             renderReleases(response.assets, response.warnings, response.unresolved);
           }
         } catch (error) {
+          if (attempt !== githubGeneration) return;
           message.textContent = error.message;
           if (!connection) saved.disabled = repo.disabled = manifest.disabled = false;
-        } finally {connect.disabled = disconnect.disabled = false;}
+        } finally { if (attempt === githubGeneration) connect.disabled = false; }
       };
       disconnect.onclick = async function () {
+        githubGeneration++;
         connect.disabled = disconnect.disabled = true;
         results.textContent = message.textContent = "";
         try {

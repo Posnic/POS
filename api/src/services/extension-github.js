@@ -116,26 +116,33 @@ function createSource({
 } = {}) {
   const sessions = new Map();
   const configured = typeof clientId === 'string' && /^Iv[0-9A-Za-z]{12,40}$/.test(clientId);
-  async function json(url, options) {
+  function deadline(session, ms) {
+    const timeout = AbortSignal.timeout(ms);
+    return session ? AbortSignal.any([session.controller.signal, timeout]) : timeout;
+  }
+  async function json(url, options, session) {
     const response = await fetcher(url, {
       ...options,
       redirect: 'error',
-      signal: AbortSignal.timeout(15000),
+      signal: deadline(session, 15000),
     });
     return JSON.parse(await bounded(response, 2000000));
   }
-  function oauth(endpoint, body) {
+  function oauth(endpoint, body, session) {
     return json('https://github.com/login/' + endpoint, {
       method: 'POST',
       headers: { Accept: 'application/json' },
       body: new URLSearchParams({ client_id: clientId, ...body }),
-    });
+    }, session);
   }
   function forget(key) {
     const session = sessions.get(key);
     if (session) {
       clearTimeout(session.timer);
       sessions.delete(key);
+      session.controller.abort();
+      delete session.token;
+      delete session.device;
     }
   }
   function check(key, s) {
@@ -162,7 +169,7 @@ function createSource({
     // Keep ranges on the recent feed and never substitute a feed entry for a failed lock.
     const pinned = [];
     for (const [tag, ids] of tags) {
-      const release = await json(base + '/tags/' + encodeURIComponent(tag), options);
+      const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
       check(key, s);
       if (release?.tag_name !== tag || release.draft || release.prerelease)
         fail('The locked GitHub release is no longer available.');
@@ -172,7 +179,7 @@ function createSource({
       pinned.push({ tag_name: tag, assets });
     }
     const browse = !s.manifest || requested.some((dep) => !dep.sha256);
-    const releases = browse ? await json(base + '?per_page=20', options) : [];
+    const releases = browse ? await json(base + '?per_page=20', options, s) : [];
     check(key, s);
     const records = reviews();
     const recent = review.releases(s.repo, releases, records);
@@ -241,6 +248,7 @@ function createSource({
         update,
         ref,
         interval,
+        controller: new AbortController(),
         device: codes.device_code,
         next: now() + interval,
         expires: now() + ttl,
@@ -267,7 +275,7 @@ function createSource({
           const result = await oauth('oauth/access_token', {
             device_code: s.device,
             grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          });
+          }, s);
           check(key, s);
           if (['authorization_pending', 'slow_down'].includes(result.error)) {
             if (result.error === 'slow_down') s.interval += 5000;
@@ -356,11 +364,12 @@ function createSource({
       }
       recheck();
       const url = 'https://api.github.com/repos/' + s.repo + '/releases/assets/' + asset.assetId;
-      const opts = { redirect: 'manual', signal: AbortSignal.timeout(60000) };
+      const opts = { redirect: 'manual', signal: deadline(s, 60000) };
       let response = await fetcher(url, {
         ...opts,
         headers: { Accept: 'application/octet-stream', Authorization: 'Bearer ' + s.token },
       });
+      recheck();
       if (response.status === 302) {
         const target = new URL(response.headers.get('location'));
         if (
@@ -371,7 +380,9 @@ function createSource({
           fail('Unexpected release location.');
         response = await fetcher(target.href, { ...opts, redirect: 'error' });
       }
+      check(key, s);
       const bytes = await bounded(response, MAX_ARCHIVE_BYTES);
+      recheck();
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== asset.sha256)
         fail('Release changed. Installation blocked.');
       const verified = await readExtensionArchive(bytes, {
@@ -403,7 +414,11 @@ function createSource({
         lockfile,
       };
     } catch (error) {
-      if (error.code === 'extension_github_reconnect' && sessions.get(key) === s) forget(key);
+      if (error.code === 'extension_github_reconnect') {
+        if (sessions.get(key) === s) forget(key);
+      } else if (s.controller.signal.aborted) {
+        reconnect('GitHub connection closed. Connect again.');
+      }
       throw error;
     } finally {
       s.busy = false;

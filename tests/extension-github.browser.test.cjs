@@ -3,11 +3,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-test('private releases show warnings, scope changes stop staging and disconnect clears details', async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage({ viewport: { width: 910, height: 650 } });
+const { renderer } = require('./helpers/extension-renderer.cjs');
+test('private releases show warnings, scope changes stop staging and disconnect clears details', async (t) => {
+    const page = await renderer(t, { width: 910, height: 650 });
     page.setDefaultTimeout(3000);
     await page.setContent(fs.readFileSync('frontend/modules/extensions.html', 'utf8'));
     await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
@@ -108,6 +106,13 @@ test('private releases show warnings, scope changes stop staging and disconnect 
             });
           const input = JSON.parse(p.data);
           calls.push(input.action);
+          if (window.holdAction === input.action) {
+            window.lateReply = () => done({
+              id: 'cancelled.orders', version: '1.0.0', accessReview: { permissions: [] },
+              assets: [{ tag: 'cancelled', asset: 'late.zip', status: 'unreviewed' }],
+            });
+            return;
+          }
           if (input.action === 'start') window.update = input.update;
           if (input.action === 'list' && window.update)
             return done({
@@ -176,8 +181,10 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     assert.equal(await button('Verify and review access').count(), 1);
     await button('Verify and review access').click();
     await button('Apply on next restart').waitFor();
+    assert.equal(await page.locator('fieldset:focus').count(), 1);
     await button('Disconnect').click();
     assert.equal(await button('Apply on next restart').count(), 0);
+    assert.equal(await page.getByText(/Verified: example.orders/).count(), 0);
     await button('Marketplace').click();
     await page.getByLabel('Search marketplace').fill('rDeR');
     await button('Install').click();
@@ -248,7 +255,18 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await page.getByLabel('GitHub repository URL').fill('https://github.com/example/another');
     await button('Connect with GitHub').click();
     assert.equal(await page.evaluate(() => window.update), undefined);
-  } finally {
-    await browser.close();
-  }
+    for (const action of ['list', 'stage']) {
+      await page.evaluate((step) => { window.holdAction = step; }, action);
+      await button('Check authorization').click();
+      if (action === 'stage') await button('Verify and review access').click();
+      assert.ok(await button('Disconnect').isEnabled());
+      await button('Disconnect').press('Enter');
+      await page.getByText(/Disconnected. Revoke/).waitFor();
+      await button('Connect with GitHub').click();
+      await page.evaluate(() => window.lateReply());
+      await page.getByText(/DEMO-CODE/).waitFor();
+      assert.equal(await page.getByText(/late.zip|cancelled.orders/).count(), 0);
+      assert.equal(await button('Apply on next restart').count(), 0);
+      assert.ok(await button('Check authorization').isEnabled());
+    }
 });

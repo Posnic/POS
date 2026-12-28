@@ -180,6 +180,60 @@ test('private release checks distinguish lost access, temporary limits and expir
   clock += 60000;
   await assert.rejects(list(), lost);
 });
+test('disconnect cancels GitHub work and ignores redirects from the old connection', async () => {
+  const bytes = await zip();
+  const sha256 = AssetUpdater.hash(bytes);
+  const entry = {
+    repository: 'example/orders', tag: 'v1.0.1', asset: 'orders.zip',
+    id, version, status: 'approved', sha256,
+  };
+  for (const pause of ['authorization', 'releases', 'redirect', 'download']) {
+    let clock = 0;
+    let started, resume;
+    const waiting = new Promise((resolve) => { started = resolve; });
+    const held = new Promise((resolve) => { resume = resolve; });
+    const calls = [];
+    const source = createSource({
+      clientId, now: () => clock, reviews: () => [entry],
+      fetcher: async (url, options) => {
+        if (url.endsWith('/device/code'))
+          return Response.json({ device_code: 'fixture', user_code: 'DEMO-CODE', expires_in: 60 });
+        const step = url.endsWith('/access_token') ? 'authorization'
+          : url.endsWith('/assets/12') ? 'redirect'
+          : url.startsWith('https://release-assets.') ? 'download' : 'releases';
+        calls.push(step);
+        if (step === pause) {
+          started(options.signal);
+          await held; // Simulate a transport delivering a late response after cancellation.
+        }
+        if (step === 'authorization') return Response.json({ access_token: 'fixture' });
+        if (step === 'releases') return Response.json([{ tag_name: entry.tag, assets: [{
+          name: entry.asset, digest: 'sha256:' + sha256, id: 12, state: 'uploaded', size: bytes.length,
+        }] }]);
+        if (step === 'redirect') return new Response(null, {
+          status: 302, headers: { Location: 'https://release-assets.githubusercontent.com/test' },
+        });
+        return new Response(bytes);
+      },
+    });
+    const { ref } = await source.run('shop', { action: 'start', repository });
+    clock += 6000;
+    const list = () => source.run('shop', { action: 'list', ref });
+    const staging = ['redirect', 'download'].includes(pause);
+    if (staging) await list();
+    const task = staging
+      ? source.run('shop', { action: 'stage', ref, assetId: 12, sha256 }, { publicKey })
+      : list();
+    const signal = await waiting;
+    await source.run('shop', { action: 'disconnect', ref });
+    const aborted = signal.aborted;
+    resume();
+    await assert.rejects(task, { code: 'extension_github_reconnect' });
+    assert.equal(aborted, true, pause);
+    assert.equal(calls.at(-1), pause);
+    await assert.rejects(list(), { code: 'extension_github_reconnect' });
+  }
+});
 test('GitHub authorization and release approval are independent and a new digest needs review', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'github-release-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
