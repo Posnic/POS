@@ -80,8 +80,28 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
                 return [r.left>=0,r.right<=innerWidth,r.top>=0,r.bottom<=innerHeight,r.height>=44];
             });
             assert.ok(bounds.every(Boolean),JSON.stringify(bounds));
+            await page.tap('#balance-count summary');
+            await wait('#balance-count input');
+            assert.ok(await page.$('#balance-action:disabled'));
+            const note='#balance-count input[data-minor="5000"]';
+            await page.tap(note);
+            await page.keyboard.type('1');
+            assert.ok(await page.$('#balance-action:enabled'));
+            assert.ok(await page.$eval('#balance-left',el=>el.textContent.includes('10')));
+            assert.ok(await page.$eval('#balance-count',el=>el.scrollWidth<=el.clientWidth &&
+                [...el.querySelectorAll('input')].every(input=>input.getBoundingClientRect().height>=44)));
+            assert.ok(await page.$eval(note,el=>{
+                const input=el.getBoundingClientRect();
+                const body=el.closest('#balance > div').getBoundingClientRect();
+                return input.bottom+4<=body.bottom && input.top>=body.top+4;
+            }),'Count focus must clear the footer');
+            if(layout==='modern')assert.ok(await page.$eval('#balance-count',el=>
+                el.getBoundingClientRect().bottom<=el.parentNode.parentNode.getBoundingClientRect().bottom));
+            await capture('count-'+layout);
             await page.tap('#cancel-balance');
             await wait('#bill-number');
+            assert.equal(await page.$('#balance-count input'),null);
+            assert.equal(await page.$('#balance-count[open]'),null);
             await page.tap('#cancel-balance');
             await page.waitForSelector('#balance',{hidden:true,timeout:4000});
             await wait(more+' summary:focus');
@@ -168,6 +188,26 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         parseFloat(getComputedStyle(el).fontSize)>=16 && el.scrollWidth<=el.clientWidth));
     assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
     await capture('balance-review');
+    assert.equal(await page.$('#balance-count input'),null);
+    if(!pointer){
+        await page.keyboard.press('ArrowDown');
+        await page.waitForSelector('#balance-count input:focus',{timeout:5000});
+        assert.ok(await page.$('#balance-action:disabled'));
+        await page.keyboard.type('1.5');
+        assert.ok(await page.$('#balance-count input[aria-invalid=true]'));
+        assert.ok(await page.$('#balance-action:disabled'));
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Backspace');
+        const values=await page.$$eval('#balance-count input',els=>els.map(el=>Number(el.dataset.minor)));
+        const target=values.indexOf(5000);
+        assert.ok(target>=0,JSON.stringify(values));
+        for(let i=0;i<target;i++)await page.keyboard.press('Tab');
+        await page.waitForSelector('#balance-count input[data-minor="5000"]:focus',{timeout:3000});
+        for(const key of ['+','+','-'])await page.keyboard.press(key);
+        assert.ok(await page.$eval('#balance-left',el=>el.textContent.includes('10')));
+        assert.ok(await page.$('#balance-action:enabled'));
+        await capture('count-keyboard');
+    }
     const direct=process.argv.includes('--collect-direct');
     await page.evaluate(direct=>{
         const client=window.PosnicPro,post=client.post.bind(client);

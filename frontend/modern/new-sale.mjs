@@ -1095,6 +1095,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     }
     const balance=reviewBalance && mountBalance(root,{
         on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
+        cashCount,loadDenominations,signal:life.signal,
         hasDraft:()=>!!(cart.size || discount.value || customer.value || deferred),
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         saved:(message,bill)=>{

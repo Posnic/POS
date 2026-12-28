@@ -1,7 +1,7 @@
 import { splitEditor } from './tender.mjs';
 
 // A receipt lookup never submits money. Only an explicit confirmation settles the bill.
-export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>false,money,locale,amounts,scale,t,busy,saved}) {
+export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,loadDenominations,signal,hasDraft=()=>false,money,locale,amounts,scale,t,busy,saved}) {
     const button=document.createElement('button');
     button.id='take-payment';
     button.textContent='Take payment';
@@ -43,6 +43,25 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
     let recent='',attempt,loading=false,unknown=false;
     const split=splitEditor(dialog,{t,on,amounts,scale,money,prefix:'balance-split',refresh});
     const received=get('#balance-received'),left=get('#balance-left');
+    const count=loadDenominations && cashCount?.({
+        given:received,on,amounts,scaleMoney:scale,money,load:loadDenominations,t,dialog,
+        host:get('#balance-amount'),id:'balance-count',confirm:'#balance-action',feedback:'balance-left'
+    });
+    const counter=get('#balance-count');
+    if(count){
+        on(signal,'abort',count.dispose);
+        on(counter,'toggle',refresh);
+        const reveal=event=>{
+            if(event.target.tagName!=='INPUT')return;
+            // On a short till, show the whole count and change together if
+            // they fit. Keep individual fields reachable for larger lists.
+            const fields=counter.querySelector('fieldset');
+            const allFit=fields.offsetHeight+left.offsetHeight+18<=summary.clientHeight;
+            (allFit?fields:event.target).scrollIntoView({block:'nearest'});
+        };
+        on(counter,'focusin',reveal);
+        on(counter,'input',reveal);
+    }
     const remaining=t('lang_captain_remaining_balance','Remaining balance');
     get('label[for="balance-received"]').textContent=t('lang_amount_received','Amount received');
     const changeLabel=t('lang_captain_change_to_return','Change to return');
@@ -92,13 +111,15 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
         const due=Math.round(info.due*scale);
         if(info.cashTender){
             const gross=amounts.parse(received.value);
-            const valid=gross!==null && gross>=due;
+            // Opening an empty count must not confirm the prefilled exact amount.
+            const counting=counter?.open && !count.hasEntries();
+            const valid=!counting && gross!==null && gross>=due;
             attempt.received=valid?gross/scale:undefined;
             attempt.amount=info.due;
             attempt.change=valid?(gross-due)/scale:0;
-            received.setAttribute('aria-invalid',String(!valid));
+            received.setAttribute('aria-invalid',String(!valid && !counting));
             left.toggleAttribute('data-change',attempt.change>0);
-            left.textContent=gross===null?t('lang_enter_a_valid_amount','Enter a valid amount.'):
+            left.textContent=counting?'':gross===null?count?.error() || t('lang_enter_a_valid_amount','Enter a valid amount.'):
                 !valid?t('lang_balance_due_2','Balance due')+' · '+money((due-gross)/scale):
                 attempt.change?changeLabel+' · '+money(attempt.change):t('lang_exact_amount','Exact amount');
             get('dl dt:last-of-type').textContent=cashDue;
@@ -141,6 +162,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
         if(closed?.refresh)closed.changed(closed.message);
     });
     function lookup() {
+        count?.reset();
         attempt=null;
         action.disabled=loading || unknown;
         action.hidden=false;
@@ -203,6 +225,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
             return;
         }
         back.textContent=t('lang_back_title','Back');
+        if(counter)counter.hidden=!info.cashTender;
         get('#balance-amount').hidden=!info.partialRevision && !info.cashTender;
         get('label[for="balance-received"]').textContent=info.cashTender?
             t('lang_cash_received','Cash received'):t('lang_amount_received','Amount received');

@@ -743,6 +743,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
     lock.observe(given,{attributes:true,attributeFilter:['disabled']});
     return {
         reset,
+        hasEntries:()=>Array.from(fields.elements).some(input=>input.value.trim()!==''),
         error(){
             const invalid=firstInvalid();
             if(!invalid)return '';

@@ -1288,6 +1288,23 @@
 }
 .modern-sale #balance-left[data-change] { font-size: 1.12em; font-weight: 700; }
 .modern-sale #balance-received[aria-invalid=true] { border: 2px dashed var(--ink); }
+.modern-sale #balance:has(#balance-count[open]) {
+    width: min(660px,95vw);
+    & :is(h3,ul,dl) { margin-block: 8px; }
+    & dl { gap: 5px; }
+    & #balance-amount { margin-block-end: 0; }
+}
+.modern-sale #balance-count { margin-block-start: 8px; border-block-start: var(--edge); }
+.modern-sale #balance-count summary { min-height: 44px; }
+.modern-sale #balance-count fieldset { min-inline-size: 0; margin: 0; }
+.modern-sale #balance-count input {
+    min-inline-size: 0; min-height: 44px; margin-block: 0;
+    scroll-margin-block: 3em 10px; font-variant-numeric: tabular-nums;
+}
+.modern-sale #balance-amount:has(#balance-count[open]) #balance-left:not(:empty) {
+    position: sticky; inset-block-start: -6px; z-index: 1;
+    background: var(--paper); padding-block: 6px;
+}
 .modern-sale #balance-split-toggle { width: 100%; }
 .modern-sale #balance-split-panel { margin-top: 12px; }
 .modern-sale #balance-split-panel strong:not([hidden]) { display: block; margin-top: 8px; text-align: end; }
