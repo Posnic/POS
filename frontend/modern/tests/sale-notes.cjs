@@ -35,6 +35,9 @@ module.exports=async function exercise(page,db){
     await press('F9');
     await page.waitForSelector('#cash[open]');
     assert.equal(await page.$eval('#cash-notes div',el=>el.textContent),text);
+    const original=page.viewport();
+    await page.setViewport({width:320,height:568});
+    await page.waitForSelector('#cash-given:focus',{timeout:4000});
     for(let i=0;i<30 && !(await page.evaluate(()=>document.activeElement.id==='payment-note'));i++)await press('Tab');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
     await press('Enter');
@@ -43,6 +46,19 @@ module.exports=async function exercise(page,db){
     await chord('Control','Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
     assert.deepEqual(await page.$$eval('#cash-notes div',els=>els.map(e=>e.textContent)),[text,'Exact cash']);
+    assert.ok(await page.$eval('#payment-note',el=>{
+        const box=el.getBoundingClientRect();
+        const dialog=el.closest('dialog');
+        return el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)) &&
+            el.classList.contains('has-note') && dialog.scrollWidth<=dialog.clientWidth+1;
+    }));
+    assert.ok(await page.$eval('#confirm',el=>{
+        const box=el.getBoundingClientRect();
+        return box.bottom<=el.closest('dialog').getBoundingClientRect().bottom &&
+            el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+    }));
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/payment-note.png'});
+    await page.setViewport(original);
     await press('Escape');
     assert.equal(await db.collection('sales').countDocuments(),0);
     await chord('Shift','F9');
