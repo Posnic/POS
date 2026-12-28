@@ -1252,6 +1252,7 @@
 }
 .modern-sale #receipt-picker .receipt-line > span { flex:1 1 9em; min-inline-size:0; }
 .modern-sale #receipt-picker .receipt-lines > .receipt-line[data-match] { margin-inline:-8px; }
+.modern-sale #receipt-picker .receipt-line-discount { display:block; font-size:.925em; margin-block-start:2px; }
 .modern-sale #receipt-picker .receipt-line-amount { font-weight:600; }
 .modern-sale #receipt-picker li button[aria-expanded]::before { content:'+'; grid-row:1/3; align-self:center; }
 .modern-sale #receipt-picker .return-state { grid-column:1/-1; font-size:.9em; font-weight:600; overflow-wrap:anywhere; }

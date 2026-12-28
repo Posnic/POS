@@ -95,10 +95,24 @@ function row({
   };
 }
 
+// The sale service stores a fixed reduction per sold unit, with precedence
+// over a percentage. A legacy line's aggregate discount is not a unit price.
+function lineDiscount(item) {
+  const fixed = item.sale_inline_discount_value;
+  const percent = item.sale_inline_discount_pervalue;
+  if (fixed != null && fixed !== 0) {
+    return Number.isFinite(fixed) && fixed > 0 ? { discountAmount: fixed } : {};
+  }
+  return Number.isFinite(percent) && percent > 0 && percent <= 100
+    ? { discountPercent: percent }
+    : {};
+}
+
 function lines(sale) {
   return (sale.items || []).map((item) => ({
     name: String(item.name || item.item_name || item.product_name || ''),
     quantity: item.quantity ?? item.item_quantity ?? item.qty ?? null,
+    ...lineDiscount(item),
     // The saved line total already accounts for changes to this line.
     // Never infer a price from today's catalogue or spread bill adjustments.
     ...(Number.isFinite(item.total_amount) ? { amount: item.total_amount } : {}),

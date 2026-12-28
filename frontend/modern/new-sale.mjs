@@ -14,7 +14,7 @@ import { mountLoyalty, outcome, offerPointsRecovery, mountPendingPoints } from '
 import { mountBillActions } from './bill-actions.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
-import { lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
+import { lineDiscountText, lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
 import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
@@ -1142,11 +1142,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         holdControls?.(review.disabled,get('#classic').disabled,
             !!(cart.size && quote && !cameraOpen && !scanning && !pending && !uncertain && !deferred && !receipt?.pending));
     }
-    function discountText(priced) {
-        if (priced?.discountAmount) return money(priced.discountAmount)+' / '+t('lang_unit','unit');
-        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(priced.discountPercent/100);
-        return '';
-    }
+    const discountText=priced=>lineDiscountText(priced,money,t,locale);
     function describeDiscount(line,priced) {
         if (!line.action) return;
         const value=line.adjustment;

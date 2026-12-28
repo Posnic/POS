@@ -132,6 +132,12 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     assert.match(totals[0],/INR\s*36[.]00/);
     assert.match(totals[1],/INR\s*60[.]00/);
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount-history.png'});
+    const discounts=await page.$$eval('#receipt-picker .receipt-line-discount',els=>els.map(el=>({
+        name:el.parentElement.querySelector('bdi').textContent,value:el.innerText
+    })));
+    assert.equal(discounts.length,1);
+    assert.match(discounts[0].name,/Croissant/);
+    assert.match(discounts[0].value,/Discount.*10%/);
     const payment='#receipt-picker .receipt-payment';
     assert.equal(await page.$(payment+' bdi'),null);
     for(let i=0;i<3 && !await page.$(payment+' summary:focus');i++)await press('Tab');

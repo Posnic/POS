@@ -1002,8 +1002,10 @@ describe('SalesController', () => {
             sales_id: 'A.10',
             items: [
               { item_name: 'Tea', item_quantity: 1.25, cost_price: 12, item_price: 20, total_amount: 21.125 },
-              { name: 'Rice', quantity: 3 },
-              { item_name: 'Sample', item_quantity: 1, total_amount: 0 },
+              { name: 'Rice', quantity: 3, sale_inline_discount_value: 1.25, sale_inline_discount_pervalue: 5 },
+              { item_name: 'Sample', item_quantity: 1, total_amount: 0, sale_inline_discount_pervalue: 100 },
+              { name: 'No guess', quantity: 1, discount: 12, sale_inline_discount_pervalue: 105 },
+              { name: 'Invalid', quantity: 1, sale_inline_discount_value: -1, sale_inline_discount_pervalue: 20 },
               { name: 'Old', quantity: 2, total_amount: null, item_price: 30 },
             ],
           },
@@ -1018,8 +1020,10 @@ describe('SalesController', () => {
       expect(salesService.listSales.mock.calls[0][0].$and).toContainEqual({ _id: VALID_ID });
       expect(res.json.mock.calls[0][0].data.list[0].lines).toEqual([
         { name: 'Tea', quantity: 1.25, amount: 21.125 },
-        { name: 'Rice', quantity: 3 },
-        { name: 'Sample', quantity: 1, amount: 0 },
+        { name: 'Rice', quantity: 3, discountAmount: 1.25 },
+        { name: 'Sample', quantity: 1, amount: 0, discountPercent: 100 },
+        { name: 'No guess', quantity: 1 },
+        { name: 'Invalid', quantity: 1 },
         { name: 'Old', quantity: 2 },
       ]);
     });

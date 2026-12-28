@@ -25,6 +25,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 }:{}),
                 items:Array.from({length:count},(_,i)=>({
                     item_id:id(),
+                    ...(i===8?{sale_inline_discount_value:1.25}:i===9?{sale_inline_discount_pervalue:20}:{}),
                     item_name:i===9?'Plum + Fig · 焼菓子':suffix==='B'?'Pear tart':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
                 })),
                 number_of_items:count,sales_total:40,items_total:40});
@@ -124,6 +125,13 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             const r=el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
         }),'matched receipt item is in view');
+        const discounts=await page.$$eval('#receipt-picker .receipt-line-discount bdi',els=>
+            els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
+        assert.equal(discounts.length,2);
+        assert.match(discounts[0],/1[.٫]25/);
+        assert.match(discounts[0],/INR/);
+        // Arabic number formatting can insert direction marks beside the percent sign.
+        assert.match(discounts[1].replace(/[\u061c\u200e\u200f]/g,''),/^20\s*[%٪]$/);
         await snap('partial');
         const amounts=await page.$$eval('#receipt-picker .receipt-line-amount',nodes=>nodes.map(el=>el.textContent));
         assert.equal(amounts.length,10);

@@ -1,4 +1,5 @@
 import { tenderLabel } from './tender.mjs';
+import { lineDiscountText } from './line-discount.mjs';
 import { historyCustomer } from './customer.mjs';
 export function receiptAmount(locale,policy,value,digits=2){
     const places=policy.currencyDigits??digits;
@@ -265,6 +266,15 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                     row.dataset.match='';
                                 const label=document.createElement('span');
                                 label.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
+                                const discount=lineDiscountText(line,value=>amount(record,value),t,locale);
+                                if(discount){
+                                    const note=document.createElement('span');
+                                    note.className='receipt-line-discount';
+                                    const value=document.createElement('bdi');
+                                    value.textContent=discount;
+                                    note.append(t('lang_discount_title','Discount')+' · ',value);
+                                    label.append(note);
+                                }
                                 row.className='receipt-line';
                                 row.append(label);
                                 if(Number.isFinite(line.amount)){

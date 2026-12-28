@@ -1,5 +1,11 @@
 import { decimalValue } from './weight.mjs';
 
+export function lineDiscountText(priced,money,t,locale) {
+    if (priced?.discountAmount) return money(priced.discountAmount)+' / '+t('lang_unit','unit');
+    if (priced?.discountPercent) return new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(priced.discountPercent/100);
+    return '';
+}
+
 // Accept pasted percentages, including the trailing Arabic letter mark
 // produced by Intl. A suffix is distinct from an explicit mode selection.
 const suffix=/[%٪％]\u061c?$/u;
