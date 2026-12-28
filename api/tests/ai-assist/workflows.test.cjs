@@ -38153,6 +38153,59 @@ test('basket references preserve the operation, current outlet and role during c
   await setMode('ask');
 });
 
+test('Short product reads follow the current item, refresh stock and never create a sale',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const id=await item('CL-12',{name:'Coke',selling_price:40,available_quantity:12,reorder_point:5,tax:18,tax_type:'exclusive'});
+  await item('LE-01',{name:'Lemon soda',selling_price:30,available_quantity:4});
+  const snapshot=()=>Promise.all(['sales','transaction','stocklogs','purchase_orders','assist_proposals'].map(
+    name=>db.collection(name).find({license}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const first=await ask('we have coke already ?');
+  const follow=async(question,expected)=>{
+    const r=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.match(r.answer,expected,question+' '+r.answer);
+    assert.ok(!r.action&&!r.proposal&&!r.cash_review&&!r.checkout_draft);
+    return r;
+  };
+  await follow('What about 2?',/Coke.*12 on hand.*2 requested/);
+  await follow('How many can I sell?',/Coke.*12 on hand/);
+  await follow('And how much for 3 of those?',/141\.60/);
+  await follow('How much each?',/47\.20/);
+  await db.collection('items').updateOne({_id:id},{$set:{available_quantity:3,selling_price:50}});
+  for(const q of ['how many in hand','how many do we have right now','do we have any left?',
+    'how many of these do we have','what about its stock?']){
+    await follow(q,/Coke.*3 on hand/);
+  }
+  await follow('how many more do we need to order?',/3 whole units.*above the alert/);
+  await follow('and the price?',/59\.00/);
+  await follow('What about Lemon soda?',/Lemon soda/);
+  await follow('How much each?',/30\.00/);
+  await follow('How many can we sell?',/Lemon soda.*4 on hand/);
+  assert.deepEqual(await snapshot(),before);
+});
+test('Short product reads respect the current speaker, access and topic',async()=>{
+  await item('T-10',{name:'Tea',selling_price:37,available_quantity:15});
+  const start=await ask('Stock for Tea');
+  const read=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const sales=await read('How many sales did we make today?');
+  assert.notEqual(sales.intent,'item_availability');
+  const unrelated=await read('How much each?');
+  assert.doesNotMatch(unrelated.answer,/Tea|37[.]00/);
+  const staff=await post('ask',{question:'Stock for Tea'},{bearer:staffToken});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'How many can we sell?',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    for(const [q,expected] of [['How many in hand?',/Inventory.*Items/],['And the price?',/New Sale/]]){
+      const r=await read(q);
+      assert.match(r.answer,expected);
+      assert.equal(r.answer.split('\n').length,2);
+      assert.doesNotMatch(r.answer,/Tea|37[.]00|15 on hand/);
+      assert.ok(!r.action&&!r.cash_review&&!r.proposal&&!r.presentation);
+    }
+  }
+});
 test('basket follow-up rechecks permissions and never replaces an unavailable or ambiguous selection',async()=>{
   await setMode('read');
   const pending=await db.collection('assist_cash_reviews').countDocuments();
