@@ -1484,6 +1484,11 @@
     .modern-sale #saved-receipt[data-copy] section { height:clamp(135px,100dvh - 330px,50dvh); }
 }
 .modern-sale .receipt-number + button { margin-top:6px; }
+.modern-sale #sale-cart .currency-review {
+    min-height:44px;
+    margin-inline-start:4px;
+    vertical-align:middle;
+}
 .modern-sale #sale-cart > [role=status] button[aria-haspopup=dialog] {
     display:inline-block;
     max-width:100%;

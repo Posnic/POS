@@ -3120,6 +3120,8 @@
   "lang_ecb_reference": "Consultar tipo de referencia del BCE",
   "lang_ecb_notice": "Calculado con los tipos gratuitos del BCE solo para comparar. No se convierte dinero.",
   "lang_wallet_currency_hold": "Monedero no disponible. Pide al propietario que revise la moneda del monedero.",
+  "lang_till_currency_review": "Cambió la moneda de la sucursal. Pago en pausa.",
+  "lang_recheck_currency": "Verificar moneda de nuevo",
   "lang_wallet_entry": "Movimiento de monedero",
   "lang_wallet_time_check": "Revise la fecha y la hora de la sucursal. Elija una hora que no se repita.",
   "lang_wallet_mismatch": "El historial del monedero difiere entre cajas. Revise la caja original antes de volver a intentarlo.",

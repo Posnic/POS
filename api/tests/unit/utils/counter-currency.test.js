@@ -1,6 +1,6 @@
 'use strict';
 
-const { counterPolicy, policy, snapshot } = require('../../../src/utils/currency');
+const { counterPolicy, matchesCounterMoney, policy, snapshot } = require('../../../src/utils/currency');
 
 describe('currency recorded on new counter receipts', () => {
   test('a legacy rupee shop records INR without changing the original settings', () => {
@@ -21,5 +21,20 @@ describe('currency recorded on new counter receipts', () => {
     {},
   ])('preserves declared currencies and does not guess ambiguous symbols %j', (branch) => {
     expect(counterPolicy(branch)).toEqual(policy(branch));
+  });
+});
+
+describe('counter money review', () => {
+  test.each([
+    [{ currency: 'INR', digits: 2 }, { currency: '₹' }, true],
+    [{ currency: 'JPY', digits: 0 }, { currency: 'JPY' }, true],
+    [{ currency: 'KWD', digits: 3 }, { currencyCode: 'KWD' }, true],
+    [{ currency: 'USD', digits: 2 }, { currency: 'INR' }, false],
+    [{ currency: 'INR', digits: 2 }, { currency: 'INR', currencyDigits: 0 }, false],
+    [{ currency: '', digits: 2 }, { currency: '$' }, false],
+    [{ currency: 'USD', digits: '2' }, { currency: 'USD' }, false],
+    [null, { currency: 'USD' }, false],
+  ])('checks the exact code and scale %j against %j', (review, branch, result) => {
+    expect(matchesCounterMoney(review, branch)).toBe(result);
   });
 });

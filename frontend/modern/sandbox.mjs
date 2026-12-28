@@ -140,6 +140,8 @@ async function start(client) {
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
                 error.status=xhr.status;
                 error.response=xhr.responseJSON;
+                if(error.response?.data?.code==='currency_review')
+                    error.message=t('lang_till_currency_review','Outlet currency changed. Payment paused.');
                 if(xhr.status===403 && url==='sales/keyboard-preview'){
                     const kind=error.response?.unavailableAdjustment;
                     const label=kind==='charges'?t('lang_additional_charges','Additional charges'):
@@ -312,7 +314,7 @@ async function start(client) {
     async function submit(draft,total,key,payments,approval){
         check();
         const money={currency:session.currency,digits:session.digits};
-        const payload={...draft,...shift,sales_total:total,idempotencyKey:key};
+        const payload={...draft,...shift,counter_money:money,sales_total:total,idempotencyKey:key};
         const entry=payments
             ? journal.save({...payload,payment_mode:Object.keys(payments).join(', '),multi_payment:payments},money)
             : journal.saveHold(payload,money);
@@ -335,7 +337,7 @@ async function start(client) {
                 error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows,...(!payments?{code:'hold_stock_short'}:{})}};
                 error.stockRefused=true;
             }
-            if(['discount_review','credit_review'].includes(rows?.code) && !firstAttempt)throw error;
+            if(['discount_review','credit_review','currency_review'].includes(rows?.code) && !firstAttempt)throw error;
             if(error.response && journal.reject(entry,error.response)){
                 error.uncertain=false;
                 pendingKey=undefined;
@@ -677,7 +679,8 @@ async function start(client) {
         lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog,
         preview(draft){
             check();
-            return post('sales/keyboard-preview',{...draft,...shift});
+            return post('sales/keyboard-preview',{...draft,...shift,
+                counter_money:{currency:session.currency,digits:session.digits}});
         },
         authorizeCheckoutDiscount:session.checkoutApproval===true ? authorizeCheckoutDiscount : undefined,
         async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){

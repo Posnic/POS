@@ -1012,6 +1012,12 @@ async function keyboardSale(req, res, next, operation) {
         })),
       });
     }
+    if (operation === 'sale' && req.body.counter_money !== undefined &&
+        !require('../utils/currency').matchesCounterMoney(req.body.counter_money, branch)) {
+      return res.status(409).json({
+        data: { code: 'currency_review', current: { currency: currencyCode, digits: money.currencyDigits } },
+        message: 'Outlet currency changed. Payment paused.' });
+    }
     if (operation === 'sale' && req.body.fromQuotation) {
       const review = require('../services/quote-review');
       const access = quoteAccess();

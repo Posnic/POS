@@ -229,6 +229,29 @@ describe('SalesService', () => {
     mockRegisterRepositoryInstance.validateSessionOwner.mockResolvedValue({ status: true });
   });
 
+  test.each([
+    ['Add', { currency: 'USD', digits: 2 }, true],
+    ['Add', { currency: 'INR', digits: 0 }, true],
+    ['Add', undefined, true],
+    ['Add', { currency: 'USD', digits: 2 }, false],
+    ['Hold', { currency: 'INR', digits: 3 }, false],
+  ])('refuses a stale %s currency snapshot %j before writing (credit %s)', async (process, money, credit) => {
+    const context = makeContext({ counterCheckout: true, branchSettings: { currency: 'INR' } });
+    const data = makeSaleData({
+      counter_money: money,
+      ...(credit ? { counter_credit: true, partial_check: true, partial_balance: 50 } : {}),
+      idempotencyKey: 'unit-review',
+    });
+    const result = await salesService.processSale(data, '', process, context);
+    expect(result.status).toBe(false);
+    expect(result.data).toEqual({
+      submission_outcome: 'not_saved', request_id: 'unit-review', code: 'currency_review',
+    });
+    expect(salesRepository.create).not.toHaveBeenCalled();
+    expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+    expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+  });
+
   test('a reviewed zero sale rejects a changed basket before stock or receipt allocation', async () => {
     mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
     const context = makeContext({ counterCheckout: true });

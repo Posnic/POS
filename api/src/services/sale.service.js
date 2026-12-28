@@ -379,6 +379,16 @@ const processSaleWithWalletAccess = async (
     // Apply the outlet policy only to counter sales, after idempotent replay.
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
+    // Keep an already accepted submission replayable. Never reinterpret a
+    // new till payment or hold in the currency of a later outlet setup.
+    if (context.counterCheckout && id === '' && (data.counter_money !== undefined || data.counter_credit !== undefined) &&
+        !require('../utils/currency').matchesCounterMoney(data.counter_money, context.branchSettings)) {
+      return {
+        status: false,
+        message: 'Outlet currency changed. Payment paused.',
+        data: missingItemOutcome && { ...missingItemOutcome, code: 'currency_review' },
+      };
+    }
     const reviewedQuote = data.source_quote_revision !== undefined;
     let sourceReview;
     if (reviewedQuote) {

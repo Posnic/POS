@@ -744,6 +744,35 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         keyboard.sync();
         (keyboard.active()?get('#kb-review'):review).focus();
     }
+    function currencyReview(current){
+        const label=t('lang_recheck_currency','Recheck currency');
+        const retry=button(label,label,async()=>{
+            if(pending || uncertain || life.signal.aborted || !retry.isConnected)return;
+            const expected=revision+1;
+            await update();
+            if(life.signal.aborted || revision!==expected)return;
+            if(quote)focusPayment();
+            else status.querySelector('.currency-review')?.focus();
+        });
+        retry.type='button';
+        retry.className='currency-review';
+        const code=document.createElement('bdi');
+        code.dir='ltr';
+        const valid=/^[A-Z]{3}$/.test(current?.currency) && Number.isInteger(current.digits) &&
+            current.digits>=0 && current.digits<=4;
+        const unit=(code,places)=>code+(valid && current.currency===currency?
+            ' #'+(places?'.'+'0'.repeat(places):''):'');
+        code.textContent=unit(currency,precision)+(valid?' → '+unit(current.currency,current.digits):'');
+        status.replaceChildren(code,' · ',t('lang_till_currency_review','Outlet currency changed. Payment paused.'),' ',retry);
+    }
+    async function stopChangedCurrency(){
+        dialog.close();
+        const expected=revision+1;
+        await update();
+        if(life.signal.aborted || revision!==expected)return;
+        if(quote)focusPayment();
+        else status.querySelector('.currency-review')?.focus();
+    }
     function showPriceChange(previous,current) {
         const amounts=document.createElement('bdi');
         amounts.dir='ltr';
@@ -1486,7 +1515,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         }
                     }
                 }
-                recoverShift(error,status,update);
+                if(error.response?.data?.code==='currency_review')currencyReview(error.response.data.current);
+                else recoverShift(error,status,update);
                 amountDue('—');
             }
         }
@@ -2047,6 +2077,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         fresh.header.salesTotalForDoc!==total))
                         throw Error(t('lang_invoice_price_changed','An item changed. Review the current prices again.'));
                 } catch (cause) {
+                    if(!quote.fromQuotation && cause.response?.data?.code==='currency_review'){
+                        await stopChangedCurrency();
+                        return;
+                    }
                     if(quote.fromQuotation && cause.status===409)
                         throw Error(t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.'));
                     if ((draft.redeem_points || draft.tip_amount || draft.coupon_code || draft.charges) && [403,422].includes(cause.status)) {
@@ -2200,6 +2234,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 uncertain=false;
                 quote.key=crypto.randomUUID();
                 confirm.textContent=cashText.confirm;
+            }
+            if(declined && refusal.code==='currency_review' && !quote.fromQuotation){
+                await stopChangedCurrency();
+                return;
             }
             if(declined && quote.approval && !quote.fromQuotation && refusal.code!=='amount_review' &&
                 !error.stockRefused && refusal.code!=='customer_review'){
