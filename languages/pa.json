@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "ਬੰਦ ਕਰਨ ਵਾਲਾ",
+  "lang_register_print_unknown": "ਛਾਪਣ ਤੋਂ ਪਹਿਲਾਂ ਸੰਭਾਲੀ ਰਜਿਸਟਰ ਰਿਪੋਰਟ ਵੇਖੋ।",
+  "lang_register_session": "ਸੈਸ਼ਨ",
   "lang_register_close_reason": "ਨਕਦੀ ਵਿੱਚ ਫ਼ਰਕ ਦਾ ਕਾਰਨ",
   "lang_register_close_unconfirmed": "ਬੰਦ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋਈ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਤੋਂ ਪਹਿਲਾਂ ਕੈਸ਼ ਰਜਿਸਟਰ ਜਾਂਚੋ।",
   "lang_register_count_precision": "ਸਿਫ਼ਰ ਜਾਂ ਵੱਧ ਰਕਮ ਦਰਜ ਕਰੋ। ਦਸ਼ਮਲਵ ਤੋਂ ਬਾਅਦ ਵੱਧ ਤੋਂ ਵੱਧ ਅੰਕ",

@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Έκλεισε από",
+  "lang_register_print_unknown": "Ελέγξτε την αποθηκευμένη αναφορά ταμείου πριν την εκτύπωση.",
+  "lang_register_session": "Συνεδρία",
   "lang_register_close_reason": "Αιτία διαφοράς μετρητών",
   "lang_register_close_unconfirmed": "Το κλείσιμο δεν επιβεβαιώθηκε. Ελέγξτε το ταμείο πριν δοκιμάσετε ξανά.",
   "lang_register_count_precision": "Εισαγάγετε μη αρνητικό ποσό. Μέγιστος αριθμός δεκαδικών ψηφίων",

@@ -98,6 +98,23 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       assert.equal(closed.data.closing_counted,Number(valid));
       assert.equal(closed.data.over_short,0);
       assert.equal(closed.data.closing_expected, Number(valid));
+      const history = new RegisterRepository({ ...model, ownSessionsOnly: true, timeZone: 'UTC',
+        getSelectFields: () => ({}) });
+      const read = () => history.getCashRegisterModel(opened.data);
+      const before = await read();
+      assert.equal(before.status, true);
+      assert.equal(before.data.reconciliation.digits, currencyDigits);
+      // A later change to a source journal cannot rewrite a closed summary.
+      await shifts.updateOne(key, { $push: { register_sales: { register_amount: 50, register_paymentmode: 'Cash' } } });
+      assert.deepEqual((await read()).data.reconciliation, before.data.reconciliation);
+      const range = await history.getRegisterReportDetailsPage({
+        register_id: String(id), starting_date: new Date(0), ending_date: new Date('2099-12-31'),
+      });
+      assert.equal(range.data.common_details.expected_cash, Number(valid));
+      assert.equal(range.data.common_details.difference, 0);
+      const other = new RegisterRepository({ ...model, ownSessionsOnly: true,
+        user: { _id: new ObjectId() }, getSelectFields: () => ({}) });
+      assert.equal((await other.getCashRegisterModel(opened.data)).status, false);
       // The ownership fixtures below independently assert the total collection size.
       assert.equal((await shifts.deleteOne({ ...key, register_status: 'Closed', register_id: id })).deletedCount, 1);
     }

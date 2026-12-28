@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "बंद करने वाले",
+  "lang_register_print_unknown": "छापने से पहले सहेजी गई रजिस्टर रिपोर्ट देखें।",
+  "lang_register_session": "सत्र",
   "lang_verify_cash_entry": "फिर कोशिश करने से पहले नकद लेनदेन देखें।",
   "lang_read_only": "सिर्फ पढ़ने के लिए",
   "lang_invoice_caption": "खरीदारी के लिए धन्यवाद! यह रहा आपका बिल।",

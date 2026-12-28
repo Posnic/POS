@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Fermée par",
+  "lang_register_print_unknown": "Vérifiez le rapport de caisse enregistré avant d’imprimer.",
+  "lang_register_session": "Service",
   "lang_register_close_reason": "Motif de l’écart de caisse",
   "lang_register_close_unconfirmed": "Clôture non confirmée. Vérifiez la caisse avant de réessayer.",
   "lang_register_count_precision": "Saisissez un montant positif ou nul. Nombre maximal de décimales",

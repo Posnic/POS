@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Għalaqha",
+  "lang_register_print_unknown": "Iċċekkja r-rapport tal-kaxxa ssejvjat qabel tipprintja.",
+  "lang_register_session": "Sessjoni",
   "lang_register_close_reason": "Raġuni għad-differenza fil-flus kontanti",
   "lang_register_close_unconfirmed": "L-għeluq ma ġiex ikkonfermat. Iċċekkja l-kaxxa qabel terġa’ tipprova.",
   "lang_register_count_precision": "Daħħal ammont mhux negattiv. Numru massimu ta’ postijiet deċimali",

@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "അടച്ചത്",
+  "lang_register_print_unknown": "അച്ചടിക്കുന്നതിനു മുമ്പ് സൂക്ഷിച്ച രജിസ്റ്റർ റിപ്പോർട്ട് പരിശോധിക്കുക.",
+  "lang_register_session": "സേവന സമയം",
   "lang_register_close_reason": "പണത്തിലെ വ്യത്യാസത്തിന്റെ കാരണം",
   "lang_register_close_unconfirmed": "അടച്ചതായി സ്ഥിരീകരിച്ചിട്ടില്ല. വീണ്ടും ശ്രമിക്കുന്നതിന് മുമ്പ് ക്യാഷ് രജിസ്റ്റർ പരിശോധിക്കുക.",
   "lang_register_count_precision": "പൂജ്യമോ അതിലധികമോ തുക നൽകുക. ദശാംശത്തിനു ശേഷമുള്ള പരമാവധി അക്കങ്ങൾ",

@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "关闭人",
+  "lang_register_print_unknown": "打印前请检查已保存的收银报表。",
+  "lang_register_session": "会话",
   "lang_register_close_reason": "现金差异原因",
   "lang_register_close_unconfirmed": "未确认关账。请先检查收银机，再重试。",
   "lang_register_count_precision": "请输入非负金额。最大小数位数",

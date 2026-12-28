@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Geschlossen von",
+  "lang_register_print_unknown": "Prüfen Sie vor dem Drucken den gespeicherten Kassenbericht.",
+  "lang_register_session": "Service",
   "lang_register_close_reason": "Grund der Kassendifferenz",
   "lang_register_close_unconfirmed": "Abschluss nicht bestätigt. Prüfen Sie die Kasse vor dem nächsten Versuch.",
   "lang_register_count_precision": "Geben Sie einen Betrag ab null ein. Maximale Anzahl an Nachkommastellen",

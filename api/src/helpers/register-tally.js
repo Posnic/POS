@@ -62,6 +62,11 @@ function tally(session, money) {
 // The detail report and reprint share the close snapshot. Historical shifts
 // without tender snapshots retain their stored cash figures when available.
 function reconciliation(session) {
+  // A reprint must show the original close, including the count and all tenders.
+  // Older shifts have only individual closing fields or the journal itself.
+  if (session.register_status === 'Closed' && session.closing_summary?.rows?.length) {
+    return session.closing_summary;
+  }
   const money = snapshot(session);
   const units = (value) => toMinor(value, money);
   const major = (value) => fromMinor(value, money);

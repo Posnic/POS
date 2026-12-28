@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Slēdza",
+  "lang_register_print_unknown": "Pirms drukāšanas pārbaudiet saglabāto kases pārskatu.",
+  "lang_register_session": "Sesija",
   "lang_register_close_reason": "Skaidras naudas starpības iemesls",
   "lang_register_close_unconfirmed": "Slēgšana nav apstiprināta. Pirms nākamā mēģinājuma pārbaudiet kasi.",
   "lang_register_count_precision": "Ievadiet nenegatīvu summu. Maksimālais ciparu skaits aiz komata",

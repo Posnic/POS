@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "மூடியவர்",
+  "lang_register_print_unknown": "அச்சிடும் முன் சேமிக்கப்பட்ட பணப் பதிவேட்டு அறிக்கையைச் சரிபார்க்கவும்.",
+  "lang_register_session": "வேளை",
   "lang_verify_cash_entry": "மீண்டும் முயலும் முன் பண வரவு செலவுகளைச் சரிபார்க்கவும்.",
   "lang_read_only": "மட்டும் படிக்க",
   "lang_invoice_caption": "வாங்கியதற்கு நன்றி! இதோ உங்கள் பில்.",

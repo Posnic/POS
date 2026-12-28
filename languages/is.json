@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Lokað af",
+  "lang_register_print_unknown": "Athugaðu vistaða kassaskýrslu fyrir prentun.",
+  "lang_register_session": "Fundur",
   "lang_register_close_reason": "Ástæða sjóðsmismunar",
   "lang_register_close_unconfirmed": "Lokun var ekki staðfest. Athugaðu kassann áður en þú reynir aftur.",
   "lang_register_count_precision": "Sláðu inn núll eða jákvæða upphæð. Hámarksfjöldi aukastafa",

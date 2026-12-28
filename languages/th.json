@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "ปิดโดย",
+  "lang_register_print_unknown": "ตรวจสอบรายงานเครื่องบันทึกเงินสดที่บันทึกไว้ก่อนพิมพ์",
+  "lang_register_session": "ช่วงบริการ",
   "lang_register_close_reason": "เหตุผลที่เงินสดไม่ตรงกัน",
   "lang_register_close_unconfirmed": "ยังไม่ได้รับการยืนยันการปิดกะ โปรดตรวจสอบเครื่องคิดเงินก่อนลองอีกครั้ง",
   "lang_register_count_precision": "ป้อนจำนวนเงินตั้งแต่ศูนย์ขึ้นไป จำนวนตำแหน่งทศนิยมสูงสุด",

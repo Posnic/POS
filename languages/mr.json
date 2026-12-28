@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "बंद करणारे",
+  "lang_register_print_unknown": "छापण्यापूर्वी जतन केलेला रजिस्टर अहवाल तपासा.",
+  "lang_register_session": "सत्र",
   "lang_register_close_reason": "रोख रकमेतील फरकाचे कारण",
   "lang_register_close_unconfirmed": "बंद केल्याची पुष्टी झाली नाही. पुन्हा प्रयत्न करण्यापूर्वी कॅश रजिस्टर तपासा.",
   "lang_register_count_precision": "शून्य किंवा अधिक रक्कम नोंदवा. दशांशानंतर जास्तीत जास्त अंक",

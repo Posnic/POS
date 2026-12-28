@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Lezárta",
+  "lang_register_print_unknown": "Nyomtatás előtt ellenőrizze a mentett kasszajelentést.",
+  "lang_register_session": "Munkamenet",
   "lang_register_close_reason": "A készpénzeltérés oka",
   "lang_register_close_unconfirmed": "A zárás nincs megerősítve. Újabb kísérlet előtt ellenőrizze a pénztárat.",
   "lang_register_count_precision": "Adjon meg nemnegatív összeget. A tizedesjegyek maximális száma",

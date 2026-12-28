@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Cerrada por",
+  "lang_register_print_unknown": "Revise el informe de caja guardado antes de imprimir.",
+  "lang_register_session": "Servicio",
   "lang_register_close_reason": "Motivo de la diferencia de efectivo",
   "lang_register_close_unconfirmed": "No se confirmó el cierre. Revise la caja antes de volver a intentarlo.",
   "lang_register_count_precision": "Introduzca un importe no negativo. Máximo de decimales",

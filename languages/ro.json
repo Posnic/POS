@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Închisă de",
+  "lang_register_print_unknown": "Verifică raportul de casă salvat înainte de tipărire.",
+  "lang_register_session": "Sesiune",
   "lang_register_close_reason": "Motivul diferenței de numerar",
   "lang_register_close_unconfirmed": "Închiderea nu a fost confirmată. Verificați casa înainte de a încerca din nou.",
   "lang_register_count_precision": "Introduceți o sumă nenegativă. Număr maxim de zecimale",

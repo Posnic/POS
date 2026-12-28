@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Затворил",
+  "lang_register_print_unknown": "Проверете записания касов отчет преди печат.",
+  "lang_register_session": "Сесия",
   "lang_register_close_reason": "Причина за касовата разлика",
   "lang_register_close_unconfirmed": "Затварянето не е потвърдено. Проверете касата преди нов опит.",
   "lang_register_count_precision": "Въведете неотрицателна сума. Максимум знаци след десетичната запетая",

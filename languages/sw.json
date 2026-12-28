@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Imefungwa na",
+  "lang_register_print_unknown": "Angalia ripoti ya rejista iliyohifadhiwa kabla ya kuchapisha.",
+  "lang_register_session": "Kipindi",
   "lang_register_close_reason": "Sababu ya tofauti ya pesa taslimu",
   "lang_register_close_unconfirmed": "Kufungwa hakujathibitishwa. Kagua rejista ya pesa kabla ya kujaribu tena.",
   "lang_register_count_precision": "Weka kiasi cha sifuri au zaidi. Idadi ya juu ya nafasi za desimali",

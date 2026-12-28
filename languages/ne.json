@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "बन्द गर्ने व्यक्ति",
+  "lang_register_print_unknown": "छाप्नुअघि सुरक्षित गरिएको रजिस्टर रिपोर्ट हेर्नुहोस्।",
+  "lang_register_session": "सत्र",
   "lang_register_close_reason": "नगद फरकको कारण",
   "lang_register_close_unconfirmed": "बन्द भएको पुष्टि भएन। फेरि प्रयास गर्नुअघि क्यास रजिस्टर जाँच्नुहोस्।",
   "lang_register_count_precision": "शून्य वा सोभन्दा बढी रकम राख्नुहोस्। दशमलवपछि अधिकतम अङ्क",

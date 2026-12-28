@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Fechado por",
+  "lang_register_print_unknown": "Confira o relatório de caixa salvo antes de imprimir.",
+  "lang_register_session": "Serviço",
   "lang_register_close_reason": "Motivo da diferença de caixa",
   "lang_register_close_unconfirmed": "Fecho não confirmado. Verifique a caixa antes de tentar novamente.",
   "lang_register_count_precision": "Introduza um valor não negativo. Número máximo de casas decimais",

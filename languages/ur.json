@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "بند کرنے والا",
+  "lang_register_print_unknown": "پرنٹ کرنے سے پہلے رجسٹر کی محفوظ رپورٹ دیکھیں۔",
+  "lang_register_session": "سیشن",
   "lang_register_close_reason": "نقد رقم میں فرق کی وجہ",
   "lang_register_close_unconfirmed": "بند ہونے کی تصدیق نہیں ہوئی۔ دوبارہ کوشش سے پہلے کیش رجسٹر دیکھیں۔",
   "lang_register_count_precision": "صفر یا زیادہ رقم درج کریں۔ اعشاریے کے بعد زیادہ سے زیادہ ہندسے",

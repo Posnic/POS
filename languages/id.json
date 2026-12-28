@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Ditutup oleh",
+  "lang_register_print_unknown": "Periksa laporan kas tersimpan sebelum mencetak.",
+  "lang_register_session": "Sesi",
   "lang_register_close_reason": "Alasan selisih kas",
   "lang_register_close_unconfirmed": "Penutupan belum dikonfirmasi. Periksa kasir sebelum mencoba lagi.",
   "lang_register_count_precision": "Masukkan jumlah nol atau lebih. Jumlah maksimum angka desimal",

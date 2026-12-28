@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Kapatan",
+  "lang_register_print_unknown": "Yazdırmadan önce kayıtlı kasa raporunu kontrol edin.",
+  "lang_register_session": "Oturum",
   "lang_register_close_reason": "Nakit farkının nedeni",
   "lang_register_close_unconfirmed": "Kapanış doğrulanmadı. Yeniden denemeden önce kasayı kontrol edin.",
   "lang_register_count_precision": "Sıfır veya daha büyük bir tutar girin. En fazla ondalık basamak sayısı",

@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Sulki",
+  "lang_register_print_unknown": "Tarkista tallennettu kassaraportti ennen tulostusta.",
+  "lang_register_session": "Istunto",
   "lang_register_close_reason": "Käteiseron syy",
   "lang_register_close_unconfirmed": "Sulkemista ei vahvistettu. Tarkista kassa ennen uutta yritystä.",
   "lang_register_count_precision": "Anna nolla tai positiivinen summa. Desimaalien enimmäismäärä",

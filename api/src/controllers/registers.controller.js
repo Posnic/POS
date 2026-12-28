@@ -1,5 +1,6 @@
 const { canPos } = require('../utils/pos-permission.util');
 const { isApprovedFor } = require('../utils/approval-token.util');
+const moment = require('moment-timezone');
 const accountAuthority = require('../utils/account-authority');
 // src/controllers/registers_controller.js
 // Complete 1:1 replica of PHP registers.php controller
@@ -32,6 +33,10 @@ class RegistersController extends BaseController {
     if (!this.registerModel) return;
 
     const user = req.user || {};
+    this.registerModel.ownSessionsOnly =
+      !['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(
+        String(user.usertype || user.role || '').toLowerCase()
+      ) && !this.checkPermission('user', 'read', user);
 
     const branchParam =
       req.tenantContext?.branchId ||
@@ -150,6 +155,34 @@ class RegistersController extends BaseController {
   }
 
   // PHP: registerReportTable()
+  async reportZone() {
+    const branch = await branchesService.getBranchById(this.registerModel.branchId);
+    const zone = branch?.time_zone || 'Asia/Kolkata';
+    if (!moment.tz.zone(zone)) throw new Error('Check the outlet time zone.');
+    this.registerModel.timeZone = zone;
+    return zone;
+  }
+
+  async reportRange(req) {
+    const zone = await this.reportZone();
+    const { starting_date, ending_date } = req.query;
+    if (!starting_date && !ending_date) return {};
+    // The picker has minute precision. Include the entire last minute, but
+    // never round an exact timestamp or a permission boundary.
+    function bound(value, last) {
+      if (!value) return last ? new Date() : new Date(0);
+      const label = String(value).trim();
+      if (!/^\d{4}\/\d{2}\/\d{2} /.test(label)) return new Date(value);
+      const local = moment.tz(label, 'YYYY/MM/DD h:mm A', 'en', zone);
+      return (last ? local.endOf('minute') : local).toDate();
+    }
+    const range = await sessionFilterUtil.applySessionFilter(req, {
+      start_date: bound(starting_date, false),
+      end_date: bound(ending_date, true),
+    });
+    return { starting_date: range.start_date, ending_date: range.end_date };
+  }
+
   async registerReportTable(req, res) {
     try {
       await this.setRequestContext(req);
@@ -161,37 +194,9 @@ class RegistersController extends BaseController {
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
       const options = { limit, page };
 
-      let starting_date = req.query.starting_date;
-      let ending_date = req.query.ending_date;
-
-      // Apply session filtering if user has permission and dates are provided
-      if (
-        (starting_date && starting_date.trim() !== '') ||
-        (ending_date && ending_date.trim() !== '')
-      ) {
-        const startDate = starting_date ? new Date(starting_date) : null;
-        const endDate = ending_date ? new Date(ending_date) : null;
-
-        const originalDateRange = {
-          start_date: startDate || new Date(0),
-          end_date: endDate || new Date(),
-        };
-
-        const filteredDateRange = await sessionFilterUtil.applySessionFilter(
-          req,
-          originalDateRange
-        );
-
-        // Update dates with filtered values
-        starting_date = filteredDateRange.start_date;
-        ending_date = filteredDateRange.end_date;
-      } else {
-      }
-
       const data = {
         register_id: req.query.register || [],
-        starting_date,
-        ending_date,
+        ...(await this.reportRange(req)),
       };
 
       const result = await this.service.registerReportPage(data, options);
@@ -418,6 +423,7 @@ class RegistersController extends BaseController {
   async cashRegisterOpenManual(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const id = req.query.id;
       const result = await this.service.cashRegisterOpenManualModel(id);
 
@@ -436,6 +442,7 @@ class RegistersController extends BaseController {
   async getCashRegister(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const id = req.query.id;
       const result = await this.service.getCashRegisterModel(id);
 
@@ -489,6 +496,7 @@ class RegistersController extends BaseController {
   async registerSaleDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const limit = parseInt(req.query.limit) > 0 ? parseInt(req.query.limit) : 5;
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
       const options = { limit, page };
@@ -515,8 +523,7 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       const data = {
-        starting_date: req.query.starting_date,
-        ending_date: req.query.ending_date,
+        ...(await this.reportRange(req)),
         register_id: req.query.register,
       };
       // Server-decided visibility (P0 rule): managers see every session on the
@@ -544,8 +551,7 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       const data = {
-        starting_date: req.query.starting_date,
-        ending_date: req.query.ending_date,
+        ...(await this.reportRange(req)),
         register_id: req.query.register,
       };
       // Server-decided visibility (P0 rule): managers see every session on the

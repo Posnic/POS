@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "మూసినవారు",
+  "lang_register_print_unknown": "ముద్రించే ముందు సేవ్ చేసిన రిజిస్టర్ నివేదికను తనిఖీ చేయండి.",
+  "lang_register_session": "సెషన్",
   "lang_register_close_reason": "నగదు తేడాకు కారణం",
   "lang_register_close_unconfirmed": "మూసివేత నిర్ధారణ కాలేదు. మళ్లీ ప్రయత్నించే ముందు నగదు రిజిస్టర్‌ను తనిఖీ చేయండి.",
   "lang_register_count_precision": "సున్నా లేదా అంతకంటే ఎక్కువ మొత్తాన్ని నమోదు చేయండి. దశాంశం తర్వాత గరిష్ఠ అంకెలు",

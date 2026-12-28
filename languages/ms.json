@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Ditutup oleh",
+  "lang_register_print_unknown": "Semak laporan daftar tunai yang disimpan sebelum mencetak.",
+  "lang_register_session": "sesi",
   "lang_register_close_reason": "Sebab perbezaan tunai",
   "lang_register_close_unconfirmed": "Penutupan belum disahkan. Semak daftar tunai sebelum mencuba lagi.",
   "lang_register_count_precision": "Masukkan jumlah sifar atau lebih. Bilangan maksimum tempat perpuluhan",

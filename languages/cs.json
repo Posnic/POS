@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Uzavřel(a)",
+  "lang_register_print_unknown": "Před tiskem zkontrolujte uloženou zprávu pokladny.",
+  "lang_register_session": "Zasedání",
   "lang_register_close_reason": "Důvod rozdílu v hotovosti",
   "lang_register_close_unconfirmed": "Uzavření nebylo potvrzeno. Před dalším pokusem zkontrolujte pokladnu.",
   "lang_register_count_precision": "Zadejte nezápornou částku. Nejvyšší počet desetinných míst",

@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Кассу закрыл(а)",
+  "lang_register_print_unknown": "Перед печатью проверьте сохранённый кассовый отчёт.",
+  "lang_register_session": "Сеанс",
   "lang_register_close_reason": "Причина расхождения наличных",
   "lang_register_close_unconfirmed": "Закрытие не подтверждено. Перед повторной попыткой проверьте кассу.",
   "lang_register_count_precision": "Введите неотрицательную сумму. Максимум знаков после запятой",

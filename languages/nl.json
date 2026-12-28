@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Afgesloten door",
+  "lang_register_print_unknown": "Controleer het opgeslagen kassarapport voordat je afdrukt.",
+  "lang_register_session": "Kassasessie",
   "lang_register_close_reason": "Reden voor het kasverschil",
   "lang_register_close_unconfirmed": "Sluiting niet bevestigd. Controleer de kassa voordat u het opnieuw probeert.",
   "lang_register_count_precision": "Voer een bedrag van nul of hoger in. Maximaal aantal decimalen",

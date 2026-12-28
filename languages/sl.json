@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Zaključil/-a",
+  "lang_register_print_unknown": "Pred tiskanjem preverite shranjeno blagajniško poročilo.",
+  "lang_register_session": "Seja",
   "lang_register_close_reason": "Razlog za razliko v gotovini",
   "lang_register_close_unconfirmed": "Zaprtje ni potrjeno. Pred ponovnim poskusom preverite blagajno.",
   "lang_register_count_precision": "Vnesite nenegativen znesek. Največje število decimalnih mest",

@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Người đóng",
+  "lang_register_print_unknown": "Kiểm tra báo cáo máy tính tiền đã lưu trước khi in.",
+  "lang_register_session": "Phiên họp",
   "lang_register_close_reason": "Lý do chênh lệch tiền mặt",
   "lang_register_close_unconfirmed": "Chưa xác nhận đóng quầy. Hãy kiểm tra quầy thu ngân trước khi thử lại.",
   "lang_register_count_precision": "Nhập số tiền không âm. Số chữ số thập phân tối đa",

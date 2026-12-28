@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Isinara ni",
+  "lang_register_print_unknown": "Suriin ang naka-save na ulat ng kaha bago mag-print.",
+  "lang_register_session": "Sesyon",
   "lang_register_close_reason": "Dahilan ng pagkakaiba sa cash",
   "lang_register_close_unconfirmed": "Hindi nakumpirma ang pagsasara. Suriin ang kaha bago subukang muli.",
   "lang_register_count_precision": "Maglagay ng halagang zero o higit pa. Pinakamaraming puwesto ng desimal",

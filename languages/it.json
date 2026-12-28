@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Chiusa da",
+  "lang_register_print_unknown": "Controlla il rapporto di cassa salvato prima di stampare.",
+  "lang_register_session": "Servizio",
   "lang_register_close_reason": "Motivo della differenza di cassa",
   "lang_register_close_unconfirmed": "Chiusura non confermata. Controlla la cassa prima di riprovare.",
   "lang_register_count_precision": "Inserisci un importo non negativo. Numero massimo di decimali",

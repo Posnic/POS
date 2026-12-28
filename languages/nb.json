@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Stengt av",
+  "lang_register_print_unknown": "Sjekk den lagrede kasserapporten før utskrift.",
+  "lang_register_session": "Sesjon",
   "lang_register_close_reason": "Årsak til kassedifferanse",
   "lang_register_close_unconfirmed": "Stenging er ikke bekreftet. Sjekk kassen før du prøver igjen.",
   "lang_register_count_precision": "Skriv inn et beløp på null eller mer. Maksimalt antall desimaler",

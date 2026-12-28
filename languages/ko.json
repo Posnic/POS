@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "마감 담당자",
+  "lang_register_print_unknown": "인쇄하기 전에 저장된 계산대 보고서를 확인하세요.",
+  "lang_register_session": "세션",
   "lang_register_close_reason": "현금 차액 사유",
   "lang_register_close_unconfirmed": "마감이 확인되지 않았습니다. 다시 시도하기 전에 계산대를 확인하세요.",
   "lang_register_count_precision": "0 이상의 금액을 입력하세요. 최대 소수 자릿수",

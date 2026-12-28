@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "Касу закрив(-ла)",
+  "lang_register_print_unknown": "Перед друком перевірте збережений звіт каси.",
+  "lang_register_session": "Сесія",
   "lang_register_close_reason": "Причина розбіжності в готівці",
   "lang_register_close_unconfirmed": "Закриття не підтверджено. Перед повторною спробою перевірте касу.",
   "lang_register_count_precision": "Введіть невід’ємну суму. Максимальна кількість знаків після коми",

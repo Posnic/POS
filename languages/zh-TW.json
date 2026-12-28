@@ -1,4 +1,7 @@
 {
+  "lang_register_closed_by": "關閉人員",
+  "lang_register_print_unknown": "列印前請檢查已儲存的收銀報表。",
+  "lang_register_session": "會議",
   "lang_register_close_reason": "現金差異原因",
   "lang_register_close_unconfirmed": "尚未確認關帳。請先檢查收銀機再重試。",
   "lang_register_count_precision": "請輸入非負金額。最大小數位數",
