@@ -48,6 +48,32 @@ module.exports=async(page,db,snap,desktop=false)=>{
     const original=await cart();
     assert.equal(original[0],1);
     assert.ok(Number(original[1])>0);
+    // Reproduce Escape while the previous results are still visible and
+    // the next search is waiting on the 120 ms autocomplete debounce.
+    await page.click(customer);
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.type('QA Will');
+    await wait('#sales_customer_results .autocomplete-suggestion');
+    await page.keyboard.sendCharacter('ow');
+    await press('Escape');
+    await new Promise(resolve=>setTimeout(resolve,300));
+    const state=await page.evaluate(()=>({
+        name:document.querySelector('#sales_new_customer_name').value,
+        id:document.querySelector('#sales_new_customer_id').value,
+        draft:PosnicPro.local.get('customerName'),
+        hidden:document.querySelector('#sales_customer_search').hidden,
+        focus:document.activeElement.id
+    }));
+    console.log('Escape during customer search',JSON.stringify(state));
+    await snap('review');
+    assert.deepEqual(state,{name:'QA Willow',id:'',draft:'QA Willow',hidden:true,focus:'sales_new_customer_name'});
+    await press('ArrowDown');
+    await wait('#sales_customer_results .autocomplete-suggestion');
+    await press('Escape');
+    assert.equal(await page.$eval(customer,el=>el.value),'QA Willow');
+    assert.deepEqual(await cart(),original);
     for(const [text,expected,shot] of [['QA Willow','QA Willow','confirm-down'],['Walk-In-Customer','','confirm-up']]){
         await page.click(customer);
         await page.keyboard.down('Control');

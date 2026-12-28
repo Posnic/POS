@@ -38,3 +38,50 @@ test('entering optional new customer details performs no write before sale save'
  assert.equal($('#sales_customer_btn').attr('aria-expanded'),'false');
  }finally{dom.window.close();}
 });
+
+test('a quick customer edit invalidates the old choices before Escape, Enter or a late reply',async()=>{
+ const {dom,w,$,calls}=setup();
+ try{
+  w.jQuery=$;
+  const requests=[];
+  w.PosnicPro.get=(params,reply)=>requests.push({params,reply});
+  w.eval(fs.readFileSync('frontend/static/script/js/jQuery-Autocomplete.min.js','utf8'));
+  const start=source.indexOf('/******** START SALES SEARCH CUSTOMER FUNCTION ONLINE');
+  const end=source.indexOf('/******** END SALES SEARCH CUSTOMER FUNCTION ONLINE',start);
+  assert.ok(start>0&&end>start);
+  w.eval(source.slice(start,end));
+  await new Promise(resolve=>$(resolve));
+  const field=$('#sales_new_customer_name').trigger('focus');
+  const type=text=>field.val(text).trigger('input');
+  const key=(name,which)=>field.trigger($.Event('keydown',{key:name,which}));
+  const pause=()=>new Promise(resolve=>setTimeout(resolve,160));
+  const results={suggestions:[{name:'QA William',phone:'0000'}]};
+  type('QA Will');await pause();
+  requests[0].reply(results);
+  const picker=field.autocomplete();
+  assert.equal(picker.visible,true);
+  type('QA Willow');
+  key('Escape',27);
+  assert.equal(field.val(),'QA Willow');
+  assert.equal(picker.visible,false);
+  await pause();
+  assert.equal(requests.length,1);
+  key('ArrowDown',40);
+  assert.equal($('#sales_customer_search').prop('hidden'),false);
+  assert.equal(requests[1].params.data,'query=QA%20Willow');
+  key('Escape',27);
+  requests[1].reply(results);
+  assert.equal(picker.visible,false);
+  type('QA W');await pause();
+  type('QA Wi');
+  requests[2].reply(results);
+  assert.equal(picker.visible,false);
+  key('ArrowDown',40);key('Enter',13);
+  assert.equal(calls.length,0);
+  await pause();
+  requests[3].reply(results);
+  assert.equal(picker.visible,true);
+  key('ArrowDown',40);key('Enter',13);
+  assert.deepEqual(calls,[results.suggestions[0]]);
+ }finally{dom.window.close();}
+});

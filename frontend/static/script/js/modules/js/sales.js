@@ -13520,10 +13520,34 @@ $(document).on('click', '.recent-customer-row', function () {
    drop stale responses. */
 $(function () {
     var customerLookupSeq = 0;
-    $('#sales_new_customer_name').autocomplete({
+    var field = $('#sales_new_customer_name');
+    // Devbridge keeps the previous query until its debounce expires. Retire
+    // those choices before its input handler so Escape cannot restore an
+    // older name and Enter cannot select a customer from a different query.
+    field.on('input', function () {
+        customerLookupSeq++;
+        var picker = field.autocomplete();
+        if (!picker) return;
+        if (picker.visible) picker.hide();
+        picker.suggestions = [];
+        picker.currentValue = '';
+    });
+    field.on('keydown', function (event) {
+        var menu = $('#sales_customer_search');
+        if (event.key === 'Escape') {
+            customerLookupSeq++;
+        } else if (event.key === 'ArrowDown' && menu.prop('hidden')) {
+            event.preventDefault();
+            menu.prop('hidden', false);
+            // Reopen from the current draft, including a cancelled lookup.
+            if (this.value.trim()) field.autocomplete('onValueChange');
+        }
+    });
+    field.autocomplete({
         appendTo: '#sales_customer_results',
         deferRequestBy: 120,
         lookup: function (query, done) {
+            if ($('#sales_customer_search').prop('hidden')) return;
             var seq = ++customerLookupSeq;
             var result = {};
             var suggestions = [];
@@ -13532,7 +13556,8 @@ $(function () {
                 data: 'query=' + encodeURIComponent(query)
             };
             PosnicPro.get(params, function (response) {
-                if (seq !== customerLookupSeq) { return; }
+                if (seq !== customerLookupSeq || field.val() !== query ||
+                    $('#sales_customer_search').prop('hidden')) return;
                 if (response.suggestions.length > 0) {
                     $.map(response.suggestions, function (dataItem) {
                         suggestions.push({ "value": dataItem.name, "data": dataItem });
