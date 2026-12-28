@@ -444,6 +444,17 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             descriptor.id,
             descriptor.packageDigest
           );
+          const assignment =
+            req.body.assignment === undefined
+              ? undefined
+              : await require('../services/extension-device-policy').assertAssignment(
+                  req.db,
+                  req.installScope,
+                  descriptor,
+                  req.body.assignment
+                );
+          if (assignment && (assignment.releaseId !== req.body.archiveReview?.sha256 || rollbackFrom))
+            access.fail('Review this assigned ZIP again before installing.', 409);
           await extensionAccess.save(
             req.db,
             req.installScope,
@@ -454,6 +465,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               pending: true,
               sharedPlan: impact?.plan,
               reviewedSource,
+              assignment,
               archiveReview:
                 req.body.archiveReview === undefined
                   ? undefined

@@ -46,6 +46,41 @@ async function pending(db, scope) {
     .toArray();
   return require('./extension-recommendations').present(db, scope, rows);
 }
+function assignmentOf(row) {
+  return {
+    branchId: String(row.branch_id),
+    revision: row.revision,
+    ownerRevision: row.ownerRevision || 0,
+    mode: row.mode,
+    releaseId: row.releaseId,
+  };
+}
+function matchesAssignment(row, expected) {
+  const actual = assignmentOf(row);
+  return (
+    (row.mode === 'required' || row.ownerAssigned === true) &&
+    Object.keys(actual).every((key) => actual[key] === expected?.[key])
+  );
+}
+async function assertAssignment(db, scope, descriptor, expected) {
+  const row = await collection(db).findOne(access.key(scope, descriptor));
+  if (
+    !row ||
+    !matchesAssignment(row, expected) ||
+    row.version !== descriptor.version ||
+    row.packageDigest !== descriptor.packageDigest ||
+    !['needs-approval', 'queued', 'conflict'].includes(row.state)
+  )
+    throw Object.assign(
+      Error('This till assignment changed. Refresh Extensions and review it again.'),
+      {
+        status: 409,
+        code: 'extension_assignment_changed',
+      }
+    );
+  assertAvailable(row);
+  return assignmentOf(row);
+}
 async function review(db, scope, id) {
   if (!validId(id)) throw Error('invalid_assignment');
   const key = access.key(scope, { id });
@@ -62,6 +97,13 @@ async function review(db, scope, id) {
     version: row.version,
     packageDigest: row.packageDigest,
     accessReview: row.accessReview,
+    assignment: assignmentOf(row),
+    assignmentBranch: scope.branch?.branch_name,
+    archiveReview: require('./extension-release-review').checkArchive({
+      id,
+      version: row.version,
+      sha256: row.releaseId,
+    }),
     accessRevision: installed?.accessRevision || 0,
   };
 }
@@ -89,6 +131,48 @@ function validRevision(row, previous) {
     (previous.ownerRevision || 0) < ownerRevision ||
     (previous.releaseId === releaseId && Boolean(previous.ownerAssigned) === ownerAssigned)
   );
+}
+// A signed catalogue may be refreshed repeatedly before a till restarts.
+// Reuse only the exact ZIP previously staged for this assignment. Recheck
+// the verified files and current withdrawal list, never just the version.
+function cachedPackage(config, previous, entry) {
+  const { id, version, sha256 } = entry;
+  const packageDigest = previous?.packageDigest;
+  if (
+    previous?.releaseId !== sha256 ||
+    previous.version !== version ||
+    !/^[a-f0-9]{64}$/.test(packageDigest || '')
+  )
+    return;
+  const path = require('node:path');
+  const base = path.join(config.root, id);
+  const directory = path.join(base, 'versions', version);
+  try {
+    require('../../../src/extension-file').readExtensionFile(
+      path.join(base, '.archive-receipts', packageDigest, sha256),
+      0
+    );
+    const loaded = require('./extension-package-loader').loadVerifiedDirectory(
+      directory,
+      config.publicKey
+    );
+    if (
+      loaded.packageDigest !== packageDigest ||
+      loaded.descriptor.id !== id ||
+      loaded.descriptor.version !== version ||
+      !loaded.descriptor.accessPolicy
+    )
+      return;
+    require('./extension-release-review').assertAllowed({
+      root: config.root,
+      id,
+      packageDigest,
+      sha256,
+    });
+    return { ...loaded.descriptor, packageDigest };
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 }
 async function reconcile(db, row, source, config) {
   const { extensionId: id, license, branchId, mode, revision, releaseId } = row;
@@ -189,54 +273,72 @@ async function reconcile(db, row, source, config) {
     installed?.quarantinedDigests?.includes(previous.packageDigest)
   )
     return save('quarantined', { version, packageDigest: previous.packageDigest });
-  if (
-    previous?.releaseId === releaseId &&
-    !source.offlineBytes &&
-    previous.state === 'needs-approval' &&
-    !installed?.pendingAccessConsent
-  )
-    return save('needs-approval', {
-      version,
-      packageDigest: previous.packageDigest,
-      accessReview: previous.accessReview,
+  const grant = installed?.pendingAccessConsent;
+  const staleAssignment =
+    grant?.assignment &&
+    !matchesAssignment({ ...row, branch_id: scope.branchId }, grant.assignment);
+  let descriptor = !source.offlineBytes && cachedPackage(config, previous, entry);
+  if (!descriptor) {
+    const bytes =
+      source.offlineBytes ||
+      (await feed.download(entry.url, MAX_ARCHIVE_BYTES, source.fetcher, source.authorization));
+    if (crypto.createHash('sha256').update(bytes).digest('hex') !== releaseId)
+      return save('unavailable', { version });
+    const verified = await readExtensionArchive(bytes, {
+      ...config,
+      capabilities: runtime.capabilities,
     });
-  const bytes =
-    source.offlineBytes ||
-    (await feed.download(entry.url, MAX_ARCHIVE_BYTES, source.fetcher, source.authorization));
-  if (crypto.createHash('sha256').update(bytes).digest('hex') !== releaseId)
-    return save('unavailable', { version });
-  const verified = await readExtensionArchive(bytes, {
-    ...config,
-    capabilities: runtime.capabilities,
-  });
-  if (
-    verified.metadata.id !== id ||
-    verified.metadata.version !== version ||
-    !verified.metadata.accessPolicy
-  )
-    return save('unavailable', { version });
-  const packageDigest = verified.packageDigest;
-  if (installed?.quarantinedDigests?.includes(packageDigest))
-    return save('quarantined', { version, packageDigest });
-  const staged = await stageExtensionArchive(bytes, config);
+    if (
+      verified.metadata.id !== id ||
+      verified.metadata.version !== version ||
+      !verified.metadata.accessPolicy
+    )
+      return save('unavailable', { version });
+    if (installed?.quarantinedDigests?.includes(verified.packageDigest))
+      return save('quarantined', { version, packageDigest: verified.packageDigest });
+    const staged = await stageExtensionArchive(bytes, config);
+    descriptor = {
+      ...require('./extension-package-loader').loadVerifiedDirectory(
+        staged.directory,
+        config.publicKey
+      ).descriptor,
+      packageDigest: staged.packageDigest,
+    };
+  }
+  const { packageDigest } = descriptor;
   if (
     installed?.enabled &&
     runtime.get(id)?.packageDigest === packageDigest &&
     installed.packageDigest === packageDigest
   )
     return save('installed', { version, packageDigest });
-  const descriptor = {
-    ...require('./extension-package-loader').loadVerifiedDirectory(
-      staged.directory,
-      config.publicKey
-    ).descriptor,
-    packageDigest,
-  };
+  const accessReview = require('../../../src/extension-access-policy').review(
+    descriptor.accessPolicy
+  );
   if (
     !access.valid(descriptor, installed?.pendingAccessConsent) &&
     !access.valid(descriptor, installed?.accessConsent)
   )
-    return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
+    return save('needs-approval', { version, packageDigest, accessReview });
+  if (access.valid(descriptor, grant)) {
+    if (staleAssignment) return save('needs-approval', { version, packageDigest, accessReview });
+    if (grant.archiveReview) {
+      try {
+        require('./extension-release-review').checkReceipt(
+          config.root,
+          descriptor,
+          grant.archiveReview
+        );
+      } catch (error) {
+        if (error.code !== 'extension_review_changed') throw error;
+        return save('needs-approval', {
+          version,
+          packageDigest,
+          accessReview,
+        });
+      }
+    }
+  }
   const queued = queue.read(config.root);
   if (installed?.pendingAccessConsent?.sharedPlan) {
     if (
@@ -245,7 +347,7 @@ async function reconcile(db, row, source, config) {
       queued.id === id
     )
       return save('queued', { version, packageDigest });
-    return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
+    return save('needs-approval', { version, packageDigest, accessReview });
   }
   if (queued)
     return save(
@@ -409,4 +511,5 @@ module.exports = {
   connectorState,
   sync,
   assertPinned,
+  assertAssignment,
 };

@@ -155,10 +155,24 @@ async function reviewPending(db, root, request) {
       .collection('extension_installations')
       .find(
         { ...filter, 'pendingAccessConsent.packageDigest': packageDigest },
-        { projection: { 'pendingAccessConsent.archiveReview': 1 } }
+        {
+          projection: {
+            license: 1,
+            branch_id: 1,
+            'pendingAccessConsent.assignment': 1,
+            'pendingAccessConsent.archiveReview': 1,
+          },
+        }
       )
       .toArray();
     for (const row of rows) {
+      if (row.pendingAccessConsent?.assignment)
+        await require('./extension-device-policy').assertAssignment(
+          db,
+          { license: row.license, branchId: row.branch_id },
+          request,
+          row.pendingAccessConsent.assignment
+        );
       const decision = row.pendingAccessConsent?.archiveReview;
       if (decision) review.checkReceipt(root, request, decision);
     }

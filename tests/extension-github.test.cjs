@@ -128,7 +128,9 @@ test('empty shops see only opt-in listings and a reviewed ZIP stages without aut
   item.allowDownload = true;
   decisions.push({ id, version, sha256: item.sha256, status: 'approved' });
   const approvedListing = await browse();
-  onTransfer = () => { decisions.length = 0; };
+  onTransfer = () => {
+    decisions.length = 0;
+  };
   await assert.rejects(market.acquire(approvedListing, true), { code: 'extension_review_changed' });
   onTransfer = undefined;
   assert.deepEqual(Buffer.from((await market.acquire(listing, true)).zip, 'base64'), bytes);
@@ -312,7 +314,11 @@ test('paired assignment pins a signed package, preserves emergency disable and n
       signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
     },
   };
-  t.mock.method(feed, 'download', async () => bytes);
+  let assignmentDownloads = 0;
+  t.mock.method(feed, 'download', async () => {
+    assignmentDownloads++;
+    return bytes;
+  });
   const reconcile = (values = {}) =>
     policy.reconcile(db, { ...row, ...values }, source, { root, publicKey });
   await assert.rejects(reconcile({ branchId: String(new ObjectId()) }), /branch_not_linked/);
@@ -324,6 +330,24 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(review.accessReview.permissions[0].id, 'orders.read');
   await assert.rejects(policy.assertPinned(db, scope, { id, packageDigest: 'x' }), /assigned/);
   await policy.assertPinned(db, scope, review);
+  assert.equal(review.assignment.mode, 'required');
+  assert.equal(assignmentDownloads, 1);
+  assert.equal(await reconcile(), 'needs-approval');
+  assert.equal(assignmentDownloads, 1);
+  const receipt = path.join(root, id, '.archive-receipts', review.packageDigest, releaseId);
+  fs.unlinkSync(receipt);
+  assert.equal(await reconcile(), 'needs-approval');
+  assert.equal(assignmentDownloads, 2);
+  assert.equal(fs.existsSync(receipt), true);
+  assert.equal(review.archiveReview.sha256, releaseId);
+  assert.deepEqual(
+    await policy.assertAssignment(db, scope, review, review.assignment),
+    review.assignment
+  );
+  await assert.rejects(
+    policy.assertAssignment(db, scope, review, { ...review.assignment, revision: 1 }),
+    { code: 'extension_assignment_changed' }
+  );
   assert.equal(await reconcile({ revision: 1, mode: 'optional' }), 'conflict');
   const key = { license, branch_id: branchId, extensionId: id };
   const descriptor = require('../api/src/services/extension-package-loader').loadVerifiedDirectory(
@@ -347,6 +371,112 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(await reconcile(), 'disabled');
   assert.equal(await reconcile({ revision: 3, mode: 'optional' }), 'optional');
   assert.equal(await policy.required(db, scope, id), false);
+
+  // Review on another till. A changed shop assignment must not inherit the
+  // previous manager's decision, even for a byte-identical signed ZIP.
+  const express = require('express');
+  const { createRouter } = require('../api/src/routes/extensions.routes');
+  const other = new ObjectId();
+  const actor = new ObjectId();
+  await db.collection('branches').insertOne({ _id: other, license });
+  const till = { license, branchId: other };
+  const assignment = (ownerRevision, ownerAssigned = true) =>
+    reconcile({
+      branchId: String(other),
+      revision: 3,
+      mode: 'optional',
+      ownerRevision,
+      ownerAssigned,
+      releaseId: ownerAssigned ? releaseId : null,
+    });
+  const options = { root, publicKey };
+  t.mock.method(queue, 'configuration', () => options);
+  const app = express();
+  app.use(
+    express.json(),
+    createRouter({
+      authenticate(req, res, next) {
+        req.db = db;
+        req.user = { _id: actor, usertype: 'owner' };
+        req.tenantContext = { licenseId: license, branchId: other };
+        next();
+      },
+    })
+  );
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  t.after(() => server.close());
+  const post = async (route, input, expected = 200) => {
+    const res = await fetch(
+      'http://127.0.0.1:' + server.address().port + '/installation/' + route,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }
+    );
+    const data = await res.json();
+    assert.equal(res.status, expected, JSON.stringify(data));
+    return data;
+  };
+  const accept = (item, expected) =>
+    post(
+      'activate',
+      {
+        id,
+        version,
+        assignment: item.assignment,
+        archiveReview: item.archiveReview,
+        approval: { ...grant, expectedRevision: item.accessRevision },
+      },
+      expected
+    );
+  assert.equal(await assignment(1), 'needs-approval');
+  const original = await post('assignments', { id });
+  assert.equal(original.assignment.ownerRevision, 1);
+  assert.equal(original.archiveReview.sha256, releaseId);
+  assert.equal(original.assignment.branchId, String(other));
+  assert.equal(await assignment(2), 'needs-approval');
+  assert.equal((await accept(original, 409)).error.code, 'extension_assignment_changed');
+  assert.equal(queue.read(root), null);
+  const current = await post('assignments', { id });
+  await accept({ ...current, archiveReview: undefined }, 409);
+  await accept(
+    { ...current, assignment: { ...current.assignment, branchId: String(branchId) } },
+    409
+  );
+  assert.equal((await accept(current)).restartRequired, true);
+  const downloadsBeforeRestart = assignmentDownloads;
+  assert.equal(await assignment(2), 'queued');
+  assert.equal(await assignment(2), 'queued');
+  assert.equal(assignmentDownloads, downloadsBeforeRestart);
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), undefined);
+  assert.equal(await assignment(3, false), 'optional');
+  assert.equal(await queue.reviewPending(db, root, queue.read(root)), 'review-required');
+  await assert.rejects(queue.apply({ ...options, db }), { code: 'extension_assignment_changed' });
+  assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+  assert.equal(await assignment(4), 'needs-approval');
+  const beforeRepeat = assignmentDownloads;
+  assert.equal(await assignment(4), 'needs-approval');
+  assert.equal(assignmentDownloads, beforeRepeat);
+  await assert.rejects(queue.apply({ ...options, db }), { code: 'extension_assignment_changed' });
+  await post('cancel', {});
+  assert.equal(queue.read(root), null);
+  assert.equal(await assignment(4), 'needs-approval');
+  await accept(await post('assignments', { id }));
+  await queue.apply({ ...options, db });
+  const active = await db
+    .collection('extension_installations')
+    .findOne({ ...key, branch_id: till.branchId });
+  assert.equal(active.enabled, true);
+  assert.equal(active.accessConsent.assignment.ownerRevision, 4);
+  assert.equal(active.accessConsent.archiveReview.sha256, releaseId);
+  assert.equal(await assignment(5, false), 'optional');
+  assert.equal(
+    (await db.collection('extension_installations').findOne({ _id: active._id })).enabled,
+    true
+  );
 });
 test('offline kit verifies branch, entitlement metadata, independent policy signature and all bytes before writing', async (t) => {
   const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -457,6 +587,7 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
     .collection('extension_device_assignments')
     .updateOne({ extensionId: id }, { $set: { kitExpiresAt: Date.now() - 1 } });
   await assert.rejects(service.review(db, scope, id), /Refresh/);
+  await assert.rejects(service.assertAssignment(db, scope, review, review.assignment), /Refresh/);
   await assert.rejects(service.assertPinned(db, scope, review), /Refresh/);
   row.revision = 2;
   write();

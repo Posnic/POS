@@ -10,6 +10,16 @@ Use a kit for a standalone Windows till whose local database already has the int
 4. Start normally after setup review. Alternatively open Extensions → Install or update → Check offline setup kit on a configured standalone host. Check the product, version and access. A package with no matching permission grant waits for review. Choose Review required extension or Review assigned extension and apply only if the permissions are correct. Finish open sales before restarting from the tray.
 5. Reopen Extensions after restart and verify the installed version. One activation fits in the host queue at a time. Repeat for outstanding packages. Optional policy preserves existing data and recommended products remain suggestions. Kits can carry both required releases and eligible shop assignments.
 
+## If a till assignment changes during setup
+
+Review the branch and ZIP approval status before granting access. A central requirement or a shop assignment does not establish that Posnic reviewed the ZIP. An unavailable review list on an unconfigured offline till shows a warning. A blocked release stays blocked.
+
+The manager's approval follows the exact branch, release, policy revision and shop assignment revision. The till checks its locally recorded assignment again before activation, including kit expiration. If the assignment changes before restart, cancel the stale queue, refresh the assignments or kit and review the current release. Removing and reassigning the same ZIP also requires a fresh review. A withdrawn assignment stops future setup once received and leaves installed copies and sales data intact. Use Recovery to stop an installed copy.
+
+A paired till reuses a staged package only when the branch assignment still points to the same ZIP, the local receipt matches, and the signed package and current withdrawal checks pass. A missing receipt means the till must fetch and verify the archive again. Standalone setup still verifies the supplied offline kit.
+
+An offline till cannot learn about a remote change until it receives a new policy or kit. Previously recorded permissions that predate assignment tracking retain their existing compatibility checks.
+
 ## Review or dismiss a recommendation
 
 Open **Extensions → Install or update** on the paired till. A recommendation is optional. Receiving, dismissing or restoring it does not download the package, create an installation or grant access.

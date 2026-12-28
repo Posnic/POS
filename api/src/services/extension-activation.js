@@ -275,7 +275,15 @@ async function activateStagedVersion({
       // Check each new grant before switching the host, leaving existing and
       // offline installations alone. A journal already in progress must finish.
       for (const { row, grant } of consentRows) {
-        if (grant === row.pendingAccessConsent && grant.archiveReview)
+        if (grant !== row.pendingAccessConsent) continue;
+        if (grant.assignment)
+          await require('./extension-device-policy').assertAssignment(
+            db,
+            { license: row.license, branchId: row.branch_id },
+            targetDescriptor,
+            grant.assignment
+          );
+        if (grant.archiveReview)
           require('./extension-release-review').checkReceipt(
             root,
             targetDescriptor,

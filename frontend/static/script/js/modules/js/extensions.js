@@ -182,7 +182,7 @@
         return;
       }
       if (state.queueStatus === "review-required") {
-        note.textContent = "Release approval changed or could not be verified. The queued version has not been applied. " +
+        note.textContent = "Release approval changed or could not be verified. Check the till assignment and review status. The queued version has not been applied. " +
           (state.withdrawal ? "Withdraw your approval and review the release again." : "Cancel the queued installation and review the release again.");
       }
       if (state.pending || state.withdrawal) {
@@ -794,7 +794,10 @@
                 consent.disabled = true;
                 var staged = await request("/installation/assignments", {id:item.id});
                 current();
-                reviewAccess(staged, row, consent);
+                var permissions = reviewAccess(staged, row, consent);
+                permissions.tabIndex = -1;
+                permissions.focus({ preventScroll: true });
+                row.scrollIntoView({ block: row.offsetHeight > window.innerHeight ? "start" : "nearest" });
               } catch (error) { label.textContent = error.message; consent.disabled = false; }
             };
             row.append(consent);
@@ -1018,7 +1021,7 @@
       var permissionPanel = document.createElement("fieldset");
       permissionPanel.className = "border rounded p-3 my-3";
       var legend = document.createElement("legend");
-      legend.textContent = "Access for this shop";
+      legend.textContent = staged.assignmentBranch ? "Access for " + staged.assignmentBranch : "Access for this shop";
       legend.className = "h6";
       permissionPanel.append(legend);
       if (staged.archiveReview) {
@@ -1127,6 +1130,7 @@
             sharedPlan: staged.shared && staged.shared.plan,
             recommendation: staged.recommendation,
             archiveReview: staged.archiveReview,
+            assignment: staged.assignment,
             id: staged.id,
             version: staged.version,
             recovery: staged.recovery || undefined,
