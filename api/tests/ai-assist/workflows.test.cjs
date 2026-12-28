@@ -83019,3 +83019,84 @@ test('Purchase help distinguishes supplier returns and open orders from sales an
      'Could you return one item from the last purchase?']) assert.equal(directory.purchaseDirections(req,q),null);
   for(const name of ['sales','receivings','stocklogs','transaction'])assert.equal(await db.collection(name).countDocuments({}),0);
 });
+
+test('Product arrivals resolve exact stock before ranking and retain only the item on date changes',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const tea=await item('TEA-7',{name:'Tea'}),lime=await item('LIME-2',{name:'Lime Soda'});
+  const logs=db.collection('stocklogs'),date=new Date(Date.now()-2000);
+  const row={...scope,date,view_item_id:tea,item_name:'Old Tea',item_quantity:2.5,action:'Add',process:'Receive Purchase'};
+  const reversed=new ObjectId();
+  await logs.insertMany([row,{...row,view_item_id:String(tea),process:'Add Receiving',item_quantity:1.25},
+    {...row,_id:reversed,item_quantity:80},{...row,action:'Void',process:'Reverse Purchase Receipt',reversal_of:reversed},
+    {...row,branch_id:otherBranch,item_quantity:70},{...row,process:'Transfer',item_quantity:60},
+    {...row,date:new Date(+date-86400000),item_quantity:4},
+    {...row,view_item_id:lime,item_name:'Lime Soda',item_quantity:99},
+    ...Array.from({length:55},(_,i)=>({...row,view_item_id:new ObjectId(),item_name:'Other '+i,item_quantity:20}))]);
+  const before=await logs.countDocuments({});
+  const results=[];
+  for(const question of ['How much Tea has arrived at this branch today?','How much Tea came into this branch today?',
+    'How many units of Tea did we receive today?', 'Show stock received for SKU TEA-7 today']){
+    const r=await ask(question);
+    assert.equal(r.intent,'stock_received',question+' '+r.answer);
+    assert.deepEqual(r.presentation?.rows,[['Tea',3.75]],r.answer);
+    assert.equal(r.arrival_item_id,undefined);
+    assert.equal(r.arrival_sources,undefined);
+    results.push({question,answer:r.answer,rows:r.presentation.rows});
+  }
+  const first=await ask('How much Tea arrived today?');
+  await db.collection('items').updateOne({_id:tea},{$set:{name:'Black Tea'}});
+  await item('GREEN-1',{name:'Tea'});
+  const next=await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id});
+  assert.deepEqual(next.presentation?.rows,[['Black Tea',4]],next.answer);
+  const saved=async()=> (await call(assistant+'history/'+first.conversation_id)).messages.at(-1).payload;
+  assert.equal((await saved()).arrival_item_id,undefined);
+  assert.equal((await saved()).intent,'stock_received');
+  await db.collection('items').updateOne({_id:tea},{$set:{branch_id:otherBranch}});
+  assert.equal((await saved()).intent,'restricted');
+  assert.equal(await logs.countDocuments({}),before);
+  assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,10);
+  if(process.env.ARRIVAL_PROOF)fs.writeFileSync(process.env.ARRIVAL_PROOF,JSON.stringify({results,before,after:await logs.countDocuments({}),next:next.answer,restricted:(await saved()).intent},null,2));
+});
+
+test('Product arrivals reject ambiguous products and recheck access even for empty reports',async()=>{
+  await item('A',{name:'Mint Tea'});await item('B',{name:'Mint Tea'});
+  const q='How much Mint Tea arrived today?';
+  const clarify=await ask(q);
+  assert.match(clarify.answer,/Which SKU/);
+  assert.equal(clarify.arrival_pending,undefined);
+  const selected=await post('ask',{question:'SKU A',conversation_id:clarify.conversation_id});
+  assert.equal(selected.intent,'stock_received',selected.answer);
+  assert.match(selected.answer,/Mint Tea/);
+  assert.match((await ask('How much Missing came in today?')).answer,/exact name/);
+  const response=await ask('How much SKU A arrived today?');
+  assert.equal(response.intent,'stock_received');
+  assert.match(response.answer,/Mint Tea.*No incoming/);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+  await post('ask',{question:q},{status:403});
+  const history=await call(assistant+'history/'+response.conversation_id);
+  assert.equal(history.messages.at(-1).payload.intent,'restricted');
+});
+
+test('Product arrivals distinguish item purchase log directions from a live receiving lookup',async()=>{
+  for(const question of ['How do I check the purchase log for one product?','What can I do to see the purchase history for a single item?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help',reply.answer);
+    assert.equal(reply.link,'#/items');
+    assert.match(reply.answer,/Recent stock movements/);
+    assert.doesNotMatch(reply.answer,/customer named/);
+  }
+});
+
+test('Product arrivals revalidate large item snapshots without mixing in another product',async()=>{
+  const sku=await item('BIG',{name:'Tea'}),other=await item('OTHER',{name:'Coffee'});
+  const logs=db.collection('stocklogs');
+  const row={...scope,date:new Date(Date.now()-3000),item_name:'Tea',view_item_id:sku,action:'Add',process:'Receive Purchase',item_quantity:1};
+  const source=await logs.insertMany(Array.from({length:1001},()=>({...row})));
+  const result=await ask('How many Tea arrived today?');
+  assert.deepEqual(result.presentation.rows,[['Tea',1001]]);
+  const history=async()=> (await call(assistant+'history/'+result.conversation_id)).messages.at(-1).payload;
+  await logs.insertOne({...row,view_item_id:other,item_name:'Coffee'});
+  assert.equal((await history()).intent,'stock_received');
+  await logs.updateOne({_id:source.insertedIds[0]},{$set:{deleted:true}});
+  assert.equal((await history()).intent,'restricted');
+});

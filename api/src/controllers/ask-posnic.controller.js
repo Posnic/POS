@@ -1522,9 +1522,12 @@ class AskPosnicController {
       }
       const creditSales =
         req.assistAccess.cloud && ['card', 'customer'].includes(creditRequest?.kind);
+      const itemLog = stockReceived.historyQuestion(question);
+      const purchasePage = itemLog ? 'items' : 'purchaseorders';
       const purchaseHelp =
         !req.body.checkout_draft &&
-        (require('../services/assist-directory').purchaseDirections(req, question) ||
+        ((itemLog && stockReceived.itemGuide(req, question)) ||
+          require('../services/assist-directory').purchaseDirections(req, question) ||
           deliveryService.guidance(
             question,
             communityPurchases,
@@ -1553,8 +1556,9 @@ class AskPosnicController {
           mode: 'purchase_guide',
           answer: purchaseHelp,
           ...(!purchaseHelp.endsWith('?') &&
-          require('../services/assist-directory').canNavigate(req.user, 'purchaseorders')
-            ? { link: '#/purchaseorders' }
+          (!itemLog || stockReceived.canRead(req)) &&
+          require('../services/assist-directory').canNavigate(req.user, purchasePage)
+            ? { link: '#/' + purchasePage }
             : {}),
           conversation_id,
         };
@@ -2291,15 +2295,20 @@ class AskPosnicController {
                 community: req.assistAccess.cloud === false,
               })
             : {});
+      const arrivalChoice =
+        req.assistAccess.cloud &&
+        preferences.store_conversations &&
+        (await stockReceived.resolveChoice(req, question));
       const movement =
-        stockMovements.query(question) ||
-        (stockChange &&
-          stockMovements.refine(stockChange, priorAnswer, platform.scope(req).branch_id)) ||
-        (followup.intent === 'stock_movements' && {
-          item: priorAnswer.stock_item,
-          itemId: priorAnswer.stock_item_id,
-          direction: priorAnswer.stock_direction,
-        });
+        !arrivalChoice &&
+        (stockMovements.query(question) ||
+          (stockChange &&
+            stockMovements.refine(stockChange, priorAnswer, platform.scope(req).branch_id)) ||
+          (followup.intent === 'stock_movements' && {
+            item: priorAnswer.stock_item,
+            itemId: priorAnswer.stock_item_id,
+            direction: priorAnswer.stock_direction,
+          }));
       const funnel = quoteFunnel.matches(question) || followup.intent === quoteFunnel.intent;
       const snapshot = outletReports.match(question);
       if (snapshot && req.assistAccess.cloud) {
@@ -2316,6 +2325,7 @@ class AskPosnicController {
         funnel ||
         snapshot ||
         movement ||
+        arrivalChoice ||
         stockReceived.matches(question) ||
         followup.intent === 'stock_received'
       ) {
@@ -2337,7 +2347,13 @@ class AskPosnicController {
                   movement.direction,
                   movement.when
                 )
-              : await stockReceived.answer(req, question, preferences)
+              : await stockReceived.answer(
+                  req,
+                  question,
+                  preferences,
+                  followup.intent === 'stock_received' ? priorAnswer : null,
+                  arrivalChoice
+                )
           : {
               intent: 'help',
               ...workflows.cloudPrompt(
@@ -2355,7 +2371,15 @@ class AskPosnicController {
           data.answer = stockMovements.canRead(req)
             ? 'Open Stock Logs and choose the date range.\nCheck damage entries and their notes for the affected items.'
             : 'Ask your shop admin for access to Stock Logs.';
-        if (!funnel && !snapshot && !movement && data.cloud_offer === 'signup')
+        if (
+          !funnel &&
+          !snapshot &&
+          !movement &&
+          stockReceived.productRequest(question) &&
+          (unverifiedCloud || data.cloud_offer === 'signup')
+        )
+          data.answer = stockReceived.itemGuide(req, question);
+        else if (!funnel && !snapshot && !movement && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'received',
             question,
@@ -2366,7 +2390,11 @@ class AskPosnicController {
           question,
         });
         await platform.saveMessage(req, data.conversation_id, 'assistant', data);
-        if (data.intent === 'stock_received') delete data.arrival_sources;
+        delete data.arrival_pending;
+        if (data.intent === 'stock_received') {
+          delete data.arrival_sources;
+          delete data.arrival_item_id;
+        }
         return res.json({ type: 'success', data });
       }
       if (
@@ -3784,7 +3812,10 @@ class AskPosnicController {
               { question }
             );
             await platform.saveMessage(req, data.conversation_id, 'assistant', data);
-            if (data.intent === 'stock_received') delete data.arrival_sources;
+            if (data.intent === 'stock_received') {
+              delete data.arrival_sources;
+              delete data.arrival_item_id;
+            }
             return res.json({ type: 'success', data });
           }
           if (clarification.tool.intent === 'cancelled_invoices') {
@@ -6992,6 +7023,10 @@ class AskPosnicController {
                 'Run invoice receivables again to see balances by currency and outlet due date.',
             },
           };
+        if (message.payload?.arrival_pending) {
+          const { arrival_pending, ...payload } = message.payload;
+          return { ...message, payload };
+        }
         if (savedOrders) return { ...message, payload: savedOrders };
         if (
           intent === 'supplier_balances' ||
@@ -7001,6 +7036,7 @@ class AskPosnicController {
           const {
             balance_refs,
             arrival_sources,
+            arrival_item_id,
             purchase_sources,
             supplier_balance_source,
             price_retry,
