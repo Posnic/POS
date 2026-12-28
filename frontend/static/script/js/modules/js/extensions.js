@@ -320,8 +320,9 @@
               line.className = "my-1";
               var last = report && new Date(report.reportedAt);
               var stale = last && Date.now() - last.getTime() > 86400000;
-              line.textContent = tillName(t) + " · " + (report ? (stale ? "Last reported " : "") + report.state.replace(/-/g," ") + " · " +
-                last.toLocaleString() : "Awaiting report");
+              line.textContent = tillName(t) + " · " + (report ? (stale ? "Last reported " : "") + report.state.replace(/-/g," ") +
+                (report.connector ? " · Connector process " + report.connector.replace(/-/g," ") : "") +
+                " · " + last.toLocaleString() : "Awaiting report");
               if (stale) line.className += " text-muted";
               delivery.append(line);
             });

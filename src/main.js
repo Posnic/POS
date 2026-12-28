@@ -5801,22 +5801,46 @@ function startServer() {
             require(path.join(hostRoot, 'api/src/services/extension-offline-kit')).provision(global.mongooseConnection.db)
               .catch(() => console.warn('[Extensions] Offline setup pending. Check the signed kit and branch.'));
           }
+          const disabledConnectors = new Set();
+          let markPrepared, preparationFinished = false;
+          const prepared = new Promise(resolve => { markPrepared = resolve; });
           if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_POLICY_SYNC === '1') {
             const policies = require(path.join(hostRoot, 'api/src/services/extension-device-policy'));
+            // Start policy sync immediately. Wait only for connector observations,
+            // with one bounded wait shared by all assignments on this startup.
+            const preparationDeadline = new Promise(resolve => {
+              const timer = setTimeout(resolve, 15000);
+              timer.unref();
+              prepared.then(() => { clearTimeout(timer); resolve(); });
+            });
             const watcher = policies.watch(global.mongooseConnection.db, {
+              run: db => policies.sync(db, fetch, async (dependency, binding) => {
+                await preparationDeadline;
+                if (!preparationFinished) return "unknown";
+                if (disabledConnectors.has(binding.extensionId)) return 'disabled';
+                return connectorSupervisor.desktopState(dependency.name, dependency.version);
+              }),
               active: () => !shutdownInProgress && !extensionStartup.reason && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))
             });
             app.once('will-quit', watcher.stop);
           }
-          if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
-            const results = await require(path.join(hostRoot, 'src/extension-desktop-connector')).prepare({
-              profile: app.getPath('userData'), db: global.mongooseConnection.db, storage:safeStorage,
-              register:(name,grant)=>connectorSupervisor.registerDesktop(name,grant),
-              descriptors: registry.list(), publicKey: fs.readFileSync(dedicatedConnectorKeyFile,'utf8'),
-            });
-            for (const result of results) console.log('[extension desktop]', result.id, result.state, result.code || '');
+          try {
+            if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
+              const results = await require(path.join(hostRoot, 'src/extension-desktop-connector')).prepare({
+                profile: app.getPath('userData'), db: global.mongooseConnection.db, storage:safeStorage,
+                register:(name,grant)=>connectorSupervisor.registerDesktop(name,grant),
+                descriptors: registry.list(), publicKey: fs.readFileSync(dedicatedConnectorKeyFile,'utf8'),
+              });
+              for (const result of results) {
+                if (result.state === 'disabled') disabledConnectors.add(result.id);
+                console.log('[extension desktop]', result.id, result.state, result.code || '');
+              }
+            }
+            await connectorSupervisor.startAll(adopt);
+          } finally {
+            preparationFinished = true;
+            markPrepared();
           }
-          await connectorSupervisor.startAll(adopt);
         })()).catch((e) =>
           console.warn('[connectors] failed to start:', e.message)
         );

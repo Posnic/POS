@@ -123,6 +123,22 @@ class ConnectorSupervisor {
     this.desktopGrants.set(name,grant);
   }
 
+  // Describe the process we actually launched. A new disk pointer or grant
+  // must not make an existing process look like the replacement.
+  desktopState(name, version) {
+    const entry = this.connectors.get(name);
+    const grant = this.desktopGrants?.get(name);
+    if (!grant) return 'setup-required';
+    if (!entry || this.stopped) return 'stopped';
+    if (entry.state === 'running') {
+      if (!entry.child || grant !== entry.launchGrant) return 'setup-required';
+      return entry.launchVersion === version ? 'running' : 'version-mismatch';
+    }
+    if (entry.state === 'crashloop' || entry.state === 'broken') return 'failed';
+    if (entry.state === 'restarting' || entry.state === 'disabled') return entry.state;
+    return 'stopped';
+  }
+
   _loadConfig(name) {
     try {
       if(this.desktopGrants?.has(name))return this.desktopGrants.get(name)?.config()||null;
@@ -328,6 +344,8 @@ class ConnectorSupervisor {
       this.log(`[connector:${name}] spawn failed: ${err.message}`);
       return false;
     }
+    entry.launchVersion = path.basename(dir);
+    entry.launchGrant = this.desktopGrants?.get(name);
     entry.child = child;
     entry.state = 'running';
     entry.startedAt = new Date().toISOString();
@@ -344,6 +362,8 @@ class ConnectorSupervisor {
     }, HEALTHY_AFTER_MS);
 
     child.on('exit', (code) => {
+      if (entry.child !== child) return;
+      entry.launchGrant = null;
       entry.child = null;
       entry.startedAt = null;
       clearTimeout(entry.healthTimer);
@@ -386,6 +406,7 @@ class ConnectorSupervisor {
     const entry = this.connectors.get(name);
     if (!entry) return;
     entry.state = 'stopped';
+    entry.launchGrant = null;
     clearTimeout(entry.restartTimer);
     clearTimeout(entry.healthTimer);
     if (entry.child) {

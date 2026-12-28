@@ -269,7 +269,35 @@ async function reconcile(db, row, source, config) {
   });
   return save('queued', { version, packageDigest });
 }
-async function sync(db, fetcher = fetch) {
+async function connectorState(db, row, state, observe) {
+  if (state !== 'installed') return;
+  const descriptor = runtime.get(row.extensionId);
+  if (!descriptor?.desktopConnector) return;
+  try {
+    const { license, branchId, extensionId } = row;
+    const binding = { license, branchId, extensionId, packageDigest: descriptor.packageDigest };
+    if (!observe) return 'unknown';
+    const value = await observe(descriptor.desktopConnector, binding);
+    if (value === 'unknown') return value;
+    await access.assertCurrent(db, binding, descriptor, ['background.run']);
+    if (!require('./extension-desktop-grants').active(binding))
+      return value === 'disabled' ? 'disabled' : 'setup-required';
+    return [
+      'running',
+      'restarting',
+      'stopped',
+      'failed',
+      'disabled',
+      'setup-required',
+      'version-mismatch',
+    ].includes(value)
+      ? value
+      : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+async function sync(db, fetcher = fetch, observe) {
   if (
     process.platform !== 'win32' ||
     process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1' ||
@@ -322,6 +350,7 @@ async function sync(db, fetcher = fetch) {
           revision: row.revision,
           ownerRevision: row.ownerRevision,
           state,
+          connector: await connectorState(db, row, state, observe),
         }),
       });
       await report.body?.cancel();
@@ -377,6 +406,7 @@ module.exports = {
   pending,
   review,
   reconcile,
+  connectorState,
   sync,
   assertPinned,
 };

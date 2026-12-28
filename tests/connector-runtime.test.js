@@ -95,6 +95,31 @@ function enable(root, name, extra = {}) {
   );
 }
 
+test('desktop process report follows the launched version, grant and restart state', async t => {
+  const {root,sup,spawned}=setup(t);
+  t.after(()=>sup.stopAll());
+  const name='example', version='1.0.0';
+  const files={'src/index.js':'demo'};
+  const extract=download(root,name,version,files,signedManifest(name,version,files));
+  let reads=0;
+  const grant=()=>({revoke(){},config(){reads++;return {enabled:true,token:'posnic_demo',settings:{}};}});
+  assert.equal(sup.desktopState(name,version),'setup-required');
+  sup.registerDesktop(name,grant());
+  await sup.startAll({extract,loadTree});
+  const before=reads;
+  assert.equal(sup.desktopState(name,version),'running');
+  assert.equal(sup.desktopState(name,'2.0.0'),'version-mismatch');
+  assert.equal(reads,before);
+  spawned[0].child.emit('exit',1);
+  assert.equal(sup.desktopState(name,version),'restarting');
+  sup.restart(name);
+  assert.equal(sup.desktopState(name,version),'running');
+  sup.registerDesktop(name,grant());
+  assert.equal(sup.desktopState(name,version),'setup-required');
+  sup.stop(name);
+  assert.equal(sup.desktopState(name,version),'stopped');
+});
+
 test('dedicated connector trust accepts its signer without changing asset trust', async (t) => {
   const dedicated = crypto.generateKeyPairSync('ed25519');
   const connectorPublicKey = dedicated.publicKey.export({ type: 'spki', format: 'pem' });

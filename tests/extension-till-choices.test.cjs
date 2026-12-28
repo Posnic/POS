@@ -4,6 +4,44 @@ const assert = require('node:assert/strict');
 const choices = require('../api/src/services/extension-till-choices');
 const policy = require('../api/src/services/extension-device-policy');
 const market = require('../api/src/services/extension-marketplace');
+test('only scoped, active connector processes can report running', async (t) => {
+  const runtime = require('../api/src/services/extension-runtime');
+  const grants = require('../api/src/services/extension-desktop-grants');
+  const access = require('../api/src/services/extension-access');
+  const row = { license: 'a'.repeat(24), branchId: 'b'.repeat(24), extensionId: 'demo.orders' };
+  const dep = { name: 'demo', version: '1.0.0' };
+  const descriptor = { id: row.extensionId, desktopConnector: dep, packageDigest: 'c'.repeat(64) };
+  t.mock.method(runtime, 'get', () => descriptor);
+  let allowed = true;
+  t.mock.method(access, 'assertCurrent', async (db, scope, desc, permissions) => {
+    assert.deepEqual(permissions, ['background.run']);
+    if (!allowed) throw Error('revoked');
+  });
+  t.mock.method(
+    grants,
+    'active',
+    (binding) =>
+      binding.branchId === row.branchId &&
+      binding.license === row.license &&
+      binding.extensionId === row.extensionId &&
+      binding.packageDigest === descriptor.packageDigest
+  );
+  const running = async () => 'running';
+  assert.equal(await policy.connectorState({}, row, 'queued', running), undefined);
+  assert.equal(await policy.connectorState({}, row, 'installed', running), 'running');
+  assert.equal(
+    await policy.connectorState({}, { ...row, branchId: 'd'.repeat(24) }, 'installed', running),
+    'setup-required'
+  );
+  assert.equal(
+    await policy.connectorState({}, row, 'installed', () => ({ settings: 'private' })),
+    'unknown'
+  );
+  allowed = false;
+  assert.equal(await policy.connectorState({}, row, 'installed', running), 'unknown');
+  descriptor.desktopConnector = null;
+  assert.equal(await policy.connectorState({}, row, 'installed', running), undefined);
+});
 test('branch choices are optional, pinned, audited, reversible and isolated', async (t) => {
   const { MongoMemoryServer } = require('mongodb-memory-server'),
     { MongoClient, ObjectId } = require('mongodb');

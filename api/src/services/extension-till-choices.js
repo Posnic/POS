@@ -64,7 +64,7 @@ async function list(db, scope) {
             r.ownerRevision === revision &&
             (!targets || targets.includes(r.till))
         )
-        .map(({ till, state, reportedAt }) => ({ till, state, reportedAt })),
+        .map(({ till, state, connector, reportedAt }) => ({ till, state, connector, reportedAt })),
     })),
   };
 }

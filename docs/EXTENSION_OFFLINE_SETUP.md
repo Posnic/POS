@@ -44,3 +44,14 @@ If a tool fails, use Recovery → Disable and retain data. If the app cannot ope
 ## Pilot evidence
 
 The local browser and isolated database test exercised a synthetic kit from a separate issuer through import, permission review, activation via the restart handler, emergency disable and reimport. The actual installed Windows setup and offline sale still require verification. Do not roll out to customer tills based on these tests.
+
+## Reading a till report
+
+For a linked Windows till with policy sync enabled, an installed extension with a declared desktop connector can report its process state separately. Check **Marketplace → Till status** for assigned shop tills or **Extension policies** for a central policy revision. A report describes the most recent observation. After 24 hours the screens mark it as historical. With no polling interval, the first report can remain unchanged until the next startup.
+
+- **Running** means the supervisor observed a child process for the requested version with the current desktop grant. Confirm the actual import, posting and printing separately.
+- **Restarting**, **failed** or **stopped** describe the process lifecycle. Check local diagnostics before retrying. Avoid starting a second importer.
+- **Version mismatch** means the launched process differs from the expected connector version. Review the signed package and any rollback.
+- **Setup required**, **disabled** or **unknown** indicate missing setup, a disabled connector or an unavailable observation. Verify branch selection, access and provisioning. Reporting cannot enable a connector or change permissions.
+
+The added field carries a fixed state label. No credentials, endpoints, connector settings or process logs are attached. Earlier clients and packages without a desktop connector continue to show only installation status.
