@@ -822,7 +822,20 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         enabled: true,
       });
       if (!approved) access.fail('Extension is not enabled for this shop.', 403);
-      const accessRequirements = extensionAccess.routeRequirements(descriptor, req);
+      let permissionRequest = req;
+      if (req.method === 'GET' && req.path === '/connector-context') {
+        const digest = req.get('x-posnic-package-digest');
+        if (digest !== undefined && digest !== descriptor.packageDigest)
+          access.fail('Connector version changed. Relink the active package.', 403);
+        const query = { ...req.query };
+        const operation = req.get('x-posnic-operation');
+        if (query.operation !== undefined || (operation !== undefined && digest === undefined))
+          access.fail('Invalid connector operation context.', 422);
+        if (operation !== undefined) query.operation = operation;
+        req.extensionContextQuery = query;
+        permissionRequest = { method: req.method, path: req.path, query };
+      }
+      const accessRequirements = extensionAccess.routeRequirements(descriptor, permissionRequest);
       extensionAccess.authorize(descriptor, approved, accessRequirements);
       if (descriptor.accessPolicy && !req.isApiKey)
         extensionAccess.authorizeStaff(req.user, accessRequirements);
@@ -905,7 +918,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         await require('../services/extension-connector-context').readContext({
           db: req.db,
           ...req.extension,
-          query: req.query,
+          query: req.extensionContextQuery,
         })
       );
     } catch (error) {

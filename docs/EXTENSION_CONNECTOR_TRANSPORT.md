@@ -51,6 +51,20 @@ routes reject reader API keys. Every read checks installation digest, branch, li
 reader activation and permission. The authorization resource rereads the actual
 staff identity so a connector cannot rely on stale browser permissions.
 
+After updating or rolling back, stop the old connector and preserve its journals.
+Confirm the active branch, signed package digest and approved reader ID. Rebind
+the operator-managed transport and connector to that same digest before resuming.
+Check the reader with a state request, then check a declared operation with a
+current staff identity. Resume only one importer after reconciling pending work.
+
+Updated connectors send `X-Posnic-Package-Digest` on all context reads. On staff
+authorization requests they also send `X-Posnic-Operation` with the declared
+operation name. POS checks the active package, installation consent and current
+staff permissions. A mismatch stops the callback. These values describe the
+request and never replace the dedicated reader credential. Older clients without
+headers retain their existing checks. Upgrade both sides before relying on
+the additional checks and ensure the proxy preserves both headers.
+
 Connectors must use their own database credentials, restricted to their own
 storage, and an OS service account without access to POSNIC source or secrets.
 Installing a ZIP does not provision arbitrary server code or database access.

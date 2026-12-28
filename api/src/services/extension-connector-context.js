@@ -22,7 +22,11 @@ function readerAllowed(req, approval) {
 async function readContext({ db, scope, descriptor, actor, query }) {
   if (
     !query ||
-    Object.keys(query).some((k) => !['resource', 'ids', 'userId', 'permission'].includes(k))
+    (query.operation !== undefined &&
+      (query.resource !== 'authorization' ||
+        typeof query.operation !== 'string' ||
+        !Object.hasOwn(descriptor?.connectorOperations || {}, query.operation))) ||
+    Object.keys(query).some((k) => !['resource', 'ids', 'userId', 'permission', 'operation'].includes(k))
   )
     access.fail('Invalid connector context request.', 422);
   if (query.resource === 'state') {
@@ -50,6 +54,16 @@ async function readContext({ db, scope, descriptor, actor, query }) {
         !user.branch_access?.some((b) => String(b.branch_id) === String(scope.branchId)))
     )
       access.fail('Extension staff access revoked.', 403);
+    if (query.operation !== undefined) {
+      const required = descriptor.connectorOperations[query.operation];
+      if (!required.every((p) => access.allowed(user, descriptor.permissionModule || 'extensions', p)))
+        access.fail('Extension staff access revoked.', 403);
+      if (descriptor.accessPolicy) {
+        const permissions = descriptor.accessPolicy.connectorOperations[query.operation];
+        if (!permissions) access.fail('Connector operation not approved.', 403);
+        require('./extension-access').authorizeStaff(user, permissions);
+      }
+    }
     return { authorized: true };
   }
   if (
