@@ -1,5 +1,6 @@
 'use strict';
 
+const { splitCustomerWindow } = require('./ai-assist-report-window');
 const moment = require('moment-timezone');
 const money = require('../utils/currency');
 const receivables = require('./ai-assist-receivables');
@@ -30,15 +31,11 @@ function parse(input, previous) {
     )
   )
     return;
-  const window = text.match(
-    /\s+(?:for )?((?:this|last|previous) (?:year|month|week)|yesterday|today|all time)$/i
+  const { stem: request, window } = splitCustomerWindow(text);
+  const stem = request.replace(
+    /^(?:(?:please|could you|can you|show|generate|prepare|create|print|download|give|me|the|a|an)\s+)+/i,
+    ''
   );
-  const stem = text
-    .slice(0, window?.index ?? text.length)
-    .replace(
-      /^(?:(?:please|could you|can you|show|generate|prepare|create|print|download|give|me|the|a|an)\s+)+/i,
-      ''
-    );
   const forward =
     /^(?:(?:customer|client|their) )?(?:account )?statements?(?: (?:for|of) (?:customer |client )?(.+))?$/i.exec(
       stem
@@ -56,11 +53,11 @@ function parse(input, previous) {
         mode: 'statement',
         name: { name: previous.customer_name, id: previous.customer_id },
         branch: previous.scope.branch_id,
-        window: window?.[1] || 'all time',
+        window: window || 'all time',
       };
     name = undefined;
   }
-  return { mode: 'statement', name, window: window?.[1] };
+  return { mode: 'statement', name, window };
 }
 
 // Snapshot of bills issued in the window, including their subsequent settlements.

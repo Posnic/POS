@@ -1056,6 +1056,7 @@
     for (const page of pages) {
       if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
       for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
+      if (page.hash === 'stocklogs') register('Inventory logs', page.hash);
       if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);
       if (page.hash === 'sales') register('Sales', page.hash);
       if (page.hash === 'settings/cashbook') {
@@ -1071,6 +1072,8 @@
     let end = 0;
     for (const match of text.matchAll(pattern)) {
       const label = match[0];
+      // A hidden ledger must not make its menu label link to Item Report.
+      if (/^inventory$/i.test(label) && /^\s+logs\b/i.test(text.slice(match.index + label.length))) continue;
       // Never fall back to the Money report for an unavailable Cash Book action.
       if (/^money$/i.test(label) && /^\s+(in|out)\b/i.test(text.slice(match.index + label.length))) continue;
       if (/^money (in|out)$/i.test(label) && label === label.toLowerCase()) continue;
