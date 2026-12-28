@@ -1162,6 +1162,11 @@ class AskPosnicController {
         preferences
       );
       if (catalogStatus) return res.json({ type: 'success', data: catalogStatus });
+      const cartAnswer = await require('../services/ai-assist-cash-sales').cartPresence(
+        req,
+        question
+      );
+      if (cartAnswer) return res.json({ type: 'success', data: cartAnswer });
       // An item's alert level is a stock read, even when scheduling is enabled.
       const estimates = require('../services/ai-assist-price-estimate');
       if (!req.body.cart_review && !directions && estimates.thresholdRead(question)) {

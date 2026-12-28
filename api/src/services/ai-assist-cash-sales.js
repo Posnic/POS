@@ -1491,6 +1491,106 @@ function cartEdit(question) {
   return { adding, text };
 }
 
+// A cart question is about the displayed lines, never stock on hand.
+// Do not infer a basket from an older chat or create a payment review to read one.
+function cartSubject(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  const match =
+    /^(?:(?:have (?:i|we) (?:already )?got|do (?:i|we) (?:already )?have|is there|is|are there|are) (.{1,100}?)|how (?:many|much) (.{1,100}?) (?:is|are)) (?:already )?(?:in|on) (?:(?:my|our|the|this|that) )?(?:current )?(?:cart|basket|bill)(?: already)?$/i.exec(
+      text
+    );
+  if (!match) return null;
+  const subject = match[1] || match[2];
+  // Questions about bill totals and counts belong to checkout, not item lookup.
+  if (
+    /^(?:(?:the|a|any|my) )?(?:(?:sales |service )?(?:tax(?:es)?|gst|vat|discount|charges?|fees?|total|balance|payment|change|cash|customer|items?|products?|lines?|units?))(?: |$)/i.test(
+      subject
+    )
+  )
+    return null;
+  return subject;
+}
+
+async function cartPresence(req, question) {
+  const subject = cartSubject(question);
+  if (!subject) return null;
+  const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body;
+  let context;
+  let answer = 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
+  if (cart || draft) {
+    if (cart && draft) fail('Choose one current bill.', 409);
+    await authorize(req, !!cart);
+    if (!allowed(req.user, 'sales', 'read') || !allowed(req.user, 'item', 'read'))
+      fail('Your role cannot check bill items.', 403);
+    let lines;
+    if (cart) {
+      const key = /^([a-f\d]{24}):(\d+)$/i.exec(cart);
+      if (!key) fail('Review the current bill.', 409);
+      const review = await req.db.collection('assist_cash_reviews').findOne(
+        {
+          _id: new ObjectId(key[1]),
+          session: access.session(req),
+          ...revisionFilter(Number(key[2])),
+          cancelled: { $exists: false },
+          started: { $exists: false },
+          ...liveReview(),
+        },
+        { projection: { 'bill.lines': 1 } }
+      );
+      if (!review) fail('This receipt changed or closed. Review the current bill.', 409);
+      lines = review.bill.lines;
+    } else {
+      const last = await platform.previousAnswer(req, chat, { requireLastMessage: true });
+      if (!last) fail('Review the current basket again.', 409);
+      const text = checkoutLines(req, last);
+      context = text.split('\n').map((line) => {
+        const [qty, id] = line.split(' x ');
+        return { qty, id };
+      });
+      const model = await dashboard.ensureContext(req);
+      const selected = await drafts
+        .resolveItems(model, context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'), 'pos')
+        .catch(() => fail('An item or quantity has changed. Review the current basket.', 409));
+      lines = selected.map(({ item, qty }) => ({
+        item_id: String(item._id),
+        item_name: item.name,
+        qty,
+      }));
+    }
+    const keys = await cartKeys(req, lines);
+    const find = (name) => lines.filter((_, i) => keys[i].includes(name.toLowerCase()));
+    let matches = find(subject);
+    if (!matches.length) matches = find(subject.replace(/^(?:an?|the|any) /i, ''));
+    answer =
+      matches.length === 1
+        ? matches[0].qty + ' × ' + matches[0].item_name + ' on this bill.'
+        : matches.length
+          ? 'Several items match on this bill. Enter the item code.'
+          : 'No exact match for “' + subject + '” on this bill.';
+  }
+  const conversation_id = await platform.saveMessage(req, chat, 'user', { question });
+  const response = {
+    intent: 'receipt_help',
+    answer,
+    conversation_id,
+    ...(context ? { checkout_draft_active: true } : {}),
+  };
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...response,
+    ...(context
+      ? {
+          cart_presence: true,
+          basket_context: context,
+          scope: { branch_id: String(req.tenantContext.branchId) },
+        }
+      : {}),
+  });
+  return response;
+}
+
 async function cartKeys(req, lines) {
   const rows = await req.db
     .collection('items')
@@ -2653,6 +2753,7 @@ async function search(req, res) {
   return res.json({ type: 'success', data });
 }
 module.exports = {
+  cartPresence,
   requestsSplit,
   customerPriceRequest,
   billDiscount,

@@ -10040,7 +10040,12 @@ $(function () {
                 $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_back_to_checkout','Back to checkout'))
                     .appendTo(returnNotice).on('click',()=>{if(!sending)resume();});
             }
+            // Keep the checkout button in view after a short reply. Leave
+            // the scroll position alone when the operator is reading above it.
+            const pane=feed[0];
+            const nearEnd=pane.scrollHeight-pane.clientHeight-pane.scrollTop<=64;
             returnNotice.appendTo(feed);
+            if(nearEnd)pane.scrollTop=pane.scrollHeight;
         }
         function awaitingResolution(openingHistory=false){
             if(editor&&!busy){

@@ -35201,6 +35201,66 @@ test('checkout preview resolves known package aliases without selecting another 
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('cart presence leaves price, tax, generic counts and store stock to their own handlers',async()=>{
+ const {cartPresence}=require('../../src/services/ai-assist-cash-sales');
+ for(const q of ['Is tax included in this bill?','How much discount is on this bill?',
+   'How many items are in my basket?','Do we already have Coke?','Add Coke to my cart',
+   'How much is Coke in my cart?','Can I scan a product to put it in my cart?'])
+   assert.equal(await cartPresence({},q),null,q);
+});
+
+test('cart presence reads only the displayed basket and preserves subsequent approval',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const id=await item('C100',{name:'Coke',selling_price:40});
+ const other=await item('C200',{name:'Coke Zero',selling_price:45});
+ await item('F100',{name:'Fanta'});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const question='Have I got a Coke in my cart already?';
+ const none=await ask(question);
+ assert.match(none.answer,/no open bill/i);
+ assert.ok(!none.action&&!none.cash_review&&!none.proposal);
+ const {conversation_id}=await ask('Create a bill for 2 C100.');
+ const checkout_draft={branch_id:String(branch),lines_text:'2 x '+id};
+ const read=q=>post('ask',{question:q,conversation_id,checkout_draft});
+ const reviews=db.collection('assist_cash_reviews');
+ const count=await reviews.countDocuments();
+ for(const [q,expected] of [[question,/2 × Coke/],['Is Fanta already in this basket?',/No exact match/],
+   ['How many C100 are in the cart?',/2 × Coke/],['Do we have Coke Zero on this bill?',/No exact match/]]){
+   const result=await read(q);
+   assert.match(result.answer,expected,q+' '+result.answer);
+   assert.equal(result.checkout_draft_active,true);
+   assert.ok(!result.action&&!result.cash_review&&!result.proposal);
+ }
+ assert.equal(await reviews.countDocuments(),count);
+ await post('ask',{question,conversation_id,checkout_draft:{...checkout_draft,lines_text:'2 x '+other}},{status:409});
+ const sale=await read('Apply a 10% discount and complete the sale.');
+ assert.equal(sale.receipt_summary.total,72);
+ const filter={_id:new ObjectId(sale.cash_review)};
+ const review=await reviews.findOne(filter);
+ const cart_review=sale.cash_review+':'+(sale.revision||0);
+ const visible=await post('ask',{question,conversation_id,cart_review});
+ assert.match(visible.answer,/2 × Coke/);
+ assert.ok(!visible.action&&!visible.cash_review&&!visible.proposal);
+ assert.deepEqual(await reviews.findOne(filter),review);
+ await post('ask',{question,conversation_id,cart_review:sale.cash_review+':99'},{status:409});
+ await post('ask',{question,conversation_id,cart_review,checkout_draft},{status:409});
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+ try{
+   await post('ask',{question,conversation_id,cart_review},{status:403});
+ }finally{
+   await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':true}});
+ }
+ await reviews.updateOne(filter,{$set:{expires:new Date(0)}});
+ await post('ask',{question,conversation_id,cart_review},{status:409});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('transaction').countDocuments(scope),0);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+});
+
 test('checkout keeps the displayed basket through tax and stock reads until the next edit',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
