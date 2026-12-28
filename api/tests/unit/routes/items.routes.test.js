@@ -110,3 +110,51 @@ test('saved-item details route removes stock quantity before invoking the item e
   expect(req.body).toEqual({ name: 'Item', brand: 'Brand' });
   expect(controller.edit).toHaveBeenCalledWith(req, {}, expect.any(Function));
 });
+
+describe('branch stock and expiry responses', () => {
+  const handle = async (path, method, req) => {
+    const route = router.stack.find((l) => l.route?.path === path && l.route.methods[method]).route;
+    const next = jest.fn();
+    await route.stack[0].handle(req, {}, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    return next.mock.calls[0][0];
+  };
+
+  test.each([
+    ['/expiryReminders', 'get'],
+    ['/expiryReminders/preference', 'get'],
+    ['/expiryReminders/preference', 'put'],
+    ['/expiryReport', 'get'],
+    ['/stockPreference', 'get'],
+    ['/stockPreference', 'put'],
+  ])('%s %s keeps a permission denial at 403', async (path, method) => {
+    const error = await handle(path, method, { user: { usertype: 'staff', access: {} } });
+    expect(error).toMatchObject({ statusCode: 403, isOperational: true });
+  });
+
+  test('invalid stock preference remains a validation failure', async () => {
+    const error = await handle('/stockPreference', 'put', {
+      user: { usertype: 'admin' },
+      body: {},
+    });
+    expect(error).toMatchObject({ statusCode: 422, isOperational: true });
+  });
+
+  test('an unrelated database error with a status is still private', async () => {
+    const err = Object.assign(new Error('private failure'), { status: 403 });
+    const key = '1'.repeat(24);
+    const result = await handle('/expiryReminders', 'get', {
+      user: { usertype: 'admin' },
+      tenantContext: { branchId: key, licenseId: key },
+      db: {
+        collection: () => ({
+          findOne: async () => {
+            throw err;
+          },
+        }),
+      },
+    });
+    expect(result).toBe(err);
+    expect(result.isOperational).toBeUndefined();
+  });
+});
