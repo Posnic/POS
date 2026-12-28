@@ -262,7 +262,43 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
     await db.collection('owner_outbox').countDocuments({}),
     await db.collection('owner_operations').countDocuments({})
   );
+  const lookup = { branchId: from, itemId: String(items[0]._id) };
+  const logs = db.collection('stocklogs');
+  const movement = {
+    license,
+    branch_id: branches[0]._id,
+    view_item_id: items[0]._id,
+    stocklog: true,
+    created_date: new Date(),
+    count: 1,
+  };
+  await logs.insertMany(Array.from({ length: 100 }, () => ({ ...movement, _id: new ObjectId() })));
+  await logs.insertMany([
+    { ...movement, branch_id: branches[1]._id },
+    { ...movement, view_item_id: items[1]._id },
+    { ...movement, license: new ObjectId() },
+  ]);
+  const expected = await logs
+    .find({ license, branch_id: movement.branch_id, view_item_id: items[0]._id, stocklog: true })
+    .sort({ _id: -1 })
+    .toArray();
+  const first = await call('movements', lookup);
+  assert.equal(first.movements.length, 50);
+  assert.equal(first.nextCursor, String(expected[49]._id));
+  await logs.insertOne({ ...movement });
+  const secondPage = await call('movements', { ...lookup, cursor: first.nextCursor });
+  assert.equal(secondPage.movements.length, 50);
+  const third = await call('movements', { ...lookup, cursor: secondPage.nextCursor });
+  assert.equal(third.nextCursor, null);
+  assert.deepEqual(
+    [...first.movements, ...secondPage.movements, ...third.movements].map((row) => row.id),
+    expected.map((row) => String(row._id))
+  );
+  for (const cursor of [null, '', 'bad', [first.nextCursor]]) {
+    await assert.rejects(call('movements', { ...lookup, cursor }), { status: 422 });
+  }
   await db.collection('owner_grants').deleteMany({ branchId: from });
+  await assert.rejects(call('movements', { ...lookup, cursor: first.nextCursor }), { status: 403 });
   await assert.rejects(call('detail', { id }), { status: 403 });
   await assert.rejects(call('stock', { branchId: from, q: 'TEA' }), { status: 403 });
   await db
@@ -276,4 +312,57 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
   assert.equal((await call('summary', { businessDate })).rows.length, 1);
   await db.collection('owner_grants').deleteMany({});
   await assert.rejects(call('summary'), { status: 403 });
+});
+
+test('transfer pages retain older open work and recheck both endpoints on every read', async (t) => {
+  const rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+  const client = new MongoClient(rs.getUri());
+  t.after(async () => { await client.close(); await rs.stop(); });
+  await client.connect();
+  const db = client.db('directory');
+  const license = new ObjectId(), userId = new ObjectId();
+  const [from, to, other] = Array.from({ length: 3 }, () => String(new ObjectId()));
+  const branches = [from, to, other].map((id) => ({ id, currency: 'GBP' }));
+  const grants = db.collection('owner_grants');
+  await grants.insertMany(branches.map(({ id }) => ({
+    branchId: id, userId, license, currency: 'GBP', verified: true,
+    companyId: id === other ? 'B' : 'A', actions: ['transfers'], expiresAt: new Date(Date.now() + 600000),
+  })));
+  const list = (data, capabilities = ['stock.read']) => owner(db, { user: { _id: userId, license }, session: {} },
+    { branches, capabilities }, 'list', data);
+  await assert.rejects(list({ scope: 'open' }, []), { status: 403 });
+  const orders = db.collection('owner_transfers');
+  const row = { from, to, license, currency: 'GBP', companyId: 'A', status: 'cancelled',
+    version: 1, timeline: [], lines: [{ sku: 'sample', cost: 12 }] };
+  const states = ['transit', 'held', 'requested', 'approved', 'disputed'];
+  const visible = Array.from({ length: 105 }, (_, i) => ({
+    ...row, _id: new ObjectId(), status: states[i] || row.status,
+  }));
+  await orders.insertMany([...visible, { ...row, to: other }, { ...row, currency: 'USD' },
+    { ...row, companyId: 'B' }, { ...row, license: new ObjectId() }]);
+  const legacy = await list();
+  assert.deepEqual(Object.keys(legacy), ['transfers']);
+  assert.equal(legacy.transfers.length, 100);
+  const open = await list({ scope: 'open' });
+  assert.deepEqual(open.transfers.map((x) => x.status), [...states].reverse());
+  assert.equal(open.nextBefore, null);
+  for (const body of [{ scope: 'other' }, { before: String(visible[0]._id) },
+    { scope: 'all', before: ['invalid'] }, { scope: 'open', before: 'x' }])
+    await assert.rejects(list(body), { status: 422 });
+  const first = await list({ scope: 'all' });
+  const ids = first.transfers.map((x) => x.id);
+  assert.equal(ids.length, 25);
+  assert.equal(first.nextBefore, ids[24]);
+  assert.equal(first.transfers[0].lines[0].unitCostMinor, undefined);
+  await orders.insertOne({ ...row });
+  let before = first.nextBefore;
+  for (let page = 2; before && page <= 5; page++) {
+    const next = await list({ scope: 'all', before });
+    ids.push(...next.transfers.map((x) => x.id));
+    before = next.nextBefore;
+  }
+  assert.equal(before, null);
+  assert.deepEqual(ids, visible.map((x) => String(x._id)).reverse());
+  await grants.deleteOne({ branchId: from });
+  assert.deepEqual((await list({ scope: 'all', before: first.nextBefore })).transfers, []);
 });

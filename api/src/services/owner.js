@@ -35,7 +35,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
     check(
       require('../utils/account-authority').installationOwnerType(user.usertype) &&
         read.expiresAt > new Date() &&
-        ['summary', 'stock', 'movements', 'report', 'statement'].includes(action)
+        ['summary', 'stock', 'movements', 'report', 'statement', 'compareRecovery'].includes(action)
     );
     check(read.branchIds.every((id) => context.branches.some((b) => b.id === id)));
     context = {
@@ -74,6 +74,30 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   );
   const financial = context.capabilities.includes('overview.read');
   const tenders = context.capabilities.includes('tenders.read');
+  if (action === 'compareRecovery') {
+    const id = body.branchId;
+    check(
+      read &&
+        financial &&
+        tenders &&
+        context.capabilities.includes('stock.read') &&
+        grant(id, 'report') &&
+        grant(id, 'stock') &&
+        grant(id, 'cash') &&
+        String(license) === context.businessId
+    );
+    const result = await require('./recovered-sale').compareRecoveredSale(
+      db,
+      context.businessId,
+      branch(id),
+      body.copy
+        ? require('./recovered-sale').recoveryFacts(context.businessId, branch(id), body.copy)
+        : body
+    );
+    await verify();
+    check(read.expiresAt > new Date());
+    return result;
+  }
   if (action === 'report') {
     const id = body.branchId,
       b = branch(id);
@@ -295,19 +319,25 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       $or: [{ 'branch_access.branch_id': oid(id) }, { 'branch_access.0': { $exists: false } }],
     };
     if (action === 'movements') {
-      input(valid(body.itemId));
+      input(valid(body.itemId) && (body.cursor === undefined || valid(body.cursor)));
       check(await db.collection('items').findOne({ ...filter, _id: oid(body.itemId) }));
       const movements = await db
         .collection('stocklogs')
         .find(
-          { ...base, view_item_id: oid(body.itemId), stocklog: true },
+          {
+            ...base,
+            view_item_id: oid(body.itemId),
+            stocklog: true,
+            ...(body.cursor ? { _id: { $lt: oid(body.cursor) } } : {}),
+          },
           { projection: { count: 1, opening_balance: 1, closing_balance: 1, created_date: 1 } }
         )
         .sort({ _id: -1 })
-        .limit(50)
+        .limit(51)
         .toArray();
       return {
-        movements: movements.map((m) => ({
+        nextCursor: movements.length > 50 ? String(movements[49]._id) : null,
+        movements: movements.slice(0, 50).map((m) => ({
           id: String(m._id),
           at: m.created_date,
           delta: m.count,
@@ -449,14 +479,46 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   const ops = db.collection('owner_operations');
   const key = { license, userId, operationId: body.operationId };
   if (action === 'list') {
-    const ids = rights.filter((g) => grant(g.branchId, 'transfers')).map((g) => g.branchId);
-    check(ids.length);
+    const paged = body.scope !== undefined;
+    input(!paged || ['all', 'open'].includes(body.scope));
+    input(body.before === undefined || (paged && valid(body.before)));
+    // Apply both endpoints' company and currency grants before the page limit.
+    // Otherwise obsolete routes can crowd visible transfers out of the directory.
+    const groups = [];
+    for (const { branchId, companyId, currency } of rights) {
+      if (!grant(branchId, 'transfers')) continue;
+      let group = groups.find((r) => r.companyId === companyId && r.currency === currency);
+      if (!group) {
+        group = { companyId, currency, ids: [] };
+        groups.push(group);
+      }
+      group.ids.push(branchId);
+    }
+    check(groups.length);
+    const size = paged ? 25 : 100;
     const result = await orders
-      .find({ license, from: { $in: ids }, to: { $in: ids } })
+      .find({
+        license,
+        $or: groups.map(({ companyId, currency, ids }) => ({
+          companyId,
+          currency,
+          from: { $in: ids },
+          to: { $in: ids },
+        })),
+        ...(body.scope === 'open' ? { status: { $in: Object.keys(stages) } } : {}),
+        ...(body.before ? { _id: { $lt: oid(body.before) } } : {}),
+      })
       .sort({ _id: -1 })
-      .limit(100)
+      .limit(paged ? size + 1 : size)
       .toArray();
-    return { transfers: result.filter((t) => allowed(t, 'transfers')).map(view) };
+    const transfers = result.slice(0, size).map(view);
+    return paged
+      ? {
+          transfers,
+          scope: body.scope,
+          nextBefore: result.length > size ? transfers[size - 1].id : null,
+        }
+      : { transfers };
   }
   if (action === 'history') {
     input(valid(body.id));

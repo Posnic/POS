@@ -274,6 +274,53 @@ test('a shift synced before disconnection publishes its offline journal and clos
   const posted = await sendChange();
   assert.equal(posted.checkout_locks.length, 0);
   assert.deepEqual(posted.register_sales[0].multi_payment, { Cash: 10, Card: 30 });
+  // A drawer reservation can sync before the invoice writer returns. Only the
+  // originating till can retire it, and only after the writer loses its token.
+  const { reserveRefund, recoverRefund } = require('../src/services/business-return-register');
+  const sales = source.collection('sales');
+  const registers = source.collection(collection);
+  const token = new ObjectId().toHexString();
+  await sales.updateOne({ _id: splitSale }, { $set: { return_refund_lock: { token } } });
+  const invoice = await sales.findOne({ _id: splitSale });
+  await reserveRefund(source, {
+    id: legacy.data,
+    actor: user,
+    device: 'two',
+    invoice,
+    lockToken: token,
+    returnObjId: new ObjectId(),
+    returnId: new ObjectId(),
+    amount: 5,
+    digits: 2,
+    at: new Date(),
+  });
+  const pendingReplica = await sendChange();
+  assert.equal(pendingReplica.refund_locks.length, 1);
+  const held = await registers.findOne(next);
+  const pending = held.refund_locks[0];
+  const recover = () => recoverRefund({ registers, sales }, held, pending, user, 'Reconnect');
+  assert.equal(await recover(), false);
+  await sales.updateOne({ _id: splitSale }, { $unset: { return_refund_lock: '' } });
+  const peer = client.db('register_destination');
+  assert.equal(
+    await recoverRefund(
+      { registers: peer.collection(collection), sales: peer.collection('sales') },
+      pendingReplica,
+      pendingReplica.refund_locks[0],
+      user,
+      'Reconnect'
+    ),
+    false
+  );
+  assert.deepEqual(await readNew(), pendingReplica);
+  assert.equal(await recover(), true);
+  assert.equal(await recover(), false);
+  const reconciled = await sendChange();
+  assert.equal(reconciled.refund_locks.length, 0);
+  assert.equal(reconciled.refund_cancellations.length, 1);
+  assert.equal(reconciled.refund_cancellations[0].outcome, 'invoice_not_written');
+  assert.equal(reconciled.refund_postings?.length || 0, 0);
+  assert.deepEqual(reconciled.register_sales, posted.register_sales);
   const control2 = { cash_register_id: legacy.data, lock_device_id: 'two' };
   const deposit = { ...control2, movement_id: 'legacy-deposit', in_amount: 5 };
   assert.equal((await repo.registerInOutDetail(deposit)).status, true);
@@ -366,4 +413,54 @@ test('a shift synced before disconnection publishes its offline journal and clos
   assert.deepEqual(await cloud.collection(collection).findOne(thirdId), frozen);
   assert.equal(await pull(), 1);
   assert.equal((await edge.collection(collection).findOne(thirdId)).register_status, 'Closed');
+});
+
+test('a register hold arriving after the last agent check prevents desktop retirement', async t => {
+  const fs = require('node:fs');
+  const { randomUUID } = require('node:crypto');
+  const { runRegisterSync } = require(path.join(root, 'apps/sync-agent/src/register-sync'));
+  const { check } = require(path.join(root, 'apps/sync-agent/src/retirement-check'));
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'posnic-late-hold-'));
+  const tenantDb = 'posnic_t_retire_training';
+  const deviceId = 'training';
+  const revision = 2;
+  const config = { deviceId, managedRevision: revision, replica: { tenantDb, deviceId, revision, offline: ['one'] } };
+  const identity = path.join(dir, 'identity');
+  const vars = { POSNIC_MANAGED_PROFILE: identity, POSNIC_RETIREMENT_DB: tenantDb, POSNIC_RETIRE_LOCK_DB: tenantDb };
+  const prior = Object.keys(vars).map(key => [key, process.env[key]]);
+  t.after(() => {
+    for (const [key, value] of prior) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    for (const name of ['identity', 'retired-v1.lock']) fs.rmSync(path.join(dir, name), { force: true });
+    fs.rmdirSync(dir);
+  });
+  Object.assign(process.env, vars);
+  fs.writeFileSync(identity, JSON.stringify({ managed: true, tenantDb, deviceId, devicePolicy: { mode: 'selected', revision } }));
+  const gate = require('../../src/retirement-gate')(dir);
+  const local = client.db('late_register_hold');
+  const agent = syncClient.db('late_register_hold');
+  const state = new SyncState(agent);
+  await state.setStatus({ initialSyncComplete: true, replicaReady: { deviceId, revision, branches: ['one'] } });
+  for (const code of ['REGISTER_RECEIVER_INCOMPATIBLE', 'REGISTER_SYNC_CONFLICT', null]) {
+    const task = { deviceId, revision, expiresAt: Date.now() + 60000, id: randomUUID() };
+    const command = phase => gate.command({ ...task, phase }, () => true,
+      async () => ({ success: true, verifiedAtCreation: true }), local);
+    assert.equal(await command('hold'), 'held');
+    assert.equal(await command('backup'), 'verified');
+    const observations = [];
+    await check(agent, config, task, async () => 0, result => observations.push(result.counts));
+    assert.deepEqual(observations, [{ rows: 0, markers: 0, openShifts: 0, replyQueues: 0 }]);
+    if (!code) {
+      assert.equal(await command('commit'), 'locked');
+      break;
+    }
+    await runRegisterSync(state, async () => { throw Object.assign(new Error('training'), { code }); });
+    assert.equal(await command('commit'), 'blocked');
+    assert.equal(fs.existsSync(path.join(dir, 'retired-v1.lock')), false);
+    assert.ok((await state.getStatus()).registerConflict);
+    await runRegisterSync(state, async () => {});
+    await state.setStatus({ failureKind: null });
+  }
 });

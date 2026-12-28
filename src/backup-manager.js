@@ -41,7 +41,7 @@ class BackupManager {
     // Default config
     this.defaultConfig = {
       enabled: false,
-      path: this._getDefaultBackupPath(),
+      path: this._getDefaultBackupPath(options.getDocumentsPath),
       frequency: 'daily',     // 'hourly' | 'daily' | 'weekly'
       time: '02:00',          // HH:MM (24h format)
       dayOfWeek: 0,           // 0-6, 0=Sunday (only for weekly)
@@ -56,10 +56,15 @@ class BackupManager {
 
   // ============== CONFIG MANAGEMENT ==============
 
-  _getDefaultBackupPath() {
+  _getDefaultBackupPath(getDocumentsPath) {
     try {
-      const homeDir = require('os').homedir();
-      return path.join(homeDir, 'Documents', 'Posnic-Backups');
+      const documents = getDocumentsPath ? getDocumentsPath() : path.join(require('os').homedir(), 'Documents');
+      const root = path.join(documents, 'Posnic-Backups');
+      // A secondary shop must not inherit the original till's default list.
+      if (path.basename(path.dirname(this.userDataPath)) === 'shop-profiles') {
+        return path.join(root, 'shops', path.basename(this.userDataPath));
+      }
+      return root;
     } catch (e) {
       return path.join(this.userDataPath, 'backups');
     }
@@ -127,13 +132,39 @@ class BackupManager {
     }
   }
 
-  _readBackupFile(folder, name, root = folder) {
+  async comparisonFile(folder, number, serviceRoot) {
+    if (this.isRunning || !fs.lstatSync(folder).isDirectory() ||
+        typeof number !== 'string' || !/^[A-Za-z0-9_./-]{1,128}$/.test(number)) return null;
+    const { Worker } = require('node:worker_threads');
+    this.isRunning = true;
+    try {
+      return await new Promise((resolve, reject) => {
+        const worker = new Worker(path.join(serviceRoot, 'recovery-export.js'), {
+          workerData: { task: 'receipt-comparison', folder: fs.realpathSync(folder),
+            number, dbName: this.dbName, managerPath: __filename },
+          resourceLimits: { maxOldGenerationSizeMb: 384 }
+        });
+        let result = null;
+        const timeout = setTimeout(() => worker.terminate(), 30000);
+        worker.once('message', facts => { result = facts; });
+        worker.once('error', reject);
+        worker.once('exit', code => {
+          clearTimeout(timeout);
+          resolve(code === 0 ? result : null);
+        });
+      });
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  _readBackupFile(folder, name, root = folder, maxBytes = Infinity) {
     const file = path.join(folder, name);
     const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
     try {
       const opened = fs.fstatSync(fd, { bigint: true });
       const entry = fs.lstatSync(file, { bigint: true });
-      if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+      if (opened.size > maxBytes || !opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
           path.dirname(fs.realpathSync(file)) !== fs.realpathSync(folder) ||
           !this._isInside(root, file)) throw new Error('Missing backup file');
       return fs.readFileSync(fd);
@@ -153,7 +184,9 @@ class BackupManager {
       if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
       const manifest = JSON.parse(raw.toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
-          manifest.dataHash !== dataHash || !Array.isArray(manifest.collections) ||
+          manifest.totalDocuments !== collections.reduce((sum, c) => sum + c.documents, 0) ||
+          manifest.dataHash !== dataHash ||
+          !Array.isArray(manifest.collections) ||
           manifest.collections.length !== collections.length) return false;
       const saved = new Map(manifest.collections.map(c => [c.name, c]));
       return collections.every(c => {
@@ -303,7 +336,15 @@ class BackupManager {
         duration: manifest.durationMs
       });
       
-      // Clean up old backups based on retention
+      // A directory can be shared by multiple shops. Record local ownership
+      // separately from the portable files and the rotating display history.
+      try {
+        const receipt = this._retentionReceipt(backupFolder);
+        fs.mkdirSync(path.dirname(receipt), { recursive: true });
+        fs.writeFileSync(receipt, crypto.createHash('sha256').update(manifestText).digest('hex'), { flag: 'wx' });
+      } catch {
+        console.warn('[BackupManager] Copy retained without automatic expiry');
+      }
       if (!options._ownerCopy) this._cleanupOldBackups(config.path, config.retentionDays);
       
       console.log(`[BackupManager] ✅ Backup complete: ${collections.length} collections, ${totalDocs} docs, ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
@@ -588,12 +629,60 @@ class BackupManager {
     }
   }
 
+  async _checkUniqueIndexes(db, name, docs) {
+    if (!docs.length) return;
+    const source = db.collection(name);
+    let indexes;
+    try {
+      indexes = (await source.listIndexes().toArray()).filter(spec => spec.unique && spec.name !== '_id_');
+    } catch (error) {
+      if (error.code === 26) return; // No destination collection yet.
+      throw error;
+    }
+    if (!indexes.length) return;
+
+    // Let MongoDB apply compound keys, array expansion, collation and partial
+    // filters exactly as on the till. Never copy TTL expiry to the scratch data.
+    const check = await db.createCollection('_posnic_restore_' + crypto.randomBytes(16).toString('hex'));
+    try {
+      for (const spec of indexes) {
+        const options = { name: spec.name, unique: true };
+        for (const field of ['collation', 'partialFilterExpression', 'sparse']) {
+          if (spec[field] !== undefined) options[field] = spec[field];
+        }
+        await check.createIndex(spec.key, options);
+      }
+      let batch = [];
+      for await (const row of source.find({}, { promoteValues: false, batchSize: 500 })) {
+        batch.push(row);
+        if (batch.length === 500) {
+          await check.insertMany(batch);
+          batch = [];
+        }
+      }
+      if (batch.length) await check.insertMany(batch);
+      for (let i = 0; i < docs.length; i += 500) await check.insertMany(docs.slice(i, i + 500));
+    } catch (error) {
+      if (error.code === 11000) {
+        throw new Error('A unique field conflicts with another record. No records were added. Check the backup and this device before retrying.');
+      }
+      throw new Error('Could not check unique fields. No records were added. Check available space before retrying.');
+    } finally {
+      await check.drop();
+    }
+  }
+
   async _writeRestore(db, collections, readDocuments, replace) {
     const staged = [];
     const restored = [];
     let current;
     try {
-      for (const info of collections) {
+      // A manifest may list pending replies or uploads before the records
+      // they reference. Publish both queues last in Keep and Replace modes.
+      // Otherwise a failed business write can also block the next restore.
+      const isQueue = info => info.name === '_posnic_sync' || info.name === 'sync_outbox';
+      const ordered = [...collections].sort((a, b) => Number(isQueue(a)) - Number(isQueue(b)));
+      for (const info of ordered) {
         if (info.name === 'branch_admin_grants') continue;
         current = info.name;
         const docs = readDocuments(info);
@@ -632,7 +721,8 @@ class BackupManager {
 
       // A standalone server cannot switch several namespaces atomically.
       // Finish every insert and index build before switching any collection.
-      // An interrupted switch can be retried from the same verified archive.
+      // If a queue itself fails to switch, reconcile any published work
+      // before retrying. Never bypass the pending-work check.
       // The copy can take minutes. A new offline sale or counter reply
       // during staging must prevent the switch.
       if (replace) await this._checkPendingWork(db);
@@ -656,6 +746,15 @@ class BackupManager {
       }
     }
     return restored;
+  }
+
+  // Standalone tills can produce outbox markers without ever syncing.
+  // A queued record may already have reached the cloud before an interruption.
+  static _queuedForReview(collections) {
+    const count = name => collections.find(row => row?.name === name)?.documents;
+    const queued = count('sync_outbox');
+    const state = count('_posnic_sync');
+    return Number.isSafeInteger(state) && state > 0 && Number.isSafeInteger(queued) && queued > 0 ? queued : 0;
   }
 
   static _restoreSyncState(docs) {
@@ -815,6 +914,7 @@ class BackupManager {
                 throw new Error('Some backup records already exist on this device. No records were added. Restore to an empty installation to keep both copies.');
               }
             }
+            await this._checkUniqueIndexes(db, info.name, docs);
           }
         }
 
@@ -822,26 +922,36 @@ class BackupManager {
         const durationMs = Date.now() - startTime;
         const totalDocuments = restored.reduce((sum, r) => sum + (r.documents || 0), 0);
         const failures = restored.filter(r => r.error);
+        const completed = restored.length - failures.length;
+        let recovery;
+        if (failures.length) {
+          if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
+            recovery = 'Restore incomplete. Keep this shop closed. Preserve both the backup and this device. Reconcile pending sync work before retrying or restore to an empty installation.';
+          } else if (options.dropExisting && completed === 0) {
+            recovery = 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.';
+          } else {
+            recovery = 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.';
+          }
+        }
         
         this.appendHistory({
           timestamp: new Date().toISOString(),
           status: failures.length ? 'failed' : 'restored',
           ...(failures.length ? { error: 'Restore incomplete: ' + failures.map(r => r.name).join(', ') } : {}),
           source: backupFolder,
-          collections: restored.length,
+          collections: completed,
+          ...(!failures.length && { queuedForReview: BackupManager._queuedForReview(restored) }),
           totalDocuments: totalDocuments,
           size: backupSize,
           durationMs: durationMs,
           dropExisting: !!options.dropExisting
         });
         
-        console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${restored.length} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
+        console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${completed} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
         
         return { 
           success: failures.length === 0,
-          ...(failures.length ? { error: options.dropExisting && restored.length === 1
-            ? 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.'
-            : 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.' } : {}),
+          ...(recovery ? { error: recovery } : {}),
           restored, 
           manifest,
           size: backupSize,
@@ -898,6 +1008,7 @@ class BackupManager {
           timestamp: manifest.timestamp,
           size: size,
           collections: manifest.collections.length,
+          queuedForReview: BackupManager._queuedForReview(manifest.collections),
           totalDocuments: manifest.totalDocuments,
           manifest: manifest
         });
@@ -1008,6 +1119,26 @@ class BackupManager {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
   }
 
+  _retentionReceipt(folder) {
+    const key = crypto.createHash('sha256').update(fs.realpathSync(folder)).digest('hex');
+    const directory = path.join(this.userDataPath, 'backup-retention');
+    if (fs.existsSync(directory) && !fs.lstatSync(directory).isDirectory()) {
+      throw new Error('Invalid local retention directory');
+    }
+    return path.join(directory, key);
+  }
+
+  _ownsRetentionCopy(root, folder) {
+    const receipt = this._retentionReceipt(folder);
+    if (!fs.existsSync(receipt) || !fs.lstatSync(receipt).isFile()) return false;
+    const bytes = this._readBackupFile(folder, 'manifest.json', root);
+    if (fs.readFileSync(receipt, 'utf8') !== crypto.createHash('sha256').update(bytes).digest('hex')) return false;
+    const files = new Set(['manifest.json']);
+    for (const row of JSON.parse(bytes.toString('utf8')).collections) files.add(row.name + '.json.gz');
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
+    return entries.length === files.size && entries.every(entry => entry.isFile() && files.has(entry.name));
+  }
+
   _cleanupOldBackups(rootPath, retentionDays) {
     if (!retentionDays || retentionDays <= 0) return;
     
@@ -1019,8 +1150,8 @@ class BackupManager {
       for (const folder of folders) {
         const folderPath = path.join(rootPath, folder);
         try {
-          const stat = fs.statSync(folderPath);
-          if (stat.isDirectory() && stat.mtime.getTime() < cutoff) {
+          const stat = fs.lstatSync(folderPath);
+          if (stat.isDirectory() && stat.mtime.getTime() < cutoff && this._ownsRetentionCopy(rootPath, folderPath)) {
             if (this.deleteBackup(folderPath).success) removedCount++;
           }
         } catch (e) {
@@ -1172,7 +1303,11 @@ class BackupManager {
       if (!path.basename(target).startsWith('posnic-backup-') || !Array.isArray(manifest.collections) || !manifest.timestamp) {
         return { success: false, error: 'Invalid backup manifest' };
       }
+      const receipt = this._retentionReceipt(target);
       this._deleteFolder(target);
+      try { fs.unlinkSync(receipt); } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('[BackupManager] Could not remove retention receipt');
+      }
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
