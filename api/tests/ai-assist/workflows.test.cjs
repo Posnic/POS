@@ -74238,7 +74238,9 @@ async function rankedFixture(kind){
   const filtered=kind==='categoryUnits';
   const margin=kind==='margin', best=kind==='best' || filtered, revenue=kind==='revenue';
   const loss=kind==='loss', profit=kind==='profit', unsold=kind==='unsold';
-  const question=loss?'Identify products I am selling at a loss.':
+  const negative=kind==='negativeMargin',zeroTax=kind==='zeroTax';
+  const question=negative?'Show negative margin items for this month.':zeroTax?'Are any of my products sold tax free?':
+    loss?'Identify products I am selling at a loss.':
     profit?'Calculate product profitability.':unsold?'Which items in stock had zero sales today?':
     filtered?'Show top products in category Books today':revenue?'Rank products by revenue today':margin?'Which products have the highest profit margins?':
     best?'What are my best-selling products?':'What are my worst-selling products?';
@@ -74246,11 +74248,13 @@ async function rankedFixture(kind){
     itemid:'SKU'+i,track_inventory:true,available_quantity:10,unit:'pack'}));
   await db.collection('items').insertMany(products);
   const items=products.slice(0,margin?503:14).map((p,i)=>({item_id:String(p._id),item_name:p.name,item_sku:p.itemid,
-    ...(filtered?{category_name:i<7?'Books':'Pens'}:{}),item_quantity:i+1,total_amount:revenue?1000+i:1000,company_price_total:loss?1001+i:i+1,tax_amount:0}));
+    ...(filtered?{category_name:i<7?'Books':'Pens'}:{}),item_quantity:i+1,total_amount:(revenue||zeroTax)?1000+i:1000,company_price_total:(loss||negative)?1001+i:i+1,tax_amount:0}));
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items};
   const {insertedId}=await db.collection('sales').insertOne(sale);
   const expected=unsold?[['Product 14',0,10,'pack']]:
     profit?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000,i+1,999-i]):
+    negative?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000,1001+i,(-1-i)/10]).reverse():
+    zeroTax?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000+i]).reverse():
     loss?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000,1001+i,-1-i]).reverse():
     filtered?products.slice(0,7).map((p,i)=>['books',p.name,i+1]).reverse():
     revenue?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000+i]).reverse():
@@ -74397,6 +74401,7 @@ test('an empty product ranking cannot promise a CSV on a follow-up',async()=>{
 
 const rankingAccessCases={
   best:['items','top_items'],worst:['slow','slow_items'],unsold:['unsold','no_sale_items'],
+  negativeMargin:['negativeProductMargin','negative_product_margin'],zeroTax:['zeroTaxSales','zero_tax_sales'],
   margin:['productMargin','product_margin'],revenue:['productRevenue','product_revenue'],
   profit:['productProfit','product_profit'],loss:['productLoss','product_loss'],
   payments:['salesByTender','payment_mix'],categories:['categories','category_performance']
@@ -74530,7 +74535,7 @@ for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
     const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[],
       id:'report.'+name,link:report.link,metrics:views.some(v=>v.stats?.length>0),
       chart:views.some(v=>Number.isInteger(v.chartColumn)),tables:views.map(v=>v.columns)};
-    for(const key of ['dashboard.financials','sales.read',...(['worst','unsold','margin','revenue','profit','loss'].includes(kind)?['item.read']:[])]){
+    for(const key of ['dashboard.financials','sales.read',...(['worst','unsold','margin','revenue','profit','loss','negativeMargin','zeroTax'].includes(kind)?['item.read']:[])]){
       await grant(key,false);
       await discover(false);
       const restricted=await history();
