@@ -70777,9 +70777,24 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
    await page.screenshot({path:base+'-attention.png'});
  }
  const question='Pause my daily sales email';
- await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
+ const guides=['How can I pause a daily report?', 'How do I change the recipient of my weekly report?'];
  const selector='.assist-record-actions a[href="#/settings/ai"]';
- await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,process.env.ASSIST_TRIAGE_WEB?2:1);
+ const initial=process.env.ASSIST_TRIAGE_WEB?2:1;
+ await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
+ await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,initial);
+ for(const [i,guide] of guides.entries()){
+  await page.type('#ai-assist-chat form textarea',guide);await page.keyboard.press('Enter');
+  await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,initial+i+1);
+  const reply=await page.$eval('#ai-assist-chat',el=>el.innerText);
+  assert.match(reply,i?/Email or phone/:/Select Pause/);
+  const lines=await page.$eval('#ai-assist-chat',el=>{
+   const node=[...el.querySelectorAll('*')].reverse().find(n=>n.innerText?.startsWith('Manage schedules →'));
+   if(!node)return 0;
+   const range=document.createRange();range.selectNodeContents(node);
+   return new Set([...range.getClientRects()].filter(r=>r.width>0&&r.height>0).map(r=>Math.round(r.top))).size;
+  });
+  assert.ok(lines>0&&lines<=3,guide+' lines '+lines);
+ }
  const link=(await page.$$(selector)).at(-1);
  assert.equal(await link.evaluate(e=>e.innerText),'Manage schedules');
  await page.screenshot({path:base+'-chat.png'});
@@ -70795,7 +70810,15 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
  assert.deepEqual(await schedules.findOne({_id:before._id}),before);
  assert.deepEqual(errors,[]);
  await page.screenshot({path:base+'-tab.png'});
- fs.writeFileSync(base+'.json',JSON.stringify({question,width,activeTab:'schedules',changed:false,errors}));
+ await page.click('.assist-schedule-row button[aria-label^="Edit "]');
+ await page.waitForSelector('#ask_schedule_editor[open]',{visible:true});
+ assert.equal(await page.$eval('#ask_schedule_destination',el=>el.value),before.destination);
+ await page.screenshot({path:base+'-editor.png'});
+ await page.click('#ask_schedule_cancel');
+ await page.waitForSelector('#ask_schedule_editor[open]',{hidden:true});
+ assert.deepEqual(await schedules.findOne({_id:before._id}),before);
+ assert.deepEqual(errors,[]);
+ fs.writeFileSync(base+'.json',JSON.stringify({question,guides,width,activeTab:'schedules',changed:false,errors}));
 });
 
 async function openScheduleFixture(page){
@@ -83924,5 +83947,44 @@ test('Employee branch access guides distinguish assignment from deletion and res
   'How can I give a cashier access to branch sales reports?','How do I remove an employee discount at a branch?',
   'Can I remove an employee from a branch and delete their login?','How can I assign a register to an employee at this branch?']){
   assert.doesNotMatch(directory.pageDirections(question)||'',/Choose Branch/,question);
+ }
+});
+
+test('Saved report directions explain the next action with or without schedules and never execute it',async()=>{
+ const schedules=db.collection('ask_posnic_schedules');
+ const questions=[
+  ['How can I pause a daily report?',/Pause.*confirm/i],
+  ['How do I change the recipient of my weekly report?',/Edit.*Email or phone.*Save schedule/],
+  ['Where can we resume a paused report schedule?',/Resume.*confirm/i],
+  ['How to change the delivery time for a monthly report?',/Edit.*Time.*Save schedule/],
+  ['How do I delete a scheduled report?',/Delete.*cannot be undone/i]
+ ];
+ for(const populated of [false,true]){
+  if(populated)await schedules.insertOne({license:String(license),branch_id:String(branch),user_id:String(owner),
+   frequency:'daily',enabled:true,report:'sales',destination:'private@example.invalid'});
+  const before=await schedules.find().toArray();
+  for(const [question,pattern] of questions){
+   const reply=await ask(question);
+   assert.equal(reply.intent,'schedule_management',question);
+   assert.match(reply.answer,pattern,question+' '+reply.answer);
+   assert.match(reply.answer,/Manage schedules/);
+   assert.equal(reply.link,'#/settings/ai');
+   assert.equal(reply.schedule_owner.user_id,String(owner));
+   assert.equal(reply.schedule_owner.branch_id,String(branch));
+   assert.ok(reply.answer.split('\n').length<=3&&!reply.presentation&&!reply.action&&!reply.proposal&&!reply.schedule_setup);
+   assert.doesNotMatch(JSON.stringify(reply),/@|request_id|revision/);
+   await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  assert.deepEqual(await schedules.find().toArray(),before);
+ }
+ for(const q of ['Pause my daily report','How many weekly reports are paused?','How can I pause and delete a scheduled report?','Which schedules are retrying?']){
+  const r=await ask(q);assert.doesNotMatch(r.answer,/Manage schedules →/,q);
+ }
+ cloud=false;subscriptionState='community';
+ for(const [q,pattern] of questions){
+  const r=await ask(q);
+  assert.match(r.answer,/Posnic Cloud/);
+  assert.match(r.answer,pattern);
+  assert.ok(!r.schedule_owner&&!r.link&&!r.schedule_setup&&!r.action);
  }
 });

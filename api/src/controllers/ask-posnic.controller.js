@@ -1176,6 +1176,18 @@ class AskPosnicController {
       }
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
+        const instruction = schedules.managementDirections(question);
+        if (instruction) {
+          const data = {
+            intent: 'help',
+            answer: 'Posnic Cloud: AI Assist → Schedules.\n' + instruction,
+          };
+          data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+            question,
+          });
+          await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+          return res.json({ type: 'success', data });
+        }
         const requested =
           (schedules.recurringReview(question) ||
             /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(
