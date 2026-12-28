@@ -6437,5 +6437,7 @@
   "lang_wallet_return_split": "Cüzdana yatırılacak tutarı görmek için nakit geri ödemeyi girin.",
   "lang_wallet_return_unavailable": "Cüzdan iadesi kullanılamıyor. Verilen kasadaki orijinal ödeme ve cüzdan defterini kontrol edin.",
   "lang_wallet_return_unknown": "Daha fazla işlem yapmadan önce geri ödeme geçmişini ve müşteri cüzdanını kontrol edin. İki kez kredi vermeyin.",
-  "lang_refund_currency_check": "Satış geçmişinde fişin para birimini ve ondalık basamak sayısını kontrol edin."
+  "lang_refund_currency_check": "Satış geçmişinde fişin para birimini ve ondalık basamak sayısını kontrol edin.",
+  "lang_sl_label_position": "Etiket {current}/{total}",
+  "lang_sl_pending": "Yazdırma işi bekliyor. Yeniden yazdırmadan önce yazıcıyı ve kuyruğu kontrol edin."
 }

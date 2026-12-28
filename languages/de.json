@@ -6515,5 +6515,7 @@
   "lang_wallet_return_split": "Gib den Barbetrag ein, um die Gutschrift auf das Kundenkonto zu sehen.",
   "lang_wallet_return_unavailable": "Gutschrift nicht verfügbar. Prüfe die ursprüngliche Zahlung und den Guthabenverlauf an der ursprünglichen Kasse.",
   "lang_wallet_return_unknown": "Prüfe Erstattungsverlauf und Kundenguthaben, bevor du fortfährst. Nicht doppelt gutschreiben.",
-  "lang_refund_currency_check": "Prüfe im Verkaufsverlauf die Währung und die Anzahl der Nachkommastellen auf dem Beleg."
+  "lang_refund_currency_check": "Prüfe im Verkaufsverlauf die Währung und die Anzahl der Nachkommastellen auf dem Beleg.",
+  "lang_sl_label_position": "Etikett {current} von {total}",
+  "lang_sl_pending": "Druckauftrag ausstehend. Prüfen Sie vor dem erneuten Drucken den Drucker und die Warteschlange."
 }

@@ -6515,5 +6515,7 @@
   "lang_wallet_return_split": "Insira o reembolso em dinheiro para ver o valor a ser creditado na carteira.",
   "lang_wallet_return_unavailable": "A devolução da carteira não está disponível. Verifique o registro original de pagamento e carteira na caixa de emissão.",
   "lang_wallet_return_unknown": "Verifique o histórico de reembolsos e a carteira do cliente antes de realizar qualquer outra ação. Não credite duas vezes.",
-  "lang_refund_currency_check": "Confira a moeda e o número de casas decimais do recibo no histórico de vendas."
+  "lang_refund_currency_check": "Confira a moeda e o número de casas decimais do recibo no histórico de vendas.",
+  "lang_sl_label_position": "Etiqueta {current} de {total}",
+  "lang_sl_pending": "Impressão pendente. Verifique a impressora e a fila antes de imprimir novamente."
 }
