@@ -19826,7 +19826,12 @@ test('aggregation instructions read scoped totals without offering writes', asyn
 
 test('report dates survive incorrect model proposals from API through scoped per-day and combined totals',async t=>{
   const ai=require('../../src/services/ai.service'),sales=db.collection('sales');
-  const clock=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  // Seed and report the 01:00 transactions on the same outlet business day.
+  const outlets=db.collection('branches'),zone='Asia/Kolkata';
+  const original=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:zone}},{projection:{time_zone:1}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  const clock=require('moment-timezone').tz(zone).startOf('day');
   const transaction=(offset,amount,payment_mode,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',payment_mode,
     date:clock.clone().subtract(offset,'days').add(1,'hour').toDate(),items_total:amount,sales_total:amount,...extra});
   const saved=await sales.insertMany([transaction(0,13,'Card'),transaction(0,28,'Cash'),transaction(1,57,'Cash'),
