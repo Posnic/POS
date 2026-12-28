@@ -6547,6 +6547,31 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('shop questions separate catalog presence from customer price and never repeat the sale',async()=>{
+  const {read,items}=await taxCorrectionFixture();
+  const start=await ask('add coke to the items price 40rs plus tax');
+  assert.match(start.answer,/18% default tax/);
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const before=await read();
+  for(const question of ['do we already sell coke?', 'coke is there?', 'do i have coke in my shop?',
+    'do we already carry coke?', 'have we got coke in our store?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'item_availability',question);
+    assert.match(reply.answer,/coke.*already exists.*Quantity not tracked/i);
+    assert.ok(!reply.action&&!reply.proposal);
+  }
+  for(const question of ['whats the price of coke after tax?', 'what does coke cost with gst?',
+    'what’s the price of coke including tax?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'price_estimate',question);
+    assert.match(reply.answer,/INR 47\.20/);
+    assert.ok(!reply.action&&!reply.proposal);
+  }
+  assert.deepEqual(await read(),before);
+  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('product tax questions use saved prices and quantities without creating sales',async()=>{
   await setMode('auto');
   const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
@@ -14770,6 +14795,8 @@ test('informal stock directions preserve product, branch and time qualifiers',as
     'How do I know which products are running low?', 'How do I check if stock is low?',
     'How to get low stock?', 'How to find low stocks?', 'how to find lowstock', 'How to find low stock in my shop?',
     'How do I find low stock on mobile?', 'How to check low stock in POS?',
+    'Where can I see items low in stock?', 'How do I see whats low on stock?',
+    'Where to find stock alerts?', 'Where can I see products that are low on stock?',
     'How do I see which items need reordering?']){
     const reply=await post('ask',{question,client});
     assert.equal(reply.mode,'directory',question);
@@ -14780,6 +14807,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
     'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
     'How to find lowstock for Coke?', 'How do I restock Tea?',
+    'Where to find stock alerts for Tea?', 'How do I see whats low on stock in Delhi?',
     'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
     'How do I know which items are running low and order them?', 'How to get stock for Coke?'])
     assert.equal(directory.pageDirections(question),null,question);
