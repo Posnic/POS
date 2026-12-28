@@ -324,6 +324,9 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.equal(clock.zone, branch.time_zone || clock.zone);
   assert.equal(entries[0].date.toISOString(), clock.expected);
   assert.equal(entries[0].amount, 7);
+  assert.equal(entries[0].wallet_unit_v1, true);
+  assert.equal(entries[0].currencyCode, 'INR');
+  assert.equal(entries[0].currencyDigits, 2);
   assert.equal(entries[0].wallet_attachment.content, content);
   const savedCustomer = await customers.findOne({ _id: next.insertedId });
   assert.equal(savedCustomer.balance, 7);
@@ -425,6 +428,31 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     await page.focus('#customer-transaction-tab');
     await page.keyboard.press('Enter');
   };
+  const captureHistory = async name => {
+    await page.waitForFunction(() => {
+      const pane = document.getElementById('customer_transaction');
+      return pane.classList.contains('show') && getComputedStyle(pane).opacity === '1' &&
+        !pane.getAnimations().some(animation => animation.playState === 'running');
+    }, {timeout: 7000});
+    await capture(name);
+  };
+  const originalEntry = { _id: entries[0]._id, customer_id: next.insertedId };
+  const deposits = db.collection('transaction');
+  try {
+    await deposits.updateOne(originalEntry, { $set: { currencyCode: 'USD' } });
+    await refreshHistory();
+    await page.waitForSelector('#history-mismatch .wallet-unit-warning', {visible: true, timeout: 7000});
+    assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent), '—');
+    assert.ok(await page.$(csvButton + '[hidden]'));
+    assert.equal(await page.$(view), null);
+    await captureHistory('wallet-unit');
+  } finally {
+    await deposits.updateOne(originalEntry, { $set: { currencyCode: 'INR' } });
+  }
+  await page.focus('#history-retry button');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(view, {visible: true, timeout: 7000});
+  console.log('STATE deposit saved in INR, incompatible balance and export withheld, keyboard recovery');
   const peer = { _id: next.insertedId, ...scope };
   try {
     assert.equal((await customers.updateOne(peer, { $set: {
@@ -477,7 +505,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.equal(await page.$eval('#view_transactiondetails tbody .entry-amount', el => el.textContent.trim()), '+₹ 3.00');
     assert.equal(await page.$$eval('#view_transactiondetails tbody tr', list => list.length), 2);
     assert.ok(await page.$('#customer-transaction-tab:focus'));
-    await capture('wallet-recovered');
+    await captureHistory('wallet-recovered');
     console.log('STATE originating till blocked partial delivery, Retry showed 10 from two rows');
   } finally {
     assert.equal((await incoming.deleteOne({ ...arrival, _id: received.insertedId })).deletedCount, 1);

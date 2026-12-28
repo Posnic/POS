@@ -910,9 +910,10 @@ PosnicPro.customers = {
         function failed(xhr) {
             if (!finish()) return;
             var response = xhr.responseJSON;
-            if (response?.code === 'WALLET_HISTORY_MISMATCH') {
+            if (response?.code === 'WALLET_HISTORY_MISMATCH' || response?.code === 'WALLET_UNIT_CONFLICT') {
                 $('#wallet-entry-warning').prop('hidden', false)
-                    .text(PosnicPro.i18n.t('lang_wallet_mismatch', response.message));
+                    .text(response.code === 'WALLET_UNIT_CONFLICT' ? PosnicPro.closesalesdetails.unitWarning()
+                        : PosnicPro.i18n.t('lang_wallet_mismatch', response.message));
                 if ($('#infobar-settings-sidebar-transaction').hasClass('sidebarshow')) $('#transaction_amount').trigger('focus');
             } else {
                 customers.walletError(xhr);
@@ -1399,7 +1400,11 @@ PosnicPro.transactiondetails = {
         const exportButton = panel.find('[data-id="transactionreportexport"]');
         // A partial ledger may contain plausible rows and attachments. Do not
         // offer them as the current report, even if the conflict arrived on export.
-        const showConflict = () => {
+        const showConflict = (unit = false) => {
+            const conflict = panel.find('#history-mismatch');
+            conflict.find('lang').prop('hidden', unit);
+            conflict.find('.wallet-unit-warning').remove();
+            if (unit) conflict.append($('<span class="wallet-unit-warning">').text(PosnicPro.closesalesdetails.unitWarning()));
             const restoreFocus = exportButton.is(':focus');
             table.children('tbody').empty();
             table.data('total', 0);
@@ -1449,6 +1454,7 @@ PosnicPro.transactiondetails = {
         };
         PosnicPro.get(params, function (response) {
             if (!current()) return;
+            if (response.code === 'WALLET_UNIT_CONFLICT') return showConflict(true);
             if (response.data?.wallet_mismatch || response.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             if (response.type === 'success') {
                 if (type !== 'transactionreportexport') {
@@ -1552,6 +1558,7 @@ PosnicPro.transactiondetails = {
         }, function (xhr) {
             if (!current()) return;
             panel.find('#history-retry').prop('hidden', false);
+            if (xhr.responseJSON?.code === 'WALLET_UNIT_CONFLICT') return showConflict(true);
             if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
         });
@@ -1693,6 +1700,10 @@ PosnicPro.closesalesdetails = {
                     if (response.type !== 'success') return failed();
                     const data = response.data;
                     if (data.wallet_mismatch) return state.resetSettlement(true);
+                    if (data.wallet_unit_conflict) {
+                        state.resetSettlement(false);
+                        return state.warn(state.unitWarning());
+                    }
                     if (startingBalance !== undefined && (startingBalance !== Number(data.wallet) ||
                         outlet?.currencyCode !== data.walletCurrency?.currencyCode ||
                         outlet?.currencyDigits !== data.walletCurrency?.currencyDigits ||
@@ -1844,6 +1855,11 @@ PosnicPro.closesalesdetails = {
             }
         }
     },
+    unitWarning: function () {
+        return [PosnicPro.i18n.t('lang_wallet_balance_2', 'Wallet Balance'),
+            PosnicPro.i18n.t('lang_currency_title', 'Currency'),
+            PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable')].join(' · ');
+    },
     currencyWarning: function () {
         return PosnicPro.i18n.t('lang_refund_currency_check', 'Check the receipt currency and decimal places in Sales history.');
     },
@@ -1891,7 +1907,8 @@ PosnicPro.closesalesdetails = {
             if (xhr.status === 409) {
                 state.resetSettlement(false);
                 const code = xhr.responseJSON?.code;
-                if (code === 'WALLET_CURRENCY_CHANGED') state.warn(state.currencyWarning());
+                if (code === 'WALLET_UNIT_CONFLICT') state.warn(state.unitWarning());
+                else if (code === 'WALLET_CURRENCY_CHANGED') state.warn(state.currencyWarning());
                 else state.warn(code === 'WALLET_FUNDS_CHANGED'
                     ? PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.')
                     : PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance'));

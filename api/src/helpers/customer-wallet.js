@@ -125,6 +125,22 @@ async function walletCurrency(branches, branchId, license) {
   return { currencyCode, currencyDigits, currencySymbol: currency_type };
 }
 
+// A deposit in another currency cannot fund a sale in this outlet.
+// Restrict this check to server-stamped entries. Never backfill old rows
+// from the outlet's current currency or take currency data from a form.
+async function walletUnitConflict(collection, customerId, license, branchId, outlet, filters) {
+  if (!outlet) return true;
+  const conflict = await collection.findOne({
+    $and: [filters || { customer_id: new ObjectId(customerId), license, branch_id: new ObjectId(branchId) }],
+    wallet_unit_v1: true, $or: [
+      { currencyCode: { $ne: outlet.currencyCode } },
+      { currencyDigits: { $ne: outlet.currencyDigits } },
+      ...(!outlet.currencyCode ? [{ currencySymbol: { $ne: outlet.currencySymbol } }] : []),
+    ],
+  }, { projection: { _id: 1 } });
+  return Boolean(conflict);
+}
+
 // Historical amounts without a recorded precision use the existing bill
 // snapshot rule (hundredths). A bare symbol cannot prove a different ISO code.
 function walletBillCurrency(bill, outlet) {
@@ -179,4 +195,4 @@ async function reverseSettlement(db, sale, entry) {
   });
 }
 
-module.exports = { walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };
+module.exports = { walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

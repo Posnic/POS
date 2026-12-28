@@ -150,7 +150,7 @@ describe('wallet settlement', () => {
       findOne: jest.fn().mockResolvedValueOnce(sale(FAKE_ID, a)).mockResolvedValueOnce({ ...sale(FAKE_ITEM, b), ...mismatch }),
       updateOne: jest.fn(),
     };
-    const transaction = { aggregate: () => ({ toArray: async () => [{ balance }] }), updateOne: jest.fn() };
+    const transaction = { findOne: async () => null, aggregate: () => ({ toArray: async () => [{ balance }] }), updateOne: jest.fn() };
     const branches = { findOne: jest.fn().mockResolvedValue({ currency_code: currencyCode, currency_digits: currencyDigits }) };
     BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers, branches })[name] });
     const result = await salesRepository.salesPaymentCloseModel({

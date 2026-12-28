@@ -7936,7 +7936,7 @@ class SalesRepository {
 
       // Validate the full selection before the first write. A later stale bill
       // must not leave earlier bills paid. Replays only repair prior postings.
-      const { walletSnapshot, walletCurrency, walletBillCurrency } = require('../helpers/customer-wallet');
+      const { walletSnapshot, walletCurrency, walletBillCurrency, walletUnitConflict } = require('../helpers/customer-wallet');
       const money = require('../utils/currency');
       const walletBranch = branch_id && ObjectId.isValid(branch_id) ? branch_id : null;
       const plans = [];
@@ -8018,6 +8018,9 @@ class SalesRepository {
       }
 
       if (data.id && required > 0) {
+        if (await walletUnitConflict(transactionCollection, data.id, license, walletBranch, outlet)) {
+          return { status: false, data: null, message: 'WALLET_UNIT_CONFLICT' };
+        }
         const ledger = await walletSnapshot(transactionCollection, data.id, license, walletBranch);
         if (money.toMinor(ledger.balance, outlet) < required) {
           return { status: false, data: null, message: 'WALLET_FUNDS_CHANGED' };

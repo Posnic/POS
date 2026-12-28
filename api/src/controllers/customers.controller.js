@@ -14,7 +14,7 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
-const { walletSnapshot, walletMismatch, withWalletWrite } = require('../helpers/customer-wallet');
+const { walletSnapshot, walletMismatch, walletCurrency, walletUnitConflict, withWalletWrite } = require('../helpers/customer-wallet');
 
 function walletHandler(customerField, write) {
   return asyncHandler((req, res) => withWalletWrite(
@@ -38,6 +38,13 @@ async function withDues(req, rows) {
   const balances = await new Credit().balanceRows({ branchId, customerIds });
   const due = new Map(balances.map(row => [String(row._id), row.due]));
   return rows.map(row => ({ ...row, credit_due: due.get(String(row._id)) ?? 0 }));
+}
+
+function currencyConflict(res) {
+  return res.status(409).json({
+    type: 'error', code: 'WALLET_UNIT_CONFLICT',
+    message: 'Check the currency of the wallet and the outlet before continuing.', data: null,
+  });
 }
 
 function walletConflict(res) {
@@ -1072,6 +1079,7 @@ class CustomerController extends BaseController {
       // History is a report, separate from the one-row checkout balance lookup.
       // Recheck the snapshot on export in case another till has posted since opening it.
       const history = req.query.history;
+      let reportBranch;
       const access = {};
       if (history) {
         const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
@@ -1090,6 +1098,7 @@ class CustomerController extends BaseController {
         const CustomerRepository = require('../repositories/customer.repository');
         const customer = await new CustomerRepository().findById(data.customer_id);
         if (!customer) return forbidden();
+        reportBranch = branch_id;
         access.wallet_mismatch = await walletMismatch(customer, transactionCollection, license);
         if (history === 'csv' && access.wallet_mismatch) return walletConflict(res);
         access.can_export = report && !access.wallet_mismatch;
@@ -1117,6 +1126,13 @@ class CustomerController extends BaseController {
             $or: [{ branch_id: null }, { branch_id: { $in: branchIds } }],
           },
         ];
+      }
+
+      if (history && !access.wallet_mismatch && reportBranch) {
+        const outlet = await walletCurrency(await new BaseModel('branches').getCollection('branches'),
+          reportBranch, BaseModel.license);
+        if (await walletUnitConflict(transactionCollection, data.customer_id, BaseModel.license,
+          reportBranch, outlet, filters)) return currencyConflict(res);
       }
 
       // Get paginated transactions
@@ -1307,7 +1323,16 @@ class CustomerController extends BaseController {
         attachment = { type, content: bytes.toString('base64') };
       }
 
+      if (!userBranchId) return res.sendStatus(403);
+      const outlet = await walletCurrency(await new BaseModel('branches').getCollection('branches'),
+        userBranchId, BaseModel.license);
+      if (!outlet || !(outlet.currencyCode || outlet.currencySymbol) ||
+          await walletUnitConflict(transactionCollection, id, BaseModel.license, userBranchId, outlet)) {
+        return currencyConflict(res);
+      }
+
       const transactionDoc = {
+        ...outlet, wallet_unit_v1: true,
         sale_id: sale_id || '',
         customer_id: new ObjectId(id),
         customer_name: customer.name || '',

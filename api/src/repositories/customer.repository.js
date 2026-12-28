@@ -594,7 +594,7 @@ class CustomerRepository extends BaseModel {
       return { wallet: 0, sales: [] };
     }
 
-    const { needsWalletCheck, walletMismatch, walletCurrency, walletBillCurrency } = require('../helpers/customer-wallet');
+    const { needsWalletCheck, walletMismatch, walletCurrency, walletBillCurrency, walletUnitConflict } = require('../helpers/customer-wallet');
     if (needsWalletCheck(customer)) {
       const transactions = await this.getCollection('transaction');
       if (await walletMismatch(customer, transactions, BaseModel.license)) {
@@ -609,6 +609,12 @@ class CustomerRepository extends BaseModel {
     const salesCollection = await this.getCollection('sales');
 
     const branchId = options.branchId || BaseModel.currentBranch;
+    const outlet = branchId
+      ? await walletCurrency(await this.getCollection('branches'), branchId, BaseModel.license) : null;
+    if (branchId && await walletUnitConflict(await this.getCollection('transaction'), customerId,
+      BaseModel.license, branchId, outlet)) {
+      return { wallet: null, sales: [], wallet_unit_conflict: true };
+    }
     const salesQuery = {
       customer_id: new ObjectId(customerId),
       payment_status: 'Partialy Paid',
@@ -631,8 +637,6 @@ class CustomerRepository extends BaseModel {
     const more = sales.length > limit;
     if (more) sales.length = limit;
 
-    const outlet = options.browse && branchId
-      ? await walletCurrency(await this.getCollection('branches'), branchId, BaseModel.license) : null;
     const salesData = sales.map((sale) => {
       const date = sale.updated_date || sale.sale_date || new Date();
       const dateObj = date instanceof Date ? date : new Date(date);

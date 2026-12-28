@@ -170,6 +170,7 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
     };
 
     mockTransactionCollection = {
+      findOne: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) }),
       countDocuments: jest.fn().mockResolvedValue(0),
     };
@@ -186,6 +187,7 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
     repository.getCollection = jest.fn().mockImplementation((name) => {
       if (name === 'customers') return Promise.resolve(mockCollection);
       if (name === 'customers_recycle_bin') return Promise.resolve(mockRecycleCollection);
+      if (name === 'branches') return Promise.resolve({ findOne: async () => ({ currency: 'INR' }) });
       if (name === 'sales') return Promise.resolve(mockSalesCollection);
       if (name === 'transaction') return Promise.resolve(mockTransactionCollection);
       return Promise.resolve(mockCollection);
