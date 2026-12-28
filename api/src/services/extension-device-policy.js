@@ -40,16 +40,26 @@ async function pending(db, scope) {
     .find({
       license: scope.license,
       branch_id: scope.branchId,
-      mode: { $in: ['required', 'recommended'] },
+      $or: [{ mode: { $in: ['required', 'recommended'] } }, { ownerAssigned: true }],
     })
     .limit(100)
     .toArray();
-  return rows.map(({ extensionId: id, mode, state, version }) => ({ id, mode, state, version }));
+  return rows.map(({ extensionId: id, mode, state, version, ownerAssigned }) => ({
+    id,
+    mode,
+    state,
+    version,
+    ...(ownerAssigned ? { ownerAssigned } : {}),
+  }));
 }
 async function review(db, scope, id) {
   if (!validId(id)) throw Error('invalid_assignment');
   const key = access.key(scope, { id });
-  const row = await collection(db).findOne({ ...key, mode: 'required', state: 'needs-approval' });
+  const row = await collection(db).findOne({
+    ...key,
+    $or: [{ mode: 'required' }, { ownerAssigned: true }],
+    state: 'needs-approval',
+  });
   if (!row?.packageDigest || !row.accessReview) throw Error('assignment_unavailable');
   assertAvailable(row);
   const installed = await db.collection('extension_installations').findOne(key);
@@ -61,14 +71,38 @@ async function review(db, scope, id) {
     accessRevision: installed?.accessRevision || 0,
   };
 }
+function validRevision(row, previous) {
+  const { mode, revision, releaseId, ownerRevision = 0, ownerAssigned = false } = row;
+  if (
+    !Number.isSafeInteger(ownerRevision) ||
+    ownerRevision < 0 ||
+    typeof ownerAssigned !== 'boolean' ||
+    (ownerAssigned && !ownerRevision) ||
+    (ownerRevision && mode === 'required') ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0 ||
+    (!revision && !ownerRevision)
+  )
+    return false;
+  if (!previous || previous.revision < revision) return true;
+  if (
+    previous.revision !== revision ||
+    previous.mode !== mode ||
+    (previous.ownerRevision || 0) > ownerRevision
+  )
+    return false;
+  return (
+    (previous.ownerRevision || 0) < ownerRevision ||
+    (previous.releaseId === releaseId && Boolean(previous.ownerAssigned) === ownerAssigned)
+  );
+}
 async function reconcile(db, row, source, config) {
   const { extensionId: id, license, branchId, mode, revision, releaseId } = row;
   if (
     !validId(id) ||
     !validScope(license) ||
     !validScope(branchId) ||
-    !Number.isSafeInteger(revision) ||
-    revision < 1 ||
+    !validRevision(row) ||
     !['optional', 'required', 'recommended'].includes(mode)
   )
     throw Error('invalid_assignment');
@@ -78,23 +112,27 @@ async function reconcile(db, row, source, config) {
   const key = access.key(scope, { id });
   const _id = JSON.stringify([license, branchId, id]);
   const previous = await collection(db).findOne({ _id });
-  if (
-    previous &&
-    (previous.revision > revision ||
-      (previous.revision === revision &&
-        (previous.mode !== mode || previous.releaseId !== releaseId)))
-  )
-    return 'conflict';
+  if (!validRevision(row, previous)) return 'conflict';
   const save = async (state, details = {}) => {
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
+    if (row.ownerRevision)
+      Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
     if (source.kitExpiresAt) value.kitExpiresAt = source.kitExpiresAt;
-    const result = await collection(db).replaceOne({ _id, revision: { $lte: revision } }, value, {
-      upsert: true,
-    });
+    const result = await collection(db).replaceOne(
+      {
+        _id,
+        revision: previous?.revision ?? { $exists: false },
+        ownerRevision: previous?.ownerRevision ?? { $exists: false },
+      },
+      value,
+      {
+        upsert: !previous,
+      }
+    );
     if (!result.matchedCount && !result.upsertedCount) throw Error('assignment_changed');
     return state;
   };
-  if (mode !== 'required') return save(mode);
+  if (mode !== 'required' && !row.ownerAssigned) return save(mode);
   if (!row.catalogue) return save('unavailable');
   const catalogue = feed.verify(row.catalogue, source.publicKey);
   const entry = catalogue.extensions.find((item) => item.id === id && item.sha256 === releaseId);
@@ -143,10 +181,15 @@ async function reconcile(db, row, source, config) {
     return save('conflict', { version });
   if (
     previous?.releaseId === releaseId &&
+    previous.packageDigest &&
+    installed?.quarantinedDigests?.includes(previous.packageDigest)
+  )
+    return save('quarantined', { version, packageDigest: previous.packageDigest });
+  if (
+    previous?.releaseId === releaseId &&
     !source.offlineBytes &&
     previous.state === 'needs-approval' &&
-    !installed?.pendingAccessConsent &&
-    !installed?.enabled
+    !installed?.pendingAccessConsent
   )
     return save('needs-approval', {
       version,
@@ -155,7 +198,7 @@ async function reconcile(db, row, source, config) {
     });
   const bytes =
     source.offlineBytes ||
-    (await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization));
+    (await feed.download(entry.url, MAX_ARCHIVE_BYTES, source.fetcher, source.authorization));
   if (crypto.createHash('sha256').update(bytes).digest('hex') !== releaseId)
     return save('unavailable', { version });
   const verified = await readExtensionArchive(bytes, {
@@ -170,7 +213,7 @@ async function reconcile(db, row, source, config) {
     return save('unavailable', { version });
   const packageDigest = verified.packageDigest;
   if (installed?.quarantinedDigests?.includes(packageDigest))
-    return save('quarantined', { version });
+    return save('quarantined', { version, packageDigest });
   const staged = await stageExtensionArchive(bytes, config);
   if (
     installed?.enabled &&
@@ -192,8 +235,11 @@ async function reconcile(db, row, source, config) {
     return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
   const queued = queue.read(config.root);
   if (installed?.pendingAccessConsent?.sharedPlan) {
-    if (queued?.sharedPlan === installed.pendingAccessConsent.sharedPlan &&
-        queued.packageDigest === packageDigest && queued.id === id)
+    if (
+      queued?.sharedPlan === installed.pendingAccessConsent.sharedPlan &&
+      queued.packageDigest === packageDigest &&
+      queued.id === id
+    )
       return save('queued', { version, packageDigest });
     return save('needs-approval', { version, packageDigest, accessReview: staged.accessReview });
   }
@@ -263,13 +309,14 @@ async function sync(db, fetcher = fetch) {
   if (!Array.isArray(assignments) || assignments.length > 500) throw Error('policy_limit');
   for (const row of assignments) {
     try {
-      const state = await reconcile(db, row, source, config);
+      const state = await reconcile(db, row, { ...source, fetcher }, config);
       const report = await request('reports', {
         method: 'POST',
         body: JSON.stringify({
           branchId: row.branchId,
           extensionId: row.extensionId,
           revision: row.revision,
+          ownerRevision: row.ownerRevision,
           state,
         }),
       });
@@ -281,4 +328,51 @@ async function sync(db, fetcher = fetch) {
     }
   }
 }
-module.exports = { required, pending, review, reconcile, sync, assertPinned };
+// A paired till may boot offline. Retry only when the deployment explicitly
+// configures a polling interval. Never overlap reconciliation or trigger a restart.
+function watch(
+  db,
+  {
+    run = sync,
+    interval = Number(process.env.POSNIC_EXTENSION_SYNC_MINUTES),
+    active = () => true,
+    schedule = setTimeout,
+    clear = clearTimeout,
+    warn = () =>
+      // eslint-disable-next-line no-console
+      console.warn('[Extensions] Central policies unavailable. Keeping the last verified state.'),
+  } = {}
+) {
+  let stopped = false,
+    timer;
+  async function check() {
+    if (stopped || !active()) return;
+    try {
+      await run(db);
+    } catch {
+      warn();
+    }
+    if (!stopped && active() && Number.isInteger(interval) && interval >= 15 && interval <= 1440) {
+      timer = schedule(check, interval * 60000);
+      timer.unref?.();
+    }
+  }
+  const ready = check();
+  return {
+    ready,
+    stop() {
+      stopped = true;
+      if (timer) clear(timer);
+    },
+  };
+}
+module.exports = {
+  watch,
+  validRevision,
+  required,
+  pending,
+  review,
+  reconcile,
+  sync,
+  assertPinned,
+};

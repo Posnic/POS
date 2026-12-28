@@ -59,7 +59,7 @@ async function provision(db, scope) {
   let total = 0;
   // Validate the full signed inventory before any write. Reconciliation is resumable per release.
   for (const row of assignments) {
-    const { extensionId: id, revision, releaseId, mode } = row;
+    const { extensionId: id, releaseId, mode } = row;
     check(
       row.license === license &&
         row.branchId === branchId &&
@@ -68,20 +68,12 @@ async function provision(db, scope) {
         !seen.has(id)
     );
     seen.add(id);
-    check(
-      Number.isSafeInteger(revision) &&
-        revision > 0 &&
-        ['required', 'optional', 'recommended'].includes(mode)
-    );
+    check(policy.validRevision(row) && ['required', 'optional', 'recommended'].includes(mode));
     const prior = await db
       .collection('extension_device_assignments')
       .findOne({ ...target, extensionId: id });
-    check(
-      !prior ||
-        prior.revision < revision ||
-        (prior.revision === revision && prior.mode === mode && prior.releaseId === releaseId)
-    );
-    if (mode !== 'required') continue;
+    check(policy.validRevision(row, prior));
+    if (mode !== 'required' && !row.ownerAssigned) continue;
     check(typeof releaseId === 'string' && /^[a-f0-9]{64}$/.test(releaseId));
     const entry = feed
       .verify(row.catalogue, config.publicKey)

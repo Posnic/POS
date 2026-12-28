@@ -272,6 +272,58 @@
         var catalogue = await request("/installation/marketplace");
         current();
         var entries = catalogue.listings || [];
+        var choices = catalogue.choices;
+        function tillChoice(card, item, choice) {
+          var assigned = choice && choice.assigned;
+          var row = document.createElement("div");
+          row.className = "border-top pt-2 mt-2";
+          var info = document.createElement("p");
+          info.className = "small mb-2";
+          info.setAttribute("role","status");
+          info.textContent = assigned ? "Assigned to " + choices.branch + " tills · " + choice.version :
+            "Offer this version to all linked tills in " + choices.branch + ". Access still needs approval.";
+          var action = document.createElement("button");
+          action.className = "btn btn-outline-primary mb-2";
+          action.textContent = assigned ? "Stop future delivery" : "Assign to branch tills";
+          action.onclick = function () {
+            action.disabled = true;
+            info.textContent = assigned ? "Stop delivery to " + choices.branch + "? Existing installations and required releases stay in place." :
+              "Assign " + item.id + " " + item.version + " to all linked tills in " + choices.branch + "? Posnic requirements take priority.";
+            var confirm = document.createElement("button");
+            confirm.className = "btn btn-primary mr-2 mb-2";
+            confirm.textContent = assigned ? "Confirm stop" : "Confirm assignment";
+            var cancel = document.createElement("button");
+            cancel.className = "btn btn-light mb-2";
+            cancel.textContent = "Cancel";
+            cancel.onclick = showListings;
+            confirm.onclick = async function () {
+              try {
+                current();
+                query.disabled = confirm.disabled = cancel.disabled = true;
+                var saved = await request("/installation/till-choices", {
+                  branchId:choices.branchId,id:item.id,assigned:!assigned,
+                  releaseId:assigned ? choice.releaseId : item.sha256,revision:choice ? choice.revision : 0
+                });
+                current();
+                choices.items = choices.items.filter(function (v) {return v.id !== item.id;}).concat(saved);
+                showListings();
+                note.textContent = assigned ? "Future delivery stopped. Existing installations are unchanged." :
+                  "Assignment saved. Eligible tills will check for this release on reconnect.";
+              } catch (error) {
+                info.textContent = error.message;
+                cancel.disabled = false;
+              } finally { query.disabled = false; }
+            };
+            row.append(confirm,cancel);
+            cancel.focus();
+          };
+          row.append(info,action);
+          card.append(row);
+        }
+        if (choices) choices.items.forEach(function (v) {
+          if (v.assigned && !entries.some(function (entry) {return entry.id === v.id;}))
+            entries.push({id:v.id,displayName:v.id,version:v.version,withdrawn:true});
+        });
         function showListings() {
           grid.textContent = "";
           var term = query.value.trim().toLowerCase();
@@ -297,8 +349,12 @@
             grid.append(col);
             var condition = document.createElement("p");
             condition.className = "small";
-            condition.textContent = item.blocked ? "Blocked by publisher review" : !item.compatible ? "Incompatible with this version of Posnic" : item.installed ? "Installed" : "Signed catalogue";
+            condition.textContent = item.withdrawn ? "No longer listed" : item.blocked ? "Blocked by publisher review" : !item.compatible ? "Incompatible with this version of Posnic" : item.installed ? "Installed" : "Signed catalogue";
             card.append(condition);
+            if (choices) {
+              var choice = choices.items.find(function (v) {return v.id === item.id;});
+              if ((choice && choice.assigned) || (item.compatible && !item.blocked)) tillChoice(card,item,choice);
+            }
             if (!item.compatible || item.blocked) return;
             function action(download) {
               var button = document.createElement("button");
@@ -427,12 +483,12 @@
           var row = document.createElement("div");
           row.className = "border rounded p-3 mb-2";
           var label = document.createElement("p");
-          label.textContent = item.id + (item.version ? " " + item.version : "") + " · " + (item.mode === "required" ? "Required by Posnic" : "Recommended") + " · " + item.state.replace(/-/g, " ");
+          label.textContent = item.id + (item.version ? " " + item.version : "") + " · " + (item.mode === "required" ? "Required by Posnic" : item.ownerAssigned ? "Assigned by shop" : "Recommended") + " · " + item.state.replace(/-/g, " ");
           row.append(label);
           if (item.state === "needs-approval") {
             var consent = document.createElement("button");
             consent.className = "btn btn-primary";
-            consent.textContent = "Review required extension";
+            consent.textContent = item.ownerAssigned ? "Review assigned extension" : "Review required extension";
             consent.onclick = async function () {
               try {
                 current();

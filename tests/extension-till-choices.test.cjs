@@ -1,0 +1,112 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const choices = require('../api/src/services/extension-till-choices');
+const policy = require('../api/src/services/extension-device-policy');
+const market = require('../api/src/services/extension-marketplace');
+test('branch choices are optional, pinned, audited, reversible and isolated', async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server'),
+    { MongoClient, ObjectId } = require('mongodb');
+  const mongo = await MongoMemoryServer.create();
+  const client = await MongoClient.connect(mongo.getUri());
+  t.after(async () => {
+    await client.close();
+    await mongo.stop();
+  });
+  const db = client.db('ownerChoices');
+  const scope = {
+    license: new ObjectId(),
+    branchId: new ObjectId(),
+    branch: { branch_name: 'West' },
+  };
+  const actor = String(new ObjectId()),
+    id = 'example.orders',
+    releaseId = 'b'.repeat(64);
+  const item = { id, releaseId, revision: 0, assigned: true, branchId: String(scope.branchId) };
+  const choose = (args = {}) => choices.choose(db, scope, actor, { ...item, ...args });
+  process.env.POSNIC_EXTENSION_ASSIGN_TILLS = '0';
+  await assert.rejects(choose(), /unavailable/);
+  process.env.POSNIC_EXTENSION_ASSIGN_TILLS = '1';
+  let blocked = true;
+  t.mock.method(market, 'browse', async () => [
+    { id, version: '1.0.0', sha256: releaseId, compatible: true, blocked },
+  ]);
+  await assert.rejects(choose(), /signed release/);
+  blocked = false;
+  await assert.rejects(choose({ mode: 'required' }), /branch/);
+  await assert.rejects(choose({ branchId: String(new ObjectId()) }), /branch/);
+  await assert.rejects(choose({ releaseId: 'a'.repeat(64) }), /signed release/);
+  const concurrent = await Promise.allSettled([choose(), choose()]);
+  assert.equal(concurrent.filter((v) => v.status === 'fulfilled').length, 1);
+  assert.equal((await choices.list(db, { ...scope, branchId: new ObjectId() })).items.length, 0);
+  assert.equal((await choices.list(db, scope)).items[0].assigned, true);
+  await assert.rejects(choose({ assigned: false }), /changed/);
+  blocked = true;
+  assert.equal((await choose({ revision: 1, assigned: false })).revision, 2);
+  const row = await db.collection('extension_till_choices').findOne({});
+  assert.deepEqual(
+    row.history.map((e) => [e.actor, e.assigned]),
+    [
+      [actor, true],
+      [actor, false],
+    ]
+  );
+  assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+  process.env.POSNIC_EXTENSION_POLICY_SYNC = '1';
+  assert.equal(choices.enabled(), false);
+});
+test('central and owner revisions cannot replace mandates or replay withdrawn choices', () => {
+  const selected = {
+    mode: 'optional',
+    revision: 0,
+    ownerRevision: 1,
+    ownerAssigned: true,
+    releaseId: 'signed',
+  };
+  const stopped = { ...selected, ownerRevision: 2, ownerAssigned: false, releaseId: null };
+  const required = { mode: 'required', revision: 1, releaseId: 'mandate' };
+  assert.equal(policy.validRevision(selected), true);
+  assert.equal(policy.validRevision(stopped, selected), true);
+  assert.equal(policy.validRevision(selected, stopped), false);
+  assert.equal(policy.validRevision({ ...selected, releaseId: 'different' }, selected), false);
+  assert.equal(policy.validRevision(required, selected), true);
+  assert.equal(policy.validRevision(stopped, required), false);
+  assert.equal(policy.validRevision({ ...required, ownerAssigned: true, ownerRevision: 1 }), false);
+});
+test('recheck after offline boot is opt-in, serialized and stoppable', async () => {
+  let attempt = 0,
+    pending,
+    cleared,
+    warnings = 0;
+  const watcher = policy.watch(
+    {},
+    {
+      interval: 15,
+      run: async () => {
+        if (++attempt === 1) throw Error('offline');
+      },
+      warn: () => warnings++,
+      schedule: (fn, delay) => {
+        assert.equal(delay, 900000);
+        pending = fn;
+        return { fn };
+      },
+      clear: (handle) => {
+        cleared = handle.fn;
+      },
+    }
+  );
+  assert.equal(pending, undefined);
+  await watcher.ready;
+  assert.equal(warnings, 1);
+  await pending();
+  assert.equal(attempt, 2);
+  watcher.stop();
+  assert.equal(cleared, pending);
+  await pending();
+  assert.equal(attempt, 2);
+  await policy.watch(
+    {},
+    { interval: 1, run: async () => {}, schedule: () => assert.fail('unexpected retry') }
+  ).ready;
+});

@@ -180,6 +180,19 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       respondError(res, error);
     }
   });
+  installer.post('/till-choices', async (req, res) => {
+    try {
+      const result = await require('../services/extension-till-choices').choose(
+        req.db,
+        req.installScope,
+        String(req.user._id || req.user.id),
+        req.body
+      );
+      res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {
+      updateError(res, error);
+    }
+  });
   installer.get('/marketplace', async (req, res) => {
     try {
       const rows = await req.db
@@ -192,7 +205,11 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         .toArray();
       const installed = new Set(rows.map((row) => row.extensionId));
       const listings = await require('../services/extension-marketplace').browse(installed);
-      res.set('Cache-Control', 'no-store').json({ listings });
+      const choices = await require('../services/extension-till-choices').list(
+        req.db,
+        req.installScope
+      );
+      res.set('Cache-Control', 'no-store').json({ listings, choices });
     } catch (error) {
       updateError(res, error);
     }
