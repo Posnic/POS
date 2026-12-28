@@ -1254,6 +1254,19 @@
     scroll-padding: 6px;
     border-block: var(--edge);
 }
+.modern-sale #balance h3 { display:flex; flex-direction:column; align-items:flex-start; }
+.modern-sale #balance h3 bdi { max-width:100%; }
+.modern-sale #balance h3 bdi:last-child {
+    display:block; margin-block-start:4px; font-size:.9em; font-weight:500;
+    font-variant-numeric:tabular-nums;
+}
+.modern-sale #balance #balance-notice:not([hidden]) {
+    flex:none; margin-block:8px 12px; font-size:.95em; line-height:1.4;
+}
+.modern-sale #balance dl > [hidden] { display:none; }
+.modern-sale #balance dl:has(dt[hidden]) > :is(dt,dd):last-of-type {
+    padding-block-start:0; border-block-start:0;
+}
 .modern-sale #balance form { margin-block-start: 18px; }
 .modern-sale #balance input { display: block; width: 100%; margin-block: 6px; }
 .modern-sale #balance ul { list-style: none; padding: 0; max-height: 25dvh; overflow: auto; }

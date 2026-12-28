@@ -6470,6 +6470,8 @@
   "lang_modern_balance_paid": "تم سداد الرصيد",
   "lang_modern_balance_unknown": "لم يتأكد الدفع. لا تستلم النقد مرة أخرى. تحقّق من الدفع أو أعد فتح نقطة البيع.",
   "lang_modern_check_payment": "تحقّق من الدفع",
+  "lang_modern_review_unpaid": "مراجعة فاتورة غير مدفوعة",
+  "lang_modern_finish_before_collect": "أكمل البيع الحالي أو علّقه قبل تحصيل هذه الفاتورة.",
   "lang_modern_unpaid_only": "أدخل رقم الإيصال الكامل لفاتورة غير مدفوعة. يتوفر هنا الدفع النقدي الكامل فقط.",
   "lang_modern_receipt_hint": "أدخل الرقم الكامل المطبوع على الإيصال.",
   "lang_modern_record_return": "تسجيل رد المبلغ",

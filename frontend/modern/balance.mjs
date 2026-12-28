@@ -1,7 +1,7 @@
 import { splitEditor } from './tender.mjs';
 
 // A receipt lookup never submits money. Only an explicit confirmation settles the bill.
-export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,amounts,scale,t,busy,saved}) {
+export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>false,money,locale,amounts,scale,t,busy,saved}) {
     const button=document.createElement('button');
     button.id='take-payment';
     button.textContent='Take payment';
@@ -12,6 +12,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     dialog.setAttribute('aria-labelledby','balance-title');
     dialog.innerHTML=`
         <h2 id="balance-title">Take payment</h2>
+        <small id="balance-notice" hidden></small>
         <form>
             <label for="bill-number">Receipt number</label>
             <input dir="ltr" aria-describedby="receipt-hint" id="bill-number" maxlength="128" required autocomplete="off" spellcheck="false">
@@ -51,7 +52,26 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         // Keep the focused field visible when a shop has many payment methods.
         if(panel.offsetHeight+12<=summary.clientHeight)panel.scrollIntoView({block:'nearest'});
     });
-    get('#receipt-hint').textContent=t('lang_modern_receipt_hint','Enter the full number printed on the receipt.');
+    const notice=get('#balance-notice');
+    notice.textContent=t('lang_modern_finish_before_collect','Finish or hold the current sale before collecting this bill.');
+    const reviewLabel=t('lang_modern_review_unpaid','Review unpaid bill');
+    const collectLabel=t('lang_modern_collect_bill','Collect unpaid bill');
+    let inspect=false;
+    function sync(){
+        const label=hasDraft()?reviewLabel:collectLabel;
+        if(button.textContent!==label)button.textContent=label;
+    }
+    sync();
+    function mode(readOnly=hasDraft()){
+        // Opening a review during a sale can never turn into a cash confirmation.
+        inspect=readOnly;
+        get('#balance-title').textContent=inspect?reviewLabel:collectLabel;
+        notice.hidden=!inspect;
+        get('#receipt-hint').textContent=inspect?t('lang_modern_receipt_hint','Enter the full number printed on the receipt.'):
+            t('lang_modern_unpaid_only','Enter the full receipt number for an unpaid bill. Only full cash payment is available here.');
+        if(inspect)dialog.setAttribute('aria-describedby',notice.id);
+        else dialog.removeAttribute('aria-describedby');
+    }
     get('dl dt').textContent=t('lang_modern_bill_total','Bill total');
     const cancel=t('lang_cancel','Cancel');
     const cashDue=t('lang_modern_cash_due','Cash due');
@@ -59,7 +79,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     get('ul').setAttribute('aria-label',t('lang_items','Items'));
     get('dl dt:nth-child(3)').textContent=t('lang_already_paid','Already paid');
     function refresh() {
-        if(!attempt || unknown)return;
+        if(!attempt || unknown || inspect)return;
         const {info}=attempt;
         const due=Math.round(info.due*scale);
         const minor=info.partialRevision ? amounts.parse(received.value) : due;
@@ -80,6 +100,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     let source;
     function open(sale,changed){
         if(button.disabled || dialog.open || loading || unknown)return;
+        mode();
         source={sale,changed};
         input.value=sale.sale_number;
         dialog.showModal();
@@ -106,6 +127,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         input.focus();
     }
     on(button,'click',()=>{
+        mode();
         error.textContent='';
         input.value=recent;
         dialog.showModal();
@@ -114,7 +136,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
     on(dialog,'cancel',event=>{if(loading || unknown)event.preventDefault();});
     on(back,'click',()=>{
         error.textContent='';
-        if(attempt && !source)lookup();
+        if(attempt && !source && !inspect)lookup();
         else dialog.close();
     });
     function review(info) {
@@ -124,7 +146,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
             part.textContent=value;
             return part;
         };
-        title.replaceChildren(isolate('#'+info.number,'ltr'),' · ',isolate(info.customer));
+        title.replaceChildren(isolate(info.customer),' ',isolate('#'+info.number,'ltr'));
         get('ul').replaceChildren(...info.items.map(item=>{
             const row=document.createElement('li');
             const quantity=isolate(Number(item.quantity).toLocaleString(locale),'ltr');
@@ -132,11 +154,21 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
             row.append(quantity,' × ',isolate(item.name));
             return row;
         }));
+        // A fully unpaid receipt has just one value to check.
+        for(const row of dialog.querySelectorAll('dl > :nth-child(-n+4)'))row.hidden=info.paid===0;
         const totals=[info.total,info.paid,info.due];
         dialog.querySelectorAll('dd').forEach((cell,i)=>{cell.textContent=money(totals[i]);});
         attempt={info,key:crypto.randomUUID()};
         form.hidden=true;
         summary.hidden=false;
+        if(inspect){
+            get('#balance-amount').hidden=true;
+            split.reset([]);
+            action.hidden=true;
+            back.textContent=t('lang_back_to_sale','Back to sale');
+            title.focus();
+            return;
+        }
         back.textContent=t('lang_back_title','Back');
         get('#balance-amount').hidden=!info.partialRevision;
         received.value=amounts.format(info.due);
@@ -161,6 +193,13 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
                 review(info);
                 return;
             }
+            if(inspect || (!unknown && hasDraft())){
+                mode(true);
+                action.hidden=true;
+                back.textContent=t('lang_back_to_sale','Back to sale');
+                back.focus();
+                return;
+            }
             const {info,key,allocation,amount}=attempt;
             const result=await settleBalance(info,key,allocation,amount);
             recent=attempt.remaining ? info.number : '';
@@ -178,8 +217,8 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
             // A failed read can always be repeated or cancelled. No payment was sent.
             unknown=!!attempt && (!!err.uncertain || (unknown && err.response?.data?.submission_outcome!=='not_saved'));
             if(unknown) {
-                error.textContent=t('lang_modern_balance_unknown','Payment status unknown. Do not collect again. Check this payment or reload for recovery.');
-                action.textContent=t('lang_modern_check_payment','Check same payment');
+                error.textContent=t('lang_modern_balance_unknown','Payment unconfirmed. Do not take cash again. Check this payment or reopen the till.');
+                action.textContent=t('lang_modern_check_payment','Check payment');
             } else {
                 error.textContent=err.message;
                 if(source){
@@ -209,5 +248,5 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
     });
     on(action,'click',submit);
-    return {button,dialog,open,remember(number){recent=number;}};
+    return {button,dialog,open,sync,remember(number){recent=number;}};
 }

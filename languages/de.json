@@ -6467,6 +6467,8 @@
   "lang_modern_balance_paid": "Restbetrag bezahlt",
   "lang_modern_balance_unknown": "Zahlung unbestätigt. Kein weiteres Bargeld annehmen. Zahlung prüfen oder Kasse erneut öffnen.",
   "lang_modern_check_payment": "Zahlung prüfen",
+  "lang_modern_review_unpaid": "Offene Rechnung prüfen",
+  "lang_modern_finish_before_collect": "Vor dem Kassieren dieser Rechnung den aktuellen Verkauf abschließen oder parken.",
   "lang_modern_unpaid_only": "Vollständige Belegnummer einer unbezahlten Rechnung eingeben. Hier ist nur die vollständige Barzahlung möglich.",
   "lang_modern_receipt_hint": "Gib die vollständige Nummer vom Beleg ein.",
   "lang_modern_record_return": "Erstattung erfassen",

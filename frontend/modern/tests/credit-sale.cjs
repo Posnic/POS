@@ -73,6 +73,8 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     const customer=await customers.findOne({name});
     assert.ok(customer);
     await wait('#kb-save:enabled');await review();await hidden();await press('Escape');
+    if(shiftId || process.argv.includes('--shift-roundtrip'))
+        assert.ok(await page.$eval('#take-payment',el=>el.hidden && el.disabled));
     await enabled(true);
     await customers.updateOne({name},{$set:{creditLimit:10}});
     await scan();await review();await later();
@@ -113,6 +115,18 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     const ledger=await db.collection('transaction').findOne({customer_id:customer._id});
     assert.equal(ledger.pending,5);
     assert.equal(String(ledger.sale_id),String(first._id));
+    if(shiftId || process.argv.includes('--shift-roundtrip')){
+        await page.focus('.kb-extra summary');
+        await press('Enter');
+        await wait('#take-payment:enabled');
+        await page.focus('#take-payment');
+        await press('Enter');
+        await wait('#bill-number:focus');
+        assert.equal(await page.$eval('#bill-number',el=>el.value),second.sales_id);
+        await press('Escape');
+        await wait('.kb-extra summary:focus');
+        await press('F2');
+    }
     await capture('recorded');
     await receipt(0,40,'unpaid-slip');
     if(shiftId || process.argv.includes('--shift-roundtrip')){
@@ -133,7 +147,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         assert.equal(figures.sales,120);
         await press('Escape');await wait('#product-query:focus');
         if(onShift || process.argv.includes('--late-payment')){
-            return require('./later-shift.cjs')(page,db,register,second,capture,onShift);
+            return require('./later-shift.cjs')(page,db,register,second,capture,onShift,product);
         }
     }
     await nextSale();

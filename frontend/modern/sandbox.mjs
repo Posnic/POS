@@ -483,7 +483,8 @@ async function start(client) {
             return result.completed===true;
         }:undefined,
         allowDeferred:false,
-        ...(session.canCollectCredit ? {
+        ...(session.canReviewShift && session.registerId ? {
+            canCollectCredit:session.canCollectCredit===true,
             async reviewBalance(number){
                 check();
                 const response=await post('sales/keyboard-credit-review',{

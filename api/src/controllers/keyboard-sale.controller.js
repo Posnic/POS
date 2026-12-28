@@ -840,7 +840,12 @@ async function keyboardSale(req, res, next, operation) {
       const offer = coupon_code
         ? { coupon: { code: couponCode, discount: couponDiscountValue } }
         : {};
-      return { status: true, data: { ...result.data, ...offer, manualMethods, discountPolicy } };
+      // A branch can switch credit during a shift. Include access on both
+      // barcode and basket pricing without a separate request per scan.
+      return {
+        status: true,
+        data: { ...result.data, ...offer, manualMethods, discountPolicy, canCollectCredit },
+      };
     }
     if (req.method === 'GET') {
       // Older clients have no pager. Never let them mistake one page for the full shop.

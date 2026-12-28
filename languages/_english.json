@@ -3093,6 +3093,8 @@
   "lang_modern_balance_paid": "Balance paid",
   "lang_modern_balance_unknown": "Payment unconfirmed. Do not take cash again. Check this payment or reopen the till.",
   "lang_modern_check_payment": "Check payment",
+  "lang_modern_review_unpaid": "Review unpaid bill",
+  "lang_modern_finish_before_collect": "Finish or hold the current sale before collecting this bill.",
   "lang_modern_unpaid_only": "Enter the full receipt number for an unpaid bill. Only full cash payment is available here.",
   "lang_modern_receipt_hint": "Enter the full number printed on the receipt.",
   "lang_modern_record_only": "Enter payments already taken. This screen won’t charge a card.",

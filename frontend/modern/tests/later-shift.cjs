@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 
 // Use the authenticated register and sale endpoints with a synthetic unpaid
 // receipt. The summary itself is read via the cashier's Alt+G shortcut.
-module.exports=async function laterShift(page,db,register,bill,capture,onShift){
+module.exports=async function laterShift(page,db,register,bill,capture,onShift,product){
     const post=(url,data,method='POST')=>page.evaluate(({url,data,method})=>new Promise((resolve,reject)=>{
         window.PosnicPro.request({method,url,data:JSON.stringify(data),timeout:15000},
             result=>result.type==='success'?resolve(result.data):reject(Error(url+' refused')),
@@ -29,16 +29,105 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift){
     await page.waitForSelector('.layout-choice',{visible:true,timeout:30000});
     if(!await page.$('.keyboard-sale'))await page.select('.layout-choice','keyboard');
     await page.waitForSelector('#product-query',{visible:true,timeout:10000});
-    await page.keyboard.press('F2');
-    await page.waitForSelector('#product-query:focus',{timeout:5000});
-    await page.focus('.kb-extra summary');
-    await page.keyboard.press('Enter');
+    if(process.argv.includes('--balance-layouts')){
+        const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
+        for(const [layout,width,height] of [['modern',1024,768],['grid',360,640]]){
+            const more=layout==='grid'?'.coupon-more':'.kb-extra';
+            await page.select('.layout-choice',layout);
+            await page.setViewport({width,height});
+            if(await page.$eval('#open-cart',el=>el.offsetWidth>0))await page.tap('#open-cart');
+            await wait(more+' summary');
+            assert.ok(await page.$eval('#take-payment',(el,selector)=>
+                el.closest(selector)?.open===false && !el.checkVisibility(),more));
+            await page.tap(more+' summary');
+            await wait('#take-payment:enabled');
+            await capture('collect-menu-'+layout);
+            await page.tap('#take-payment');
+            await wait('#bill-number:focus');
+            await page.keyboard.type(bill.sales_id);
+            await page.tap('#balance-action');
+            await wait('#balance h3');
+            const aligned=await page.$eval('#balance h3',el=>{
+                const edge=getComputedStyle(el).direction==='rtl'?'right':'left';
+                const [person,number]=Array.from(el.children,node=>node.getBoundingClientRect());
+                return Math.abs(person[edge]-number[edge])<1 && number.top>=person.bottom;
+            });
+            assert.ok(aligned,'The customer and receipt number should share the same leading edge');
+            await capture('collect-review-'+layout);
+            const bounds=await page.$eval('#balance-action',el=>{
+                const r=el.getBoundingClientRect();
+                return [r.left>=0,r.right<=innerWidth,r.top>=0,r.bottom<=innerHeight,r.height>=44];
+            });
+            assert.ok(bounds.every(Boolean),JSON.stringify(bounds));
+            await page.tap('#cancel-balance');
+            await wait('#bill-number');
+            await page.tap('#cancel-balance');
+            await page.waitForSelector('#balance',{hidden:true,timeout:4000});
+            await wait(more+' summary:focus');
+            const narrow=layout==='grid';
+            if(narrow)await page.tap('#back-products');
+            await page.focus('#product-query');
+            await page.keyboard.type(product,{delay:22});
+            await page.keyboard.press('Enter');
+            if(narrow){
+                await wait('#open-cart');
+                await page.tap('#open-cart');
+            }
+            const line='.lines [role=spinbutton]';
+            await wait(line);
+            const total='#sale-cart .total output';
+            await page.waitForFunction(selector=>document.querySelector(selector).textContent.includes('40'),
+                {timeout:5000},total);
+            await page.tap('.lines [role=spinbutton] + button');
+            await page.waitForFunction(selector=>document.querySelector(selector).textContent.includes('80'),
+                {timeout:5000},total);
+            const before=await page.$eval(total,el=>el.textContent);
+            await page.tap(more+' summary');
+            await wait('#take-payment:enabled');
+            await page.tap('#take-payment');
+            await wait('#balance-notice');
+            await page.keyboard.type(bill.sales_id);
+            await page.tap('#balance-action');
+            await wait('#balance h3');
+            assert.ok(await page.$eval('#balance-action',el=>el.hidden && !el.offsetWidth));
+            assert.deepEqual(await page.$$eval('#balance dd:not([hidden])',els=>els.map(
+                el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[40]);
+            await capture('collect-draft-'+layout);
+            await page.keyboard.press('Enter');
+            await page.tap('#cancel-balance');
+            await wait(more+' summary:focus');
+            assert.equal(await page.$eval(total,el=>el.textContent),before);
+            assert.equal(await page.$eval(line,el=>el.getAttribute('aria-valuenow')),'2');
+            await page.tap('.lines button:has(+ [role=spinbutton])');
+            await page.waitForFunction(selector=>document.querySelector(selector).textContent.includes('40'),
+                {timeout:5000},total);
+            await page.tap('.lines button:has(+ [role=spinbutton])');
+            await page.waitForSelector(line,{hidden:true,timeout:5000});
+            assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
+        }
+        await page.setViewport({width:1366,height:768});
+        await page.select('.layout-choice','keyboard');
+    }
+    const touch=process.argv.includes('--collect-touch');
+    const modern=process.argv.includes('--collect-modern');
+    const pointer=touch||modern;
+    const activate=selector=>touch?page.tap(selector):modern?page.click(selector):page.keyboard.press('Enter');
+    if(pointer){
+        await page.select('.layout-choice',touch?'grid':'modern');
+        await page.setViewport({width:touch?360:1024,height:touch?640:768});
+        if(touch)await page.tap('#open-cart');
+    }else{
+        await page.keyboard.press('F2');
+        await page.waitForSelector('#product-query:focus',{timeout:5000});
+        await page.focus('.kb-extra summary');
+    }
+    await activate(touch?'.coupon-more summary':'.kb-extra summary');
     await page.waitForSelector('#take-payment',{visible:true,timeout:4000});
-    await page.focus('#take-payment');
-    await page.keyboard.press('Enter');
+    if(!pointer)await page.focus('#take-payment');
+    await activate('#take-payment');
     await page.waitForSelector('#bill-number:focus',{timeout:5000});
     await page.keyboard.type(bill.sales_id);
-    await page.keyboard.press('Enter');
+    await activate('#balance-action');
     await page.waitForSelector('#balance h3:focus',{timeout:5000});
     assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
     assert.ok(await page.$eval('#balance h3',(el,name)=>el.textContent.includes(name),bill.customer_name));
@@ -52,14 +141,22 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift){
             return post(options,()=>fail({status:0}),fail);
         };
     });
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.waitForSelector('#balance-action:focus',{timeout:5000});
-    await page.keyboard.press('Enter');
+    if(!pointer){
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        await page.waitForSelector('#balance-action:focus',{timeout:5000});
+    }
+    await activate('#balance-action');
     await page.waitForSelector('#balance [role=alert]:not(:empty)',{timeout:6000});
-    await page.keyboard.press('Enter');
+    await capture('collect-recovery');
+    await activate('#balance-action');
     await page.waitForSelector('#balance',{hidden:true,timeout:5000});
     assert.equal(await page.evaluate(()=>window.cashWrites),1);
+    console.log('STATE one payment after dropped reply',touch?'Touch':modern?'Modern':'Keyboard');
+    if(pointer){
+        await page.setViewport({width:1366,height:768});
+        await page.select('.layout-choice','keyboard');
+    }
     const saved=await db.collection('sales').findOne({_id:bill._id});
     assert.deepEqual(saved.items,bill.items);
     assert.deepEqual(saved.date,bill.date);

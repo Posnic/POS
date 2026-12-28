@@ -33,7 +33,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, canCollectCredit=true, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -425,7 +425,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     on(compact,'change',() => {
         // These dialogs are mounted outside the cart. Keep their openers
         // visible so the browser can restore focus on dismissal.
-        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-tip[open],#sale-charges[open],#customer-picker[open],#customer-entry[open]')));
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-tip[open],#sale-charges[open],#balance[open],#customer-picker[open],#customer-entry[open]')));
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
@@ -1095,6 +1095,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     }
     const balance=reviewBalance && mountBalance(root,{
         on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
+        hasDraft:()=>!!(cart.size || discount.value || customer.value || deferred),
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         saved:(message,bill)=>{
             const mobileStatus=get('#receipt-status');
@@ -1175,12 +1176,9 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             park.replaceChildren(label);
         }
     }
-    if (balance) {
+    if(balance){
+        balance.button.hidden=!canCollectCredit;
         billActions.register(balance.button,balance.dialog);
-        get('#take-payment').textContent = get('#balance-title').textContent =
-            t('lang_modern_collect_bill','Collect unpaid bill');
-        get('#receipt-hint').textContent=t('lang_modern_unpaid_only',
-            'Enter the full receipt number for an unpaid bill. Only full cash payment is available here.');
     }
     const browseInvoices=invoiceClient && mountDocumentBrowser(root,{
         actions:billActions,invoices:true,branchCountry,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt
@@ -1213,7 +1211,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         if(button && button.disabled!==!!value)button.disabled=!!value;
     }
     function refreshShiftAvailability() {
-        disable(shiftButton,cameraOpen || scanning || pending || uncertain || receipt?.pending);
+        const locked=cameraOpen || scanning || pending || uncertain || receipt?.pending;
+        disable(shiftButton,locked);
+        balance?.sync();
+        disable(balance?.button,locked || !!deferred || balance?.button.hidden);
     }
     function controls() {
         const browsingLocked=cameraOpen || scanning || receipt?.pending;
@@ -1224,7 +1225,6 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         refreshShiftAvailability();
         disable(receipt?.find,leaveLocked);
         disable(refund?.find,leaveLocked);
-        disable(balance?.button,leaveLocked);
         disable(browseInvoices?.button,browsingLocked);
         disable(browseQuotes?.button,browsingLocked);
         // Approval is for this checkout only, never another document or hold.
@@ -1364,6 +1364,11 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             const discover=pointsReview && draft.customer_id && !draft.redeem_points && !memberOffer;
             const pricing = firstPrice ?? await preview(discover?{...draft,discover_points:true}:draft);
             if (version !== revision || life.signal.aborted) return;
+            if(balance && typeof pricing.canCollectCredit==='boolean' &&
+                balance.button.hidden===pricing.canCollectCredit){
+                balance.button.hidden=!pricing.canCollectCredit;
+                if(!pricing.canCollectCredit)balance.remember('');
+            }
             const total = quotedDue(pricing,draft,t);
             if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
             if (pricing.header.salesTotalForDoc===0) {
@@ -2029,7 +2034,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             dialog.close();
             resetCart();
             display?.saved(money(total));
-            if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
+            balance?.remember(credit?.paid===0 ? saved?.sale_number || '' : '');
             const mobileStatus=get('#receipt-status');
             const retryPoints=saved?.loyalty_pending && saved._id && saved.sale_number && recoverPoints;
             const points=quoteCustomer && !retryPoints ? outcome(saved,locale) : '';
