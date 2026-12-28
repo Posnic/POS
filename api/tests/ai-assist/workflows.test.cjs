@@ -83034,3 +83034,146 @@ test('Purchase help distinguishes supplier returns and open orders from sales an
      'Could you return one item from the last purchase?']) assert.equal(directory.purchaseDirections(req,q),null);
   for(const name of ['sales','receivings','stocklogs','transaction'])assert.equal(await db.collection(name).countDocuments({}),0);
 });
+
+test('Product arrivals resolve exact stock before ranking and retain only the item on date changes',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const tea=await item('TEA-7',{name:'Tea'}),lime=await item('LIME-2',{name:'Lime Soda'});
+  const logs=db.collection('stocklogs'),date=new Date(Date.now()-2000);
+  const row={...scope,date,view_item_id:tea,item_name:'Old Tea',item_quantity:2.5,action:'Add',process:'Receive Purchase'};
+  const reversed=new ObjectId();
+  await logs.insertMany([row,{...row,view_item_id:String(tea),process:'Add Receiving',item_quantity:1.25},
+    {...row,_id:reversed,item_quantity:80},{...row,action:'Void',process:'Reverse Purchase Receipt',reversal_of:reversed},
+    {...row,branch_id:otherBranch,item_quantity:70},{...row,process:'Transfer',item_quantity:60},
+    {...row,date:new Date(+date-86400000),item_quantity:4},
+    {...row,view_item_id:lime,item_name:'Lime Soda',item_quantity:99},
+    ...Array.from({length:55},(_,i)=>({...row,view_item_id:new ObjectId(),item_name:'Other '+i,item_quantity:20}))]);
+  const before=await logs.countDocuments({});
+  for(const question of ['How much Tea has arrived at this branch today?','How much Tea came into this branch today?',
+    'How many units of Tea did we receive today?', 'Show stock received for SKU TEA-7 today']){
+    const r=await ask(question);
+    assert.equal(r.intent,'stock_received',question+' '+r.answer);
+    assert.deepEqual(r.presentation?.rows,[['Tea',3.75]],r.answer);
+    assert.equal(r.arrival_item_id,undefined);
+    assert.equal(r.arrival_sources,undefined);
+  }
+  const first=await ask('How much Tea arrived today?');
+  await db.collection('items').updateOne({_id:tea},{$set:{name:'Black Tea'}});
+  await item('GREEN-1',{name:'Tea'});
+  const next=await post('ask',{question:'What about yesterday?',conversation_id:first.conversation_id});
+  assert.deepEqual(next.presentation?.rows,[['Black Tea',4]],next.answer);
+  const saved=async()=> (await call(assistant+'history/'+first.conversation_id)).messages.at(-1).payload;
+  assert.equal((await saved()).arrival_item_id,undefined);
+  assert.equal((await saved()).intent,'stock_received');
+  await db.collection('items').updateOne({_id:tea},{$set:{branch_id:otherBranch}});
+  assert.equal((await saved()).intent,'restricted');
+  assert.equal(await logs.countDocuments({}),before);
+  assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,10);
+});
+
+test('Product arrivals reject ambiguous products and recheck access even for empty reports',async()=>{
+  await item('A',{name:'Mint Tea'});await item('B',{name:'Mint Tea'});
+  const q='How much Mint Tea arrived today?';
+  const clarify=await ask(q);
+  assert.match(clarify.answer,/Which SKU/);
+  assert.equal(clarify.arrival_pending,undefined);
+  const selected=await post('ask',{question:'SKU A',conversation_id:clarify.conversation_id});
+  assert.equal(selected.intent,'stock_received',selected.answer);
+  assert.match(selected.answer,/Mint Tea/);
+  assert.match((await ask('How much Missing came in today?')).answer,/exact name/);
+  const response=await ask('How much SKU A arrived today?');
+  assert.equal(response.intent,'stock_received');
+  assert.match(response.answer,/Mint Tea.*No incoming/);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':false}});
+  await post('ask',{question:q},{status:403});
+  const history=await call(assistant+'history/'+response.conversation_id);
+  assert.equal(history.messages.at(-1).payload.intent,'restricted');
+});
+
+test('Product arrivals distinguish item purchase log directions from a live receiving lookup',async()=>{
+  for(const question of ['How do I check the purchase log for one product?','What can I do to see the purchase history for a single item?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help',reply.answer);
+    assert.equal(reply.link,'#/items');
+    assert.match(reply.answer,/Recent stock movements/);
+    assert.doesNotMatch(reply.answer,/customer named/);
+  }
+});
+
+test('Product arrivals revalidate large item snapshots without mixing in another product',async()=>{
+  const sku=await item('BIG',{name:'Tea'}),other=await item('OTHER',{name:'Coffee'});
+  const logs=db.collection('stocklogs');
+  const row={...scope,date:new Date(Date.now()-3000),item_name:'Tea',view_item_id:sku,action:'Add',process:'Receive Purchase',item_quantity:1};
+  const source=await logs.insertMany(Array.from({length:1001},()=>({...row})));
+  const result=await ask('How many Tea arrived today?');
+  assert.deepEqual(result.presentation.rows,[['Tea',1001]]);
+  const history=async()=> (await call(assistant+'history/'+result.conversation_id)).messages.at(-1).payload;
+  await logs.insertOne({...row,view_item_id:other,item_name:'Coffee'});
+  assert.equal((await history()).intent,'stock_received');
+  await logs.updateOne({_id:source.insertedIds[0]},{$set:{deleted:true}});
+  assert.equal((await history()).intent,'restricted');
+});
+
+test('Product arrivals leave payment tenders with collections and preserve named card products',async()=>{
+  const arrivals=require('../../src/services/ai-assist-stock-received');
+  for(const tender of ['cash','card','credit card','debit card','UPI']){
+    for(const phrase of ['was received','did we receive']){
+      const question='How much '+tender+' '+phrase+' today?';
+      assert.equal(arrivals.matches(question),false,question);
+      assert.equal((await ask(question)).intent,'tender_collections',question);
+    }
+  }
+  assert.equal(arrivals.productRequest('How many Greeting Card arrived today?').item,'Greeting Card');
+  assert.equal(arrivals.productRequest('How much SKU CARD was received today?').item,'CARD');
+});
+
+test('Received purchase totals isolate invoice dates, currencies and posted credits from payments',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const collection=db.collection('receivings');
+ const date=new Date(Date.now()-2000);
+ const row={...scope,date,receiving_status:'Received',items:[{item_quantity:2}],items_total:10.25,additional_charges_total:1.5,total_amount:11.75,currencyCode:'INR',currencyDigits:2,payment_status:'Unpaid',payment_mode:'On account'};
+ const yesterday=new Date(+date-86400000);
+ const inserted=await collection.insertMany([
+  row,{...row,payment_status:'Paid',payment_mode:'Cash',items_total:2.1,total_amount:3.6},
+  {...row,receiving_status:'PartialReturn',items_total:6.25,items_return_total:4,items_return:[{returnArray:{returnValue:[{total_amount:4}]}}]},
+  {...row,currencyCode:'KWD',currencyDigits:3,items_total:0.123,total_amount:1.623},
+  {...row,currencyCode:'JPY',currencyDigits:0,total_amount:125,items_total:125,additional_charges_total:0},
+  {...row,date:yesterday,updated_date:date,items_total:22,total_amount:23.5},
+  ...['Cancelled','Open','Draft','FullReturn','Void'].map(receiving_status=>({...row,receiving_status})),
+  {...row,training:true},{...row,deleted:true},{...row,license:new ObjectId()},{...row,branch_id:otherBranch},
+  {...row,items:[{item_quantity:0}]},{...row,date:new Date(+date+86400000)}]);
+ const snapshot=async()=>({invoices:await collection.find({}).sort({_id:1}).toArray(),payments:await db.collection('transaction').countDocuments({}),moves:await db.collection('stocklogs').countDocuments({})});
+ const before=await snapshot();
+ for(const question of ['How much did I spend on purchases today?','What is my total spend on purchases today?','Show total purchases today']){
+   const r=await ask(question);
+   assert.equal(r.intent,'purchase_totals',r.answer);
+   assert.match(r.answer,/INR 23\.10/);assert.match(r.answer,/KWD 1\.623/);assert.match(r.answer,/JPY 125/);
+   assert.match(r.answer,/5 received invoices/);
+   assert.equal(r.balance_refs,undefined);
+ }
+ const today=await ask('Total purchases today');
+ const previous=await post('ask',{question:'What about yesterday?',conversation_id:today.conversation_id});
+ assert.match(previous.answer,/INR 23\.50/);assert.doesNotMatch(previous.answer,/JPY|KWD/);
+ const history=async()=> (await call(assistant+'history/'+today.conversation_id)).messages.filter(x=>x.role==='assistant').map(x=>x.payload);
+ const visible=await history();
+ assert.equal(visible[0].intent,'purchase_totals');assert.equal(visible[0].balance_refs,undefined);
+ assert.deepEqual(await snapshot(),before);
+ await collection.updateOne({_id:inserted.insertedIds[0]},{$set:{branch_id:otherBranch}});
+ const changed=await history();
+ assert.equal(changed[0].intent,'restricted');assert.equal(changed[1].intent,'purchase_totals');
+ await post('ask',{question:'Total purchases today'},{bearer:staffToken,status:403});
+});
+
+test('Received purchase totals never show uncertain invoice values as a complete total',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const docs=db.collection('receivings');
+ const row={...scope,date:new Date(Date.now()-2000),receiving_status:'Received',items:[{item_quantity:1}],items_total:0.1,currencyCode:'USD',currencyDigits:2};
+ await docs.insertMany([row,{...row,items_total:0.2},{...row,total_amount:55},{...row,items_total:'bad'},{...row,stock_movement_pending:{token:'pending'}},{...row,invoice_total_mismatch:true},{...row,items_total:0.125},{...row,items:[{item_quantity:3,qty_received:1}],receiving_status:'Partial'},
+   {...row,receiving_status:'Partial'},{...row,receiving_status:'PartialReturn',total_amount:25,items_return_total:1},
+   {...row,currencyCode:'',currencySymbol:'$'},{...row,items:[{item_quantity:1,qty_received:2}]}]);
+ for(const question of ['What is my total spend on purchases this week?','How much did I spend on purchases this week?']){
+ const r=await ask(question);
+ assert.equal(r.period,'week',r.answer);assert.match(r.answer,/^Verified subtotal · this week\nUSD 0\.30\n2 received invoices · 10 excluded$/);assert.match(r.answer,/10 excluded/);
+ }
+ const parse=require('../../src/services/ai-assist-purchase-totals').match;
+ for(const q of ['How much did I pay suppliers this week?','How much did Maya spend on purchases today?','Show total purchases for Acme this week','Find purchases made on credit this month','What is my total spend on purchases next week?'])assert.equal(parse(q),undefined,q);
+});

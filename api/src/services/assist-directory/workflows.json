@@ -1,5 +1,10 @@
 [
   {
+    "page": "items",
+    "aliases": ["item purchase log"],
+    "guide": "Open Items and select the product.\nCheck Recent stock movements for purchase entries."
+  },
+  {
     "page": "purchaseorders",
     "aliases": ["supplier receipt lines"],
     "helpTerms": [

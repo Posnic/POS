@@ -505,6 +505,18 @@ function collectedTaxRequest(question) {
   );
 }
 
+function isTenderCollection(question) {
+  const text = question.toLowerCase();
+  return (
+    /\b(?:net|gross) (?:cash|upi|(?:(?:credit|debit) )?card) (?:payments?|collections?|takings)\b/.test(
+      text
+    ) ||
+    /\bhow much (?:cash|upi|(?:(?:credit|debit) )?card)(?: (?:payment|money))? (?:did (?:we|i) (?:collect|receive)|was (?:collected|received))\b/.test(
+      text
+    )
+  );
+}
+
 function intentFrom(question) {
   if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
   if (collectedTaxRequest(question)) return 'tax';
@@ -828,15 +840,7 @@ function intentFrom(question) {
     /\b(sales?|bills?|receipts?|transactions?|checkouts?)\b/.test(text)
   )
     return 'largest_bill';
-  if (
-    /\b(?:net|gross) (?:cash|upi|(?:(?:credit|debit) )?card) (?:payments?|collections?|takings)\b/.test(
-      text
-    ) ||
-    /\bhow much (?:cash|upi|(?:(?:credit|debit) )?card)(?: (?:payment|money))? (?:did (?:we|i) (?:collect|receive)|was (?:collected|received))\b/.test(
-      text
-    )
-  )
-    return 'tender_collections';
+  if (isTenderCollection(text)) return 'tender_collections';
   if (
     /\btotal\s+(?:cash|upi|(?:(?:debit|credit)[ -])?card)(?:-only)?\s+(?:sales|takings|revenue)\b/.test(
       text
@@ -1760,6 +1764,7 @@ module.exports = {
   normalizeCalendarPhrases,
   dateRange,
   intentFrom,
+  isTenderCollection,
   answerHelp,
   answerOverview,
   supportsOverview,

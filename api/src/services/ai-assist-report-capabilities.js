@@ -521,7 +521,7 @@ const reportCapabilities = {
     intent: 'stock_received',
     permission: 'receivingReportAllowed',
     description:
-      'List tracked merchandise actually delivered by suppliers and units booked into outlet stock during the period. Excludes transfers, open orders and sales.',
+      'List tracked merchandise actually delivered by suppliers and units booked into outlet stock during the period. Direct questions can select one exact item name or SKU. Excludes transfers, open orders and sales.',
   },
   stockHealth: {
     sections: ['low_stock', 'slow_items', 'no_sale_items'],
