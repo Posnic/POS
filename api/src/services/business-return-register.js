@@ -67,23 +67,41 @@ async function reserveRefund(
     (invoice.currencyCode && session.currencyCode && session.currencyCode !== invoice.currencyCode)
   )
     throw unavailable();
-  const original = (session.register_sales || []).find(
+  const originals = (session.register_sales || []).filter(
     (row) => String(row.sales_id) === String(invoice._id) && !row.refund_id
   );
+  if (originals.length > 1) throw unavailable();
+  const [original] = originals;
   const method = original?.register_paymentmode || invoice.payment_mode;
-  const { registerReturnBalance } = require('./register-return-balance');
+  const { registerReturnBalance, registerRefundAllocation } = require('./register-return-balance');
   const { toMinor, fromMinor } = require('../utils/currency');
   const money = { currencyDigits: digits };
   const minor = (v) => toMinor(v, money);
   const major = (v) => fromMinor(v, money);
-  const prior = minor(invoice.items_return_total);
   const current = minor(amount);
-  const before = registerReturnBalance(invoice, { items_return_total: major(prior) }, digits);
-  const after = registerReturnBalance(
-    invoice,
-    { items_return_total: major(prior + current) },
-    digits
-  );
+  const { before, allocation } = registerRefundAllocation(invoice, amount, digits);
+  if (invoice.wallet_amount > 0) {
+    // Replacing an inconsistent row could silently move money between cash
+    // and wallet. Stop before reserving stock or changing the drawer.
+    if (!allocation || !Object.hasOwn(allocation, 'Wallet') ||
+        invoice.multi_payment.Wallet !== invoice.wallet_amount ||
+        Object.values(allocation).some(value => value < 0) ||
+        Object.values(allocation).reduce((sum, value) => sum + minor(value), 0) !== current)
+      throw unavailable();
+    if (original) {
+      const { tally } = require('../helpers/register-tally');
+      const totals = row => tally({ register_sales: [row] }, money);
+      try {
+        const posted = totals(original);
+        const expected = totals(before);
+        if (posted.size !== expected.size ||
+            [...expected].some(([key, value]) => posted.get(key) !== value))
+          throw unavailable();
+      } catch {
+        throw unavailable();
+      }
+    }
+  }
   if (
     !original &&
     (!method || !['paid', 'completed'].includes(String(invoice.payment_status).toLowerCase()))
@@ -95,14 +113,9 @@ async function reserveRefund(
     !before.multi_payment
   )
     throw unavailable();
-  const split =
-    before.multi_payment &&
-    Object.fromEntries(
-      Object.entries(before.multi_payment).map(([key, value]) => [
-        key,
-        major(minor(after.multi_payment[key]) - minor(value)),
-      ])
-    );
+  const split = allocation && Object.fromEntries(
+    Object.entries(allocation).map(([method, value]) => [method, major(-minor(value))])
+  );
   const pending = {
     invoice_id: invoice._id,
     refund_id: returnId,

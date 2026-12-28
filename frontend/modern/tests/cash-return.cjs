@@ -12,7 +12,7 @@ module.exports=async function cashReturn(page,{db},session){
         url,data:JSON.stringify(data),quietStatuses:[400,403,404,409]
     },()=>resolve(200),xhr=>resolve(xhr.status))),{url,data});
     const read='sales/keyboard-return-review',write='sales/keyboard-return';
-    const scope={expectedBranch:session.branch,expectedUser:session.user,currency:session.currency,digits:session.digits};
+    const scope={register_id:session.registerId,expectedBranch:session.branch,expectedUser:session.user,currency:session.currency,digits:session.digits};
     if(process.argv.includes('--write-only')){
         assert.equal(session.canReturn,false);
         assert.equal(await page.$('#find-return'),null);
@@ -328,6 +328,16 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await db.collection('stocklogs').countDocuments(),2+i);
         assert.equal(current.return_refund_transactions.length,i+1);
         assert.equal(new Set(current.return_refund_transactions.map(r=>r.return_id)).size,i+1);
+        if(session.registerId){
+            const register=await db.collection('cashregister').findOne({register_status:'Opened'});
+            assert.equal(String(register._id),session.registerId);
+            assert.equal(register.refund_postings.length,i+1);
+            assert.deepEqual(register.refund_locks,[]);
+            const {tally}=require('../../../api/src/helpers/register-tally');
+            const cash=tally(register,{currencyDigits:session.digits}).get('cash');
+            assert.equal(cash,100*(100+120-40*(i+1)));
+            console.log('STATE cash drawer after return',i+1,cash/100);
+        }
         console.log('STATE confirmed refund',i+1,current.items_return_total);
         await key('Escape');
         await page.waitForFunction(()=>!document.querySelector('#refund').open);

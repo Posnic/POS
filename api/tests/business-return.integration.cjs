@@ -162,6 +162,90 @@ async function returned({
   };
 }
 
+test('wallet refund refuses a changed drawer tender before reserving the register', async () => {
+  const { reserveRefund } = require('../src/services/business-return-register');
+  const invoice = { _id: new ObjectId(), license: new ObjectId(), branch_id: new ObjectId(),
+    sales_total: 40, items_return_total: 0, payment_status: 'Paid', payment_mode: 'Wallet, Cash',
+    wallet_amount: 25, multi_payment: { Wallet: 25, Cash: 15 } };
+  const id = new ObjectId(), actor = new ObjectId();
+  const registers = db.collection('cashregister');
+  const session = { _id: id, license: invoice.license, branch_id: invoice.branch_id, register_status: 'Opened',
+    current_user_id: actor, lock_device_id: 'test', register_sales: [{ sales_id: invoice._id,
+      register_amount: 40, register_paymentmode: 'Wallet, Cash', multi_payment: { Wallet: 15, Cash: 25 } }] };
+  await registers.insertOne(session);
+  await assert.rejects(reserveRefund(db, { id, invoice, actor, device: 'test', amount: 20,
+    digits: 2, returnId: 'R1', at: new Date() }), { status: 409 });
+  assert.deepEqual(await registers.findOne({ _id: id }), session);
+});
+
+test('wallet allocation conserves each tender at every supported decimal precision', () => {
+  const { registerRefundAllocation } = require('../src/services/register-return-balance');
+  const { toMinor, fromMinor } = require('../src/utils/currency');
+  for (const digits of [0, 1, 2, 3, 4]) {
+    const money = { currencyDigits: digits };
+    const major = units => fromMinor(units, money);
+    const minor = value => toMinor(value, money);
+    for (const wallet of [1, 33, 50, 99, 100]) {
+      const invoice = { sales_total: major(100), payment_status: 'Paid',
+        wallet_amount: major(wallet), multi_payment: wallet === 100
+          ? { Wallet: major(100) } : { Wallet: major(wallet), Cash: major(100 - wallet) } };
+      let remaining = wallet;
+      for (let prior = 0; prior < 100; prior++) {
+        invoice.items_return_total = major(prior);
+        const { allocation, after } = registerRefundAllocation(invoice, major(1), digits);
+        assert.equal(minor(allocation.Wallet) + minor(allocation.Cash ?? 0), 1);
+        assert.ok(allocation.Wallet >= 0 && (allocation.Cash ?? 0) >= 0);
+        remaining -= minor(allocation.Wallet);
+        assert.equal(minor(after.multi_payment.Wallet), remaining);
+        assert.equal(minor(after.register_amount), 99 - prior);
+      }
+      assert.equal(remaining, 0);
+    }
+  }
+});
+
+test('wallet split returns reconcile across three visits on original and later shifts', async () => {
+  const { reserveRefund } = require('../src/services/business-return-register');
+  const { registerRefundAllocation } = require('../src/services/register-return-balance');
+  const { tally } = require('../src/helpers/register-tally');
+  const registers = db.collection('cashregister');
+  for (const sameShift of [true, false]) {
+    const invoice = { _id: new ObjectId(), license: new ObjectId(), branch_id: new ObjectId(),
+      sales_total: 10.01, items_return_total: 0, payment_status: 'Paid', payment_mode: 'Wallet, Cash',
+      wallet_amount: 6.25, multi_payment: { Wallet: 6.25, Cash: 3.76 } };
+    const id = new ObjectId(), actor = new ObjectId();
+    const original = { sales_id: invoice._id, register_amount: invoice.sales_total,
+      register_paymentmode: invoice.payment_mode, multi_payment: invoice.multi_payment };
+    await registers.insertOne({ _id: id, license: invoice.license, branch_id: invoice.branch_id,
+      register_status: 'Opened', current_user_id: actor, lock_device_id: 'test',
+      opening_float: 100, register_sales: sameShift ? [original] : [] });
+    const visits = [
+      [3.33, 3.33, 2.08, 1.25],
+      [3.33, 6.66, 2.08, 1.25],
+      [3.35, 10.01, 2.09, 1.26],
+    ];
+    let cash = sameShift ? 10376 : 10000;
+    let wallet = sameShift ? 625 : 0;
+    for (const [amount, cumulative, credit, payout] of visits) {
+      const { allocation } = registerRefundAllocation(invoice, amount, 2);
+      assert.deepEqual(allocation, { Wallet: credit, Cash: payout });
+      const drawer = await reserveRefund(db, { id, invoice, actor, device: 'test', amount,
+        digits: 2, returnId: 'R' + cumulative, at: new Date() });
+      await drawer.finish({ items_return_total: cumulative,
+        sale_process: cumulative === 10.01 ? 'FullReturn' : 'PartialReturn' });
+      invoice.items_return_total = cumulative;
+      const session = await registers.findOne({ _id: id });
+      const totals = tally(session, { currencyDigits: 2 });
+      cash -= Math.round(payout * 100);
+      wallet -= Math.round(credit * 100);
+      assert.equal(totals.get('cash'), cash);
+      assert.equal(totals.get('wallet'), wallet);
+      assert.deepEqual(session.refund_locks, []);
+    }
+    assert.equal((await registers.findOne({ _id: id })).refund_postings.length, 3);
+  }
+});
+
 test('reviewed refund stops if the wallet debit changes after the return lock', async () => {
   let checks = 0;
   const { stored, item, result } = await returned({
