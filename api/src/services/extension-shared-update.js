@@ -145,6 +145,63 @@ function compareAccess(row, target, registry) {
       changes.removedOrigins.push(item.origin);
   return changes;
 }
+// Display only. Never narrow the cohort used to validate or commit an update.
+async function reviewBranches(req, rows, plan, target) {
+  const { db, user, tenantContext: context, installScope: scope } = req;
+  const { ObjectId } = require('mongodb');
+  const actor = user?._id || user?.id;
+  if (
+    !context?.validated ||
+    req.isApiKey ||
+    !ObjectId.isValid(actor) ||
+    !require('../utils/branch-access').allowed(user, 'extensions', 'manage') ||
+    String(context.licenseId) !== String(scope.license) ||
+    String(context.branchId) !== String(scope.branchId)
+  )
+    return;
+  const { activeAssignment } = require('../utils/tenant-context');
+  const tenant = { license: scope.license, ...activeAssignment(scope.license) };
+  const owner = require('../utils/account-authority').installationOwner(user);
+  const account = await db.collection('users').findOne(
+    {
+      ...tenant,
+      _id: new ObjectId(String(actor)),
+      ...(owner ? { usertype: 'super_admin' } : { 'branch_access.branch_id': scope.branchId }),
+    },
+    { projection: { branch_access: 1 } }
+  );
+  if (!account) return;
+  const assigned = new Set((account.branch_access || []).map((entry) => String(entry?.branch_id)));
+  const device = process.env.POSNIC_MANAGED_PROFILE
+    ? await require('../utils/managed-profile').assignmentFor(db)
+    : null;
+  const visible = rows.filter((row) => {
+    const id = String(row.branch_id);
+    return (
+      String(row.license) === String(scope.license) &&
+      (owner || assigned.has(id)) &&
+      (!process.env.POSNIC_MANAGED_PROFILE || device?.branches.includes(id))
+    );
+  });
+  const branches = await db
+    .collection('branches')
+    .find(
+      { ...tenant, _id: { $in: visible.map((row) => row.branch_id) } },
+      { projection: { branch_name: 1 } }
+    )
+    .toArray();
+  return branches
+    .map((branch) => ({
+      name: String(branch.branch_name || 'Unnamed branch'),
+      current: String(branch._id) === String(scope.branchId),
+      approved: approved(
+        visible.find((row) => String(row.branch_id) === String(branch._id)),
+        plan,
+        target
+      ),
+    }))
+    .sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));
+}
 async function attach(req, result, registry = require('./extension-runtime')) {
   if (result.accessReview) {
     const rows = await installations(req.db, result.id);
@@ -170,7 +227,12 @@ async function attach(req, result, registry = require('./extension-runtime')) {
     );
     const changes = compareAccess(own, result, registry);
     if (changes) result.accessReview = { ...result.accessReview, changes };
-    if (shared) result.shared = shared;
+    if (shared) {
+      result.shared = shared;
+      // An unavailable directory must not block recovery or expose raw installation rows.
+      const branches = await reviewBranches(req, rows, shared.plan, result).catch(() => null);
+      if (branches?.length) shared.branches = branches;
+    }
   }
   return result;
 }

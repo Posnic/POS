@@ -600,6 +600,31 @@ test(
     assert.equal(impact.branch, 'North');
     assert.equal(impact.count, 3);
     const sharedPlan = impact.plan;
+    const users = db.collection('users');
+    const account = { _id: active.actor, license: active.license };
+    const assignments = shops.map((shop) => ({ branch_id: shop.branchId }));
+    await users.insertOne({
+      ...account,
+      usertype: 'owner',
+      branch_access: [assignments[0], assignments[2]],
+    });
+    const inventory = async (usertype = 'owner') => {
+      const request = {
+        db,
+        installScope: shops[0],
+        user: { ...account, usertype, branch_access: assignments },
+        tenantContext: { validated: true, licenseId: account.license, branchId: shops[0].branchId },
+      };
+      return (await shared.attach(request, { ...target })).shared.branches;
+    };
+    const north = { name: 'North', current: true, approved: false };
+    const south = { name: 'South', current: false, approved: false };
+    assert.deepEqual(await inventory(), [north]);
+    assert.equal(await inventory('super_admin'), undefined);
+    await users.updateOne(account, { $set: { usertype: 'super_admin', branch_access: [] } });
+    assert.deepEqual(await inventory('super_admin'), [north, south]);
+    await users.updateOne(account, { $set: { usertype: 'owner', branch_access: assignments } });
+    assert.deepEqual(await inventory(), [north, south]);
     const approve = (index, expectedRevision, plan = sharedPlan, status) =>
       post(
         index,
@@ -620,6 +645,9 @@ test(
       );
     await approve(0, 0, null, 409);
     assert.equal((await approve(0, 0)).waiting, 2);
+    assert.deepEqual(await inventory(), [{ ...north, approved: true }, south]);
+    await users.updateOne(account, { $set: { branch_access: [assignments[0]] } });
+    assert.deepEqual(await inventory(), [{ ...north, approved: true }]);
     assert.equal(queue.read(root), null);
     assert.equal((await approve(1, 0)).waiting, 1);
     assert.equal((await approve(2, 0)).restartRequired, true);

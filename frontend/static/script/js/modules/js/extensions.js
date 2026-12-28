@@ -1384,6 +1384,38 @@
       if (staged.recovery) note.textContent = "Restore " + staged.id + " " + staged.version + " on restart? The replaced version will be blocked. Disabled extensions stay disabled.";
       apply.textContent = staged.recovery ? "Restore on next restart" : "Apply on next restart";
       var withdraw;
+      var inventory;
+      function renderImpact(currentApproved) {
+        var shared = staged.shared;
+        if (!shared || !Array.isArray(shared.branches) || !shared.branches.length) return;
+        if (!inventory) {
+          inventory = document.createElement("section");
+          inventory.setAttribute("aria-label", "Affected installations");
+          inventory.className = "mt-3";
+          panel.insertBefore(inventory, permissionPanel);
+        }
+        var heading = document.createElement("strong");
+        heading.textContent = "Affected installations at review";
+        var list = document.createElement("ul");
+        list.className = "mb-2 pl-4";
+        list.style.maxHeight = "12rem";
+        list.style.overflowY = "auto";
+        list.tabIndex = 0;
+        shared.branches.forEach(function (branch) {
+          var item = document.createElement("li");
+          var approved = branch.current ? currentApproved : branch.approved;
+          item.textContent = branch.name + (branch.current ? " · This branch" : "") +
+            (approved ? " · Approved" : " · Waiting for approval");
+          list.append(item);
+        });
+        var hidden = shared.count - shared.branches.length;
+        if (hidden > 0) {
+          var other = document.createElement("li");
+          other.textContent = hidden + (hidden === 1 ? " other installation" : " other installations") + " outside this view";
+          list.append(other);
+        }
+        inventory.replaceChildren(heading, list);
+      }
       function offerWithdrawal(revision) {
         if (withdraw) withdraw.remove();
         withdraw = document.createElement("button");
@@ -1400,6 +1432,7 @@
             current();
             note.textContent = "Branch approval withdrawn. Review the package again to approve it.";
             apply.disabled = true;
+            renderImpact(false);
             withdraw.remove();
           } catch (error) {
             note.textContent = error.message;
@@ -1409,6 +1442,7 @@
         panel.append(withdraw);
       }
       if (staged.shared) {
+        renderImpact(staged.shared.approved);
         note.textContent = staged.id + " " + staged.version + " runs on a shared host. " +
           staged.shared.count + " branches must approve this exact release within 24 hours. " +
           "You are approving only " + staged.shared.branch + ". The last approval queues the update for restart.";
@@ -1454,6 +1488,7 @@
             current();
             note.textContent = "Approved for " + staged.shared.branch + ". Waiting for " + activation.waiting +
               (activation.waiting === 1 ? " more branch approval." : " more branch approvals.") + " The installed version is unchanged.";
+            renderImpact(true);
             offerWithdrawal(staged.accessRevision + 1);
             return;
           }
