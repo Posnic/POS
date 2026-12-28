@@ -82988,3 +82988,34 @@ test('Catalog guide concepts resolve paraphrases without starting an edit or sal
   }
   for(const name of ['items','sales','stocklogs','transaction'])assert.equal(await db.collection(name).countDocuments({}),0);
 });
+
+test('Purchase help distinguishes supplier returns and open orders from sales and customer lookups',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  const directory=require('../../src/services/assist-directory');
+  const cases=[
+    ['Where is my supplier invoice history?',/Supplier invoices and payments/],
+    ['Can you tell me where I can find my past supplier invoices?',/supplier and date/],
+    ['Can I return just one line of a supplier invoice?',/Return items/],
+    ["Is it possible to return only a single item from a supplier's invoice?",/only that line/],
+    ['Can I export purchase orders that have not been fulfilled?',/Ordered/],
+    ['Can I export the purchase orders that are still not completed?',/Partially received/],
+  ];
+  for(const [question,expected] of cases){
+    const data=await ask(question);
+    assert.equal(data.mode,'purchase_guide',question);
+    assert.equal(data.intent,'help');
+    assert.match(data.answer,expected);
+    assert.doesNotMatch(data.answer,/Sales History|customer named/);
+    assert.equal(data.link,'#/purchaseorders');
+    assert.ok(!data.proposal&&!data.action&&!data.review);
+  }
+  const req={user:{usertype:'staff',access:{receiving:{read:true,write:false}}}};
+  assert.match(directory.purchaseDirections(req,cases[2][0]),/receiving access/);
+  req.user.access.receiving.read=false;
+  assert.match(directory.purchaseDirections(req,cases[2][0]),/admin/);
+  for(const q of ['Return one item from supplier invoice GR-32','How do I return one line from customer invoice 7?',
+     'Can I pay my previous supplier invoice?', 'Where is my customer purchase history?',
+     'Could you return one item from the last purchase?']) assert.equal(directory.purchaseDirections(req,q),null);
+  for(const name of ['sales','receivings','stocklogs','transaction'])assert.equal(await db.collection(name).countDocuments({}),0);
+});

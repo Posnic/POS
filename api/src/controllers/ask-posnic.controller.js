@@ -1524,12 +1524,13 @@ class AskPosnicController {
         req.assistAccess.cloud && ['card', 'customer'].includes(creditRequest?.kind);
       const purchaseHelp =
         !req.body.checkout_draft &&
-        (deliveryService.guidance(
-          question,
-          communityPurchases,
-          req.user,
-          req.assistFeatureValues
-        ) ||
+        (require('../services/assist-directory').purchaseDirections(req, question) ||
+          deliveryService.guidance(
+            question,
+            communityPurchases,
+            req.user,
+            req.assistFeatureValues
+          ) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
           supplierBalances.guidance(

@@ -1,5 +1,55 @@
 [
   {
+    "page": "purchaseorders",
+    "aliases": ["supplier receipt lines"],
+    "helpTerms": [
+      ["supplier", "vendor", "purchase"],
+      ["invoice", "bill", "receipt", "delivery", "purchase"],
+      ["return", "send back"],
+      [
+        "one line",
+        "single line",
+        "one item",
+        "single item",
+        "part of",
+        "one product",
+        "single product"
+      ]
+    ],
+    "guide": "In Purchases, open the receipt → More → Return items.\nSelect only that line. Check quantity and credit first.",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Open the receipt in Purchases.\nAsk someone with receiving access to return the line."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier invoice history"],
+    "helpTerms": [
+      ["supplier", "vendor"],
+      ["invoices", "invoice", "bills", "bill"],
+      ["history", "past", "previous", "older"]
+    ],
+    "guide": "Filter Purchases by supplier and date.\nOpen the order → Supplier invoices and payments."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["open order export"],
+    "helpTerms": [
+      ["purchase order", "purchase orders"],
+      ["export", "download", "csv"],
+      [
+        "unfulfilled",
+        "not been fulfilled",
+        "not completed",
+        "open",
+        "pending",
+        "outstanding",
+        "incomplete",
+        "not received"
+      ]
+    ],
+    "guide": "Filter Purchases by Ordered and select Export.\nRepeat for Partially received to include open lines."
+  },
+  {
     "page": "sales/new",
     "aliases": ["scan into cart"],
     "helpTerms": [
