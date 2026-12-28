@@ -73,6 +73,10 @@ export function savedPreview({root,search,saved,basket,total,tax,chargeTax=0,sho
                 row(paid,t('lang_modern_no_payment_due','No payment due'),money(0));
             }
             for(const {method,amount} of current.payments)row(paid,tenderLabel(t,method),amount);
+            if(current.balanceDue>0){
+                if(!current.payments.length)row(paid,t('lang_paid','Paid'),money(0));
+                row(paid,t('lang_balance_due_2','Balance due'),current.balanceDue,true);
+            }
             if(current.change>0){
                 row(paid,t('lang_cash_received','Cash received'),current.received);
                 row(paid,t('lang_captain_change_to_return','Change to return'),current.change,true);

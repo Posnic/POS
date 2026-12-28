@@ -2549,6 +2549,11 @@ const processSale = async (
           : paymentStatus === 'Paid' && tipInTotal
             ? round2(effectiveDue, currencyPolicy.currencyDigits)
             : salesTotalForDoc,
+      // Preserve the cash posting for drawer reconciliation. The unpaid
+      // remainder of a partial sale belongs in sales, never in cash.
+      ...(paymentStatus === 'Partialy Paid' && paymentPending > 0
+        ? { register_pending: round2(paymentPending, currencyPolicy.currencyDigits) }
+        : {}),
       register_discount: parseFloat(sale_discount_amount),
       register_tax: parseFloat(sale_tax_amount),
       registerItems_return_total: 0,
@@ -2903,6 +2908,7 @@ const processSale = async (
             sale_no: existingSale.sales_id,
             date: mongo_date,
             register_amount: registerEntry.register_amount,
+            ...(registerEntry.register_pending && { register_pending: registerEntry.register_pending }),
             register_discount: sale_discount_amount,
             register_tax: sale_tax_amount,
             registerItems_return_total: 0,

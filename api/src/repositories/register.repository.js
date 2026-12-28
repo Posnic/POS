@@ -2318,6 +2318,7 @@ class RegisterRepository {
             'register_sales.$.sales_id': saleObjectId,
             'register_sales.$.date': registerData.date,
             'register_sales.$.register_amount': registerData.register_amount,
+            'register_sales.$.register_pending': registerData.register_pending ?? 0,
             'register_sales.$.register_discount': registerData.register_discount,
             'register_sales.$.register_tax': registerData.register_tax,
             'register_sales.$.register_paymentmode': registerData.register_paymentmode,

@@ -590,6 +590,32 @@ describe('RegisterRepository', () => {
       expect(r.data.over_short).toBe(-10);
     });
 
+    test('partial cash and unpaid bills retain the full sale value through close and reprint', async () => {
+      const { reconciliation, rangeSummary } = require('../../../src/helpers/register-tally');
+      const session = {
+        _id: FAKE_ID,
+        register_status: REGISTER_STATUS.OPENED,
+        opening_float: 100,
+        register_sales: [
+          { register_paymentmode: 'Cash', register_amount: 75, multi_payment: { Cash: 75 }, register_pending: 5 },
+          { register_paymentmode: 'Pending', register_amount: 40 },
+        ],
+        countedAmount: [{ paymenttype: 'Cash', value: '175' }],
+      };
+      col.findOne.mockResolvedValue(session);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const closed = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
+      expect(closed.status).toBe(true);
+      expect(closed.data).toMatchObject({ closing_expected: 175, closing_counted: 175, over_short: 0 });
+      for (const shift of [session, { ...session, ...closed.data }]) {
+        expect(reconciliation(shift)).toMatchObject({ total: 120, received: 75, transactions: 2 });
+        expect(rangeSummary([shift]).sale_details).toEqual(expect.arrayContaining([
+          { payment_mode: 'Cash', sale_total: 75 },
+          { payment_mode: 'Pending', sale_total: 45 },
+        ]));
+      }
+    });
+
     test('legacy sessions retain hundredths and custom tender labels remain distinct', async () => {
       const session = {
         register_status: 'Opened',

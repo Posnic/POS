@@ -380,15 +380,20 @@ async function start(client) {
     function verifyReceiptScope(){
         try{check();}catch(error){throw Object.assign(error,{status:403});}
     }
-    async function readTender(id,bill,total,mode){
+    async function readTender(id,bill,total,mode,credit){
         verifyReceiptScope();
         const result=await post('sales/keyboard-receipt',{
             saleId:id,...shift,expectedBranch:session.branch,expectedUser:session.user,
+            ...(credit?{creditCustomer:credit.customer}:{}),
             ...(mode==='copy'?{receiptCopy:true}:mode==='audit'?{paymentAudit:true}:{})
         }).finally(verifyReceiptScope);
         const minor=n=>Math.round(n*10**session.digits);
-        if(result.bill!==bill || !Array.isArray(result.payments) ||
-            result.payments.reduce((sum,p)=>sum+minor(p.amount),0)!==minor(total))throw Error();
+        if(result.bill!==bill || !Array.isArray(result.payments))throw Error();
+        const paid=result.payments.reduce((sum,p)=>sum+minor(p.amount),0);
+        if(credit){
+            if(!Number.isFinite(result.balanceDue) || minor(result.balanceDue)!==minor(credit.due) ||
+                paid!==minor(credit.paid) || paid+minor(result.balanceDue)!==minor(total))throw Error();
+        }else if(result.balanceDue!==undefined || paid!==minor(total))throw Error();
         const cash=result.payments.find(p=>p.method==='Cash')?.amount;
         if(result.change>0 && (!cash || minor(result.received)-minor(result.change)!==minor(cash)))throw Error();
         return result;
@@ -457,7 +462,7 @@ async function start(client) {
             reviewCorrection:id=>correction.reviewCorrection(id,options.saved.sale_number,options.total),
             saveCorrection:correction.saveCorrection,
             async readPayment(){
-                return readTender(options.saved._id,options.saved.sale_number,options.total);
+                return readTender(options.saved._id,options.saved.sale_number,options.total,'preview',options.credit);
             }
         }):undefined,
         pendingPoints:session.pointsReview ? async ()=>{

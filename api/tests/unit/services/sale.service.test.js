@@ -2879,9 +2879,9 @@ describe('SalesService', () => {
       }
     );
 
-    test.each(['Hold', 'KOT', 'Add', 'Edit'])(
-      'unpaid %s reserves the receiving register before payment',
-      async (sale_process) => {
+    test.each([['Hold', false], ['KOT', false], ['Add', false], ['Edit', false], ['Add', true]])(
+      'unpaid %s reserves the receiving register before payment (partial %s)',
+      async (sale_process, partial) => {
         const source = '64f8f2f4c2b9c0a1e4b66666',
           target = '64f8f2f4c2b9c0a1e4b77777';
         const doc = {
@@ -2897,8 +2897,11 @@ describe('SalesService', () => {
           cashregister_id: source,
         };
         salesRepository.getById.mockResolvedValue(doc);
+        const ledger = { findOne: jest.fn(), updateOne: jest.fn() };
         BaseModel.getDb.mockResolvedValue({
-          collection: () => ({ findOne: async () => makeItemDoc({ track_inventory: false }) }),
+          collection: (name) => name === 'transaction' ? ledger : {
+            findOne: async () => makeItemDoc({ track_inventory: false }),
+          },
         });
         const finish = jest.fn();
         const reserve = mockRegisterRepositoryInstance.beginParkedCheckout;
@@ -2906,6 +2909,7 @@ describe('SalesService', () => {
         const result = await salesService.processSale(
           makeSaleData({
             register_id: target,
+            ...(partial ? { partial_check: 'true', partial_balance: '75', multi_payment: { Cash: 75 } } : {}),
             ...(sale_process === 'Hold'
               ? { expected_hold_revision: doc.updated_date.toISOString(), sales_total: '200.00' }
               : {}),
@@ -2914,13 +2918,20 @@ describe('SalesService', () => {
           'Edit',
           makeContext()
         );
-        expect(result.status).toBe(true);
+        expect(result).toMatchObject({ status: true });
+        if (partial) expect(ledger.updateOne).toHaveBeenCalledWith(
+          expect.any(Object), expect.objectContaining({ $set: expect.objectContaining({ pending: 125 }) })
+        );
         expect(reserve).toHaveBeenCalledWith(
           expect.objectContaining({
             registerId: target,
             sourceRegisterId: source,
             sourceProcess: sale_process,
-            entry: expect.objectContaining({ register_amount: 200, register_paymentmode: 'Cash' }),
+            entry: expect.objectContaining({
+              register_amount: partial ? 75 : 200,
+              register_paymentmode: 'Cash',
+              ...(partial ? { register_pending: 125 } : {}),
+            }),
           })
         );
         if (sale_process === 'Hold') {

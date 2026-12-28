@@ -48,6 +48,13 @@ function tally(session, money) {
       if (['multi', 'multipayment', 'split'].includes(key)) throw Error('Missing split');
       add(key, amount(entry.register_amount));
     }
+    // Fully unpaid orders already post their whole amount as Pending.
+    // Partial sales post just the received tender and a separate balance.
+    if (entry.register_pending != null) {
+      const remaining = amount(entry.register_pending);
+      if (remaining < 0) throw Error('Invalid pending balance');
+      if (remaining > 0) add('pending', remaining);
+    }
   }
   for (const receipt of session.invoice_collections || [])
     add(tender(receipt.method), amount(receipt.amount));

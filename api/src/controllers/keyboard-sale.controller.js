@@ -336,6 +336,11 @@ async function keyboardSale(req, res, next, operation) {
         refunds: summary.refunds,
         net: summary.net,
         collections: summary.collections || 0,
+        outstanding: fromMinor(
+          toMinor(summary.total, money) - toMinor(summary.net, money) +
+            toMinor(summary.collections || 0, money),
+          money
+        ),
         invoiceOnly: !summary.transactions && summary.collections > 0,
         cashOnly: summary.rows.length === 1 && summary.received > 0 && !summary.refunds,
         total: summary.total,
@@ -404,6 +409,9 @@ async function keyboardSale(req, res, next, operation) {
       const { expectedUser, expectedBranch, saleId } = req.body || {};
       const copy = receipt && req.body?.receiptCopy === true;
       const audit = receipt && req.body?.paymentAudit === true;
+      const credit = receipt && req.body?.creditCustomer !== undefined;
+      if (credit && (!validId(req.body.creditCustomer) || audit || copy)) return res.sendStatus(400);
+      if (credit && !sales.canReviewCounterCredit(req.user, branch)) return res.sendStatus(403);
       if (audit && copy) return res.sendStatus(400);
       const canAudit = receipt && require('../utils/branch-access').allowed(req.user, 'sales');
       if (audit && !canAudit) return res.sendStatus(403);
@@ -412,7 +420,7 @@ async function keyboardSale(req, res, next, operation) {
       if (
         (listPoints ? saleId !== undefined : !validId(saleId)) ||
         Object.keys(req.body).some(
-          (key) => !(copy && key === 'receiptCopy') && !(audit && key === 'paymentAudit') &&
+          (key) => !(credit && key === 'creditCustomer') && !(copy && key === 'receiptCopy') && !(audit && key === 'paymentAudit') &&
             !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
         )
       )
@@ -439,7 +447,12 @@ async function keyboardSale(req, res, next, operation) {
               eligible,
               {
                 _id: new ObjectId(saleId),
-                payment_status: 'Paid',
+                ...(credit ? {
+                  customer_id: new ObjectId(req.body.creditCustomer),
+                  sale_process: 'Add',
+                  payment_status: { $in: ['Partialy Paid', 'Unpaid'] },
+                  'payment_corrections.0': { $exists: false },
+                } : { payment_status: 'Paid' }),
                 payment_correction_pending: { $exists: false },
                 return_refund_lock: { $exists: false },
                 'return_refund_transactions.0': { $exists: false },
@@ -454,6 +467,7 @@ async function keyboardSale(req, res, next, operation) {
               sale_process: 1,
               payment_status: 1,
               payment_pending: 1,
+              partial_balance: 1,
               captain_edit_until: 1,
               currencyCode: 1,
               currencyDigits: 1,
@@ -470,6 +484,24 @@ async function keyboardSale(req, res, next, operation) {
         );
         if (!sale) return res.sendStatus(409);
         const payments = require('../helpers/sale-payment-summary').rows(sale);
+        if (credit) {
+          // This is the original bill preview only. Never offer payment correction,
+          // a history copy or a stale balance after a subsequent collection.
+          const { toMinor } = require('../utils/currency');
+          const paid = sale.partial_balance;
+          const due = sale.payment_pending;
+          if (
+            sale.currencyCode !== currencyCode || sale.currencyDigits !== money.currencyDigits ||
+            sale.captain_transfer_allocation || !Number.isFinite(paid) || paid < 0 ||
+            !Number.isFinite(due) || due <= 0 || !Number.isFinite(sale.sales_total) ||
+            toMinor(paid, money) + toMinor(due, money) !== toMinor(sale.sales_total, money) ||
+            (sale.payment_status === 'Unpaid'
+              ? paid !== 0 || payments.length !== 0
+              : paid <= 0 || payments.length !== 1 || payments[0].method !== 'Cash' ||
+                payments[0].amount !== paid)
+          ) return res.sendStatus(409);
+          return res.json({ bill: sale.sales_id, payments, balanceDue: due });
+        }
         if (!payments.length && sale.sales_total !== 0) return res.sendStatus(409);
         const copyAvailable = ['Add', 'Edit'].includes(sale.sale_process) &&
           !sale.captain_transfer_allocation && sale.currencyCode === currencyCode &&

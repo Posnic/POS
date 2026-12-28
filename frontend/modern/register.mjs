@@ -153,6 +153,7 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
                 row('refunds',t('lang_refund','Refunds'),data.refunds);
                 row('net',t('lang_netrecpt','Net Receipts'),data.net);
             }
+            if(data.outstanding>0)row('pending',t('lang_balance_due_2','Balance due'),data.outstanding);
             row('sales',cashSales?t('lang_cash_sales','Cash sales'):t('lang_total_sales','Total sales'),data.total);
             rows.hidden=false;
             details.hidden=!openRegister || !canLeave?.();

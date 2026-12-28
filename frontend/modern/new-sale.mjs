@@ -2067,7 +2067,9 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         updateSummary(saleConfirmation(t,money,{total,allocation,change,points}));
                     };
                     lastPayment={id:saved._id,update:updateSummary,refreshed};
-                    savedPreview({saved,basket,tax:priced.tax,chargeTax,shop,status,mobileStatus,total,
+                    savedPreview({saved,basket,
+                        credit:credit && {customer:documented.customer_id,paid:credit.paid,due:credit.due},
+                        tax:priced.tax,chargeTax,shop,status,mobileStatus,total,
                         customer:documented.customer_id || documented.create_customer_on_save
                             ? documented.customer_name : walkIn,
                         open:forcePrint && !saved.duplicate,root,search,t,money,

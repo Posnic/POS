@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 
-module.exports=async function creditSale(page,db,{product='Cro',name='Willow Books',snapshot}={}){
+module.exports=async function creditSale(page,db,{product='Cro',name='Willow Books',snapshot,shiftId}={}){
     const initial=await db.collection('sales').countDocuments();
     const press=k=>page.keyboard.press(k);
     const type=text=>page.keyboard.type(text,{delay:26});
@@ -23,6 +23,41 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     const later=async()=>{
         await wait('#pay-later');await tab('#pay-later');await press('Enter');
         await wait('#credit-cash:focus');
+    };
+    const receipt=async(paid,due,label)=>{
+        await tab('.sandbox-preview');await press('Enter');
+        const slip='.sandbox-receipt[open]';
+        await wait(slip+' section');
+        const amounts=await page.$$eval(slip+' section dl:last-child dd',rows=>rows.map(
+            row=>Number(row.textContent.replace(/[^0-9.]/g,''))));
+        assert.deepEqual(amounts,[paid,due]);
+        assert.equal(await page.$$eval(slip+' footer button',list=>list.length),2);
+        await capture(label);
+        await page.evaluate(()=>{
+            window.originalCreditPrint=window.print;
+            window.print=()=>{
+                if(document.querySelector('.sandbox-receipt[data-verified-print]'))window.previewVerified=true;
+            };
+            window.previewVerified=false;
+        });
+        await tab(slip+' .primary');
+        if(paid){
+            await enabled(false);
+            await press('Enter');
+            await page.waitForFunction(()=>document.querySelector('.sandbox-receipt section').hidden);
+            assert.equal(await page.evaluate(()=>window.previewVerified),false);
+            await enabled(true);
+            await press('Enter');await wait(slip+' section');
+            assert.equal(await page.evaluate(()=>window.previewVerified),false);
+        }
+        await press('Enter');
+        await page.waitForFunction(()=>window.previewVerified,{timeout:5000});
+        await page.evaluate(()=>{
+            window.print=window.originalCreditPrint;
+            delete window.originalCreditPrint;
+            delete window.previewVerified;
+        });
+        await press('Escape');await wait('#product-query:focus');
     };
     const branches=db.collection('branches'),customers=db.collection('customers'),sales=db.collection('sales');
     assert.equal(await customers.countDocuments({name}),0);
@@ -56,6 +91,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     assert.equal(first.partial_balance,75);
     assert.equal(first.payment_pending,5);
     assert.equal(String(first.customer_id),String(customer._id));
+    await receipt(75,5,'partial-slip');
     await customers.updateOne({name},{$set:{creditLimit:45}});
     const nextSale=async()=>{
         await scan();
@@ -78,6 +114,25 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     assert.equal(ledger.pending,5);
     assert.equal(String(ledger.sale_id),String(first._id));
     await capture('recorded');
+    await receipt(0,40,'unpaid-slip');
+    if(shiftId || process.argv.includes('--shift-roundtrip')){
+        const register=await db.collection('cashregister').findOne({register_status:'Opened'});
+        if(shiftId)assert.equal(String(register._id),shiftId);
+        assert.equal(register.register_sales.length,2);
+        console.log('STATE credit postings',register.register_sales.map(
+            line=>[line.register_amount,line.register_paymentmode]));
+        await page.keyboard.down('Alt');
+        try{await press('g');}finally{await page.keyboard.up('Alt');}
+        await wait('#shift-details');
+        const figures=await page.$$eval('#shift-summary dd',rows=>Object.fromEntries(
+            rows.map(row=>[row.dataset.shift,Number(row.textContent.replace(/[^0-9.-]/g,''))])));
+        await capture('shift-credit');
+        assert.equal(figures.expected,175);
+        assert.equal(figures.received,75);
+        assert.equal(figures.pending,45);
+        assert.equal(figures.sales,120);
+        await press('Escape');await wait('#product-query:focus');
+    }
     await nextSale();
     // A branch change between review and confirmation must not save a receipt.
     await type('0');await press('Enter');await wait('#confirm:focus');
