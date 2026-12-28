@@ -6434,5 +6434,6 @@
   "lang_wallet_return_split": "Zadejte hotovostní refundaci, abyste viděli částku, která má být připsána do peněženky.",
   "lang_wallet_return_unavailable": "Návrat peněženky není k dispozici. Zkontrolujte původní účetní knihu plateb a peněženky na vydávajícím pokladně.",
   "lang_wallet_return_unknown": "Před provedením jakékoli další akce zkontrolujte historii vrácení peněz a peněženku zákazníka. Nepoužívejte úvěr dvakrát.",
-  "lang_refund_currency_check": "V historii prodeje zkontrolujte měnu a počet desetinných míst na účtence."
+  "lang_refund_currency_check": "V historii prodeje zkontrolujte měnu a počet desetinných míst na účtence.",
+  "lang_po_converted_copy": "Soubory PDF do 20 stran. Ukládá se pouze převedená kopie. Originál si ponechte."
 }
