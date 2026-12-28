@@ -54738,6 +54738,44 @@ const demandQuestions=[
   ['Recommend purchasing quantities based on expected demand','reorder_suggestions'],
 ];
 
+test('stock cover manual steps use unit sales without inventing a forecast',async()=>{
+  cloud=false;subscriptionState='community';
+  const question='How many days of stock are left for Tea?';
+  const result=await ask(question);
+  assert.match(result.answer,/average daily sales in units\.\nUse the last 30 full days/);
+  assert.ok(!result.action&&!result.proposal&&!result.presentation);
+});
+
+test('stock cover resolves one outlet item before estimating days left',async t=>{
+  await demandFixture(t);
+  for(const question of ['How many days of stock are left for Coffee?', 'How long will Coffee last?',
+    'How many days of Coffee do we have left?', 'When will Coffee run out?', 'What is the stock cover for Coffee?']){
+    const result=await ask(question);
+    assert.equal(result.intent,'stock_cover',result.answer);
+    assert.deepEqual(result.presentation.rows,[['Coffee','pieces',3,60,2,1.5,4]]);
+    assert.match(result.answer,/Coffee.*3 on hand\.\nAbout 1\.5 days left/);
+    assert.ok(result.scope.planning_item);
+    assert.ok(!result.action&&!result.proposal);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const base=await ask('When will Coffee run out?');
+  const recent=await post('ask',{question:'Use the last two weeks of sales',conversation_id:base.conversation_id});
+  assert.equal(recent.scope.planning_item,base.scope.planning_item);
+  assert.equal(recent.scope.lookback_days,14);
+  assert.deepEqual(recent.presentation.rows.map(row=>row[0]),['Coffee']);
+  const jam=await ask('How long will Jam last?');
+  assert.match(jam.answer,/No sales.*No estimate/);
+  assert.match((await ask('When will Bread run out?')).answer,/Out of stock/);
+  for(const name of ['Missing drink','Hidden','Retired']){
+    const absent=await ask('How many days of stock are left for '+name+'?');
+    assert.equal(absent.intent,'clarification',absent.answer);
+    assert.ok(!absent.presentation);
+  }
+  const all=await ask('How long will our stock last?');
+  assert.equal(all.intent,'stock_cover');
+  assert.ok(all.presentation.rows.length>1);
+});
+
 for(const [question,intent] of demandQuestions.slice(0,5))
 test('stock planning permissions follow the cashier through changes for '+intent,async t=>{
   const {orders}=await demandFixture(t);
