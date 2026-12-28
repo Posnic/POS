@@ -40,7 +40,14 @@ function practiceOutbox(db, shop, company, readEvent) {
       rows.length === 1 && job.request && (!job.posted || job.receiptId),
       'Receipt conflict'
     );
-    return quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
+    const id = quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
+    const other = await receipts.findOne({
+      scope: key,
+      _id: { $ne: rows[0]._id },
+      ['provider.response.' + job.request.entity + '.Id']: id,
+    });
+    requireDemo(!other, 'Receipt conflict');
+    return id;
   }
   async function verifyOriginal(job) {
     // Refunds depend on the original settlement and every earlier credit.
@@ -58,12 +65,25 @@ function practiceOutbox(db, shop, company, readEvent) {
     requireDemo(records.length <= 200, 'Check the practice receipt volume');
     const claims = new Map(current.jobs.map((entry) => [entry.jobId, entry]));
     const ids = new Set([...claims.keys(), ...records.map((row) => row.jobId)]);
+    const duplicateJobs = new Set();
+    const owners = new Map();
+    for (const record of records) {
+      for (const type of ['SalesReceipt', 'RefundReceipt']) {
+        const id = record.provider?.response?.[type]?.Id;
+        if (typeof id !== 'string' || !id.trim()) continue;
+        const identity = type + ':' + id;
+        if (owners.has(identity)) {
+          duplicateJobs.add(owners.get(identity));
+          duplicateJobs.add(record.jobId);
+        } else owners.set(identity, record.jobId);
+      }
+    }
     const report = [];
     for (const jobId of ids) {
       const job = claims.get(jobId);
       const rows = records.filter((row) => row.jobId === jobId);
       let status;
-      if (rows.length > 1) status = 'duplicate';
+      if (rows.length > 1 || duplicateJobs.has(jobId)) status = 'duplicate';
       else if (!job) status = 'orphan';
       else if (!rows.length) status = job.posted ? 'missing' : 'uncertain';
       else {

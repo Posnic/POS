@@ -458,7 +458,22 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(statusOf(await orphan.reconcile(), concurrent), 'orphan');
   assert.deepEqual(await one.reconcile(), report);
   assert.equal(await receipts.countDocuments(earlyKey), 1);
+  // Two different refunds cannot share a provider identity, even when both
+  // response bodies separately match and the new claim lost its reply.
+  const lost = await receipts.findOne(earlyKey);
+  const idField = 'provider.response.RefundReceipt.Id';
+  await receipts.updateOne(earlyKey, { $set: { [idField]: earlier.provider.response.RefundReceipt.Id } });
+  const collisions = await one.reconcile();
+  for (const id of [early, sharedRefund]) assert.equal(statusOf(collisions, id), 'duplicate');
+  await assert.rejects(two.replay(c, early), /Receipt conflict/);
+  assert.equal(await receipts.countDocuments(earlyKey), 1);
+  assert.equal((await c.read()).state.jobs.find((job) => job.jobId === earlyKey.jobId).status, 'queued');
+  await receipts.updateOne(earlyKey, { $set: { provider: lost.provider } });
+  // Another company can use the same receipt ID independently.
+  const unrelated = await receipts.insertOne({ ...lost, _id: undefined, scope: 'demo-other-company' });
+  assert.deepEqual(await one.reconcile(), report);
   assert.equal(await two.replay(c, early), 'posted');
+  await receipts.deleteOne({ _id: unrelated.insertedId });
   assert.equal(statusOf(await one.reconcile(), early), 'matched');
   events.get(early).settled = false;
   assert.equal(statusOf(await one.reconcile(), early), 'conflict');
