@@ -84282,3 +84282,35 @@ test('Till withdrawals use dated cash-out entries, not sales, till balances or r
  assert.match(unknown.answer,/unavailable|cannot verify/i);
  assert.ok(!unknown.register_export&&!unknown.presentation);
 });
+
+test('Approval directions separate unfinished Assist actions from manual online orders without making decisions',async()=>{
+ const questions=['Where do I review pending approvals?','How can I see my pending approvals?','Where can we find requests awaiting approval?'];
+ const snapshot=()=>Promise.all(['assist_proposals','sales','purchase_orders'].map(name=>db.collection(name).find({}).toArray()));
+ const before=await snapshot();
+ const directory=require('../../src/services/assist-directory');
+ for(const q of ['Approve all pending requests','How do I approve pending discounts?','Where do I review pending payroll approvals?','Show pending purchase orders','Can you reject online orders?','How do I turn on manual approval?']){
+   assert.equal(directory.approvalGuide(q),null,q);
+   const answer=await directory.answer({body:{},user:{}},q);
+   assert.doesNotMatch(answer||'',/Show my pending AI Assist actions|manual approval is on/i,q);
+ }
+ for(const q of questions){
+   const r=await ask(q);
+   assert.match(r.answer,/Show my pending AI Assist actions.*\n.*Online orders/i,q+' '+r.answer);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.proposal&&!r.action&&!r.presentation&&!r.workflow_history);
+ }
+ const history=await ask('Show my pending AI Assist actions');
+ assert.equal(history.intent,'workflow_history');
+ assert.equal(history.workflow_history.unfinished,true);
+ const staff=await post('ask',{question:questions[0]},{bearer:staffToken});
+ assert.doesNotMatch(staff.answer,/Show my pending AI Assist actions/);
+ assert.ok(!staff.workflow_history&&!staff.proposal&&!staff.action);
+ const online=await ask('Where can I review pending online orders?');
+ assert.match(online.answer,/Online orders.*manual approval/is);
+ assert.doesNotMatch(online.answer,/AI Assist actions/);
+ cloud=false;subscriptionState='community';
+ const local=await ask(questions[0]);
+ assert.match(local.answer,/Online orders.*manual approval/is);
+ assert.doesNotMatch(local.answer,/Show my pending AI Assist actions/);
+ assert.deepEqual(await snapshot(),before);
+});

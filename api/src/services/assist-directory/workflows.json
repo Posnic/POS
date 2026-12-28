@@ -1,5 +1,19 @@
 [
   {
+    "page": "onlineorders",
+    "aliases": ["pending online order review"],
+    "helpTerms": [["review", "see", "check", "find", "view"], ["online"], ["order", "orders"], ["pending", "awaiting approval", "waiting for approval"]],
+    "contextWords": ["my", "our", "incoming", "customer", "for"],
+    "guide": "Open Online orders for this outlet.\nThe queue appears when manual approval is on."
+  },
+  {
+    "page": "onlineorders",
+    "aliases": ["pending approval choices"],
+    "helpTerms": [["review", "see", "check", "find", "view"], ["pending approvals", "pending approval requests", "requests awaiting approval", "requests waiting for approval"]],
+    "contextWords": ["my", "our", "all"],
+    "guide": "Open Online orders for orders held for manual approval.\nFor other requests, which task needs approval?"
+  },
+  {
     "page": "settings/hardware",
     "aliases": ["receipt printer selection"],
     "helpTerms": [["choose", "select", "switch", "change", "set", "configure", "pick"], ["printer"], ["receipt", "receipts", "bill", "bills"]],
