@@ -2983,6 +2983,7 @@
 }
 .modern-sale #shift-summary dl > :nth-last-child(-n+2) { font-weight:700; border-block-start:var(--edge); padding-block-start:.65em; }
 .modern-sale #shift-summary:has(dl:not([hidden])) [role=status] { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.modern-sale #shift-wallet-return { inline-size:100%; margin-block-start:.8em; }
 .modern-sale #shift-summary footer { margin-block-start:1em; justify-content:space-between; }
 .modern-sale #shift-summary button { min-height:44px; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
 @media (max-width:480px) {

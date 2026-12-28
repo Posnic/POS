@@ -57,7 +57,7 @@ export function registerRecovery(root,{on,resumeRegister,registerName,signal}){
 }
 
 // Read a fresh snapshot only on demand. Never reuse figures across openings.
-export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal,openRegister,canLeave}){
+export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal,openRegister,canLeave,reviewReturn}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='review-shift';
@@ -92,6 +92,20 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
     details.id='shift-details';
     details.textContent=t('lang_registerdetail_title','Register Details');
     close.before(details);
+    let unfinished;
+    const review=document.createElement('button');
+    review.type='button';
+    review.id='shift-wallet-return';
+    review.hidden=true;
+    review.setAttribute('aria-haspopup','dialog');
+    review.className='primary';
+    panel.querySelector('footer').before(review);
+    on(review,'click',()=>{
+        if(review.hidden || !panel.open || trigger.disabled || !canLeave?.() || !unfinished)return;
+        const sale=unfinished;
+        panel.close();
+        reviewReturn(sale);
+    });
     on(details,'click',()=>{
         if(details.hidden || !panel.open || trigger.disabled || !canLeave?.())return;
         try{openRegister();}
@@ -102,6 +116,9 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
 
     let generation=0;
     function clear(){
+        unfinished=undefined;
+        review.hidden=true;
+        review.replaceChildren();
         details.hidden=true;
         rows.hidden=true;
         rows.replaceChildren();
@@ -130,6 +147,20 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
         try{
             const data=await readShift();
             if(!current())return;
+            if(data.walletReturn){
+                status.textContent=t('lang_wallet_return_interrupted',
+                    'Return saved. Finish the wallet update before handing back cash. Do not repeat the return.');
+                if(reviewReturn && canLeave?.()){
+                    unfinished=data.walletReturn;
+                    review.textContent=t('lang_modern_review_return','Review refund')+' · ';
+                    const number=document.createElement('bdi');
+                    number.dir='ltr';
+                    number.textContent='#'+unfinished.sale_number;
+                    review.append(number);
+                    review.hidden=false;
+                }
+                return;
+            }
             row('expected',t('lang_expected_cash','Expected cash'),data.expected);
             row('opening',t('lang_opening_float','Opening Float'),data.opening);
             // A coincidental match in totals never establishes tender type.

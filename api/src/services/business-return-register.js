@@ -288,4 +288,18 @@ async function recoverRefund({ registers, sales }, session, pending, actor, reas
     }
   );
 }
-module.exports = { verifiedReturnRegister, reserveRefund, recoverRefund };
+// Only examine receipts already posted to this shift. A later return for the
+// same invoice on a different shift must not hold this register open.
+async function pendingWalletReturn(sales, session) {
+  const postings = session.refund_postings;
+  if (!postings?.length) return null;
+  return sales.findOne({
+    _id: { $in: postings.map(row => row.invoice_id) },
+    license: session.license,
+    branch_id: session.branch_id,
+    'refund_reconciliation_pending.wallet_ready': true,
+    'refund_reconciliation_pending.return_id': { $in: postings.map(row => row.refund_id) },
+  }, { projection: { _id: 1, sales_id: 1, user_id: 1 } });
+}
+
+module.exports = { verifiedReturnRegister, reserveRefund, recoverRefund, pendingWalletReturn };

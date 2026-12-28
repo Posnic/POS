@@ -945,6 +945,16 @@ for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit',
           beforeRefund: async () => {}, walletReview: share, tillReturnRequestId: requestId,
         });
         hook.mock.restore();
+        const close = (manager = false, device = 'refund-till') => {
+          const RegisterRepository = require('../src/repositories/register.repository');
+          const till = new RegisterRepository({
+            branchId: branch_id, licenseId: license,
+            user: manager ? { _id: new ObjectId(), usertype: 'manager' } : { _id: params.actor, usertype: 'cashier' },
+            getCollection: async name => db.collection(name), getSelectFields: () => ({}),
+          });
+          return till.registercloseUpdate({ cash_register_id: params.registerId, lock_device_id: device,
+            closing_reason: 'Shift end' });
+        };
         const recover = overrides => require('../src/services/credit-return').finishReturn(db, { ...params, ...overrides });
         if (failure !== 'none') {
           assert.equal(interrupted, true, JSON.stringify(result));
@@ -967,6 +977,17 @@ for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit',
             assert.equal(await publish(), true);
             assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), 0);
           }
+          const foreign = await close(false, 'unrelated-till');
+          assert.equal(foreign.statusCode, 409);
+          assert.doesNotMatch(foreign.message, /wallet/i);
+          for (const manager of [false, true]) {
+            const denied = await close(manager);
+            assert.equal(denied.statusCode, 409, JSON.stringify(denied));
+            assert.match(denied.message, /wallet/i);
+          }
+          assert.equal((await db.collection('cashregister').findOne({
+            _id: new ObjectId(params.registerId),
+          })).register_status, 'Opened');
           if (failure === 'after-credit') {
             const sales = db.collection('sales');
             const lock = { token: 'abandoned', signature: pending.return_refund_transactions[0].signature,
@@ -989,6 +1010,9 @@ for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit',
         const drawer = await db.collection('cashregister').findOne({ _id: new ObjectId(params.registerId) });
         assert.equal(drawer.refund_postings.length, 1);
         assert.equal(drawer.refund_locks.length, 0);
+        const closed = await close();
+        assert.equal(closed.status, true, JSON.stringify(closed));
+        assert.equal(closed.data.closing_expected, -37.5);
         return result;
       },
     });
@@ -997,3 +1021,53 @@ for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit',
     assert.equal(stored.refund_reconciliation_pending, undefined);
   });
 }
+
+test('close refuses a refund posting published after the shift was read', async () => {
+  const RegisterRepository = require('../src/repositories/register.repository');
+  const branchId = new ObjectId(), licenseId = new ObjectId(), actor = new ObjectId();
+  const registers = db.collection('cashregister');
+  const { insertedId } = await registers.insertOne({
+    branch_id: branchId, license: licenseId, current_user_id: actor, register_status: 'Opened',
+    lock_device_id: 'till-journal', opening_float: 50, register_sales: [],
+  });
+  const scope = { _id: insertedId };
+  let reads = 0;
+  const till = new RegisterRepository({
+    branchId, licenseId, user: { _id: actor, usertype: 'cashier' },
+    getCollection: async name => {
+      if (name === 'sales') reads++;
+      return db.collection(name);
+    },
+    getSelectFields: () => ({}),
+  });
+  const post = { invoice_id: new ObjectId(), refund_id: 'RFS' + new ObjectId() };
+  let changed = false;
+  const getCollection = till.model.getCollection;
+  till.model.getCollection = async name => {
+    if (name !== 'cashregister') return getCollection(name);
+    return {
+      findOne: filter => registers.findOne(filter),
+      async updateOne(filter, update) {
+        if (!changed) {
+          changed = true;
+          await registers.updateOne(scope, { $push: { refund_postings: post } });
+        }
+        return registers.updateOne(filter, update);
+      },
+    };
+  };
+  const close = () => till.registercloseUpdate({
+    cash_register_id: String(insertedId), lock_device_id: 'till-journal',
+  });
+  assert.equal((await close()).statusCode, 409);
+  assert.equal(changed, true);
+  assert.equal(reads, 0);
+  assert.equal((await registers.findOne(scope)).register_status, 'Opened');
+  // A different shift's pending return for the same receipt cannot block this one.
+  await db.collection('sales').insertOne({
+    _id: post.invoice_id, license: licenseId, branch_id: branchId,
+    refund_reconciliation_pending: { return_id: 'RFS' + new ObjectId(), wallet_ready: true },
+  });
+  assert.equal((await close()).status, true);
+  assert.equal(reads, 1);
+});

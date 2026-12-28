@@ -15,6 +15,11 @@ module.exports = async function walletRecovery(page, { db, origin }) {
     const wait = selector => page.waitForSelector(selector, { visible: true, timeout: 9000 });
     const press = key => page.keyboard.press(key);
     const reviews = [];
+    const withShift = process.argv.includes('--shift-roundtrip');
+    const registerPost = (url, data) => page.evaluate(({url, data}) => new Promise(resolve =>
+        window.PosnicPro.request({ method: 'POST', url: 'registers/' + url, data: JSON.stringify(data),
+            quietStatuses: [409] }, result => resolve({ status: 200, data: result.data }),
+            xhr => resolve({ status: xhr.status, message: xhr.responseJSON?.message }))), {url, data});
     page.on('request', req => {
         if (req.method() === 'POST' && new URL(req.url()).pathname === '/sales/keyboard-preview'
             && JSON.parse(req.postData()).review_wallet) reviews.push(req);
@@ -224,6 +229,55 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                         assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
                         assert.equal((await customers.findOne({ _id: customer })).balance, 0);
                         assert.match(await page.$eval('#refund p', el => el.innerText), /before handing back cash/i);
+                        if (withShift) {
+                            const blocked = await registerPost('registerClose', { cash_register_id: saved.cashregister_id });
+                            assert.equal(blocked.status, 409, JSON.stringify(blocked));
+                            assert.match(blocked.message, /wallet/i);
+                            const open = await db.collection('cashregister').findOne({ register_status: 'Opened' });
+                            assert.equal(String(open._id), String(saved.cashregister_id));
+                            assert.equal(open.refund_postings.length, 1);
+                            try {
+                                await users.updateOne({ _id: cashier._id }, { $set: {
+                                    usertype: 'cashier', 'access.pos.refund': false,
+                                } });
+                                const denied = await page.evaluate(data => new Promise(resolve =>
+                                    window.PosnicPro.get({ url: 'sales/keyboard-preview', data, quietStatuses: [403, 409] },
+                                        resolve, xhr => resolve({ status: xhr.status, body: xhr.responseJSON }))), {
+                                    register_id: String(open._id), paged: 'true', kind: 'register-summary',
+                                    expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
+                                });
+                                assert.ok([403, 409].includes(denied.status));
+                                assert.ok(!JSON.stringify(denied).includes(saved.sales_id));
+                            } finally {
+                                await users.updateOne({ _id: cashier._id }, { $set: {
+                                    usertype: cashier.usertype, access: cashier.access,
+                                } });
+                            }
+                            assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
+                            await press('Escape');
+                            await wait('#find-return:focus');
+                            await page.keyboard.down('Alt');
+                            try { await press('g'); } finally { await page.keyboard.up('Alt'); }
+                            await wait('#shift-wallet-return');
+                            assert.ok((await page.$eval('#shift-wallet-return', el => el.innerText)).includes(saved.sales_id));
+                            assert.equal(await page.$('#shift-summary [data-shift]'), null);
+                            assert.ok(await page.$eval('#shift-wallet-return', el => {
+                                const panel = el.closest('dialog');
+                                const [refresh, back] = Array.from(panel.querySelectorAll('footer button'))
+                                    .filter(button => !button.hidden);
+                                return el.getBoundingClientRect().bottom <= refresh.getBoundingClientRect().top &&
+                                    refresh.offsetTop === back.offsetTop && panel.scrollWidth <= panel.clientWidth;
+                            }));
+                            if (process.env.BOARD) await capture('shift');
+                            await page.keyboard.down('Shift');
+                            try { await press('Tab'); await press('Tab'); } finally { await page.keyboard.up('Shift'); }
+                            await wait('#shift-wallet-return:focus');
+                            await press('Enter');
+                            await wait(back);
+                            assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
+                            assert.match(await page.$eval('#refund p', el => el.innerText), /before handing back cash/i);
+                            console.log('STATE register close blocked and summary reopened original return');
+                        }
                         if (process.env.BOARD) await capture('interrupted');
                         await press('Tab');
                         await wait('#refund .primary:focus');
@@ -251,6 +305,25 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                 assert.deepEqual((await sales.findOne({ _id: saved._id })).return_refund_transactions[0].refund_allocation, share);
                 await press('Escape');
                 await wait('#product-query:focus');
+                if (withShift && used === 40) {
+                    await page.keyboard.down('Alt');
+                    try { await press('g'); } finally { await page.keyboard.up('Alt'); }
+                    await wait('#shift-summary [data-shift=expected]');
+                    assert.equal(await page.$eval('#shift-wallet-return', el => el.hidden), true);
+                    await press('Escape');
+                    // Opening float 100 and the first cash-only sale 40 remain.
+                    const id = String(saved.cashregister_id);
+                    const count = await registerPost('registerCountedAmount', {
+                        register_row_Id: id, countedAmount: 140, payment_Type: 'cash',
+                    });
+                    assert.equal(count.status, 200, JSON.stringify(count));
+                    const closed = await registerPost('registerClose', { cash_register_id: id,
+                        reviewed_cash: { expected: 140, counted: 140 } });
+                    assert.equal(closed.status, 200, JSON.stringify(closed));
+                    assert.equal(closed.data.closing_expected, 140);
+                    assert.equal(closed.data.over_short, 0);
+                    console.log('STATE register closed with 140 after wallet recovery');
+                }
                 console.log('STATE verified original wallet refund', used, 'cash', 40 - used, layout);
                 continue;
             }

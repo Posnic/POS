@@ -1103,6 +1103,20 @@ class RegisterRepository {
               : 'Check pending refunds before closing this register.',
           };
         }
+        // Standalone refunds can publish a drawer posting before the wallet
+        // credit is confirmed. Closing would strand the issuing till's recovery.
+        if (session.refund_postings?.length) {
+          if (override && !manager)
+            return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+          const sales = await this.model.getCollection('sales');
+          const { pendingWalletReturn } = require('../services/business-return-register');
+          const pending = await pendingWalletReturn(sales, session);
+          if (pending) return {
+            status: false,
+            statusCode: 409,
+            message: 'Finish the wallet update in Returns on the original till before closing this register.',
+          };
+        }
         if (session.captain_payment_locks?.length)
           return {
             status: false,
@@ -1145,6 +1159,7 @@ class RegisterRepository {
           'lock_device_id',
           'lock_acquired_at',
           'register_sales',
+          'refund_postings',
           'invoice_collections',
           'cashInOutDetail',
           'cashin_amount',

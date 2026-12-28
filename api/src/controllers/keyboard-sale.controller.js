@@ -227,6 +227,7 @@ async function keyboardSale(req, res, next, operation) {
                   cashout_amount: 1,
                   invoice_payment_locks: 1,
                   refund_locks: 1,
+                  refund_postings: 1,
                   captain_payment_locks: 1,
                   checkout_locks: 1,
                   parked_checkout_locks: 1,
@@ -321,6 +322,11 @@ async function keyboardSale(req, res, next, operation) {
         currency: currencyCode, digits: money.currencyDigits, paid: true,
         received: sale.cash_received, change: sale.change_due });
     }
+    const canReturn =
+      sales.checkPermission('sales', 'read', req.user) &&
+      req.user.access?.sales?.write === true &&
+      canPos(req.user, 'refund') &&
+      !(Number(req.user.access?.pos?.refund_max_amount) > 0);
     if (reviewShift) {
       // Never present an intermediate payment or use the branch's current
       // precision to reinterpret a shift opened with another currency.
@@ -331,6 +337,20 @@ async function keyboardSale(req, res, next, operation) {
         Object.entries(register).some(([key, value]) => key.endsWith('_locks') && value?.length)
       )
         return res.sendStatus(409);
+      const { pendingWalletReturn } = require('../services/business-return-register');
+      const pending = register.refund_postings?.length && await pendingWalletReturn(
+        db.collection('sales'), { ...register, branch_id: branchId, license }
+      );
+      if (pending) {
+        if (!canReturn || !sales.checkPermission('customer', 'read', req.user) ||
+            !sales.canReviewCounterWallet(req.user, branch) || String(pending.user_id) !== String(scope.userId))
+          return res.sendStatus(409);
+        return res.json({
+          registerId: register._id, registerName: register.register_name, branch: String(branchId),
+          user: String(scope.userId), currency: currencyCode, digits: money.currencyDigits,
+          walletReturn: { _id: String(pending._id), sale_number: pending.sales_id },
+        });
+      }
       const summary = require('../helpers/register-tally').reconciliation(register);
       const cash = summary.rows.find((row) => row.method === 'cash');
       if (!cash || !Number.isFinite(cash.expected)) return res.sendStatus(409);
@@ -614,11 +634,6 @@ async function keyboardSale(req, res, next, operation) {
         message: 'Cash is unavailable. Use Classic.',
       });
     res.set('Cache-Control', 'no-store');
-    const canReturn =
-      sales.checkPermission('sales', 'read', req.user) &&
-      req.user.access?.sales?.write === true &&
-      canPos(req.user, 'refund') &&
-      !(Number(req.user.access?.pos?.refund_max_amount) > 0);
     const canCollectCredit = Boolean(register && canReviewShift && req.user.access?.sale?.write !== false &&
       req.user.access?.sales?.write !== false && sales.canReviewCounterCredit(req.user, branch));
     if (operation === 'creditReview' || operation === 'creditCash') {

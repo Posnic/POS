@@ -458,6 +458,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     }
     const shiftButton=readShift && registerName ? shiftSummary(root,{
         on,readShift,t,money,shop,registerName,signal:life.signal,openRegister,
+        reviewReturn:refund && (sale=>refund.open(sale)),
         canLeave:()=>!get('#classic').disabled && !search.value && !seller?.value() &&
             !cart.size && !customer.value && !deferred && !discount.value && !notes.conflict() &&
             !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending && !quote
