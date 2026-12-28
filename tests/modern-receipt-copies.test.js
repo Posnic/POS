@@ -41,6 +41,18 @@ test('Receipt copy uses saved amounts, outlet time and guest fields only', () =>
   assert.equal(sale.customer_phone, 'private-phone');
 });
 
+test('cash handover is reconciled and never counted as another payment', () => {
+  const paid = { ...sale, cash_received: 50.25, change_due: 14.25 };
+  const copy = (patch, rows = payments) => copyDocument({ ...paid, ...patch }, branch, rows);
+  assert.deepEqual(copy({}).receipt_cash, { received: 50.25, change: 14.25 });
+  assert.deepEqual(copy({}).multi_payment, payments);
+  for (const patch of [{ cash_received: 50 }, { change_due: 14.251 }, { change_due: Infinity },
+    { cash_received: '50.25' }, { payment_corrections: [{}] }, { cash_received: 36, change_due: 0 }])
+    assert.equal(copy(patch).receipt_cash, undefined);
+  assert.equal(copy({}, [{ method: 'Card', amount: 36 }]).receipt_cash, undefined);
+  assert.equal(copy({}, [{ method: 'Cash', amount: 20 }, { method: 'Card', amount: 16 }]).receipt_cash, undefined);
+});
+
 test('Missing rates, mismatched totals and stale tender cannot produce a copy', () => {
   const item = sale.items[0];
   for (const changes of [

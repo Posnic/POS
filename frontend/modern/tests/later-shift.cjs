@@ -232,6 +232,25 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
         await capture('direct-confirmed');
         console.log('STATE cash confirmed directly, returned change and scan focus');
     }else await checkInterruptedPayment();
+    const preview=(touch?'#receipt-status':'#sale-cart')+' .sandbox-preview';
+    await page.waitForSelector(preview,{visible:true,timeout:5000});
+    if(pointer)await activate(preview);
+    else await page.keyboard.press('F7');
+    await page.waitForSelector('#saved-receipt iframe',{timeout:8000});
+    const copy=await page.$eval('#saved-receipt iframe',frame=>
+        new DOMParser().parseFromString(frame.srcdoc,'text/html').body.textContent);
+    assert.ok(copy.includes(bill.sales_id));
+    assert.ok(copy.includes(bill.customer_name),'Use the original customer on the saved receipt');
+    for(const amount of ['40.00','50.00','10.00'])assert.ok(copy.includes(amount),amount);
+    await page.waitForSelector('#saved-receipt .receipt-output .primary',{visible:true,timeout:6000});
+    assert.ok(await page.$eval('#saved-receipt',dialog=>dialog.scrollWidth<=dialog.clientWidth+1));
+    if(touch)assert.ok(await page.$eval('#saved-receipt',dialog=>
+        dialog.querySelector('iframe').getBoundingClientRect().height>=295 &&
+        dialog.querySelector('.receipt-output .primary').getBoundingClientRect().bottom<=innerHeight));
+    await capture('collection-copy');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(pointer?preview+':focus':'#product-query:focus',{timeout:4000});
+    console.log('STATE collected bill receipt shows net, received and change');
     if(pointer){
         await page.setViewport({width:1366,height:768});
         await page.select('.layout-choice','keyboard');

@@ -453,6 +453,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
     on(dialog,'close',()=>{
         generation++;
         first=source=null;
+        delete dialog.dataset.copy;
         clear();
         selected=null;
         listedRevision=null;
@@ -501,6 +502,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
     return {dialog,find,connectActions,get searching(){return !!lookup?.open;},
         openCopy(record){
             if(dialog.open)return;
+            dialog.dataset.copy='';
             selected={_id:record._id,sale_number:record.sales_id,record};
             dialog.showModal();
             load();

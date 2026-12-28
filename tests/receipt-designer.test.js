@@ -1637,6 +1637,19 @@ test('tax line display is a per-format print choice and never changes the payabl
     dom.window.close();
 });
 
+test('saved cash received and change respect payment visibility on every paper size', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    Object.assign(sale, { payment_mode: 'Cash', receipt_cash: { received: 60, change: 34 } });
+    for (const format of Object.keys(contract.formats)) {
+        const totals = design.layouts[format].blocks.find(b => b.type === 'totals');
+        const render = () => $('<div>').html(engine.render(sale, format, false)).find('.rd-totals').text();
+        assert.match(render(), /Cash received.*60[.]00.*Change to return.*34[.]00/);
+        totals.showPaymentMethod = false;
+        assert.doesNotMatch(render(), /Cash received|Change to return|60[.]00|34[.]00/);
+    }
+    dom.window.close();
+});
+
 test('hiding payment method removes cash and card without hiding totals or balance due', () => {
     const { dom, engine, design, sale, $ } = setup();
     Object.assign(sale, { payment_mode: 'Card', partial_check: true, partial_balance: 10, payment_pending: 16 });

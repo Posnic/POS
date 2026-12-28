@@ -432,6 +432,10 @@
                     var paymentRows = PosnicSalePayments.receiptRows(data);
                     if (b.showPaymentMethod !== false && paymentRows.length) paymentRows.forEach(function (row) { content += pair(row.method, money(row.amount)); });
                     else if (b.showPaymentMethod !== false && data.payment_mode) content += pair('Payment', esc(data.payment_mode));
+                    if (b.showPaymentMethod !== false && data.receipt_cash) {
+                        content += pair(text('lang_cash_received', 'Cash received'), money(data.receipt_cash.received));
+                        content += pair(text('lang_captain_change_to_return', 'Change to return'), money(data.receipt_cash.change));
+                    }
                     if (data.partial_check === true || data.partial_check === 'true') content += pair('Payments / credits', money(data.partial_balance)) + pair('Balance due', money(data.payment_pending));
                 }
                 content += '</div>';

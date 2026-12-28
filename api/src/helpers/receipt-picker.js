@@ -208,6 +208,16 @@ function copyDocument(sale, branch, payments) {
   data.receipt_date = moment(sale.date).tz(zone && moment.tz.zone(zone) ? zone : 'UTC')
     .format('DD/MM/YYYY HH:mm');
   data.receipt_date_order = 'dmy';
+  // Only disclose a reconciled handover on the original cash tender.
+  // Later corrections can leave historical amounts on the saved bill.
+  const exact = amount => Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * money.factor)) &&
+    Math.round(amount * money.factor) / money.factor === amount;
+  if (!sale.payment_corrections?.length && payments.length === 1 && payments[0].method === 'Cash' &&
+      exact(sale.cash_received) && exact(sale.change_due) && sale.change_due > 0 &&
+      sale.cash_received >= sale.sales_total &&
+      minor(sale.cash_received) - minor(sale.change_due) === total) {
+    data.receipt_cash = { received: sale.cash_received, change: sale.change_due };
+  }
   data.currencyCode = sale.currencyCode;
   data.currencyDigits = sale.currencyDigits;
   data.wording_snapshot = sale.wording_snapshot;

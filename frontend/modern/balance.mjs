@@ -271,7 +271,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,cashCount,load
                 (attempt.change?' · '+changeLabel+' '+money(attempt.change):'')+
                 (result.collection_review_required?' · '+t('lang_modern_balance_review','Check the ledger and register. Do not collect again.'):'');
             if(source)Object.assign(source,{refresh:true,message});
-            saved(message,{_id:info.id,sale_number:info.number});
+            saved(message,{_id:info.id,sale_number:info.number},info.total);
         } catch(err) {
             // A failed read can always be repeated or cancelled. No payment was sent.
             unknown=!!attempt && (!!err.uncertain || (unknown && err.response?.data?.submission_outcome!=='not_saved'));

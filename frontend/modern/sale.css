@@ -1466,6 +1466,8 @@
 @media (max-width:600px) {
     .modern-sale #saved-receipt :is(label,#receipt-zoom) { grid-column:1/-1; max-width:100%; }
     .modern-sale #saved-receipt section { height:clamp(135px,100dvh - 425px,48dvh); }
+    /* Saved copies have no editing toolbar. Give the receipt that space. */
+    .modern-sale #saved-receipt[data-copy] section { height:clamp(135px,100dvh - 330px,50dvh); }
 }
 .modern-sale .receipt-number + button { margin-top:6px; }
 .modern-sale #sale-cart > [role=status] button[aria-haspopup=dialog] {

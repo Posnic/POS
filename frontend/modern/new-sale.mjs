@@ -301,15 +301,20 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts || quotationClient || invoiceClient)});
     let correctingHistory=false,lastPayment;
+    // History and collected bills use the same freshly authorized saved copy.
+    let copies,copyDenied;
+    function previewCopy(record,denied){
+        if(copies?.dialog.open)return;
+        copyDenied=denied;
+        copies??=mountReceipt(root,{on,t,locale,currency,digits,readReceipt:readCopy,
+            denied:error=>copyDenied?.(error)});
+        copies.openCopy(record);
+    }
     if(browseReceipts && !readReceipt){
         const canStartReturn=()=>refund && !refund.find.disabled && !refund.pending &&
             !pending && !uncertain && !cart.size && !life.signal.aborted;
-        let copies;
         const picker=mountReceiptPicker(root,null,{on,t,locale,digits,browseReceipts,
-            previewCopy:readCopy && ((record,denied)=>{
-                copies??=mountReceipt(root,{on,t,locale,currency,digits,readReceipt:readCopy,denied});
-                copies.openCopy(record);
-            }),
+            previewCopy:readCopy && previewCopy,
             correctTender:historyCorrection && (async ({record,launcher,dialog,active,refresh})=>{
                 const info=await historyCorrection.reviewCorrection(record._id,record.sales_id,record.sales_total);
                 // A delayed review must not cover a different receipt or a
@@ -1093,16 +1098,38 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             target.append(' ',number);
         }
     }
+    function offerCollection(bill,total){
+        const mobile=get('#receipt-status');
+        if(receipt)return receipt.offer(bill,status,mobile);
+        if(!readCopy)return;
+        const record={_id:bill._id,sales_id:bill.sale_number,sales_total:total,
+            currencyCode:currency,currencyDigits:precision};
+        for(const target of [status,mobile]){
+            const button=document.createElement('button');
+            button.type='button';
+            button.className='sandbox-preview';
+            button.setAttribute('aria-haspopup','dialog');
+            button.textContent=t('lang_receipt_preview','Receipt preview');
+            button.onclick=()=>previewCopy(record,()=>{
+                for(const area of [status,mobile]){
+                    area.querySelector('.sandbox-preview')?.remove();
+                    area.append(' · '+t('lang_print_unavailable','Print unavailable'));
+                }
+                search.focus();
+            });
+            target.append(button);
+        }
+    }
     const balance=reviewBalance && mountBalance(root,{
         on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
         cashCount,loadDenominations,signal:life.signal,
         hasDraft:()=>!!(cart.size || discount.value || customer.value || deferred),
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
-        saved:(message,bill)=>{
+        saved:(message,bill,total)=>{
             const mobileStatus=get('#receipt-status');
             status.textContent=mobileStatus.textContent=message;
             appendNumber(bill.sale_number,status,mobileStatus);
-            receipt?.offer(bill,status,mobileStatus);
+            offerCollection(bill,total);
             showCart(false);
             ready();
         }
@@ -1148,7 +1175,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     // Holding a sale or saving a document resets the same basket as payment.
     // Resolve partial input and missed scans before starting any of them.
     const unfinishedSearch=()=>keyboard.unfinishedSearch();
-    const holdControls=(hold || parked) && mountHolds(root,{t,notes,unfinishedSearch,showPaymentStatus,recoveredReceipt:previewPaidHold,cashRecovery,
+    const holdControls=(hold || parked) && mountHolds(root,{t,notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt:previewPaidHold,cashRecovery,
         amounts,scaleMoney,cashCount,loadDenominations,signal:life.signal,previewHold,resumeClassic,parkedZone,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,
