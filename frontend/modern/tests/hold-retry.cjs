@@ -180,6 +180,8 @@ module.exports=async(page,{db},reload=false)=>{
                 return result.status();
             };
             if(process.argv.includes('--held-seller-rejected')){
+                const correct=process.argv.includes('--correct-seller');
+                if(correct)restoreRoster=await require('./large-roster.cjs').expand(db);
                 const settings=db.collection('settings');
                 const team=await settings.findOne({kind:'sales_team',branch_id:held.branch_id});
                 const index=team.people.findIndex(person=>person.id===held.salesperson_credit.id && person.active);
@@ -206,10 +208,44 @@ module.exports=async(page,{db},reload=false)=>{
                     assert.deepEqual(await sales.findOne({}),held);
                     assert.deepEqual(await stock.findOne({_id:initial._id}),after);
                     if(shift)assert.deepEqual(await registers.findOne({_id:shift._id}),shift);
+                    if(correct){
+                        const press=key=>page.keyboard.press(key);
+                        await page.focus('#edit-held');
+                        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),press('Enter')]);
+                        const trigger='#classic-salesperson .seller-trigger';
+                        await wait(trigger+'.invalid');
+                        await snap('inactive');
+                        await page.focus(trigger);
+                        await press('Enter');
+                        await wait('#classic-salesperson dialog[open] input:focus');
+                        await page.keyboard.type('QA0592');
+                        await press('Enter');
+                        await wait(trigger+'.assigned');
+                        assert.equal(await page.evaluate(()=>PosnicPro.sales.seller.value()),'QA0592');
+                        assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
+                        await snap('replacement');
+                        await page.focus('.salesBalanceAmount .change-pay-text');
+                        await press('Enter');
+                        await wait('#save_btn');
+                        await snap('corrected-tender');
+                        await page.focus('#save_btn');
+                        await press('Enter');
+                        await page.waitForFunction(number=>Array.from(document.querySelectorAll('tr')).some(row=>
+                            row.offsetWidth && row.innerText.includes(number) && row.innerText.includes('Paid')),
+                            {timeout:30000},held.sales_id);
+                        await snap('corrected-history');
+                        const bill=await sales.findOne({_id:held._id});
+                        assert.equal(await sales.countDocuments(),1);
+                        assert.equal(bill.payment_status,'Paid');
+                        assert.equal(bill.salesperson_credit.code,'QA0592');
+                        assert.equal(bill.sales_total,held.sales_total);
+                        assert.equal((await stock.findOne({_id:initial._id})).available_quantity,after.available_quantity);
+                        console.log('Replaced inactive seller and settled same parked bill without another stock deduction');
+                    }
                 }finally{
                     assert.equal((await settings.updateOne({...filter,[field]:false},{$set:{[field]:true}})).modifiedCount,1);
                 }
-                console.log('Inactive seller kept order unpaid with Edit available and no payment replay');
+                if(!correct)console.log('Inactive seller kept order unpaid with Edit available and no payment replay');
                 return;
             }
             await sales.updateOne({_id:held._id},{$set:{updated_date:new Date(),sales_description:'Collect Monday'}});
