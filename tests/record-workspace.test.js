@@ -180,3 +180,60 @@ test('category swatches update every shape preview and clearing restores theme c
   methods.setCatTileColor('');assert.equal(d.getElementById('category_tile_shapes').style.getPropertyValue('--record-shape-color'),'var(--theme-primary-color)');
   dom.window.close();
 });
+
+test('background settings reads leave the branch dialog open and saves close their own editor', () => {
+  const {w,d,dom}=fixture();
+  const source=read('frontend/static/script/js/modules/js/settings.js');
+  const requests=[];
+  w.PosnicPro.get=params=>requests.push(params.url);
+  w.PosnicPro.HideSideBarModal=()=>w.$('.infobar-settings-sidebar').removeClass('sidebarshow');
+  const branch=d.getElementById('infobar-settings-sidebar-branch');
+  branch.classList.add('sidebarshow');
+  for (const [name,editor,url] of [['denomTable','denomcash','setting/getDenomAll'],['tableOrdersTable','tableorder','setting/getTableOrderAll']]) {
+    const start=source.indexOf(name+': function');
+    const end=source.indexOf('\n    },',start);
+    const refresh=w.eval('({'+source.slice(start,end)+'\n}})')[name];
+    refresh();
+    assert.equal(requests.at(-1),url);
+    assert.ok(branch.classList.contains('sidebarshow'));
+    refresh(true);
+    assert.ok(branch.classList.contains('sidebarshow'));
+    branch.classList.remove('sidebarshow');
+    const panel=d.getElementById('infobar-settings-sidebar-'+editor);
+    panel.classList.add('sidebarshow');
+    refresh();
+    assert.ok(panel.classList.contains('sidebarshow'));
+    refresh(true);
+    assert.ok(!panel.classList.contains('sidebarshow'));
+    branch.classList.add('sidebarshow');
+  }
+  dom.window.close();
+});
+
+test('adding a second register before the first save installs validation and supports removal', () => {
+  const {w,dom}=fixture();
+  try {
+    const $=w.$;
+    w.eval(read('frontend/static/script/js/jquery.validate.min.js'));
+    const src=read('frontend/static/script/js/modules/js/branches.js');
+    w.eval(src.slice(0,src.indexOf("$('#branch_country').on('change.branchTax'")));
+    const form=$('#branch_add_form');
+    form.validate().settings.ignore=''; // jsdom has no layout for :visible.
+    form.find('.register_list').val('East Drawer');
+    form.find('.add-field').first().trigger('click');
+    assert.equal(form.find('.register_list').length,2);
+    const second=form.find('.register_list').last();
+    assert.equal(form.find('label.error_branch').length,0,'Adding an empty row must not move Save with an early error');
+    assert.equal(second.rules().required,true);
+    assert.equal(second.valid(),false,'empty additional register is rejected');
+    second.val('West Drawer').trigger('input');
+    assert.equal(form.find('label.error_branch').css('display'),'none','clear the error before the Save pointer goes down');
+    assert.equal(second.valid(),true);
+    assert.equal(second.rules().minlength,3);
+    form.find('.remove-field').last().trigger('click');
+    assert.equal(form.find('.register_list').length,1);
+    assert.equal(form.find('.register_list').val(),'East Drawer');
+  } finally {
+    dom.window.close();
+  }
+});

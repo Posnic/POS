@@ -15,6 +15,61 @@ function setup(t) {
   return { manager, root };
 }
 
+test('new secondary shops have separate default folders and saved custom paths still win', t => {
+  const { root } = setup(t);
+  const original = new BackupManager({ userDataPath: root });
+  const shops = ['one', 'two'].map(id => {
+    const userDataPath = path.join(root, 'shop-profiles', id);
+    fs.mkdirSync(userDataPath, { recursive: true });
+    return new BackupManager({ userDataPath });
+  });
+  for (const shop of shops) {
+    assert.equal(shop.loadConfig().path,
+      path.join(original.defaultConfig.path, 'shops', path.basename(shop.userDataPath)));
+  }
+  const redirected = new BackupManager({ userDataPath: shops[1].userDataPath, getDocumentsPath: () => root });
+  const expected = path.join(root, 'Posnic-Backups', 'shops', 'two');
+  assert.equal(redirected.defaultConfig.path, expected);
+  assert.equal(redirected.saveConfig({ path: expected }).path, expected);
+  shops[0].grantBackupPath(root);
+  shops[0].saveConfig({ path: root });
+  assert.equal(new BackupManager({ userDataPath: shops[0].userDataPath }).loadConfig().path, root);
+});
+
+test('automatic retention leaves other shops, older imports and changed folders intact', async t => {
+  const { manager, root } = setup(t);
+  const otherRoot = path.join(root, 'other');
+  fs.mkdirSync(otherRoot);
+  const other = new BackupManager({ userDataPath: otherRoot });
+  other.grantBackupPath(root);
+  other.saveConfig({ path: root });
+  let sequence = 0;
+  manager._dumpDatabase = other._dumpDatabase = async () => ({
+    collections: [], totalDocs: 0, totalSize: 0, dataHash: String(++sequence)
+  });
+  const own = await manager.runBackup();
+  const foreign = await other.runBackup();
+  const changed = await manager.runBackup();
+  const mixed = await manager.runBackup();
+  const imported = path.join(root, 'posnic-backup-imported');
+  fs.mkdirSync(imported);
+  fs.copyFileSync(path.join(own.path, 'manifest.json'), path.join(imported, 'manifest.json'));
+  fs.appendFileSync(path.join(changed.path, 'manifest.json'), '\n');
+  fs.writeFileSync(path.join(mixed.path, 'keep.txt'), 'unrelated');
+  const folders = [own.path, foreign.path, changed.path, mixed.path, imported];
+  const old = new Date(Date.now() - 10 * 86400000);
+  for (const folder of folders) fs.utimesSync(folder, old, old);
+  // History rotates after 200 entries. A restart must not forget ownership.
+  fs.writeFileSync(manager.historyPath, '[]');
+  const restart = new BackupManager({ userDataPath: root });
+  restart._cleanupOldBackups(root, 2);
+  assert.deepEqual(folders.map(folder => fs.existsSync(folder)), [false, true, true, true, true]);
+  assert.ok(restart.listBackups().some(copy => copy.path === imported));
+  assert.equal(fs.readdirSync(path.join(root, 'backup-retention')).length, 2);
+  other._cleanupOldBackups(root, 2);
+  assert.equal(fs.existsSync(foreign.path), false);
+});
+
 test('same-timestamp dedup cannot remove the earlier successful backup', async t => {
   const { manager, root } = setup(t);
   manager._formatTimestamp = () => 'same-second';
@@ -192,6 +247,7 @@ for (const change of ['missing', 'replaced']) {
     assert.match(result.error, /Restore incomplete/);
     assert.equal(result.restored.length, 1);
     assert.equal(result.restored[0].name, 'sales');
+    assert.equal(manager.loadHistory()[0].collections, 0);
     assert.deepEqual(writes, []);
   });
 }
@@ -210,3 +266,134 @@ test('recovery keeps original reply routing without cached notices or terminal a
   assert.equal(before.messages.length, 1);
   assert.equal(ready.initialSyncComplete, true);
 });
+
+test('keep checks every collection for existing IDs before inserting any batch', async t => {
+  const { manager, root } = setup(t);
+  const folder = path.join(root, 'posnic-backup-overlap');
+  fs.mkdirSync(folder);
+  const collections = [{ name: 'sales', documents: 1 }, { name: 'items', documents: 501 }];
+  fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version: '2.0', format: 'ejson', collections }));
+  for (const { name, documents } of collections) {
+    const rows = Array.from({ length: documents }, (_, i) => ({ _id: i, stock: 14 }));
+    fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(JSON.stringify(rows)));
+  }
+  const writes = [], batches = [];
+  const mongo = require('mongodb').MongoClient.prototype;
+  t.mock.method(mongo, 'connect', async () => {});
+  t.mock.method(mongo, 'db', () => ({ collection: name => ({
+    listIndexes: () => ({ toArray: async () => [] }),
+    findOne: async query => {
+      if (name === '_posnic_sync') return null;
+      const ids = query._id.$in;
+      batches.push([name, ids.length]);
+      return name === 'items' && ids.some(id => Number(id) === 500) ? { _id: 500 } : null;
+    },
+    drop: async () => writes.push(name),
+    insertMany: async () => writes.push(name)
+  }) }));
+  t.mock.method(mongo, 'close', async () => {});
+  manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+  const result = await manager.restoreBackup(folder, { dropExisting: false });
+  assert.equal(result.success, false);
+  assert.match(result.error, /already exist.*No records were added/);
+  assert.deepEqual(batches, [['sales', 1], ['items', 500], ['items', 1]]);
+  assert.deepEqual(writes, []);
+});
+
+test('Keep checks unique fields in bounded batches and cleans up after a conflict', async t => {
+  const { manager } = setup(t);
+  const batches = [];
+  const spec = { name: 'code', key: { code: 1 }, unique: true, sparse: true,
+    collation: { locale: 'en', strength: 2 }, expireAfterSeconds: 10 };
+  let dropped = false;
+  const db = {
+    collection: () => ({
+      listIndexes: () => ({ toArray: async () => [spec, { name: 'other', key: { qty: 1 } }] }),
+      async *find() { for (let i = 0; i < 501; i++) yield { code: i }; }
+    }),
+    createCollection: async name => {
+      assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+      return {
+        createIndex: async (key, options) => {
+          assert.deepEqual(key, spec.key);
+          assert.deepEqual(options, { name: 'code', unique: true, sparse: true, collation: spec.collation });
+        },
+        insertMany: async rows => {
+          batches.push(rows.length);
+          if (batches.length === 3) throw Object.assign(Error('private value'), { code: 11000 });
+        },
+        drop: async () => { dropped = true; }
+      };
+    }
+  };
+  await assert.rejects(manager._checkUniqueIndexes(db, 'items', [{ code: 5 }]), error =>
+    error.message.includes('No records were added') && !error.message.includes('private value'));
+  assert.deepEqual(batches, [500, 1, 1]);
+  assert.equal(dropped, true);
+});
+
+for (const replace of [false, true]) {
+  test(`restore publishes business records before queued work (replace=${replace})`, async t => {
+    const { manager } = setup(t);
+    const published = [];
+    const db = {
+      collection: name => ({
+        findOne: async () => null,
+        insertMany: async () => published.push(name)
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async () => ({
+        insertMany: async () => {},
+        rename: async name => published.push(name),
+        drop: async () => {}
+      })
+    };
+    const names = ['_posnic_sync', 'items', 'sync_outbox', 'sales'];
+    const manifest = names.map(name => Object.freeze({ name }));
+    const result = await manager._writeRestore(db, Object.freeze(manifest), () => [{ _id: 1 }], replace);
+    assert.equal(result.length, 4);
+    assert.deepEqual(published.slice(0, 2), ['items', 'sales']);
+    assert.deepEqual(published.slice(2).sort(), ['_posnic_sync', 'sync_outbox']);
+  });
+}
+
+for (const fault of ['last batch', 'pending reply', 'none']) {
+  test('replace prepares every collection before switching: ' + fault, async t => {
+    const { manager } = setup(t);
+    const events = [];
+    let batches = 0;
+    const db = {
+      collection: name => ({
+        findOne: async () => fault === 'pending reply' && name === '_posnic_sync' ? { _id: 1 } : null
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async name => {
+        assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+        return {
+          insertMany: async rows => {
+            batches++;
+            events.push('insert ' + rows.length);
+            if (fault === 'last batch' && batches === 4) throw Error('copy interrupted');
+          },
+          rename: async (target, options) => {
+            assert.equal(options.dropTarget, true);
+            events.push('switch ' + target);
+          },
+          drop: async () => events.push('discard')
+        };
+      }
+    };
+    const results = await manager._writeRestore(db,
+      [{ name: 'sales' }, { name: 'branch_admin_grants' }, { name: 'items' }],
+      () => Array.from({ length: 501 }, (_, _id) => ({ _id })), true);
+    assert.deepEqual(events.slice(0, 4), ['insert 500', 'insert 1', 'insert 500', 'insert 1']);
+    if (fault === 'none') {
+      assert.deepEqual(events.slice(4), ['switch sales', 'switch items']);
+      assert.equal(results.reduce((sum, row) => sum + row.documents, 0), 1002);
+    } else {
+      assert.deepEqual(events.slice(4), ['discard', 'discard']);
+      assert.equal(results.length, 1);
+      assert.ok(results[0].error);
+    }
+  });
+}
