@@ -5503,6 +5503,13 @@ class SalesRepository {
         }
 
         const qty = toNumberSafe(item.item_quantity, 0);
+        // Check the saved rule even for damaged or untracked items, which
+        // skip stockQuantity. A caller cannot replace a receipt's unit.
+        if (originalLine?.unit_conversion?.whole_units === true && !Number.isSafeInteger(qty)) {
+          await releaseReturnLock();
+          return { status: false, statusCode: 400, data: { whole: true },
+            message: 'Choose an available quantity for each receipt line.' };
+        }
         const originalQty = toNumberSafe(originalLine?.item_quantity);
         const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
         // Paid line totals include line-level discounts and tax. Allocate the

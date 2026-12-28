@@ -351,6 +351,46 @@ test('a stock unit change after review cannot post a movement in the new unit', 
   }
 });
 
+test('a full pack cannot be split by a refund, even without a stock movement', async () => {
+  const unitConversion = { unit: 'box', base_unit: 'piece', factor: 5, whole_units: true };
+  for (const mode of ['tracked', 'untracked', 'damaged']) {
+    const f = await returned({
+      unitConversion,
+      returnedQuantity: 0.5,
+      expectFailure: true,
+      async submit(payload, options) {
+        const [line] = payload.items_return;
+        line.unit_conversion = { ...unitConversion, whole_units: false };
+        if (mode === 'untracked') {
+          await db.collection('items').updateOne(
+            { _id: new ObjectId(line.item_id) }, { $set: { track_inventory: false } }
+          );
+        }
+        if (mode === 'damaged') line.refund_condition = 'damaged';
+        const preview = await repository.returnSalesOrder(payload, { ...options, preview: true });
+        assert.equal(preview.statusCode, 400);
+        assert.equal(preview.data.whole, true);
+        return repository.returnSalesOrder(payload, options);
+      },
+    });
+    assert.equal(f.result.statusCode, 400);
+    assert.equal(f.item.available_quantity, 10);
+    assert.equal(f.stored.items[0].item_quantity, 2);
+    assert.equal(f.stored.return_refund_lock, undefined);
+    assert.equal(f.stored.return_refund_transactions?.length || 0, 0);
+  }
+});
+
+test('an integer purchase by weight still allows a fractional return', async () => {
+  const f = await returned({
+    unitConversion: { unit: 'kg', base_unit: 'kg', factor: 1 },
+    quantity: 2, returnedQuantity: 0.125,
+  });
+  assert.equal(f.item.available_quantity, 10.125);
+  assert.equal(f.stored.items[0].item_quantity, 1.875);
+  assert.equal(f.stored.items_return_total, 12.5);
+});
+
 test('partial return restores base stock and preserves the selling-unit snapshot', async () => {
   const conversion = { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 };
   const f = await returned({

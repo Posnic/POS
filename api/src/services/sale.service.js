@@ -850,8 +850,12 @@ const processSaleWithWalletAccess = async (
       } catch (error) {
         return { status: false, message: error.message };
       }
-      if (counterHold && data.counter_money !== undefined && !reviewedQuote && weighed(document))
-        unitConversion.measured = true;
+      // Preserve the validated counter rule for later returns. An integer
+      // weight is still measured, and the current catalogue can change.
+      if ((counter || counterHold) && data.counter_money !== undefined && !reviewedQuote) {
+        if (!weighed(document)) unitConversion.whole_units = true;
+        else if (counterHold) unitConversion.measured = true;
+      }
       if (unitConversion.factor !== 1 && (outlet || priceList || extensionStock))
         return {
           status: false,

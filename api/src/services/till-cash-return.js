@@ -258,6 +258,7 @@ module.exports = async function tillCashReturn(req, res, context) {
       name: line.item_name,
       ...require('../helpers/receipt-picker').savedCodes(line),
       quantity: line.item_quantity,
+      ...(line.unit_conversion?.whole_units === true && { whole: true }),
       ...(typeof line.item_unit === 'string' && line.item_unit !== 'qty' && { unit: line.item_unit }),
       amount: line.total_amount,
     }));
@@ -275,6 +276,7 @@ module.exports = async function tillCashReturn(req, res, context) {
       !Number.isFinite(quantity) ||
       quantity <= 0 ||
       quantity > line.item_quantity ||
+      (line.unit_conversion?.whole_units === true && !Number.isSafeInteger(quantity)) ||
       Math.abs(Math.round(quantity * 1000) - quantity * 1000) > 1e-8
     )
       return res.sendStatus(400);

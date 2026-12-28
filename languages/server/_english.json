@@ -748,6 +748,7 @@
     "src/models/receiving.model.js"
   ],
   "Choose an available quantity for each receipt line.": [
+    "src/repositories/sale.repository.js",
     "src/services/ai-assist-receipts.js"
   ],
   "Choose an enabled payment method.": [

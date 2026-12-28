@@ -135,6 +135,20 @@ module.exports=async function cashReturn(page,{db},session){
         console.log('STATE receipt remains readable after refund revoked, no refund requests after reload');
         return;
     }
+    const reviewed=await page.evaluate(scope=>new Promise((resolve,reject)=>window.PosnicPro.post({
+        url:'sales/keyboard-return-review',data:JSON.stringify(scope)
+    },resolve,()=>reject(Error('Return lookup failed')))),{...scope,id:String(sale._id)});
+    const fraction={...scope,id:reviewed.id,revision:reviewed.revision,count:0,
+        lines:[{key:reviewed.lines[0].key,quantity:0.5}]};
+    const fractionStatus=await request(read,fraction);
+    console.log('STATE counted half preview',fractionStatus,reviewed.lines[0].whole);
+    assert.equal(fractionStatus,400);
+    assert.equal(reviewed.lines[0].whole,true);
+    assert.equal(sale.items[0].unit_conversion.whole_units,true);
+    assert.equal(await request(write,{...fraction,confirm:20,requestId:'000000000000000000000157'}),400);
+    assert.equal(await stock(),before-3);
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    assert.equal((await sales.findOne({_id:sale._id})).return_refund_transactions?.length||0,0);
     const localized=process.argv.includes('--return-languages');
     const attempts=[];
     page.on('request',request=>{
@@ -189,7 +203,21 @@ module.exports=async function cashReturn(page,{db},session){
         }
         await wait('#refund .refund-line input');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('.refund-line input')),true);
+        const field='#refund .refund-line input';
+        assert.equal(await page.$eval(field,el=>el.inputMode),'numeric');
+        assert.ok(await page.$eval('#refund .refund-line small:not(.refund-codes)>bdi:first-child',label=>{
+            const qty=document.createRange();
+            qty.selectNodeContents(label.firstChild);
+            return qty.getBoundingClientRect().right<=label.querySelector('bdi').getBoundingClientRect().left+1;
+        }),'Quantity must precede a Latin selling unit, including in RTL');
+        await page.keyboard.sendCharacter(['0.5','٠٫٥','௦.௫'][i]);
+        await key('Enter');
+        await wait(field+'[aria-invalid=true]:focus');
+        assert.equal(await page.$eval('#refund-input-error',el=>el.innerText),labels.lang_quantity_whole_unit);
+        await capture('whole-error-'+code);
         await key('ArrowUp');
+        assert.equal(await page.$eval(field,el=>el.value),digits(1));
+        assert.equal(await page.$eval(field,el=>el.hasAttribute('aria-invalid')),false);
         if(process.env.BOARD){
             for(const width of [320,768,1024,1366]){
                 await page.setViewport({width,height:width===320?568:768});

@@ -1,3 +1,4 @@
+import { wholeUnitMessage } from './quantity.labels.mjs';
 import { mountLineFinder } from './line-finder.mjs';
 import { refundLabels } from './refund.labels.mjs';
 import { mountExchange } from './exchange.mjs';
@@ -21,6 +22,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     root.append(dialog);
     const get=selector=>dialog.querySelector(selector);
     const area=get('section'), note=get('p'), alert=get('[role=alert]');
+    alert.id='refund-input-error';
     const back=get('[type=button]'), submit=get('.primary');
     const close=t('lang_close','Close');
     const title=words.returnItems;
@@ -116,6 +118,15 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         back.textContent=['allocate','confirm'].includes(step)?words.back:close;
     }
     const lineLabel=line=>[line.name,line.unit,...(line.codes||[])].filter(Boolean).join(' · ');
+    function quantityLabel(parent,line){
+        // Keep the quantity together with its selling unit in mixed-direction rows.
+        const label=add(parent,'bdi',number(line.quantity));
+        label.dir='ltr';
+        if(line.unit){
+            label.append(' ');
+            add(label,'bdi',line.unit);
+        }
+    }
     function summary(name,amount) {
         const row=add(area,'div','');
         add(row,'span',name).dir='auto';
@@ -184,7 +195,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 codes.className='refund-codes';
                 for(const code of line.codes)add(codes,'bdi',code);
             }
-            add(item,'small',number(line.quantity)+' '+(line.unit||'')+' · '+money(line.amount));
+            const available=add(item,'small','');
+            quantityLabel(available,line);
+            available.append(' · ');
+            add(available,'bdi',money(line.amount));
             const controls=add(row,'span','');
             const minus=add(controls,'button','−');
             const input=add(controls,'input','');
@@ -194,7 +208,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             plus.setAttribute('aria-label',words.moreReturn+' · '+lineLabel(line));
             input.setAttribute('aria-label',title+' · '+lineLabel(line));
             input.max=String(line.quantity);
-            input.inputMode='decimal';
+            input.inputMode=line.whole?'numeric':'decimal';
+            input.setAttribute('aria-describedby',alert.id);
             input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
         }
         if(!previous.length){
@@ -220,7 +235,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     function step(input,delta){
         alert.textContent='';
         const value=quantityValue(input.value,locale)||0;
-        input.value=number(Math.max(0,Math.min(Number(input.max),value+delta)));
+        const next=input.inputMode==='numeric' && !Number.isInteger(value)?
+            (delta>0?Math.ceil(value):Math.floor(value)):value+delta;
+        input.value=number(Math.max(0,Math.min(Number(input.max),next)));
+        input.removeAttribute('aria-invalid');
         input.focus();
         input.select();
     }
@@ -228,7 +246,11 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         if(!busy && event.target.matches('.refund-line button'))
             step(event.target.parentElement.querySelector('input'),event.target.textContent==='+'?1:-1);
     });
-    on(area,'input',()=>{if(state==='select')alert.textContent='';});
+    on(area,'input',event=>{
+        if(state!=='select')return;
+        event.target.removeAttribute('aria-invalid');
+        alert.textContent='';
+    });
     on(area,'keydown',event=>{
         if(!busy && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey &&
             event.target.matches('.refund-line input') && ['ArrowUp','ArrowDown','+','-'].includes(event.key)){
@@ -360,8 +382,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         add(label,'span',range);
         const input=add(label,'input','');
         input.id='refund-cash';
-        input.setAttribute('aria-describedby','refund-cash-alert');
-        alert.id='refund-cash-alert';
+        input.setAttribute('aria-describedby',alert.id);
         input.inputMode='decimal';
         input.required=true;
         input.autocomplete='off';
@@ -401,8 +422,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 words.cashReturn,
                 words.recordReturn);
             for(const line of result.selected){
-                const quantity=[number(line.quantity),line.unit].filter(Boolean).join(' ');
-                summary(quantity+' × '+[line.name,...(line.codes||[])].filter(Boolean).join(' · '),line.amount);
+                const row=add(area,'div','');
+                const label=add(row,'span','');
+                quantityLabel(label,line);
+                label.append(' × ');
+                add(label,'bdi',line.name);
+                for(const code of line.codes||[]){
+                    label.append(' · ');
+                    add(label,'bdi',code);
+                }
+                if(line.amount!==undefined)add(row,'bdi',money(line.amount));
             }
             if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
             if(result.roundOff)summary(t('lang_round_off','Round off'),result.roundOff);
@@ -536,7 +565,9 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 const line=review.lines[i];
                 const quantity=quantityValue(input.value,locale);
                 if(!Number.isFinite(quantity)||quantity>line.quantity||(line.whole&&!Number.isInteger(quantity))){
-                    alert.textContent=words.checkQuantity;
+                    alert.textContent=line.whole && Number.isFinite(quantity) && !Number.isInteger(quantity)?
+                        wholeUnitMessage(t):words.checkQuantity;
+                    input.setAttribute('aria-invalid','true');
                     input.focus();
                     input.select();
                     return;
