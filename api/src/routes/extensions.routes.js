@@ -1094,6 +1094,8 @@ function updateError(res, error) {
 function respondError(res, error) {
   const status = error.status || error.statusCode;
   const accessMessages = {
+    extension_connector_not_provisioned:
+      'The connector is not linked to this extension version for this branch. Ask an administrator to link it before trying again.',
     extension_access_approval_required:
       'This extension needs administrator approval before it can run.',
     extension_access_not_granted:
