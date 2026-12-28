@@ -64385,6 +64385,90 @@ test('spoken purchase planning keeps rupee suffixes, strict limits and supplier 
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
+test('purchase budget quantity changes preserve other lines, check the cap and order only the reviewed quantities',async()=>{
+ await setMode('ask');
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+ const supplier_id=new ObjectId();
+ await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'Sun Traders',company_name:'Sun Traders'});
+ for(const [name,available_quantity,reorder_point,company_price,extra] of [
+   ['Soap',0,5,60],['Tea',0,4,40],['Milk',1,5,20],['Rice',2,8,30],['Unknown',0,3,null],
+   ['Other',0,5,1,{branch_id:otherBranch}]])
+   await item(name.toUpperCase(),{name,supplier_id,supplier_name:'Sun Traders',available_quantity,reorder_point,company_price,...extra});
+ const snapshot=()=>Promise.all(['items','stocklogs','receivings','transaction','sales'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+ const before=await snapshot(),orders=db.collection('purchase_orders');
+ const start=await ask('What can we restock with 350 rupees?');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const expected={Tea:4,Milk:4,Rice:1,Soap:1,Unknown:0};
+ let review;
+ for(const [question,spend,update,pattern] of [
+   ['Set Milk to 2',290,{Milk:2}],['Add 2 more milk',330,{Milk:4}],
+   ['Reduce Tea by 3',210,{Tea:1}],['Increase Tea by 3',330,{Tea:4}],
+   ['Order 3 less',330,{},/Which product/],['Increase Soap by 1',330,{},/exceeds/],
+   ['Change Tea to 5',330,{},/0 to 4/],['Set Unknown to 2',330,{},/purchase cost/],
+   ['Set Other to 1',330,{},/exact name/],['Remove Soap from the plan',270,{Soap:0}],
+   ['How much is left?',270,{},/80\.00 unallocated/],['Set Rice to 2',300,{Rice:2}],
+   ['Order these',300,{},/Review orders/]
+ ]){
+   review=await follow(question);
+   assert.equal(review.intent,'purchase_budget',question+' '+review.answer);
+   assert.equal(review.scope.budget.limit,35000);
+   assert.equal(review.presentation.stats[1][1],spend.toFixed(2));
+   assert.equal(review.presentation.stats[2][1],(350-spend).toFixed(2));
+   assert.deepEqual(Object.fromEntries(review.presentation.rows.map(([label,,qty])=>[label.split(' · ')[0],qty])),Object.assign(expected,update));
+   if(pattern)assert.match(review.answer,pattern);
+   assert.ok(!review.purchase_review&&!review.action&&!review.proposal&&!review.selection&&!review.budget_selection);
+   assert.equal(await orders.countDocuments(scope),0);
+ }
+ assert.deepEqual(await snapshot(),before);
+ const budget={...review.scope.budget,version:1,snapshot:review.budget_review.snapshot,quantities:review.presentation.rows.map(row=>row[2])};
+ const draft=await post('actions/draft',{type:'purchase_order',payload:{source:'demand',budget}},{status:201});
+ assert.equal(await orders.countDocuments(scope),0);
+ await post('actions/confirm',{token:draft.token});
+ await post('actions/confirm',{token:draft.token},{status:400});
+ const saved=await orders.find(scope).toArray();
+ assert.equal(saved.length,1);
+ assert.equal(saved[0].status,'draft');
+ assert.equal(saved[0].grand_total,300);
+ assert.deepEqual(saved[0].items.map(x=>[x.item_name,x.qty_ordered]),[['Tea',4],['Milk',4],['Rice',2]]);
+ assert.deepEqual(await snapshot(),before);
+});
+
+test('purchase budget quantity changes respect barcodes, duplicate names, supplier lots and stale costs',async()=>{
+ await setMode('ask');
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+ const supplier_id=new ObjectId();
+ await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'East',company_name:'East'});
+ const create=code=>item(code,{name:'Tea',supplier_id,supplier_name:'East',available_quantity:0,reorder_point:6,company_price:10});
+ const first=await create('A100');
+ await create('B200');
+ const plan=await ask('Restock from East within ₹350, packs of 2, minimum 3 per item');
+ const follow=question=>post('ask',{conversation_id:plan.conversation_id,question});
+ assert.match((await follow('Set Tea to 4')).answer,/Several rows/);
+ assert.match((await follow('Set A100 to 3')).answer,/multiples of 2/);
+ assert.match((await follow('Set A100 to 2')).answer,/minimum of 3/);
+ const edited=await follow('Set A100 to 4');
+ assert.equal(edited.scope.budget.supplier,'East');
+ assert.equal(edited.presentation.rows.find(row=>row[0].includes('A100'))[2],4);
+ assert.equal(edited.presentation.rows.find(row=>row[0].includes('B200'))[2],6);
+ await db.collection('items').updateOne({_id:first},{$set:{company_price:11}});
+ const stale=await follow('Increase A100 by 2');
+ assert.match(stale.answer,/changed or expired/);
+ assert.ok(!stale.budget_review&&!stale.presentation&&!stale.action);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('purchase budget quantity guidance keeps manual changes separate from spending and checkout',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('What can we restock with 350 rupees?');
+ for(const question of ["Set Milk to 2","Add 2 more milk","Reduce Tea by 3","Increase Tea by 3","Remove Soap from the plan"]){
+   const r=await post('ask',{question,conversation_id:start.conversation_id});
+   assert.match(r.answer,/Low Stock.*required quantity.*\nAdjust the quantity/,question+' '+r.answer);
+   assert.ok(!r.action&&!r.budget_review&&!r.cash_review&&!r.proposal&&!r.presentation);
+ }
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('purchase budget corrections retain the last limit and supplier pack rules without ordering',async t=>{
   await budgetFixture(t);
   const base=await ask('Restock from Tea Supply within ₹350, packs of 2, minimum 3 per item');

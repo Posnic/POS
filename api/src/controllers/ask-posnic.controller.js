@@ -100,14 +100,16 @@ async function purchasePlanReply(
   question,
   prior,
   conversationId,
-  previous
+  previous,
+  saved = previous
 ) {
   const plan = await require('../services/ai-assist-purchase-budget').plan(
     req,
     model,
     planning,
     question,
-    prior
+    prior,
+    saved
   );
   // Preserve a comparison value, never the live order credential.
   const basis =
@@ -134,12 +136,12 @@ async function purchasePlanReply(
   };
   // A saved report can seed a new plan, but cannot reopen the live editor.
   delete data.budget_review;
-  await platform.saveMessage(
-    req,
-    conversationId,
-    'assistant',
-    basis ? { ...data, budget_basis: basis } : data
-  );
+  delete data.selection;
+  await platform.saveMessage(req, conversationId, 'assistant', {
+    ...data,
+    ...(basis && { budget_basis: basis }),
+    ...(plan.selection && { budget_selection: plan.selection }),
+  });
   if (plan.budget_review && purchaseOrdersAllowed(req, preferences))
     data.budget_review = plan.budget_review;
   await platform.audit(req, 'question', {
@@ -1737,6 +1739,7 @@ class AskPosnicController {
       const budgetRequest = purchasing.matches(question);
       const budgetMeasure = purchasing.budgetMeasure(question);
       const budgetRevision = purchasing.revision(question);
+      const quantityEdit = purchasing.quantityEdit(question);
       const buyOffer =
         /^(?:(?:please|can you|could you|would you)\s+)*buy\s+.+?\bget\s+\w+ free\b/i.test(
           question.trim()
@@ -2289,6 +2292,7 @@ class AskPosnicController {
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
             requireLastMessage:
+              !!quantityEdit ||
               !!budgetRevision ||
               !!budgetMeasure ||
               customerReceipts ||
@@ -2781,7 +2785,10 @@ class AskPosnicController {
       );
       if (defaultTax) return res.json({ type: 'success', data: defaultTax });
       const estimate =
-        !((budgetMeasure || budgetRevision) && followup.intent === 'purchase_budget') &&
+        !(
+          (budgetMeasure || budgetRevision || quantityEdit) &&
+          followup.intent === 'purchase_budget'
+        ) &&
         (await require('../services/ai-assist-price-estimate').fromChat(
           req,
           question,
@@ -2949,7 +2956,7 @@ class AskPosnicController {
       if (
         req.assistAccess.cloud &&
         !purchasing.budgetQuestion(question) &&
-        !(budgetRevision && followup.intent === 'purchase_budget')
+        !((quantityEdit || budgetRevision) && followup.intent === 'purchase_budget')
       ) {
         const revised = await cashSales.reviseFromChat(req, question);
         if (revised) return res.json({ type: 'success', data: revised });
@@ -4031,15 +4038,17 @@ class AskPosnicController {
         }
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'purchase_budget') {
           data.report_guide = 'purchase_budget';
-          data.answer = budgetRevision
-            ? purchasing.revisionGuide(budgetRevision)
-            : budgetMeasure
-              ? budgetMeasure === 'left'
-                ? 'Subtract planned spending from your budget.\nCheck quantities and purchase costs in Low Stock.'
-                : 'In Low Stock, total the required quantities at purchase cost.\nCompare that total with your budget before tax and shipping.'
-              : purchasing.shortfallRequest(question)
-                ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
-                : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
+          data.answer = quantityEdit
+            ? 'In Low Stock, check the product’s required quantity and purchase cost.\nAdjust the quantity within your budget before ordering.'
+            : budgetRevision
+              ? purchasing.revisionGuide(budgetRevision)
+              : budgetMeasure
+                ? budgetMeasure === 'left'
+                  ? 'Subtract planned spending from your budget.\nCheck quantities and purchase costs in Low Stock.'
+                  : 'In Low Stock, total the required quantities at purchase cost.\nCompare that total with your budget before tax and shipping.'
+                : purchasing.shortfallRequest(question)
+                  ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
+                  : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
         }
         if (
           (intent === 'cost_of_goods_sold' ||
@@ -4955,7 +4964,9 @@ class AskPosnicController {
             planning,
             question,
             followup.planning,
-            conversationId
+            conversationId,
+            undefined,
+            priorAnswer
           );
           return res.json({ type: 'success', data });
         }

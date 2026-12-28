@@ -582,6 +582,18 @@ function snapshot(model, lines, limit, code, fast, plan, supplier, lot) {
     .digest('hex');
 }
 
+function validBuy(amount, { qty, unit, r }, lot) {
+  return (
+    Number.isSafeInteger(amount) &&
+    amount >= 0 &&
+    amount <= qty &&
+    (!amount ||
+      ((!lot || (amount >= lot.minimum && amount % lot.multiple === 0)) &&
+        unit &&
+        !!r.supplier_name))
+  );
+}
+
 async function select(model, result, budget) {
   const { limit, currency: code, fast, version, quantities, supplier, lot } = budget || {};
   if (
@@ -616,13 +628,7 @@ async function select(model, result, budget) {
   let left = limit;
   for (const [i, { r, qty, unit }] of lines.entries()) {
     const amount = quantities[i];
-    if (
-      !Number.isSafeInteger(amount) ||
-      amount < 0 ||
-      amount > qty ||
-      (amount && lot && (amount < lot.minimum || amount % lot.multiple)) ||
-      (amount && (!unit || !r.supplier_name))
-    )
+    if (!validBuy(amount, { qty, unit, r }, lot))
       throw Error('Check quantities, suppliers and costs before preparing orders.');
     if (!amount) continue;
     left -= amount * unit;
@@ -633,7 +639,80 @@ async function select(model, result, budget) {
   return selected;
 }
 
-async function plan(req, model, settings, question, prior) {
+function quantityEdit(question) {
+  const text = sentence(question)
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please|actually|instead),? /, '')
+    .replace(/ please$/, '');
+  if (
+    /\b(?:budget|rupees?|inr|dollars?|usd|cost|price|payment|discount|tax)\b|[₹$€£%]/.test(text) ||
+    revision(text)
+  )
+    return;
+  const edit =
+    /^(increase|raise|reduce|decrease|lower|cut|set|change|make) (.+?) (by|to) (\d+)(?: units?)?$/.exec(
+      text
+    );
+  if (edit) {
+    const [, verb, name, how, n] = edit;
+    if (how === 'by' && /^(?:set|change|make)$/.test(verb)) return;
+    return {
+      name: name.replace(/^(?:the )?(?:buy )?quantity (?:of|for) /, ''),
+      amount: Number(n),
+      direction: how === 'to' ? 0 : /^(increase|raise)$/.test(verb) ? 1 : -1,
+    };
+  }
+  const extra = /^(?:add|order|buy) (\d+) (more|less|fewer)(?: (?:of )?(.+))?$/.exec(text);
+  if (extra)
+    return { name: extra[3], amount: Number(extra[1]), direction: extra[2] === 'more' ? 1 : -1 };
+  const remove = /^remove (.+?) from (?:this |the |my )?(?:purchase |restock(?:ing)? )?plan$/.exec(
+    text
+  );
+  if (remove) return { name: remove[1], amount: 0, direction: 0 };
+}
+
+function editBuy(lines, edit, left, lot) {
+  if (!edit.name || /^(?:it|that|this|them)$/.test(edit.name))
+    return { error: 'Which product should change? Include its name or barcode and the quantity.' };
+  const key = (value) =>
+    String(value ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  const matches = lines.filter(({ r }) =>
+    [r.item_name, r.barcode_id].some((v) => key(v) === edit.name)
+  );
+  if (matches.length !== 1)
+    return {
+      error: matches.length
+        ? 'Several rows match. Use the product’s barcode.'
+        : 'Use the exact name or barcode from this plan.',
+    };
+  const line = matches[0];
+  const { buy, qty, unit, r } = line;
+  const amount = edit.direction ? buy + edit.direction * edit.amount : edit.amount;
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > qty)
+    return { error: 'Choose a Buy quantity from 0 to ' + qty + ' for ' + r.item_name + '.' };
+  if (amount && lot && (amount < lot.minimum || amount % lot.multiple))
+    return {
+      error:
+        'Use multiples of ' +
+        lot.multiple +
+        ' with a minimum of ' +
+        lot.minimum +
+        ', or set the quantity to 0.',
+    };
+  if (amount && (!unit || !r.supplier_name))
+    return { error: 'Check the supplier and purchase cost for ' + r.item_name + ' first.' };
+  const balance = left - (amount - buy) * unit;
+  if (balance < 0)
+    return { error: 'That exceeds the budget. Reduce another quantity or raise the limit first.' };
+  line.buy = amount;
+  return { left: balance, summary: r.item_name + ' · Buy ' + amount };
+}
+
+async function plan(req, model, settings, question, prior, saved) {
   const { branchId, licenseId } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch || (prior && prior.branch_id !== String(branchId)))
@@ -642,7 +721,8 @@ async function plan(req, model, settings, question, prior) {
     code = currency.currencyCode;
   const previous = prior?.budget || prior?.pendingBudget;
   const change = previous && revision(question);
-  const rules = lotScope(change ? '' : question, previous);
+  const edit = prior?.budget && quantityEdit(question);
+  const rules = lotScope(change || edit ? '' : question, previous);
   if (!rules)
     return {
       intent: 'clarification',
@@ -711,7 +791,41 @@ async function plan(req, model, settings, question, prior) {
     velocity.test(request.text) ||
     prior?.budget?.fast === true ||
     prior?.pendingBudget?.fast === true;
-  const { lines, left } = allocate(eligible(scoped, fast), limit, currency, lot);
+  const { lines, left: available } = allocate(eligible(scoped, fast), limit, currency, lot);
+  let left = available,
+    adjustment;
+  const gaps = !!prior?.budget && shortfallRequest(question);
+  const current = lines.length
+    ? snapshot(model, lines, limit, code, fast, result.plan, supplier, lot)
+    : null;
+  const basis =
+    current && require('node:crypto').createHash('sha256').update(current).digest('hex');
+  const restore =
+    prior?.edited && (!question || budgetMeasure(question) || shortfallRequest(question));
+  if (edit || restore) {
+    if (
+      !basis ||
+      (saved?.budget_selection?.basis ?? saved?.budget_basis) !== basis ||
+      saved?.presentation?.rows?.length !== lines.length
+    )
+      return clarify(
+        'The plan changed or expired. Request a fresh purchase plan before editing quantities.'
+      );
+    if (prior.edited) {
+      left = limit;
+      for (const [i, line] of lines.entries()) {
+        const amount = saved.budget_selection?.quantities?.[i];
+        if (!validBuy(amount, line, lot) || amount * line.unit > left)
+          return clarify('Refresh the purchase plan before changing quantities.');
+        left -= amount * line.unit;
+        line.buy = amount;
+      }
+    }
+    if (edit) {
+      adjustment = editBuy(lines, edit, left, lot);
+      if (!adjustment.error) left = adjustment.left;
+    }
+  }
   const filter = fast
     ? 'Top sellers among products that need stock, ranked separately by unit. Ties included. '
     : '';
@@ -739,7 +853,9 @@ async function plan(req, model, settings, question, prior) {
   const unassigned = lines.filter((l) => l.buy && !l.r.supplier_name).length;
   const partial = lines.filter((l) => l.buy && l.buy < l.qty).length;
   const measure = prior?.budget && budgetMeasure(question);
-  const gaps = !!prior?.budget && shortfallRequest(question);
+  // Save quantities in allocation order before the read-only shortage view sorts its rows.
+  const edited = !!(restore || edit);
+  const selection = edited || gaps ? { basis, quantities: lines.map((l) => l.buy) } : undefined;
   const outstanding = lines.filter((l) => l.buy < l.need);
   if (gaps) {
     // Keep the complete allocation for reconciliation, but put gaps first.
@@ -759,9 +875,11 @@ async function plan(req, model, settings, question, prior) {
     )
     .join(', ');
   return {
+    selection,
     scope: {
       ...result.plan,
       ...(gaps ? { shortfalls: true } : {}),
+      ...(edited ? { edited: true } : {}),
       branch_id: String(branchId),
       outlet: branch.branch_name,
       budget: {
@@ -776,75 +894,86 @@ async function plan(req, model, settings, question, prior) {
       ? {
           budget_review: {
             version: 1,
-            snapshot: snapshot(model, lines, limit, code, fast, result.plan, supplier, lot),
+            snapshot: current,
             products: lines.map(({ r }) => ({ id: r.item_id, supplier: r.supplier_name })),
           },
         }
       : {}),
     source: 'Outlet purchase costs, tracked stock, synced sales and incoming orders',
     link: '#/purchaseorders',
-    answer: measure
-      ? fundingAnswer(measure, lines, limit, left, code, money, result.excluded)
-      : gaps
-        ? outstanding.length
-          ? (gapSummary.length > 95
-              ? outstanding.length + ' products still short. See the first rows below.'
-              : 'Still short · ' +
-                gapSummary +
-                (outstanding.length > 3 ? ' and ' + (outstanding.length - 3) + ' more' : '')) +
-            '\n' +
-            code +
-            ' ' +
-            money(left) +
-            ' remains. No order was created.'
-          : 'All current needs fit the plan. No order was created.'
-        : compact
-          ? (strict ? capNote.trimEnd() + '\n' : '') +
-            code +
-            ' ' +
-            money(limit - left) +
-            ' of ' +
-            money(limit) +
-            ' planned · ' +
-            money(left) +
-            ' left.\n' +
-            (missing
-              ? 'Check ' + missing + (missing === 1 ? ' missing cost. ' : ' missing costs. ')
-              : '') +
-            supplierNote +
-            'No order was created.'
-          : lotNote +
-            capNote +
-            (supplier ? 'Supplier · ' + supplier + '. ' : '') +
-            filter +
-            (lines.length
-              ? 'Estimated spend ' +
-                code +
-                ' ' +
-                money(limit - left) +
-                ' of ' +
-                money(limit) +
-                '. ' +
-                full +
-                ' fully covered, ' +
-                partial +
-                ' partly funded and ' +
-                (lines.length - full - partial) +
-                ' deferred.'
-              : 'No eligible items need replenishment.') +
-            ' ' +
-            money(left) +
-            ' ' +
-            code +
-            ' remains. No order was created.' +
-            (supplierNote ? ' ' + supplierNote.trimEnd() : '') +
-            (missing
-              ? ' ' +
-                missing +
-                (missing === 1 ? ' item needs' : ' items need') +
-                ' a valid purchase cost.'
-              : '') +
-            (result.excluded ? ' ' + result.excluded + ' invalid stock records excluded.' : ''),
+    answer: adjustment
+      ? adjustment.error
+        ? adjustment.error + '\nPlan unchanged. No order was created.'
+        : adjustment.summary +
+          ' · ' +
+          code +
+          ' ' +
+          money(limit - left) +
+          ' planned · ' +
+          money(left) +
+          ' left.\nNo order was created.'
+      : measure
+        ? fundingAnswer(measure, lines, limit, left, code, money, result.excluded)
+        : gaps
+          ? outstanding.length
+            ? (gapSummary.length > 95
+                ? outstanding.length + ' products still short. See the first rows below.'
+                : 'Still short · ' +
+                  gapSummary +
+                  (outstanding.length > 3 ? ' and ' + (outstanding.length - 3) + ' more' : '')) +
+              '\n' +
+              code +
+              ' ' +
+              money(left) +
+              ' remains. No order was created.'
+            : 'All current needs fit the plan. No order was created.'
+          : compact
+            ? (strict ? capNote.trimEnd() + '\n' : '') +
+              code +
+              ' ' +
+              money(limit - left) +
+              ' of ' +
+              money(limit) +
+              ' planned · ' +
+              money(left) +
+              ' left.\n' +
+              (missing
+                ? 'Check ' + missing + (missing === 1 ? ' missing cost. ' : ' missing costs. ')
+                : '') +
+              supplierNote +
+              'No order was created.'
+            : lotNote +
+              capNote +
+              (supplier ? 'Supplier · ' + supplier + '. ' : '') +
+              filter +
+              (lines.length
+                ? 'Estimated spend ' +
+                  code +
+                  ' ' +
+                  money(limit - left) +
+                  ' of ' +
+                  money(limit) +
+                  '. ' +
+                  full +
+                  ' fully covered, ' +
+                  partial +
+                  ' partly funded and ' +
+                  (lines.length - full - partial) +
+                  ' deferred.'
+                : 'No eligible items need replenishment.') +
+              ' ' +
+              money(left) +
+              ' ' +
+              code +
+              ' remains. No order was created.' +
+              (supplierNote ? ' ' + supplierNote.trimEnd() : '') +
+              (missing
+                ? ' ' +
+                  missing +
+                  (missing === 1 ? ' item needs' : ' items need') +
+                  ' a valid purchase cost.'
+                : '') +
+              (result.excluded ? ' ' + result.excluded + ' invalid stock records excluded.' : ''),
     ...(lines.length
       ? {
           presentation: {
@@ -897,6 +1026,7 @@ module.exports = {
   spendingReply,
   revision,
   revisionGuide,
+  quantityEdit,
   budgetQuestion,
   shortfallRequest,
   budgetMeasure,
