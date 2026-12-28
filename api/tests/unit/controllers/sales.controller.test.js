@@ -953,6 +953,35 @@ describe('SalesController', () => {
       expect(data.list[0]).not.toHaveProperty('items');
     });
 
+    test('counter copy hint stays local to the cashier and register and exposes no identifiers', async () => {
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      const user = adminUser({ _id: VALID_ID });
+      const sale = {
+        _id: VALID_ID, cashregister_id: VALID_BRANCH, created_by_id: VALID_ID,
+        sale_process: 'Add', payment_status: 'Paid',
+      };
+      for (const [patch, register, expected] of [
+        [{}, VALID_BRANCH, true],
+        [{}, '', false],
+        [{ created_by_id: VALID_BRANCH }, VALID_BRANCH, false],
+        [{ sale_process: 'PartialReturn' }, VALID_BRANCH, false],
+        [{ payment_status: 'Unpaid' }, VALID_BRANCH, false],
+        [{ payment_correction_pending: {} }, VALID_BRANCH, false],
+        [{ return_refund_lock: {} }, VALID_BRANCH, false],
+        [{ paid_bill_corrections: [{}] }, VALID_BRANCH, false],
+        [{ captain_transfer_allocation: {} }, VALID_BRANCH, false],
+      ]) {
+        salesService.listSales.mockResolvedValue({ results: [{ ...sale, ...patch }] });
+        const res = mockRes();
+        const query = { ...pickerQuery, counter_copy: 'true', receipt_register: register };
+        await ctrl.getAll(mockReq({ user, query }), res, mockNext());
+        const [entry] = res.json.mock.calls[0][0].data.list;
+        expect(entry.counterCopy).toBe(expected);
+        expect(entry).not.toHaveProperty('created_by_id');
+        expect(entry).not.toHaveProperty('cashregister_id');
+      }
+    });
+
     test('receipt picker exposes only a link indicator for a customer without a name', async () => {
       require('../../../src/services/sales-history-summary').mockResolvedValue({ count: 1, currencies: [] });
       salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
@@ -963,6 +992,7 @@ describe('SalesController', () => {
       await ctrl.getAll(mockReq({ query: pickerQuery }), res, mockNext());
       const [row] = res.json.mock.calls[0][0].data.list;
       expect(row.customer_linked).toBe(true);
+      expect(row).not.toHaveProperty('counterCopy');
       expect(row).not.toHaveProperty('customer_id');
       expect(row).not.toHaveProperty('customer_phone');
     });

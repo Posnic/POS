@@ -148,24 +148,25 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         const action='#receipt-picker .return-items';
         await wait(action);
         await press('Tab');await wait(action+':focus');
-        const panel='#receipt-picker .receipt-payment';
+        const panel='#receipt-picker .receipt-payment',copy='#receipt-picker .preview-copy';
+        const previous=async()=>{await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');};
+        await press('Tab');await wait(copy+':focus');
         await press('Tab');await wait(panel+' summary:focus');await press('Enter');
         await wait(panel+' bdi');
         const tender=await page.$$eval(panel+' bdi',els=>els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
         assert.deepEqual(tender.map(text=>text.match(/[0-9]+/)[0]),['40','100','60']);
         await snap('payment-up');
         // Totals alone cannot supply an original unit rate for a historical copy.
-        await press('Tab');await wait(panel+' .preview-copy:focus');
+        await previous();await wait(copy+':focus');
         const incomplete=page.waitForResponse(res=>new URL(res.url()).pathname==='/sales/keyboard-receipt',
             {timeout:15000});
         await press('Enter');
         assert.equal((await incomplete).status(),409);
         await wait('#saved-receipt [role=alert]:not(:empty)');
         assert.equal(await page.$('#saved-receipt iframe,#saved-receipt .receipt-output:not([hidden])'),null);
-        await press('Escape');await wait(panel+' .preview-copy:focus');
-        await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
-        await wait(panel+' summary:focus');
-        await press('Enter');await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
+        await press('Escape');await wait(copy+':focus');
+        await press('Tab');await wait(panel+' summary:focus');await press('Enter');
+        await previous();await wait(copy+':focus');await previous();
         await wait(action+':focus');await press('Enter');
         await wait('#refund-find:focus');
         assert.equal(await page.$eval('#refund-find',el=>el.value),'uM + f');
@@ -229,6 +230,10 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 console.log('Direct preview restored filtered row, returned receipt shortcut excluded');
             }
             await press('Enter');await wait(panel+' summary');
+            if(index===2){
+                assert.equal(await page.$(copy),null,'Another cashier cannot offer a copy');
+                assert.equal(await page.$('#receipt-picker li > button[aria-keyshortcuts]'),null);
+            }
             await page.focus(panel+' summary');
             const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/sales/keyboard-receipt',
                 {timeout:15000});
@@ -276,7 +281,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                         assert.deepEqual(await page.$$eval(panel+' bdi',els=>els.map(el=>
                             el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632))),values);
                         await snap('payment-recovered');
-                        await press('Tab');await wait(panel+' .preview-copy:focus');await press('Enter');
+                        await previous();await wait(copy+':focus');await press('Enter');
                         await wait('#saved-receipt iframe');
                         await wait('#saved-receipt .receipt-output button');
                         const rendered=await page.$eval('#saved-receipt iframe',el=>el.srcdoc);
@@ -286,7 +291,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                         assert.ok(await page.$eval('#saved-receipt',dialog=>dialog.scrollWidth<=dialog.clientWidth+1));
                         await snap('receipt-copy');
                         await press('Escape');
-                        await wait(panel+' .preview-copy:focus');
+                        await wait(copy+':focus');
                         console.log('Two interrupted tender reads recovered with keyboard, no automatic requests');
                     }finally{
                         if(routeHistory)routeHistory(null);

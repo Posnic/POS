@@ -1229,7 +1229,7 @@
 .modern-sale #receipt-picker h2 { font-size:1.15em; margin:0; }
 .modern-sale #receipt-picker .receipt-preview-key { display:none; }
 @media(min-width:760px) {
-    .modern-sale #receipt-picker:has(li > button[aria-keyshortcuts]:focus-visible) .receipt-preview-key {
+    .modern-sale #receipt-picker:has(li > button[aria-keyshortcuts][aria-expanded=false]:focus-visible) .receipt-preview-key {
         display:inline; font-size:.9em; overflow-wrap:anywhere;
     }
 }
@@ -1251,6 +1251,14 @@
 .modern-sale #receipt-picker small { color:var(--ink); }
 .modern-sale #receipt-picker label { display:grid; gap:4px; min-width:0; }
 .modern-sale #receipt-picker .receipt-lines button { display:block; margin-block-start:8px; min-height:44px; width:100%; text-align:center; }
+.modern-sale #receipt-picker .receipt-row-actions {
+    display:flex; justify-content:flex-end; align-items:stretch; gap:8px; margin-block-end:8px;
+}
+.modern-sale #receipt-picker .receipt-row-actions button {
+    /* Keep Preview under the pointer when the async return check finishes. */
+    flex:none; width:min(11em,calc(50% - 4px)); min-inline-size:0; margin:0; padding-inline:6px;
+    white-space:normal; overflow-wrap:anywhere;
+}
 .modern-sale #receipt-picker .receipt-lines { padding:8px 14px; line-height:1.6; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker .receipt-line {
     display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end; gap:0 12px;

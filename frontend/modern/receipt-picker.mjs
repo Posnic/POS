@@ -45,7 +45,7 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
 }
 
 // Recheck access and tender on each opening. Do not fetch payments for a list.
-function paymentDetails(read,t,format,active,denied,preview){
+function paymentDetails(read,t,format,active,denied,legacyCopy){
     const panel=document.createElement('details');
     panel.className='receipt-payment';
     const label=document.createElement('summary');
@@ -79,15 +79,7 @@ function paymentDetails(read,t,format,active,denied,preview){
                 show(t('lang_cash_received','Cash received'),result.received);
                 show(t('lang_captain_change_to_return','Change to return'),result.change);
             }
-            if(preview && result.copyAvailable){
-                const button=document.createElement('button');
-                button.type='button';
-                button.className='preview-copy';
-                button.setAttribute('aria-haspopup','dialog');
-                button.textContent=t('lang_receipt_preview','Receipt preview');
-                button.onclick=()=>{if(live())preview();};
-                body.append(button);
-            }
+            if(legacyCopy && result.copyAvailable)body.append(legacyCopy);
         }catch(reason){
             // A revoked history permission invalidates the entire open list,
             // even if the cashier collapsed this payment during the request.
@@ -246,7 +238,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 else{
                     // A shortcut on the focused row only opens a checked preview.
                     // Eligibility and the document itself are read on demand.
-                    if(previewCopy && !returned && paymentFor?.(sale)){
+                    if(previewCopy && sale.counterCopy===true && !returned && paymentFor?.(sale)){
                         copies.set(button,sale);
                         button.setAttribute('aria-keyshortcuts','Control+p Meta+p');
                         button.title=copyHint;
@@ -353,18 +345,35 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 };
                                 detail.append(history);
                             }
-                            // Reveal the start of the receipt, even on the last row. A slow
-                            // response must not pull the cashier back to a previous receipt.
-                            if(document.activeElement===button)
-                                (detail.querySelector('[data-match]') || detail.firstElementChild)?.scrollIntoView({block:'nearest'});
-                            if(full)return;
                             const read=!returned && paymentFor?.(record);
+                            let actions;
                             if(read){
-                                disclosure=paymentDetails(read,t,value=>amount(record,value),
-                                    ()=>seq===request && version===current && dialog.open,denied,
-                                    previewCopy && (()=>previewCopy(record,denied)));
+                                const active=()=>seq===request && version===current && dialog.open;
+                                const copy=previewCopy && document.createElement('button');
+                                if(copy){
+                                    copy.type='button';
+                                    copy.className='preview-copy';
+                                    copy.setAttribute('aria-haspopup','dialog');
+                                    copy.textContent=t('lang_receipt_preview','Receipt preview');
+                                    copy.onclick=()=>{if(active())previewCopy(record,denied);};
+                                    if(record.counterCopy===true){
+                                        actions=document.createElement('div');
+                                        actions.className='receipt-row-actions';
+                                        actions.append(copy);
+                                        detail.prepend(actions);
+                                    }
+                                }
+                                // Older servers signal copy availability only after a tender read.
+                                disclosure=paymentDetails(read,t,value=>amount(record,value),active,denied,
+                                    record.counterCopy===undefined && copy);
                                 detail.append(disclosure);
                             }
+                            const reveal=()=>{
+                                if(document.activeElement===button)
+                                    (detail.querySelector('[data-match]') || detail.firstElementChild)?.scrollIntoView({block:'nearest'});
+                            };
+                            reveal();
+                            if(full)return;
                             // A failed optional return check never hides a readable receipt.
                             if(returnAction){
                                 const start=await returnAction(record,term).catch(()=>null);
@@ -375,7 +384,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 action.setAttribute('aria-haspopup','dialog');
                                 action.textContent=t('lang_modern_return_items','Return items');
                                 action.onclick=start;
-                                detail.insertBefore(action,disclosure);
+                                if(actions)actions.prepend(action);
+                                else detail.insertBefore(action,disclosure);
                             }
                         }catch(reason){
                             if(!dialog.open || version!==current || denied(reason) || seq!==request)return;

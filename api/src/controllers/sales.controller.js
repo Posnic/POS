@@ -1705,6 +1705,15 @@ class SalesController extends BaseController {
       if (picker) {
         const { row, lines, returnedMatches } = require('../helpers/receipt-picker');
         payload.list = list.map(row);
+        if (req.query.counter_copy === 'true') {
+          const { counterCopyCandidate } = require('../helpers/receipt-picker');
+          const byId = new Map(docs.filter(Boolean).map((doc) => [String(doc._id), doc]));
+          for (const entry of payload.list) {
+            entry.counterCopy = counterCopyCandidate(
+              byId.get(String(entry._id)), req.user?._id, req.query.receipt_register
+            );
+          }
+        }
         if (
           req.query.receipt_id &&
           payload.list.length === 1 &&

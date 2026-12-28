@@ -522,7 +522,7 @@ module.exports=async function checkout(page,db,session){
             await shot('review-split');
             const copy=process.argv.includes('--revoke-copy');
             if(copy){
-                await tabTo(panel+' .preview-copy');await press('Enter');
+                await page.click('#receipt-picker .preview-copy');
                 await wait('#saved-receipt iframe');
                 await wait('#saved-receipt .receipt-output button');
                 await page.evaluate(()=>{

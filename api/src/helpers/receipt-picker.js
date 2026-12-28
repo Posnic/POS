@@ -63,6 +63,17 @@ function customerLink({ customer_name, customer_id }) {
     : {};
 }
 
+// A visibility hint for counter history only. Never return staff or register
+// identifiers. The copy endpoint must still authorize and reconcile the sale.
+function counterCopyCandidate(sale, operator, register) {
+  return !!operator && !!sale && String(sale.created_by_id) === String(operator) &&
+    String(sale.cashregister_id ?? '') === String(register ?? '') &&
+    ['Add', 'Edit'].includes(sale.sale_process) && sale.payment_status === 'Paid' &&
+    !sale.captain_transfer_allocation && sale.payment_correction_pending === undefined &&
+    sale.return_refund_lock === undefined && !sale.return_refund_transactions?.length &&
+    !sale.paid_bill_corrections?.length;
+}
+
 function row({
   _id,
   sales_id,
@@ -188,4 +199,4 @@ function copyDocument(sale, branch, payments) {
   return data;
 }
 
-module.exports = { criteria, row, lines, returnedMatches, customerLink, copyDocument };
+module.exports = { criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate };

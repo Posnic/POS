@@ -168,7 +168,8 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
             };
         },true);
     });
-    await press('Tab');await wait(payment+' .preview-copy:focus');await press('Enter');
+    const copy='#receipt-picker .preview-copy';
+    await chord('Shift','Tab');await wait(copy+':focus');await press('Enter');
     await wait('#saved-receipt iframe');
     await wait('#saved-receipt .receipt-output button');
     const html=await page.$eval('#saved-receipt iframe',el=>el.srcdoc);
@@ -187,7 +188,7 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     assert.match(printed,/96[.]00/);
     console.log('One checked historical print dialog, customer copy INR 96');
     await press('Escape');
-    await wait(payment+' .preview-copy:focus');
+    await wait(copy+':focus');
     await page.focus('#receipt-picker li:only-child > button');
     await press('Enter');
     assert.equal(await page.$eval(focusedRow,el=>el.getAttribute('aria-expanded')),'false');
@@ -209,6 +210,42 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
         console.log('Focused receipt shortcut, held key ignored, no dispatch, collapsed row restored');
     }finally{page.off('request',countRead);}
     await press('Escape');
+    for(const [layout,width] of [['grid',1024],['modern',360]]){
+        await page.setViewport({width,height:768});
+        await page.select('.layout-choice',layout);
+        await page.waitForFunction(value=>document.querySelector('.layout-choice').value===value,{},layout);
+        const menu=await page.$eval('#browse-receipts',button=>button.closest('details')?.classList[0]);
+        if(menu)await page.tap('.'+menu+' summary');
+        await wait('#browse-receipts');await page.tap('#browse-receipts');
+        const row='#receipt-picker li:only-child > button';
+        await wait(row);
+        reads=0;
+        page.on('request',countRead);
+        try{
+            await page.tap(row);
+            await wait(copy);await wait('#receipt-picker .return-items');
+            assert.equal(reads,0);
+            assert.equal(await page.$(payment+'[open]'),null);
+            const bounds=await page.$$eval('#receipt-picker .receipt-row-actions button',buttons=>buttons.map(button=>{
+                const {x,y,width,height}=button.getBoundingClientRect();
+                return {x,y,width,height,fit:button.scrollWidth<=button.clientWidth+1};
+            }));
+            assert.equal(bounds.length,2);
+            assert.equal(bounds[0].height,bounds[1].height);
+            assert.ok(bounds.every(b=>b.fit && b.height>=44 && b.width>=44));
+            assert.ok(bounds[0].x+bounds[0].width<=bounds[1].x);
+            assert.ok(await page.$eval('#receipt-picker',el=>el.scrollWidth<=el.clientWidth+1));
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/copy-'+layout+'.png'});
+            await page.tap(copy);
+            await wait('#saved-receipt iframe');await wait('#saved-receipt .receipt-output .primary');
+            assert.equal(reads,1);
+            assert.equal(await page.evaluate(()=>window.printedCopies.length),1);
+            await page.tap('#saved-receipt button[autofocus]');
+            await wait('#receipt-picker .receipt-row-actions');
+            await press('Escape');
+            console.log('Tap preview',layout,width,'one read, no automatic print',bounds);
+        }finally{page.off('request',countRead);}
+    }
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     assert.equal(Number(sales[0].sales_total),96);
