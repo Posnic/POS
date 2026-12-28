@@ -517,7 +517,9 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   app.reportExport.csv('#registerreport_new', {filename:'test'});
   const lines = (await file.text()).split(/\r?\n/).filter(line => line.includes(','));
   assert.match(lines[0], /Counted,Difference,Card/i);
-  assert.match(lines[4], /Currency not recorded 138\.00/);
+  assert.equal((lines[4].match(/Currency not recorded/g) || []).length, 1);
+  assert.match(lines[4], /100\.00,138\.00,136\.50,-1\.50,30\.00$/);
+  assert.equal($('#view_registerreport tbody tr:last a').text(), 'Test');
   assert.doesNotMatch(lines[4], /INR/);
   assert.match(lines[1], /INR 138\.00,INR 136\.50,INR -1\.50,INR 30\.00$/);
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
