@@ -34,6 +34,7 @@ test.each(keys)(
       'productRevenue',
       'productMargin',
       'negativeProductMargin',
+      'zeroTaxSales',
       'productProfit',
       'productLoss',
       'slow',

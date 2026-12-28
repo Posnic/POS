@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const financial = Object.freeze([
   'product_margin',
   'negative_product_margin',
+  'zero_tax_sales',
   'product_loss',
   'product_revenue',
   'product_profit',

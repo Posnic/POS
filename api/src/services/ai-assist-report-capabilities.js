@@ -313,6 +313,12 @@ const reportCapabilities = {
     description:
       'Identify underperforming branches using the lowest recorded sales revenue during the period. Compare assigned outlets within each receipt currency. No profit, growth, or target comparison.',
   },
+  zeroTaxSales: {
+    intent: 'zero_tax_sales',
+    ...rankingControls({ link: false }),
+    description:
+      'Products sold with zero recorded tax. Count positive-value receipt lines by product and currency. Not a determination of tax exemption or total tax payable.',
+  },
   negativeProductMargin: {
     intent: 'negative_product_margin',
     ...rankingControls({ link: false }),

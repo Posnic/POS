@@ -1019,6 +1019,39 @@ function combinedSales(question) {
   );
 }
 
+// A recorded zero is a property of a sale line, not a catalog tax rule.
+function zeroTaxSales(question) {
+  const subject = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please )?(?:(?:show|list|find|give)(?: me)?|which|what|are|were|have|did) /, '')
+    .replace(/^(?:any |all )?(?:of )?(?:my |our |the )?/, '')
+    .replace(
+      / (?:for |in )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|last \d+ days?)$/,
+      ''
+    );
+  const goods = '(?:products?|items?|skus?)';
+  const zero =
+    '(?:(?:tax|gst|vat)[ -]free|without (?:any )?(?:tax|gst|vat)|with (?:no|zero|0%?) (?:tax|gst|vat))';
+  return new RegExp(
+    '^(?:' +
+      goods +
+      ' (?:(?:were |are |been )?sold|sell) ' +
+      zero +
+      '|' +
+      zero +
+      ' ' +
+      goods +
+      ' (?:sales|sold)|' +
+      goods +
+      ' sales ' +
+      zero +
+      ')$'
+  ).test(subject);
+}
+
 // An amount, a share of total profit and a return on cost can all rank
 // different products first. Only revenue-based ratios use the margin report.
 function negativeMarginRequest(text) {
@@ -1519,6 +1552,7 @@ module.exports = {
   salesActivity,
   unresolvedQuantity,
   quantityLeaderScope,
+  zeroTaxSales,
   productProfitRatio,
   revenueRanking,
   tradingWindow,

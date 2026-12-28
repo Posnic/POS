@@ -150,7 +150,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -79084,7 +79084,7 @@ test('receipt trends follow live staff grants in discovery, execution and saved 
 test('ranking discovery tracks grants across all API versions and aggregate sections',async()=>{
   const auth={bearer:staffToken};
   const summaries=['items','categories','salesByTender','performance'];
-  const products=['slow','unsold','productRevenue','productProfit','productMargin','negativeProductMargin','productLoss','stockHealth'];
+  const products=['slow','unsold','productRevenue','productProfit','productMargin','negativeProductMargin','zeroTaxSales','productLoss','stockHealth'];
   const tracked=[...summaries,...products,'lowStock','total'];
   const proof=[];
   for(const [financial,sales,item] of [[true,true,true],[true,true,false],[true,false,true],[false,true,true],[true,true,true]]){
@@ -84028,22 +84028,109 @@ test('Negative product margins use period revenue and recorded cost per product,
   const r=await ask(q);assert.equal(r.intent,'clarification',q+' '+r.answer);
   assert.ok(!r.ranking_export&&!r.presentations);
  }
- if(process.env.NEGATIVE_MARGIN_WEB){
+ if(process.env.NEGATIVE_MARGIN_WEB)await verifyFilteredProductChart(t,process.env.NEGATIVE_MARGIN_WEB,questions[0],'margin',(bars,csv)=>{
+   assert.deepEqual(bars,['Tea\n-25%','Coffee\n-2%']);
+   assert.match(csv,/Gross margin \(%\)/);
+   assert.match(csv,/Tea.*-25/);
+   assert.match(csv,/Coffee.*-2/);
+   assert.doesNotMatch(csv,/Gift|Elsewhere|Old|Milk|Blend/);
+ });
+ cloud=false;subscriptionState='community';
+ const local=await ask(questions[0]);
+ assert.ok(!local.ranking_export&&!local.presentations);
+ assert.doesNotMatch(local.answer,/Tea|Coffee|INR|Net profit margin/);
+ if(process.env.NEGATIVE_MARGIN_WEB)fs.writeFileSync(path.join(process.env.NEGATIVE_MARGIN_WEB,'community.json'),JSON.stringify({answer:local.answer,intent:local.intent}));
+ assert.deepEqual(await sales.find({}).toArray(),before);
+});
+
+test('Zero-tax results never reuse an export after receipt tax changes',async()=>{
+ const sales=db.collection('sales');
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+  items:[{item_id:'tea',item_name:'Tea',item_quantity:1,total_amount:30,tax_amount:0}]};
+ const {insertedId}=await sales.insertOne(bill);
+ const q='Which items sold without tax today?';
+ const r=await ask(q);
+ assert.equal(r.intent,'zero_tax_sales');
+ const query={intent:r.intent,report_branch:String(branch),from:r.scope.from,to:r.scope.to,check:r.ranking_export.check};
+ await sales.updateOne({_id:insertedId},{$set:{'items.0.tax_amount':2}});
+ await post('reports/product-ranking',query,{status:409});
+ const current=await ask(q);
+ assert.equal(current.intent,'zero_tax_sales');
+ assert.deepEqual(current.presentations,[]);
+ assert.match(current.answer,/No qualifying sales with zero recorded tax/i);
+ assert.ok(!current.ranking_export);
+});
+
+test('Zero-tax sale lines separate recorded amounts from tax payable and catalog exemptions',async t=>{
+ const sales=db.collection('sales');
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};
+ const line=(name,units,amount,tax)=>({item_id:name,item_name:name,item_quantity:units,total_amount:amount,tax_amount:tax});
+ const milk=line('Milk',2,60,0);
+ await sales.insertMany([
+  {...bill,items:[milk,line('Coffee',1,59,9),line('Sample',1,0,0),line('No data',2,45,null),line('Unclear',1,60,'unknown'),line('Milk',2,60,null)]},
+  {...bill,items:[line('Milk',1,35,5),line('Tea',1,20,'0.00')]},
+  {...bill,items:[line('Milk',1,30,0)]},
+  {...bill,date:new Date('2010-01-01'),items:[line('Old',1,300,0)]},
+  ...[{branch_id:otherBranch},{license:new ObjectId()},{training:true},{deleted:true},{sale_process:'FullReturn'}]
+    .map(extra=>({...bill,...extra,items:[line('Hidden',1,999,0)]}))
+ ]);
+ const before=await sales.find({}).toArray();
+ const expected=[['Milk',3,90],['Tea',1,20]];
+ const questions=['Are any of my products sold tax free?','Which items sold without tax today?',
+  'Show tax-free product sales today','List products sold with zero tax today'];
+ for(const question of questions){
+  const r=await ask(question);
+  assert.equal(r.intent,'zero_tax_sales',question+' '+r.answer);
+  assert.match(r.answer,/zero recorded tax/i);
+  assert.doesNotMatch(r.answer,/tax payable|tax.exempt products/i);
+  const view=r.presentations[0];
+  assert.deepEqual(view.rows,expected);
+  assert.match(view.note,/incomplete receipt data for 3 products/);
+  const saved=(await call(assistant+'history/'+r.conversation_id)).messages.at(-1).payload;
+  assert.deepEqual(saved.presentations[0].rows,expected);
+  const request={intent:r.intent,report_branch:String(branch),from:r.scope.from,to:r.scope.to,check:r.ranking_export.check};
+  const csv=await post('reports/product-ranking',request);
+  assert.deepEqual(csv.rows,expected.map(row=>['INR',...row]));
+  await post('reports/product-ranking',request,{bearer:staffToken,status:403});
+  if(question===questions[0]){
+   const previous=await post('ask',{question:'yesterday',conversation_id:r.conversation_id});
+   assert.equal(previous.intent,'zero_tax_sales');
+   assert.deepEqual(previous.presentations,[]);
+  }
+ }
+ await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
+ for(const q of ['How much tax do I owe today?','Set tax on Milk to zero','How do I sell items without tax?','Which products are configured as tax exempt?']){
+  assert.notEqual(require('../../src/services/ask-posnic.service').intentFrom(q),'zero_tax_sales',q);
+ }
+ if(process.env.ZERO_TAX_WEB)await verifyFilteredProductChart(t,process.env.ZERO_TAX_WEB,questions[0],'recorded-tax',(bars,csv)=>{
+   assert.deepEqual(bars,['Milk\n90.00','Tea\n20.00']);
+   assert.match(csv,/"INR","Milk","3","90"/);
+   assert.match(csv,/"INR","Tea","1","20"/);
+   assert.doesNotMatch(csv,/Hidden|Unclear|Sample|Coffee|No data|Old/);
+ });
+ cloud=false;subscriptionState='community';
+ const local=await ask(questions[0]);
+ assert.match(local.answer,/Posnic Cloud/);
+ assert.ok(!local.ranking_export&&!local.presentations);
+ assert.deepEqual(await sales.find({}).toArray(),before);
+});
+
+async function verifyFilteredProductChart(t,output,question,label,verify){
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
   t.after(()=>browser.close());
   for(const width of [320,768,1440]){
    const page=await browser.newPage();
    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850,isMobile:width<1024,hasTouch:width<1024},
     {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
-   await page.type('#ai-assist-chat form textarea',questions[0]);await page.keyboard.press('Enter');
+   await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
    await page.waitForSelector('.assist-ranking-download button',{timeout:12000});
    const card=await page.waitForSelector('.assist-business-report');
    await card.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
    await card.$eval('[data-display="chart"]',el=>el.click());
    const bars=await card.$$eval('.assist-bar-row',nodes=>nodes.map(n=>n.innerText));
-   await page.screenshot({path:path.join(process.env.NEGATIVE_MARGIN_WEB,width+'-margin.png')});
-   assert.deepEqual(bars,['Tea\n-25%','Coffee\n-2%']);
-   const dir=path.join(process.env.NEGATIVE_MARGIN_WEB,String(width));
+   await page.screenshot({path:path.join(output,width+'-'+label+'.png')});
+
+   const dir=path.join(output,String(width));
    fs.mkdirSync(dir);
    const client=await page.createCDPSession();
    await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
@@ -84055,18 +84142,8 @@ test('Negative product margins use period revenue and recorded cost per product,
    const files=fs.readdirSync(dir).filter(f=>f.endsWith('.csv'));
    assert.equal(files.length,1);
    const csv=fs.readFileSync(path.join(dir,files[0]),'utf8');
-   assert.match(csv,/Gross margin \(%\)/);
-   assert.match(csv,/Tea.*-25/);
-   assert.match(csv,/Coffee.*-2/);
-   assert.doesNotMatch(csv,/Gift|Elsewhere|Old|Milk|Blend/);
+   verify(bars,csv);
    assert.deepEqual(errors,[]);
    await page.close();
   }
  }
- cloud=false;subscriptionState='community';
- const local=await ask(questions[0]);
- assert.ok(!local.ranking_export&&!local.presentations);
- assert.doesNotMatch(local.answer,/Tea|Coffee|INR|Net profit margin/);
- if(process.env.NEGATIVE_MARGIN_WEB)fs.writeFileSync(path.join(process.env.NEGATIVE_MARGIN_WEB,'community.json'),JSON.stringify({answer:local.answer,intent:local.intent}));
- assert.deepEqual(await sales.find({}).toArray(),before);
-});

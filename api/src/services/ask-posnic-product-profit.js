@@ -41,7 +41,8 @@ function reconciledReturn() {
 }
 
 async function productProfit(model, range, period, intent = 'product_profit', exportGroups) {
-  const revenueOnly = intent === 'product_revenue';
+  const zeroTax = intent === 'zero_tax_sales';
+  const revenueOnly = zeroTax || intent === 'product_revenue';
   const opportunities = intent === 'profit_opportunities';
   const gap = { $subtract: ['$cost', { $subtract: ['$amount', '$tax'] }] };
   const below = { $gt: [gap, 0] };
@@ -49,7 +50,9 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   const margin = negativeMargin || intent === 'product_margin';
   const losses = intent === 'product_loss';
   const title = revenueOnly
-    ? 'Product revenue before tax'
+    ? zeroTax
+      ? 'Sales with zero recorded tax'
+      : 'Product revenue before tax'
     : margin
       ? negativeMargin
         ? 'Negative product gross margins'
@@ -181,9 +184,18 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
           },
         },
       },
+      // Filter before grouping. The same product can occur on both taxed
+      // and untaxed lines. Keep unknown amounts separate for coverage.
+      ...(zeroTax
+        ? [{ $match: { $or: [{ complete: false }, { tax: 0, amount: { $gt: 0 } }] } }]
+        : []),
       {
         $group: {
-          _id: { code: '$code', id: { $toString: '$product' } },
+          _id: {
+            code: '$code',
+            id: { $toString: '$product' },
+            ...(zeroTax ? { verified: '$complete' } : {}),
+          },
           label: { $max: '$label' },
           sku: { $max: '$items.item_sku' },
           firstSku: { $min: '$items.item_sku' },
@@ -326,11 +338,16 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
         zeroRevenue: group.zeroRevenue,
       });
     const rows = ranked.slice(0, 500);
-    const coverage = group.incomplete
-      ? group.incomplete +
-        (group.incomplete === 1 ? ' product has' : ' products have') +
-        ' incomplete or unallocated receipt data and cannot be ranked.'
-      : '';
+    const coverage =
+      zeroTax && group.incomplete
+        ? 'Excluded incomplete receipt data for ' +
+          group.incomplete +
+          (group.incomplete === 1 ? ' product.' : ' products.')
+        : group.incomplete
+          ? group.incomplete +
+            (group.incomplete === 1 ? ' product has' : ' products have') +
+            ' incomplete or unallocated receipt data and cannot be ranked.'
+          : '';
     const coverageLabel =
       rows.length < group.count
         ? 'Top ' + rows.length + ' of ' + group.count + ' products'
@@ -355,7 +372,9 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
         coverageLabel + ' for ' + period.replace(/_/g, ' ') + '.',
         coverage,
         group.zeroRevenue ? group.zeroRevenue + ' excluded for zero revenue.' : '',
-        'Revenue excludes tax and includes line discounts.',
+        zeroTax
+          ? 'Only positive-value sales with an explicit zero tax amount. This does not establish tax exemption.'
+          : 'Revenue excludes tax and includes line discounts.',
         group.incomplete
           ? 'Check missing ' +
             (revenueOnly ? 'line amounts' : 'costs') +
@@ -366,7 +385,19 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
         .join(' '),
     });
     const label = currency || 'Outlet currency';
-    if (negativeMargin) {
+    if (zeroTax) {
+      summaries.push(
+        group.count
+          ? label +
+              ' · ' +
+              group.count +
+              (group.count === 1 ? ' product sold' : ' products sold') +
+              ' with zero recorded tax for ' +
+              period.replace(/_/g, ' ') +
+              '.'
+          : 'No verified sales with zero recorded tax in ' + label + '.'
+      );
+    } else if (negativeMargin) {
       summaries.push(
         group.count
           ? label +
@@ -422,7 +453,11 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   return {
     answer:
       summaries.join(' ') ||
-      'No qualifying sale lines were recorded for ' + period.replace(/_/g, ' ') + '.',
+      (zeroTax
+        ? 'No qualifying sales with zero recorded tax for '
+        : 'No qualifying sale lines were recorded for ') +
+        period.replace(/_/g, ' ') +
+        '.',
     ...(losses
       ? {
           needsAttention: [...currencies.values()].some(
