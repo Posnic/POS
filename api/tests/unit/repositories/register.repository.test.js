@@ -437,9 +437,11 @@ describe('RegisterRepository', () => {
 
   describe('registerInOutDetail', () => {
     test('pushes cash detail', async () => {
+      col.findOne.mockResolvedValue({ _id: FAKE_ID });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerInOutDetail({
         cash_register_id: FAKE_ID,
+        movement_id: 'test-deposit-01',
         in_amount: '50',
         out_amount: '20',
         in_description: 'Deposit',
@@ -460,12 +462,18 @@ describe('RegisterRepository', () => {
   });
 
   describe('deleteCashInOut', () => {
-    test('unsets and pulls entry', async () => {
+    test('removes one entry atomically without an intermediate hole', async () => {
+      const entries = [{ cashin_amount: 1 }, { cashin_amount: 2 }];
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, cashInOutDetail: entries });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.deleteCashInOut({ register_id: FAKE_ID, index: 0 });
       expect(r.status).toBe(true);
       expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_CASH_ENTRY_DELETED);
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
+      expect(col.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ cashInOutDetail: { $eq: entries } }),
+        { $set: { cashInOutDetail: [entries[1]] }, $currentDate: { updated_date: true } }
+      );
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
@@ -651,7 +659,7 @@ describe('RegisterRepository', () => {
 
   describe('registerCountedAmount', () => {
     test('pushes new counted amount', async () => {
-      col.findOne.mockResolvedValue(null);
+      col.findOne.mockResolvedValue({ _id: FAKE_ID });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -666,7 +674,8 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      const countedAmount = [{ paymenttype: 'cash', value: 100 }];
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -675,8 +684,8 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), 'countedAmount.paymenttype': 'Cash' }),
-        expect.objectContaining({ $set: expect.any(Object) })
+        expect.objectContaining({ _id: expect.anything(), countedAmount: { $eq: countedAmount } }),
+        expect.objectContaining({ $set: { 'countedAmount.0.value': 500 } })
       );
     });
     test('returns error on exception', async () => {

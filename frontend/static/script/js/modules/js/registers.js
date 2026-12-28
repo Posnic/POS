@@ -784,7 +784,7 @@ PosnicPro.registers = {
             $('#cash_button_amount').val('');
             $('#cash_button_note').val('');
         });
-        if (outAmount > parseInt($('#expected_cash_amount').html())) {
+        if (outAmount > parseFloat($('#expected_cash_amount').html())) {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_cash_till_does_not_have_enough_funds', 'The cash till does not have enough funds.'));
             return false;
         } else {
@@ -795,6 +795,16 @@ PosnicPro.registers = {
                 out_description: outAmountDescription,
                 cash_register_id: $('#reg_upd_id').val()
             };
+            const register = PosnicPro.registers;
+            if (register.movementPending) return false;
+            const signature = JSON.stringify(inOutAmountType);
+            if (register.movementSignature !== signature) {
+                register.movementKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    byte => byte.toString(16).padStart(2, '0')).join('');
+                register.movementSignature = signature;
+            }
+            inOutAmountType.movement_id = register.movementKey;
+            register.movementPending = true;
             var method = 'POST';
             var url = 'registers/registerInDetail';
             var params = {
@@ -803,7 +813,10 @@ PosnicPro.registers = {
                 data: JSON.stringify(Object.assign(inOutAmountType))
             };
             PosnicPro.request(params, function (response) {
+                register.movementPending = false;
                 if (response.type === 'success') {
+                    register.movementSignature = null;
+                    register.movementKey = null;
                     var savedInAmount = parseFloat(inAmount) || 0;
                     var savedOutAmount = parseFloat(outAmount) || 0;
                     var currency = PosnicPro.local.get('currencySign');
@@ -871,6 +884,7 @@ PosnicPro.registers = {
                     }
                 }
             }, function (xhr) {
+                register.movementPending = false;
                 var response = jQuery.parseJSON(xhr.responseText);
                 PosnicPro.alert(response.type, response.message);
             });
