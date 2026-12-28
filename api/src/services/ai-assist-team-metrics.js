@@ -43,11 +43,13 @@ function comparisonSummary(rows, metric, clocked) {
   const lines = visible.map(([name, code, , , average, , daily, hour]) => {
     const prefix = name + ' · ' + code + ' ';
     if (metric === 'average') return prefix + average + ' average bill';
-    const rate = clocked
-      ? hour === '—'
+    const value = clocked ? hour : daily;
+    const rate =
+      value === '—'
         ? 'hourly rate unavailable'
-        : hour + ' bills per clocked hour'
-      : daily + ' bills per selling day';
+        : value +
+          (value === '1.00' ? ' bill per ' : ' bills per ') +
+          (clocked ? 'clocked hour' : 'selling day');
     if (metric === 'day' || metric === 'hour') return name + ' (' + code + ') · ' + rate;
     return prefix + average + ' average · ' + rate;
   });

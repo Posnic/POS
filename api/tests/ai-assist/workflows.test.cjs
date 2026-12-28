@@ -55852,6 +55852,7 @@ test('cashier comparisons reconcile discounted bills and active outlet days by c
     assert.deepEqual(actual.presentation.rows,runs[2].reply.presentation.rows);
     assert.match(actual.answer,/Mira.*1.50.*selling day/);
     assert.match(actual.answer,/Ravi.*2.00.*selling day/);
+    assert.match(actual.answer,/Ravi .*KWD.*1\.00 bill per selling day/);
     assert.ok(actual.answer.split('\n').length<=3);
     await post('ask',{question:q},{bearer:staffToken,status:403});
   }
@@ -55862,6 +55863,12 @@ test('cashier comparisons reconcile discounted bills and active outlet days by c
     assert.match(actual.answer,/Ravi.*INR 60.01/);
     assert.match(actual.answer,/Ravi.*KWD 1.235/);
   }
+  const daily=await ask(dailyQuestions[0]);
+  const filtered=await post('ask',{conversation_id:daily.conversation_id,question:'Just Mira'});
+  assert.deepEqual(filtered.presentation?.rows,[runs[2].reply.presentation.rows[0]],filtered.answer);
+  const allDaily=await post('ask',{conversation_id:filtered.conversation_id,question:'All time'});
+  assert.equal(allDaily.presentation?.columns.at(-1),'Bills per day',allDaily.answer);
+  assert.equal(allDaily.period,'all_time');
   const byHour=await ask('How many bills did each cashier process per hour last month?');
   assert.deepEqual(byHour.presentation?.rows,timed[0].reply.presentation.rows,byHour.answer);
   assert.match(byHour.answer,/Mira.*0.50.*hour/);
