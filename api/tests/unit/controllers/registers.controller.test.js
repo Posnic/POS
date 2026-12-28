@@ -166,6 +166,13 @@ beforeEach(() => {
 // setRequestContext — branch fetch from DB when user.branch_name is absent
 // =============================================================================
 
+test('each request gets a separate register model and service', () => {
+  const left = ctrl.forRequest();
+  const right = ctrl.forRequest();
+  expect(left.registerModel).not.toBe(right.registerModel);
+  expect(left.service).not.toBe(right.service);
+});
+
 describe('setRequestContext (internal helper)', () => {
   test('fetches branch_name from branchesService when user has no branch_name', async () => {
     ctrl.service.getDataChanges = jest.fn().mockResolvedValue({ status: true, data: [] });

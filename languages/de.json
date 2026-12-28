@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Prüfen Sie vor einem erneuten Versuch die Bargeldbewegungen.",
+  "lang_read_only": "Nur lesen",
   "lang_invoice_caption": "Vielen Dank für Ihren Einkauf! Hier ist Ihre Rechnung.",
   "lang_invoice_attachment": "PDF-Anhang",
   "lang_invoice_pdf_link": "PDF-Downloadlink",

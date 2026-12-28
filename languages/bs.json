@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Prije novog pokušaja provjerite gotovinske transakcije.",
+  "lang_read_only": "Samo za čitanje",
   "lang_invoice_caption": "Hvala na kupovini! Ovo je vaš račun.",
   "lang_invoice_attachment": "PDF prilog",
   "lang_invoice_pdf_link": "Link za preuzimanje PDF-a",

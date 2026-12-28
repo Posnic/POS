@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Tarkista käteistapahtumat ennen uutta yritystä.",
+  "lang_read_only": "Vain luettavaksi",
   "lang_invoice_caption": "Kiitos ostoksestasi! Tässä on laskusi.",
   "lang_invoice_attachment": "PDF-liite",
   "lang_invoice_pdf_link": "PDF-latauslinkki",

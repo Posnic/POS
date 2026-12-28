@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Enne uuesti proovimist kontrollige sularaha liikumisi.",
+  "lang_read_only": "Ainult lugeda",
   "lang_invoice_caption": "Täname ostu eest! Siin on teie arve.",
   "lang_invoice_attachment": "PDF-manus",
   "lang_invoice_pdf_link": "PDF-i allalaadimislink",

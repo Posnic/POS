@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "फिर कोशिश करने से पहले नकद लेनदेन देखें।",
+  "lang_read_only": "सिर्फ पढ़ने के लिए",
   "lang_invoice_caption": "खरीदारी के लिए धन्यवाद! यह रहा आपका बिल।",
   "lang_invoice_attachment": "संलग्न PDF",
   "lang_invoice_pdf_link": "PDF डाउनलोड लिंक",

@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "再試行の前に現金の入出金を確認してください。",
+  "lang_read_only": "[読み取り専用]",
   "lang_invoice_caption": "お買い上げありがとうございます。こちらが請求書です。",
   "lang_invoice_attachment": "PDF添付ファイル",
   "lang_invoice_pdf_link": "PDFダウンロードリンク",

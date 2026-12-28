@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Revise los movimientos de efectivo antes de volver a intentarlo.",
+  "lang_read_only": "Solo lectura",
   "lang_invoice_caption": "¡Gracias por su compra! Aquí tiene su factura.",
   "lang_invoice_attachment": "PDF adjunto",
   "lang_invoice_pdf_link": "Enlace de descarga del PDF",

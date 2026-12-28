@@ -1,4 +1,6 @@
 {
+  "lang_verify_cash_entry": "Kontrollera kontanttransaktionerna innan du försöker igen.",
+  "lang_read_only": "Endast läsning",
   "lang_invoice_caption": "Tack för ditt köp! Här är din faktura.",
   "lang_invoice_attachment": "Bifogad PDF",
   "lang_invoice_pdf_link": "Nedladdningslänk för PDF",

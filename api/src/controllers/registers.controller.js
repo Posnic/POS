@@ -12,6 +12,11 @@ const { getRequestDeviceId } = require('../utils/device-id.util');
 const { AuditService, AUDIT_EVENTS } = require('../services/audit.service');
 
 class RegistersController extends BaseController {
+  // The register model holds mutable branch and cashier fields across awaits.
+  forRequest() {
+    return new RegistersController();
+  }
+
   constructor() {
     super();
     this.registerModel = new RegisterModel();
@@ -313,6 +318,7 @@ class RegistersController extends BaseController {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerInOutDetail(req.body);
+      if (result.duplicate) return this.success(res, result.data, result.message);
 
       if (result.status === true) {
         // Record the cash movement(s) to the append-only audit_log (fail-safe).
@@ -438,12 +444,13 @@ class RegistersController extends BaseController {
   async registerCountedAmount(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerCountedAmount(req.body);
 
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.registerCountedAmount:', error);
