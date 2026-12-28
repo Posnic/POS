@@ -517,7 +517,10 @@ function invoiceWording(question) {
   return question
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:locate|find|look up|search(?: for)?) /i, 'find ')
+    .replace(
+      /^(?:(?:can|could|would) you )?(?:please )?(?:locate|find|look up|search(?: for)?) /i,
+      'find '
+    )
     .replace(
       /^((?:find|show|list|get)(?: me)? (?:(?:the|all|an?|my) )?(?:invoices?|bills?|receipts?) )by using (?:the )?/i,
       '$1by '
@@ -613,7 +616,11 @@ function customerInvoices(question) {
   const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
   if (owner) return result(owner[1], day);
   const target = new RegExp(
-    '^' + document + ' (?:(?:from |for )?(' + period + ') )?(?:for|from) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
+    '^' +
+      document +
+      ' (?:(?:from |for )?(' +
+      period +
+      ') )?(?:for|from) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
     'iu'
   ).exec(rest);
   if (!target || (day && target[1])) return null;

@@ -750,9 +750,10 @@ async function discovery(req, preferences, version = 1, ids) {
 function invoiceDirections(req, instructions) {
   if (require('../services/ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues))
     return instructions;
-  const next = isShopAdmin(req.user) || req.user?.access?.setting?.write === true
-    ? 'Turn it on in Settings → Features, then try again.'
-    : 'Ask your shop admin to enable it in Settings → Features.';
+  const next =
+    isShopAdmin(req.user) || req.user?.access?.setting?.write === true
+      ? 'Turn it on in Settings → Features, then try again.'
+      : 'Ask your shop admin to enable it in Settings → Features.';
   return 'Invoices is off for this outlet.\n' + next;
 }
 

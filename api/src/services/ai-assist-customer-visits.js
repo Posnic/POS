@@ -79,7 +79,9 @@ function productBuyers(question) {
     !query ||
     segments.matches(text) ||
     repeatGroup(query[2]) ||
-    /^(?:something|anything|nothing|again|once|twice|more than .*|at least .*|.+ times?)$/i.test(query[2]) ||
+    /^(?:something|anything|nothing|again|once|twice|more than .*|at least .*|.+ times?)$/i.test(
+      query[2]
+    ) ||
     /\b(?:across|branches|outlets|except|only|excluding|today|yesterday|between|since|before|after|by card|by cash|and|or)\b/i.test(
       query[2]
     )
