@@ -5861,6 +5861,8 @@ class SalesRepository {
             actor: BaseModel.loggedUser,
             device: deviceId,
             invoice: saleDocument,
+            lockToken,
+            returnObjId,
             returnId,
             amount: round(returnItemsTotalAmount, currencyDigits),
             digits: currencyDigits,

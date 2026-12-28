@@ -43,7 +43,7 @@ async function verifiedReturnRegister(db, { sessionId, license, branchId, actorI
 // close on the drawer first. A failed or interrupted settlement stays visible.
 async function reserveRefund(
   db,
-  { id, actor, device, invoice, returnId, amount, digits, at },
+  { id, actor, device, invoice, lockToken, returnObjId, returnId, amount, digits, at },
   options
 ) {
   const collection = db.collection('cashregister');
@@ -104,6 +104,8 @@ async function reserveRefund(
       ])
     );
   const pending = {
+    invoice_lock_token: lockToken,
+    return_obj_id: returnObjId,
     invoice_id: invoice._id,
     refund_id: returnId,
     at,
@@ -257,7 +259,57 @@ async function recoverRefund({ registers, sales }, session, pending, actor, reas
     },
     { projection: { 'return_refund_transactions.$': 1 } }
   );
-  if (!invoice) return false;
+  if (!invoice) {
+    // A missing acknowledgement is not proof of failure. Only retire a new
+    // reservation when the invoice writer has lost its unique write token
+    // and the receipt has neither the refund nor an unfinished stock change.
+    if (!pending.invoice_lock_token || !(pending.return_obj_id instanceof ObjectId)) return false;
+    const notCommitted = await sales.findOne(
+      {
+        _id: pending.invoice_id,
+        branch_id: session.branch_id,
+        license: session.license,
+        refund_reconciliation_pending: { $exists: false },
+        'return_refund_lock.token': { $ne: pending.invoice_lock_token },
+        'return_refund_transactions.return_obj_id': { $ne: pending.return_obj_id },
+        'return_refund_transactions.return_id': { $ne: pending.refund_id },
+        'items_return.returnArray.returnObjId': { $ne: pending.return_obj_id },
+      },
+      { projection: { _id: 1 } }
+    );
+    if (!notCommitted) return false;
+    const result = await registers.updateOne(
+      {
+        _id: session._id,
+        ...localRegister,
+        branch_id: session.branch_id,
+        license: session.license,
+        register_status: 'Opened',
+        current_user_id: session.current_user_id,
+        lock_device_id: session.lock_device_id,
+        refund_locks: { $eq: pending },
+        'refund_postings.refund_id': { $ne: pending.refund_id },
+      },
+      {
+        $pull: { refund_locks: { settlement_id: pending.settlement_id } },
+        $push: {
+          refund_cancellations: {
+            invoice_id: pending.invoice_id,
+            refund_id: pending.refund_id,
+            settlement_id: pending.settlement_id,
+            amount: pending.amount,
+            requested_by: pending.actor,
+            recovered_by: actor,
+            recovered_at: new Date(),
+            outcome: 'invoice_not_written',
+            ...(reason ? { recovery_reason: reason } : {}),
+          },
+        },
+        $currentDate: { updated_date: true },
+      }
+    );
+    return Boolean(result.matchedCount);
+  }
   return postRefund(
     registers,
     session,
