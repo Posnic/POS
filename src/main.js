@@ -796,7 +796,19 @@ function closeApiServer() {
   if (!server || typeof server.close !== 'function') return Promise.resolve();
 
   return new Promise((resolve, reject) => {
+    // A session save or checkout can finish after close() checks for idle
+    // sockets. Reap only idle connections while active responses drain.
+    let idleTimer;
+    if (typeof server.closeIdleConnections === 'function') {
+      const deadline = Date.now() + SHUTDOWN_TIMEOUTS.apiServer;
+      idleTimer = setInterval(() => {
+        if (Date.now() >= deadline) clearInterval(idleTimer);
+        else server.closeIdleConnections();
+      }, 100);
+      idleTimer.unref();
+    }
     server.close(error => {
+      clearInterval(idleTimer);
       if (error) reject(error);
       else resolve();
     });
