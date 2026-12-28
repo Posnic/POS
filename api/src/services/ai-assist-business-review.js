@@ -77,11 +77,11 @@ function manualGuide(user, period, combined) {
     today: 'today',
     yesterday: 'yesterday',
     week: 'Sunday to today',
-    last_week: 'last week (Sun–Sat)',
+    last_week: 'last week (Sun to Sat)',
     month: 'this month',
     last_month: 'last month',
     year: 'Jan 1 to today',
-    last_year: 'Jan–Dec of last year',
+    last_year: 'Jan to Dec of last year',
   };
   const label = Object.hasOwn(periods, period) ? periods[period] : 'the requested dates';
   return (
@@ -108,7 +108,7 @@ function rangeLabel({ starting_date, ending_date }, zone) {
     start.format(
       start.isSame(end, 'month') ? 'D' : start.isSame(end, 'year') ? 'D MMM' : 'D MMM YYYY'
     ) +
-    '–' +
+    ' to ' +
     end.format('D MMM YYYY')
   );
 }

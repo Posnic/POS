@@ -64926,7 +64926,7 @@ test('business review names calendar periods and avoids growth claims without ea
 test('business review manual help explains calendar boundaries without quoting unverified figures',async()=>{
  cloud=false;subscriptionState='community';
  const questions=['Generate a monthly business performance report.',"Compare this year's performance with last year.",'Generate a complete business health report.','Show my business performance this month','Review my business last week','Review my business performance yesterday','Review my business last year'];
- const labels=['last month','Jan 1 to today','outstanding balances','this month','last week (Sun–Sat)','yesterday','Jan–Dec of last year'];
+ const labels=['last month','Jan 1 to today','outstanding balances','this month','last week (Sun to Sat)','yesterday','Jan to Dec of last year'];
  for(const [i,question] of questions.entries()){
    const r=await ask(question);
    assert.ok(r.answer.includes(labels[i]),question+' '+r.answer);
