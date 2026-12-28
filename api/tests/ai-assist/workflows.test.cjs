@@ -50151,6 +50151,53 @@ test('recurring report requests prepare the native schedule editor and save only
   assert.equal(stored.last_delivery,undefined);
 });
 
+test('recurring delivery distinguishes supported intervals from skipped weeks without saving',async()=>{
+  const planner=require('../../src/services/ask-posnic-schedule.service');
+  const col=db.collection(planner.COLLECTION);
+  const count=()=>col.countDocuments({user_id:String(owner)});
+  const before=await count(),checks=[];
+  for(const [question,report,frequency,hour,minute,next] of [
+    ['Email me sales once a week on Friday at 8:15 am','sales','weekly',8,15,'2026-12-18T02:30:00.000Z'],
+    ['Send a profit report once per month at noon','profit','monthly',12,0,'2027-01-01T06:15:00.000Z'],
+    ["Each morning, forward me the summary of yesterday's sales at 7 am.",'sales','daily',7,0,'2026-12-15T01:15:00.000Z'],
+    ['Send me my sales once every day at 6 pm','sales','daily',18,0,'2026-12-14T12:15:00.000Z'],
+    ['Email my sales report once a month at 17:20','sales','monthly',17,20,'2027-01-01T11:35:00.000Z'],
+  ]){
+    const reply=await ask(question),draft=reply.schedule_setup;
+    assert.ok(draft,question+' '+reply.answer);
+    assert.deepEqual([draft.report,draft.frequency,draft.hour,draft.minute],[report,frequency,hour,minute],question);
+    if(frequency==='weekly') assert.equal(draft.weekday,5);
+    assert(!reply.proposal&&!reply.action);
+    checks.push({question,draft,next});
+  }
+  for(const request of ['every second Monday','every two weeks on Friday','every 3 months on Monday',
+    'biweekly on Tuesdays','once every other Friday','twice per week','once a month on Fridays',
+    'every 2 days at 8 am','once per week and once per month','every third week on Wednesday']){
+    const question='Email me sales '+request;
+    const reply=await ask(question);
+    assert(!reply.schedule_setup,question);
+    assert.match(reply.answer,/choose|specify/i,question+' '+reply.answer);
+  }
+  for(const q of ['Do not forward me sales once per week','How much did I sell once a week?',
+    'Show me sales for every second Monday','Stop sending me weekly sales'])
+    assert(!planner.setupFromQuestion(q)?.report,q);
+  assert.equal(await count(),before);
+  const from=new Date('2026-12-14T04:15:00Z');
+  for(const {draft,next,question} of checks){
+    const saved=await post('schedules',{...draft,timezone:'Asia/Kathmandu',channel:'email',destination:'test@example.invalid'},{status:201});
+    const row=await col.findOne({_id:new ObjectId(saved._id)});
+    assert.equal(planner.nextRun(row,from).toISOString(),next,question);
+  }
+  assert.equal(await count(),before+checks.length);
+  cloud=false;subscriptionState='community';
+  for(const {question} of checks){
+    const reply=await ask(question);
+    assert.match(reply.answer,/Nothing was scheduled or sent/,question);
+    assert(!reply.schedule_setup&&!reply.action);
+  }
+  assert.equal(await count(),before+checks.length);
+});
+
 test('schedule requests retain one local delivery time and refuse contradictory or invalid clocks',async t=>{
   const service=require('../../src/services/ask-posnic-schedule.service');
   const col=db.collection(service.COLLECTION);
@@ -53295,7 +53342,8 @@ if (process.env.SUPPLIER_BROWSER_DIR || process.env.SETTLEMENT_PROOF) for(const 
   fs.writeFileSync(path.join(dir,prefix+'chat-browser.json'),JSON.stringify({events,csv,before,after,reply,refreshed,width,operator:String(owner)},null,2));
 });
 
-test('weekday revenue and busy checkout hours distinguish recurring peaks from individual dates and receipt size',async()=>{
+test('weekday revenue and busy checkout hours distinguish recurring peaks from individual dates and receipt size',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const receipts=[
     ['2026-11-01T18:29Z',8],['2026-11-01T18:30Z',50],['2026-11-09T03:00Z',80,'PartialReturn',30],
@@ -57824,7 +57872,8 @@ test('spoken till thresholds match elapsed hours in live reports and schedule pr
   if(process.env.TILL_HOURS_PROOF)fs.writeFileSync(process.env.TILL_HOURS_PROOF,JSON.stringify({results,ambiguous},null,2));
 });
 
-test('stale register review checks open timestamps, isolated exports and scheduled delivery',async()=>{
+test('stale register review checks open timestamps, isolated exports and scheduled delivery',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const runner=require('../../src/services/ask-posnic-runner.service');
   const users=db.collection('users'),col=db.collection('ask_posnic_schedules'),store=db.collection('cashregister');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
@@ -65920,6 +65969,7 @@ test('customer account statements reconcile returns, settlements and currencies 
 });
 
 test('unusual cash differences use prior closes per till and recheck scheduled permissions',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const store=db.collection('cashregister'),users=db.collection('users'),col=db.collection('ask_posnic_schedules');
   await store.deleteMany(scope);
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
