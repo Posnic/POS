@@ -273,7 +273,6 @@ test('GitHub authorization and release approval are independent and a new digest
         headers: { Location: 'https://release-assets.githubusercontent.com/test' },
       });
     }
-    assert.equal(url, 'https://api.github.com/repos/example/orders/releases?per_page=20');
     const file = {
       name: 'orders.zip',
       digest: 'sha256:' + sha256,
@@ -281,6 +280,9 @@ test('GitHub authorization and release approval are independent and a new digest
       state: 'uploaded',
       size: bytes.length,
     };
+    if (url === 'https://api.github.com/repos/example/orders/releases/tags/' + entry.tag)
+      return Response.json({ tag_name: entry.tag, assets: [file] });
+    assert.equal(url, 'https://api.github.com/repos/example/orders/releases?per_page=20');
     return Response.json([
       { tag_name: entry.tag, assets: [file] },
       { draft: true, assets: [file] },

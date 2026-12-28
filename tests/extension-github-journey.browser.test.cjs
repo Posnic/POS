@@ -108,6 +108,7 @@ async function runJourney(t, paired = false) {
   let recentLookups = 0;
   let denied = false;
   let assetFailure = 0;
+  let tagFailure = 0;
   async function fetcher(url, opts) {
     if (url.endsWith('/device/code'))
       return Response.json({
@@ -139,6 +140,7 @@ async function runJourney(t, paired = false) {
     const pinned = releases.find((r) => url === base + '/tags/' + r.tag);
     if (pinned) {
       tagLookups++;
+      if (tagFailure) return new Response(null, { status: tagFailure });
       return Response.json(release(pinned));
     }
     const asset = releases.find((r) => url === base + '/assets/' + r.assetId);
@@ -272,9 +274,10 @@ async function runJourney(t, paired = false) {
       [id, 13, releases[1].sha256], [secondId, 14, releases[2].sha256],
     ]);
     assert.ok(!saved.includes('fixture-only') && !saved.includes('DEMO-CODE'));
+    const tagsBefore = tagLookups;
     const before = recentLookups;
     await connect(saved);
-    assert.equal(tagLookups, 2);
+    assert.equal(tagLookups - tagsBefore, 2);
     assert.equal(recentLookups, before);
     assert.equal(await save.count(), 0);
     await verify.first().click();
@@ -1027,6 +1030,22 @@ async function runJourney(t, paired = false) {
       fullPage: true,
     });
   assetFailure = 0;
+  await button('Connect with GitHub').click();
+  await page.getByText(/DEMO-CODE/).waitFor();
+  clock += 6000;
+  await button('Check authorization').click();
+  await page.getByText(/Update from 1.0.0/).waitFor();
+  // The ZIP still downloads, but access is gone at the final tag check.
+  tagFailure = 404;
+  await button('Verify and review access').click();
+  await page.getByText(/selected repository access/).waitFor();
+  assert.equal(downloads, 2);
+  assert.equal(await button('Verify and review access').count(), 0);
+  assert.equal(await button('Connect with GitHub').isEnabled(), true);
+  assert.equal(queue.read(root), null);
+  assert.equal(runtime.get(id).packageDigest, current);
+  assert.deepEqual((await states.findOne(key)).data, data);
+  tagFailure = 0;
   const candidate = await install(false);
   assert.notEqual(current, candidate);
   publish([releases[0]]);
@@ -1049,8 +1068,9 @@ async function runJourney(t, paired = false) {
   assert.equal(queue.read(root), null);
   publish(releases);
   assert.equal(JSON.parse(lockJSON).extensions[id].packageDigest, candidate);
+  const priorTags = tagLookups;
   assert.equal(await install(false, true), candidate);
-  assert.equal(tagLookups, 1);
+  assert.equal(tagLookups - priorTags, 2);
   await restart();
   assert.deepEqual(started.failures, []);
   assert.equal(runtime.get(id).packageDigest, candidate);
@@ -1061,7 +1081,7 @@ async function runJourney(t, paired = false) {
   assert.equal(row.previousApprovedDigest, current);
   assert.equal(row.accessConsent.packageDigest, candidate);
   assert.deepEqual(row.accessConsent.permissions, ['orders.read']);
-  assert.equal(downloads, 3);
+  assert.equal(downloads, 4);
   await open();
   await page.getByText('Connect a GitHub repository').click();
   await page.getByText('example/orders · Installed ' + version, { exact: false }).waitFor();
@@ -1080,7 +1100,7 @@ async function runJourney(t, paired = false) {
   assert.deepEqual(restored.data, data);
   const restoredInstall = await db.collection('extension_installations').findOne(key);
   assert.ok(restoredInstall.quarantinedDigests.includes(candidate));
-  assert.equal(downloads, 3);
+  assert.equal(downloads, 4);
   await open();
   await button('Recovery').click();
   await page.getByText(/Disabled · data retained/).waitFor();
@@ -1189,7 +1209,7 @@ async function runJourney(t, paired = false) {
   await button('Refresh releases').click();
   await page.getByText(/example.orders 1.0.2 · Update from/).waitFor();
   assert.equal(await button('Verify and review access').count(), 1);
-  assert.equal(downloads, 3);
+  assert.equal(downloads, 4);
   // Manual repository entry must also respect the branch rollback.
   const start = await (await post('github', { action: 'start', repository })).json();
   clock += 6000;
@@ -1204,7 +1224,7 @@ async function runJourney(t, paired = false) {
     sha256: releases[1].sha256,
   });
   assert.equal(rejected.status, 409);
-  assert.equal(downloads, 3);
+  assert.equal(downloads, 4);
   // A different ZIP container can hold the identical signed package.
   const repacked = await zip(version, true, true);
   const sha256 = AssetUpdater.hash(repacked);
@@ -1217,7 +1237,7 @@ async function runJourney(t, paired = false) {
   const duplicate = await post('github', { action: 'stage', ref, assetId: 13, sha256 });
   assert.equal(duplicate.status, 409);
   assert.match((await duplicate.json()).error.message, /rolled back/);
-  assert.equal(downloads, 4);
+  assert.equal(downloads, 5);
   published = [{ ...releases[1], posnicVersions: '*' }];
   download.mock.mockImplementation(async () => repacked);
   const duplicateFeed = await post('updates', { id });

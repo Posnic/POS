@@ -151,6 +151,20 @@ function createSource({
       reconnect('Connection expired. Connect again.');
     }
   }
+  async function publishedFiles(key, s, tag, ids) {
+    const base = 'https://api.github.com/repos/' + s.repo + '/releases';
+    const options = {
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
+    };
+    const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
+    check(key, s);
+    if (release?.tag_name !== tag || release.draft || release.prerelease)
+      fail('The selected GitHub release is no longer available.');
+    const assets = release.assets.filter((file) => ids.has(file.id));
+    if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
+      fail('The selected GitHub release files changed. Review the release again.');
+    return { tag_name: tag, assets };
+  }
   async function listAssets(key, s) {
     const base = 'https://api.github.com/repos/' + s.repo + '/releases';
     const options = {
@@ -169,14 +183,7 @@ function createSource({
     // Keep ranges on the recent feed and never substitute a feed entry for a failed lock.
     const pinned = [];
     for (const [tag, ids] of tags) {
-      const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
-      check(key, s);
-      if (release?.tag_name !== tag || release.draft || release.prerelease)
-        fail('The locked GitHub release is no longer available.');
-      const assets = release.assets.filter((file) => ids.has(file.id));
-      if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
-        fail('The locked GitHub release files changed. Review the release again.');
-      pinned.push({ tag_name: tag, assets });
+      pinned.push(await publishedFiles(key, s, tag, ids));
     }
     const browse = !s.manifest || requested.some((dep) => !dep.sha256);
     const releases = browse ? await json(base + '?per_page=20', options, s) : [];
@@ -399,6 +406,20 @@ function createSource({
       recheck();
       if (asset.lockedDigest && asset.lockedDigest !== verified.packageDigest)
         fail('Locked package identity changed.');
+      // A redirect can remain usable after repository access or publication changes.
+      // Confirm the exact file with GitHub again before writing any staging receipt.
+      const release = await publishedFiles(key, s, asset.tag, new Set([asset.assetId]));
+      const [file] = release.assets;
+      if (
+        file.state !== 'uploaded' ||
+        file.name !== asset.asset ||
+        file.size !== bytes.length ||
+        file.digest !== 'sha256:' + asset.sha256
+      )
+        fail('Release changed. Installation blocked.');
+      await current(s.update, s.repo);
+      await assertNotQuarantined({ ...asset, packageDigest: verified.packageDigest });
+      recheck();
       const lockfile = dependencies.lock(asset, verified.packageDigest);
       const staged = await stageExtensionArchive(bytes, config);
       await current(s.update, s.repo);

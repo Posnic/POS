@@ -123,6 +123,43 @@ test('manifest warnings never stage and a missing match clears prior choices', a
   await f.disconnect();
 });
 
+test('the final tag lookup blocks a withdrawn or replaced download before staging', async (t) => {
+  const f = await fixture(t);
+  const good = f.release;
+  await f.start();
+  await f.list();
+  for (const release of [
+    { ...good, draft: true },
+    { ...good, prerelease: true },
+    { ...good, tag_name: 'other' },
+    { ...good, assets: [] },
+    { ...good, assets: [f.file, f.file] },
+    ...[{ state: 'new' }, { name: 'other.zip' }, { size: 1 }, { digest: null }].map(
+      (change) => ({ ...good, assets: [{ ...f.file, ...change }] })
+    ),
+  ]) {
+    f.release = release;
+    await assert.rejects(f.stage(), /no longer available|changed/);
+    assert.deepEqual(fs.readdirSync(f.root), []);
+  }
+  f.release = null;
+  await assert.rejects(f.stage(), { code: 'extension_github_reconnect' });
+  await assert.rejects(f.list(), /Connect/);
+  assert.deepEqual(fs.readdirSync(f.root), []);
+});
+
+test('disconnect or central withdrawal during final verification leaves no files', async (t) => {
+  const f = await fixture(t);
+  await f.start();
+  await f.list();
+  f.onLookup = () => { f.reviews = []; };
+  await assert.rejects(f.stage(), /Approval changed/);
+  f.reviews = [f.approval];
+  f.onLookup = f.disconnect;
+  await assert.rejects(f.stage(), { code: 'extension_github_reconnect' });
+  assert.deepEqual(fs.readdirSync(f.root), []);
+});
+
 test('an old lock finds the exact published ZIP beyond both browsing limits', async (t) => {
   const f = await fixture(t);
   f.release.assets.unshift(
@@ -138,7 +175,7 @@ test('an old lock finds the exact published ZIP beyond both browsing limits', as
   assert.equal(assets[0].status, 'approved');
   assert.deepEqual(f.calls, ['/tags/v1.0.1']);
   assert.deepEqual((await f.stage()).lockfile, f.manifest);
-  assert.deepEqual(f.calls, ['/tags/v1.0.1', '/assets/12']);
+  assert.deepEqual(f.calls, ['/tags/v1.0.1', '/assets/12', '/tags/v1.0.1']);
   assert.equal(fs.existsSync(path.join(f.root, id, 'current')), false);
   await f.disconnect();
 });
