@@ -202,4 +202,8 @@ Include a short `displayName`, `publisher`, `category`, `description`, `requirem
 
 A listing may request placement with `featured` set to true. The banner requires host compatibility and an independent signed approval matching the ID, version and ZIP SHA-256. A blocked digest takes precedence. A repository connection, publisher name or catalogue signature alone confers no approval. With no review list the shop sees an approval warning. A configured but unreadable or expired list stops browsing until refreshed.
 
-Use **Extensions → Marketplace** to search by name, publisher or category. **Connect GitHub** opens repository authorization when configured. **Upload ZIP** opens local file review. Neither shortcut installs anything. On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.
+Use **Extensions → Marketplace** to search by name, publisher or category. **Connect GitHub** opens repository authorization when configured. **Upload ZIP** opens local file review. Neither shortcut installs anything.
+
+Open **Details** to check compatibility, publisher, hosting, visibility, permissions and the release decision. **Download ZIP** saves an allowed archive without scheduling installation. **Verify and review access** checks the package and focuses its permissions. Reopening the listing lets you return to that review without submitting it. Only the separate approval action requests activation. **Manage** opens an installed extension in Your extensions.
+
+On a connection failure, retry or use an authorized local ZIP. Existing installations and emergency recovery remain separate.

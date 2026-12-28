@@ -68,6 +68,26 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
         if (p.url.endsWith('/updates')) return done({ updates: [] });
         if (p.url.endsWith('/marketplace')) {
           if (window.failure) return fail({});
+          if (p.method === 'POST') {
+            const input = JSON.parse(p.data);
+            window.lastRequest = input;
+            if (input.action === 'download') return done({ zip: btoa('synthetic') });
+            return done({
+              id: input.id,
+              version: input.version,
+              accessReview: {
+                permissions: [
+                  {
+                    id: 'orders.read',
+                    label: 'Read sales',
+                    purpose: 'Summarize sales',
+                    required: true,
+                  },
+                  { id: 'state.write', label: 'Save settings', purpose: 'Remember a report' },
+                ],
+              },
+            });
+          }
           return done({
             listings: names.map((displayName, i) => ({
               displayName,
@@ -83,12 +103,15 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
               ][i],
               review: i === 11 ? 'blocked' : i === 1 ? 'unreviewed' : 'approved',
               blocked: i === 11,
-              compatible: true,
+              compatible: i !== 9,
+              allowDownload: i === 0 || i === 11,
+              sha256: 'a'.repeat(64),
               installed: i === 2,
               permissions: 'Read sales',
               source: 'Posnic Gateway',
               visibility: 'Private',
-              support: '<img src=x> Example help',
+              support: i === 1 ? '<img src=x> Example help' : 'Example Studio Help Centre',
+              requirements: 'A linked company and access to completed sales',
               offline: 'Requires an internet connection',
               posnicVersions: '>=1.0.0',
             })),
@@ -110,15 +133,34 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   for (const value of [
     'Read sales',
     'Private',
-    '<img src=x>',
+    'Example Studio Help Centre',
     'Approved by Posnic',
     'Requires an internet connection',
   ])
     assert.ok((await dialog.innerText()).includes(value));
   assert.equal(await dialog.locator('img').count(), 0);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-details.png') });
   await page.keyboard.press('Escape');
   assert.ok(await button('View details').evaluate((node) => node === document.activeElement));
   assert.equal(await page.evaluate(() => window.posts), 0);
+  const search = page.getByLabel('Search marketplace');
+  await search.fill('REORDER POINT');
+  assert.equal(await page.locator('article').count(), 1);
+  await button('Details').click();
+  await dialog.getByText('Not reviewed by Posnic').waitFor();
+  await dialog.getByText('<img src=x> Example help').waitFor();
+  assert.equal(await dialog.locator('img').count(), 0);
+  assert.equal(await dialog.getByText('Download ZIP', { exact: true }).count(), 0);
+  await button('Close').click();
+  await search.fill('Time Clock');
+  await button('Details').click();
+  await dialog.getByText('Requires a different version of Posnic').waitFor();
+  assert.equal(await dialog.getByRole('button').count(), 1);
+  await button('Close').click();
+  await search.fill('no entries match this');
+  await page.getByText('No matching extensions.').waitFor();
+  await button('Clear filters').click();
   await picker.tap();
   assert.equal(await page.getByRole('option').count(), 13);
   const field = page.getByRole('combobox');
@@ -133,7 +175,35 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await picker.click();
   await page.getByRole('option', { name: 'Procurement' }).tap();
   assert.equal(await button('Install').count(), 0);
+  await button('Details').click();
+  assert.equal(await dialog.getByRole('button').count(), 1);
+  await button('Close').click();
   await button('Clear filters').click();
+  assert.equal(await page.locator('article').count(), 12);
+  assert.equal(await page.evaluate(() => window.posts), 0);
+  await button('View details').click();
+  const file = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download ZIP' }).click();
+  assert.equal((await file).suggestedFilename(), 'sample.0-1.2.0.zip');
+  assert.equal(await page.evaluate(() => window.lastRequest.action), 'download');
+  assert.equal(await page.locator('fieldset').count(), 0);
+  await button('View details').click();
+  await button('Verify and review access').press('Enter');
+  await page.locator('fieldset:focus').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.lastRequest), {
+    id: 'sample.0',
+    version: '1.2.0',
+    sha256: 'a'.repeat(64),
+    action: 'stage',
+  });
+  const optional = page.getByRole('checkbox', { name: /Save settings/ });
+  assert.equal(await optional.isChecked(), false);
+  await optional.check();
+  await button('View details').click();
+  await button('Return to access review').click();
+  await page.locator('fieldset:focus').waitFor();
+  assert.ok(await optional.isChecked());
+  assert.equal(await page.evaluate(() => window.posts), 2);
   await button('Connect GitHub').click();
   await page.locator('#px-repository[open] input:focus').waitFor();
   await button('Marketplace').click();
@@ -150,7 +220,9 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
     delete navigator.onLine;
   });
   await button('Try again').click();
-  await button('Manage').click();
+  await search.fill('weekly summary');
+  await button('Details').click();
+  await dialog.getByRole('button', { name: 'Manage' }).click();
   assert.equal(await page.getByLabel('Search installed extensions').inputValue(), 'sample.2');
   assert.deepEqual(errors, []);
 });

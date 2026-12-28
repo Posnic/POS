@@ -483,6 +483,7 @@
           return item.review === "approved" ? "Approved by Posnic" :
             item.review === "unreviewed" ? "Not reviewed by Posnic" : "Posnic approval unavailable";
         }
+        var listingActions = new Map();
         function details(item) {
           var panel = element("dialog", "px-details");
           panel.setAttribute("aria-label", item.displayName);
@@ -496,6 +497,8 @@
           row("Publisher", item.publisher);
           row("Source", [item.source, item.visibility].filter(Boolean).join(" · "));
           row("Version", item.version);
+          row("Compatibility", item.withdrawn ? "No longer listed" :
+            item.compatible ? "Works with this version of Posnic" : "Requires a different version of Posnic");
           row("Posnic versions", item.posnicVersions === "*" ? "All versions" : item.posnicVersions);
           row("Access preview", item.permissions || "Review the verified package for requested permissions.");
           row("Requirements", item.requirements);
@@ -503,12 +506,34 @@
           row("ZIP download", item.allowDownload && item.compatible && !item.blocked ? "Available" : "Unavailable");
           row("Support", item.support);
           row("SHA-256", item.sha256);
-          panel.append(rows, close);
+          var buttons = element("div", "px-foot");
+          var controls = listingActions.get(item);
+          buttons.append(close);
+          function offer(label, target, primary) {
+            if (!target || target.disabled) return;
+            buttons.append(command(label, function () {
+              panel.close();
+              if (!target.isConnected || target.disabled) return;
+              target.focus();
+              // The card's install control becomes the approval button after staging.
+              // A listing must never invoke that second action on the manager's behalf.
+              if (target === controls.install && controls.review) {
+                controls.review.focus();
+                return;
+              }
+              target.click();
+            }, primary ? "btn btn-primary" : "btn btn-light"));
+          }
+          offer("Download ZIP", controls.download);
+          offer("Manage", controls.manage, true);
+          offer(controls.review ? "Return to access review" : "Verify and review access", controls.install, true);
+          panel.append(rows, buttons);
           panel.onclose = function () {panel.remove();};
           section.append(panel);
           panel.showModal();
         }
         function showListings() {
+          listingActions.clear();
           grid.textContent = "";
           var term = query.value.trim().toLowerCase();
           clearFilters.hidden = !(term || (category && category.value));
@@ -545,12 +570,17 @@
             condition.setAttribute("role", "status");
             var footer = element("div", "px-foot");
             footer.append(command("Details", function () {details(item);}, "btn btn-link"));
-            if (item.installed) footer.append(command("Manage", async function () {
-              current();
-              await PosnicPro.extensions.showDataTablePage("installed");
-              var box = document.querySelector('#extensions_content input[aria-label="Search installed extensions"]');
-              if (box) { box.value = item.id; box.dispatchEvent(new Event("input")); box.focus(); }
-            }));
+            var controls = {};
+            listingActions.set(item, controls);
+            if (item.installed) {
+              controls.manage = command("Manage", async function () {
+                current();
+                await PosnicPro.extensions.showDataTablePage("installed");
+                var box = document.querySelector('#extensions_content input[aria-label="Search installed extensions"]');
+                if (box) { box.value = item.id; box.dispatchEvent(new Event("input")); box.focus(); }
+              });
+              footer.append(controls.manage);
+            }
             card.append(top, element("p", "my-2", item.description || item.id), trust, condition, footer);
             grid.append(card);
             if (choices) {
@@ -583,16 +613,18 @@
                     button.disabled = false;
                   } else {
                     condition.textContent = "Package verified";
-                    reviewAccess(result,footer,button);
-                    button.focus();
+                    controls.review = reviewAccess(result,footer,button);
+                    controls.review.tabIndex = -1;
+                    controls.review.focus();
                   }
                 } catch (error) { condition.textContent = error.message; button.disabled=false; }
                 finally { query.disabled=false; tools.inert=false; }
               };
               footer.append(button);
+              return button;
             }
-            if (!item.installed) action(false);
-            if (item.allowDownload) action(true);
+            if (!item.installed) controls.install = action(false);
+            if (item.allowDownload) controls.download = action(true);
           });
         }
         query.oninput = showListings;
@@ -1100,6 +1132,7 @@
           apply.disabled = false;
         }
       };
+      return permissionPanel;
     }
     review.onclick = async function () {
       try {

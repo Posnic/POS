@@ -1,0 +1,210 @@
+'use strict';
+const test = require('node:test'),
+  assert = require('node:assert/strict'),
+  path = require('node:path'),
+  fs = require('node:fs'),
+  crypto = require('node:crypto');
+const local = (p) => require(path.resolve(p));
+test(
+  'listing details verify a signed ZIP and preserve shop consent through upload, restart and recovery',
+  { skip: !process.env.MONGOMS_SYSTEM_BINARY },
+  async (t) => {
+    const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+    const express = require('express');
+    const { MongoMemoryServer } = require('mongodb-memory-server');
+    const { MongoClient, ObjectId } = require('mongodb');
+    const saved = process.env;
+    process.env = { ...saved };
+    t.after(() => {
+      process.env = saved;
+    });
+    delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+    delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'signed-ui-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    process.env.POSNIC_EXTENSIONS_ROOT = root;
+    process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = publicKey.export({ format: 'pem', type: 'spki' });
+    process.env.POSNIC_EXTENSION_UPDATE_FEED = 'https://example.test/catalogue';
+    const { AssetUpdater } = local('src/asset-updater');
+    const folder = 'examples/extensions/accounting-fixture/';
+    const { id, version } = local(folder + 'extension.json');
+    const manifest = { kind: 'extension:' + id, version, files: [] };
+    const zip = require('archiver')('zip'),
+      chunks = [];
+    zip.on('data', (c) => chunks.push(c));
+    const done = require('node:events').once(zip, 'end');
+    for (const name of [
+      'extension.json',
+      'state.json',
+      'worker.cjs',
+      'index.html',
+      'review.css',
+      'review.js',
+    ]) {
+      const bytes = fs.readFileSync(folder + name);
+      manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
+      zip.append(bytes, { name });
+    }
+    manifest.signature = crypto
+      .sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey)
+      .toString('base64');
+    zip.append(JSON.stringify(manifest), { name: 'manifest.json' });
+    await zip.finalize();
+    await done;
+    const bytes = Buffer.concat(chunks);
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      extensions: [
+        {
+          id,
+          version,
+          sha256: AssetUpdater.hash(bytes),
+          displayName: 'Accounting practice',
+          description: 'Synthetic sales and refunds',
+          marketplace: true,
+          allowDownload: true,
+          posnicVersions: '*',
+          url: 'https://example.test/demo.zip',
+        },
+      ],
+      appReleases: [],
+      expiresAt: new Date(Date.now() + 600000),
+    });
+    t.mock.method(global, 'fetch', async (u) => {
+      if (String(u) === 'https://example.test/demo.zip') return new Response(bytes);
+      assert.equal(String(u), process.env.POSNIC_EXTENSION_UPDATE_FEED);
+      return Response.json({
+        payload,
+        signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
+      });
+    });
+    const mongo = await MongoMemoryServer.create({
+      binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+    });
+    let client;
+    t.after(async () => {
+      await client?.close();
+      await mongo.stop();
+    });
+    client = await MongoClient.connect(mongo.getUri());
+    const db = client.db('fixture'),
+      branchId = new ObjectId(),
+      license = new ObjectId(),
+      _id = new ObjectId();
+    await db.collection('branches').insertOne({ _id: branchId, license });
+    const app = express();
+    app.use(express.json());
+    app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
+    app.use(
+      '/api/extensions/v1',
+      local('api/src/routes/extensions.routes').createRouter({
+        authenticate: (req, res, next) => {
+          req.db = db;
+          req.tenantContext = { licenseId: license, branchId };
+          req.user = { _id, usertype: 'owner' };
+          next();
+        },
+      })
+    );
+    const server = app.listen(0, '127.0.0.1');
+    await require('events').once(server, 'listening');
+    t.after(() => server.close());
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5500);
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto('http://127.0.0.1:' + server.address().port);
+    await p.addStyleTag({ path: 'frontend/static/style/css/bootstrap.min.css' });
+    await p.evaluate(() => {
+      window.$ = (selector) => ({
+        hide() {
+          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
+        },
+        show() {
+          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
+        },
+      });
+      window.PosnicPro = {
+        i18n: { t: (k, s) => s },
+        HideSideBarModal() {},
+        local: { get: () => 'demo' },
+        request: async (o, yes, no) => {
+          const r = await fetch('/api/' + o.url, {
+            method: o.method,
+            headers: { 'Content-Type': o.contentType || 'application/json' },
+            body: o.data,
+          });
+          const data = await r.json();
+          if (r.ok) yes(data);
+          else no({ responseJSON: data });
+        },
+      };
+    });
+    await p.addScriptTag({ path: 'frontend/static/script/js/modules/js/extensions.js' });
+    const tab = (v) => p.evaluate((value) => PosnicPro.extensions.showDataTablePage(value), v);
+    const button = (name) => p.getByRole('button', { name, exact: true });
+    const queue = local('api/src/services/extension-install-queue');
+    const dialog = p.getByRole('dialog');
+    const details = () => button('Details').click();
+    await tab('marketplace');
+    await p.getByText('Accounting practice', { exact: true }).first().waitFor();
+    await details();
+    await dialog.getByText('Posnic approval unavailable', { exact: true }).waitFor();
+    const [download] = await Promise.all([
+      p.waitForEvent('download'),
+      dialog.getByRole('button', { name: 'Download ZIP' }).click(),
+    ]);
+    assert.deepEqual(fs.readFileSync(await download.path()), bytes);
+    await download.delete();
+    assert.equal(queue.read(root), null);
+    assert.equal(fs.existsSync(path.join(root, id)), false);
+    await details();
+    await button('Verify and review access').click();
+    await p.locator('fieldset:focus').waitFor();
+    await button('Apply on next restart').waitFor();
+    assert.equal(queue.read(root), null);
+    assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    await details();
+    await button('Return to access review').click();
+    assert.equal(queue.read(root), null);
+    await button('Apply on next restart').click();
+    await button('Cancel queued installation').waitFor();
+    const digest = queue.read(root).packageDigest;
+    await button('Cancel queued installation').click();
+    await p.getByText('Advanced: install a package from a file').waitFor();
+    assert.equal(queue.read(root), null);
+    await tab('installation');
+    await p.getByText('Advanced: install a package from a file').click();
+    await p
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: bytes });
+    await button('Verify package').click();
+    await button('Apply on next restart').waitFor();
+    await button('Apply on next restart').click();
+    await button('Cancel queued installation').waitFor();
+    assert.equal(queue.read(root).id, id);
+    assert.equal(queue.read(root).packageDigest, digest);
+    await queue.apply({ root, publicKey, db });
+    const installed = await db.collection('extension_installations').findOne({
+      extensionId: id,
+      license,
+      branch_id: branchId,
+    });
+    assert.equal(installed.enabled, true);
+    assert.equal(installed.packageDigest, digest);
+    assert.equal(installed.accessConsent.packageDigest, digest);
+    assert.deepEqual(installed.accessConsent.permissions.slice().sort(), [
+      'state.read',
+      'state.write',
+    ]);
+    await tab('recovery');
+    await button('Disable and retain data').click();
+    await p.getByText('Disabled · data retained', { exact: true }).waitFor();
+    const state = await db.collection('extension_namespaces').findOne({ extensionId: id });
+    assert.equal(state.lifecycle.enabled, false);
+    assert.deepEqual(errors, []);
+  }
+);
