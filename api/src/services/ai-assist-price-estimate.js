@@ -15,7 +15,7 @@ const {
   standaloneQuantity,
 } = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
-const { priceBasket, quoteBasis } = require('./ai-assist-cash-sales');
+const { priceBasket, quoteBasis, basketBasis } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
 const clarification = require('./ai-assist-quote-clarification');
 const taxComparison = require('./ai-assist-tax-comparison');
@@ -678,7 +678,10 @@ async function quotedCheckout(req, input) {
     .replace(/^(?:yes|ok|okay)[, ]+/, '')
     .replace(/^ring (it|them|these|those) up /, 'ring up $1 ');
   const choice = /^(?:by |in )?(cash|card|upi)$/.exec(text);
-  const prompt = checkoutPrompt(text);
+  const deal = /\b(?:complete|finish|finali[sz]e)\b/.test(text)
+    ? require('./ai-assist-cash-sales').billDiscount(text)
+    : null;
+  const prompt = checkoutPrompt(text) || deal;
   const sale =
     /^(?:sell|bill|ring up) (.+?) (cash|card|upi)(?: (with (?:that|this|the) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
       text
@@ -698,15 +701,45 @@ async function quotedCheckout(req, input) {
   });
   if (choice && !last?.awaiting_quote_method) return;
   const prior = last?.awaiting_quote_method ? last.quoted_price : last;
+  const context = require('./ai-assist-product-context');
+  const basket = context.quotedBasket(req, prior);
   if (
-    prior?.intent !== 'price_estimate' ||
-    prior.taxReviewId ||
-    !require('./ai-assist-product-context').productForRead(req, prior)
+    !basket &&
+    (prior?.intent !== 'price_estimate' || prior.taxReviewId || !context.productForRead(req, prior))
   )
     return;
   const line = prior.basket_context[0];
   if (!validQuantity(line.qty)) return;
   requireQuoteRead(req);
+  if (deal) {
+    const rate = Number(deal[1]);
+    if (!Number.isFinite(rate) || rate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(deal[1]))
+      return { clarify: 'Use a bill discount from 0% to 100% with up to two decimal places.' };
+    const basis = line.quote?.mode === 'discount' ? line.quote.basis : prior.quote_basis;
+    if (!basis)
+      return { clarify: 'Ask for a price with the saved item tax before applying a discount.' };
+    const update = basket
+      ? { quote_basis: { ...basis, rate } }
+      : { basket_context: [{ ...line, quote: { mode: 'discount', basis, rate } }] };
+    return { prompt: true, rate, prior: { ...prior, ...update } };
+  }
+  if (basket) {
+    if (counted || all || (sale && !/^(?:them|these|those)$/.test(target)))
+      return {
+        clarify:
+          'Which item do you mean? Give each item and quantity, or say “Bill them” for the whole basket.',
+      };
+    if (prompt) return { prompt: true, prior };
+    const useDiscount = sale?.[3]?.startsWith('with ');
+    if (useDiscount && !prior.quote_basis.rate)
+      return { clarify: 'Which discount should I use? Ask for a discounted price first.' };
+    return {
+      prior,
+      basket: true,
+      rate: sale?.[3] && !useDiscount ? 0 : prior.quote_basis.rate,
+      method: require('./payment-methods').canonical(choice?.[1] || sale[2]),
+    };
+  }
   if (prompt) return { prompt: true, prior };
   const count = counted?.[2] || all?.[1];
   const qty = count ? standaloneQuantity(count) : line.qty;
@@ -779,7 +812,11 @@ async function followUp(req, text, subject, local) {
       kind: 'sale',
       askMethod: checkout.prior,
       clarify:
-        'How will the customer pay? Enter the payment method to review the bill. Nothing has been charged.',
+        checkout.rate !== undefined
+          ? 'How will the customer pay? Review the bill with ' +
+            checkout.rate +
+            '% off next.\nNothing has been charged.'
+          : 'How will the customer pay? Enter the payment method to review the bill. Nothing has been charged.',
     };
   const sale = checkout
     ? [input, 'them', checkout.option]
@@ -997,6 +1034,9 @@ async function followUp(req, text, subject, local) {
     kind,
     shortagesOnly,
     ...(checkout && sale ? { method: checkout.method } : {}),
+    ...(checkout?.basket
+      ? { discountQuote: { basis: prior.quote_basis.lines, rate: checkout.rate } }
+      : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
     ...(quoted && revision && kind === 'price' && quoted.mode !== 'gross'
       ? { comparison: { mode: quoted.mode, rate: quoted.rate } }
@@ -1563,7 +1603,7 @@ async function fromChat(req, question, prefs, selected) {
       intent: 'help',
       answer: stock
         ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
-        : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
+        : 'In an empty New Sale, enter each quantity and check the total with tax.\nRemove items after checking prices.',
       conversation_id,
     };
     if (estimate) {
@@ -1587,7 +1627,7 @@ async function fromChat(req, question, prefs, selected) {
         'For a tax-inclusive amount, divide the total by 1 plus the tax rate as a decimal.\nSubtract that result from the total to get the tax.';
     } else if (comparison?.mode === 'percent' || comparison?.mode === 'discount') {
       data.answer =
-        'Check the item tax in New Sale. A bill discount reduces the total after item tax.\nRemove the item when you finish checking.';
+        'In New Sale, a bill discount reduces the total after item tax.\nRemove items after checking prices.';
     } else if (check?.threshold) {
       const gap = check.gap;
       const guide = {
@@ -1741,11 +1781,16 @@ async function fromChat(req, question, prefs, selected) {
       question,
     });
     const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
-    const { scope, basket_context } = follow.askMethod;
+    const { scope, basket_context, quote_basis } = follow.askMethod;
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
       awaiting_quote_method: true,
-      quoted_price: { intent: 'price_estimate', scope, basket_context },
+      quoted_price: {
+        intent: 'price_estimate',
+        scope,
+        basket_context,
+        ...(quote_basis ? { quote_basis } : {}),
+      },
     });
     return data;
   }
@@ -2014,8 +2059,11 @@ async function fromChat(req, question, prefs, selected) {
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
       const quote = priceBasket(branch, draft.lines);
       const { currency, header, tax, rows } = quote;
-      if (!comparison && draft.lines.length === 1)
-        basis = quoteBasis(branch, draft.lines[0], currency);
+      if (!comparison)
+        basis =
+          draft.lines.length === 1
+            ? quoteBasis(branch, draft.lines[0], currency)
+            : { lines: basketBasis(branch, draft.lines, currency), rate: 0 };
       const label = currency.currencyCode || branch.currency || '';
       const money = require('../utils/currency');
       const format = (value) =>
@@ -2030,6 +2078,12 @@ async function fromChat(req, question, prefs, selected) {
       const total = format(header.salesTotalForDoc);
       if (comparison) {
         response = taxComparison.report(branch, draft.lines, comparison, format, quote);
+        if (
+          response.intent === 'price_estimate' &&
+          context.length > 1 &&
+          comparison.mode === 'discount'
+        )
+          basis = { lines: basketBasis(branch, draft.lines, currency), rate: comparison.rate };
         if (
           response.intent === 'price_estimate' &&
           context.length === 1 &&

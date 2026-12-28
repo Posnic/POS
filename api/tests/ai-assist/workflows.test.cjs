@@ -84742,3 +84742,125 @@ test('Receiving correction directions distinguish mistakes from returns and new 
   assert.doesNotMatch(directory.purchaseDirections({user:{}},question)||'',/edit quantity|check stock|receiving access/,question);
  }
 });
+async function mixedProfitFixture(){
+ const {start,id,items}=await discountedQuoteFixture();
+ const second=await item('P44',{name:'Pepsi',selling_price:25,company_price:12,tax:0,available_quantity:8});
+ await items.updateOne({_id:id},{$set:{company_price:25}});
+ const quote=()=>start('How much for 2 Coke and 3 Pepsi including tax?');
+ return {quote,id,second,items};
+}
+
+test('mixed quote retains quantities and tax through profit and payment review',async()=>{
+ const {quote,id,second,items}=await mixedProfitFixture();
+ const chat=await quote();
+ const profit=await chat('what is the profit on that?');
+ assert.match(profit.answer,/2 lines.*gross profit INR 69\.00.*Margin 44\.52%.*155\.00.*86\.00/s,profit.answer);
+ assert.ok(!profit.action&&!profit.proposal&&!profit.cash_review&&!profit.quote_basis&&!profit.basket_context);
+ const askMethod=await chat('OK, bill it');
+ assert.match(askMethod.answer,/How will the customer pay/);
+ const review=await chat('card');
+ assert.equal(review.receipt_summary?.total,169.4,review.answer);
+ assert.deepEqual(review.receipt_summary.lines.map(x=>x.qty),[2,3]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ assert.equal((await items.findOne({_id:second})).available_quantity,8);
+});
+
+test('mixed quote checks every cost and rejects stale prices before checkout',async()=>{
+ const {quote,second,items}=await mixedProfitFixture();
+ const chat=await quote();
+ await items.updateOne({_id:second},{$set:{company_price:null}});
+ assert.match((await chat('what is my margin on it?')).answer,/recorded purchase cost/);
+ await items.updateOne({_id:second},{$set:{company_price:12}});
+ const stale=await quote(), bill=await quote();
+ await bill('bill them');
+ await items.updateOne({_id:second},{$set:{selling_price:27}});
+ assert.match((await stale('how much will I make on that?')).answer,/changed/);
+ await bill('cash',{status:409});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('mixed quote estimates after-tax discount and reconciles the saved payment, profit and inventory',async()=>{
+ const {quote,id,second,items}=await mixedProfitFixture();
+ const chat=await quote();
+ const discounted=await chat('what if i give a 10% discount?');
+ assert.match(discounted.answer,/152\.46/,discounted.answer);
+ const profit=await chat('what is my margin on that?');
+ assert.match(profit.answer,/gross profit INR 52\.06.*Margin 37\.71%.*138\.06.*86\.00/s,profit.answer);
+ const choose=await chat('bill them');
+ assert.match(choose.answer,/How will the customer pay/);
+ const review=await chat('card');
+ assert.equal(review.receipt_summary?.total,152.46,review.answer);
+ assert.equal(review.receipt_summary.discount_percent,10);
+ const sales=db.collection('sales');
+ assert.equal(await sales.countDocuments(scope),0);
+ const pay=()=>post('cash-sales/'+review.cash_review+'/confirm',{revision:0});
+ const paid=await pay(),again=await pay();
+ assert.ok(again.duplicate&&again.sales_id===paid.sales_id);
+ assert.equal(await sales.countDocuments(scope),1);
+ const bill=await sales.findOne(scope);
+ assert.deepEqual([bill.payment_status,bill.payment_mode,bill.sales_total,bill.tax,bill.sale_extra_discount],['Paid','Card',152.46,14.4,16.94]);
+ assert.equal((await items.findOne({_id:id})).available_quantity,8);
+ assert.equal((await items.findOne({_id:second})).available_quantity,5);
+ assert.match((await ask('Gross profit today')).answer,/52\.06/);
+ const reply=await ask('Return 1 Coke from the last receipt');
+ const route='receipts/'+bill._id+'/refund-';
+ const preview=await post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+ assert.equal(preview.return_amount,42.48);
+ await post(route+'confirm',{review_id:preview.review_id},{status:403});
+ assert.equal((await items.findOne({_id:id})).available_quantity,8);
+ assert.equal((await sales.findOne(scope)).sales_total,152.46);
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+   {$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
+ const allowed=await ask('Return 1 Coke from the last receipt');
+ const fresh=await post(route+'preview',{...allowed.refund_request,refund_turn:allowed.refund_turn});
+ assert.equal(fresh.return_amount,42.48);
+ assert.ok(fresh.review_id);
+ const confirm=()=>post(route+'confirm',{review_id:fresh.review_id});
+ await confirm();await confirm();
+ const saved=await sales.findOne(scope);
+ assert.deepEqual(saved.return_refund_transactions.map(x=>x.amount),[42.48]);
+ assert.deepEqual([saved.items_total,saved.tax,saved.total_companyprice],[109.98,7.2,61]);
+ assert.equal((await items.findOne({_id:id})).available_quantity,9);
+ assert.equal((await items.findOne({_id:second})).available_quantity,5);
+ assert.equal(await db.collection('stocklogs').countDocuments(scope),3);
+ assert.match((await ask('Gross profit today')).answer,/41\.78/);
+});
+test('explicit discount and checkout after a quote still requires tender and review',async()=>{
+ const {quote}=await mixedProfitFixture();
+ for(const [question,total] of [['How much for 2 Coke and 3 Pepsi including tax?',152.46],['How much for 3 Coke including tax?',127.44]]){
+  const first=await ask(question);
+  const chat=q=>post('ask',{question:q,conversation_id:first.conversation_id});
+  const next=await chat('Apply a 10% discount and complete the sale.');
+  assert.match(next.answer,/How will the customer pay.*10% off.*Nothing has been charged/s,next.answer);
+  assert.ok(!next.action&&!next.cash_review&&!next.proposal);
+  const review=await chat('card');
+  assert.equal(review.receipt_summary?.total,total,review.answer);
+  assert.equal(review.receipt_summary.discount_percent,10);
+  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ const chat=await quote();
+ assert.match((await chat('Apply a 110% discount and complete the sale.')).answer,/100%/);
+ const fresh=await quote();
+ await fresh('what if i give a 10% discount?');
+ const review=await fresh('sell them for cash without the discount');
+ assert.equal(review.receipt_summary?.total,169.4,review.answer);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+for(const state of ['community','unknown'])
+test('manual mixed basket guidance checks each quantity and never reports a sale in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ const first=await ask('How much for 2 Coke and 3 Pepsi including tax?');
+ assert.match(first.answer,/New Sale.*each quantity.*total with tax.\nRemove items/);
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const discount=await next('what if i give a 10% discount?');
+ assert.match(discount.answer,/after item tax.\nRemove items/);
+ const reply=await next('Apply a 10% discount and complete the sale.');
+ assert.match(reply.answer,/New Sale.*10%/);
+ assert.match(reply.answer,/Nothing was charged/);
+ if(state==='unknown')assert.match(reply.answer,/Cloud access is unverified/);
+ assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});

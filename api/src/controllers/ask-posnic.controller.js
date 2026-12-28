@@ -3299,6 +3299,12 @@ class AskPosnicController {
         if (cashLines?.reviewOnly && ['community', 'unknown'].includes(state))
           answer =
             'Open New Sale and add the requested items.\nReview the quantities and total before payment. No bill was saved.';
+        else if (state === 'unknown' && manualDiscount)
+          answer =
+            'Cloud access is unverified. Nothing was charged.\n' +
+            (Number(manualDiscount[1]) > 0 && Number(manualDiscount[1]) <= 100
+              ? 'In New Sale, apply ' + manualDiscount[1] + '% and check the total before payment.'
+              : 'Use a bill discount above 0% and up to 100% in New Sale.');
         else if (state === 'community') {
           if (cashLines?.holdRequested)
             answer =
