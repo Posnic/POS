@@ -1,7 +1,13 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const financial = ['product_margin', 'product_loss', 'product_revenue', 'product_profit'];
+const financial = Object.freeze([
+  'product_margin',
+  'negative_product_margin',
+  'product_loss',
+  'product_revenue',
+  'product_profit',
+]);
 const intents = Object.freeze(['top_items', 'slow_items', 'no_sale_items', ...financial]);
 
 const breakdowns = Object.freeze(['category_performance', 'payment_mix']);
@@ -322,6 +328,7 @@ async function exportRows(req, res) {
 }
 
 module.exports = {
+  financial,
   visibleRankings,
   discoveryGates,
   canRead,

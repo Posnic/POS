@@ -45,12 +45,15 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   const opportunities = intent === 'profit_opportunities';
   const gap = { $subtract: ['$cost', { $subtract: ['$amount', '$tax'] }] };
   const below = { $gt: [gap, 0] };
-  const margin = intent === 'product_margin';
+  const negativeMargin = intent === 'negative_product_margin';
+  const margin = negativeMargin || intent === 'product_margin';
   const losses = intent === 'product_loss';
   const title = revenueOnly
     ? 'Product revenue before tax'
     : margin
-      ? 'Product gross margin'
+      ? negativeMargin
+        ? 'Negative product gross margins'
+        : 'Product gross margin'
       : losses
         ? 'Products sold at a loss'
         : 'Product gross profit';
@@ -233,7 +236,9 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
       {
         $sort: {
           '_id.code': 1,
-          ...(opportunities ? { gap: -1, metric: -1 } : { metric: losses ? 1 : -1 }),
+          ...(opportunities
+            ? { gap: -1, metric: -1 }
+            : { metric: losses || negativeMargin ? 1 : -1 }),
           label: 1,
           '_id.id': 1,
         },
@@ -286,7 +291,7 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
       group.incomplete++;
       continue;
     }
-    if (losses && metric >= 0) {
+    if ((losses || negativeMargin) && metric >= 0) {
       // A sub-minor-unit loss still needs review. Do not silently clear an alert.
       if (Number(row.gross) < 0) group.incomplete++;
       continue;
@@ -361,7 +366,22 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
         .join(' '),
     });
     const label = currency || 'Outlet currency';
-    if (losses) {
+    if (negativeMargin) {
+      summaries.push(
+        group.count
+          ? label +
+              ' · ' +
+              group.count +
+              (group.count === 1 ? ' product had' : ' products had') +
+              ' a negative gross margin. ' +
+              rows[0][0] +
+              ' was lowest at ' +
+              rows[0][4].toFixed(2) +
+              '%.'
+          : 'No verified negative gross margins in ' + label + '.'
+      );
+      if (group.zeroRevenue) summaries.push(group.zeroRevenue + ' excluded for zero revenue.');
+    } else if (losses) {
       summaries.push(
         group.count
           ? label +
@@ -397,7 +417,7 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
           '.'
       );
     }
-    if (coverage && !margin) summaries.push(coverage);
+    if (coverage && (!margin || negativeMargin)) summaries.push(coverage);
   }
   return {
     answer:
