@@ -165,11 +165,14 @@ PosnicPro.branches = {
                 var image_path = (d.logo && d.logo !== 'store.png') ? d.logo : 'static/images/default/store.png';
                 $('#previewing').attr('src', image_path);
                 $('#setting_logo_value').val(d.logo || 'store.png');
-                $('#be_register_rows').empty();
+                var before = (d.register || []).map(function (row) {
+                    return [String(row.register_id || ''), String(row.register_name || row.name || row).trim()];
+                });
+                $('#be_register_rows').empty().data('before', before);
                 save.prop('disabled', false);
                 $.each(d.register || [], function (i, r) {
                     var name = (r && (r.register_name || r.name)) || (typeof r === 'string' ? r : '');
-                    if (name) { PosnicPro.branches.beAddRegisterRow(name); }
+                    if (name) { PosnicPro.branches.beAddRegisterRow(name, r.register_id); }
                 });
             }, function (xhr) {
                 var response = jQuery.parseJSON(xhr.responseText);
@@ -177,12 +180,12 @@ PosnicPro.branches = {
             });
         });
     },
-    beAddRegisterRow: function (name) {
+    beAddRegisterRow: function (name, registerId) {
         var row = $('<div class="input-group mb-2 be-register-row" style="max-width:340px;">' +
             '<input type="text" class="form-control be-register" maxlength="20" placeholder="Register name" data-t-placeholder="lang_registername_title">' +
             '<div class="input-group-append"><button class="btn btn-outline-danger" type="button">' +
             '<i class="feather icon-x"></i></button></div></div>');
-        row.find('input').val(name || '');
+        row.find('input').val(name || '').data('registerId', registerId || null);
         row.find('button').on('click', function () { row.remove(); });
         $('#be_register_rows').append(row);
     },

@@ -298,7 +298,7 @@ class BranchesController extends BaseController {
       const result = await this.branchModel.updateBranch(id, data, user);
 
       if (!result.status) {
-        return this.error(res, result.message, 404);
+        return this.error(res, result.message, [400, 409].includes(result.code) ? result.code : 404);
       }
 
       return this.success(res, stripBranchSecrets(result.data), result.message);

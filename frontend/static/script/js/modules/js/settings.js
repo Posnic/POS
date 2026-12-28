@@ -676,10 +676,25 @@ PosnicPro.settings = {
                applies when the branch being edited IS the session branch. */
             var target = $('#edit_branch_target').val() || '';
             var editedBranch = target || PosnicPro.local.get('branch_id_set');
-            var registers = {
-                register: $('.be-register').map(function () { return $(this).val(); }).get()
-                    .filter(function (v) { return v && v.trim().length >= 3; })
-            };
+            var registers = {};
+            var rows = $('#be_register_rows');
+            if (rows.length) {
+                var before = rows.data('before');
+                var ids = [];
+                registers.register = [];
+                rows.find('.be-register').each(function () {
+                    var name = $(this).val().trim();
+                    var id = $(this).data('registerId') || null;
+                    if (name || id) {
+                        registers.register.push(name);
+                        ids.push(id);
+                    }
+                });
+                if (before && before.every(function (item) { return !!item[0]; })) {
+                    registers.register_ids = ids;
+                    registers.register_before = before;
+                }
+            }
             var params = {
                 url: 'setting/updateGeneralSetting',
                 data: JSON.stringify(Object.assign(formData, timezoneValue, countryId, registers))

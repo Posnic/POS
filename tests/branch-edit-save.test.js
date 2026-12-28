@@ -200,3 +200,23 @@ test('a late active-till response cannot replace another branch identity in the 
     dom.window.close();
   }
 });
+
+test('renaming, removing and adding drawers sends stable IDs and the original list', async () => {
+  const { dom, w, $, calls } = fixture();
+  const add = method(w, branches, 'beAddRegisterRow', 'showDelete');
+  const before = [['first', 'East'], ['second', 'West']];
+  $('#be_register_rows').empty().data('before', before);
+  add('East', 'first');
+  add('West', 'second');
+  $('.be-register').first().val('Front');
+  $('.be-register-row button').last().trigger('click');
+  add('New');
+  $('#setting_add button[type=submit]')[0].click();
+  await tick();
+  assert.equal(calls.length, 1);
+  const payload = JSON.parse(calls[0].data);
+  assert.deepEqual(payload.register, ['Front', 'New']);
+  assert.deepEqual(payload.register_ids, ['first', null]);
+  assert.deepEqual(payload.register_before, before);
+  dom.window.close();
+});
