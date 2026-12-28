@@ -6383,6 +6383,11 @@ PosnicPro.features = {
          * was talking about - not on a dashboard with no idea where those
          * switches went.
          */
+        // A branch link must still complete first-run setup before returning to the editor.
+        var branchHash = typeof posnicBranchHash === 'function' ? posnicBranchHash() : '';
+        PosnicPro.features._introBranch = branchHash;
+        $('#feature_intro_branch').prop('hidden', !branchHash);
+        $('#feature_intro_save .lang_feature_intro_save').prop('hidden', !!branchHash);
         if (window.location.hash.slice(2) !== 'settings/modules') {
             hasher.setHash('settings/modules');
         }
@@ -6930,6 +6935,9 @@ PosnicPro.features = {
         var go = function () {
             if (went) { return; }
             went = true;
+            var branch = PosnicPro.features._introBranch;
+            PosnicPro.features._introBranch = '';
+            if (branch) { hasher.setHash(branch.slice(2)); return; }
             hasher.setHash('sales/new');
         };
         /*
@@ -7032,6 +7040,7 @@ PosnicPro.features = {
                    an uninvited one. */
                 if (PosnicPro.features._tourAfterSave) {
                     PosnicPro.features._tourAfterSave = false;
+                    PosnicPro.features._introBranch = '';
                     setTimeout(function () { PosnicPro.tour.firstRun(); }, 400);
                 }
                 /* And then the sale screen, because that is what the button

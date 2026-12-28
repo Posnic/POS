@@ -6,7 +6,7 @@
             function requirePosnicLogin() {
                 if (hasPosnicLoginContext()) return;
                 document.documentElement.style.display = 'none';
-                window.location.replace('login.html');
+                window.location.replace('login.html' + posnicBranchHash());
             }
             requirePosnicLogin();
             window.addEventListener('pageshow', requirePosnicLogin);
