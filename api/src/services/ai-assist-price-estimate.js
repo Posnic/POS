@@ -1510,6 +1510,8 @@ async function manualPriceFollowUp(req, text) {
 // Resolve conversational fragments through the same scoped reads as a full
 // question. Never strip a product name, date, outlet, or additional instruction.
 function shortProductRead(text) {
+  // Keep existing stock questions on the original basket and clarification path.
+  if (remainingStock(text)) return;
   const phrase = text
     .toLowerCase()
     .replace(/\s+/g, ' ')
