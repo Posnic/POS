@@ -155,6 +155,36 @@ function outletForecast(question) {
 }
 
 // Preserve product text until the operator and outlet have been checked.
+function coverProduct(question) {
+  const text = String(question || '')
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |(?:can|could) you )/i, '');
+  const match =
+    /^(?:how many days? of (?:stock|inventory)(?: (?:are |is )?(?:left|remaining))?|(?:what(?:'s| is)|show(?: me)?) (?:the )?(?:stock cover|days? of stock)(?: left)?) (?:for|of) (.+)$/i.exec(
+      text
+    ) ||
+    /^how many days? of (.+?) (?:do (?:we|i) have(?: left)?|are left|remain)$/i.exec(text) ||
+    /^how long (?:will|can) (.+?) last(?: us)?$/i.exec(text) ||
+    /^when will (?:we run out of (.+)|(.+?) run out)$/i.exec(text);
+  const name = (match?.[1] || match?.[2])
+    ?.replace(/^(?:our |the )?(?:stock|supply) of /i, '')
+    .trim();
+  if (
+    !name ||
+    /^(?:(?:our|my|the|this|current|all) )*(?:stock|inventory|supplies|goods|items?|products?|everything|stock levels?)$/i.test(
+      name
+    )
+  )
+    return;
+  return {
+    name,
+    relative: /^(?:it|that|this|this item|that item|this product|that product)$/i.test(name),
+  };
+}
+
 function productRequest(question) {
   if (outletForecast(question)) return;
   const text = question
@@ -203,7 +233,7 @@ function productChange(question) {
   return { name: match[1].trim() };
 }
 
-async function productTarget(model, request, reference) {
+async function productTarget(model, request, reference, cover = false) {
   const filter =
     typeof reference === 'string' && /^[a-f0-9]{24}$/.test(reference)
       ? { _id: new (require('mongodb').ObjectId)(reference) }
@@ -236,12 +266,18 @@ async function productTarget(model, request, reference) {
     return { answer: 'I couldn’t find that active item in this outlet. Check its name or SKU.' };
   if (matches.length > 1)
     return {
-      answer: 'More than one item matches. Give the exact SKU to check the reorder quantity.',
+      answer: cover
+        ? 'More than one item matches. Which SKU should I check?'
+        : 'More than one item matches. Give the exact SKU to check the reorder quantity.',
     };
   const item = matches[0];
   if (String(item.track_inventory) !== 'true')
     return {
-      answer: item.name + ' · Quantity not tracked. I need a stock count to estimate an order.',
+      answer:
+        item.name +
+        (cover
+          ? ' · Quantity not tracked. I need a stock count to estimate days left.'
+          : ' · Quantity not tracked. I need a stock count to estimate an order.'),
     };
   return { id: String(item._id), name: item.name };
 }
@@ -267,7 +303,7 @@ async function read(
     throw new Error('An authenticated shop and outlet are required.');
   if (
     productId !== undefined &&
-    (intent !== 'reorder_suggestions' ||
+    (!['stock_cover', 'reorder_suggestions'].includes(intent) ||
       typeof productId !== 'string' ||
       !/^[a-f0-9]{24}$/.test(productId))
   )
@@ -975,6 +1011,7 @@ function planningExport(result, intent, operator) {
 
 module.exports = {
   outletForecast,
+  coverProduct,
   productRequest,
   productChange,
   productTarget,
