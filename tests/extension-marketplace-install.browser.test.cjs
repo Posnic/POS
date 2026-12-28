@@ -74,7 +74,13 @@ test(
       appReleases: [],
       expiresAt: new Date(Date.now() + 600000),
     });
+    let unavailable = false;
+    let attempts = 0;
     t.mock.method(global, 'fetch', async (u) => {
+      if (unavailable) {
+        attempts++;
+        throw Error('synthetic offline catalogue');
+      }
       if (String(u) === 'https://example.test/demo.zip') return new Response(bytes);
       assert.equal(String(u), process.env.POSNIC_EXTENSION_UPDATE_FEED);
       return Response.json({
@@ -160,8 +166,29 @@ test(
     assert.deepEqual(archive, bytes);
     assert.equal(queue.read(root), null);
     assert.equal(fs.existsSync(path.join(root, id)), false);
-    reviews = [approval];
+    // A withdrawn first upload must leave no empty installation for startup.
+    reviews = [{ ...approval, status: 'blocked' }];
+    await button('Upload ZIP').click();
+    await p.locator('#px-upload[open] input[type=file]').setInputFiles({
+      name: 'withdrawn.zip',
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    await button('Verify package').click();
+    await p.getByText(/This release was withdrawn/).waitFor();
+    const loader = local('api/src/services/extension-package-loader');
+    const start = await loader.initializeInstalledExtensions({ root, publicKey, db });
+    try {
+      assert.deepEqual(start.failures, []);
+      assert.deepEqual(start.loaded, []);
+      assert.equal(fs.existsSync(path.join(root, id)), false);
+    } finally {
+      await start.release();
+    }
+    reviews = null;
+    await tab('marketplace');
     await details();
+    reviews = [approval];
     await button('Verify and review access').click();
     await p.getByText(/Posnic approval changed/).waitFor();
     assert.equal(fs.existsSync(path.join(root, id)), false);
@@ -201,13 +228,48 @@ test(
     await button('Cancel queued installation').click();
     await p.getByText('Advanced: install a package from a file').waitFor();
     assert.equal(queue.read(root), null);
-    await tab('installation');
-    await p.getByText('Advanced: install a package from a file').click();
-    await p
-      .locator('input[type=file]')
-      .setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: bytes });
+    unavailable = true;
+    await p.evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    });
+    await tab('marketplace');
+    await p.getByText(/You’re offline/).waitFor();
+    await p.getByText(/Upload ZIP to review/).waitFor();
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await p.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Offline-catalogue.png'),
+        fullPage: true,
+      });
+    const failedBrowse = attempts;
+    assert.ok(failedBrowse > 0);
+    // The OS may report a working network while the catalogue is down.
+    // Even then an explicit upload must not start an online update check.
+    let updateChecks = 0;
+    p.on('request', (request) => {
+      if (request.url().endsWith('/installation/updates')) updateChecks++;
+    });
+    await p.evaluate(() => { delete navigator.onLine; });
+    await button('Upload ZIP').click();
+    const file = p.locator('#px-upload[open] input[type=file]');
+    await file.waitFor();
+    assert.ok(await file.evaluate((node) => node === document.activeElement));
+    await file.setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: archive });
+    reviews = [{ ...approval, status: 'blocked' }];
+    await button('Verify package').click();
+    await p.getByText(/This release was withdrawn/).waitFor();
+    assert.equal(queue.read(root), null);
+    assert.equal(await button('Apply on next restart').count(), 0);
+    process.env.POSNIC_EXTENSION_REVIEWS_FILE = path.join(root, 'missing-approval.json');
+    reviews = null;
+    await button('Verify package').click();
+    await p.getByText(/Refresh the signed approval list/).waitFor();
+    assert.equal(queue.read(root), null);
+    assert.equal(await button('Apply on next restart').count(), 0);
+    delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+    reviews = [];
     await button('Verify package').click();
     await p.getByText(/Not reviewed by Posnic. Only continue/).waitFor();
+    await p.getByText(/Package signature verified for/).waitFor();
     if (process.env.PRINT_EVIDENCE_DIR)
       await p.screenshot({
         path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-archive-review.png'),
@@ -219,6 +281,8 @@ test(
     assert.equal(queue.read(root).id, id);
     assert.equal(queue.read(root).packageDigest, digest);
     await queue.apply({ root, publicKey, db });
+    assert.equal(attempts, failedBrowse);
+    assert.equal(updateChecks, 0);
     const installed = await db.collection('extension_installations').findOne({
       extensionId: id,
       license,

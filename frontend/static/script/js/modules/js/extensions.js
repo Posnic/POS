@@ -136,7 +136,7 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  async function installationControls(run, marketplace, recovery, directory, recoveryId) {
+  async function installationControls(run, marketplace, recovery, directory, recoveryId, uploadOnly) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
     if (run !== generation) return;
@@ -370,7 +370,7 @@
       function shortcut(label, target) {
         return command(label, async function () {
           current();
-          await PosnicPro.extensions.showDataTablePage("installation");
+          await PosnicPro.extensions.showDataTablePage(target === "px-upload" ? "upload" : "installation");
           var panel = document.getElementById(target);
           if (panel) {
             panel.open = true;
@@ -758,7 +758,8 @@
         showListings();
       } catch (error) {
         tools.hidden = true;
-        note.textContent = navigator.onLine === false ? "You’re offline. Reconnect to browse or upload a signed ZIP." : error.message;
+        note.textContent = (navigator.onLine === false ? "You’re offline. Reconnect to browse." : error.message) +
+          " Choose Upload ZIP to review a signed package you already have. ";
         note.append(command("Try again", function () {PosnicPro.extensions.showDataTablePage("marketplace");}, "btn btn-link"));
       }
       return;
@@ -823,7 +824,10 @@
     };
     note.textContent =
       "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
-    if (!state.offlineKit) checkUpdates.onclick();
+    if (uploadOnly || (!state.offlineKit && navigator.onLine === false)) {
+      checkUpdates.textContent = "Check online for updates";
+      note.textContent = "Choose a signed ZIP from this device. Posnic checks the package and its permissions before installation.";
+    } else if (!state.offlineKit) checkUpdates.onclick();
     else {
       checkUpdates.textContent = "Check online for updates";
       note.textContent = "Check the signed setup kit on this till. Installing a new extension requires access review.";
@@ -1165,6 +1169,7 @@
     var manualTitle = document.createElement('summary');
     manualTitle.textContent = 'Advanced: install a package from a file';
     manual.id = "px-upload";
+    manual.open = Boolean(uploadOnly || (!state.offlineKit && navigator.onLine === false));
     manual.append(manualTitle);
     body.append(manual);
     var upload = document.createElement("div");
@@ -1298,7 +1303,7 @@
       }
       panel.insertBefore(permissionPanel, apply);
       note.textContent =
-        "Verified: " +
+        (staged.archiveReview ? "Package signature verified for " : "Verified: ") +
         staged.id +
         " · " +
         staged.version +
@@ -1518,7 +1523,7 @@
           return;
         }
         var content = document.getElementById("extensions_content");
-        var installing = selectedTab === "installation" && data.canManage;
+        var installing = (selectedTab === "installation" || selectedTab === "upload") && data.canManage;
         var tabs = document.createElement("div");
         tabs.className = "nav nav-tabs mb-3";
         tabs.setAttribute("aria-label", "Extension views");
@@ -1564,8 +1569,9 @@
           return;
         }
         if (installing) {
-          status(typeof assignmentNotice === "string" ? assignmentNotice : "Check for updates to your installed extensions.");
-          await installationControls(run, false, false, data.extensions);
+          status(selectedTab === "upload" ? "Review a signed extension package." :
+            typeof assignmentNotice === "string" ? assignmentNotice : "Check for updates to your installed extensions.");
+          await installationControls(run, false, false, data.extensions, null, selectedTab === "upload");
           return;
         }
         status(

@@ -57,6 +57,9 @@ async function stageExtensionArchive(
       packageDigest,
       sha256,
     });
+    // Only publish a product directory after the package and its release
+    // decision pass. Startup interprets every product folder as an install.
+    ensureDirectory(versions);
     ensureDirectory(receipt);
     try {
       durableFile(path.join(receipt, sha256), Buffer.alloc(0));
@@ -82,8 +85,9 @@ async function stageExtensionArchive(
       existing: true,
     };
   };
-  ensureDirectory(versions);
+  ensureDirectory(base);
   if (fs.existsSync(target)) {
+    ensureDirectory(versions);
     const result = existing();
     recordArchive();
     return result;

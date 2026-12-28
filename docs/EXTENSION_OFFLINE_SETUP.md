@@ -2,6 +2,14 @@
 
 Use a kit for a standalone Windows till whose local database already has the intended license and branch. Central Posnic administrators alone set required policy. The operator supplies a kit through a controlled channel. A shop manager can check that kit and review requested access. A shop cannot issue a mandate or choose a signing key in the dashboard.
 
+## Install a signed ZIP when the catalogue is unavailable
+
+On a configured local till, a manager can open **Extensions → Marketplace → Upload ZIP** even if browsing fails. The shortcut skips the automatic online update check. The local POS service must be running. In a hosted shop you still need a connection to that shop.
+
+Choose an authorized signed ZIP up to 24 MB, then select **Verify package**. Check the extension ID, version, approval warning, permissions and requested destinations. A valid signature alone does not mean Posnic reviewed the release. A withdrawn release or an unavailable configured approval list blocks installation. Ask central operations to restore the signed list if needed. Keep the existing approval settings in place.
+
+When satisfied, choose **Apply on next restart**, finish open sales, restart Posnic from the tray menu and check **Your extensions**. Uploading a ZIP does not assign it to other tills. For required and assigned packages on a standalone till, use the branch kit below.
+
 ## Prepare the till
 
 1. Before disconnecting, record the expected license and branch. Get a fresh kit approved for exactly that shop and branch from central operations. Never use another shop's kit. The folder contains private signed software and identifiers. Keep it off public download services and out of the Windows installer.
