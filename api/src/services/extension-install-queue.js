@@ -118,6 +118,7 @@ async function apply({ root, publicKey, db }) {
     db,
     id: request.id,
     version: request.version,
+    requestedByShop: true,
     enableScopes: [{ license: request.license, branchId: request.branchId }],
   });
   fs.unlinkSync(file(root));

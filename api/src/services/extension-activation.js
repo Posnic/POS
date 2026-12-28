@@ -52,6 +52,7 @@ async function activateStagedVersion({
   enableScopes = [],
   capabilities = runtime.capabilities,
   afterPointer,
+  requestedByShop = false,
 } = {}) {
   if (
     !path.isAbsolute(root || '') ||
@@ -163,6 +164,21 @@ async function activateStagedVersion({
     } else {
       const previous = pointer(directory, 'current');
       let previousDigest = null;
+      // A shop request may not move a shared pointer for another branch.
+      // An existing journal still needs to finish under the original rules.
+      if (
+        requestedByShop &&
+        previous !== version &&
+        installations.some(
+          (row) =>
+            row.packageDigest &&
+            row.packageDigest !== verified.packageDigest &&
+            !normalized.some(
+              (s) => s.license === String(row.license) && s.branchId === String(row.branch_id)
+            )
+        )
+      )
+        fail('extension_install_multi_branch_upgrade_required');
       if (previous)
         previousDigest = loadVerifiedDirectory(
           path.join(directory, 'versions', previous),

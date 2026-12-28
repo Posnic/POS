@@ -105,6 +105,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         pending.branchId === String(req.installScope.branchId);
       res.json({
         available: true,
+        safeMode: !!req.app?.locals?.extensionSafeMode,
         pending: owned ? { id: pending.id, version: pending.version } : null,
         busy: !!pending,
       });

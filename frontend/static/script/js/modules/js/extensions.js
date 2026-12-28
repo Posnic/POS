@@ -152,7 +152,12 @@
     body.className = "card-body";
     section.append(body);
     var heading = document.createElement("h5");
-    heading.textContent = "Install or update an extension";
+    heading.textContent = state.safeMode ? "Extension safe mode" : "Install or update an extension";
+    if (state.safeMode) {
+      var warning = document.createElement("p");
+      warning.textContent = "Extensions and connectors are paused. Review any queued installation before restarting normally from the Posnic tray menu.";
+      body.append(warning);
+    }
     body.append(heading);
     var note = document.createElement("p");
     note.setAttribute("role", "status");

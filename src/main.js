@@ -581,6 +581,8 @@ let shutdownInProgress = false;
  * worse outcome than the button not existing. See the before-quit handler.
  */
 let relaunchAfterQuit = false;
+const extensionSafeFlag = '--disable-posnic-extensions';
+let restartWithoutExtensions = false;
 /* Set once the update IPC is wired. The quit handler needs it to ask whether a
    downloaded update should be applied as this process exits. */
 let updateService = null;
@@ -4395,6 +4397,14 @@ function createTray() {
         { label: 'Posnic Cloud...', click: () => openCloudManager() },
         { type: 'separator' },
         {
+          label: process.argv.includes(extensionSafeFlag) ? 'Exit extension safe mode' : 'Restart without extensions',
+          click: () => {
+            restartWithoutExtensions = !process.argv.includes(extensionSafeFlag);
+            relaunchAfterQuit = true;
+            app.quit();
+          }
+        },
+        {
           label: 'Restart App',
           /* The flag rather than app.relaunch() here: the graceful shutdown has to
              run first, stopping the API and the database, and the relaunch is armed
@@ -5744,7 +5754,7 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
+        if (!process.argv.includes(extensionSafeFlag) && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
           const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
           const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
           if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
@@ -6063,7 +6073,11 @@ app.on('before-quit', async event => {
                   'POSNIC_UPLOADS_DIR', 'FILE_UPLOAD_PATH']) delete process.env[name];
               }
               console.log('[Shutdown] Restarting');
-              app.relaunch();
+              if (restartWithoutExtensions || process.argv.includes(extensionSafeFlag)) {
+                const args = process.argv.slice(1).filter(arg => arg !== extensionSafeFlag);
+                if (restartWithoutExtensions) args.push(extensionSafeFlag);
+                app.relaunch({ args });
+              } else app.relaunch();
               app.quit();
               return;
           }

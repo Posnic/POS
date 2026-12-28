@@ -143,11 +143,16 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
 
 async function initializeInstalledExtensions({
   db,
+  safeMode = false,
   root = process.env.POSNIC_EXTENSIONS_ROOT,
   publicKey = process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
     (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&
       fs.readFileSync(process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE, 'utf8')),
 } = {}) {
+  if (safeMode) {
+    runtime.clear();
+    return { loaded: [], failures: [], safeMode: true };
+  }
   if (!root) return { loaded: [], failures: [] };
   if (!publicKey) return { loaded: [], failures: [{ code: 'extension_trust_key_missing' }] };
   const queueFailures = [];
