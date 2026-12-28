@@ -10,6 +10,16 @@ const BaseModel = require('../models/base.model');
 const COLLECTION = 'ask_posnic_schedules';
 const FREQUENCIES = new Set(['daily', 'weekly', 'monthly']);
 const alerts = require('./ai-assist-business-alerts');
+// "My store" can mean this business. A comparison across stores must
+// use the assigned-branch report and its separate permission checks.
+function branchComparison(text) {
+  const locations =
+    /\b(?:branches|outlets|locations|(?:across|all|assigned|compare) (?:stores|shops)|(?:each|every|per) (?:branch|outlet|location|store|shop))\b/i;
+  return (
+    locations.test(text) &&
+    /\b(?:performance|performing|performed|doing|faring|sales|turnover|revenue)\b/i.test(text)
+  );
+}
 const monitors = new Map([
   ...require('./ai-assist-reversal-review').monitors,
   [
@@ -42,6 +52,7 @@ const monitors = new Map([
       label: 'Business performance review',
       privateFinancial: true,
       matches: (text) =>
+        !branchComparison(text) &&
         !require('./ai-assist-business-health').matches(text) &&
         require('./ai-assist-business-review').topic(text) &&
         /\b(?:automatically|each|every|schedule|subscribe|send|email|deliver|receive)\b/i.test(
@@ -110,8 +121,9 @@ const monitors = new Map([
       label: 'Branch performance',
       assignedOutlets: true,
       matches: (text) =>
-        /\b(?:branch(?:es)?|outlets?|locations?)\b/i.test(text) &&
-        /\b(?:performance|performing|sales|turnover|revenue)\b/i.test(text),
+        branchComparison(text) ||
+        (/\b(?:branch(?:es)?|outlets?|locations?)\b/i.test(text) &&
+          /\b(?:performance|performing|sales|turnover|revenue)\b/i.test(text)),
       summary:
         'Compares sales with the preceding period and shows bills and average bill by currency for all assigned branches. Delivered only to your account email.',
     },
@@ -829,6 +841,11 @@ function setupFromQuestion(question) {
   const recommendations =
     (reversals && /\b(?:daily|weekly|monthly|every|each)\b/i.test(question)) ||
     staff ||
+    (topics.some(([, topic]) => topic.assignedOutlets) &&
+      /\b(?:check|compare)\b/i.test(question) &&
+      /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
+        question
+      )) ||
     review ||
     replenishment ||
     (topics.some(([, topic]) => topic.inventory || topic.assignedOutlets) &&

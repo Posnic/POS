@@ -58804,6 +58804,7 @@ test('stockout watch catches replenished items, retries missed checks and never 
 });
 
 test('weekly branch review compares assigned outlets by currency and refuses stale delivery scope',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const branchStore=db.collection('branches');
   const previous=await branchStore.findOne({_id:branch});
   t.after(()=>branchStore.updateOne({_id:branch},previous.currencyDigits===undefined
@@ -58820,6 +58821,17 @@ test('weekly branch review compares assigned outlets by currency and refuses sta
     'access.sales.read':true,'access.sales.session_filter':false}});
   await db.collection('branches').updateOne({_id:branch},{$set:{currency:'INR',currencyDigits:2}});
   await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  for(const q of ['Compare sales across stores Friday','Check each store sales on Monday'])
+    assert.equal(require('../../src/services/ask-posnic-schedule.service').setupFromQuestion(q),null,q);
+  for(const question of ['Check how each store is doing once a week.',
+    'Compare sales across stores once per month','Review how every shop is performing daily']){
+    const reply=await ask(question);
+    assert.equal(reply.schedule_setup?.report,'branch_performance',question+' '+reply.answer);
+    assert.equal(reply.schedule_setup.account_email_only,true);
+    assert.match(reply.answer,/assigned branches/i);
+  }
+  assert.equal((await ask('Review how my store is doing every week')).schedule_setup?.report,'business_review');
+  assert.equal(await col.countDocuments({user_id:String(owner)}),0);
   const question='Review branch performance every week.';
   const draft=await ask(question);
   assert.equal(draft.schedule_setup?.report,'branch_performance',JSON.stringify(draft).slice(0,480));
