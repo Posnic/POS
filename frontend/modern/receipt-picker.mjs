@@ -44,7 +44,7 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
 }
 
 // Recheck access and tender on each opening. Do not fetch payments for a list.
-function paymentDetails(read,t,format,active,denied){
+function paymentDetails(read,t,format,active,denied,preview){
     const panel=document.createElement('details');
     panel.className='receipt-payment';
     const label=document.createElement('summary');
@@ -78,6 +78,15 @@ function paymentDetails(read,t,format,active,denied){
                 show(t('lang_cash_received','Cash received'),result.received);
                 show(t('lang_captain_change_to_return','Change to return'),result.change);
             }
+            if(preview && result.copyAvailable){
+                const button=document.createElement('button');
+                button.type='button';
+                button.className='preview-copy';
+                button.setAttribute('aria-haspopup','dialog');
+                button.textContent=t('lang_receipt_preview','Receipt preview');
+                button.onclick=()=>{if(live())preview();};
+                body.append(button);
+            }
         }catch(reason){
             // A revoked history permission invalidates the entire open list,
             // even if the cashier collapsed this payment during the request.
@@ -106,7 +115,7 @@ function paymentDetails(read,t,format,active,denied){
 }
 
 // Keep the dialog underneath the receipt so Escape restores the row and filters.
-export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction,paymentFor}){
+export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction,paymentFor,previewCopy}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='browse-receipts';
@@ -330,7 +339,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             const read=!returned && paymentFor?.(record);
                             if(read){
                                 disclosure=paymentDetails(read,t,value=>amount(record,value),
-                                    ()=>seq===request && version===current && dialog.open,denied);
+                                    ()=>seq===request && version===current && dialog.open,denied,
+                                    previewCopy && (()=>previewCopy(record,denied)));
                                 detail.append(disclosure);
                             }
                             // A failed optional return check never hides a readable receipt.

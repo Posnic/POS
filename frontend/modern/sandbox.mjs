@@ -11,6 +11,7 @@ async function start(client) {
     document.documentElement.lang=locale;
     document.documentElement.dir=direction(locale);
     const t=await checkoutText(locale,local,location.origin+'/');
+    client.i18n={...client.i18n,t,code:()=>locale,_dict:t.dictionary};
     for(const label of document.querySelectorAll('lang,[data-t]')){
         label.textContent=t(label.dataset.t||label.className,label.textContent);
     }
@@ -361,10 +362,11 @@ async function start(client) {
     function verifyReceiptScope(){
         try{check();}catch(error){throw Object.assign(error,{status:403});}
     }
-    async function readTender(id,bill,total){
+    async function readTender(id,bill,total,copy=false){
         verifyReceiptScope();
         const result=await post('sales/keyboard-receipt',{
-            saleId:id,...shift,expectedBranch:session.branch,expectedUser:session.user
+            saleId:id,...shift,expectedBranch:session.branch,expectedUser:session.user,
+            ...(copy?{receiptCopy:true}:{})
         }).finally(verifyReceiptScope);
         const minor=n=>Math.round(n*10**session.digits);
         if(result.bill!==bill || !Array.isArray(result.payments) ||
@@ -375,6 +377,12 @@ async function start(client) {
     }
     mountSale(root,{
         readTender:session.canPreview?readTender:undefined,
+        readCopy:session.canPreview?async record=>{
+            const {data}=await readTender(record._id,record.sales_id,record.sales_total,true);
+            if(!data || data.sales_id!==record.sales_id || data.items_total!==record.sales_total ||
+                data.currencyCode!==record.currencyCode || data.currencyDigits!==record.currencyDigits)throw Error();
+            return {data,presentation:data};
+        }:undefined,
         ...(session.canReturn?{refundClient:{
             cashOnly:true,
             review:input=>refundRequest(input),

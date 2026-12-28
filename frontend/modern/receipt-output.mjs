@@ -2,19 +2,24 @@
 // never changes preferences, runs after-sale actions or opens the drawer.
 export async function destinations(format,printer,kot,settings) {
     const pageSize=/^[0-9]+$/.test(format)?format+'mm':format;
+    const matches=target=>target?.pageSize===pageSize ||
+        (format==='112' && /^(100(mm)?|4inch)$/i.test(target?.pageSize));
     if (!printer) {
         const target=settings.get('sales')[0];
-        return [{browser:true,target:target?.pageSize===pageSize?target:{pageSize}}];
+        return [{browser:true,target:matches(target)?target:{pageSize}}];
     }
     const profile=await printer.getDocumentSettings();
     const choices=[];
     for(const target of profile.sales) {
-        if(target.pageSize!==pageSize || target.printMode==='save-pdf')continue;
+        if(!matches(target) || target.printMode==='save-pdf')continue;
         let name=target.name;
         if(!name || name==='default'){
-            const [queue,kitchen]=await Promise.all([printer.getDefault(),kot.getConfig()]);
+            // Never guess a kitchen queue. Explicitly saved sales targets remain available.
+            const kitchen=await Promise.resolve().then(()=>kot?.getConfig()).catch(()=>null);
+            if(!kitchen)continue;
+            const queue=await printer.getDefault();
             name=typeof queue==='string'?queue:queue?.name;
-            const names=[...(kitchen?.printerNames || []),...(kitchen?.printers || [])];
+            const names=[...(kitchen.printerNames || []),...(kitchen.printers || [])];
             if(!name || names.some(item=>String(item?.name || item).trim().toLowerCase()===name.trim().toLowerCase()))continue;
         }
         choices.push({target:{...target,name}});
@@ -34,6 +39,10 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
     const printer=window.electronAPI?.printer;
     const read=()=>destinations(paper.value,printer,window.electronAPI?.kot,window.PosnicPro.printSettings);
     const file=t('lang_print_route_pdf_file','PDF · save to file');
+    const save=document.createElement('button');
+    save.type='button';
+    save.textContent=file;
+    controls.append(save);
     const loadError=t('lang_print_load_failed','Could not read printers. Refresh to try again.');
     let version=0,busy=false,choices=[],current;
     route.setAttribute('aria-label',t('lang_printer','Printer'));
@@ -47,6 +56,7 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
         version++;
         current=null;
         controls.hidden=true;
+        save.hidden=true;
         route.replaceChildren();
         choices=[];
     }
@@ -59,7 +69,11 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
             const options=await read();
             if(request!==version)return;
             choices=options;
+            // The till supports ten sales queues. Keep the extra PDF action
+            // outside the bounded picker when all ten are configured.
+            save.hidden=options.length<=10;
             for(const choice of options){
+                if(!save.hidden && choice.file)continue;
                 const name=choice.file?file:choice.browser?t('lang_choose_in_browser_print_dialogue','Choose in browser print dialogue'):
                     choice.target.name+' · '+t('lang_print_copies','Copies')+' '+choice.target.copies;
                 route.add(new Option(name));
@@ -77,12 +91,19 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
     }
     on(route,'change',label);
     on(dialog,'cancel',event=>{if(busy)event.preventDefault();});
-    on(send,'click',async()=>{
-        if(busy || !current)return;
-        const choice=choices[route.selectedIndex];
+    on(dialog,'keydown',event=>{
+        if((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='p'){
+            event.preventDefault();
+            if(!event.repeat && !controls.hidden && !busy && !send.disabled)send.click();
+        }else if((event.target===send || event.target===save) && event.repeat && event.key==='Enter')event.preventDefault();
+    });
+    on(send,'click',()=>submit(send,choices[route.selectedIndex]));
+    on(save,'click',()=>submit(save,choices.find(item=>item.file)));
+    async function submit(trigger,choice){
+        if(busy || !current || trigger.hidden)return;
         if(!choice)return offer(current);
         busy=true;
-        send.disabled=paper.disabled=route.disabled=close.disabled=true;
+        save.disabled=send.disabled=paper.disabled=route.disabled=close.disabled=true;
         status.textContent=t('lang_printing','Printing');
         let submitted=false;
         try {
@@ -106,19 +127,19 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
                 result?.dialog?t('lang_rd_print_dialog_closed','Print dialog closed'):
                 result?.saved?t('lang_pdf_saved','PDF saved.'):t('lang_sent_to_printer','Sent to printer');
         } catch(error) {
-            if(!submitted && [401,403,404].includes(error.status)){
-                revoked();
+            if(!submitted && [401,403,404,409].includes(error.status)){
+                revoked(error);
                 return;
             }
             status.textContent=submitted && !choice.file?t('lang_print_failed','Print failed')+' · '+t('lang_modern_check_printer','Check the printer before retrying.'):
                 t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
         } finally {
             busy=false;
-            send.disabled=route.disabled=close.disabled=false;
+            save.disabled=send.disabled=route.disabled=close.disabled=false;
             if(current)paper.disabled=false;
-            if(!controls.hidden)send.focus();
+            if(!controls.hidden)(trigger.hidden?send:trigger).focus();
         }
-    });
+    }
     clear();
     return {offer,clear};
 }

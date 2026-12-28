@@ -335,5 +335,17 @@ function copyKeyboardSale() {
 function copyKeyboardPage() {
     return src(['modern/keyboard-sale.html','modern/customer-display.html']).pipe(dest(publicDir));
 }
-const buildKeyboardSale = series(copyKeyboardSale, bundleKeyboardSale);
+// Keep the shared receipt engine off the initial sale path. These modules
+// are requested only when the operator asks to preview a saved document.
+function copyReceiptEngine() {
+    return src(['../src/receipt-page-layout.js', '../api/src/helpers/receipt-design.js',
+        '../api/src/helpers/sale-payment-summary.js'], { encoding: false })
+        .pipe(dest(publicDir + '/script/modern'));
+}
+function copyReceiptScripts() {
+    return src(['static/script/js/jquery-barcode.min.js',
+        'static/script/js/core/{print-settings,receipt-design-labels,receipt-designer}.js'],
+        { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
+}
+const buildKeyboardSale = series(copyKeyboardSale, copyReceiptEngine, copyReceiptScripts, bundleKeyboardSale);
 exports.build = series(parallel(copyRootPublicFiles, copyEditableImages, buildKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

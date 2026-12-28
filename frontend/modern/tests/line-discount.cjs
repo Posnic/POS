@@ -148,6 +148,40 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     assert.ok(await page.$eval(payment,el=>Math.abs(el.querySelector('bdi').getBoundingClientRect().right-
         el.parentElement.querySelector('.receipt-line-amount').getBoundingClientRect().right)<=1));
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/payment-history.png'});
+    // Headless local test only. Intercept the browser print dialog at its final boundary.
+    assert.ok(['127.0.0.1','localhost'].includes(new URL(page.url()).hostname));
+    await page.evaluate(()=>{
+        if(window.electronAPI)throw Error('Browser only');
+        window.printedCopies=[];
+        document.addEventListener('load',event=>{
+            const frame=event.target;
+            if(!frame.matches?.('iframe[title="Receipt print"]'))return;
+            frame.contentWindow.focus=()=>{};
+            frame.contentWindow.print=()=>{
+                window.printedCopies.push(frame.contentDocument.body.innerText);
+                frame.contentWindow.dispatchEvent(new Event('afterprint'));
+            };
+        },true);
+    });
+    await press('Tab');await wait(payment+' .preview-copy:focus');await press('Enter');
+    await wait('#saved-receipt iframe');
+    await wait('#saved-receipt .receipt-output button');
+    const html=await page.$eval('#saved-receipt iframe',el=>el.srcdoc);
+    assert.match(html,/Croissant/);
+    assert.match(html,/Cinnamon Roll/);
+    assert.match(html,/96[.]00/);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/saved-copy.png'});
+    assert.equal(await page.evaluate(()=>window.printedCopies.length),0);
+    const refresh=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-receipt',{timeout:8000});
+    await chord('Control','p');
+    assert.equal((await refresh).status(),200);
+    await page.waitForFunction(()=>window.printedCopies.length===1,{timeout:15000});
+    const [printed]=await page.evaluate(()=>window.printedCopies);
+    assert.match(printed,/Croissant/);
+    assert.match(printed,/96[.]00/);
+    console.log('One checked historical print dialog, customer copy INR 96');
+    await press('Escape');
+    await wait(payment+' .preview-copy:focus');
     await press('Escape');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);

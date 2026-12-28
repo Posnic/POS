@@ -34,7 +34,8 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
     assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
     for(let i=0;i<11;i++){
         records.push({...records[1],items:records[0].items,_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1),
-            ...(i===3?{payment_mode:'Split',multi_payment:{Cash:15,Card:15,Upi:10},change_due:85}:{}),
+            ...(i===3?{payment_mode:'Split',multi_payment:{Cash:15,Card:15,Upi:10},change_due:85,
+                items:[{...records[0].items[0],item_price:40}]}:{}),
             ...(i===2?{created_by_id:id()}:{}),
         });
     }
@@ -153,6 +154,17 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         const tender=await page.$$eval(panel+' bdi',els=>els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
         assert.deepEqual(tender.map(text=>text.match(/[0-9]+/)[0]),['40','100','60']);
         await snap('payment-up');
+        // Totals alone cannot supply an original unit rate for a historical copy.
+        await press('Tab');await wait(panel+' .preview-copy:focus');
+        const incomplete=page.waitForResponse(res=>new URL(res.url()).pathname==='/sales/keyboard-receipt',
+            {timeout:15000});
+        await press('Enter');
+        assert.equal((await incomplete).status(),409);
+        await wait('#saved-receipt [role=alert]:not(:empty)');
+        assert.equal(await page.$('#saved-receipt iframe,#saved-receipt .receipt-output:not([hidden])'),null);
+        await press('Escape');await wait(panel+' .preview-copy:focus');
+        await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
+        await wait(panel+' summary:focus');
         await press('Enter');await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
         await wait(action+':focus');await press('Enter');
         await wait('#refund-find:focus');
@@ -246,10 +258,21 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                         await wait(panel+' bdi');
                         assert.equal(reads,3);
                         assert.ok(await page.$(panel+' summary:focus'));
-                        assert.equal(await page.$(panel+' button'),null);
+                        assert.equal(await page.$(panel+' button:not(.preview-copy)'),null);
                         assert.deepEqual(await page.$$eval(panel+' bdi',els=>els.map(el=>
                             el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632))),values);
                         await snap('payment-recovered');
+                        await press('Tab');await wait(panel+' .preview-copy:focus');await press('Enter');
+                        await wait('#saved-receipt iframe');
+                        await wait('#saved-receipt .receipt-output button');
+                        const rendered=await page.$eval('#saved-receipt iframe',el=>el.srcdoc);
+                        assert.match(rendered,/QA3966-3/);
+                        assert.match(rendered,/40[.]00/);
+                        assert.ok((rendered.match(/40[.]00/g)||[]).length>=4,'Rate, amount, subtotal and total match');
+                        assert.ok(await page.$eval('#saved-receipt',dialog=>dialog.scrollWidth<=dialog.clientWidth+1));
+                        await snap('receipt-copy');
+                        await press('Escape');
+                        await wait(panel+' .preview-copy:focus');
                         console.log('Two interrupted tender reads recovered with keyboard, no automatic requests');
                     }finally{
                         if(routeHistory)routeHistory(null);

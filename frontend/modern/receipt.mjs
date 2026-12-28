@@ -10,7 +10,7 @@ import { mountOutput } from './receipt-output.mjs';
 // Load the existing saved-sale renderer only when a cashier asks for a receipt.
 async function renderer() {
     await Promise.all([
-        import('./receipt-page-layout.js'),import('../static/script/js/core/print-assets.js'),
+        import('./receipt-page-layout.js'),
         import('../static/script/js/core/print-settings.js'),
         import('./receipt-design.js'),import('./sale-payment-summary.js'),
         import('../static/script/js/jquery-barcode.min.js'),
@@ -18,7 +18,19 @@ async function renderer() {
     ]);
     await import('../static/script/js/core/receipt-designer.js');
     const client=window.PosnicPro;
-    client.waitForPrintAssets=window.posnicWaitForPrintAssets;
+    client.waitForPrintAssets??=async doc=>{
+        let timer;
+        try{
+            const images=Array.from(doc.images).filter(image=>image.getAttribute('src')).map(image=>{
+                image.loading='eager';
+                return image.decode();
+            });
+            await Promise.race([
+                Promise.all([doc.fonts.ready,...images]),
+                new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Print assets timed out')),15000);})
+            ]);
+        }finally{clearTimeout(timer);}
+    };
     client.escapeHtml=value=>{
         const span=document.createElement('span');
         span.textContent=value;
@@ -38,7 +50,7 @@ function receiptFrame(html,format,title){
     return frame;
 }
 
-export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,correctPayment,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
+export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,correctPayment,correctBill,requestApproval,corrected,money,browseReceipts,readReceipt,denied,findReceipt,receiptShare,receiptDesign,previewReceiptQr,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -104,7 +116,8 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
     const observer=new ResizeObserver(sizePage);
     on(zoom,'change',sizePage);
     let generation=0,selected,designer,data,presentation,designed;
-    const output=mountOutput(dialog,{on,t,readReceipt,revoked:failed,refresh:()=>load(true),documentFor(result,current){
+    const read=id=>readReceipt(selected?.record || id);
+    const output=mountOutput(dialog,{on,t,readReceipt:read,revoked:failed,refresh:()=>load(true),documentFor(result,current){
         if(result.pending || String(result.data.sales_id)!==String(current.number) ||
             !!result.data.receipt_designs!==designed || JSON.stringify(result.presentation)!==presentation)return false;
         const updated={...result.presentation,...result.data};
@@ -197,8 +210,18 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
         retry.hidden=true;
         message.textContent='';
     }
-    function failed() {
+    function failed(error) {
         clear();
+        if(selected?.record && [401,403].includes(error?.status)){
+            dialog.close();
+            denied?.(error);
+            return;
+        }
+        if(selected?.record && [404,409].includes(error?.status)){
+            message.textContent=t('lang_print_unavailable','Print unavailable');
+            get('button').focus();
+            return;
+        }
         message.textContent=t('lang_could_not_load_this_sale_to_print_check_th','Could not load this sale to print. Check that you are still signed in, then try again.');
         retry.hidden=false;
         retry.focus();
@@ -219,7 +242,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
         clear();
         message.textContent=t('lang_loading_3','Loading…');
         try {
-            const [engine,result]=await Promise.all([renderer(),found||readReceipt(selected._id)]);
+            const [engine,result]=await Promise.all([renderer(),found||read(selected._id)]);
             if(version!==generation || !dialog.open)return;
             if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
             if(source && !result.exchanges?.links.some(link=>link.id===source._id && link.number===source.sale_number)){
@@ -260,7 +283,7 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
             paper.parentElement.hidden=false;
             paper.disabled=false;
             message.textContent='';
-            if(result.exchanges || first)receiptLabel(get('h2'),title,selected.sale_number);
+            if(result.exchanges || first || selected.record)receiptLabel(get('h2'),title,selected.sale_number);
             if(first && result.exchanges?.links.some(link=>link.id===first._id))links.replaceChildren();
             related(result.exchanges);
             show(changed===true);
@@ -271,8 +294,8 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
                 balance.dialog.open || !!returns?.dialog.open;
             if(data && returnButton)returnButton.hidden=returns.dialog.open || returns.find.disabled;
             if(data && result.share)share?.offer(selected,result.share);
-        } catch {
-            if(version===generation && dialog.open)failed();
+        } catch(error) {
+            if(version===generation && dialog.open)failed(error);
         }
     }
     on(paper,'change',show);
@@ -473,6 +496,12 @@ export function mountReceipt(root,{on,t,locale,currency,digits,lockedReceipt,cor
         if(!outcome?.success)throw Error();
     }
     return {dialog,find,connectActions,get searching(){return !!lookup?.open;},
+        openCopy(record){
+            if(dialog.open)return;
+            selected={_id:record._id,sale_number:record.sales_id,record};
+            dialog.showModal();
+            load();
+        },
         get pending(){return pending>0 || !!editor?.pending || !!correction?.pending || !!paymentCorrection?.pending;},
         offer:offerReceipt};
     function offerReceipt({_id,sale_number,print,duplicate},...targets){

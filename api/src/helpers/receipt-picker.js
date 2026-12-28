@@ -144,4 +144,48 @@ function returnedMatches(sale, term, history = false) {
   });
 }
 
-module.exports = { criteria, row, lines, returnedMatches, customerLink };
+// Only the guest document goes to the renderer. Never send the complete sale,
+// contact details, payment references, or internal notes to the till.
+function copyDocument(sale, branch, payments) {
+  if (!(sale.date instanceof Date) || !Number.isFinite(+sale.date) ||
+      !Array.isArray(sale.items) || !sale.items.length) return null;
+  const guest = {
+    ...sale,
+    customer_address: undefined,
+    customer_phone: undefined,
+    customer_email: undefined,
+    sales_description: undefined,
+    captain_payments: undefined,
+    receipt_quote: undefined,
+    multi_payment: payments,
+  };
+  const bill = require('./bill-payload').buildBillPayload(guest, branch, { combineItems: false });
+  const data = bill.receiptDocument;
+  if (!data || data.receipt_line_rows.length !== sale.items.length ||
+      data.items_total !== sale.sales_total) return null;
+  // Do not print an incomplete price snapshot as a free item. The item total
+  // may include tax or a discount and cannot substitute for its original rate.
+  if (sale.items.some((item, index) => {
+    const rate = item.unit_price ?? item.item_base_price ?? item.item_price;
+    const row = data.receipt_line_rows[index];
+    return !Number.isFinite(rate) || rate < 0 || !(Number(row.qty) > 0) ||
+      (row.amount === 0 && item.total_amount > 0);
+  })) return null;
+  const { toMinor, policy } = require('../utils/currency');
+  const money = policy(sale);
+  const minor = amount => toMinor(amount, money);
+  const total = minor(data.items_subtotal) - minor(data.discount) + minor(data.tax) +
+    minor(data.round_off) + data.charges.reduce((sum, charge) => sum + minor(charge.amount), 0);
+  if (total !== minor(data.items_total) ||
+      payments.reduce((sum, payment) => sum + minor(payment.amount), 0) !== total) return null;
+  const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
+  data.receipt_date = moment(sale.date).tz(zone && moment.tz.zone(zone) ? zone : 'UTC')
+    .format('DD/MM/YYYY HH:mm');
+  data.receipt_date_order = 'dmy';
+  data.currencyCode = sale.currencyCode;
+  data.currencyDigits = sale.currencyDigits;
+  data.wording_snapshot = sale.wording_snapshot;
+  return data;
+}
+
+module.exports = { criteria, row, lines, returnedMatches, customerLink, copyDocument };

@@ -520,8 +520,19 @@ module.exports=async function checkout(page,db,session){
             assert.deepEqual(history,rows);
             assert.equal(reads,1);
             await shot('review-split');
-            await press('Enter');
-            await page.waitForSelector(panel+' bdi',{hidden:true});
+            const copy=process.argv.includes('--revoke-copy');
+            if(copy){
+                await tabTo(panel+' .preview-copy');await press('Enter');
+                await wait('#saved-receipt iframe');
+                await wait('#saved-receipt .receipt-output button');
+                await page.evaluate(()=>{
+                    window.copyCalls=0;
+                    window.PosnicPro.receiptDesigner.print=()=>{window.copyCalls++;throw Error('unexpected print');};
+                });
+            }else{
+                await press('Enter');
+                await page.waitForSelector(panel+' bdi',{hidden:true});
+            }
             assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
             const users=db.collection('users');
             const owner=await users.findOne({username:'bakery'},{projection:{usertype:1,access:1}});
@@ -531,9 +542,14 @@ module.exports=async function checkout(page,db,session){
             }})).modifiedCount,1);
             try{
                 const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-receipt',{timeout:8000});
-                await press('Enter');
+                if(copy)await page.click('#saved-receipt .receipt-output button');
+                else await press('Enter');
                 assert.equal((await denied).status(),403);
                 await wait('#receipt-picker [role=alert]:not(:empty)');
+                if(copy){
+                    assert.equal(await page.$('#saved-receipt[open]'),null);
+                    assert.equal(await page.evaluate(()=>window.copyCalls),0);
+                }
                 assert.equal(await page.$('#receipt-picker li'),null);
                 assert.equal(await page.$eval('#receipt-picker [role=status]',el=>el.textContent),'');
                 assert.ok(await page.$('#receipt-picker > div:first-child button:focus'));

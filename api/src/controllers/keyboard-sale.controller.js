@@ -402,12 +402,14 @@ async function keyboardSale(req, res, next, operation) {
       res.set('Cache-Control', 'no-store');
       if (receipt ? !canPreview : !canUsePoints()) return res.sendStatus(403);
       const { expectedUser, expectedBranch, saleId } = req.body || {};
+      const copy = receipt && req.body?.receiptCopy === true;
       if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
         return res.sendStatus(409);
       if (
         (listPoints ? saleId !== undefined : !validId(saleId)) ||
         Object.keys(req.body).some(
-          (key) => !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
+          (key) => !(copy && key === 'receiptCopy') &&
+            !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
         )
       )
         return res.sendStatus(400);
@@ -426,7 +428,7 @@ async function keyboardSale(req, res, next, operation) {
         },
       };
       if (receipt) {
-        // Refresh tender only. A bill edit or return invalidates the local basket.
+        // A copy and a tender refresh share the same operator, register and session scope.
         const sale = await db.collection('sales').findOne(
           {
             $and: [
@@ -442,9 +444,13 @@ async function keyboardSale(req, res, next, operation) {
             ],
           },
           {
-            projection: {
+            projection: copy ? {} : {
               sales_id: 1,
               sales_total: 1,
+              sale_process: 1,
+              currencyCode: 1,
+              currencyDigits: 1,
+              captain_transfer_allocation: 1,
               '_syncMeta.src': 1,
               payment_corrections: { $slice: -1 },
               multi_payment: 1,
@@ -458,7 +464,17 @@ async function keyboardSale(req, res, next, operation) {
         if (!sale) return res.sendStatus(409);
         const payments = require('../helpers/sale-payment-summary').rows(sale);
         if (!payments.length && sale.sales_total !== 0) return res.sendStatus(409);
+        const copyAvailable = ['Add', 'Edit'].includes(sale.sale_process) &&
+          !sale.captain_transfer_allocation && sale.currencyCode === currencyCode &&
+          sale.currencyDigits === money.currencyDigits;
+        if (copy) {
+          if (!copyAvailable) return res.sendStatus(409);
+          const data = require('../helpers/receipt-picker').copyDocument(sale, branch, payments);
+          if (!data) return res.sendStatus(409);
+          return res.json({ bill: sale.sales_id, payments, data });
+        }
         return res.json({
+          copyAvailable,
           bill: sale.sales_id,
           corrected: !!sale.payment_corrections?.length,
           canCorrect:
