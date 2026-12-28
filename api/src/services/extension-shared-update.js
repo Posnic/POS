@@ -172,15 +172,17 @@ async function reviewBranches(req, rows, plan, target) {
   );
   if (!account) return;
   const assigned = new Set((account.branch_access || []).map((entry) => String(entry?.branch_id)));
-  const device = process.env.POSNIC_MANAGED_PROFILE
-    ? await require('../utils/managed-profile').assignmentFor(db)
-    : null;
+  let device;
+  if (process.env.POSNIC_MANAGED_PROFILE) {
+    device = await require('../utils/managed-profile').assignmentFor(db);
+    if (!device || !device.branches.includes(String(scope.branchId))) return;
+  }
   const visible = rows.filter((row) => {
     const id = String(row.branch_id);
     return (
       String(row.license) === String(scope.license) &&
       (owner || assigned.has(id)) &&
-      (!process.env.POSNIC_MANAGED_PROFILE || device?.branches.includes(id))
+      (!device || device.branches.includes(id))
     );
   });
   const branches = await db

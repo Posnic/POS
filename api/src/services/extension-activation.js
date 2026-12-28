@@ -300,6 +300,15 @@ async function activateStagedVersion({
             grant.archiveReview
           );
       }
+      // A queued package may reuse a grant with no assignment metadata.
+      // Check the requesting till before committing, including local ZIPs.
+      if (requestedByShop && !rollbackFrom && process.env.POSNIC_MANAGED_PROFILE)
+        await require('./extension-device-policy').assertDeviceBranches(db, [
+          ...normalized.map((scope) => scope.branchId),
+          ...consentRows
+            .filter(({ row, grant }) => grant === row.pendingAccessConsent)
+            .map(({ row }) => row.branch_id),
+        ]);
       atomicWrite(journalFile, JSON.stringify(journal));
     }
     if (journal.previous && journal.previous !== version)

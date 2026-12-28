@@ -174,6 +174,15 @@ function cachedPackage(config, previous, entry) {
     if (error.code !== 'ENOENT') throw error;
   }
 }
+// Local branch records can outlive the device assignment. Require the current
+// replica readiness record even when a signed package is already on disk.
+async function assertDeviceBranches(db, branches) {
+  if (!process.env.POSNIC_MANAGED_PROFILE) return;
+  const device = await require('../utils/managed-profile').assignmentFor(db);
+  if (device && branches.every((id) => device.branches.includes(String(id)))) return;
+  const code = device ? 'extension_assignment_changed' : 'extension_assignment_setup_pending';
+  throw Object.assign(new Error(code), { code, status: 409 });
+}
 async function reconcile(db, row, source, config) {
   const { extensionId: id, license, branchId, mode, revision, releaseId } = row;
   if (
@@ -187,6 +196,7 @@ async function reconcile(db, row, source, config) {
   const scope = { license: new ObjectId(license), branchId: new ObjectId(branchId) };
   if (!(await db.collection('branches').findOne({ _id: scope.branchId, license: scope.license })))
     throw Error('branch_not_linked');
+  await assertDeviceBranches(db, [branchId]);
   const key = access.key(scope, { id });
   const _id = JSON.stringify([license, branchId, id]);
   const previous = await collection(db).findOne({ _id });
@@ -305,6 +315,7 @@ async function reconcile(db, row, source, config) {
       return save('unavailable', { version });
     if (installed?.quarantinedDigests?.includes(verified.packageDigest))
       return save('quarantined', { version, packageDigest: verified.packageDigest });
+    await assertDeviceBranches(db, [branchId]);
     const staged = await installation.stageExtensionArchive(bytes, config);
     descriptor = {
       ...require('./extension-package-loader').loadVerifiedDirectory(
@@ -375,7 +386,9 @@ async function reconcile(db, row, source, config) {
     scope,
     beforeQueue: async (candidate) => {
       if (candidate.packageDigest !== packageDigest) throw Error('assignment_changed');
-      return { reviewedSource: await queue.checkSource(db, scope, id, packageDigest) };
+      const reviewedSource = await queue.checkSource(db, scope, id, packageDigest);
+      await assertDeviceBranches(db, [branchId]);
+      return { reviewedSource };
     },
   });
   return save('queued', { version, packageDigest });
@@ -451,6 +464,8 @@ async function readAssignments(request) {
 // Only read the latest policy here. Sync, reporting and downloads run after startup.
 async function verifyStartup(db, target, grants, mode) {
   if (!grants.length) return;
+  const branches = grants.map(({ row }) => row.branch_id);
+  await assertDeviceBranches(db, branches);
   const fail = (code) => {
     throw Object.assign(new Error(code), { code, status: 409 });
   };
@@ -520,6 +535,7 @@ async function verifyStartup(db, target, grants, mode) {
     )
       fail('extension_assignment_changed');
   }
+  await assertDeviceBranches(db, branches);
 }
 async function sync(db, fetcher = fetch, observe, scope) {
   if (
@@ -677,5 +693,6 @@ module.exports = {
   sync,
   assertPinned,
   assertAssignment,
+  assertDeviceBranches,
   verifyStartup,
 };

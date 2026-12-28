@@ -358,15 +358,34 @@ test('paired assignment pins a signed package, preserves emergency disable and n
       signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
     },
   };
+  const managed = require('./helpers/extension-managed-fixture.cjs')(root, db, [branchId]);
+  t.after(managed.restore);
+  let removeOnDownload = false;
   let assignmentDownloads = 0;
   t.mock.method(feed, 'download', async () => {
     assignmentDownloads++;
+    if (removeOnDownload) await managed.ready([]);
     return bytes;
   });
   const reconcile = (values = {}) =>
     policy.reconcile(db, { ...row, ...values }, source, { root, publicKey });
   await assert.rejects(reconcile({ branchId: String(new ObjectId()) }), /branch_not_linked/);
+  await assert.rejects(reconcile(), { code: 'extension_assignment_setup_pending' });
+  await managed.ready([]);
+  await assert.rejects(reconcile(), { code: 'extension_assignment_changed' });
+  assert.equal(assignmentDownloads, 0);
+  await managed.ready([branchId]);
+  removeOnDownload = true;
+  await assert.rejects(reconcile(), { code: 'extension_assignment_changed' });
+  assert.equal(assignmentDownloads, 1);
+  assert.equal(fs.existsSync(path.join(root, id, 'versions', version)), false);
+  assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
+  assert.equal(queue.read(root), null);
+  removeOnDownload = false;
+  assignmentDownloads = 0;
+  await managed.ready([branchId]);
   assert.equal(await reconcile(), 'needs-approval');
+  managed.restore();
   assert.equal(queue.read(root), null);
   assert.equal(await policy.required(db, scope, id), true);
   assert.equal(await policy.required(db, { license, branchId: new ObjectId() }, id), false);
@@ -406,6 +425,19 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   await db.collection('extension_installations').insertOne({ ...key, pendingAccessConsent: grant });
   assert.equal(await reconcile(), 'queued');
   assert.equal(queue.read(root).packageDigest, review.packageDigest);
+  const reassigned = require('./helpers/extension-managed-fixture.cjs')(
+    path.join(root, id), db, [branchId]
+  );
+  try {
+    await reassigned.ready([]);
+    await assert.rejects(queue.apply({ root, publicKey, db, desktopPolicy: 'paired' }), {
+      code: 'extension_assignment_changed',
+    });
+    assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+    assert.equal(queue.read(root).packageDigest, review.packageDigest);
+  } finally {
+    reassigned.restore();
+  }
   queue.cancel({ root, scope });
   await db
     .collection('extension_installations')
@@ -696,7 +728,21 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
   const service = require('../api/src/services/extension-device-policy');
   const review = await service.review(db, scope, id);
   const grants = [{ row: { license, branch_id: branchId }, grant: review }];
-  await service.verifyStartup(db, review, grants, 'kit');
+  const device = require('./helpers/extension-managed-fixture.cjs')(root, db, [branchId]);
+  try {
+    await device.ready([]);
+    await assert.rejects(service.verifyStartup(db, review, grants, 'kit'), {
+      code: 'extension_assignment_changed',
+    });
+    await device.ready([branchId], 2);
+    await assert.rejects(service.verifyStartup(db, review, grants, 'kit'), {
+      code: 'extension_assignment_setup_pending',
+    });
+    await device.ready([branchId]);
+    await service.verifyStartup(db, review, grants, 'kit');
+  } finally {
+    device.restore();
+  }
   write({ assignments: [{ ...row, revision: 4, mode: 'optional' }] });
   await assert.rejects(service.verifyStartup(db, review, grants, 'kit'), {
     code: 'extension_assignment_changed',

@@ -623,6 +623,20 @@ test(
     assert.equal(await inventory('super_admin'), undefined);
     await users.updateOne(account, { $set: { usertype: 'super_admin', branch_access: [] } });
     assert.deepEqual(await inventory('super_admin'), [north, south]);
+    const device = require('./helpers/extension-managed-fixture.cjs')(
+      root, db, shops.map((shop) => shop.branchId)
+    );
+    try {
+      assert.equal(await inventory('super_admin'), undefined);
+      await device.ready([shops[0].branchId]);
+      assert.deepEqual(await inventory('super_admin'), [north]);
+      await device.ready([shops[1].branchId]);
+      assert.equal(await inventory('super_admin'), undefined);
+      await device.ready(shops.map((shop) => shop.branchId));
+      assert.deepEqual(await inventory('super_admin'), [north, south]);
+    } finally {
+      device.restore();
+    }
     await users.updateOne(account, { $set: { usertype: 'owner', branch_access: assignments } });
     assert.deepEqual(await inventory(), [north, south]);
     const approve = (index, expectedRevision, plan = sharedPlan, status) =>
