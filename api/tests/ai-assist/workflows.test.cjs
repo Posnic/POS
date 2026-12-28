@@ -184,7 +184,7 @@ beforeEach(async()=>{
   // Reset the branch reference with the tax records so the next test cannot inherit a deleted rate.
   await db.collection('branches').updateOne({_id:branch,license},{$unset:{default_tax:'',tax_type:''}});
   // Expiring proposals from earlier cases can disappear during a read-only count assertion.
-  for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','invoices','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_proposals','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','invoices','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_proposals','assist_cash_reviews','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false,onStatus}={}){
   const endpoint=new URL(route,url);
@@ -38647,6 +38647,7 @@ test('tax estimate to stock and conditional alternatives refresh only shortages 
   const rows=[],sales=db.collection('sales'),reviews=db.collection('assist_cash_reviews');
   const counts=()=>Promise.all([sales.countDocuments(scope),reviews.countDocuments({})]);
   const prior=await counts();
+  assert.deepEqual(prior,[0,0],'Start without sales or cash reviews from earlier workflows');
   let conversation_id;
   let widget;
   async function browserTurn(question){
@@ -49797,6 +49798,67 @@ test('receipt lines preserve older field names, fractional quantities and saved 
   if(process.env.RECEIPT_LINES_PROOF)fs.writeFileSync(process.env.RECEIPT_LINES_PROOF,JSON.stringify({latest:lines,exported:page.rows[0].items,receiptTotal:page.rows[0].amount},null,2));
 });
 
+test('stock ambiguities offer relevant reports without claiming a movement or a cash adjustment',async t=>{
+  const users=db.collection('users');
+  const original=await users.findOneAndUpdate({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+  t.after(()=>users.updateOne({_id:owner},{$set:{access:original.access}}));
+  const restricted=await post('ask',{question:'What needs topping up?'},{bearer:staffToken});
+  assert.ok(!restricted.suggestions?.includes("Show today's cash balance"));
+  await item('SHORT',{available_quantity:-2});
+  const top=await ask('What do I need to top up?');
+  assert.match(top.answer,/stock.*cash/i);
+  assert.deepEqual(top.suggestions,['Show low stock',"Show today's cash balance"]);
+  const trend=await ask('Which items have gone negative?');
+  assert.match(trend.answer,/Inventory logs/);
+  assert.deepEqual(trend.suggestions,['Find products with negative inventory']);
+  for(const [r,n,intent] of [[top,0,'low_stock'],[top,1,'cash_balance'],[trend,0,'negative_stock']]){
+    const report=await post('ask',{question:r.suggestions[n],conversation_id:r.conversation_id});
+    assert.equal(report.intent,intent,report.answer);
+    assert.ok(!report.action&&!report.proposal);
+  }
+});
+
+test('unverified inventory access explains each balance without a signup offer or reported figures',async()=>{
+  cloud=false;subscriptionState='unknown';
+  await item('PRIVATE-ITEM',{available_quantity:-123});
+  for(const [question,expected] of [
+    ['Anything sold out?',/at 0 or below/],
+    ['Items with zero balance in stock',/exactly 0/],
+    ['Any stock in minus?',/below 0/],
+    ['Anything getting low?',/alert levels/],
+    ['How much is sitting on the shelves at cost?',/positive quantities.*purchase cost/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.match(r.answer,expected);
+    assert.doesNotMatch(r.answer,/PRIVATE-ITEM|123/);
+    assert.ok(!r.cloud_offer&&!r.presentation&&!r.proposal&&!r.action);
+  }
+});
+
+test('catalog balance wording distinguishes zero, negative, sold out and below minimum',async()=>{
+  for(const [sku,qty,extra] of [['DEBT',-0.5],['NONE',0],['LOW',1],['AT',2],['READY',5],['REMOTE',0,{branch_id:otherBranch}],['SERVICE',0,{track_inventory:false}]])
+    await item(sku,{available_quantity:qty,reorder_point:2,...extra});
+  const negative=['DEBT'],zero=['NONE'],empty=['DEBT','NONE'],below=[...empty,'LOW'];
+  for(const [intent,expected,questions] of [
+    ['zero_stock',zero,['items with zero balance in stock','do we have anything at zero stock?']],
+    ['negative_stock',negative,['anything showing minus stock?','which stock is below zero?','products with negative quantities','show products with stock less than 0','do we have any negative inventory?','any stock in minus?']],
+    ['out_of_stock',empty,['anything sold out?','what have we run out of?','what items have no stock left?','what is out of stock right now?',"show me products we don't have in stock",'what is completely sold out?']],
+    ['low_stock',below,['any items below minimum stock?']],
+    ['low_stock',[...below,'AT'],['anything getting low?','stock low list pls',"what's running out in my store?"]]
+  ])for(const question of questions){
+    const r=await ask(question);
+    assert.equal(r.intent,intent,question+' · '+r.answer);
+    assert.deepEqual(r.presentation.rows.map(row=>row[0]).sort(),expected.map(key=>'Drink '+key).sort(),question);
+    assert.ok(!r.proposal&&!r.action);
+  }
+  const snapshot=require('../../src/services/ai-assist-stock-snapshot');
+  for(const q of ['anything sold out last week','any items below minimum stock at North','products with negative quantities except Tea','which items have gone negative since yesterday','is Coke sold out','show products with stock less than 0.25','anything getting low in drinks']){
+    assert.equal(snapshot.quantityReport(q),undefined,q);
+    assert.equal(snapshot.snapshot(q),undefined,q);
+  }
+});
+
 test('negative inventory excludes sold-out items and preserves fractional stock in exports',async()=>{
   const auth={bearer:staffToken}, question='Find products with negative inventory.';
   const rice=await item('RICE',{available_quantity:'-0.375',track_inventory:'true'});
@@ -55753,6 +55815,7 @@ test('ranked customers reconcile currencies, lifetime spend, ties and outlet gra
 });
 
 test('customer spending changes reconcile calendar boundaries, segments and retention suggestions',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales'),customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   const end=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
@@ -61488,6 +61551,7 @@ test('inventory valuation reconciles exact decimal extensions and scoped exports
   assert.equal(filtered.pageHash,followup.pageHashes[0]);
   for(const capital of ['How much capital is tied up in current inventory?',
     'How much money do we have invested in our stock right now?',
+    'How much is sitting on the shelves at cost?',
     'How much is tied up in merchandise?']){
     const capitalReport=await ask(capital);
     assert.equal(capitalReport.intent,'stock_valuation',capital);
@@ -64284,6 +64348,102 @@ test('restocking from low stock keeps the budget, shows gaps and requires a fres
   assert.equal(saved[0].grand_total,240);
   assert.deepEqual(saved[0].items.map(x=>[x.item_name,x.qty_ordered]),[['Tea',4],['Milk',4]]);
   assert.deepEqual(await snapshot(),before);
+});
+
+test('unassigned restocking products keep a brief spend summary and never suggest a saved order',async()=>{
+  await setMode('ask');
+  await item('TEA',{available_quantity:4,reorder_point:10,company_price:50});
+  const first=await ask('Make a restocking plan for INR 500');
+  assert.equal(first.answer,'INR 300.00 of 500.00 planned · 200.00 left.\nAssign a supplier to 1 item. No order was created.');
+  await item('BISCUITS',{available_quantity:2,reorder_point:3,company_price:20});
+  const next=await ask('Can we replenish stock for under 500 rupees?');
+  assert.equal(next.answer,'To stay under INR 500.00, the maximum is INR 499.99.\nINR 320.00 of 499.99 planned · 179.99 left.\nAssign suppliers to 2 items. No order was created.');
+  assert.equal(next.presentation.rows.length,2);
+  assert.ok(!first.budget_review&&!next.budget_review);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('spoken purchase planning keeps rupee suffixes, strict limits and supplier constraints distinct',async t=>{
+  await budgetFixture(t);
+  for (const [question,limit] of [
+    ['I only have 500rs for restocking what can I buy?',50000],
+    ['Can we replenish stock for under 500 rupees?',49999],
+    ['Make a restocking plan for INR 500',50000],
+    ['Which items can I reorder for 500rs?',50000],
+    ['What should I buy if I have 500 rupees?',50000],
+    ['What can we purchase for less than 130.40 Rs?',13039]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'purchase_budget',question+' '+r.answer);
+    assert.equal(r.scope.budget.limit,limit,question);
+    assert.ok(!r.action&&!r.proposal);
+  }
+  const budget=require('../../src/services/ai-assist-purchase-budget');
+  for (const q of ['Which items can I reorder for 500rs each?', 'What should I buy if I have 500 rupees for Tea?', 'What can I buy for 500rs and 40rs?', 'What can I buy for 500 packets?']){
+    assert.equal(budget.matches(q),false,q);
+  }
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('purchase budget corrections retain the last limit and supplier pack rules without ordering',async t=>{
+  await budgetFixture(t);
+  const base=await ask('Restock from Tea Supply within ₹350, packs of 2, minimum 3 per item');
+  const follow=question=>post('ask',{question,conversation_id:base.conversation_id});
+  const snapshot=()=>Promise.all(['items','stocklogs','purchase_orders','receivings','transaction','sales','assist_proposals'].map(name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  for(const [question,expected] of [
+    ['increase my budget by 100 rupees',45000],['cut the budget by 10%',40500],
+    ['reduce it by ₹5',40000],['raise it by 12.5 percent',45000],['halve it',22500],
+    ['double my budget',45000],['reduce it to 400rs',40000],['add 50rs to the budget',45000],
+    ['actually make that 300',30000],['I can spend another 50 rupees',35000],
+    ['what if I spend ₹50 less?',30000],['make it 50 more',35000],
+    ['no, change the budget to 250 rupees',25000],['cut it by 50%',12500]
+  ]){
+    const r=await follow(question);
+    assert.equal(r.intent,'purchase_budget',question+' '+r.answer);
+    const plan=r.scope.budget;
+    assert.equal(plan.limit,expected,question);
+    assert.equal(plan.supplier,'Tea Supply');
+    assert.deepEqual(plan.lot,{minimum:3,multiple:2});
+    assert.equal(r.presentation.rows.length,1);
+    assert.equal(r.presentation.rows[0][2],expected>=24000?6:expected>=16000?4:0);
+    assert.ok(!r.proposal&&!r.action);
+  }
+  for(const invalid of ['add 50 dollars to the budget','increase it to ₹80','cut it by 100%','reduce it by ₹350','raise it by 0%','halve it']){
+    if(invalid==='halve it')await follow('set the budget to ₹201.01');
+    const r=await follow(invalid);
+    assert.equal(r.intent,'clarification',invalid+' '+r.answer);
+    assert.ok(!r.action&&!r.budget_review&&!r.presentation&&!r.proposal);
+    const retry=await follow('make it ₹210');
+    assert.equal(retry.scope.budget.limit,21000,retry.answer);
+    assert.equal(retry.scope.budget.supplier,'Tea Supply');
+    assert.deepEqual(retry.scope.budget.lot,{minimum:3,multiple:2});
+  }
+  await follow('Show total sales today');
+  const detached=await follow('double it');
+  assert.notEqual(detached.intent,'purchase_budget');
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('purchase budget revisions do not reinterpret quantities or combined operations as spending limits',()=>{
+  const {revision}=require('../../src/services/ai-assist-purchase-budget');
+  for(const q of ['increase Tea by 3','add 2 more milk','order 3 less','add 2 packs to the budget','increase the budget by ₹50 and place the order','halve it for another outlet','discount it by 10%','make it 4 cartons','change the price to 350','add 5% tax to the budget','increase it by 25 per product'])
+    assert.equal(revision(q),undefined,q);
+});
+
+test('purchase budget guidance explains corrections without inventing balances',async()=>{
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    const start=await ask('What can we restock with 350 rupees?');
+    for(const [question,pattern] of [['increase my budget by 100 rupees',/^Add /],['cut it by 10%',/^Multiply your current budget by 0[.]9[.]/],['double it',/^Multiply/],['halve it',/^Divide/],['change the budget to 200',/^Use the new amount/]]){
+      const r=await post('ask',{question,conversation_id:start.conversation_id});
+      assert.equal(r.intent,'help',r.answer);
+      assert.match(r.answer,pattern);
+      assert.match(r.answer,/\nIn Low Stock/);
+      assert.doesNotMatch(r.answer,/INR|₹|350/);
+      assert.ok(!r.action&&!r.presentation&&!r.proposal&&!r.budget_review);
+    }
+  }
 });
 
 test('purchase funding questions reconcile the full cost against the limit, not the proposed spend',async()=>{

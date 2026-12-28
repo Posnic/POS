@@ -23,6 +23,12 @@ function inquiry(text) {
 // Limit this shortcut to the entire current outlet. Historical valuations,
 // category filters and named locations must retain their explicit scope.
 function currentCapital(text) {
+  if (
+    /^how much (?:money |cash |capital )?(?:is |do we have )?(?:sitting )?on (?:the |our |my )?shelves at (?:purchase |buying )?cost[?.!]*$/i.test(
+      text.trim()
+    )
+  )
+    return true;
   return /^(?:(?:how much|what amount of) (?:money|capital|cash) (?:is |do we have )?|how much (?:is |do we have )?)(?:tied up|invested) in (?:(?:the|our|my) )?(?:current )?(?:inventory|stock|merchandise|goods on hand)(?: today| right now| at cost)?[?.!]*$/i.test(
     text.trim()
   );
