@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 
 // Scoped, synthetic records only. Read the two lists and open the hold for inspection.
-module.exports=async(page,db,snap,desktop=false)=>{
+module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
     assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
     assert.ok(branch?.license);
@@ -101,6 +101,57 @@ module.exports=async(page,db,snap,desktop=false)=>{
         const row='#parked-list .parked-entry > button:first-child';
         const heldLabels=await read(row,'Hold','bdi');
         await snap('grid-list');
+        const field='#parked-list input';
+        const ready='#reload-parked:enabled';
+        await page.setViewport({width:360,height:640});
+        await page.focus(ready);
+        await press('Enter');
+        await read(row,'Hold','bdi');
+        console.log('Refresh search focus',await page.$eval(field,el=>el===document.activeElement));
+        assert.ok(await page.$(field+':focus'),'Refresh returns to parked search');
+        if(!desktop || routeHistory){
+            const match=url=>url.pathname==='/sales/getLatestSales' &&
+                url.searchParams.get('type')==='hold' && url.searchParams.get('search')===prefix+'Hold';
+            let attempts=0,release;
+            const delayed=new Promise(resolve=>{release=resolve;});
+            const interrupt=async req=>{
+                if(match(new URL(req.url()))){
+                    if(++attempts===1)return req.abort('failed');
+                    await delayed;
+                }
+                return req.continue();
+            };
+            if(routeHistory)routeHistory(interrupt);
+            else{
+                await page.setRequestInterception(true);
+                page.on('request',interrupt);
+            }
+            try{
+                await page.keyboard.sendCharacter('Hold');
+                await wait(ready);
+                assert.equal(attempts,1);
+                assert.equal(await page.$(row),null);
+                await snap('problem');
+                await press('Enter');
+                await wait('#reload-parked:disabled');
+                await press('Enter');
+                release();
+                await page.waitForSelector(row+':focus',{timeout:4000});
+                assert.equal(attempts,2);
+                assert.equal(await page.$('#resume-hold[open]'),null);
+                await press('ArrowUp');
+                await wait(field+':focus');
+                await snap('recovery');
+            }finally{
+                release();
+                if(routeHistory)routeHistory(null);
+                else{
+                    page.off('request',interrupt);
+                    await page.setRequestInterception(false);
+                }
+            }
+        }
+        await page.setViewport({width:1366,height:768});
         const linked=await page.evaluateHandle(sel=>[...document.querySelectorAll(sel)]
             .find(el=>el.innerText.includes('QA3874-HoldA')),row);
         assert.equal(await linked.asElement().evaluate(el=>el.getAttribute('aria-haspopup')),'dialog');

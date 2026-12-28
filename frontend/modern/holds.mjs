@@ -66,7 +66,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     }
     const counts=new Intl.NumberFormat(locale);
     const finish=t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.');
-    let focusFirst=false;
+    let focusFirst=false,searchFailed=false;
     on(search,'blur',()=>{focusFirst=false;});
     let sequence=0,cursor,activeBasket=false,inspectOnly=false;
     const clearing=reviewClear && clearParked && mountClearParked(root,list,{
@@ -79,8 +79,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     });
     async function load(before){
         clearTimeout(timer);
+        timer=undefined;
         if(!list.open || !list.isConnected)return;
         const version=++sequence;
+        searchFailed=false;
         clearing?.(false);
         reload.disabled=true;
         more.setAttribute('aria-disabled','true');
@@ -147,8 +149,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             }
         }catch{
             if(sequence===version && list.open){
+                // A failed extra page still has its own More action.
+                searchFailed=!before;
                 list.querySelector('p').hidden=true;
-                message.textContent=words.load_failed;
+                message.textContent=words.load_failed+(searchFailed?' · '+t('lang_enter','Enter')+' ↵':'');
             }
         }finally{
             if(sequence===version){
@@ -182,6 +186,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     });
     on(search,'input',()=>{
         focusFirst=false;
+        searchFailed=false;
         list.querySelector('p').hidden=true;
         ++sequence;
         clearTimeout(timer);
@@ -214,7 +219,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             if(['Enter','ArrowDown','PageDown'].includes(e.key)){
                 e.preventDefault();
                 if(rows.childElementCount)rows.firstElementChild.firstElementChild.focus();
-                else focusFirst=reload.disabled;
+                else if(e.key==='Enter' && (timer!==undefined || searchFailed)){
+                    // Flush a pending search or retry it once. A second Enter
+                    // during the request must never open a result or send again.
+                    focusFirst=true;
+                    void load();
+                }else focusFirst=reload.disabled;
             }
             return;
         }
@@ -228,7 +238,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         else if(!more.hidden)more.focus();
     });
     on(get('#close-parked'),'click',()=>list.close());
-    on(reload,'click',()=>load());
+    on(reload,'click',()=>{
+        search.focus();
+        load();
+    });
     on(more,'click',()=>{if(cursor && !reload.disabled && !more.hidden)load(cursor);});
     if(!hold)return (_disabled,dirty)=>{open.disabled=dirty;};
     const review=get('#review');
