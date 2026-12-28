@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const semver = require('semver');
 const review = require('./extension-release-review');
 const dependencies = require('./extension-dependencies');
 const { MAX_ARCHIVE_BYTES, readExtensionArchive } = require('./extension-archive');
@@ -19,6 +20,74 @@ async function bounded(response, max) {
     buffers.push(Buffer.from(chunk));
   }
   return Buffer.concat(buffers);
+}
+// Derive shortcuts from the currently installed digest only. Unapplied
+// packages, another branch's pins and removed tools are not saved sources.
+async function installedSources(db, scope) {
+  const filter = { license: scope.license, branch_id: scope.branchId };
+  const rows = await db
+    .collection('extension_installations')
+    .find(
+      { ...filter, enabled: true },
+      { projection: { extensionId: 1, version: 1, packageDigest: 1 } }
+    )
+    .limit(500)
+    .toArray();
+  if (!rows.length) return [];
+  const removed = new Set(
+    (
+      await db
+        .collection('extension_namespaces')
+        .find({ ...filter, 'lifecycle.installed': false }, { projection: { extensionId: 1 } })
+        .toArray()
+    ).map((row) => row.extensionId)
+  );
+  const active = new Map(
+    rows
+      .filter(
+        (row) =>
+          !removed.has(row.extensionId) &&
+          /^[a-z][a-z0-9.-]{2,99}$/.test(row.extensionId) &&
+          semver.valid(row.version) &&
+          /^[a-f0-9]{64}$/.test(row.packageDigest)
+      )
+      .map((row) => [row.extensionId, row])
+  );
+  if (!active.size) return [];
+  const pins = await db
+    .collection('extension_release_pins')
+    .find(
+      { ...filter, packageDigest: { $in: [...active.values()].map((row) => row.packageDigest) } },
+      {
+        projection: {
+          extensionId: 1,
+          packageDigest: 1,
+          'source.repository': 1,
+          'source.id': 1,
+          'source.version': 1,
+        },
+      }
+    )
+    .toArray();
+  const sources = [];
+  for (const { extensionId: id, packageDigest, source } of pins) {
+    const row = active.get(id);
+    if (
+      !row ||
+      row.packageDigest !== packageDigest ||
+      source?.id !== id ||
+      source.version !== row.version
+    )
+      continue;
+    let repository;
+    try {
+      repository = review.repository('https://github.com/' + source.repository);
+    } catch {
+      continue;
+    }
+    sources.push({ id, version: row.version, repository, packageDigest });
+  }
+  return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
 function createSource({
   clientId = process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID,
@@ -53,11 +122,23 @@ function createSource({
   function check(key, s) {
     if (sessions.get(key) !== s || s.expires <= now()) fail('Connection expired. Connect again.');
   }
-  async function run(key, input, config) {
+  async function run(key, input, config, installed = async () => []) {
+    async function current(update, repo) {
+      if (!update) return;
+      const row = (await installed()).find(
+        (item) =>
+          item.id === update.id &&
+          item.packageDigest === update.packageDigest &&
+          item.repository === repo
+      );
+      if (!row) fail('The installed source changed. Reopen Extensions and check again.');
+      return row;
+    }
     if (!configured) fail('GitHub App is not configured for this host.');
     const action = input?.action;
     if (action === 'start') {
       const repo = review.repository(input.repository);
+      const update = await current(input.update, repo);
       if (
         input.manifest !== undefined &&
         !dependencies.parse(input.manifest).some((dep) => dep.repository === repo)
@@ -76,6 +157,7 @@ function createSource({
       const ttl = Math.min(900, codes.expires_in) * 1000;
       const s = {
         repo,
+        update,
         ref,
         interval,
         device: codes.device_code,
@@ -118,14 +200,29 @@ function createSource({
           s.token = result.access_token;
           delete s.device;
         }
+        s.assets = [];
         const releases = await json(
           'https://api.github.com/repos/' + s.repo + '/releases?per_page=20',
           { headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token } }
         );
         check(key, s);
-        s.assets = [];
         const recent = review.releases(s.repo, releases, reviews());
-        s.assets = s.manifest ? dependencies.resolve(s.manifest, s.repo, recent) : recent;
+        const assets = s.manifest ? dependencies.resolve(s.manifest, s.repo, recent) : recent;
+        const update = await current(s.update, s.repo);
+        check(key, s);
+        s.assets = update
+          ? assets
+              .filter((a) => a.status !== 'approved' || a.id === update.id)
+              .map((a) => {
+                if (a.status !== 'approved') return a;
+                const delta = semver.compare(a.version, update.version);
+                return {
+                  ...a,
+                  installedVersion: update.version,
+                  change: delta > 0 ? 'newer' : delta === 0 ? 'current' : 'older',
+                };
+              })
+          : assets;
         return { assets: s.assets };
       }
       const asset = s.assets?.find((a) => a.assetId === input.assetId);
@@ -136,6 +233,9 @@ function createSource({
         input.sha256 !== asset.sha256
       )
         fail('Only a reviewed release can be installed.');
+      if (s.update && asset.change !== 'newer')
+        fail('Choose a newer approved release. Use Recovery to restore a previous version.');
+      await current(s.update, s.repo);
       function recheck() {
         check(key, s);
         const current = review.verdict(reviews(), asset);
@@ -181,13 +281,16 @@ function createSource({
         fail('Locked package identity changed.');
       const lockfile = dependencies.lock(asset, verified.packageDigest);
       const staged = await stageExtensionArchive(bytes, config);
+      await current(s.update, s.repo);
       recheck();
       return {
         id: staged.id,
         version: staged.version,
         packageDigest: staged.packageDigest,
         accessReview: staged.accessReview,
-        source: asset,
+        source: Object.fromEntries(
+          Object.entries(asset).filter(([key]) => !['installedVersion', 'change'].includes(key))
+        ),
         lockfile,
       };
     } finally {
@@ -208,4 +311,4 @@ function createSource({
     },
   };
 }
-module.exports = { createSource };
+module.exports = { createSource, installedSources };

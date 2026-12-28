@@ -263,6 +263,42 @@ test('GitHub authorization and release approval are independent and a new digest
   assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
   await source.run('shop', { action: 'disconnect', ref });
   await assert.rejects(list(), /Connect/);
+  const update = { id, packageDigest: 'b'.repeat(64) };
+  let rows = [];
+  const run = (action, args) =>
+    source.run('shop', { action, ...args }, { root, publicKey }, async () => rows);
+  await assert.rejects(run('start', { repository, update }), /installed source changed/);
+  for (const [installed, change] of [
+    ['1.0.1', 'current'],
+    ['2.0.0', 'older'],
+    ['1.0.0', 'newer'],
+  ]) {
+    rows = [{ ...update, repository: entry.repository, version: installed }];
+    await assert.rejects(
+      run('start', { repository: repository + '2', update }),
+      /installed source changed/
+    );
+    const { ref } = await run('start', { repository, update });
+    clock += 6000;
+    const { assets } = await run('list', { ref });
+    assert.equal(assets[0].change, change);
+    assert.equal(assets[0].installedVersion, installed);
+    const verify = () => run('stage', { ref, assetId: 12, sha256 });
+    const before = downloads;
+    if (change === 'newer') {
+      const result = await verify();
+      assert.deepEqual(result.lockfile, staged.lockfile);
+      assert.deepEqual(result.source, staged.source);
+      rows = [];
+      await assert.rejects(verify(), /installed source changed/);
+      await assert.rejects(run('list', { ref }), /installed source changed/);
+      assert.equal(downloads, before + 1);
+    } else {
+      await assert.rejects(verify(), /newer approved/);
+      assert.equal(downloads, before);
+    }
+    await run('disconnect', { ref });
+  }
 });
 test('paired assignment pins a signed package, preserves emergency disable and never grants shop consent', async (t) => {
   const { MongoMemoryServer } = require('mongodb-memory-server');

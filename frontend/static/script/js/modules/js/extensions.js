@@ -848,7 +848,40 @@
       manifest.maxLength = 32000;
       manifest.placeholder = "Optional extension manifest or lock JSON for this repository";
       manifest.setAttribute("aria-label", manifest.placeholder);
-      sourcePanel.append(summary, instructions, repo, manifest, connect, disconnect, message, results);
+      var saved = document.createElement("fieldset");
+      saved.hidden = true;
+      saved.className = "mb-2";
+      var selectedUpdate;
+      repo.oninput = function () {
+        selectedUpdate = null;
+        message.textContent = "";
+      };
+      sourcePanel.ontoggle = async function () {
+        if (!sourcePanel.open) return;
+        sourcePanel.ontoggle = null;
+        try {
+          current();
+          var data = await request("/installation/github-sources");
+          current();
+          (data.sources || []).forEach(function (source) {
+            var row = document.createElement("div");
+            row.className = "mb-2 small";
+            var choose = document.createElement("button");
+            choose.className = "btn btn-sm btn-outline-primary mr-2";
+            choose.textContent = "Check updates for " + source.id;
+            choose.onclick = function () {
+              repo.value = "https://github.com/" + source.repository;
+              selectedUpdate = {id:source.id, packageDigest:source.packageDigest};
+              message.textContent = "Checking " + source.id + " from version " + source.version + ". Connect to GitHub to see releases.";
+              connect.focus();
+            };
+            row.append(choose, source.repository + " · Installed " + source.version);
+            saved.append(row);
+            saved.hidden = false;
+          });
+        } catch (error) { /* Manual entry remains available. */ }
+      };
+      sourcePanel.append(summary, instructions, saved, repo, manifest, connect, disconnect, message, results);
       body.append(sourcePanel);
       var connection;
       function githubCall(payload) {
@@ -876,6 +909,11 @@
           card.append(name, badge);
           results.append(card);
           if (!approved) return;
+          if (selectedUpdate) {
+            badge.textContent += " · " + (asset.change === "newer" ? "Update from " + asset.installedVersion :
+              asset.change === "current" ? "Same version as installed" : "Older version");
+            if (asset.change !== "newer") return;
+          }
           var stage = document.createElement("button");
           stage.textContent = "Verify and review access";
           stage.className = "btn btn-primary";
@@ -916,6 +954,7 @@
               return;
             }
             var input = {action:"start", repository:repo.value.trim()};
+            if (selectedUpdate) input.update = selectedUpdate;
             if (manifest.value.trim()) {
               try {
                 var documentInput = JSON.parse(manifest.value);
@@ -935,13 +974,15 @@
                 return;
               }
             }
-            repo.disabled = manifest.disabled = true;
+            saved.disabled = repo.disabled = manifest.disabled = true;
             var start = await githubCall(input);
             connection = start.ref;
             disconnect.hidden = false;
             message.textContent = "Open https://github.com/login/device in your browser. Confirm the Posnic app and enter this one-time code only on GitHub: " + start.code;
             connect.textContent = "Check authorization";
           } else {
+            results.textContent = "";
+            message.textContent = "Checking GitHub releases…";
             var response = await githubCall({action:"list",ref:connection});
             if (response.retry) {
               connect.textContent = "Try again in " + Math.ceil(response.retry/1000) + " seconds";
@@ -952,7 +993,7 @@
           }
         } catch (error) {
           message.textContent = error.message;
-          if (!connection) repo.disabled = manifest.disabled = false;
+          if (!connection) saved.disabled = repo.disabled = manifest.disabled = false;
         } finally {connect.disabled = disconnect.disabled = false;}
       };
       disconnect.onclick = async function () {
@@ -964,7 +1005,7 @@
         } catch (error) { message.textContent = error.message; }
         connection = null;
         disconnect.hidden = true;
-        connect.disabled = repo.disabled = manifest.disabled = false;
+        connect.disabled = saved.disabled = repo.disabled = manifest.disabled = false;
         connect.textContent = "Connect with GitHub";
       };
     }

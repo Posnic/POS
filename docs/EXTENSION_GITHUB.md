@@ -2,6 +2,12 @@
 
 This optional manager workflow is off until the host sets a GitHub App client ID. It never requires a GitHub CLI login. The existing local package and update channels remain available independently.
 
+## Check an installed GitHub extension
+
+Open **Extensions → Install or update → Connect a GitHub repository**. A manager can choose **Check updates for** beside an installed extension. Posnic fills the repository URL from this branch’s release record. Selecting the shortcut makes no request to GitHub. Choose **Connect with GitHub** and authorize again. Editing the URL switches back to manual installation. Any manifest or lock still limits the releases you see.
+
+Only a newer approved release for the selected extension offers **Verify and review access**. A matching version or older release remains visible for comparison. Use **Recovery** for rollback. If the installed package changes during the check, reopen Extensions. A missing shortcut can mean the installed package has no matching GitHub release record, the extension was removed or the host has no GitHub App configured.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

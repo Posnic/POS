@@ -39,6 +39,8 @@ before(async () => {
     packageDigest: descriptor.packageDigest,
     enabled: true,
   });
+  const previous = process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+  process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID = 'Iv' + '1'.repeat(18);
   const app = express();
   app.use(express.json());
   app.use(
@@ -64,6 +66,8 @@ before(async () => {
       },
     })
   );
+  if (previous === undefined) delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+  else process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID = previous;
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
@@ -84,6 +88,34 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('GitHub shortcuts show only current pins for the managed branch', async () => {
+  const endpoint = url.replace('/posnic.example','/installation/github-sources');
+  const get = token => fetch(endpoint, { headers: { Authorization: 'Bearer ' + token } });
+  for (const token of ['reader','key']) assert.equal((await get(token)).status,403);
+  const scope = { license, branch_id:branchId };
+  const pins = db.collection('extension_release_pins');
+  const installs = db.collection('extension_installations');
+  const states = db.collection('extension_namespaces');
+  const row = { ...scope, extensionId:'example.source', version:'1.0.0', enabled:true, packageDigest:'c'.repeat(64) };
+  const pin = { ...scope, extensionId:row.extensionId, packageDigest:row.packageDigest,
+    source:{ repository:'example/orders', id:row.extensionId, version:row.version, extra:'hidden' } };
+  try {
+    await installs.insertOne({...row});
+    await pins.insertMany([{...pin, license:new ObjectId()}, {...pin, branch_id:new ObjectId()},
+      {...pin, packageDigest:'d'.repeat(64)}, {...pin, source:{...pin.source,repository:'invalid'}}]);
+    assert.deepEqual(await (await get('owner')).json(),{sources:[]});
+    await pins.insertOne({...pin});
+    const response = await get('owner');
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await response.json(),{sources:[{ id:row.extensionId, version:row.version,
+      repository:'example/orders', packageDigest:row.packageDigest }]});
+    await states.insertOne({...scope, extensionId:row.extensionId, lifecycle:{installed:false}});
+    assert.deepEqual(await (await get('owner')).json(),{sources:[]});
+  } finally {
+    for (const collection of [states, installs, pins])
+      await collection.deleteMany({extensionId:row.extensionId});
+  }
+});
 test('published update endpoints require manager sessions and the current shop installation', async () => {
   const endpoint=url.replace('/posnic.example','/installation/updates');
   const send=(token,body)=>fetch(endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});

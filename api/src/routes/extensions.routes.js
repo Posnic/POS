@@ -30,6 +30,16 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       respondError(res, error);
     }
   });
+  installer.get('/github-sources', async (req,res)=>{
+    res.set('Cache-Control','no-store');
+    try {
+      const sources=github.configured ?
+        await require('../services/extension-github').installedSources(req.db,req.installScope) : [];
+      res.json({sources});
+    } catch(error) {
+      updateError(res,error);
+    }
+  });
   installer.post(
     '/github',
     rateLimit({ windowMs: 60000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }),
@@ -48,7 +58,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         const result = await github.run(
           key,
           req.body,
-          require('../services/extension-install-queue').configuration()
+          require('../services/extension-install-queue').configuration(),
+          () => require('../services/extension-github').installedSources(req.db,scope)
         );
         if (result.source) {
           const filter = extensionAccess.key(scope, result);

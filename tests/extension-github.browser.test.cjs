@@ -77,10 +77,52 @@ test('private releases show warnings, scope changes stop staging and disconnect 
               ],
             });
           }
-          if (p.url.endsWith('/updates')) return done({ updates: [] });
-          if (!p.url.endsWith('/github')) return done({ canManage: true, extensions: [] });
+          if (p.url.endsWith('/updates'))
+            return done({
+              updates: [
+                {
+                  id: 'example.orders',
+                  displayName: 'Example Orders',
+                  currentVersion: '1.0.0',
+                  published: false,
+                },
+              ],
+            });
+          if (p.url.endsWith('/github-sources'))
+            return done({
+              sources: [
+                {
+                  id: 'example.orders',
+                  version: '1.0.0',
+                  repository: 'example/orders',
+                  packageDigest: 'c'.repeat(64),
+                },
+              ],
+            });
+          if (!p.url.endsWith('/github'))
+            return done({
+              canManage: true,
+              extensions: [
+                { id: 'example.orders', displayName: 'Example Orders', version: '1.0.0' },
+              ],
+            });
           const input = JSON.parse(p.data);
           calls.push(input.action);
+          if (input.action === 'start') window.update = input.update;
+          if (input.action === 'list' && window.update)
+            return done({
+              assets: ['newer', 'current', 'older'].map((change, i) => ({
+                change,
+                installedVersion: '1.0.0',
+                status: 'approved',
+                id: 'example.orders',
+                version: ['1.1.0', '1.0.0', '0.9.0'][i],
+                tag: ['v1.1.0', 'v1.0.0', 'v0.9.0'][i],
+                asset: 'orders.zip',
+                assetId: i + 1,
+                sha256: 'a'.repeat(64),
+              })),
+            });
           if (input.action === 'start') return done({ ref: 'demo', code: 'DEMO-CODE' });
           if (input.action === 'list')
             return done({
@@ -154,7 +196,7 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     if (process.env.PRINT_EVIDENCE_DIR)
       await page.screenshot({
         path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-shared-rollback.png'),
-        animations:'disabled',
+        animations: 'disabled',
         fullPage: true,
       });
     await button('Approve rollback for this branch').click();
@@ -172,6 +214,40 @@ test('private releases show warnings, scope changes stop staging and disconnect 
       'stage',
       'disconnect',
     ]);
+    await page.evaluate(() => {
+      window.branch = 'shop';
+      return PosnicPro.extensions.showDataTablePage('installation');
+    });
+    await page.getByText('Connect a GitHub repository').click();
+    const shortcut = button('Check updates for example.orders');
+    await shortcut.click();
+    assert.equal(
+      await page.getByLabel('GitHub repository URL').inputValue(),
+      'https://github.com/example/orders'
+    );
+    assert.equal(await page.evaluate(() => window.calls.length), 4);
+    await button('Connect with GitHub').click();
+    await button('Check authorization').click();
+    assert.deepEqual(await page.evaluate(() => window.update), {
+      id: 'example.orders',
+      packageDigest: 'c'.repeat(64),
+    });
+    assert.equal(await shortcut.isDisabled(), true);
+    for (const label of ['Update from 1.0.0', 'Same version as installed', 'Older version'])
+      await page.getByText(label, { exact: false }).waitFor();
+    assert.equal(await button('Verify and review access').count(), 1);
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-github-updates.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    await button('Verify and review access').click();
+    await button('Apply on next restart').waitFor();
+    await button('Disconnect').click();
+    await page.getByLabel('GitHub repository URL').fill('https://github.com/example/another');
+    await button('Connect with GitHub').click();
+    assert.equal(await page.evaluate(() => window.update), undefined);
   } finally {
     await browser.close();
   }
