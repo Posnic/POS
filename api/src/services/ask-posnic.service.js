@@ -523,6 +523,7 @@ function intentFrom(question) {
   if (reportLanguage.zeroTaxSales(question)) return 'zero_tax_sales';
   if (collectedTaxRequest(question)) return 'tax';
   const reorder = require('./ask-posnic-reorder.service');
+  if (reorder.coverProduct(question)) return 'stock_cover';
   if (reorder.outletForecast(question) || reorder.productRequest(question))
     return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
