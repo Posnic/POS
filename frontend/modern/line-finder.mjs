@@ -1,5 +1,5 @@
 // Search the rendered document locally, preserving line order, amounts and focus.
-export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,enter,reveal=row=>row.scrollIntoView({block:'nearest'})}){
+export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,codes,enter,reveal=row=>row.scrollIntoView({block:'nearest'})}){
     const number=new Intl.NumberFormat(locale,{useGrouping:false}).format;
     function add(parent,tag,text){
         const node=document.createElement(tag);
@@ -14,7 +14,8 @@ export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,e
     search.type='search';
     search.dir='auto';
     search.autocomplete='off';
-    search.placeholder=t('lang_search_items','Search items');
+    search.placeholder=codes?t('lang_find_item_name_sku_or_barcode','Find by item name, SKU or barcode'):
+        t('lang_search_items','Search items');
     search.setAttribute('aria-label',search.placeholder);
     search.setAttribute('aria-keyshortcuts','Control+f Meta+f');
     const position=add(finder,'output','');
@@ -38,10 +39,19 @@ export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,e
     }
     function findLines(){
         matches[index]?.removeAttribute('data-match');
-        const term=search.value.trim().normalize().toLocaleLowerCase(locale);
+        const raw=search.value.trim().normalize();
+        const term=raw.toLocaleLowerCase(locale),key=raw.toLowerCase();
         index=0;
-        matches=!term?[]:Array.from(area.querySelectorAll(selector)).filter((row,i)=>
-            label(i,row).normalize().toLocaleLowerCase(locale).includes(term));
+        matches=[];
+        const partial=[];
+        if(term)area.querySelectorAll(selector).forEach((row,i)=>{
+            // Keep exact scans ahead of partial matches without moving document lines.
+            const identifiers=codes?.(i)||[];
+            if(identifiers.some(code=>code.normalize().toLowerCase()===key))matches.push(row);
+            else if(label(i,row).normalize().toLocaleLowerCase(locale).includes(term) ||
+                identifiers.some(code=>code.normalize().toLowerCase().includes(key)))partial.push(row);
+        });
+        matches=matches.concat(partial);
         prev.disabled=next.disabled=matches.length<2;
         highlight();
     }

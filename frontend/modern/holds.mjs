@@ -22,7 +22,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         <input type="search" maxlength="120" autocomplete="off" autofocus dir="auto"><p aria-live="polite"></p><div></div>
         <footer><button id="more-parked" hidden></button><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
     const open=get('#parked'), search=list.querySelector('input');
-    search.placeholder=[t('lang_customer','Customer'),t('lang_invoice','Invoice'),t('lang_item','Item')].join(' · ');
+    search.placeholder=[t('lang_customer','Customer'),t('lang_invoice','Invoice'),t('lang_item','Item'),'SKU',t('lang_barcode_title','Barcode')].join(' · ');
     search.setAttribute('aria-label',t('lang_search','Search')+' · '+search.placeholder);
     list.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(list);
@@ -131,12 +131,17 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                     const match=document.createElement('bdi');
                     match.className='parked-match';
                     match.textContent=entry.matched_item;
+                    if(entry.matched_code){
+                        const code=document.createElement('bdi');
+                        code.textContent=entry.matched_code;
+                        match.append(' · ',code);
+                    }
                     detail.append(document.createElement('br'),match);
                 }
                 button.append(buyer,detail,amount);
                 if((previewHold && !reviewHold) || inspectOnly || pendingCash.has(entry.sales_document_id)){
                     button.setAttribute('aria-haspopup','dialog');
-                    button.onclick=()=>inspectHold(entry.sales_document_id,button,entry.matched_item);
+                    button.onclick=()=>inspectHold(entry.sales_document_id,button,entry.matched_item,entry.matched_code);
                 }else button.onclick=()=>{
                     if(!button.isConnected || !rows.contains(button))return;
                     if(pendingCash.has(entry.sales_document_id))inspectHold(entry.sales_document_id,button);
@@ -451,7 +456,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
     });
     const finder=mountLineFinder({dialog:detail,area:detail.querySelector('ul'),on,t,locale,
-        prefix:'held',selector:'li',label:i=>chosen.info.items[i].item_name});
+        prefix:'held',selector:'li',label:i=>chosen.info.items[i].item_name,codes:i=>chosen.info.items[i].codes});
     function present(info){
         finder.hide();
         tender.hidden=true;
@@ -483,6 +488,16 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             const row=document.createElement('li');
             const product=document.createElement('bdi');
             product.textContent=[quantity.format(line.item_quantity),line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
+            if(line.codes?.length){
+                const codes=document.createElement('small');
+                codes.className='held-codes';
+                for(const value of line.codes){
+                    const code=document.createElement('bdi');
+                    code.textContent=value;
+                    codes.append(code);
+                }
+                product.append(codes);
+            }
             row.append(product);
             if(Number.isFinite(line.total_amount)){
                 const price=document.createElement('bdi');
@@ -759,7 +774,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 detail.querySelector('dt').replaceChildren(t('lang_current','Current'),prior);
             }
         }else detail.showModal();
-        if(info.items.length>=6)finder.show(itemQuery);
+        if(info.items.length>=6 || itemQuery)finder.show(itemQuery);
         detail.scrollTop=0;
         const lines=detail.querySelector('ul');
         lines.tabIndex=lines.scrollHeight>lines.clientHeight?0:-1;
@@ -768,7 +783,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         note.tabIndex=note.scrollHeight>note.clientHeight?0:-1;
         leave.focus({preventScroll:true});
     }
-    async function inspectHold(id,trigger,matchedItem){
+    async function inspectHold(id,trigger,matchedItem,matchedCode){
         if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
         trigger.focus();
         const request=++sequence;
@@ -780,7 +795,13 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             message.textContent=showing(rows.childElementCount);
             if(document.activeElement!==trigger)return;
             // Only carry a product search into a fresh preview of the same line.
-            const sameItem=matchedItem && info.items.some(item=>item.item_name===matchedItem);
+            const sameItem=matchedItem && info.items.some(item=>item.item_name===matchedItem &&
+                (!matchedCode || item.codes?.includes(matchedCode)));
+            if(matchedCode && !sameItem){
+                message.textContent=t('lang_held_order_changed','This sale has changed')+' · '+reload.textContent;
+                reload.focus();
+                return;
+            }
             showPreview(info,null,sameItem?search.value.trim():'');
         }catch{
             if(request===sequence && list.open)message.textContent=words.load_failed;

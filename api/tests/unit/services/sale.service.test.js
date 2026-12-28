@@ -3259,6 +3259,34 @@ describe('SalesService', () => {
       expect(await salesService.getLatestSales({ ...options, branchId: null })).toEqual([]);
       expect(salesRepository.aggregate).toHaveBeenCalledTimes(2);
     });
+    test('paged hold lookup prefers a saved exact code and limits the list to one public hint', async () => {
+      const sale = {
+        sales_id: 'H-105',
+        items: [
+          { item_name: 'Tea', item_sku: '0001250' },
+          { item_name: 'Tea', item_sku: 'Tea+B.', barcode_id: '000125', supplier_id: 'private' },
+        ],
+      };
+      salesRepository.aggregate.mockResolvedValue([sale]);
+      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true, holdBefore: '' };
+      const [hit] = await salesService.getLatestSales({ ...options, holdSearch: '000125' });
+      expect(hit).toMatchObject({ matched_item: 'Tea', matched_code: '000125' });
+      expect(hit).not.toHaveProperty('items');
+      expect(JSON.stringify(hit)).not.toContain('Tea+B.');
+      const [sku] = await salesService.getLatestSales({ ...options, holdSearch: 'A+b.' });
+      expect(sku.matched_code).toBe('Tea+B.');
+      const [first] = salesRepository.aggregate.mock.calls[1][0];
+      expect(first.$match.$and[0].$or).toContainEqual({
+        'items.item_sku': { $regex: 'A\\+b\\.', $options: 'i' },
+      });
+      const [detail] = await salesService.getLatestSales({ ...options, holdId: 'a'.repeat(24) });
+      expect(detail.items[1].codes).toEqual(['Tea+B.', '000125']);
+      expect(JSON.stringify(detail)).not.toContain('private');
+      const [classic] = await salesService.getLatestSales({ ...options, holdBefore: undefined, holdSearch: '000125' });
+      expect(classic).not.toHaveProperty('matched_code');
+      expect(classic).not.toHaveProperty('items');
+    });
+
     test('paged hold search explains only item-only hits with one literal matching name', async () => {
       const sale = {
         sales_id: 'H-101',

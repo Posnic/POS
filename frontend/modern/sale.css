@@ -1094,7 +1094,7 @@
     padding-block: 8px;
 }
 .modern-sale #resume-hold li + li { border-block-start: var(--edge); }
-.modern-sale #resume-hold li bdi + bdi { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
+.modern-sale #resume-hold li > bdi + bdi { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
 /* Preserve native focus restoration and the scroll anchor in the underlying list. */
 .modern-sale:has(.parked-preview[open]) #parked-list { opacity: 0; }
 .modern-sale .parked-preview::backdrop { background: transparent; }
@@ -1577,7 +1577,9 @@
     .modern-sale :is(#refund,#resume-hold,#quote-browser,#invoice-browser) .line-finder output { grid-area: 2 / 1 / auto / -1; max-width: none; }
 }
 .modern-sale #refund .refund-line { flex-wrap: wrap; }
+.modern-sale #resume-hold li:not([data-match]) .held-codes,
 .modern-sale #refund .refund-line:not([data-match]) .refund-codes { display:none; }
+.modern-sale #resume-hold li .held-codes,
 .modern-sale #refund .refund-line .refund-codes {
     display:flex; flex-wrap:wrap; gap:2px .7em; overflow-wrap:anywhere;
 }

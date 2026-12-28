@@ -4006,7 +4006,8 @@ const getLatestSales = async (
       .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const fields = ['customer_name', 'sales_id', 'invoice_number'];
     if (paged) {
-      fields.push('items.item_name');
+      const { codeFields } = require('../helpers/receipt-picker');
+      fields.push('items.item_name', ...codeFields.map((field) => 'items.' + field));
       itemSearch = new RegExp(literal, 'iu');
     }
     baseFilter.$and = [
@@ -4029,6 +4030,26 @@ const getLatestSales = async (
 
   if (forCash) return preview ? sales.filter(plainCashHold) : [];
 
+  const { savedCodes } = require('../helpers/receipt-picker');
+  function itemHint(sale) {
+    if (!itemSearch || !Array.isArray(sale.items)) return {};
+    const matches = (value) => typeof value === 'string' && itemSearch.test(value);
+    if ([sale.customer_name, sale.sales_id || sale.invoice_number].some(matches)) return {};
+    const exact = holdSearch.trim().slice(0, 120).toLowerCase();
+    let first;
+    for (const line of sale.items) {
+      if (typeof line?.item_name !== 'string' || !line.item_name.trim()) continue;
+      const codes = savedCodes(line).codes || [];
+      const code = codes.find((value) => value.toLowerCase() === exact);
+      if (code) return { matched_item: line.item_name, matched_code: code };
+      if (first) continue;
+      const partial = codes.find(matches);
+      if (partial || matches(line.item_name))
+        first = { matched_item: line.item_name, ...(partial && { matched_code: partial }) };
+    }
+    return first || {};
+  }
+
   const latestSales = sales.map((sale) => {
     const numberOfItems =
       typeof sale.number_of_items === 'number'
@@ -4037,17 +4058,10 @@ const getLatestSales = async (
           ? sale.items.length
           : 0;
 
-    // Explain an item-only match without returning the basket in the list.
-    const matches = (value) => typeof value === 'string' && itemSearch.test(value);
-    const matchedItem = itemSearch && Array.isArray(sale.items) &&
-      ![sale.customer_name, sale.sales_id || sale.invoice_number].some(matches)
-      ? sale.items.find((line) => matches(line?.item_name))?.item_name
-      : null;
-
     // Parked list and detail must agree even after the branch changes currency.
     // Keep older recent-sales responses unchanged and never convert the amount.
     return {
-      ...(matchedItem ? { matched_item: matchedItem } : {}),
+      ...itemHint(sale),
       ...(paged || preview ? parkedDenomination(sale) : {}),
       ...(paged || preview ? require('../helpers/receipt-picker').customerLink(sale) : {}),
       ...(preview
@@ -4064,6 +4078,7 @@ const getLatestSales = async (
             sale_note: typeof sale.sales_description === 'string' ? sale.sales_description.trim() : '',
             items: (Array.isArray(sale.items) ? sale.items : []).map((line) => ({
               item_name: typeof line?.item_name === 'string' ? line.item_name : '',
+              ...savedCodes(line),
               item_unit: typeof line?.item_unit === 'string' ? line.item_unit : '',
               item_quantity: Number(line?.item_quantity),
               total_amount: line?.total_amount == null ? null : Number(line.total_amount),

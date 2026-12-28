@@ -8,6 +8,7 @@ const literalText = (text) => text.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '
 // point at a replacement item and would miss deleted products.
 const codeFields = ['item_sku', 'barcode_id', 'sku', 'barcode'];
 function savedCodes(line) {
+  if (!line) return {};
   const codes = [...new Set(codeFields.map((field) => line[field])
     .filter((value) => typeof value === 'string' && value.trim()))];
   return codes.length ? { codes } : {};
@@ -242,5 +243,5 @@ function paymentAudit(sale, branch) {
 }
 
 module.exports = {
-  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, savedCodes,
+  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, savedCodes, codeFields,
 };

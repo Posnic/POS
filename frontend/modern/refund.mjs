@@ -83,7 +83,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     // original order and visible when the cashier looks for another item.
     let lastLine,selectionReview;
     const finder=mountLineFinder({dialog,area,on,t,locale,prefix:'refund',selector:'.refund-line',
-        label:i=>lineLabel(review.lines[i]),
+        label:i=>lineLabel(review.lines[i]),codes:i=>review.lines[i].codes,
         enter(row){
             const input=row?.querySelector('input');
             input?.focus();

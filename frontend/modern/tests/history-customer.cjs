@@ -25,8 +25,11 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 }:{}),
                 items:Array.from({length:count},(_,i)=>({
                     item_id:id(),
+                    ...(process==='Hold' && suffix==='C' && (i===1 || i===7)?{
+                        item_sku:i===1?'TEA+07.1':'TEA+07.2',barcode_id:i===1?'0001250':'000125'
+                    }:{}),
                     ...(i===8?{sale_inline_discount_value:1.25}:i===9?{sale_inline_discount_pervalue:20,item_sku:'FIG+A.92',barcode_id:'0012390814259'}:{}),
-                    item_name:i===9?'Plum + Fig · 焼菓子':suffix==='B'?'Pear tart':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
+                    item_name:process==='Hold' && suffix==='C' && (i===1 || i===7)?'Tea':i===9?'Plum + Fig · 焼菓子':suffix==='B'?'Pear tart':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
                 })),
                 number_of_items:count,sales_total:40,items_total:40});
         }
@@ -49,6 +52,12 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 {item_name:'Separate product',item_quantity:1}
             ]}}
         ]});
+    const shortHold=records.find(r=>r.sales_id===prefix+'HoldB');
+    shortHold.items[0].item_sku='P-097';
+    for(let i=0;i<21;i++){
+        records.push({...shortHold,_id:id(),sales_id:'QA4113-'+i,
+            items:[{...shortHold.items[0],item_sku:'P-105'}]});
+    }
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
     const press=key=>page.keyboard.press(key);
@@ -407,6 +416,9 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await page.waitForSelector('#receipt-picker',{hidden:true,timeout:5000});
         await page.click('#parked');
         await wait('#parked-list input');
+        await wait('#more-parked:not([hidden])');
+        assert.equal(await page.$$eval('#parked-list .parked-entry',rows=>rows.length),20);
+        assert.ok(!await page.$eval('#parked-list',el=>el.innerText.includes('QA3874-HoldC')));
         await page.type('#parked-list input',prefix);
         const row='#parked-list .parked-entry > button:first-child';
         const heldLabels=await read(row,'Hold','bdi');
@@ -422,6 +434,55 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             await page.keyboard.sendCharacter(value);
             await wait(ready);
         };
+        const match='#resume-hold li[data-match]';
+        await replaceSearch('p-097');
+        await page.click(row);
+        await wait('#resume-hold[open] #leave-hold:focus');
+        assert.ok(await page.$eval(match,el=>el.innerText.includes('P-097')));
+        await press('Escape');await wait(row+':focus');
+        await replaceSearch('a+07.2');
+        assert.equal(await page.$eval(row+' .parked-match',el=>el.textContent),'Tea · TEA+07.2');
+        await press('Enter');await wait(row+':focus');await press('Enter');
+        await wait('#resume-hold[open] #leave-hold:focus');
+        assert.equal(await page.$eval('#held-find',el=>el.value),'a+07.2');
+        assert.ok(await page.$eval(match,el=>el.innerText.includes('TEA+07.2')));
+        await press('Escape');await wait(row+':focus');
+        // Scanner Enter while a search is pending must focus, never open, the result.
+        await page.focus(field);
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await page.keyboard.type('000125');
+        await press('Enter');await wait(row+':focus');
+        assert.equal(await page.$('#resume-hold[open]'),null);
+        assert.equal(await page.$eval(row+' .parked-match',el=>el.textContent),'Tea · 000125');
+        await snap('park-code');
+        await press('Enter');await wait('#resume-hold[open] #leave-hold:focus');
+        const verifyLine=async(index,code)=>{
+            assert.ok(await page.$eval(match,(line,index,code)=>{
+                const r=line.getBoundingClientRect(),box=line.parentNode.getBoundingClientRect();
+                return line.parentNode.children[index]===line && line.innerText.includes(code) &&
+                    r.top>=box.top-1 && r.bottom<=box.bottom+1 && line.scrollWidth<=line.clientWidth+1;
+            },index,code),'highlight the right saved product and show its code');
+        };
+        await verifyLine(7,'TEA+07.2');
+        await snap('park-preview');
+        await page.keyboard.down('Control');await press('f');await page.keyboard.up('Control');
+        await wait('#held-find:focus');
+        await press('ArrowDown');await verifyLine(1,'TEA+07.1');
+        await press('ArrowUp');await verifyLine(7,'TEA+07.2');
+        await press('Escape');assert.equal(await page.$(match),null);
+        await press('Escape');await wait(row+':focus');
+        const held=records.find(r=>r.sales_id===prefix+'HoldC');
+        const original={_id:held._id,'items.7.barcode_id':'000125'};
+        const changed={_id:held._id,'items.7.barcode_id':'000126'};
+        assert.equal((await sales.updateOne(original,{$set:{'items.7.barcode_id':'000126'}})).modifiedCount,1);
+        try{
+            await press('Enter');await wait(ready+':focus');
+            assert.equal(await page.$('#resume-hold[open]'),null);
+            await snap('park-changed');
+        }finally{
+            assert.equal((await sales.updateOne(changed,{$set:{'items.7.barcode_id':'000125'}})).modifiedCount,1);
+        }
+        console.log('Parked exact code outranked prefix, navigation preserved order and changed code stopped preview');
         await replaceSearch('uM + f');
         await snap('collect');
         assert.deepEqual(await page.$$eval(row,buttons=>buttons.map(b=>[
