@@ -83048,7 +83048,6 @@ test('Product arrivals resolve exact stock before ranking and retain only the it
     {...row,view_item_id:lime,item_name:'Lime Soda',item_quantity:99},
     ...Array.from({length:55},(_,i)=>({...row,view_item_id:new ObjectId(),item_name:'Other '+i,item_quantity:20}))]);
   const before=await logs.countDocuments({});
-  const results=[];
   for(const question of ['How much Tea has arrived at this branch today?','How much Tea came into this branch today?',
     'How many units of Tea did we receive today?', 'Show stock received for SKU TEA-7 today']){
     const r=await ask(question);
@@ -83056,7 +83055,6 @@ test('Product arrivals resolve exact stock before ranking and retain only the it
     assert.deepEqual(r.presentation?.rows,[['Tea',3.75]],r.answer);
     assert.equal(r.arrival_item_id,undefined);
     assert.equal(r.arrival_sources,undefined);
-    results.push({question,answer:r.answer,rows:r.presentation.rows});
   }
   const first=await ask('How much Tea arrived today?');
   await db.collection('items').updateOne({_id:tea},{$set:{name:'Black Tea'}});
@@ -83070,7 +83068,6 @@ test('Product arrivals resolve exact stock before ranking and retain only the it
   assert.equal((await saved()).intent,'restricted');
   assert.equal(await logs.countDocuments({}),before);
   assert.equal((await db.collection('items').findOne({_id:tea})).available_quantity,10);
-  if(process.env.ARRIVAL_PROOF)fs.writeFileSync(process.env.ARRIVAL_PROOF,JSON.stringify({results,before,after:await logs.countDocuments({}),next:next.answer,restricted:(await saved()).intent},null,2));
 });
 
 test('Product arrivals reject ambiguous products and recheck access even for empty reports',async()=>{
@@ -83145,14 +83142,13 @@ test('Received purchase totals isolate invoice dates, currencies and posted cred
   {...row,training:true},{...row,deleted:true},{...row,license:new ObjectId()},{...row,branch_id:otherBranch},
   {...row,items:[{item_quantity:0}]},{...row,date:new Date(+date+86400000)}]);
  const snapshot=async()=>({invoices:await collection.find({}).sort({_id:1}).toArray(),payments:await db.collection('transaction').countDocuments({}),moves:await db.collection('stocklogs').countDocuments({})});
- const before=await snapshot(),answers=[];
+ const before=await snapshot();
  for(const question of ['How much did I spend on purchases today?','What is my total spend on purchases today?','Show total purchases today']){
    const r=await ask(question);
    assert.equal(r.intent,'purchase_totals',r.answer);
    assert.match(r.answer,/INR 23\.10/);assert.match(r.answer,/KWD 1\.623/);assert.match(r.answer,/JPY 125/);
    assert.match(r.answer,/5 received invoices/);
    assert.equal(r.balance_refs,undefined);
-   answers.push({question,answer:r.answer});
  }
  const today=await ask('Total purchases today');
  const previous=await post('ask',{question:'What about yesterday?',conversation_id:today.conversation_id});
@@ -83165,7 +83161,6 @@ test('Received purchase totals isolate invoice dates, currencies and posted cred
  const changed=await history();
  assert.equal(changed[0].intent,'restricted');assert.equal(changed[1].intent,'purchase_totals');
  await post('ask',{question:'Total purchases today'},{bearer:staffToken,status:403});
- if(process.env.TOTAL_PROOF)fs.writeFileSync(process.env.TOTAL_PROOF,JSON.stringify({answers,previous:previous.answer,invoices:before.invoices.length,payments:before.payments,moves:before.moves,unchanged:true,visibility:changed.map(x=>x.intent)},null,2));
 });
 
 test('Received purchase totals never show uncertain invoice values as a complete total',async t=>{
