@@ -2987,12 +2987,18 @@ class AskPosnicController {
           (priorAnswer || categoryPrior).catalog_kind === 'customer')
       )
         op = await catalog.resumeCustomer(req, question, previousTurn);
+      // A default-tax reply to a pending creation must not edit an existing item.
+      const useDefault = op?.kind === 'item_tax' && op.useDefaultTax && !op.target;
       if (
-        !op &&
         req.body.conversation_id &&
-        /^(?:\d+(?:\.\d+)?\s*%?|tax\s+.{1,80}|[\p{L}\d ._-]{1,60})$/iu.test(question)
+        !req.body.cart_review &&
+        !req.body.checkout_draft &&
+        (useDefault ||
+          (!op && /^(?:\d+(?:\.\d+)?\s*%?|tax\s+.{1,80}|[\p{L}\d ._-]{1,60})$/iu.test(question)))
       ) {
-        const last = await platform.previousAnswer(req, req.body.conversation_id);
+        const last = await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        });
         const pending = last?.pendingItemTax;
         const taxChoice = question
           .replace(/^tax\s+/i, '')
@@ -3000,11 +3006,12 @@ class AskPosnicController {
         if (
           (pending?.inclusive || pending?.exclusive) &&
           pending.kind === 'create' &&
-          (/^\d+(?:\.\d+)?\s*%?$/.test(taxChoice) ||
+          (useDefault ||
+            /^\d+(?:\.\d+)?\s*%?$/.test(taxChoice) ||
             /^tax\s+/i.test(question) ||
             last.answer?.toLowerCase().includes(question.toLowerCase() + ' ('))
         )
-          op = { ...pending, taxChoice };
+          op = { ...pending, taxChoice: useDefault ? undefined : taxChoice };
       }
       const walletPrior =
         priorAnswer ||
