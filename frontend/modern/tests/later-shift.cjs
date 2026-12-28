@@ -31,6 +31,8 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     await page.waitForSelector('#product-query',{visible:true,timeout:10000});
     if(process.argv.includes('--balance-layouts')){
         const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
+        const partial=await db.collection('sales').findOne({customer_id:bill.customer_id,payment_status:'Partialy Paid'});
+        assert.equal(partial.payment_pending,5);
         for(const [layout,width,height] of [['modern',1024,768],['grid',360,640]]){
             const more=layout==='grid'?'.coupon-more':'.kb-extra';
             await page.select('.layout-choice',layout);
@@ -42,6 +44,22 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             await page.tap(more+' summary');
             await wait('#take-payment:enabled');
             await capture('collect-menu-'+layout);
+            await page.tap('#take-payment');
+            await wait('#bill-number:focus');
+            await page.keyboard.type(partial.sales_id);
+            await page.tap('#balance-action');
+            await wait('#balance h3:focus');
+            assert.ok(await page.$('#balance-action[hidden]'));
+            assert.deepEqual(await page.$$eval('#balance dd',els=>els.map(el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[80,75,5]);
+            assert.ok(await page.$eval('#cancel-balance',el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight && r.height>=44;
+            }));
+            await capture('partial-'+layout);
+            await page.tap('#cancel-balance');
+            await wait(more+' summary:focus');
+            await page.tap(more+' summary');
+            await wait('#take-payment:enabled');
             await page.tap('#take-payment');
             await wait('#bill-number:focus');
             await page.keyboard.type(bill.sales_id);

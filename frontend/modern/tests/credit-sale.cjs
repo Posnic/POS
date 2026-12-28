@@ -94,6 +94,26 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     assert.equal(first.payment_pending,5);
     assert.equal(String(first.customer_id),String(customer._id));
     await receipt(75,5,'partial-slip');
+    if(shiftId || process.argv.includes('--shift-roundtrip')){
+        const writes=[];
+        const watch=req=>{if(req.url().endsWith('/keyboard-credit-cash'))writes.push(req.method());};
+        page.on('request',watch);
+        await page.focus('.kb-extra summary');await press('Enter');
+        await wait('#take-payment:enabled');await page.focus('#take-payment');await press('Enter');
+        await wait('#bill-number:focus');
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await type(first.sales_id);await press('Enter');
+        await wait('#balance h3:focus');
+        assert.deepEqual(await page.$$eval('#balance dd',els=>els.map(el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[80,75,5]);
+        assert.ok(await page.$('#balance-action[hidden]'));
+        assert.ok(await page.$('#balance-notice:not([hidden])'));
+        await capture('partial-review');
+        await press('Enter');await press('Escape');await wait('.kb-extra summary:focus');
+        page.off('request',watch);
+        assert.deepEqual(writes,[]);
+        assert.deepEqual(await sales.findOne({_id:first._id}),first);
+        await press('F2');
+    }
     await customers.updateOne({name},{$set:{creditLimit:45}});
     const nextSale=async()=>{
         await scan();

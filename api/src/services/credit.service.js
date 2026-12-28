@@ -41,16 +41,28 @@ class CreditService {
     const total = bill.sales_total;
     const id = String(bill._id);
     const factor = 10 ** digits;
+    const partial = bill.payment_status === 'Partialy Paid';
+    const payments = require('../helpers/sale-payment-summary').rows(bill);
+    const paid = partial ? bill.partial_balance : 0;
+    const due = partial ? bill.payment_pending : total;
+    if (partial) {
+      // The original cash receipt and customer ledger are two separate records.
+      // Never settle either through the fully unpaid cash path.
+      if (confirmation || !Number.isFinite(paid) || paid <= 0 || !Number.isFinite(due) || due <= 0 ||
+          Math.round(paid * factor) / factor !== paid ||
+          Math.round(paid * factor) + Math.round(due * factor) !== Math.round(total * factor) ||
+          payments.length !== 1 || payments[0].method !== 'Cash' || payments[0].amount !== paid) return null;
+    } else if (payments.length) return null;
     if (!Number.isSafeInteger(Math.round(total * factor)) || total <= 0 ||
         Math.round(total * factor) / factor !== total || !bill.cashregister_id ||
         !bill.customer_name || !ObjectId.isValid(bill.customer_id) ||
-        !bill.items?.length || bill.items.some(row => row.return || !row.item_name || !(row.item_quantity > 0)) ||
-        require('../helpers/sale-payment-summary').rows(bill).length) return null;
+        !bill.items?.length || bill.items.some(row => row.return || !row.item_name || !(row.item_quantity > 0))) return null;
     const filter = {
       ...identity, ...localRegister, _id: bill._id, customer_id: bill.customer_id,
       currencyCode: currency, currencyDigits: digits, updated_date: bill.updated_date,
-      cashregister_id: bill.cashregister_id, payment_pending: total, sales_total: total,
-      payment_status: 'Unpaid', partial_check: false, partial_balance: 0, payment_mode: '',
+      cashregister_id: bill.cashregister_id, payment_pending: due, sales_total: total,
+      payment_status: partial ? 'Partialy Paid' : 'Unpaid', partial_balance: paid,
+      partial_check: partial ? { $in: [true, 'true'] } : false, payment_mode: partial ? 'Cash' : '',
       sale_process: 'Add', sale_method: 'Live-Order', channel: 'pos', wallet_amount: 0,
       kitchen_required: false, was_kot_proceeded: false, table_id: { $in: ['', null] },
       items_return_total: 0, is_deleted: { $ne: true }, external_sale: null,
@@ -63,9 +75,23 @@ class CreditService {
     const eligible = { $and: [session, filter] };
     const Customer = require('../repositories/customer.repository');
     if (!(await sales.findOne(eligible, { projection: { _id: 1 } })) ||
-        !(await new Customer().findById(bill.customer_id)) ||
-        await db.collection('transaction').findOne({ license, sale_id: { $in: [bill._id, id] } }))
-      return null;
+        !(await new Customer().findById(bill.customer_id))) return null;
+    const ledger = db.collection('transaction');
+    const ref = { license, sale_id: { $in: [bill._id, id] } };
+    if (partial) {
+      const entries = await ledger.find(ref).limit(2).toArray();
+      const [entry] = entries;
+      if (entries.length !== 1 || String(entry.branch_id) !== String(branchId) ||
+          String(entry.customer_id) !== String(bill.customer_id) || entry.type !== 'out' ||
+          entry.amount !== 0 || entry.sale_total !== total || entry.is_deleted ||
+          !Number.isFinite(entry.pending) || Math.round(entry.pending * factor) !== Math.round(due * factor))
+        return null;
+      return {
+        id, number, total, paid, due, readOnly: true, customer: bill.customer_name,
+        items: bill.items.map(row => ({ name: row.item_name, quantity: row.item_quantity, unit: row.item_unit })),
+      };
+    }
+    if (await ledger.findOne(ref)) return null;
     const revision = require('crypto').createHash('sha256').update(JSON.stringify(bill)).digest('hex');
     if (!confirmation) return {
       id, number, revision, total, paid: 0, due: total, customer: bill.customer_name,

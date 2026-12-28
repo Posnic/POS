@@ -53,7 +53,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
         if(panel.offsetHeight+12<=summary.clientHeight)panel.scrollIntoView({block:'nearest'});
     });
     const notice=get('#balance-notice');
-    notice.textContent=t('lang_modern_finish_before_collect','Finish or hold the current sale before collecting this bill.');
+    const draftNotice=t('lang_modern_finish_before_collect','Finish or hold the current sale before collecting this bill.');
     const reviewLabel=t('lang_modern_review_unpaid','Review unpaid bill');
     const collectLabel=t('lang_modern_collect_bill','Collect unpaid bill');
     let inspect=false;
@@ -66,6 +66,7 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
         // Opening a review during a sale can never turn into a cash confirmation.
         inspect=readOnly;
         get('#balance-title').textContent=inspect?reviewLabel:collectLabel;
+        notice.textContent=draftNotice;
         notice.hidden=!inspect;
         get('#receipt-hint').textContent=inspect?t('lang_modern_receipt_hint','Enter the full number printed on the receipt.'):
             t('lang_modern_unpaid_only','Enter the full receipt number for an unpaid bill. Only full cash payment is available here.');
@@ -161,7 +162,15 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,hasDraft=()=>f
         attempt={info,key:crypto.randomUUID()};
         form.hidden=true;
         summary.hidden=false;
+        if(info.readOnly){
+            inspect=true;
+            get('#balance-title').textContent=t('lang_partially_paid_2','Partially paid');
+            notice.textContent=t('lang_read_only','Read only');
+            notice.hidden=false;
+            dialog.setAttribute('aria-describedby',notice.id);
+        }
         if(inspect){
+            get('dl dt:last-of-type').textContent=t('lang_balance_due_2','Balance due');
             get('#balance-amount').hidden=true;
             split.reset([]);
             action.hidden=true;

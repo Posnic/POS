@@ -1368,6 +1368,36 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
       db, license, branchId: branch_id, userId: user._id, deviceId: 'till-a', session: {},
       registerId: String(sessionId), number: 'C-12', currency: 'INR', digits: 2, ...args,
     });
+    const partlyPaid = {
+      ...receipt, _id: new ObjectId(), sales_id: 'C-13', payment_status: 'Partialy Paid',
+      partial_check: true, partial_balance: 35, payment_pending: 5, payment_mode: 'Cash',
+      multi_payment: { Cash: 35 }, idempotency_key: 'desktop-sale-124',
+    };
+    await sales.insertOne(partlyPaid);
+    const review = (extra = {}) => read({ number: 'C-13', ...extra });
+    const ledger = db.collection('transaction');
+    const entry = {
+      _id: new ObjectId(), license, branch_id, sale_id: String(partlyPaid._id), customer_id: buyer,
+      type: 'out', amount: 0, sale_total: 40, pending: 5,
+    };
+    const original = await registers.findOne(shift);
+    assert.equal(await review(), null);
+    await ledger.insertOne(entry);
+    const details = await review();
+    assert.equal(details.readOnly, true);
+    assert.deepEqual([details.total, details.paid, details.due], [40, 35, 5]);
+    assert.equal(details.revision, undefined);
+    assert.equal(await review({ confirmation: details }), null);
+    for (const change of [{ pending: 4 }, { customer_id: new ObjectId() }, { branch_id: new ObjectId() },
+      { is_deleted: true }, { amount: 35 }, { type: 'in' }, { sale_total: 41 }]) {
+      await ledger.replaceOne({ _id: entry._id }, { ...entry, ...change });
+      assert.equal(await review(), null);
+    }
+    await ledger.replaceOne({ _id: entry._id }, entry);
+    await ledger.insertOne({ ...entry, _id: new ObjectId(), sale_id: partlyPaid._id });
+    assert.equal(await review(), null);
+    assert.deepEqual(await registers.findOne(shift), original);
+    assert.deepEqual(await sales.findOne({ _id: partlyPaid._id }), partlyPaid);
     const confirmation = await read();
     assert.equal(confirmation.due, 40);
     for (const args of [{ userId: new ObjectId() }, { branchId: new ObjectId() },
