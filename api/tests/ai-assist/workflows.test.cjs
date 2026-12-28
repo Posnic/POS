@@ -63572,6 +63572,7 @@ test('invalid comparison tables are withheld from both HTTP replies and conversa
 });
 
 test('profit drivers reconcile rising revenue, returns and higher costs without assuming a decline',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const moment=require('moment-timezone');
   const date=n=>moment.tz('Asia/Kolkata').startOf('month').subtract(n,'months').toDate();
   const branches=db.collection('branches');
@@ -64893,6 +64894,47 @@ test('automatic low-stock proposals stay private, recheck incoming stock and req
   await assert.rejects(runner.buildReport(row,at,db),/permissions/);
   if(process.env.REPLENISH_PROOF)fs.writeFileSync(process.env.REPLENISH_PROOF+'.json',JSON.stringify({
     question,draft,unsupported,saved,again,incoming,before,after,results,deliveries,quiet,persisted},null,2));
+});
+
+test('business review names calendar periods and avoids growth claims without earlier bills',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const moment=require('moment-timezone'),now=moment.tz('Asia/Kolkata').locale('en'),sales=db.collection('sales');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+ const month=now.clone().startOf('month');
+ const bill=(n,amount)=>({...scope,date:month.clone().subtract(n,'months').add(3,'hours').toDate(),sale_process:'Add',payment_status:'Paid',items_total:amount,sales_total:amount,total_companyprice:amount/2});
+ await sales.insertMany([bill(1,1200),{...bill(2,700),branch_id:otherBranch}]);
+ const q='Generate a monthly business performance report.';
+ const first=await ask(q);
+ const heading=[1,2].map(n=>month.clone().subtract(n,'months').format('MMM YYYY')).join(' vs ');
+ assert.equal(first.answer.split('\n')[0],heading);
+ assert.match(first.answer,/Sales before tax 1200\.00\. Net profit 600\.00\. No earlier bills/);
+ assert.doesNotMatch(first.answer,/rose by|fell by|700\.00/);
+ assert.deepEqual(first.presentations[0].rows[0],['Sales before tax','0.00','1200.00','+1200.00']);
+ await sales.insertOne(bill(2,800));
+ const changed=await ask(q);
+ assert.match(changed.answer,/Sales before tax rose by 400\.00\. Net profit rose by 200\.00/);
+ assert.equal(changed.answer.split('\n')[0],heading);
+ const mtd=await ask('Show my business performance this month');
+ assert.equal(mtd.intent,'business_review');
+ assert.equal(mtd.period,'month');
+ assert.equal(mtd.scope.from,month.toISOString());
+ assert.match(mtd.answer,/No sales were recorded/);
+ assert.doesNotMatch(mtd.answer,/fell by/);
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+});
+
+test('business review manual help explains calendar boundaries without quoting unverified figures',async()=>{
+ cloud=false;subscriptionState='community';
+ const questions=['Generate a monthly business performance report.',"Compare this year's performance with last year.",'Generate a complete business health report.','Show my business performance this month','Review my business last week','Review my business performance yesterday','Review my business last year'];
+ const labels=['last month','Jan 1 to today','outstanding balances','this month','last week (Sun–Sat)','yesterday','Jan–Dec of last year'];
+ for(const [i,question] of questions.entries()){
+   const r=await ask(question);
+   assert.ok(r.answer.includes(labels[i]),question+' '+r.answer);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.action&&!r.proposal&&!r.presentations&&!r.metrics);
+ }
+ const denied=await post('ask',{question:questions[0]},{bearer:staffToken});
+ assert.match(denied.answer,/shop admin/);
 });
 
 test('business reviews reconcile monthly performance, year to date and private weekly improvements',async t=>{

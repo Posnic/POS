@@ -4056,6 +4056,17 @@ class AskPosnicController {
           data.answer =
             'Open Low Stock to see items at or below their alert level.\nCheck that the correct branch is selected.';
         }
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          (intent === 'business_review' || intent === 'business_health') &&
+          (intent === 'business_health' ? health : businessReview).supported(question)
+        ) {
+          data.answer = businessReview.manualGuide(
+            req.user,
+            followup.period || businessReview.periodFor(question, req.body?.period),
+            intent === 'business_health'
+          );
+        }
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'purchase_budget') {
           data.report_guide = 'purchase_budget';
           data.answer = quantityEdit
