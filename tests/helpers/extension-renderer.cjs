@@ -70,7 +70,7 @@ async function renderer(t, viewport, configureDesktop) {
   nativeDownloads.set(page, { app, profile });
   return page;
 }
-async function readDownload(page, button) {
+async function readDownload(page, button, expectedName) {
   const native = nativeDownloads.get(page);
   if (native) {
     await button.click();
@@ -80,11 +80,15 @@ async function readDownload(page, button) {
         new Promise((resolve) => setTimeout(() => resolve('timeout'), 8000)),
       ])
     );
-    assert.equal(state, 'completed');
-    return fs.readFileSync(path.join(native.profile, 'verified-download.zip'));
+    assert.equal(state.state, 'completed');
+    if (expectedName) assert.equal(state.name, expectedName);
+    const file =
+      state.name === 'posnic-extensions.lock.json' ? 'version-lock.json' : 'verified-download.zip';
+    return fs.readFileSync(path.join(native.profile, file));
   }
   const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
   try {
+    if (expectedName) assert.equal(download.suggestedFilename(), expectedName);
     return fs.readFileSync(await download.path());
   } finally {
     await download.delete();

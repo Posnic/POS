@@ -1,0 +1,226 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { AssetUpdater } = require('../src/asset-updater');
+const { createSource } = require('../api/src/services/extension-github');
+const { lock } = require('../api/src/services/extension-dependencies');
+const { readExtensionArchive } = require('../api/src/services/extension-archive');
+const { capabilities } = require('../api/src/services/extension-runtime');
+const {
+  publicKey,
+  id,
+  version,
+  repository,
+  clientId,
+  zip,
+} = require('./helpers/extension-github-fixture.cjs');
+
+async function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'github-lock-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bytes = await zip();
+  const { packageDigest } = await readExtensionArchive(bytes, { publicKey, capabilities });
+  const sha256 = AssetUpdater.hash(bytes);
+  const approval = {
+    repository: 'example/orders',
+    tag: 'v' + version,
+    asset: 'orders.zip',
+    id,
+    version,
+    status: 'approved',
+    sha256,
+    assetId: 12,
+  };
+  const manifest = lock(approval, packageDigest);
+  const file = {
+    name: approval.asset,
+    digest: 'sha256:' + sha256,
+    id: 12,
+    state: 'uploaded',
+    size: bytes.length,
+  };
+  const f = {
+    manifest,
+    file,
+    approval,
+    root,
+    calls: [],
+    reviews: [approval],
+    release: { tag_name: approval.tag, assets: [file] },
+    recent: [],
+    history: [],
+  };
+  let clock = 0;
+  const base = 'https://api.github.com/repos/example/orders/releases';
+  const fetcher = async (url, options) => {
+    if (url.endsWith('/device/code'))
+      return Response.json({
+        device_code: 'synthetic',
+        user_code: 'DEMO-CODE',
+        interval: 5,
+        expires_in: 900,
+      });
+    if (url.endsWith('/access_token')) return Response.json({ access_token: 'synthetic' });
+    assert.equal(options.headers.Authorization, 'Bearer synthetic');
+    assert.ok(url.startsWith(base));
+    f.calls.push(url.slice(base.length));
+    if (url === base + '/assets/12') return new Response(bytes);
+    assert.equal(options.redirect, 'error');
+    if (url === base + '?per_page=20') return Response.json(f.recent);
+    assert.equal(url, base + '/tags/' + approval.tag);
+    if (f.onLookup) await f.onLookup();
+    return f.release ? Response.json(f.release) : new Response(null, { status: 404 });
+  };
+  const source = createSource({ clientId, fetcher, now: () => clock, reviews: () => f.reviews });
+  let ref;
+  const run = (action, extra) =>
+    source.run(
+      'shop',
+      { action, ref, ...extra },
+      { root, publicKey },
+      async () => [],
+      async () => f.history
+    );
+  f.start = async () => {
+    ({ ref } = await run('start', { repository, manifest }));
+    clock += 6000;
+  };
+  f.list = () => run('list');
+  f.stage = () => run('stage', { assetId: 12, sha256 });
+  f.disconnect = () => run('disconnect');
+  return f;
+}
+
+test('an old lock finds the exact published ZIP beyond both browsing limits', async (t) => {
+  const f = await fixture(t);
+  f.release.assets.unshift(
+    ...Array.from({ length: 51 }, (_, i) => ({
+      ...f.file,
+      name: 'other-' + i + '.zip',
+      id: 100 + i,
+    }))
+  );
+  await f.start();
+  const { assets } = await f.list();
+  assert.equal(assets.length, 1);
+  assert.equal(assets[0].status, 'approved');
+  assert.deepEqual(f.calls, ['/tags/v1.0.1']);
+  assert.deepEqual((await f.stage()).lockfile, f.manifest);
+  assert.deepEqual(f.calls, ['/tags/v1.0.1', '/assets/12']);
+  assert.equal(fs.existsSync(path.join(f.root, id, 'current')), false);
+  await f.disconnect();
+});
+
+test('missing, withdrawn, draft, changed and ambiguous tag replies invalidate prior selection', async (t) => {
+  const f = await fixture(t);
+  const good = f.release;
+  f.recent = [good];
+  await f.start();
+  for (const release of [
+    null,
+    { ...good, tag_name: 'different' },
+    { ...good, draft: true },
+    { ...good, prerelease: true },
+    { ...good, assets: [{ ...f.file, id: 13 }] },
+    { ...good, assets: [{ ...f.file, digest: 'sha256:' + 'f'.repeat(64) }] },
+    { ...good, assets: [f.file, f.file] },
+  ]) {
+    f.release = good;
+    await f.list();
+    f.release = release;
+    await assert.rejects(f.list());
+    await assert.rejects(f.stage(), /reviewed/);
+  }
+  f.release = good;
+  f.onLookup = () => {
+    f.reviews = [{ ...f.approval, status: 'blocked' }];
+  };
+  await assert.rejects(f.list(), /Posnic approval/);
+  await assert.rejects(f.stage(), /reviewed/);
+  assert.ok(f.calls.every((call) => call === '/tags/v1.0.1'));
+  await f.disconnect();
+});
+
+test('mixed manifests resolve a shared tag once and use recent releases for ranges only', async (t) => {
+  const f = await fixture(t);
+  const second = {
+    ...f.approval,
+    id: 'example.stock',
+    asset: 'stock.zip',
+    assetId: 14,
+    sha256: 'a'.repeat(64),
+  };
+  const ranged = {
+    ...second,
+    id: 'example.sales',
+    asset: 'sales.zip',
+    assetId: 15,
+    tag: 'v2.1.0',
+    version: '2.1.0',
+    sha256: 'c'.repeat(64),
+  };
+  f.reviews.push(second, ranged);
+  f.release.assets.push({
+    ...f.file,
+    id: 14,
+    name: second.asset,
+    digest: 'sha256:' + second.sha256,
+  });
+  f.recent = [
+    {
+      tag_name: ranged.tag,
+      assets: [{ ...f.file, id: 15, name: ranged.asset, digest: 'sha256:' + ranged.sha256 }],
+    },
+  ];
+  Object.assign(f.manifest.extensions, lock(second, 'b'.repeat(64)).extensions, {
+    [ranged.id]: { repository, version: '^2.0.0', asset: ranged.asset },
+    'example.elsewhere': {
+      repository: 'https://github.com/example/elsewhere',
+      version: '1.0.0',
+      asset: 'elsewhere.zip',
+    },
+  });
+  await f.start();
+  const { assets } = await f.list();
+  assert.deepEqual(
+    assets.map((a) => a.assetId),
+    [12, 14, 15]
+  );
+  assert.deepEqual(f.calls, ['/tags/v1.0.1', '?per_page=20']);
+  f.recent = [];
+  await assert.rejects(f.list(), /No unique approved match/);
+  await assert.rejects(f.stage(), /reviewed/);
+  await f.disconnect();
+});
+
+test('invalid tag path segments are refused before authorization and disconnect stops lookup', async (t) => {
+  const f = await fixture(t);
+  for (const tag of ['.', '..']) {
+    f.manifest.extensions[id].tag = tag;
+    await assert.rejects(f.start());
+  }
+  f.manifest.extensions[id].tag = f.approval.tag;
+  await f.start();
+  f.onLookup = f.disconnect;
+  await assert.rejects(f.list(), /expired/);
+  await assert.rejects(f.stage(), /Connect/);
+  assert.deepEqual(f.calls, ['/tags/v1.0.1']);
+});
+
+test('lock replay still requires the verified package identity and branch recovery history', async (t) => {
+  const f = await fixture(t);
+  f.history = [{ extensionId: id, quarantinedDigests: [f.manifest.extensions[id].packageDigest] }];
+  await f.start();
+  await f.list();
+  await assert.rejects(f.stage(), /rolled back|reviewed/);
+  f.history = [];
+  f.manifest.extensions[id].packageDigest = 'e'.repeat(64);
+  await f.start();
+  await f.list();
+  await assert.rejects(f.stage(), /Locked package identity changed/);
+  assert.equal(fs.existsSync(path.join(f.root, id)), false);
+  await f.disconnect();
+});

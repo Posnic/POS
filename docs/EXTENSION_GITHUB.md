@@ -54,6 +54,16 @@ Paste an optional manifest into the repository form. Exact versions, caret and t
 
 After verification use **Save version lock**. Each file pins one release including version, tag, asset ID, ZIP SHA-256 and verified package digest. Paste its JSON to repeat selection. A missing, changed or ambiguous release fails without substituting a new one. A lock is private metadata. It grants neither download rights nor activation approval. Keep it out of public source control. There are no automatic repository updates or install scripts.
 
+### Reuse a saved version lock
+
+1. Open **Extensions → Install or update → Connect a GitHub repository**. For an existing installation, choose **Check updates** for that extension. For a new installation, enter the repository URL.
+2. Paste the contents of `posnic-extensions.lock.json` into the optional manifest field. Authorize the selected repository through GitHub.
+3. Check the version and Posnic approval status. Choose **Verify and review access**. Confirm the requested permissions before queuing the change. A saved lock cannot authorize a downgrade or restore a quarantined package. Use **Recovery** for a rollback.
+
+An exact lock uses [GitHub’s published release lookup by tag](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name). This works with read-only Contents access. Posnic looks up each distinct locked tag once per refresh, even when that release has left the recent list or its ZIP is beyond the first 50 eligible files. A plain version or range without a lock still searches recent releases. A mixed manifest resolves both groups for the selected repository. Each package requires separate review.
+
+A missing tag, changed asset, expired approval or failed lookup stops selection. Posnic never substitutes the latest version. Check repository access and the publisher’s approved release, then refresh. If the release was withdrawn, keep the working installation and wait for a reviewed replacement. The lock contains no ZIP or login credentials. For a new till without a connection, use a signed offline kit.
+
 ## Publisher review
 
 A GitHub grant only authorizes reading releases. Posnic approval uses a separate signed statement. The signed envelope has a UTF-8 JSON string in `payload` and its base64 Ed25519 signature in `signature`. The statement below illustrates the payload. Replace placeholders in an authorized review environment. The signing key remains with the publisher.

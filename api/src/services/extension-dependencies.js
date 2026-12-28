@@ -51,6 +51,8 @@ function parse(document) {
       locked &&
       (!semver.valid(item.version) ||
         typeof item.tag !== 'string' ||
+        item.tag === '.' ||
+        item.tag === '..' ||
         !/^[-a-z0-9_.]{1,100}$/i.test(item.tag) ||
         !Number.isSafeInteger(item.assetId) ||
         item.assetId <= 0 ||
@@ -68,11 +70,11 @@ function parse(document) {
     return { ...item, repository: repo, id };
   });
 }
-function resolve(document, repo, assets) {
+function resolve(document, repo, assets, lockedAssets = assets) {
   return parse(document)
     .filter((dep) => dep.repository === repo)
     .map((dep) => {
-      const choices = assets
+      const choices = (dep.sha256 ? lockedAssets : assets)
         .filter(
           (a) =>
             a.status === 'approved' &&

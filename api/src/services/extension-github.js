@@ -122,6 +122,53 @@ function createSource({
   function check(key, s) {
     if (sessions.get(key) !== s || s.expires <= now()) fail('Connection expired. Connect again.');
   }
+  async function listAssets(key, s) {
+    const base = 'https://api.github.com/repos/' + s.repo + '/releases';
+    const options = {
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
+    };
+    const requested = s.manifest
+      ? dependencies.parse(s.manifest).filter((dep) => dep.repository === s.repo)
+      : [];
+    const tags = new Map();
+    for (const dep of requested) {
+      if (!dep.sha256) continue;
+      if (!tags.has(dep.tag)) tags.set(dep.tag, new Set());
+      tags.get(dep.tag).add(dep.assetId);
+    }
+    // A lock identifies a published release even after it ages out of browse results.
+    // Keep ranges on the recent feed and never substitute a feed entry for a failed lock.
+    const pinned = [];
+    for (const [tag, ids] of tags) {
+      const release = await json(base + '/tags/' + encodeURIComponent(tag), options);
+      check(key, s);
+      if (release?.tag_name !== tag || release.draft || release.prerelease)
+        fail('The locked GitHub release is no longer available.');
+      const assets = release.assets.filter((file) => ids.has(file.id));
+      if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
+        fail('The locked GitHub release files changed. Review the release again.');
+      pinned.push({ tag_name: tag, assets });
+    }
+    const browse = !s.manifest || requested.some((dep) => !dep.sha256);
+    const releases = browse ? await json(base + '?per_page=20', options) : [];
+    check(key, s);
+    const records = reviews();
+    const recent = review.releases(s.repo, releases, records);
+    if (!s.manifest) return recent;
+    const locked = review.releases(s.repo, pinned, records);
+    if (locked.some((asset) => asset.status !== 'approved'))
+      fail(
+        'Posnic approval for a locked release is missing or withdrawn. Installation is blocked.'
+      );
+    try {
+      return dependencies.resolve(s.manifest, s.repo, recent, locked);
+    } catch (error) {
+      if (error.code !== 'extension_manifest_invalid') throw error;
+      fail(
+        'No unique approved match for the manifest. Check the requested versions and release files.'
+      );
+    }
+  }
   async function run(key, input, config, installed = async () => [], history = async () => []) {
     async function assertNotQuarantined(asset) {
       const rows = await history([asset.id]);
@@ -206,13 +253,7 @@ function createSource({
           delete s.device;
         }
         s.assets = [];
-        const releases = await json(
-          'https://api.github.com/repos/' + s.repo + '/releases?per_page=20',
-          { headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token } }
-        );
-        check(key, s);
-        const recent = review.releases(s.repo, releases, reviews());
-        const assets = s.manifest ? dependencies.resolve(s.manifest, s.repo, recent) : recent;
+        const assets = await listAssets(key, s);
         const update = await current(s.update, s.repo);
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
         const rows = ids.length ? await history(ids) : [];

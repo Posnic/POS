@@ -40,10 +40,12 @@ app.whenReady().then(() => {
     complete = resolve;
   });
   win.webContents.session.on('will-download', (event, item, source) => {
-    if (source !== win.webContents || !item.getFilename().endsWith('.zip'))
+    const name = item.getFilename();
+    const lock = name === 'posnic-extensions.lock.json';
+    if (source !== win.webContents || (!lock && !name.endsWith('.zip')))
       return event.preventDefault();
-    item.setSavePath(path.join(profile, 'verified-download.zip'));
-    item.once('done', (_event, state) => complete(state));
+    item.setSavePath(path.join(profile, lock ? 'version-lock.json' : 'verified-download.zip'));
+    item.once('done', (_event, state) => complete({ state, name }));
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('show', () => app.exit(1));

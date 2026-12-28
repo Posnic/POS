@@ -28,7 +28,7 @@ test('mixed offline kit installs two assignments separately without network acce
 async function runJourney(t, paired = false) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
-  const { renderer } = require('./helpers/extension-renderer.cjs');
+  const { renderer, readDownload } = require('./helpers/extension-renderer.cjs');
   const express = require('express');
   const { createRouter } = require('../api/src/routes/extensions.routes');
   const github = require('../api/src/services/extension-github');
@@ -97,6 +97,8 @@ async function runJourney(t, paired = false) {
   const download = t.mock.method(feed, 'download', async () => {
     throw new Error('Unexpected download');
   });
+  let lockJSON;
+  let tagLookups = 0;
   async function fetcher(url, opts) {
     if (url.endsWith('/device/code'))
       return Response.json({
@@ -108,21 +110,23 @@ async function runJourney(t, paired = false) {
     if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture-only' });
     assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
     const base = 'https://api.github.com/repos/example/orders/releases';
-    if (url === base + '?per_page=20')
-      return Response.json(
-        releases.map((r) => ({
-          tag_name: r.tag,
-          assets: [
-            {
-              name: r.asset,
-              id: r.assetId,
-              size: files.get(r.assetId).length,
-              state: 'uploaded',
-              digest: 'sha256:' + r.sha256,
-            },
-          ],
-        }))
-      );
+    const release = (r) => ({
+      tag_name: r.tag,
+      assets: [
+        {
+          name: r.asset,
+          id: r.assetId,
+          size: files.get(r.assetId).length,
+          state: 'uploaded',
+          digest: 'sha256:' + r.sha256,
+        },
+      ],
+    });
+    if (url === base + '?per_page=20') return Response.json(releases.map(release));
+    if (url === base + '/tags/' + releases[1].tag) {
+      tagLookups++;
+      return Response.json(release(releases[1]));
+    }
     const asset = releases.find((r) => url === base + '/assets/' + r.assetId);
     assert.ok(asset);
     downloads++;
@@ -516,11 +520,12 @@ async function runJourney(t, paired = false) {
     started = await loader.initializeInstalledExtensions({ ...config, db });
     assert.deepEqual(started.loaded, [id], JSON.stringify(started.failures));
   };
-  const install = async (first) => {
+  const install = async (first, replay = false) => {
     await open();
     await page.getByText('Connect a GitHub repository').click();
     if (first) await page.getByLabel('GitHub repository URL').fill(repository);
     else await button('Check updates for ' + id).click();
+    if (replay) await page.getByLabel(/Optional extension manifest/).fill(lockJSON);
     await button('Connect with GitHub').click();
     await page.getByText(/DEMO-CODE/).waitFor();
     clock += 6000;
@@ -529,6 +534,16 @@ async function runJourney(t, paired = false) {
     await button('Verify and review access').click();
     await button('Apply on next restart').waitFor();
     if (!first) await page.getByText(/Compared with version 1.0.0/).waitFor();
+    if (!first && !replay) {
+      const bytes = await readDownload(
+        page,
+        button('Save version lock'),
+        'posnic-extensions.lock.json'
+      );
+      lockJSON = bytes.toString('utf8');
+      assert.equal(JSON.parse(lockJSON).extensions[id].assetId, 13);
+      assert.equal(lockJSON.includes('fixture-only'), false);
+    }
     assert.equal(queue.read(root), null);
     await button('Apply on next restart').click();
     await page.getByText(/is ready to install/).waitFor();
@@ -576,7 +591,9 @@ async function runJourney(t, paired = false) {
   await page.getByText('Connect a GitHub repository').waitFor();
   assert.equal(queue.read(root), null);
   publish(releases);
-  assert.equal(await install(false), candidate);
+  assert.equal(JSON.parse(lockJSON).extensions[id].packageDigest, candidate);
+  assert.equal(await install(false, true), candidate);
+  assert.equal(tagLookups, 1);
   await restart();
   assert.deepEqual(started.failures, []);
   assert.equal(runtime.get(id).packageDigest, candidate);
