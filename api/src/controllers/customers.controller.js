@@ -14,6 +14,53 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
+async function walletBalance(transactionCollection, customerId, license) {
+  const aggregateResult = await transactionCollection
+    .aggregate([
+      {
+        $match: {
+          customer_id: new ObjectId(customerId),
+          license,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalIn: {
+            $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
+          },
+          totalOut: {
+            $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
+          },
+        },
+      },
+      {
+        $addFields: {
+          balance: { $subtract: ['$totalIn', '$totalOut'] },
+        },
+      },
+    ])
+    .toArray();
+  return aggregateResult.length ? aggregateResult[0].balance : 0;
+}
+
+// Customer snapshots travel between tills without the wallet history. Never
+// rebuild a synced balance from a local ledger that disagrees with it.
+async function walletMismatch(customer, transactions, license) {
+  if (customer._syncMeta?.src == null) return false;
+  const stored = Number(customer.balance ?? 0);
+  const local = await walletBalance(transactions, customer._id, license);
+  return !Number.isFinite(stored) || stored !== local;
+}
+
+function walletConflict(res) {
+  return res.status(409).json({
+    type: 'error',
+    message: 'Wallet history does not match the synced balance. Check the original till before trying again.',
+    data: null,
+  });
+}
+
 /**
  * Customer Controller (Refactored)
  * Follows layered architecture: Route → Controller → Service → Repository → Model
@@ -1163,6 +1210,8 @@ class CustomerController extends BaseController {
       // Get transaction collection
       const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
 
+      if (await walletMismatch(customer, transactionCollection, BaseModel.license)) return walletConflict(res);
+
       // Create transaction document
       const transactionDate = date ? new Date(date) : new Date();
 
@@ -1207,35 +1256,7 @@ class CustomerController extends BaseController {
       // Insert transaction
       await transactionCollection.insertOne(transactionDoc);
 
-      // Recalculate customer balance from all transactions
-      const aggregateResult = await transactionCollection
-        .aggregate([
-          {
-            $match: {
-              customer_id: new ObjectId(id),
-              license: BaseModel.license,
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalIn: {
-                $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
-              },
-              totalOut: {
-                $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
-              },
-            },
-          },
-          {
-            $addFields: {
-              balance: { $subtract: ['$totalIn', '$totalOut'] },
-            },
-          },
-        ])
-        .toArray();
-
-      const newBalance = aggregateResult.length > 0 ? aggregateResult[0].balance : 0;
+      const newBalance = await walletBalance(transactionCollection, id, BaseModel.license);
 
       // Update customer balance
       await customerCollection.updateOne(
@@ -1272,8 +1293,7 @@ class CustomerController extends BaseController {
    * it as sum(in) - sum(out) over every transaction for the customer and $sets
    * the result. So a delete does not need bespoke reversal arithmetic that
    * could drift from the original - it removes the row and re-runs the exact
-   * same derivation. The aggregate below is a copy of that one deliberately;
-   * if the definition of balance ever changes, both must change together.
+   * same derivation. Both paths use walletBalance.
    *
    * A transaction that belongs to a SALE is refused. The UI already shows a
    * link icon rather than a trash for those, but the server must not trust
@@ -1318,40 +1338,16 @@ class CustomerController extends BaseController {
         });
       }
 
-      await transactionCollection.deleteOne(scope);
-
-      // Recalculate customer balance from all transactions - the same
-      // derivation the add path uses, so the two can never disagree.
-      const aggregateResult = await transactionCollection
-        .aggregate([
-          {
-            $match: {
-              customer_id: new ObjectId(customer_id),
-              license: BaseModel.license,
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalIn: {
-                $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
-              },
-              totalOut: {
-                $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
-              },
-            },
-          },
-          {
-            $addFields: {
-              balance: { $subtract: ['$totalIn', '$totalOut'] },
-            },
-          },
-        ])
-        .toArray();
-
-      const newBalance = aggregateResult.length > 0 ? aggregateResult[0].balance : 0;
-
       const customerCollection = await new BaseModel('customers').getCollection('customers');
+      const customer = await customerCollection.findOne(
+        { _id: scope.customer_id, license: scope.license },
+        { projection: { balance: 1, '_syncMeta.src': 1 } }
+      );
+      if (!customer) return res.status(404).json({ type: 'error', message: 'Customer not found', data: null });
+      if (await walletMismatch(customer, transactionCollection, scope.license)) return walletConflict(res);
+
+      await transactionCollection.deleteOne(scope);
+      const newBalance = await walletBalance(transactionCollection, customer_id, scope.license);
       await customerCollection.updateOne(
         { _id: new ObjectId(customer_id), license: BaseModel.license },
         { $set: { balance: newBalance, updated_date: new Date() } }

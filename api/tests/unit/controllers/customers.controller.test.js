@@ -1667,6 +1667,18 @@ describe('CustomerController — importCustomers branch fetch error', () => {
 // ─── Additional coverage: transaction success (lines 1096-1173) ───────────────
 
 describe('CustomerController — transaction success path', () => {
+  it.each(['remote', 'issuer'])('protects the wallet copied from %s before recording a deposit', async src => {
+    const customer = { _id: VALID_ID, balance: -5, _syncMeta: { src } };
+    const customers = { findOne: jest.fn().mockResolvedValue(customer), updateOne: jest.fn() };
+    const txn = { insertOne: jest.fn(), aggregate: jest.fn().mockReturnValue({ toArray: async () => [] }) };
+    mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(txn);
+    const res = mockResponse();
+    await ctrl.transaction(mockRequest({ body: { id: VALID_ID, amount: 2, type: 'in' } }), res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(txn.insertOne).not.toHaveBeenCalled();
+    expect(customers.updateOne).not.toHaveBeenCalled();
+  });
+
   it('inserts transaction and returns updated balance', async () => {
     const mockCustomerCol = {
       findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, name: 'Alice', phone: '123' }),
@@ -1904,7 +1916,10 @@ describe('CustomerController — deleteTransaction', () => {
         toArray: jest.fn().mockResolvedValue(balance === null ? [] : [{ balance }]),
       }),
     };
-    const customers = { updateOne: jest.fn().mockResolvedValue({}) };
+    const customers = {
+      findOne: jest.fn().mockResolvedValue({ _id: CUST }),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
     mockGetCollection.mockReset();
     mockGetCollection.mockResolvedValueOnce(txn).mockResolvedValueOnce(customers);
     return { txn, customers };
@@ -1967,6 +1982,16 @@ describe('CustomerController — deleteTransaction', () => {
 
     expect(customers.updateOne.mock.calls[0][1].$set.balance).toBe(70);
     expect(res.json.mock.calls[0][0].data).toBe(70);
+  });
+
+  test('keeps a local entry when the synced wallet is missing history', async () => {
+    const { customers, txn } = wire({ _id: OID, amount: 2, type: 'in' }, 2);
+    customers.findOne.mockResolvedValue({ _id: CUST, balance: -3, _syncMeta: { src: 'remote' } });
+    const res = mkRes();
+    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(txn.deleteOne).not.toHaveBeenCalled();
+    expect(customers.updateOne).not.toHaveBeenCalled();
   });
 
   test('deleting the last transaction leaves a balance of zero, not undefined', async () => {

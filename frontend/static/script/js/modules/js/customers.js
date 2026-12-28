@@ -761,8 +761,13 @@ PosnicPro.customers = {
         });
     },
     showTransaction: function (id) {
+        // Never carry an amount or attachment into a different wallet.
+        if ($('#customerTransaction_id').val() !== String(id)) {
+            PosnicPro.customers.transanctionClearForm();
+            $('#transaction_image, #transaction_value_check, #get_transaction_image_value, #upload_file_transaction').val('');
+        }
         $("#customerTransaction_id").val(id);
-        $("#infobar-transection-sidebar-transaction").addClass("sidebarshow");
+        $("#infobar-settings-sidebar-transaction").addClass("sidebarshow");
         $("#transactionSubmitForm").removeAttr("disabled");
     },
     transaction: function () {
