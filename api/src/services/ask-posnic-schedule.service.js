@@ -696,7 +696,20 @@ async function managementSummary(context, question = '') {
   };
 }
 
+// Canonicalize a single occurrence per period before both topic and time
+// selection. Keep the original question for chat history and follow-ups.
+function deliveryRequest(question) {
+  return question
+    .replace(/\bonce\s+(?:a|per|every|each)\s+(day|week|month)\b/gi, 'every $1')
+    .replace(/\bforward\s+me\b/gi, 'send me');
+}
+
+// A weekday alone is not permission to collapse a longer interval to weekly.
+const unsupportedInterval =
+  /\b(?:bi[ -]?(?:weekly|monthly)|fortnightly|quarterly|twice|alternate|alternating|(?:every|each|once (?:a|per))\s+(?:other|second|third|fourth|fifth|[0-9]+(?:st|nd|rd|th)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|couple of)\s+(?:days?|weeks?|months?|years?|sundays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?))\b/i;
+
 function setupFromQuestion(question) {
+  question = deliveryRequest(question);
   const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
   const topics = [...monitors].filter(([, definition]) => definition.matches(question));
   const manage =
@@ -834,6 +847,17 @@ function setupFromQuestion(question) {
     )
   )
     return null;
+  if (
+    unsupportedInterval.test(question) &&
+    (topics.length ||
+      lowStock ||
+      expiry ||
+      /\b(?:sales|business summary|profit|income statement)\b/i.test(question))
+  )
+    return {
+      clarification:
+        'Choose daily, weekly or monthly delivery. I can’t schedule skipped weeks or custom intervals.',
+    };
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const weekdays = days.filter((day) => new RegExp('\\b' + day + 's?\\b', 'i').test(question));
   const weekday = days.indexOf(weekdays[0]);

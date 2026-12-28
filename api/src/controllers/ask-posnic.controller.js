@@ -1162,7 +1162,9 @@ class AskPosnicController {
       const checkSchedules = req.assistAccess.cloud && !requestedViews && !directions;
       if (!req.assistAccess.cloud && !req.body.checkout_draft && !directions) {
         const requested =
-          /\b(?:schedule|send|email|notify|alert|monitor|remind|automatically)\b/i.test(question) &&
+          /\b(?:schedule|send|forward me|email|notify|alert|monitor|remind|automatically)\b/i.test(
+            question
+          ) &&
           !schedules.managementRequest(question) &&
           schedules.setupFromQuestion(question);
         const previous =
