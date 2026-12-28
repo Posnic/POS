@@ -127,9 +127,25 @@ router.get(
   })
 );
 
-// PHP: transaction() - Create transaction
+// Keep one bounded image in memory until the wallet checks pass. Plain
+// JSON requests from existing clients continue through the same controller.
+const multer = require('multer');
+const walletImage = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 12, fieldSize: 65536 },
+}).single('ImageTransaction');
+
 router.post(
   '/transaction',
+  (req, res, next) => {
+    if (!req.is('multipart/form-data')) return next();
+    walletImage(req, res, error => {
+      if (error || !req.file) {
+        return res.status(400).json({ type: 'error', message: 'Choose a JPEG or PNG under 5 MB.' });
+      }
+      next();
+    });
+  },
   asyncHandler(async (req, res) => {
     customersController.setRequestContext(req);
     return await customersController.transaction(req, res);

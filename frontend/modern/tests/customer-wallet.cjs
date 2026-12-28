@@ -139,6 +139,47 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.click('#transaction_amount', { clickCount: 3 });
   await page.keyboard.type('2');
   await new Promise((r) => setTimeout(r, 440));
+  // Exercise keyboard attachment without opening a native file dialog.
+  async function attach() {
+    await page.evaluate(() => {
+      const input = document.querySelector('#upload_file_transaction');
+      input.addEventListener('click', event => {
+        event.preventDefault();
+        const transfer = new DataTransfer();
+        const canvas = document.createElement('canvas');
+        canvas.width = 360;
+        canvas.height = 220;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#faf7ed';
+        ctx.fillRect(0, 0, 360, 220);
+        ctx.fillStyle = '#244c43';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText('TEST BAKERY   /   QA', 24, 38);
+        ctx.fillRect(24, 56, 312, 1);
+        ctx.font = '18px sans-serif';
+        ctx.fillText('Wallet entry', 24, 96);
+        ctx.font = 'bold 36px sans-serif';
+        ctx.fillText(document.querySelector('#transaction_amount').value, 24, 144);
+        ctx.font = '14px sans-serif';
+        ctx.fillText('Sample attachment', 24, 192);
+        const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+        transfer.items.add(new File([bytes], 'wallet-test.png', { type: 'image/png' }));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, { once: true });
+    });
+    await page.focus('#wallet-attach');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#transaction_image_upload:not([hidden])', { visible: true, timeout: 3000 });
+    assert.equal(await page.$eval('#wallet-file-name', el => el.textContent), 'wallet-test.png');
+    await page.waitForFunction(() => document.querySelector('#transaction_image_upload').naturalWidth === 360);
+    return page.$eval('#transaction_image_upload', el => el.src.split(',')[1]);
+  }
+  await attach();
+  const uploadRequests = [];
+  page.on('request', req => {
+    if (new URL(req.url()).pathname.endsWith('/customers/uploadTransactionImage')) uploadRequests.push(req);
+  });
   // Hold only the actual server refusal so we can exercise reopening
   // and repeated submission deterministically while the reply is pending.
   await page.evaluate(() => {
@@ -191,6 +232,13 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.ok(await page.$eval('#wallet-entry-warning', el =>
     el.getBoundingClientRect().top >= document.querySelector('#transaction_amount').getBoundingClientRect().bottom));
   assert.equal(r.status(), 409);
+  const files = require('node:fs');
+  const root = require('node:path').join(process.env.BOARD, 'uploads', 'transaction_images');
+  const evidence = files.existsSync(root) ? files.readdirSync(root) : [];
+  console.log('STATE separate uploads', uploadRequests.length, 'unlinked files', evidence.length);
+  assert.equal(evidence.length, 0, 'refused wallet entry left an attachment on disk');
+  assert.equal(uploadRequests.length, 0);
+  assert.match(r.request().headers()['content-type'], /^multipart\/form-data/);
   assert.equal((await customers.findOne({ _id: insertedId })).balance, -5);
   assert.equal(await db.collection('transaction').countDocuments({ customer_id: insertedId }), 0);
   console.log(
@@ -211,24 +259,6 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.evaluate((id) => PosnicPro.customers.showTransaction(id), String(insertedId));
   assert.equal(await page.$eval('#transactionSubmitForm', (el) => el.disabled), false);
   assert.equal(await page.$eval('#transaction_amount', (el) => el.value), '2');
-  // Exercise keyboard attachment without opening a native file dialog.
-  await page.evaluate(() => {
-    const input = document.querySelector('#upload_file_transaction');
-    input.addEventListener('click', event => {
-      event.preventDefault();
-      const transfer = new DataTransfer();
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 4;
-      const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
-      transfer.items.add(new File([bytes], 'wallet-test.png', { type: 'image/png' }));
-      input.files = transfer.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, { once: true });
-  });
-  await page.focus('#wallet-attach');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#transaction_image_upload:not([hidden])', { visible: true, timeout: 3000 });
-  assert.equal(await page.$eval('#wallet-file-name', el => el.textContent), 'wallet-test.png');
   const next = await customers.insertOne({
     license: branch.license,
     branch_id: branch._id,
@@ -241,6 +271,56 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.ok(await page.$('#transaction_image_upload[hidden]'));
   assert.equal(await page.$eval('#wallet-file-name', el => el.textContent), '');
   assert.equal(await page.$eval('#upload_file_transaction', el => el.files.length), 0);
+  await page.evaluate(() => $('#transaction_date').val(moment().format('YYYY/MM/DD LT')));
+  await page.click('#transaction_amount', { clickCount: 3 });
+  await page.keyboard.type('7');
+  const content = await attach();
+  const saved = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/customers/transaction'));
+  await page.click('#transactionSubmitForm');
+  assert.equal((await saved).status(), 200);
+  await page.waitForFunction(() => !document.querySelector('#transactionSubmitForm').disabled);
+  const entries = await db.collection('transaction').find({ customer_id: next.insertedId }).toArray();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].amount, 7);
+  assert.equal(entries[0].wallet_attachment.content, content);
+  assert.equal((await customers.findOne({ _id: next.insertedId })).balance, 7);
+  assert.equal(uploadRequests.length, 0);
+  assert.deepEqual(files.existsSync(root) ? files.readdirSync(root) : [], []);
+  const details = await page.evaluate(id => new Promise(resolve => {
+    PosnicPro.get({ url: 'customers/transactionDetails', data: { customer_id: id } },
+      reply => resolve(reply.data.table.data.list), () => resolve([]));
+  }), String(next.insertedId));
+  assert.equal(details.length, 1);
+  assert.ok(details[0].has_wallet_image);
+  assert.ok(!('wallet_attachment' in details[0]));
+  await page.focus('#transaction_add_list_form button.infobar-settings-close');
+  await page.keyboard.press('Enter');
+  await page.evaluate(id => hasher.setHash('customerreport/' + id), String(next.insertedId));
+  const view = '#view_transactiondetails tbody .wallet-image button';
+  await page.waitForSelector(view, { visible: true, timeout: 12000 });
+  await page.focus(view);
+  await page.waitForFunction(() =>
+    !document.querySelector('.jq-toast-single')?.offsetHeight, { timeout: 8500 });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.ok(await page.evaluate(() => document.querySelector('#view_transactiondetails thead th:nth-child(9)').textContent.trim()
+    === PosnicPro.i18n.t('lang_image', 'Image')));
+  assert.ok(await page.evaluate(() => {
+    const table = document.querySelector('#view_transactiondetails');
+    return table.querySelector('.entry-note').textContent === PosnicPro.i18n.t('lang_wallet_entry', 'Wallet entry')
+      && table.querySelector('.entry-amount bdi[dir=ltr]').textContent.endsWith('7.00')
+      && table.querySelector('.entry-total').textContent === '—';
+  }));
+  await capture('wallet-history');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.swal2-image')].some(el => el.naturalWidth === 360), { timeout: 5000 });
+  assert.ok(await page.evaluate(bytes =>
+    [...document.querySelectorAll('.swal2-image')].some(el => el.src === 'data:image/png;base64,' + bytes), content));
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await capture('wallet-image');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector(view + ':focus', { timeout: 4000 });
+  console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
   assert.deepEqual(
     await db
       .collection('sales')

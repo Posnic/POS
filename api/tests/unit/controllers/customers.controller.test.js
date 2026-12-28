@@ -1881,7 +1881,7 @@ describe('CustomerController — transactionDetails', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  it('includes sample transaction log when totalWithoutLicense > 0', async () => {
+  it('counts once and excludes private image bytes from the history query', async () => {
     const txnCol = makeTxnCollection({
       countDocuments: jest.fn().mockResolvedValue(1),
       findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, type: 'in', amount: 100 }),
@@ -1891,7 +1891,11 @@ describe('CustomerController — transactionDetails', () => {
     const req = mockRequest({ query: { customer_id: VALID_ID } });
     const res = mockResponse();
     await ctrl.transactionDetails(req, res);
-    expect(txnCol.findOne).toHaveBeenCalled();
+    expect(txnCol.findOne).not.toHaveBeenCalled();
+    expect(txnCol.countDocuments).toHaveBeenCalledTimes(1);
+    expect(txnCol.find).toHaveBeenCalledWith(expect.any(Object), {
+      projection: { 'wallet_attachment.content': 0 },
+    });
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -2032,5 +2036,46 @@ describe('CustomerController — deleteTransaction', () => {
     const { customers } = wire({ _id: OID, amount: 50, type: 'in' }, null);
     await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, mkRes());
     expect(customers.updateOne.mock.calls[0][1].$set.balance).toBe(0);
+  });
+});
+
+describe('wallet evidence', () => {
+  const query = { customer_id: VALID_ID, attachmentId: CATEGORY_ID };
+  const response = () => ({ ...mockResponse(), set: jest.fn(), sendStatus: jest.fn() });
+
+  it('requires customer read access for a wallet image', async () => {
+    const txn = { findOne: jest.fn() };
+    mockGetCollection.mockResolvedValueOnce(txn);
+    jest.spyOn(ctrl, 'checkPermission').mockReturnValue(false);
+    const res = response();
+    await ctrl.transactionDetails(mockRequest({ query }), res);
+    expect(res.sendStatus).toHaveBeenCalledWith(403);
+    expect(txn.findOne).not.toHaveBeenCalled();
+  });
+
+  it('reads only the named image for this customer, tenant and active branch', async () => {
+    const image = { type: 'image/png', content: 'sample' };
+    const txn = { findOne: jest.fn().mockResolvedValue({ wallet_attachment: image }) };
+    mockGetCollection.mockResolvedValueOnce(txn);
+    jest.spyOn(ctrl, 'checkPermission').mockReturnValue(true);
+    const res = response();
+    await ctrl.transactionDetails(mockRequest({ query: { ...query, branch: REFERRER_ID } }), res);
+    expect(txn.findOne).toHaveBeenCalledTimes(1);
+    const [filter, options] = txn.findOne.mock.calls[0];
+    expect(String(filter._id)).toBe(CATEGORY_ID);
+    expect(String(filter.customer_id)).toBe(VALID_ID);
+    expect(String(filter.license)).toBe(LICENSE_ID);
+    expect(String(filter.branch_id)).toBe(BRANCH_ID);
+    expect(options.projection).toEqual({ wallet_attachment: 1 });
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(res.json).toHaveBeenCalledWith({ type: 'success', data: image });
+  });
+
+  it('rejects an attachment without customer write permission before saving', async () => {
+    jest.spyOn(ctrl, 'checkPermission').mockReturnValue(false);
+    const res = response();
+    await ctrl.transaction(mockRequest({ body: { id: VALID_ID, amount: 2 }, file: {} }), res);
+    expect(res.sendStatus).toHaveBeenCalledWith(403);
+    expect(mockGetCollection).not.toHaveBeenCalled();
   });
 });

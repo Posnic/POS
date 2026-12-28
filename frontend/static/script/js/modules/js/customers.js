@@ -840,36 +840,24 @@ PosnicPro.customers = {
                 customers.walletError(xhr);
             }
         }
-        function save() {
-            PosnicPro.request({
-                method: 'POST',
-                url: 'customers/transaction',
-                quietStatuses: [409],
-                data: JSON.stringify(entry)
-            }, function (response) {
-                if (!finish()) return;
-                if (response.type === 'success') {
-                    $('#customer_current_balance').val(response.data);
-                    customers.transanctionClearForm();
-                }
-                PosnicPro.alert(response.type, response.message);
-            }, failed);
-        }
+        var params = {
+            method: 'POST',
+            url: 'customers/transaction',
+            quietStatuses: [409],
+            data: image || JSON.stringify(entry)
+        };
         if (image) {
-            PosnicPro.request({
-                method: 'POST', url: 'customers/uploadTransactionImage', data: image,
-                processData: false, contentType: false
-            }, function (response) {
-                if (!current() || response.type !== 'success') {
-                    if (finish()) PosnicPro.alert(response.type, response.message);
-                    return;
-                }
-                entry.transaction_image = response.data;
-                save();
-            }, failed);
-        } else {
-            save();
+            params.processData = false;
+            params.contentType = false;
         }
+        PosnicPro.request(params, function (response) {
+            if (!finish()) return;
+            if (response.type === 'success') {
+                $('#customer_current_balance').val(response.data);
+                customers.transanctionClearForm();
+            }
+            PosnicPro.alert(response.type, response.message);
+        }, failed);
         return false;
     },
     transactionImageFormSubmit: function () {
@@ -1264,11 +1252,52 @@ PosnicPro.transactiondetails = {
         name: '',
         arguments: ''
     },
+    previewWalletImage: function (trigger, url) {
+        const restore = () => {
+            if (trigger.isConnected) trigger.focus();
+        };
+        // SweetAlert v6 rejects its promise on Escape and on the close button.
+        swal({
+            imageUrl: url,
+            imageAlt: PosnicPro.i18n.t('lang_image', 'Image'),
+            showCloseButton: true,
+            showConfirmButton: false,
+            showCancelButton: false
+        }).then(restore, restore);
+    },
+    walletImage: function (customerId, transactionId) {
+        var branch = PosnicPro.local.get('branch_id_set');
+        var trigger = $('<button>', { type: 'button', class: 'btn btn-link btn-sm' })
+            .text(PosnicPro.i18n.t('lang_view', 'View'));
+        trigger.on('click', function () {
+            trigger.prop('disabled', true);
+            PosnicPro.get({
+                url: 'customers/transactionDetails',
+                data: { customer_id: customerId, attachmentId: transactionId }
+            }, function (response) {
+                trigger.prop('disabled', false);
+                if (!trigger[0].isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+                var image = response.data;
+                if (image?.content && ['image/jpeg', 'image/png'].includes(image.type)) {
+                    PosnicPro.transactiondetails.previewWalletImage(trigger[0], 'data:' + image.type + ';base64,' + image.content);
+                }
+            }, function () {
+                trigger.prop('disabled', false);
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_unavailable', 'Unavailable'));
+            });
+        });
+        return trigger;
+    },
     transactiondetailsTable: function (type) {
         PosnicPro.appendReportTableBody('customertransactiondetails', '#view_transactiondetails');
         var loader = $(".loader-transactionactivity");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         var table = $('#view_transactiondetails');
+        const headings = [null, 'lang_date_title', 'lang_description_title', 'lang_type_title',
+            'lang_wallet_amount', 'lang_paid', 'lang_balance_due_2', 'lang_total_title', 'lang_image', 'lang_action'];
+        table.find('thead th').each(function (index) {
+            if (headings[index]) this.textContent = PosnicPro.i18n.t(headings[index], this.textContent.trim());
+        });
         if ($('a#view_customers_page').hasClass('active')) {
             var branch = [];
             branch.push(PosnicPro.local.get("branch_id_set"));
@@ -1316,11 +1345,12 @@ PosnicPro.transactiondetails = {
                         $('#transactionactivity_img_hide').hide();
                         $('.transactionactivity_content').show();
                     }
+                    const digits = PosnicPro.sales?.currencyDigits ?? 2;
+                    const amount = value => currency + ' ' + Number(value).toFixed(digits);
                     for (let i = 0; i < response.data.table.data.list.length; i++) {
                         let row = response.data.table.data.list[i];
                         let salesPending = row.pending !== undefined ? row.pending : 0.00;
                         let saleTotal = row.sale_total !== undefined ? row.sale_total : 0.00;
-                        let image_path = (row.transaction_image !== "category.svg") ? row.transaction_image : 'static/images/default/' + row.transaction_image;
                         let deleteTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" title="Delete Transaction" data-t-title="lang_delete_transaction" onclick="return PosnicPro.transactiondetails.removeTransactionDetails(\'' + row._id + '\');" class="point-cursor mobile_tooltip text-danger"><i class="feather icon-trash"></i></a>';
                         let deleteSaleTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" title="Connected with sale" data-t-title="lang_connected_with_sale" class="point-cursor mobile_tooltip text-secondary" style="cursor: default;"><i class="feather icon-link"></i></a>';
                         let row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
@@ -1330,17 +1360,36 @@ PosnicPro.transactiondetails = {
                                 : '<span class="badge badge-warning-inverse"><lang class="lang_sale_due">Sale - Due</lang></span>';
                         let trash = (row.sale_id !== '') ? deleteSaleTransaction : deleteTransaction;
                         let connect = (row.sale_id !== '') ? '<span class="badge badge-secondary"><lang class="lang_sale_bill">Sale Bill</lang></span>' : '';
-                        let trow = '<tr> <td scope="row">' + row_no + '</td><td>' + row.string_date + '<br>' + connect + '</td><td class="text-center">' + (row.description || '') + '</td>\n\
-                                    <td class="text-left">' + type + '</td><td class="text-center">' +
-                                (row.type === 'out' ? '-' : '+') + currency + '&nbsp;' + row.amount + '</td>\n\
-                                    <td class="text-center">' + currency + '&nbsp;' + (saleTotal - salesPending) + '</td>\n\
-                                    <td class="text-center">' + currency + '&nbsp;' + salesPending + '</td>\n\
-                                    <td class="text-center">' + currency + '&nbsp;' + saleTotal + '</td>\n\
-                                    <td class="text-center"><img loading="lazy" decoding="async" src=' + image_path + ' width=30 height=20 class="imagezoom" id="' + image_path + '" onclick="PosnicPro.viewImage(this.id,\'customers\');"></td>\n\
-                                    <td class="text-center">' + trash + '</td></tr>';
-                        $('#view_customer_transaction_details').children('tbody').append(trow);
+                        const standalone = !row.sale_id && !Number(salesPending) && !Number(saleTotal);
+                        const description = standalone && row.description === 'Add transaction'
+                            ? PosnicPro.i18n.t('lang_wallet_entry', 'Wallet entry') : row.description;
+                        const trow = '<tr><td scope="row">' + row_no + '</td><td class="entry-date">' + connect +
+                            '</td><td class="entry-note text-center"></td><td class="text-left">' + type +
+                            '</td><td class="entry-amount text-center"></td><td class="entry-paid text-center"></td>' +
+                            '<td class="entry-pending text-center"></td><td class="entry-total text-center"></td>' +
+                            '<td class="text-center wallet-image"></td><td class="text-center">' + trash + '</td></tr>';
+                        $('#view_customer_transaction_details, #view_transactiondetails').children('tbody').each(function () {
+                            const tr = $(trow).appendTo(this);
+                            tr.find('.entry-date').prepend($('<bdi>').text(PosnicPro.convertDate(row.string_date)));
+                            tr.find('.entry-note').text(description || '');
+                            tr.find('.entry-amount').append($('<bdi dir="ltr">').text((row.type === 'out' ? '−' : '+') + amount(row.amount)));
+                            tr.find('.entry-paid').text(standalone ? '—' : amount(saleTotal - salesPending));
+                            tr.find('.entry-pending').text(standalone ? '—' : amount(salesPending));
+                            tr.find('.entry-total').text(standalone ? '—' : amount(saleTotal));
+                            const cell = tr.find('.wallet-image');
+                            if (row.has_wallet_image) {
+                                cell.append(PosnicPro.transactiondetails.walletImage(row.customer_id, row._id));
+                            } else if (row.transaction_image && row.transaction_image !== 'category.svg') {
+                                const image = $('<img>', { src: row.transaction_image, width: 30, height: 20, alt: '' });
+                                $('<button>', { type: 'button', class: 'btn btn-link btn-sm',
+                                    'aria-label': PosnicPro.i18n.t('lang_view', 'View') })
+                                    .append(image).on('click', function () {
+                                        PosnicPro.transactiondetails.previewWalletImage(this, row.transaction_image);
+                                    }).appendTo(cell);
+                            }
+                        });
                         $('span.number').number(true, 2);
-                        $('#view_transactiondetails').children('tbody').append(trow);
+
                     }
 
                     let pendingAmount = 0;

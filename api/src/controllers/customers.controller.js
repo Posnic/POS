@@ -1057,6 +1057,30 @@ class CustomerController extends BaseController {
         BaseModel.license = req.user.license;
       }
 
+      // Get transaction collection
+      const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
+
+      if (req.query.attachmentId !== undefined) {
+        if (!this.checkPermission('customer', 'read', req.user)) return res.sendStatus(403);
+        const { attachmentId, customer_id } = req.query;
+        if (!ObjectId.isValid(attachmentId) || !ObjectId.isValid(customer_id)) {
+          return res.sendStatus(400);
+        }
+        const { requestScope } = require('../utils/record-scope');
+        const record = await transactionCollection.findOne(
+          {
+            ...requestScope(req),
+            _id: new ObjectId(attachmentId),
+            customer_id: new ObjectId(customer_id),
+            is_deleted: { $ne: true },
+          },
+          { projection: { wallet_attachment: 1 } }
+        );
+        if (!record?.wallet_attachment) return res.sendStatus(404);
+        res.set('Cache-Control', 'private, no-store');
+        return res.json({ type: 'success', data: record.wallet_attachment });
+      }
+
       // Build filter
       const filters = {
         customer_id: new ObjectId(data.customer_id),
@@ -1081,26 +1105,15 @@ class CustomerController extends BaseController {
         ];
       }
 
-      // Get transaction collection
-      const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
-
       // Get paginated transactions
       const skip = (page - 1) * limit;
 
       const transactions = await transactionCollection
-        .find(filters)
+        .find(filters, { projection: { 'wallet_attachment.content': 0 } })
         .sort({ _id: -1 })
         .skip(skip)
         .limit(limit)
         .toArray();
-
-      // Check if there are any transactions without license filter
-      const totalWithoutLicense = await transactionCollection.countDocuments(filters);
-
-      // Get a sample transaction to see its structure
-      if (totalWithoutLicense > 0) {
-        const sampleTxn = await transactionCollection.findOne(filters);
-      }
 
       // Format transactions with string_date for frontend
       const formattedTransactions = transactions.map((txn) => {
@@ -1118,8 +1131,11 @@ class CustomerController extends BaseController {
 
         const string_date = `${month}/${day}/${year} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
 
+        const { wallet_attachment, ...details } = txn;
         return {
-          ...txn,
+          ...details,
+          ...(wallet_attachment && String(txn.branch_id) === String(req.user?.branch_id) &&
+            this.checkPermission('customer', 'read', req.user) ? { has_wallet_image: true } : {}),
           string_date,
         };
       });
@@ -1217,13 +1233,14 @@ class CustomerController extends BaseController {
         BaseModel.license = req.user.license;
       }
 
-      // Get customer details
+      if (req.file && (!this.checkPermission('customer', 'write', req.user) || !req.user?.branch_id)) {
+        return res.sendStatus(403);
+      }
       const customerCollection = await new BaseModel('customers').getCollection('customers');
-
-      const customer = await customerCollection.findOne({
-        _id: new ObjectId(id),
-        license: BaseModel.license,
-      });
+      const CustomerRepository = require('../repositories/customer.repository');
+      const customer = req.file
+        ? await new CustomerRepository().findById(id)
+        : await customerCollection.findOne({ _id: new ObjectId(id), license: BaseModel.license });
 
       if (!customer) {
         return res.status(404).json({
@@ -1261,6 +1278,20 @@ class CustomerController extends BaseController {
         }
       }
 
+      // Keep evidence on the local ledger entry, like expense attachments.
+      // It must not become a public upload or outlive a rejected insert.
+      let attachment;
+      if (req.file) {
+        const bytes = req.file.buffer;
+        let type;
+        if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) type = 'image/png';
+        if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) type = 'image/jpeg';
+        if (!type || type !== req.file.mimetype.replace('image/jpg', 'image/jpeg')) {
+          return res.status(400).json({ type: 'error', message: 'Choose a JPEG or PNG image.' });
+        }
+        attachment = { type, content: bytes.toString('base64') };
+      }
+
       const transactionDoc = {
         sale_id: sale_id || '',
         customer_id: new ObjectId(id),
@@ -1272,7 +1303,8 @@ class CustomerController extends BaseController {
         type: type || 'in',
         pending: 0,
         description: description || 'Add transaction',
-        transaction_image: transaction_image || '',
+        transaction_image: attachment ? '' : transaction_image || '',
+        ...(attachment ? { wallet_attachment: attachment } : {}),
         date: transactionDate,
         created_date: new Date(),
         updated_date: new Date(),

@@ -148,13 +148,15 @@ test('a successful upload posts the captured values once and clears its attachme
   $('#transaction_value_check').val('ticket.png');
   customers.transactionImageFormSubmit();
   $('#transaction_amount').val('9');
-  requests[0].success({ type: 'success', data: 'ticket.png' });
-  assert.equal(requests.length, 2);
-  const payload = JSON.parse(requests[1].params.data);
-  assert.equal(payload.amount, '2');
-  assert.equal(payload.id, 'first');
-  assert.equal(payload.transaction_image, 'ticket.png');
-  requests[1].success({ type: 'success', data: 2 });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].params.url, 'customers/transaction');
+  const payload = requests[0].params.data;
+  assert.equal(payload.get('amount'), '2');
+  assert.equal(payload.get('id'), 'first');
+  assert.equal(payload.get('transaction_value_check'), 'ticket.png');
+  assert.ok(payload.has('ImageTransaction'));
+  requests[0].success({ type: 'success', data: 2 });
+  assert.equal(requests.length, 1);
   assert.equal($('#transaction_value_check').val(), '');
   assert.equal($('#transactionSubmitForm').prop('disabled'), false);
   assert.equal($('#customerTransaction_id').val(), 'first');
@@ -181,7 +183,7 @@ test('upload failure releases the original wallet without creating a transaction
   assert.equal($('#transactionSubmitForm').prop('disabled'), false);
 });
 
-test('a branch change cancels the upload continuation even for the same customer ID', t => {
+test('a branch change ignores a former wallet reply even for the same customer ID', t => {
   const { customers, $, requests, local } = delayedWallet(t);
   customers.transactionImageFormSubmit();
   local.get = () => 'other-branch';
