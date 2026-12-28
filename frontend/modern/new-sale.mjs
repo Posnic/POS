@@ -269,7 +269,21 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         return picker.open;
     }}));
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
-    const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+    // The option text is the original name sent to checkout. Keep a
+    // phone-only customer's cashier label separate from the sale payload.
+    function customerOption(person) {
+        const option=new Option(person.name || '',person.id);
+        if (person.id && !option.text.trim()) {
+            const digits=Array.from(String(person.phone || '').replace(/[^\p{Decimal_Number}]/gu,''));
+            option.label=t('lang_customer','Customer');
+            if (digits.length>4) {
+                option.dataset.shortLabel='\u2066•••• '+digits.slice(-4).join('')+'\u2069';
+                option.label+=' · '+option.dataset.shortLabel;
+            }
+        }
+        return option;
+    }
+    const customerLabel=()=>customer.selectedOptions[0].label+(deferred?' · Save with sale':'');
     // Editors must show the same amount as payment, even when a service
     // returns a partial quote. Validate against the exact draft sent.
     async function priceAdjustment(draft) {
@@ -405,7 +419,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             !scanning && !cameraOpen && !pending && !uncertain && !receipt?.pending && !quote
     }) : null;
     fixed.textContent = currency;
-    for (const c of customers) customer.add(new Option(c.name, c.id));
+    for (const c of customers) customer.add(customerOption(c));
     const picker = get('#customer-picker');
     if (findCustomers) {
         openCustomerPicker=()=>{
@@ -431,9 +445,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             deferred=person.draft;
             receiptPhone=person.receiptPhone;
             edit.hidden=!deferred;
-            customer.replaceChildren(new Option(person.name, person.id));
-            trigger.textContent = person.name+(deferred?' · Save with sale':'');
-            trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + person.name);
+            const option=customerOption(person);
+            customer.replaceChildren(option);
+            trigger.textContent = option.dataset.shortLabel || customerLabel();
+            trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + trigger.textContent);
             picker.close();
             if(compact.matches && root.classList.contains('show-cart'))trigger.focus();
             else search.focus();
