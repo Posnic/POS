@@ -8,7 +8,7 @@ const fs = require('node:fs'),
 const { AssetUpdater } = require('../src/asset-updater');
 const { stageExtensionArchive } = require('../api/src/services/extension-installation');
 const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
-test('build, verify and run the accounting sample without external access', async (t) => {
+async function sample(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'accounting-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const folder = path.join(__dirname, '../examples/extensions/accounting-fixture');
@@ -19,7 +19,14 @@ test('build, verify and run the accounting sample without external access', asyn
     chunks = [];
   zip.on('data', (chunk) => chunks.push(chunk));
   const done = require('node:events').once(zip, 'end');
-  for (const name of ['extension.json', 'state.json', 'worker.cjs']) {
+  for (const name of [
+    'extension.json',
+    'state.json',
+    'worker.cjs',
+    'index.html',
+    'review.js',
+    'review.css',
+  ]) {
     const bytes = fs.readFileSync(path.join(folder, name));
     manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
     zip.append(bytes, { name });
@@ -31,7 +38,11 @@ test('build, verify and run the accounting sample without external access', asyn
   await zip.finalize();
   await done;
   const staged = await stageExtensionArchive(Buffer.concat(chunks), { root, publicKey });
-  const { descriptor } = loadVerifiedDirectory(staged.directory, publicKey);
+  const { descriptor, packageDigest } = loadVerifiedDirectory(staged.directory, publicKey);
+  return { ...descriptor, packageDigest };
+}
+test('build, verify and run the accounting sample without external access', async (t) => {
+  const descriptor = await sample(t);
   let state = descriptor.initialState;
   const company = 'demo-company',
     eventId = 'demo-sale';
@@ -54,6 +65,14 @@ test('build, verify and run the accounting sample without external access', asyn
   assert.equal((await run('flush')).offline, true);
   assert.equal(state.receipts.length, 0);
   assert.equal((await run('flush', { online: true, simulateLostReply: true })).uncertain, true);
+  const earlyRefund = {
+    ...sale,
+    kind: 'refund',
+    saleId: eventId,
+    eventId: 'demo-refund',
+    cents: 300,
+  };
+  await assert.rejects(run('preview', earlyRefund), /demo company/);
   await run('disconnect');
   await assert.rejects(run('flush', { online: true }), /demo company/);
   await run('connect', { ...connection, company: 'demo-other' });
@@ -61,6 +80,9 @@ test('build, verify and run the accounting sample without external access', asyn
   await run('connect', connection);
   assert.equal((await run('flush', { online: true })).reconciled, true);
   const refund = { ...sale, kind: 'refund', saleId: eventId, eventId: 'demo-refund', cents: 300 };
+  await run('connect', { ...connection, account: 'demo-changed' });
+  await assert.rejects(run('preview', refund), /demo company/);
+  await run('connect', connection);
   await run('preview', refund);
   await assert.rejects(run('preview', { ...refund, eventId: 'demo-more' }), /demo company/);
   await run('approve', { eventId: refund.eventId, confirmed: true });
@@ -69,4 +91,202 @@ test('build, verify and run the accounting sample without external access', asyn
     state.receipts.map((r) => r.document.kind),
     ['SalesReceipt', 'RefundReceipt']
   );
+});
+test('two tills review the same synthetic company through the signed frame and durable branch namespace', async (t) => {
+  const descriptor = await sample(t);
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const { readNamespace, executeNamespace } = require('../api/src/services/extension-namespace');
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const mongo = await MongoMemoryServer.create({
+    binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+  });
+  let client, browser;
+  t.after(async () => {
+    await browser?.close();
+    await client?.close();
+    await mongo.stop();
+  });
+  client = await MongoClient.connect(mongo.getUri());
+  const db = client.db('practice');
+  const scope = { license: new ObjectId(), branchId: new ObjectId() };
+  browser = await chromium.launch({ headless: true });
+  const errors = [];
+  const actor = { userId: new ObjectId(), permissions: ['read', 'write', 'manage'] };
+  const read = () => readNamespace(db, scope, descriptor, actor);
+  const app = require('express')();
+  app.use(require('express').json());
+  const sessions = new Map();
+  const registry = require('../api/src/services/extension-runtime');
+  registry.registerVerified(descriptor, descriptor.packageDigest);
+  t.after(() => registry.clear());
+  app.use(
+    '/extensions',
+    require('../api/src/routes/extensions.routes').createRouter({
+      registry,
+      authenticate(req, res, next) {
+        const user = sessions.get(req.get('Authorization'));
+        if (!user) return res.sendStatus(401);
+        req.db = db;
+        req.tenantContext = { licenseId: scope.license, branchId: scope.branchId };
+        req.user = {
+          _id: user.userId,
+          usertype: user.permissions.includes('manage') ? 'owner' : 'cashier',
+          access: { extensions: { read: true } },
+        };
+        next();
+      },
+    })
+  );
+  await db.collection('branches').insertOne({
+    _id: scope.branchId,
+    license: scope.license,
+    currency: 'USD',
+    time_zone: 'America/New_York',
+  });
+  const grant = {
+    packageDigest: descriptor.packageDigest,
+    policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
+    permissions: descriptor.accessPolicy.permissions.map((p) => p.id),
+  };
+  await db.collection('extension_installations').insertOne({
+    license: scope.license,
+    branch_id: scope.branchId,
+    extensionId: descriptor.id,
+    packageDigest: descriptor.packageDigest,
+    enabled: true,
+    accessConsent: grant,
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  async function till(user) {
+    const auth = 'Bearer demo-' + user.userId;
+    sessions.set(auth, user);
+    async function api(endpoint, input) {
+      const response = await fetch(
+        'http://127.0.0.1:' +
+          server.address().port +
+          '/extensions/' +
+          descriptor.id +
+          '/' +
+          endpoint,
+        {
+          method: input ? 'POST' : 'GET',
+          headers: {
+            Authorization: auth,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': input?.requestKey || 'demo-accounting-read',
+          },
+          body: input
+            ? JSON.stringify({ command: input.command, expectedRevision: input.expectedRevision })
+            : undefined,
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error.code);
+      return data;
+    }
+    const { view } = await api('view');
+    await api('state');
+    const page = await browser.newPage({ viewport: { width: 960, height: 725 } });
+    page.setDefaultTimeout(9000);
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><main></main>' })
+    );
+    await page.goto('http://localhost/');
+    await page.addScriptTag({ path: 'frontend/static/script/js/core/extension-frame.js' });
+    await page.exposeFunction('bridge', async (method, input) => {
+      if (method === 'bootstrap')
+        return {
+          namespace: await api('state'),
+          capabilities: await api('capabilities'),
+        };
+      assert.equal(method, 'command');
+      return api('commands', input);
+    });
+    await page.evaluate(
+      ({ id, view }) => {
+        window.PosnicExtensionFrame.mount({
+          container: document.querySelector('main'),
+          extensionId: id,
+          view,
+          request: window.bridge,
+        });
+      },
+      { id: descriptor.id, view }
+    );
+    const frame = page.frameLocator('iframe');
+    const button = (name) => frame.getByRole('button', { name, exact: true });
+    const click = async (name, expected) => {
+      await button(name).click();
+      await frame.getByText(expected, { exact: true }).first().waitFor();
+    };
+    return { page, frame, button, click, api };
+  }
+  const a = await till(actor);
+  await a.click('Connect demo company', 'Practice company connected.');
+  await a.click('Preview paid sale · $25.00', 'Review the amount and mapping before approval.');
+  const reader = { userId: new ObjectId(), permissions: ['read'] };
+  const readOnly = await till(reader);
+  await readOnly.frame.getByText(/Needs approval/).waitFor();
+  assert.equal(await readOnly.frame.getByRole('button').count(), 1);
+  await assert.rejects(
+    executeNamespace(
+      db,
+      scope,
+      descriptor,
+      reader,
+      { requestKey: 'practice-command-01', expectedRevision: 2, command: { type: 'approve' } },
+      {}
+    ),
+    /forbidden/
+  );
+  await a.click('Approve export', 'Approved. The receipt is queued.');
+  await a.click('Simulate offline', 'Offline. The receipt remains queued.');
+  assert.equal((await read()).state.receipts.length, 0);
+  await a.click('Simulate lost reply', 'Response lost. Reconcile before retrying.');
+  await a.click('Disconnect', 'Disconnected. The queue is preserved.');
+  await a.click('Connect demo company', 'Practice company connected.');
+  await a.click('Reconcile', 'Matched the existing receipt. No duplicate posted.');
+  await a.click('Preview refund · $5.00', 'Review the refund against its original sale.');
+  await a.click('Approve export', 'Approved. The receipt is queued.');
+  const b = await till({ ...actor, userId: new ObjectId() });
+  await b.button('Post to simulator').waitFor();
+  await Promise.all([a.button('Post to simulator').click(), b.button('Post to simulator').click()]);
+  await Promise.all(
+    [a, b].map((till) =>
+      till.frame
+        .getByRole('status')
+        .filter({ hasText: /Posted to the practice company|Refresh to review/ })
+        .waitFor()
+    )
+  );
+  const outcomes = await Promise.all(
+    [a, b].map((till) => till.frame.getByRole('status').innerText())
+  );
+  assert.equal(outcomes.filter((s) => s.includes('Posted to the practice company')).length, 1);
+  assert.match(
+    outcomes.find((s) => s.includes('Refresh')),
+    /Another till changed this queue/
+  );
+  const final = await read();
+  assert.equal(final.state.receipts.length, 2);
+  assert.equal(final.revision, 11);
+  assert.equal(
+    (await readNamespace(db, { ...scope, branchId: new ObjectId() }, descriptor, actor)).state.jobs
+      .length,
+    0
+  );
+  await a.click('Refresh', '$20.00');
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await a.page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-accounting.png'),
+    });
+  await db
+    .collection('extension_installations')
+    .updateOne({ extensionId: descriptor.id }, { $set: { 'accessConsent.revoked': true } });
+  await assert.rejects(a.api('state'), /approval_required/i);
+  assert.deepEqual(errors, []);
 });

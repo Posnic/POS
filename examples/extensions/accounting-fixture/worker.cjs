@@ -43,7 +43,14 @@ function plan({ state, command: c }) {
       const reserved = state.jobs
         .filter((j) => j.jobId !== jobId && j.document.saleId === saleId)
         .reduce((n, j) => n + j.document.amountMinor, 0);
-      check(original && reserved + c.cents <= original.document.amountMinor);
+      const sale = state.jobs.find((j) => j.jobId === saleId);
+      check(
+        original &&
+          sale?.status === 'posted' &&
+          original.document.item === document.item &&
+          original.document.account === document.account &&
+          reserved + c.cents <= original.document.amountMinor
+      );
       document.saleId = saleId;
     }
     if (prior) check(JSON.stringify(prior.document) === JSON.stringify(document));
