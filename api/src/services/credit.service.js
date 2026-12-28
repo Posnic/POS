@@ -141,7 +141,7 @@ class CreditService {
   static renderReminder(template, data = {}) {
     const map = {
       name: data.name || 'Customer',
-      due: data.due != null ? round2(data.due) : 0,
+      due: data.dueText ?? (data.due != null ? round2(data.due) : 0),
       currency: data.currency || '',
       shop: data.shop || '',
     };
@@ -408,11 +408,11 @@ class CreditService {
       code: { $ifNull: ['$currencyCode', '$currency_code', null] },
       digits: { $ifNull: ['$currencyDigits', '$currency_digits', null] },
     };
-    return db.collection('transaction').aggregate([
+    const rows = await db.collection('transaction').aggregate([
       { $match: { ...scope, pending: { $ne: 0 } } },
       { $project: {
         customer_id: 1, name: '$customer_name', pending: 1, local,
-        ...(byCurrency && { ledgerUnit: unit }),
+        ledgerUnit: unit,
         linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
         receipt: { $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' } },
       } },
@@ -440,43 +440,70 @@ class CreditService {
             payment_pending: { $gt: 0 },
           } },
           { $project: { customer_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local,
-            ...(byCurrency && { receiptUnit: unit }) } },
+            receiptUnit: unit } },
         ],
       } },
       { $group: {
         _id: { customer: '$customer_id', receipt: '$receipt' }, name: { $first: '$name' },
         ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' },
-        ...(byCurrency && {
-          receiptUnit: { $max: '$receiptUnit' },
-          ledgerUnits: { $addToSet: '$ledgerUnit' },
-        }),
+        receiptUnit: { $max: '$receiptUnit' },
+        ledgerUnits: { $addToSet: '$ledgerUnit' },
         local: { $min: '$local' }, linked: { $max: '$linked' },
       } },
       { $group: {
-        _id: byCurrency ? { customer: '$_id.customer', unit: { $ifNull: [
+        _id: { customer: '$_id.customer', unit: { $ifNull: [
           '$receiptUnit',
           { $cond: [
             { $eq: [{ $size: '$ledgerUnits' }, 1] }, { $first: '$ledgerUnits' }, null,
           ] },
-        ] } } : '$_id.customer', name: { $first: '$name' },
+        ] } }, name: { $first: '$name' },
         due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } },
         canRemind: { $min: { $and: [
           '$local',
           { $cond: [
             { $gt: ['$unpaid', 0] },
-            { $eq: [{ $round: ['$unpaid', 2] }, { $round: ['$ledger', 2] }] },
+            { $and: [
+              { $eq: ['$unpaid', '$ledger'] },
+              // Older linked rows have no unit. An explicit disagreement
+              // with the receipt must never authorize a reminder.
+              { $setIsSubset: ['$ledgerUnits', ['$receiptUnit', { code: null, digits: null }]] },
+            ] },
             { $not: ['$linked'] },
           ] },
         ] } },
       } },
       { $sort: { due: -1, _id: 1 } },
     ]).toArray();
+    if (byCurrency || !rows.length) return rows;
+    const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
+      db.collection('branches'), branchId, BaseModel.license
+    );
+    const { toMinor, fromMinor } = require('../utils/currency');
+    const balances = new Map();
+    for (const row of rows) {
+      if (row.due === 0) continue;
+      const { customer, unit } = row._id;
+      const key = typeof customer + ':' + String(customer);
+      const entry = { _id: customer, name: row.name, canRemind: false, due: null, currencyReview: true };
+      // Never substitute zero or a partial sum for an unresolved customer.
+      if (balances.has(key) || !unit?.code || !Number.isInteger(unit.digits) ||
+          unit.digits < 0 || unit.digits > 4 || !Number.isFinite(row.due) ||
+          (branchId && (outlet?.currencyCode !== unit.code || outlet.currencyDigits !== unit.digits))) {
+        balances.set(key, entry);
+        continue;
+      }
+      const money = { currencyCode: unit.code, currencyDigits: unit.digits };
+      const due = fromMinor(toMinor(row.due, money), money);
+      balances.set(key, { _id: customer, name: row.name, due, ...money,
+        canRemind: !!branchId && row.canRemind === true });
+    }
+    return [...balances.values()];
   }
 
   async dueFor(customerId, branchId) {
     if (!customerId) return 0;
     const [balance] = await this.balanceRows({ customerId, branchId });
-    return balance ? round2(balance.due) : 0;
+    return balance ? balance.due : 0;
   }
 
   async checkoutDue(customerId) {
@@ -491,7 +518,7 @@ class CreditService {
     const custCol = db.collection('customers');
     // The balance query determines membership and order. Only fetch contact
     // fields for the customers above the threshold, in bounded batches.
-    const eligible = grouped.filter(row => round2(row.due) > minimum);
+    const eligible = grouped.filter(row => row.currencyReview || row.due > minimum);
     const list = [];
     const batchSize = 500;
     const key = id => typeof id + ':' + String(id);
@@ -508,7 +535,9 @@ class CreditService {
           customer_id: row._id,
           name: cust?.name || row.name || '',
           phone: cust?.phone || '',
-          due: round2(row.due),
+          due: row.due,
+          ...(row.currencyReview ? { currencyReview: true } :
+            { currencyCode: row.currencyCode, currencyDigits: row.currencyDigits }),
           canRemind: !!cust && row.canRemind === true,
           credit_limit: Number(cust?.creditLimit) || 0,
         });
@@ -572,7 +601,7 @@ class CreditService {
       customer_name: e.customerName || '',
       phone: e.phone || '',
       channel: e.channel,
-      due: round2(e.due || 0),
+      due: e.due || 0,
       status: e.status,
       error: e.error || null,
       message: e.message || '',
@@ -591,7 +620,10 @@ class CreditService {
       .findOne({ _id: oid(customerId), license: BaseModel.license });
     if (!cust) return { status: false, message: 'Customer not found' };
     const [balance] = await this.balanceRows({ customerId, branchId });
-    const due = balance ? round2(balance.due) : 0;
+    if (balance?.currencyReview)
+      return { status: false, data: { status: 'skipped_currency' },
+        message: 'Check the currency of outstanding bills before sending a reminder.' };
+    const due = balance ? balance.due : 0;
     if (due <= 0) return { status: true, data: { sent: 0 }, message: 'Nothing outstanding' };
 
     if (balance.canRemind !== true)
@@ -603,7 +635,8 @@ class CreditService {
     const message = CreditService.renderReminder(settings.reminder_template, {
       name: cust.name,
       due,
-      currency: settings.currency || ctx.currency || '',
+      dueText: due.toFixed(balance.currencyDigits),
+      currency: balance.currencyCode + ' ',
       shop: ctx.branchName || settings.branch_name || '',
     });
     const dayKey = (now ? new Date(now) : new Date()).toISOString().slice(0, 10);

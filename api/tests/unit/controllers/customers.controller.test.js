@@ -198,6 +198,13 @@ describe('CustomerController — getCustomers', () => {
       expect(balances).toHaveBeenCalledWith({ branchId: BRANCH_ID, customerIds: [VALID_ID, CATEGORY_ID] });
       expect(res.json.mock.calls[0][0].data.list.map(row => row.credit_due)).toEqual([5, 0]);
       expect(rows[0]).not.toHaveProperty('credit_due');
+      balances.mockResolvedValue([{ _id: VALID_ID, currencyReview: true, due: null },
+        { _id: CATEGORY_ID, due: 1.001, currencyCode: 'KWD', currencyDigits: 3 }]);
+      const reviewed = mockResponse();
+      await ctrl.getCustomers(req, reviewed);
+      const result = reviewed.json.mock.calls[0][0].data.list;
+      expect(result[0]).toMatchObject({ credit_due: null, credit_currency_review: true });
+      expect(result[1]).toMatchObject({ credit_due: 1.001, credit_currency: 'KWD', credit_digits: 3 });
     } finally {
       balances.mockRestore();
     }

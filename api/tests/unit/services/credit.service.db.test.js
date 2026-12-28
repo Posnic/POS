@@ -173,7 +173,7 @@ describe('CreditService reminders', () => {
         ...over,
       },
     ]);
-    const txn = makeCollection([], [{ _id: new ObjectId(CUST), name: 'Asha', due: 500, canRemind: true }]);
+    const txn = makeCollection([], [{ _id: { customer: new ObjectId(CUST), unit: { code: 'INR', digits: 2 } }, name: 'Asha', due: 500, canRemind: true }]);
     const settings = makeCollection([
       {
         license: 'lic-test',
@@ -192,6 +192,7 @@ describe('CreditService reminders', () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
+        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -209,6 +210,7 @@ describe('CreditService reminders', () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
+        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -223,6 +225,7 @@ describe('CreditService reminders', () => {
     const db = reminderDb({ phone: '' });
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
+        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -237,6 +240,7 @@ describe('CreditService reminders', () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
+        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,
@@ -266,6 +270,7 @@ describe('CreditService reminders', () => {
     db.settings._docs[0].reminder_enabled = false;
     BaseModel.getDb = jest.fn().mockResolvedValue(
       makeDb({
+        branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]),
         customers: db.customers,
         transaction: db.txn,
         credit_settings: db.settings,

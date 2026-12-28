@@ -3134,6 +3134,7 @@
   "lang_till_currency_review": "La devise du point de vente a changé. Paiement suspendu.",
   "lang_recheck_currency": "Revérifier la devise",
   "lang_wallet_credit_currency_hold": "Portefeuille et crédit suspendus. Demandez au propriétaire de vérifier les devises du portefeuille et des factures impayées.",
+  "lang_check_debt_currency": "Vérifier la devise",
   "lang_credit_currency_review": "Crédit suspendu. Demandez au propriétaire de vérifier la devise des factures impayées.",
   "lang_wallet_entry": "Opération sur le portefeuille",
   "lang_wallet_time_check": "Vérifiez la date et l’heure du magasin. Choisissez une heure qui ne se répète pas.",

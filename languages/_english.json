@@ -6080,6 +6080,7 @@
   "lang_till_currency_review": "Outlet currency changed. Payment paused.",
   "lang_recheck_currency": "Recheck currency",
   "lang_wallet_credit_currency_hold": "Wallet and credit paused. Ask the owner to check the currencies of the wallet and unpaid bills.",
+  "lang_check_debt_currency": "Check currency",
   "lang_credit_currency_review": "Credit paused. Ask the owner to check the currency of outstanding bills.",
   "lang_wallet_entry": "Wallet entry",
   "lang_wallet_time_check": "Check the branch date and time. Choose a time that occurs once.",

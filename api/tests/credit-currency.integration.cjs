@@ -54,6 +54,39 @@ async function run() {
     assert.equal((await check(400)).allowed, false);
     assert.equal((await check(399.999)).allowed, true);
     console.log('PASS credit currency, precision, tenant isolation, receipt and ledger reconciliation');
+    const linked = await sales.findOne({ customer_id, branch_id: home, currencyCode: 'KWD' });
+    await db.collection('transaction').insertOne({ customer_id, branch_id: home, license,
+      sale_id: linked._id, pending: 100.001, currencyCode: 'USD', currencyDigits: 2 });
+    assert.equal((await service.sendReminder(customer_id, { branchId: home, dryRun: true })).data.status,
+      'skipped_unverified');
+    const person = new ObjectId();
+    const contact = { _id: person, license, name: 'Test', phone: 'synthetic' };
+    await db.collection('customers').insertOne(contact);
+    const ledger = db.collection('transaction');
+    const row = { customer_id: person, license, branch_id: home, currencyCode: 'KWD', currencyDigits: 3 };
+    await ledger.insertMany([{ ...row, pending: 1.001 },
+      { ...row, pending: 12, currencyCode: 'USD', currencyDigits: 2 }]);
+    await db.collection('credit_settings').insertOne({ license, branch_id: home,
+      reminder_enabled: true, currency: 'USD', reminder_template: '{currency}{due}' });
+    service._send = async () => { throw new Error('Messaging disabled in tests'); };
+    const preview = () => service.sendReminder(person, { branchId: home, dryRun: true });
+    const list = async () => (await service.outstanding(home)).data.find(c => c.customer_id.equals(person));
+    const refused = await preview();
+    console.log('mixed preview', refused, await list());
+    assert.equal(refused.data.status, 'skipped_currency');
+    assert.equal((await list()).due, null);
+    assert.equal((await list()).canRemind, false);
+    assert.equal((await service.runReminders(home, { dryRun: true })).data.sent, 0);
+    assert.equal(await db.collection('reminder_sends').countDocuments(), 0);
+    await ledger.updateOne({ customer_id: person, currencyCode: 'USD' }, { $unset: { currencyCode: 1 } });
+    assert.equal((await preview()).data.status, 'skipped_currency');
+    await ledger.updateOne({ customer_id: person, pending: 12 }, { $set: { pending: 0 } });
+    assert.equal((await list()).due, 1.001);
+    assert.equal((await preview()).data.status, 'dry_run');
+    const log = await db.collection('reminder_sends').findOne({ customer_id: person });
+    assert.equal(log.message, 'KWD 1.001');
+    assert.equal(log.due, 1.001);
+    console.log('PASS mixed and unknown balances withheld, KWD precision and original currency preserved');
   } finally {
     await client.close();
     await server.stop();

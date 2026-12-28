@@ -3,8 +3,7 @@
  *
  * Sets the shop's credit rules (a default credit limit, credit terms) and how it
  * reminds customers to pay. Reminders go out through the shop's own messaging
- * providers (SMS or WhatsApp). Currency-agnostic - a limit and a due are plain
- * numbers in the branch's own currency.
+ * providers (SMS or WhatsApp). Unverified currencies require review.
  */
 PosnicPro.credit = {
   esc: function (s) {
@@ -58,12 +57,18 @@ PosnicPro.credit = {
 
   loadOutstanding: function () {
     var bulk = $('#credit_remind_all,#credit_remind_test').prop('hidden', true);
+    $('#credit_outstanding_body').empty();
+    $('#credit_outstanding_total').text('—');
     var request = {};
     PosnicPro.credit.outstandingRequest = request;
     PosnicPro.get('credit/outstanding', function (res) {
       if (request !== PosnicPro.credit.outstandingRequest) return;
-      var rows = (res && res.data) || [];
-      if (rows.some(function (row) { return row.canRemind === true; })) bulk.prop('hidden', false);
+      if (!res || !Array.isArray(res.data)) {
+        $('#credit_outstanding_total').text(PosnicPro.i18n.t('lang_unavailable', 'Unavailable'));
+        return;
+      }
+      var rows = res.data;
+      if (rows.some(function (row) { return !row.currencyReview && row.due != null && row.canRemind === true; })) bulk.prop('hidden', false);
       var sign = PosnicPro.credit.sign();
       var body = $('#credit_outstanding_body').empty();
       if (!rows.length) {
@@ -75,20 +80,29 @@ PosnicPro.credit = {
       var esc = PosnicPro.credit.esc;
       var remind = esc(PosnicPro.i18n.t('lang_payment_reminder', 'Payment Reminder'));
       var readOnly = esc(PosnicPro.i18n.t('lang_read_only', 'Read only'));
-      var prefix = esc(sign);
+      var review = esc(PosnicPro.i18n.t('lang_check_debt_currency', 'Check currency'));
+      var incomplete = false;
+      var digits = 2;
       var html = rows.map(function (r) {
-        total += Number(r.due) || 0;
+        var amount = review;
+        if (r.currencyReview || r.due == null) incomplete = true;
+        else {
+          digits = r.currencyDigits == null ? 2 : r.currencyDigits;
+          sign = r.currencyCode || sign;
+          total += Number(r.due);
+          amount = '<bdi>' + esc(sign) + ' ' + Number(r.due).toFixed(digits) + '</bdi>';
+        }
         return '<tr>' +
           '<td><bdi>' + esc(r.name) + '</bdi></td>' +
           '<td><bdi dir="ltr">' + esc(r.phone || '') + '</bdi></td>' +
-          '<td class="text-right text-danger">' + prefix + (Number(r.due) || 0).toFixed(2) + '</td>' +
-          '<td class="text-center">' + (r.canRemind === true
+          '<td class="text-right text-danger">' + amount + '</td>' +
+          '<td class="text-center">' + (!r.currencyReview && r.due != null && r.canRemind === true
             ? '<button type="button" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + esc(r.customer_id) + '">' + remind + '</button>'
             : readOnly) + '</td>' +
           '</tr>';
       });
       body.append(html.join(''));
-      $('#credit_outstanding_total').text(sign + total.toFixed(2));
+      $('#credit_outstanding_total').text(incomplete ? review : sign + ' ' + total.toFixed(digits));
     });
   },
 

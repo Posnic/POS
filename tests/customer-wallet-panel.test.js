@@ -81,6 +81,13 @@ test('switching customers ignores late report and receipt replies and respects h
     }
     assert.match(w.$('#c_doc_stats').text(), /5\.00/);
     assert.equal(w.$('#c_doc_sales').text(), '');
+    const limited = { can_view_recent_sales: false, can_view_sales_report: false };
+    customers.loadRecentSales('second', { ...limited, credit_due: 1.001, credit_currency: 'KWD', credit_digits: 3 });
+    assert.match(w.$('#c_doc_stats').text(), /KWD\s1\.001/);
+    customers.loadRecentSales('second', { ...limited, credit_due: null, credit_currency_review: true });
+    assert.match(w.$('#c_doc_stats').text(), /Check currency/);
+    assert.doesNotMatch(w.$('#c_doc_stats').text(), /KWD|INR|0\.00/);
+    assert.equal(reads.length, 2);
   } finally {
     dom.window.close();
   }

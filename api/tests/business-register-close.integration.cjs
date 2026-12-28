@@ -1353,7 +1353,7 @@ test('credit list batches customer details and keeps mixed receipts scoped and o
     }));
     await db.collection('customers').insertMany(customers);
     const sales = customers.map((c, i) => ({
-      ...scope, _id: new ObjectId(), customer_id: c._id, sale_process: 'Add',
+      ...scope, _id: new ObjectId(), customer_id: c._id, sale_process: 'Add', currencyCode: 'INR', currencyDigits: 2,
       payment_status: 'Partialy Paid', payment_pending: i + 1, sales_total: i + 2,
       ...(i % 2 ? { _syncMeta: { src: 'remote' } } : {}),
     }));
@@ -1402,7 +1402,7 @@ test('synced credit informs the balance without creating a second reminder sende
     });
     const sales = db.collection('sales'), ledger = db.collection('transaction');
     const bill = {
-      ...scope, _id: new ObjectId(), sale_process: 'Add', payment_status: 'Partialy Paid',
+      ...scope, _id: new ObjectId(), sale_process: 'Add', currencyCode: 'INR', currencyDigits: 2, payment_status: 'Partialy Paid',
       sales_total: 80, payment_pending: 5, _syncMeta: { src: 'remote' },
     };
     await sales.insertOne(bill);
@@ -1431,7 +1431,7 @@ test('synced credit informs the balance without creating a second reminder sende
     assert.equal(await credit.checkoutDue(customer), 0);
     assert.deepEqual(await list(), []);
     assert.equal((await dry()).data.sent, 0);
-    await ledger.insertOne({ ...scope, pending: 3 });
+    await ledger.insertOne({ ...scope, pending: 3, currencyCode: 'INR', currencyDigits: 2 });
     await sales.insertOne({ ...bill, _id: new ObjectId(), branch_id: new ObjectId() });
     assert.equal(await credit.checkoutDue(customer), 8);
     assert.equal((await list())[0].due, 3);

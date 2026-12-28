@@ -36,8 +36,13 @@ async function withDues(req, rows) {
   if (!branchId || !customerIds.length) return rows;
   const Credit = require('../services/credit.service');
   const balances = await new Credit().balanceRows({ branchId, customerIds });
-  const due = new Map(balances.map(row => [String(row._id), row.due]));
-  return rows.map(row => ({ ...row, credit_due: due.get(String(row._id)) ?? 0 }));
+  const due = new Map(balances.map(row => [String(row._id), row]));
+  return rows.map(row => {
+    const balance = due.get(String(row._id));
+    if (balance?.currencyReview) return { ...row, credit_due: null, credit_currency_review: true };
+    return { ...row, credit_due: balance?.due ?? 0,
+      ...(balance?.currencyCode && { credit_currency: balance.currencyCode, credit_digits: balance.currencyDigits }) };
+  });
 }
 
 function currencyConflict(res, difference) {

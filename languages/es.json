@@ -3123,6 +3123,7 @@
   "lang_till_currency_review": "Cambió la moneda de la sucursal. Pago en pausa.",
   "lang_recheck_currency": "Verificar moneda de nuevo",
   "lang_wallet_credit_currency_hold": "Saldo y crédito en pausa. Pide al propietario que revise las monedas del saldo y de las facturas pendientes.",
+  "lang_check_debt_currency": "Revisar moneda",
   "lang_credit_currency_review": "Crédito en pausa. Pide al propietario que revise la moneda de las facturas pendientes.",
   "lang_wallet_entry": "Movimiento de monedero",
   "lang_wallet_time_check": "Revise la fecha y la hora de la sucursal. Elija una hora que no se repita.",

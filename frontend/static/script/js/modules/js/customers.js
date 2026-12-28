@@ -126,14 +126,14 @@ PosnicPro.customers = {
                 $('#customers_list_paging').html('');
                 return;
             }
-            var showDues = list.some(function (row) { return row.credit_due != null; });
+            var showDues = list.some(function (row) { return row.credit_currency_review || row.credit_due != null; });
             var html = '<div class="table-responsive"><table class="table table-borderless">'
                 + '<thead><tr><th><lang class="lang_name_title">Name</lang></th><th class="c-col-phone"><lang class="lang_phone_title">Phone</lang></th>'
                 + '<th class="c-col-email"><lang class="lang_email_title">Email</lang></th><th class="c-col-address"><lang class="lang_address_title">Address</lang></th>'
                 + (showDues ? '<th class="text-center"><lang class="lang_dues">Dues</lang></th>' : '')
                 + '</tr></thead><tbody>';
             list.forEach(function (r) {
-                var due = r.credit_due == null ? '<lang class="lang_unavailable">Unavailable</lang>' : Number(r.credit_due) > 0
+                var due = r.credit_currency_review ? '<lang class="lang_check_debt_currency">Check currency</lang>' : r.credit_due == null ? '<lang class="lang_unavailable">Unavailable</lang>' : Number(r.credit_due) > 0
                     ? '<span class="rs-pill unpaid"><lang class="lang_due">Due</lang></span>'
                     : '<span class="q-muted">-</span>';
                 html += '<tr class="md-row customers-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
@@ -317,8 +317,10 @@ PosnicPro.customers = {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var dues = Number(d.credit_due);
         var current = function () { return PosnicPro.customers._openDocId === String(id); };
-        var dueStat = (dues > 0
-                    ? '<div class="s-stat"><div class="s-stat-value" style="color: var(--theme-danger-color, #c0392b);">' + cur + '&nbsp;' + dues.toFixed(2) + '</div>'
+        var dueStat = d.credit_currency_review
+            ? '<div class="s-stat"><lang class="lang_dues">Dues</lang> · <lang class="lang_check_debt_currency">Check currency</lang></div>'
+            : (dues > 0
+                    ? '<div class="s-stat"><div class="s-stat-value" style="color: var(--theme-danger-color, #c0392b);">' + '<bdi>' + esc(d.credit_currency || cur) + '&nbsp;' + dues.toFixed(d.credit_digits == null ? 2 : d.credit_digits) + '</bdi>' + '</div>'
                         + '<div class="s-stat-label"><lang class="lang_dues">Dues</lang></div></div>'
                     : '');
         $('#c_doc_stats').html(dueStat);
