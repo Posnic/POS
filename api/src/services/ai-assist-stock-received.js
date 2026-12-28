@@ -5,7 +5,7 @@ const BaseModel = require('../models/base.model');
 const receivings = require('../controllers/receivings.controller');
 const { moduleAccessAllowed } = require('../utils/access-resolver');
 const platform = require('./ask-posnic-platform.service');
-const { periodFrom } = require('./ask-posnic.service');
+const { periodFrom, isTenderCollection } = require('./ask-posnic.service');
 const { reportWindow } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
 const { purchaseScope, purchaseProductScope } = require('./purchase-visibility');
@@ -58,7 +58,86 @@ function receivedPeriod(question) {
   if (received) return received[1] === 'ayer' ? 'yesterday' : 'today';
 }
 
+function historyQuestion(question) {
+  return /^(?:(?:how (?:can|do|should) (?:i|we)|how to|where (?:do|can) (?:i|we)|what can (?:i|we) do to) (?:check|see|view|find|open|review)|where is) (?:the )?(?:purchase|receiving|delivery) (?:history|logs?|records?) (?:for|of) (?:one|a|a single|an|a specific|a particular) (?:item|product|sku)[?.!]*$/i.test(
+    question.trim()
+  );
+}
+function itemGuide(req, question) {
+  const directory = require('./assist-directory');
+  if (!canRead(req)) return 'Ask your shop admin for access to Purchases.';
+  return directory.pageDirections(question, req.user, req.assistFeatureValues, 'item purchase log');
+}
+
+// Parse the date independently so a product name cannot change the window.
+function productRequest(question) {
+  const { text, when } = require('./ai-assist-stock-movements').splitWindow(question);
+  const body = text
+    .replace(/^(?:please |can you tell me |could you tell me )/i, '')
+    .replace(
+      / (?:at|in|to|into|for) (?:this|our|my|the current) (?:branch|outlet|store|shop)$/i,
+      ''
+    );
+  const match =
+    /^how (?:much|many)(?: units?| pieces?)?(?: of)? (.+?) (?:(?:has |have )?(?:arrived|come in|came in|came|came into stock)|(?:was|were|has been|have been) (?:delivered|received))$/i.exec(
+      body
+    ) ||
+    /^how (?:much|many)(?: units?| pieces?)?(?: of)? (.+?) (?:did|have) (?:i|we) (?:receive|received|get)$/i.exec(
+      body
+    ) ||
+    /^(?:show|list|check)(?: me)? (?:stock received|incoming stock|purchase arrivals|received quantities|deliveries) (?:for|of) (.+)$/i.exec(
+      body
+    );
+  if (!match || isTenderCollection(body)) return;
+  const item = match[1].trim();
+  if (
+    /^(?:(?:the|our) )?(?:new )?(?:items?|products?|stock|goods|inventory|shipments?|deliveries|orders?|purchases?|payments?|cash|money|units?|pieces?|skus?)$/i.test(
+      item
+    ) ||
+    /\b(?:money|cash|payments?|refunds?|transfers?|sales|customers?|orders?|revenue|yesterday|today|tomorrow)\b/i.test(
+      item
+    )
+  )
+    return;
+  return { item: item.replace(/^sku /i, ''), sku: /^sku /i.test(item), when: when || 'today' };
+}
+
+// Only a direct reply to this outlet's last unresolved arrival question
+// can carry the date across an SKU clarification.
+async function resolveChoice(req, question) {
+  const match = /^(?:sku|item code)\s+(.{1,100})$/i.exec(question.trim());
+  if (!match || !req.body?.conversation_id) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    previous?.intent !== 'help' ||
+    previous.mode !== 'clarification' ||
+    previous.arrival_pending?.branch !== String(req.tenantContext.branchId)
+  )
+    return;
+  return { item: match[1].trim(), sku: true, when: previous.arrival_pending.when };
+}
+
+async function productFilter(context) {
+  return {
+    ...(await purchaseProductScope(context)),
+    deleted: { $ne: true },
+    is_deleted: { $ne: true },
+    training: { $ne: true },
+    is_training: { $ne: true },
+  };
+}
+function filterItem(visibility, id) {
+  if (!id) return visibility;
+  return {
+    ...visibility,
+    incoming: { ...visibility.incoming, view_item_id: { $in: [new ObjectId(id), String(id)] } },
+  };
+}
+
 function matches(question) {
+  if (productRequest(question)) return true;
   if (receivedPeriod(question)) return true;
   if (/\b(?:how (?:to|do|can|should)|returns?|refunds?|cash|payment|money|email)\b/i.test(question))
     return false;
@@ -262,6 +341,28 @@ async function savedAccess(req, preferences, chats) {
     !platform.capabilityAllowed(preferences, 'insights', req.user)
   )
     return () => false;
+  const requestedIds = new Set();
+  for (const chat of chats)
+    for (const { role, payload } of chat.messages || []) {
+      if (
+        role === 'assistant' &&
+        payload?.intent === 'stock_received' &&
+        payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+        /^[a-f0-9]{24}$/.test(payload.arrival_item_id)
+      )
+        requestedIds.add(payload.arrival_item_id);
+    }
+  const visibleIds = new Set();
+  if (requestedIds.size && moduleAccessAllowed(req.user, 'item', 'read')) {
+    const filter = await productFilter(req.tenantContext);
+    for await (const row of req.db
+      .collection('items')
+      .find(
+        { ...filter, _id: { $in: [...requestedIds].map((id) => new ObjectId(id)) } },
+        { projection: { _id: 1 } }
+      ))
+      visibleIds.add(String(row._id));
+  }
   const ids = new Set(),
     reports = new Map(),
     windows = new Map();
@@ -273,13 +374,14 @@ async function savedAccess(req, preferences, chats) {
         payload.scope?.branch_id !== String(req.tenantContext.branchId)
       )
         continue;
+      if (payload.arrival_item_id && !visibleIds.has(payload.arrival_item_id)) continue;
       const refs = payload.arrival_sources;
       if (
         refs?.signature &&
         Number.isSafeInteger(refs.end) &&
         (refs.start === null || Number.isSafeInteger(refs.start))
       ) {
-        const key = JSON.stringify([refs.start, refs.end]);
+        const key = JSON.stringify([refs.start, refs.end, payload.arrival_item_id]);
         if (!windows.has(key)) windows.set(key, []);
         windows.get(key).push(payload);
         continue;
@@ -300,7 +402,14 @@ async function savedAccess(req, preferences, chats) {
   for (const snapshots of windows.values()) {
     const { start, end } = snapshots[0].arrival_sources;
     const date = { $lte: new Date(end), ...(start !== null && { $gte: new Date(start) }) };
-    const current = signature(await movements(req.db, visibility, date, new Date()));
+    const current = signature(
+      await movements(
+        req.db,
+        filterItem(visibility, snapshots[0].arrival_item_id),
+        date,
+        new Date()
+      )
+    );
     for (const payload of snapshots)
       if (current === payload.arrival_sources.signature) reports.set(payload, []);
   }
@@ -322,7 +431,7 @@ async function savedAccess(req, preferences, chats) {
   return (payload) => reports.has(payload) && reports.get(payload).every((id) => allowed.has(id));
 }
 
-async function answer(req, question, preferences) {
+async function answer(req, question, preferences, previous, choice) {
   if (!canRead(req) || !platform.capabilityAllowed(preferences, 'insights', req.user))
     throw Object.assign(new Error('Receiving read access and AI Assist insights are required.'), {
       statusCode: 403,
@@ -331,10 +440,44 @@ async function answer(req, question, preferences) {
   const db = await BaseModel.getDb();
   const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  const request = choice || productRequest(question);
+  let product;
+  const remembered = previous?.intent === 'stock_received' && previous.arrival_item_id;
+  if (request || remembered) {
+    if (
+      !moduleAccessAllowed(req.user, 'item', 'read') ||
+      (!request && previous.scope?.branch_id !== String(branchId))
+    )
+      throw Object.assign(new Error('Item access at this outlet is required.'), {
+        statusCode: 403,
+      });
+    const filter = await productFilter(req.tenantContext);
+    const lookup = (query) =>
+      db
+        .collection('items')
+        .find({ ...filter, ...query }, { projection: { name: 1, itemid: 1 } })
+        .collation({ locale: 'en', strength: 2 })
+        .limit(2)
+        .toArray();
+    let found = request
+      ? await lookup({ itemid: request.item })
+      : await lookup({ _id: new ObjectId(remembered) });
+    if (request && !request.sku && !found.length) found = await lookup({ name: request.item });
+    if (found.length !== 1)
+      return {
+        intent: 'help',
+        mode: 'clarification',
+        ...(request && { arrival_pending: { branch: String(branchId), when: request.when } }),
+        answer: found.length
+          ? 'More than one item matches. Which SKU should I check?\nReply with SKU followed by the code.'
+          : 'I couldn’t match that item at this outlet. Check the exact name or SKU.',
+      };
+    product = found[0];
+  }
   const timezone = branchTimezone(branch);
   const range = reportWindow(
-    question,
-    receivedPeriod(question) || periodFrom(question),
+    request?.when || question,
+    receivedPeriod(question) || periodFrom(request?.when || question),
     timezone,
     branch
   );
@@ -348,7 +491,12 @@ async function answer(req, question, preferences) {
   const now = new Date();
   const date = { $lte: new Date(Math.min(+now, +range.end_date)) };
   if (range.start_date) date.$gte = range.start_date;
-  const result = await movements(db, await sources(db, req.tenantContext), date, now);
+  const result = await movements(
+    db,
+    filterItem(await sources(db, req.tenantContext), product?._id),
+    date,
+    now
+  );
   const {
     rows,
     issues: [issue],
@@ -356,19 +504,31 @@ async function answer(req, question, preferences) {
   const refs = rows.slice(0, 50).flatMap((row) => row.refs);
   const tableRows = rows
     .slice(0, 50)
-    .map((row) => [row.name || copy.unnamed, Number(Number(row.quantity).toFixed(9))]);
+    .map((row) => [
+      product?.name || row.name || copy.unnamed,
+      Number(Number(row.quantity).toFixed(9)),
+    ]);
   const warning = issue ? copy.warning(issue) : '';
   const note = [warning, rows.length > 50 ? copy.limit : ''].filter(Boolean).join(' ');
   const coverage = branch.stock_management === true ? '' : '\n' + copy.off;
+  const single =
+    product && tableRows.length === 1 && !warning
+      ? tableRows[0][0] + ' · ' + copy.columns[1] + ' (' + day + '): ' + tableRows[0][1] + coverage
+      : null;
   const summary =
-    (rows.length || issue ? copy.received(day) : copy.empty(day)) +
-    (warning ? ' ' + warning : '') +
-    coverage;
-  const answer = tableRows.length
-    ? [summary, ...tableRows.map(([name, quantity]) => '• ' + name + ' × ' + quantity)].join('\n')
-    : summary;
+    single ||
+    (product && !rows.length ? product.name + ' · ' : '') +
+      (rows.length || issue ? copy.received(day) : copy.empty(day)) +
+      (warning ? ' ' + warning : '') +
+      coverage;
+  const answer =
+    single ||
+    (tableRows.length
+      ? [summary, ...tableRows.map(([name, quantity]) => '• ' + name + ' × ' + quantity)].join('\n')
+      : summary);
   return {
     intent: 'stock_received',
+    ...(product && { arrival_item_id: String(product._id) }),
     arrival_sources:
       refs.length <= sourceLimit
         ? refs.map(String)
@@ -397,4 +557,13 @@ async function answer(req, question, preferences) {
   };
 }
 
-module.exports = { matches, canRead, answer, savedAccess };
+module.exports = {
+  historyQuestion,
+  itemGuide,
+  resolveChoice,
+  productRequest,
+  matches,
+  canRead,
+  answer,
+  savedAccess,
+};

@@ -29,7 +29,7 @@ const reports = {
   Purchasing:
     'purchaseBudget payableAgeing supplierBalances supplierTerms alternativeSuppliers supplierPrices cheapestSupplier purchaseIncreases supplierPerformance lateSuppliers orderMatch orderExceptions outstandingOrders inboundDeliveries',
   Customers:
-    'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers multiMethodCustomers returningCustomers openAccounts customerStatement customerPurchases customerSuggestions customer',
+    'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches customerExists lapsedCustomers repeatBuyers distinctBuyers customerBirthdays unconvertedCustomers multiMethodCustomers returningCustomers openAccounts customerStatement customerPurchases customerSuggestions customer',
   Employees:
     'afterHours accessDenials staffCommission shiftPerformance staffAttendance staffSignals staffActivity sensitiveActivity overrideActivity operationalAudit reversalReview refundPatterns cancellationPatterns teamDiscounts cashierComparison teamSales employeeLeader employee',
   Finance:

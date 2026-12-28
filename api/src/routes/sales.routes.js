@@ -482,6 +482,7 @@ router.post(
 );
 
 router.use(protect);
+router.post('/credit-collection/:id', bindController(salesController.collectCredit));
 router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-return-review', require('../controllers/keyboard-sale.controller').review);

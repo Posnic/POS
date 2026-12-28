@@ -147,3 +147,17 @@ test('a modified first write is rejected even when the JSON parses to the same a
   persistBinding(fs,file,'training','desktop-1',devicePolicy);
   assert.deepEqual(fs.readFileSync(file),prior);
 });
+
+test('server profiles are explicit and cannot turn a single branch into a business replica',()=>{
+  const branch={...devicePolicy,deviceType:'branch_server'};
+  const both={...branch,offline:[a,b],operating:[a,b]};
+  const business={...both,deviceType:'business_server'};
+  const verify=(p,identity=p)=>verifyPolicy({devicePolicy:p},{devicePolicy:identity,branchIds:identity.offline});
+  assert.deepEqual(verify(branch),branch);
+  assert.deepEqual(verify(business),business);
+  const denied={code:'LOCAL_SHOP_CONFLICT'};
+  assert.throws(()=>verify(both),denied);
+  assert.throws(()=>verify(branch,devicePolicy),denied);
+  assert.throws(()=>verify({...business,offline:[a]}),denied);
+  assert.throws(()=>verify({...branch,deviceType:'lan_terminal'}),denied);
+});

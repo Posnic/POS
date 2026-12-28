@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     resume: () => ipcRenderer.invoke('cloud:resume'),
     manageShops: () => ipcRenderer.invoke('cloud:manage-shops'),
     status:     () => ipcRenderer.invoke('cloud:status'),
+    openWebPOS: () => ipcRenderer.invoke('cloud:open-web-pos'),
     passwordRecovery: () => ipcRenderer.invoke('cloud:password-recovery'),
     signup:     () => ipcRenderer.invoke('cloud:signup'),
     checkAccess: () => ipcRenderer.invoke('cloud:check-access'),

@@ -30,7 +30,7 @@ const reportCapabilities = {
     intent: 'overdue_customers',
     permission: 'receivableReportAllowed',
     description:
-      'List customers with past-due bills and overdue totals only. No message drafts or date filters.',
+      'List customers with past-due bills and overdue totals, optionally over a specified number of days past due. No message drafts or calendar date filters.',
   },
   customerBalances: {
     intent: 'customer_balances',
@@ -84,6 +84,12 @@ const reportCapabilities = {
     description:
       'Current rewards wallet and membership tier for one named customer. Supply customerName exactly. No period, spend or adjustment.',
   },
+  customerExists: {
+    intent: 'customer_exists',
+    permission: 'visitReportAllowed',
+    description:
+      'Check whether a visible customer account exists by exact name in the question. Do not infer existence from a balance or purchase history. No edits, contact details or login information.',
+  },
   customerMatches: {
     intent: 'customer_matches',
     permission: 'visitReportAllowed',
@@ -95,6 +101,24 @@ const reportCapabilities = {
     permission: 'visitReportAllowed',
     description:
       'List inactive customers by time since their last purchase. Rolling duration defaults to three months. For retention recommendations and win-back priorities use retentionOpportunities.',
+  },
+  distinctBuyers: {
+    intent: 'distinct_buyers',
+    permission: 'visitReportAllowed',
+    description:
+      'Count distinct identified customers with purchases at this outlet in one calendar period. Excludes foot traffic and new registrations.',
+  },
+  customerBirthdays: {
+    intent: 'customer_birthdays',
+    permission: 'visitReportAllowed',
+    description:
+      'Review customer birthdays today, tomorrow, this month or next month. Day and month only. No ages, contact details, messages or campaigns.',
+  },
+  unconvertedCustomers: {
+    intent: 'unconverted_customers',
+    permission: 'visitReportAllowed',
+    description:
+      'List visible customer accounts without a recorded purchase at this outlet in all history. No date filters.',
   },
   multiMethodCustomers: {
     intent: 'multi_method_customers',
@@ -319,6 +343,14 @@ const reportCapabilities = {
     description:
       'Rank products by gross profit from recorded sale revenue before tax less recorded cost, within each currency. Excludes unallocated and incomplete product records.',
   },
+  costOfGoodsSold: {
+    topics: ['Finance'],
+    additionalPermission: 'rankingSalesAllowed',
+    calendarActivity: true,
+    intent: 'cost_of_goods_sold',
+    description:
+      'Total recorded cost of the goods sold for a period, split by currency. Excludes unsold inventory and operating expenses.',
+  },
   grossProfit: {
     additionalPermission: 'rankingSalesAllowed',
     calendarActivity: true,
@@ -489,7 +521,7 @@ const reportCapabilities = {
     intent: 'stock_received',
     permission: 'receivingReportAllowed',
     description:
-      'List tracked merchandise actually delivered by suppliers and units booked into outlet stock during the period. Excludes transfers, open orders and sales.',
+      'List tracked merchandise actually delivered by suppliers and units booked into outlet stock during the period. Direct questions can select one exact item name or SKU. Excludes transfers, open orders and sales.',
   },
   stockHealth: {
     sections: ['low_stock', 'slow_items', 'no_sale_items'],

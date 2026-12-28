@@ -28,6 +28,7 @@ function currentCapital(text) {
   );
 }
 function measure(text) {
+  if (require('./ai-assist-income-language').soldCost(text)) return null;
   if (require('./ai-assist-income-language').incomeAfterCosts(text)) return null;
   if (currentCapital(text)) return 'cost';
   const q = text

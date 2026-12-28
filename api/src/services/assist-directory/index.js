@@ -99,9 +99,153 @@ function expiryDirections(question) {
     directionQuestion(question)
   );
 }
+// Only route requests for directions. An instruction to edit a branch or
+// a question about a customer's address must stay in its own workflow.
+function branchDirections(topic) {
+  const action = topic.replace(
+    /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can|should) (?:i|we))|(?:can|could) you (?:tell|show) (?:me|us) (?:the steps|how) to) /,
+    ''
+  );
+  if (action === topic) return;
+  if (
+    /^(?:add|create|open|set up) (?:(?:a|an|my|our|the) )?(?:(?:new|second|another|additional) )?(?:branch|outlet)(?: location)?$/.test(
+      action
+    )
+  )
+    return 'branch creation guide';
+  const field = action
+    .replace(/^(?:configure|set up|set|edit|update|change|find) /, '')
+    .replace(/^(?:my|our|the|this) /, '')
+    .replace(/ (?:for|in|at|of) (?:my|our|the|this) (?:shop|store|branch|outlet|system)$/, '')
+    .replace(/ settings?$/, '');
+  if (/^(?:(?:shop|store|branch|outlet|business) )?(?:currency|time ?zone)$/.test(field))
+    return field.endsWith('currency') ? 'branch currency guide' : 'branch timezone guide';
+  if (/^(?:shop|store|business|branch|outlet|printing) address$/.test(field))
+    return 'branch address guide';
+}
+
+// General checkout instructions only. Keep identified bills, vendor payments
+// and commands in their own lookup, payment and printing workflows.
+function checkoutDirections(topic) {
+  if (
+    /\d/.test(topic) ||
+    !/^(?:how|where|can i|could i|is it possible|i received)\b/.test(topic) ||
+    /\b(?:purchase|supplier|vendor|number|named|reference|id|email|send|discount|tax|printer offline|refund|return|previous|last|yesterday|today|online|wallet|report|split|credit note)\b/.test(
+      topic
+    )
+  )
+    return null;
+  if (/\b(?:bill|invoice|receipt|sale)\b/.test(topic)) {
+    if (
+      /\b(?:paper size|size of (?:the )?(?:(?:invoice|receipt) )?paper|paper width)\b/.test(
+        topic
+      ) &&
+      /\b(?:change|set|adjust|choose|select|configure)\b/.test(topic)
+    )
+      return 'receipt paper format';
+    if (
+      /\b(?:printout|print|reprint|printed copy)\b/.test(topic) &&
+      !/\b(?:cannot|not|failed|unable|twice|blank|faded|issue|problem)\b/.test(topic)
+    ) {
+      if (/\b(?:parked|held|on hold)\b/.test(topic)) return 'parked receipt guidance';
+      if (/\b(?:settled|paid|completed)\b/.test(topic)) return 'paid receipt guidance';
+    }
+    if (
+      /\b(?:create|make|issue|save|complete)\b/.test(topic) &&
+      /\b(?:without (?:selecting |choosing |adding )?(?:a )?customer|no customer (?:is )?(?:chosen|selected))\b/.test(
+        topic
+      )
+    )
+      return 'walk in billing';
+  }
+  if (
+    /\b(?:where|how)\b/.test(topic) &&
+    /\bchange\b/.test(topic) &&
+    /\b(?:more cash|cash back|change due|cash change|overpaid in cash)\b/.test(topic)
+  )
+    return 'cash change directions';
+  if (
+    /^how (?:to|(?:do|can|should) (?:i|we)) (?:take|accept|process|record|enter) (?:a )?partial payments?(?: (?:on|for) (?:a |an )?(?:sale|bill|invoice))?$/.test(
+      topic
+    )
+  )
+    return 'partial sale payment';
+  return null;
+}
+// Match complete concepts, not a single keyword. If two guides qualify,
+// leave the question for the ordinary multi-step or clarification path.
+const helpWorkflows = workflows.filter((w) => w.helpTerms);
+function workflowDirections(topic) {
+  if (
+    !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
+    /\d|\b(?:not|cannot|failed|missing|error|broken|offline|supplier|purchase|receipt|refund|yesterday|today|profit|cost|costs|online|report|orders|sales history|shipping|parcel|delivery|discount|tax|fails|without)\b/.test(
+      topic
+    )
+  )
+    return null;
+  return matchedGuide(topic, false);
+}
+function matchedGuide(topic, purchases) {
+  const padded = ' ' + topic + ' ';
+  const matches = helpWorkflows.filter(
+    (w) =>
+      (w.page === 'purchaseorders') === purchases &&
+      w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
+  );
+  return matches.length === 1 ? matches[0].aliases[0] : null;
+}
+// Handle general supplier instructions before sales returns or customer names
+// can absorb the words "return" and "purchase history".
+function purchaseDirections(req, question) {
+  if (privateCredentialQuestion(question)) return null;
+  const topic = directionQuestion(question);
+  if (
+    !/^(?:how|where|can (?:i|we)|could (?:i|we)|is it possible|what can i do)\b/.test(topic) ||
+    /\d|\b(?:customer|sales|sold|latest|last|today|yesterday|this week|number|ref|send to|email|delete|cancel|refund|pay|payment|paid|unpaid|amount|total|match|compare|edit|change)\b/.test(
+      topic
+    )
+  )
+    return null;
+  const destination = matchedGuide(topic, true);
+  return destination
+    ? pageDirections(question, req.user, req.assistFeatureValues, destination)
+    : null;
+}
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
+  const guideTopic = checkoutDirections(topic) || workflowDirections(topic);
+  if (guideTopic) return guideTopic;
+  const task = topic.replace(
+    /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can|should) (?:i|we))|(?:in )?which (?:section|page|screen) (?:do|can) (?:i|we)) /,
+    ''
+  );
+  if (
+    task !== topic &&
+    /^(?:edit|change|update|correct) (?:the |a |my )?(?:(?:customer|client)(?: s)? (?:phone|mobile)(?: number)?|(?:phone|mobile)(?: number)? (?:of|for) (?:a |the )?(?:customer|client))$/.test(
+      task
+    )
+  )
+    return 'customer phone editing';
+  if (
+    (task !== topic &&
+      /^(?:export|download) (?:my |our |the |all )?(?:customers|clients|(?:customer|client) (?:list|directory))(?: (?:as |to )?(?:a )?csv)?$/.test(
+        task
+      )) ||
+    /^can (?:i|we) get (?:my |our |the )?(?:customer|client) (?:list|directory) exported(?: for (?:me|us))?$/.test(
+      topic
+    )
+  )
+    return 'customer list export';
+  if (
+    task !== topic &&
+    /^(?:set|set up|configure|change|edit|update|enable|choose|select) (?:(?:a|my|our|the) )?default tax(?: rate)?(?: for new (?:items|products))?$/.test(
+      task
+    )
+  )
+    return 'new item tax defaults';
+  const branch = branchDirections(topic);
+  if (branch) return branch;
   if (
     /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can) (?:i|we))|(?:in )?which (?:page|section|screen) (?:do|can) (?:i|we)) (?:configure|set up|enable|add|enter|change|update) (?:my |our |the |branch )*upi(?: id| payments?)?$/.test(
       topic
@@ -157,7 +301,11 @@ function directionDestination(question) {
     .replace(/^lowstock\b/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
     .replace(/ (?:page|screen)$/, '');
-  const stock = require('../ai-assist-stock-snapshot').stockCondition(subject);
+  // Strip the list prefix only for stock navigation. The whole condition
+  // still needs to match, including any remaining outlet or date qualifier.
+  const stock = require('../ai-assist-stock-snapshot').stockCondition(
+    subject.replace(/^list of /, '')
+  );
   if (stock?.below) return 'items below minimum stock';
   if (stock?.exact) return 'items at minimum stock';
   if (
@@ -243,6 +391,57 @@ function pageDirections(question, user, features, destination = directionDestina
   }
   return null;
 }
+// The About dialog reads the client version. A paired desktop and its
+// server can run different releases, so never substitute the server build.
+function productGuide(req, question, env = process.env) {
+  const topic = words(question)
+    .replace(
+      /^(?:(?:can|could) you (?:please )?(?:tell|show) me |i (?:need|want) to know |please )/,
+      ''
+    )
+    .replace(
+      /^(?:(?:how|where) (?:(?:can|do|should) (?:i|we)|to) |where (?:is|are) |where to )/,
+      ''
+    )
+    .replace(/^(?:find|view|see|open|check|show|display|access|locate) (?:me )?/, '')
+    .replace(/^(?:my|our|the|this|current) /, '');
+  const mobile = req.body?.client?.surface === 'mobile';
+  if (
+    /^(?:(?:what|which) (?:is )?(?:the |my |our )?)?(?:(?:posnic |pos )?(?:app |desktop |server |software )?version|version of (?:the |my )?(?:app|posnic|pos|software))(?: (?:am i|are we|i m|i am|we re) (?:running|using))?$/.test(
+      topic
+    )
+  ) {
+    if (mobile)
+      return {
+        answer:
+          'Open your device settings and find Posnic in the list of apps.\nCheck the installed version in the app details.',
+      };
+    return {
+      tool: 'about',
+      answer: 'Open About Posnic in the footer.\nCheck the server version or desktop version.',
+    };
+  }
+  if (
+    !/^(?:posnic )?(?:cloud (?:plan|account|subscription)|subscription plan|subscription)(?: details| status| information)?$/.test(
+      topic
+    )
+  )
+    return;
+  if (!require('../../utils/account-authority').installationOwner(req.user))
+    return { answer: 'Ask the installation owner to check the Cloud plan.' };
+  const runtime = require('../../utils/runtime-info');
+  if (!runtime.hasAccount(env, runtime.resolveMode(env)))
+    return {
+      answer: 'Cloud account details are unavailable here.\nCheck your Cloud shop’s profile menu.',
+    };
+  return {
+    answer:
+      (mobile ? 'In web POS, open' : 'Open') +
+      ' your profile menu.\nSelect Cloud Account to view your plan.',
+    ...(!mobile && { tool: 'cloud_account' }),
+  };
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
   if (
@@ -396,7 +595,9 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  purchaseDirections,
   expiryDirections,
+  productGuide,
   answer,
   supportGuide,
   needsDirections,

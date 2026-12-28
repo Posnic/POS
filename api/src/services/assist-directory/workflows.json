@@ -1,5 +1,145 @@
 [
   {
+    "page": "items",
+    "aliases": ["item purchase log"],
+    "guide": "Open Items and select the product.\nCheck Recent stock movements for purchase entries."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier receipt lines"],
+    "helpTerms": [
+      ["supplier", "vendor", "purchase"],
+      ["invoice", "bill", "receipt", "delivery", "purchase"],
+      ["return", "send back"],
+      [
+        "one line",
+        "single line",
+        "one item",
+        "single item",
+        "part of",
+        "one product",
+        "single product"
+      ]
+    ],
+    "guide": "In Purchases, open the receipt → More → Return items.\nSelect only that line. Check quantity and credit first.",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Open the receipt in Purchases.\nAsk someone with receiving access to return the line."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier invoice history"],
+    "helpTerms": [
+      ["supplier", "vendor"],
+      ["invoices", "invoice", "bills", "bill"],
+      ["history", "past", "previous", "older"]
+    ],
+    "guide": "Filter Purchases by supplier and date.\nOpen the order → Supplier invoices and payments."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["open order export"],
+    "helpTerms": [
+      ["purchase order", "purchase orders"],
+      ["export", "download", "csv"],
+      [
+        "unfulfilled",
+        "not been fulfilled",
+        "not completed",
+        "open",
+        "pending",
+        "outstanding",
+        "incomplete",
+        "not received"
+      ]
+    ],
+    "guide": "Filter Purchases by Ordered and select Export.\nRepeat for Partially received to include open lines."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["scan into cart"],
+    "helpTerms": [
+      ["scan", "scanner", "scanning"],
+      ["cart", "basket", "new sale", "bill"],
+      ["item", "items", "product", "products", "barcode"]
+    ],
+    "guide": "In New Sale, click the item search box.\nScan the barcode and check the cart quantity."
+  },
+  {
+    "page": "items",
+    "aliases": ["barcode conflict"],
+    "helpTerms": [
+      ["barcode", "barcodes"],
+      ["duplicate", "duplicates", "two", "multiple", "same", "shared"],
+      ["fix", "correct", "resolve", "remove", "change"]
+    ],
+    "guide": "In Items, check both labels against the products.\nFix Barcode under Codes & variants and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Check both products in Items against their labels.\nAsk someone with item edit access to correct the barcode."
+  },
+  {
+    "page": "items",
+    "aliases": ["weighed products"],
+    "helpTerms": [
+      ["weight", "weighing scale", "weighed", "weigh"],
+      ["charge", "charging", "sell", "selling", "price", "pricing", "set up", "enable"]
+    ],
+    "guide": "Items → Stock & pricing. Set the unit and price.\nEnable Weighing scale and save. Missing? Ask your admin.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item edit access to set up weight pricing.\nConfirm the unit and selling price with them."
+  },
+  {
+    "page": "items",
+    "aliases": ["item photo editing"],
+    "helpTerms": [
+      ["product", "products", "item", "items"],
+      ["photo", "photos", "image", "images", "picture", "pictures"],
+      ["change", "update", "replace", "upload", "edit", "add"]
+    ],
+    "guide": "In Items, edit the product → Photos & details.\nChoose the new image, check the preview and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "You can view products in Items.\nAsk someone with item edit access to update the photo."
+  },
+  {
+    "page": "items",
+    "aliases": ["catalog price export"],
+    "helpTerms": [
+      ["product", "products", "item", "items", "catalog"],
+      ["price", "prices", "pricing"],
+      ["export", "exported", "download", "csv"]
+    ],
+    "guide": "Items → Export → Everything matching the filter.\nThe CSV includes selling prices."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["parked receipt guidance"],
+    "guide": "A parked bill has no paid receipt yet. Find it under New Sale → Parked.\nFor a paid receipt, resume the sale and print after payment."
+  },
+  {
+    "page": "sales",
+    "aliases": ["paid receipt guidance"],
+    "guide": "Open Sales History and find the paid bill by number or date.\nCheck the total, then choose Print on that bill."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt paper format"],
+    "guide": "Open Core Settings → Print → Sales receipts.\nChoose Paper size to match the loaded roll or sheet, then save."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["walk in billing"],
+    "guide": "Yes. For a paid sale, use the outlet’s default Walk-in customer in New Sale.\nChoose a saved customer if they will owe a balance."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["cash change directions"],
+    "guide": "In New Sale → Pay, enter the cash received under Tender.\nReturn balance shows how much change to give back."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["partial sale payment"],
+    "guide": "In New Sale, choose the customer and open Pay.\nEnter only what they paid in Pay amount. Check Due before saving."
+  },
+  {
     "page": "sales",
     "aliases": ["credit card receipts"],
     "guide": "Open Sales History for the period.\nCheck for Credit Card payments, including split bills."
@@ -103,6 +243,39 @@
     "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
   },
   {
+    "page": "settings/taxmodule",
+    "aliases": ["new item tax defaults"],
+    "guide": "Open Settings → Tax → General → Tax Defaults.\nTurn on “Apply a default tax rate to new items”, choose the rate and select Save."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch currency guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nSelect Currency, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to change the outlet currency."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch timezone guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nSelect Time Zone, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to change the outlet time zone."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch address guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nUpdate Address or Printing Address for receipts, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to update the outlet address."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch creation guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and select New.\nEnter the outlet details, check the time zone, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to add a branch."
+  },
+  {
     "page": "branches",
     "aliases": ["branch upi setup"],
     "actionAccess": [["branch", "write"]],
@@ -151,6 +324,18 @@
     "directions": "Open Invoices and select the invoice to see its payments.",
     "aliases": ["invoice payment", "collect invoice payment", "record payment against invoice"],
     "guide": "Open the outstanding invoice and choose Record payment. Enter the amount received, select the payment method and confirm. In AI Assist, give the invoice number, amount and payment method. Check the remaining balance before confirming. Retry the same payment request if its result is uncertain."
+  },
+  {
+    "page": "customers",
+    "aliases": ["customer phone editing"],
+    "actionAccess": [["customer", "write"]],
+    "readOnlyGuide": "Open Customers and find the right customer.\nAsk someone with edit access to update Phone.",
+    "guide": "Open Customers, find the customer and choose Edit.\nUpdate Phone and select Save."
+  },
+  {
+    "page": "customers",
+    "aliases": ["customer list export"],
+    "guide": "Open Customers and select Export.\nChoose This page or Everything matching the filter."
   },
   {
     "page": "customers/new",

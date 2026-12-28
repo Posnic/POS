@@ -240,7 +240,9 @@ function paymentCustomer(sale) {
 
 async function saleDebit(transactions, saleKey, customerId) {
   const rows = await transactions
-    .find(saleKey, { projection: { customer_id: 1, type: 1 } })
+    .find(saleKey, {
+      projection: { customer_id: 1, type: 1, pending: 1, amount: 1, sale_total: 1 },
+    })
     .limit(2)
     .toArray();
   if (
@@ -273,6 +275,76 @@ async function paymentReviewIssue(sale) {
 }
 
 async function recordPayment(invoice, payment = {}, context = {}) {
+  return collect(invoice, payment, context, false);
+}
+
+// Imported credit sales have an original debit but may have no invoice.
+// Reuse the payment journal, drawer and recovery path without issuing an invoice.
+async function recordCreditPayment(saleId, payment, context) {
+  if (
+    !payment ||
+    !validPaymentRequestId(payment.request_id) ||
+    ![saleId, context.branchId, context.licenseId, context.userId, payment.customer_id].every(
+      (id) => ObjectId.isValid(String(id))
+    )
+  )
+    return { status: false, message: 'Check the credit sale and customer.' };
+  const filter = {
+    branch_id: new ObjectId(String(context.branchId)),
+    license: new ObjectId(String(context.licenseId)),
+    customer_id: new ObjectId(String(payment.customer_id)),
+    source_invoice_id: null,
+    'external_sale.paymentBasis': 'customer-credit',
+    'external_sale.creditCustomerId': String(payment.customer_id),
+    payment_mode: 'Credit',
+    sale_process: 'Add',
+    del_status: 0,
+    items_return_total: 0,
+    wallet_settlement: null,
+    is_deleted: { $ne: true },
+  };
+  if (payment.resume === true) {
+    // Resume only a committed claim. Never take a second payment on recovery.
+    const sale = await loadSale(saleId, filter);
+    const pending = sale?.invoice_payment_receipts?.find(
+      (entry) => entry.requestId === payment.request_id
+    );
+    if (!pending?.directCredit || sale.invoice_payment_pending !== pending.requestId)
+      return { status: false, message: 'Refresh the receipt to check the payment.' };
+    return collect(
+      { sale_id: saleId },
+      { ...pending.input, request_id: pending.requestId },
+      { ...context, counterPayment: true, paymentClaimFilter: filter, resumeOnly: true },
+      true
+    );
+  }
+  if (
+    !Number.isFinite(payment.amount) ||
+    payment.amount <= 0 ||
+    round2(payment.amount) !== payment.amount ||
+    !Number.isFinite(payment.expected_balance) ||
+    payment.expected_balance <= 0 ||
+    !Number.isSafeInteger(payment.payment_revision) ||
+    payment.payment_revision < 0 ||
+    !['Bank transfer', 'Cash', 'Card', 'Cheque', 'UPI', 'Other'].includes(payment.method) ||
+    (payment.reference !== undefined &&
+      (typeof payment.reference !== 'string' || payment.reference.length > 80))
+  )
+    return { status: false, message: 'Review the customer, balance and amount received.' };
+  return collect(
+    { sale_id: saleId },
+    { ...payment, register_id: payment.register_id ?? null },
+    {
+      ...context,
+      counterPayment: true,
+      reviewedBalance: payment.expected_balance,
+      paymentClaimFilter: filter,
+    },
+    true
+  );
+}
+
+async function collect(invoice, payment, context, direct) {
   if (!invoice || !invoice.sale_id) {
     return { status: false, data: null, message: 'Issue the invoice first' };
   }
@@ -296,7 +368,11 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   }
   const db = await BaseModel.getDb();
   const sales = db.collection('sales');
-  const sale = await loadInvoiceSale(invoice.sale_id, invoice._id, context);
+  const sale = direct
+    ? await loadSale(invoice.sale_id, context.paymentClaimFilter)
+    : await loadInvoiceSale(invoice.sale_id, invoice._id, context);
+  if (direct && !sale)
+    return { status: false, message: 'This credit sale is unavailable. Refresh Sales History.' };
   if (!sale) return { status: false, message: 'The sale behind this invoice was not found' };
   if (context.reviewedIdentity && paymentIdentity(sale, invoice) !== context.reviewedIdentity)
     throw Object.assign(new Error('The invoice or customer changed. Review the payment again.'), {
@@ -337,15 +413,18 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       };
     }
   } else {
+    if (direct && context.resumeOnly)
+      return { status: false, message: 'Refresh the receipt to check the payment.' };
     if (sale.invoice_payment_pending) {
       const pending = sale.invoice_payment_receipts?.find(
         (row) => row.requestId === sale.invoice_payment_pending
       );
       if (!pending) return { status: false, message: 'The pending payment needs reconciliation' };
-      const recovered = await recordPayment(
+      const recovered = await collect(
         invoice,
         { ...pending.input, request_id: pending.requestId },
-        context
+        context,
+        direct
       );
       if (!recovered.status) return recovered;
       return {
@@ -382,8 +461,38 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     if (error) return { status: false, message: error };
     const balance = round2(before.balance - amount);
     const debit = customerId ? await saleDebit(transactions, saleKey, customerId) : null;
+    if (direct) {
+      if (
+        !debit ||
+        debit.pending !== before.balance ||
+        debit.amount !== before.paid_amount ||
+        debit.sale_total !== before.total
+      )
+        ledgerConflict();
+      if (
+        await db
+          .collection('invoices')
+          .findOne(
+            { ...scope, sale_id: { $in: [sale._id, String(sale._id)] } },
+            { projection: { _id: 1 } }
+          )
+      )
+        return { status: false, message: 'Record this payment on the linked invoice.' };
+      const customer = await db.collection('customers').findOne(
+        {
+          _id: customerId,
+          license: sale.license,
+          $or: [{ branch_id: sale.branch_id }, { 'branch_access.branch_id': sale.branch_id }],
+          is_deleted: { $ne: true },
+          del_status: { $nin: [1, '1', true] },
+        },
+        { projection: { _id: 1 } }
+      );
+      if (!customer) return { status: false, message: 'Check the customer assigned to this sale.' };
+    }
     entry = {
       customerId,
+      ...(direct ? { directCredit: true } : {}),
       existingDebit: !!debit,
       requestId,
       input: normalized,
@@ -421,6 +530,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       {
         $set: {
           partial_balance: round2(before.paid_amount + amount),
+          ...(sale.external_sale?.paymentBasis === 'customer-credit'
+            ? { paid_amount: round2(before.paid_amount + amount) }
+            : {}),
           payment_pending: balance,
           payment_status: balance > 0 ? 'Partialy Paid' : 'Paid',
           updated_date: entry.date,
@@ -444,7 +556,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
         projection: { 'invoice_payment_receipts.requestId': 1 },
       });
       if (current?.invoice_payment_receipts?.some((row) => row.requestId === requestId)) {
-        return recordPayment(invoice, { ...payment, request_id: requestId }, context);
+        return collect(invoice, { ...payment, request_id: requestId }, context, direct);
       }
       return {
         status: false,
@@ -509,8 +621,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     )
       ledgerConflict();
     const description =
-      'Invoice ' +
-      (invoice.invoice_id || '') +
+      (direct
+        ? 'Order ' + (sale.external_sale.sourceOrder?.reference || sale.sales_id)
+        : 'Invoice ' + (invoice.invoice_id || '')) +
       (pendingAfter > 0 ? ' part payment' : ' paid') +
       (method ? ' - ' + method : '') +
       (reference ? ' (' + reference + ')' : '');
@@ -534,7 +647,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
           created_date: now,
           updated_date: now,
           license: sale.license,
-          invoice_id: invoice._id,
+          ...(direct ? { credit_sale_id: sale._id } : { invoice_id: invoice._id }),
         },
       },
       { upsert: true }
@@ -564,16 +677,19 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       );
   }
 
-  const InvoiceRepository = require('../repositories/invoice.repository');
-  const repo = new InvoiceRepository();
-  const recorded = await repo.recordPayment(
-    String(invoice._id),
-    { request_id: requestId, amount, method, reference, note, date: now, by: userName },
-    context
-  );
-  if (!recorded.status) throw new Error(recorded.message);
-  const synced = await syncSale(sale._id, { invoiceId: String(invoice._id), context });
-  if (!synced.synced) throw new Error(synced.message);
+  let synced;
+  if (!direct) {
+    const InvoiceRepository = require('../repositories/invoice.repository');
+    const repo = new InvoiceRepository();
+    const recorded = await repo.recordPayment(
+      String(invoice._id),
+      { request_id: requestId, amount, method, reference, note, date: now, by: userName },
+      context
+    );
+    if (!recorded.status) throw new Error(recorded.message);
+    synced = await syncSale(sale._id, { invoiceId: String(invoice._id), context });
+    if (!synced.synced) throw new Error(synced.message);
+  }
   await sales.updateOne(
     { ...identity, invoice_payment_pending: requestId },
     { $unset: { invoice_payment_pending: '' } }
@@ -584,11 +700,11 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const word = pendingAfter > 0 ? 'partial' : 'paid';
   return {
     status: true,
-    data: { amount, balance: pendingAfter, ...(synced.data || {}) },
+    data: { amount, balance: pendingAfter, ...(synced?.data || {}) },
     message:
       'Payment of ' +
       amount.toFixed(2) +
-      ' recorded - invoice ' +
+      (direct ? ' recorded - sale ' : ' recorded - invoice ') +
       (word === 'partial' ? 'partially paid, ' + pendingAfter.toFixed(2) + ' still due' : word),
   };
 }
@@ -604,5 +720,6 @@ module.exports = {
   afterSaleSaved,
   afterSaleSettled,
   recordPayment,
+  recordCreditPayment,
   _round2: round2,
 };

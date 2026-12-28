@@ -1775,6 +1775,32 @@ class SalesRepository {
         }
       }
 
+      // Older extension credit receipts used the partial label even before collection.
+      // Derive the display from the remaining balance without rewriting the ledger.
+      if (
+        saleDoc.external_sale?.paymentBasis === 'customer-credit' &&
+        /^(unpaid|partial[l]?y paid|paid)$/i.test(saleDoc.payment_status) &&
+        Number.isFinite(saleDoc.payment_pending) &&
+        Number.isFinite(saleDoc.sales_total) &&
+        saleDoc.payment_pending >= 0 &&
+        saleDoc.payment_pending <= saleDoc.sales_total
+      ) {
+        if (
+          saleDoc.invoice_payment_pending &&
+          saleDoc.invoice_payment_receipts?.some(
+            (entry) => entry.directCredit && entry.requestId === saleDoc.invoice_payment_pending
+          )
+        )
+          normalized.credit_payment_resume = saleDoc.invoice_payment_pending;
+        normalized.credit_payment_revision = saleDoc.invoice_payment_receipts?.length || 0;
+        const due = saleDoc.payment_pending;
+        normalized.paid_amount = Math.round((saleDoc.sales_total - due) * 100) / 100;
+        normalized.payment_status =
+          due === 0 ? 'Paid' : normalized.paid_amount > 0 ? 'Partialy Paid' : 'Unpaid';
+        if (normalized.status === saleDoc.payment_status)
+          normalized.status = normalized.payment_status;
+      }
+
       normalized.restaurant_details = require('../helpers/restaurant-sale-details')(
         saleDoc,
         BaseModel.currentTimeZone

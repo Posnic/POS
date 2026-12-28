@@ -22942,6 +22942,51 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/registers/counterMessages": {
+      "get": {
+        "summary": "counterMessages",
+        "operationId": "get_registers_counterMessages",
+        "tags": [
+          "Registers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "post": {
+        "summary": "counterMessages",
+        "operationId": "post_registers_counterMessages",
+        "tags": [
+          "Registers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/registers/getDataChanges": {
       "get": {
         "summary": "getDataChanges",
@@ -25172,6 +25217,40 @@
         "operationId": "post_sales_voiceIntent",
         "tags": [
           "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales/credit-collection/{id}": {
+      "post": {
+        "summary": "collectCredit",
+        "operationId": "post_sales_credit_collection_id",
+        "tags": [
+          "Sales"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -32263,6 +32342,56 @@
           },
           "500": {
             "description": "Server error"
+          }
+        }
+      }
+    },
+    "/users/offline-branch-request": {
+      "post": {
+        "summary": "Request offline access to another branch from a managed till",
+        "operationId": "post_users_offline_branch_request",
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Offline requests unavailable on this till or invalid JSON input"
+          },
+          "409": {
+            "description": "Check the branch name, till readiness and outstanding requests"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Queue a branch name for the owner to review. The request leaves current access unchanged. A successful response does not confirm that a branch exists or grant access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "label"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                }
+              }
+            }
           }
         }
       }

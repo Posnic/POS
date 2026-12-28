@@ -12,10 +12,18 @@ test('extension update UI checks published versions and queues one update withou
       window.$=selector=>({hide(){document.querySelectorAll(selector).forEach(n=>n.style.display='none');},show(){document.querySelectorAll(selector).forEach(n=>n.style.display='block');}});
       window.PosnicPro={i18n:{t:(key,fallback)=>fallback},HideSideBarModal(){},local:{get:()=>branch},request(p,done,fail){
         if(p.url.endsWith('/installation/status'))done({available:true,busy:!!pending,pending});
-        else if(p.url.endsWith('/installation/updates')){
-          if(p.method==='POST'){updates++;pending={id:'example.deliveries',version:'1.1.0'};done({restartRequired:true});}
+        else if(p.url.endsWith('/installation/activate')){
+          window.activation=JSON.parse(p.data);pending={id:activation.id,version:activation.version};done({restartRequired:true});
+        }else if(p.url.endsWith('/installation/updates')){
+          if(p.method==='POST' && window.needsReview){
+            done({id:'example.deliveries',version:'1.1.0',packageDigest:'signed',accessRevision:3,
+              accessReview:{digest:'policy',permissions:[
+                {id:'state.read',label:'Read records',required:true,purpose:'Show records.'},
+                {id:'state.write',label:'Edit records',required:false,purpose:'Update records.'}
+              ]}});
+          }else if(p.method==='POST'){updates++;pending={id:'example.deliveries',version:'1.1.0'};done({restartRequired:true});}
           else {checks++;if(failUpdates)fail({responseJSON:{error:{message:'Offline'}}});else done({updates:[{id:'example.deliveries',currentVersion:'1.0.0',version:'1.1.0',compatible:true},{id:'example.accounts',currentVersion:'1.0.0',version:'2.0.0',compatible:false}]});}
-        }else done({canManage:manage,extensions:[{id:'example.deliveries',displayName:'Deliveries',version:'1.0.0',enabled:true},{id:'example.accounts',displayName:'Accounts',version:'1.0.0',enabled:true}]});
+        }else done({canManage:manage,extensions:window.testExtensions || [{id:'example.deliveries',displayName:'Deliveries',version:'1.0.0',enabled:true},{id:'example.accounts',displayName:'Accounts',version:'1.0.0',enabled:true}]});
       }};
     });
     await page.addScriptTag({path:path.resolve('frontend/static/script/js/modules/js/extensions.js')});
@@ -35,6 +43,17 @@ test('extension update UI checks published versions and queues one update withou
     await page.getByText(/is ready to install. Finish any open sale/).waitFor();
     assert.equal(await page.evaluate(()=>updates),1);
     assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),0);
+    await page.evaluate(()=>{pending=null;window.needsReview=true;return PosnicPro.extensions.showDataTablePage('installation');});
+    await page.getByRole('button',{name:'Update',exact:true}).click();
+    const apply=page.getByRole('button',{name:'Apply on next restart',exact:true});
+    await apply.waitFor({timeout:5000});
+    assert.equal(await page.evaluate(()=>pending),null);
+    assert.ok(await page.getByRole('checkbox',{name:/Read records/}).isDisabled());
+    assert.equal(await page.getByRole('checkbox',{name:/Edit records/}).isChecked(),false);
+    if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'review.png'),fullPage:true});
+    await apply.click();
+    await page.getByText(/is ready to install/).waitFor({timeout:5000});
+    assert.deepEqual(await page.evaluate(()=>activation.approval),{packageDigest:'signed',policyDigest:'policy',expectedRevision:3,permissions:['state.read']});
     await page.evaluate(()=>{pending=null;failUpdates=true;return PosnicPro.extensions.showDataTablePage();});
     await page.getByText(/Unable to check updates/).waitFor();
     assert.equal(await page.getByRole('link',{name:'Deliveries · 1.0.0'}).count(),1);
@@ -42,5 +61,11 @@ test('extension update UI checks published versions and queues one update withou
     await page.evaluate(()=>{manage=false;return PosnicPro.extensions.showDataTablePage();});
     assert.equal(await page.evaluate(()=>window.checks),checks,'restricted staff must not query management updates');
     assert.equal(await page.getByRole('button',{name:'View updates',exact:true}).count(),0);
+    await page.evaluate(()=>{manage=true;window.testExtensions=[];return PosnicPro.extensions.showDataTablePage();});
+    assert.equal(await page.evaluate(()=>window.checks),checks,'empty shop must skip the feed');
+    assert.ok(await page.getByText('No extensions are enabled for this shop.').isVisible());
+    assert.equal(await page.getByText(/Unable to check updates/).count(),0);
+    await page.evaluate(()=>{window.testExtensions=[{id:'example.removed',displayName:'Removed app',version:'1.0.0',installed:false,enabled:false}];return PosnicPro.extensions.showDataTablePage();});
+    assert.equal(await page.evaluate(()=>window.checks),checks,'removed packages must skip the feed');
   }finally{await browser.close();}
 });

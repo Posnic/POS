@@ -11,6 +11,7 @@ const mockItemRepositoryInstance = {
   findItemById: jest.fn(),
   updateStock: jest.fn(),
   deductStockIfAvailable: jest.fn(),
+  restoreReservation: jest.fn(),
 };
 jest.mock('../../../src/repositories/item.repository', () =>
   jest.fn(() => mockItemRepositoryInstance)
@@ -1721,6 +1722,7 @@ describe('SalesService', () => {
 
     test('a close winning before insert refuses checkout and never creates an invoice', async () => {
       mockRegisterRepositoryInstance.reserveCheckout.mockResolvedValueOnce(null);
+      mockItemRepositoryInstance.restoreReservation.mockResolvedValueOnce(true);
       const result = await salesService.processSale(
         makeSaleData({ register_id: 'reg001' }),
         '',
@@ -1728,6 +1730,12 @@ describe('SalesService', () => {
         makeContext()
       );
       expect(result.status).toBe(false);
+      expect(result.stockUncertain).toBeUndefined();
+      expect(mockItemRepositoryInstance.restoreReservation).toHaveBeenCalledTimes(1);
+      expect(mockItemRepositoryInstance.restoreReservation).toHaveBeenCalledWith(
+        expect.anything(),
+        2
+      );
       expect(salesRepository.createSaleUnique).not.toHaveBeenCalled();
     });
 

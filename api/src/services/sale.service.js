@@ -2299,7 +2299,9 @@ const processSale = async (
             message:
               'Checkout could not be verified. Check inventory and Sales History before retrying.',
           };
-        if (assistPosting) {
+        // Access can change after stock deduction. Restore every known debit
+        // even if one product disappeared while the cashier was paying.
+        if (assistPosting || error.registerChanged) {
           if (!(await releaseReservations()))
             return {
               status: false,
@@ -2307,7 +2309,7 @@ const processSale = async (
               message:
                 'Stock release could not be verified. Check inventory and Sales History before retrying.',
             };
-          if (error.name === 'MongoServerError' && error.code === 121)
+          if (assistPosting && error.name === 'MongoServerError' && error.code === 121)
             return {
               status: false,
               billRejected: true,

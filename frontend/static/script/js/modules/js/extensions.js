@@ -221,7 +221,14 @@
               update.disabled = true;
               title.textContent = 'Downloading and verifying ' + item.id + '… Keep POSNIC open.';
               try {
-                await request('/installation/updates', {id:item.id});
+                var staged = await request('/installation/updates', {id:item.id});
+                current();
+                if (staged && staged.accessReview) {
+                  title.textContent = (item.displayName || item.id) + ' · ' + staged.version;
+                  reviewAccess(staged, row, update);
+                  update.focus();
+                  return;
+                }
                 if (run === generation) await PosnicPro.extensions.showDataTablePage('installation');
               } catch (error) { title.textContent = error.message; update.disabled = false; }
             };
@@ -293,6 +300,67 @@
           "The shop changed. Reopen Extensions before installing.",
         );
     }
+    function reviewAccess(staged, panel, apply) {
+      if (!staged.accessReview || !Array.isArray(staged.accessReview.permissions))
+        throw new Error("This package needs an access declaration. Ask its publisher for an updated package.");
+      var permissionPanel = document.createElement("fieldset");
+      permissionPanel.className = "border rounded p-3 my-3";
+      var legend = document.createElement("legend");
+      legend.textContent = "Access for this shop";
+      legend.className = "h6";
+      permissionPanel.append(legend);
+      var choices = staged.accessReview.permissions.map(function (permission) {
+        var label = document.createElement("label");
+        label.className = "d-block mb-2";
+        var checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = permission.required === true;
+        checkbox.disabled = permission.required === true;
+        checkbox.className = "mr-2";
+        label.append(checkbox, document.createTextNode(permission.label + (permission.required ? " (required)" : "")));
+        var purpose = document.createElement("small");
+        purpose.className = "d-block text-muted";
+        purpose.textContent = permission.purpose;
+        label.append(purpose);
+        permissionPanel.append(label);
+        return { id: permission.id, checkbox: checkbox };
+      });
+      (staged.accessReview.destinations || []).forEach(function (destination) {
+        var text = document.createElement("p");
+        text.className = "small mb-1";
+        text.textContent = destination.origin + " — " + destination.purpose;
+        permissionPanel.append(text);
+      });
+      panel.insertBefore(permissionPanel, apply);
+      note.textContent =
+        "Verified: " +
+        staged.id +
+        " · " +
+        staged.version +
+        ". Apply this version to the current shop on the next restart?";
+      apply.textContent = "Apply on next restart";
+      apply.disabled = false;
+      apply.onclick = async function () {
+        try {
+          current();
+          apply.disabled = true;
+          await request("/installation/activate", {
+            id: staged.id,
+            version: staged.version,
+            approval: {
+              packageDigest: staged.packageDigest,
+              policyDigest: staged.accessReview.digest,
+              expectedRevision: staged.accessRevision,
+              permissions: choices.filter(function (choice) { return choice.checkbox.checked; }).map(function (choice) { return choice.id; }),
+            },
+          });
+          if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
+        } catch (error) {
+          note.textContent = error.message;
+          apply.disabled = false;
+        }
+      };
+    }
     review.onclick = async function () {
       try {
         current();
@@ -326,65 +394,7 @@
           );
         });
         current();
-        if (!staged.accessReview || !Array.isArray(staged.accessReview.permissions))
-          throw new Error("This package needs an access declaration. Ask its publisher for an updated package.");
-        var permissionPanel = document.createElement("fieldset");
-        permissionPanel.className = "border rounded p-3 my-3";
-        var legend = document.createElement("legend");
-        legend.textContent = "Access for this shop";
-        legend.className = "h6";
-        permissionPanel.append(legend);
-        var choices = staged.accessReview.permissions.map(function (permission) {
-          var label = document.createElement("label");
-          label.className = "d-block mb-2";
-          var checkbox = document.createElement("input");
-          checkbox.type = "checkbox";
-          checkbox.checked = permission.required === true;
-          checkbox.disabled = permission.required === true;
-          checkbox.className = "mr-2";
-          label.append(checkbox, document.createTextNode(permission.label + (permission.required ? " (required)" : "")));
-          var purpose = document.createElement("small");
-          purpose.className = "d-block text-muted";
-          purpose.textContent = permission.purpose;
-          label.append(purpose);
-          permissionPanel.append(label);
-          return { id: permission.id, checkbox: checkbox };
-        });
-        (staged.accessReview.destinations || []).forEach(function (destination) {
-          var text = document.createElement("p");
-          text.className = "small mb-1";
-          text.textContent = destination.origin + " — " + destination.purpose;
-          permissionPanel.append(text);
-        });
-        manual.insertBefore(permissionPanel, review);
-        note.textContent =
-          "Verified: " +
-          staged.id +
-          " · " +
-          staged.version +
-          ". Apply this version to the current shop on the next restart?";
-        review.textContent = "Apply on next restart";
-        review.disabled = false;
-        review.onclick = async function () {
-          try {
-            current();
-            review.disabled = true;
-            await request("/installation/activate", {
-              id: staged.id,
-              version: staged.version,
-              approval: {
-                packageDigest: staged.packageDigest,
-                policyDigest: staged.accessReview.digest,
-                expectedRevision: staged.accessRevision,
-                permissions: choices.filter(function (choice) { return choice.checkbox.checked; }).map(function (choice) { return choice.id; }),
-              },
-            });
-            if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
-          } catch (error) {
-            note.textContent = error.message;
-            review.disabled = false;
-          }
-        };
+        reviewAccess(staged, manual, review);
       } catch (error) {
         note.textContent = error.message;
         review.textContent = "Verify package";
@@ -667,7 +677,7 @@
         state.onchange = renderInstalled;
         search.oninput = renderInstalled;
         renderInstalled();
-        if (data.canManage) {
+        if (data.canManage && data.extensions.some(item => item.installed !== false)) {
           var updateNotice = document.createElement('div');
           updateNotice.className = 'alert alert-light border';
           updateNotice.setAttribute('role', 'status');
