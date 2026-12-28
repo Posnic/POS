@@ -82975,6 +82975,7 @@ test('Catalog guide concepts resolve paraphrases without starting an edit or sal
     assert.equal(data.intent,'help',question);
     assert.match(data.answer,expected);
     assert.equal(data.answer.split('\n').length,2);
+    assert.ok(data.answer.split('\n').every(line=>line.length<=60));
     assert.ok(!data.proposal&&!data.action&&!data.cash_review&&!data.item_review);
   }
   const viewer={usertype:'staff',access:{item:{read:true,write:false},sales:{write:false}}};
