@@ -315,6 +315,10 @@ module.exports=async(page,{db},reload=false)=>{
                 assert.ok(await page.$('#collect-held:disabled'));
                 assert.match(await page.$eval('#held-change',el=>el.innerText),/10.00/);
                 await snap('short');
+                await require('./denominations.cjs').checkKeys(page,'#held-given','#held-count');
+                assert.equal(attempts,1);
+                await page.keyboard.type('30');
+                assert.ok(await page.$('#held-count:not([open])'));
                 await page.keyboard.press('Tab');
                 assert.ok(await page.$('#held-count summary:focus'));
                 await page.keyboard.press('Enter');

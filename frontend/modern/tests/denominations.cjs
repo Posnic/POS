@@ -30,8 +30,8 @@ module.exports=async function count(page,db){
     assert.equal(await db.collection('sales').countDocuments(),0);
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
-    await press('F9');await tab('#cash-count summary');
-    await press('Enter');
+    await press('F9');
+    await module.exports.checkKeys(page,'#cash-given','#cash-count');
     await wait('#cash-count input');
     assert.deepEqual(await page.$$eval('#cash-count input',inputs=>inputs.map(i=>Number(i.dataset.minor)/100)),
         [500,200,100,50,20,10,5,2,1]);
@@ -127,4 +127,46 @@ module.exports=async function count(page,db){
     assert.equal(payments,1);
     assert.equal(Number((await db.collection('sales').findOne()).multi_payment.Cash),40);
     console.log('12 denominations, scope, retry, delayed focus, invalid count and committed cash passed');
+};
+
+module.exports.checkKeys=async(page,given,group)=>{
+    const press=key=>page.keyboard.press(key);
+    const count=group+' input';
+    const active=()=>page.evaluate(()=>document.activeElement.dataset.minor);
+    await page.focus(given);
+    await press('ArrowDown');
+    await page.waitForSelector(count+':focus',{visible:true,timeout:12000});
+    const [first,second]=await page.$$eval(count,nodes=>nodes.map(n=>n.dataset.minor));
+    assert.equal(await active(),first);
+    const rtl=await page.$eval(group,el=>getComputedStyle(el).direction==='rtl');
+    await press(rtl?'ArrowLeft':'ArrowRight');
+    assert.equal(await active(),second);
+    await press(rtl?'ArrowRight':'ArrowLeft');
+    assert.equal(await active(),first);
+    await press('ArrowDown');
+    assert.notEqual(await active(),first);
+    await press('ArrowUp');
+    assert.equal(await active(),first);
+    await page.keyboard.down('NumpadAdd');
+    await page.keyboard.down('NumpadAdd');
+    await page.keyboard.up('NumpadAdd');
+    assert.equal(await page.$eval(count,n=>n.value),'1');
+    await press('+');
+    assert.equal(await page.$eval(count,n=>n.value),'2');
+    await press('NumpadSubtract');
+    assert.equal(await page.$eval(count,n=>n.value),'1');
+    await press('-');await press('-');
+    assert.equal(await page.$eval(count,n=>n.value),'0');
+    await page.keyboard.type('12');
+    await press('ArrowLeft');
+    assert.equal(await active(),first);
+    assert.equal(await page.$eval(count,n=>n.selectionStart),1);
+    await press(rtl?'Home':'End');
+    await press(rtl?'ArrowLeft':'ArrowRight');
+    assert.equal(await active(),second);
+    await press(rtl?'ArrowRight':'ArrowLeft');
+    await press('0');
+    await press('ArrowUp');
+    assert.ok(await page.$(given+':focus'));
+    console.log('One key to count, visual arrows, +/- and numpad, no repeated increment, return to cash');
 };

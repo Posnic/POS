@@ -1,6 +1,8 @@
 .modern-sale:not(.keyboard-sale) :is(.kb-scan-key,.kb-cols,.kb-last,.kb-code,.kb-amount,.kb-line,.kb-tools,.kb-foot){display:none}
 .modern-sale:not(.keyboard-sale) .search>.kb-last{padding-block-start:8px;gap:8px}
 .modern-sale :is(#cash-count,#held-count) summary,.modern-sale .kb-extra summary{cursor:pointer;padding:10px;font-weight:600}
+.modern-sale :is(#cash-count,#held-count) summary::after{content:'↓';display:inline-block;direction:ltr;margin-inline:.45em;padding:0 .4em;border:1px solid currentColor;border-radius:4px;font:inherit;font-size:.875em}
+.modern-sale :is(#cash-count,#held-count)[open] summary::after{content:'↔ ↑ ↓  + −'}
 .modern-sale :is(#cash-count,#held-count) fieldset{border:0;padding:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
 .modern-sale :is(#cash-count,#held-count) fieldset label{display:grid;gap:3px;font-size:.9em}
 .modern-sale :is(#cash-count,#held-count) input{width:100%;padding:6px;scroll-margin-block:8px}

@@ -589,6 +589,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
     status.textContent=loading;
     fields.before(status);
     fields.setAttribute('aria-label',summary.textContent);
+    given.setAttribute('aria-keyshortcuts','ArrowDown');
     let updating=false, generation=0;
     function reset(){
         generation++;
@@ -632,6 +633,8 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
             label.textContent=money(minor/scaleMoney);
             const input=document.createElement('input');
             input.inputMode='numeric';
+            // Only the digits run left to right. The grid follows the locale.
+            input.dir='ltr';
             input.placeholder='0';
             input.dataset.minor=minor;
             label.append(input);
@@ -639,14 +642,64 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog,
         }
         if(waiting && !given.disabled)fields.querySelector('input').focus();
     }
+    on(given,'keydown',event=>{
+        if(event.defaultPrevented || event.key!=='ArrowDown' || event.isComposing || event.altKey ||
+            event.ctrlKey || event.metaKey || event.shiftKey || given.disabled)return;
+        event.preventDefault();
+        if(event.repeat)return;
+        details.open=true;
+        const target=firstInvalid() || fields.querySelector('input') || status.querySelector('button') || status;
+        target.focus();
+        if(target.tagName==='INPUT')target.select();
+    });
     on(details,'toggle',()=>{
         if(!details.open){ generation++; return; }
         if(!fields.childElementCount)void populate();
     });
     const firstInvalid=()=>fields.querySelector('input[aria-invalid=true]');
     on(fields,'keydown',event=>{
-        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
-            event.metaKey || event.shiftKey)return;
+        const input=event.target;
+        if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+            (event.shiftKey && event.key!=='+') || given.disabled || input.tagName!=='INPUT')return;
+        const key=event.key;
+        if(key==='+' || key==='-' || key==='−'){
+            event.preventDefault();
+            if(event.repeat)return;
+            const current=amounts.parse(input.value.trim() || '0');
+            if(current===null || current%scaleMoney || current<0 || current/scaleMoney>99999){
+                input.select();
+                return;
+            }
+            const next=current/scaleMoney+(key==='+'?1:-1);
+            if(next<0 || next>99999)return;
+            input.value=String(next);
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+            input.select();
+            return;
+        }
+        if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(key)){
+            const vertical=key==='ArrowUp' || key==='ArrowDown';
+            // Keep normal text editing until the caret reaches the edge.
+            if(!vertical && input.value && (input.selectionStart!==0 || input.selectionEnd!==input.value.length)){
+                const edge=key==='ArrowRight'?input.value.length:0;
+                if(input.selectionStart!==edge || input.selectionEnd!==edge)return;
+            }
+            event.preventDefault();
+            const rect=input.getBoundingClientRect();
+            const sign=key==='ArrowUp' || key==='ArrowLeft'?-1:1;
+            let closest, distance=Infinity;
+            for(const other of fields.elements){
+                const box=other.getBoundingClientRect();
+                const dx=box.left-rect.left, dy=box.top-rect.top;
+                if(vertical?Math.abs(dx)>1:Math.abs(dy)>1)continue;
+                const delta=sign*(vertical?dy:dx);
+                if(delta>1 && delta<distance){closest=other;distance=delta;}
+            }
+            if(closest){closest.focus();closest.select();}
+            else if(key==='ArrowUp')given.focus();
+            return;
+        }
+        if(key!=='Enter')return;
         event.preventDefault();
         if(event.repeat || given.disabled)return;
         const invalid=firstInvalid();
