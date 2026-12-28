@@ -227,12 +227,19 @@ module.exports=async(page,{db},reload=false)=>{
                         await page.focus('.salesBalanceAmount .change-pay-text');
                         await press('Enter');
                         await wait('#save_btn');
+                        const drawer='#infobar-settings-sidebar-tender-details';
+                        assert.equal(await page.$eval(drawer,el=>getComputedStyle(el).transitionDuration),'0s');
+                        assert.ok(await page.$eval('#save_btn',el=>{
+                            const b=el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+                        }));
                         await snap('corrected-tender');
                         await page.focus('#save_btn');
                         await press('Enter');
                         await page.waitForFunction(number=>Array.from(document.querySelectorAll('tr')).some(row=>
                             row.offsetWidth && row.innerText.includes(number) && row.innerText.includes('Paid')),
                             {timeout:30000},held.sales_id);
+                        assert.ok(await page.evaluate(()=>!document.querySelector('#infobar-settings-sidebar-tender-details')?.offsetWidth));
                         await snap('corrected-history');
                         const bill=await sales.findOne({_id:held._id});
                         assert.equal(await sales.countDocuments(),1);

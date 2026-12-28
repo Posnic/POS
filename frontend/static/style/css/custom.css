@@ -1012,6 +1012,14 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     overflow-wrap: anywhere;
 }
 #render_amount [id^="denom-btn-"] span { white-space: normal !important; }
+/* Keep amounts readable through dismissal. The shared drawer animates width
+   from zero, which collapses all three tender columns during checkout. */
+#infobar-settings-sidebar-tender-details {
+    transition: none !important;
+}
+#infobar-settings-sidebar-tender-details:not(.sidebarview) {
+    visibility: hidden;
+}
 #infobar-settings-sidebar-tender-details .offset-md-2:has(#Partial_amount) {
     margin-inline: 0;
     max-width: 100%;
