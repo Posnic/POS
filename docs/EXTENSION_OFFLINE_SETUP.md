@@ -144,3 +144,5 @@ Before enabling extensions again, resolve any missing signing key through a trus
 ### Local regression check
 
 Run `node --test tests/extension-startup-safety.test.cjs api/tests/extension-safe-sale.integration.cjs` from the POS root with API dependencies and an isolated MongoDB test binary. The test checks a paused loader, an unchanged interrupted request, a signed-in cashier, one paid sale after a duplicate submission and a single stock deduction. Repeat on an installed Windows till before rollout.
+
+Set `POSNIC_TEST_RECOVERY_CHECKOUT=1` to add keyboard checkout in a fresh test process. Supply `PLAYWRIGHT_MODULE` for local Chromium and optionally `POSNIC_TEST_EXTENSION_ELECTRON` for the isolated offscreen renderer. After the non-demo API check, the test enables demo mode for the keyboard sales page only in that process. It drops a successful cash response, checks the pending order and focused retry button, resubmits the same transaction, and reloads the till. Expect one additional paid bill, one stock movement and no pending order after reload. This test uses a synthetic cashier session and does not run a packaged Windows installation.
