@@ -115,7 +115,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         submit.textContent=action||'';
         back.textContent=['allocate','confirm'].includes(step)?words.back:close;
     }
-    const lineLabel=line=>line.unit?line.name+' · '+line.unit:line.name;
+    const lineLabel=line=>[line.name,line.unit,...(line.codes||[])].filter(Boolean).join(' · ');
     function summary(name,amount) {
         const row=add(area,'div','');
         add(row,'span',name).dir='auto';
@@ -174,6 +174,11 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             row.className='refund-line';
             row.dataset.line=line.key;
             const item=add(row,'span',line.name);
+            if(line.codes?.length){
+                const codes=add(item,'small','');
+                codes.className='refund-codes';
+                for(const code of line.codes)add(codes,'bdi',code);
+            }
             add(item,'small',number(line.quantity)+' '+(line.unit||'')+' · '+money(line.amount));
             const controls=add(row,'span','');
             const minus=add(controls,'button','−');

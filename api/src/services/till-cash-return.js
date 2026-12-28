@@ -134,6 +134,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     return rows.map((line) => ({
       key: key(line),
       name: line.item_name,
+      ...require('../helpers/receipt-picker').savedCodes(line),
       quantity: line.item_quantity,
       amount: line.total_amount,
     }));

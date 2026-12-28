@@ -1329,6 +1329,12 @@
 @media (min-width:761px) and (min-height:640px) {
     .modern-sale #receipt-picker[open] { display:flex; flex-direction:column; }
     .modern-sale #receipt-picker[open] > :not(ol) { flex-shrink:0; }
+    .modern-sale #receipt-picker > ol:has(> .pin-bill > button[aria-expanded=true]) { scroll-padding-block-start:25%; }
+    .modern-sale #receipt-picker > ol > .pin-bill > button[aria-expanded=true] {
+        position:sticky; inset-block-start:0; z-index:1;
+        /* Mask lines passing through the focus-ring gutter. */
+        box-shadow:0 0 0 9px var(--paper),0 9px 0 8px var(--paper);
+    }
     .modern-sale #receipt-picker > ol:not(:empty) {
         overflow:auto;
         min-height:9rem;
@@ -1571,6 +1577,10 @@
     .modern-sale :is(#refund,#resume-hold,#quote-browser,#invoice-browser) .line-finder output { grid-area: 2 / 1 / auto / -1; max-width: none; }
 }
 .modern-sale #refund .refund-line { flex-wrap: wrap; }
+.modern-sale #refund .refund-line:not([data-match]) .refund-codes { display:none; }
+.modern-sale #refund .refund-line .refund-codes {
+    display:flex; flex-wrap:wrap; gap:2px .7em; overflow-wrap:anywhere;
+}
 .modern-sale #refund .refund-line span:last-child { display: flex; gap: 5px; }
 .modern-sale #refund .refund-line button { width: 44px; padding-inline: 0; }
 .modern-sale #refund input { width: 5em; text-align: center; }

@@ -2,7 +2,20 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { copyDocument, paymentAudit } = require('../api/src/helpers/receipt-picker');
+const { copyDocument, paymentAudit, lines, returnedMatches } = require('../api/src/helpers/receipt-picker');
+
+test('receipt code lookup keeps leading zeros and treats SKU punctuation literally', () => {
+  const saved = { item_name: 'Tea', item_sku: 'XY+6.', barcode_id: '000031', sku: 'XY+6.',
+    barcode: null, item_id: 'private-id', supplier_code: 'private-supplier' };
+  const record = { sale_process: 'PartialReturn', items: [saved],
+    items_return: [{ returnArray: { returnValue: [saved, { item_name: 'Cake', sku: 'XY66' }] } }] };
+  const line = { name: 'Tea', quantity: null, codes: ['XY+6.', '000031'] };
+  assert.deepEqual(lines(record), [line]);
+  for (const term of ['xy+6.', '00003'])
+    assert.deepEqual(returnedMatches(record, term), [{ ...line, event: 1 }]);
+  assert.deepEqual(returnedMatches(record, 'private'), []);
+  assert.deepEqual(returnedMatches(record, 'xy+6a'), []);
+});
 
 const branch = {
   branch_name: 'Sample shop', time_zone: 'Asia/Kolkata', currencyCode: 'INR', currencyDigits: 2,

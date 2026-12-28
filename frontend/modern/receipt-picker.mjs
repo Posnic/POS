@@ -167,6 +167,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     const labels=[t('lang_rd_receipt_number','Receipt number'),t('lang_customer_name','Customer name'),
         t('lang_item','Item'),t('lang_receipt_sale_day',t('lang_date_title','Sale date')),t('lang_sort','Sort')];
     dialog.querySelectorAll('label span').forEach((node,i)=>node.textContent=labels[i]);
+    fields.product.placeholder=t('lang_find_item_name_sku_or_barcode','Find by item name, SKU or barcode');
     fields.sort.add(new Option(t('lang_newest_first','Newest first'),'date_desc'));
     fields.sort.add(new Option(t('lang_oldest_first','Oldest first'),'date_asc'));
     get('h2').textContent=trigger.textContent;
@@ -318,10 +319,16 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 const row=document.createElement('div');
                                 const product=document.createElement('bdi');
                                 product.textContent=line.name || '—';
-                                if(term && product.textContent.normalize().toLowerCase().includes(term.normalize().toLowerCase()))
-                                    row.dataset.match='';
+                                const matches=value=>value.normalize().toLowerCase().includes(term.normalize().toLowerCase());
+                                const code=term && line.codes?.find(matches);
+                                if(term && (code || matches(product.textContent)))row.dataset.match='';
                                 const label=document.createElement('span');
                                 label.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
+                                if(code){
+                                    const identifier=document.createElement('bdi');
+                                    identifier.textContent=code;
+                                    label.append(' · ',identifier);
+                                }
                                 const discount=lineDiscountText(line,value=>amount(record,value),t,locale);
                                 if(discount){
                                     const note=document.createElement('span');
@@ -403,6 +410,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 detail.append(disclosure);
                             }
                             const reveal=()=>{
+                                // Keep the bill in sight when jumping to a match deep in a long sale.
+                                if(term)li.classList.toggle('pin-bill',button.offsetHeight*4<=rows.clientHeight);
                                 if(document.activeElement===button)
                                     (detail.querySelector('[data-match]') || detail.firstElementChild)?.scrollIntoView({block:'nearest'});
                             };

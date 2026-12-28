@@ -4,6 +4,15 @@ const moment = require('moment-timezone');
 
 const literalText = (text) => text.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
 
+// Use only identifiers saved with this line. A catalogue lookup could now
+// point at a replacement item and would miss deleted products.
+const codeFields = ['item_sku', 'barcode_id', 'sku', 'barcode'];
+function savedCodes(line) {
+  const codes = [...new Set(codeFields.map((field) => line[field])
+    .filter((value) => typeof value === 'string' && value.trim()))];
+  return codes.length ? { codes } : {};
+}
+
 // Intersect receipt eligibility with the same session and branch constraints
 // as Sales history. Dates refer to the shop's day, even across DST changes.
 function criteria(query, branch, zone) {
@@ -34,12 +43,14 @@ function criteria(query, branch, zone) {
     const literal = literalText(value);
     clauses.push({
       $or: [
-        ...['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
-          [field]: { $regex: literal, $options: 'i' },
+        ...['name', 'item_name', 'product_name', ...codeFields].map((field) => ({
+          ['items.' + field]: { $regex: literal, $options: 'i' },
         })),
         {
           sale_process: { $in: ['PartialReturn', 'FullReturn'] },
-          'items_return.returnArray.returnValue.item_name': { $regex: literal, $options: 'i' },
+          $or: ['item_name', ...codeFields].map((field) => ({
+            ['items_return.returnArray.returnValue.' + field]: { $regex: literal, $options: 'i' },
+          })),
         },
       ],
     });
@@ -123,6 +134,7 @@ function lines(sale) {
   return (sale.items || []).map((item) => ({
     name: String(item.name || item.item_name || item.product_name || ''),
     quantity: item.quantity ?? item.item_quantity ?? item.qty ?? null,
+    ...savedCodes(item),
     ...lineDiscount(item),
     // The saved line total already accounts for changes to this line.
     // Never infer a price from today's catalogue or spread bill adjustments.
@@ -145,9 +157,10 @@ function returnedMatches(sale, term, history = false) {
     const at = date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
     return rows
       .filter((line) => typeof line?.item_name === 'string' && line.item_name.trim() &&
-        (!match || match.test(line.item_name)))
+        (!match || match.test(line.item_name) || savedCodes(line).codes?.some((code) => match.test(code))))
       .map((line) => ({
         name: line.item_name,
+        ...savedCodes(line),
         quantity: line.item_quantity ?? null,
         event: index + 1,
         ...(at ? { returned_at: at } : {}),
@@ -229,5 +242,5 @@ function paymentAudit(sale, branch) {
 }
 
 module.exports = {
-  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit,
+  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, savedCodes,
 };

@@ -25,7 +25,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 }:{}),
                 items:Array.from({length:count},(_,i)=>({
                     item_id:id(),
-                    ...(i===8?{sale_inline_discount_value:1.25}:i===9?{sale_inline_discount_pervalue:20}:{}),
+                    ...(i===8?{sale_inline_discount_value:1.25}:i===9?{sale_inline_discount_pervalue:20,item_sku:'FIG+A.92',barcode_id:'0012390814259'}:{}),
                     item_name:i===9?'Plum + Fig · 焼菓子':suffix==='B'?'Pear tart':'Croissant '+(i+1),item_quantity:1,item_unit:'Pc',total_amount:40/count
                 })),
                 number_of_items:count,sales_total:40,items_total:40});
@@ -45,7 +45,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         items_return:[
             {returnArray:{returnValue:[{item_name:'Separate product',item_quantity:1}]}},
             {returnArray:{returnDate:new Date('2026-12-20T21:45:06Z'),returnValue:[
-                {item_name:'Lime + Mint · نعناع',item_quantity:1.5},
+                {item_name:'Lime + Mint · نعناع',item_quantity:1.5,item_sku:'LIME-087'},
                 {item_name:'Separate product',item_quantity:1}
             ]}}
         ]});
@@ -70,10 +70,10 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         if(!receipt && !held)return;
         responses.push(response.json().then(result=>{
             const rows=receipt?result.data.list:result.data?JSON.parse(result.data):[];
-            if(receipt && url.searchParams.get('receipt_item')==='uM + f'){
+            if(receipt && !url.searchParams.has('receipt_id') && ['uM + f','0012390814259','g+a.9','lime-087'].includes(url.searchParams.get('receipt_item'))){
                 if(result.data.total!==1 || result.data.summary?.count!==1 || result.data.receiptItemFiltered!==true ||
                     rows.some(row=>'items' in row || 'lines' in row))return false;
-                checked.add('item');
+                if(url.searchParams.get('receipt_item')==='uM + f')checked.add('item');
             }
             for(const row of rows.filter(r=>r.sales_id?.startsWith(prefix))){
                 const linked=row.sales_id.endsWith('A');
@@ -111,6 +111,48 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         const product='#receipt-picker input[name=product]';
         await press('Tab');await press('Tab');await press('Enter');await press('Tab');
         await wait(product+':focus');
+        for(const [query,code] of [['lime-087','LIME-087'],['g+a.9','FIG+A.92'],['0012390814259','0012390814259']]){
+            await page.keyboard.type(query);
+            await press('Enter');
+            const result='#receipt-picker li:only-child > button:focus';
+            await wait(result);
+            await press('Enter');
+            const matched='#receipt-picker .receipt-lines [data-match]';
+            await wait(matched);
+            assert.ok(await page.$eval(matched,(el,value)=>el.textContent.includes(value),code));
+            if(query==='0012390814259'){
+                assert.ok(await page.$eval(result,el=>{
+                    const rect=el.getBoundingClientRect();
+                    return el.contains(document.elementFromPoint(rect.left+24,rect.top+20));
+                }),'receipt remains identifiable alongside the scanned line');
+                await snap('code-match');
+                await wait('#receipt-picker .return-items');
+                await press('Tab');await wait('#receipt-picker .return-items:focus');await press('Enter');
+                await wait('#refund-find:focus');
+                await wait('#refund .refund-line[data-match] .refund-codes');
+                assert.equal(await page.$eval('#refund-find',el=>el.value),query);
+                await page.setViewport({width:360,height:640});
+                await press('Enter');
+                await wait('#refund .refund-line[data-match] input:focus');
+                assert.ok(await page.$eval('#refund input:focus',el=>el.getAttribute('aria-label').includes('FIG+A.92')));
+                assert.ok(await page.$eval('#refund',el=>el.scrollWidth<=el.clientWidth+1));
+                assert.equal(await page.$$eval('#refund .refund-line input',els=>els.filter(el=>!/^([0٠])$/.test(el.value)).length),0);
+                const boxes=await page.$$eval('#refund [data-match] .refund-codes bdi',nodes=>nodes.map(node=>{
+                    const {left,right,top,bottom}=node.getBoundingClientRect();
+                    return {left,right,top,bottom};
+                }));
+                assert.equal(boxes.length,2);
+                const [a,b]=boxes;
+                assert.ok(a.bottom<=b.top || b.bottom<=a.top || a.right+6<=b.left || b.right+6<=a.left,
+                    'SKU and barcode stay visually separated in both reading directions');
+                await snap('code-return');
+                await press('Escape');await wait('#receipt-picker .return-items:focus');
+                await page.setViewport({width:1366,height:768});
+            }
+            await page.focus(product);
+            await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        }
+        console.log('Matched returned SKU, partial literal SKU and leading-zero barcode. Return focused without selection.');
         await page.keyboard.sendCharacter('uM + f');
         await press('Enter');
         const hit='#receipt-picker li:only-child > button:focus';

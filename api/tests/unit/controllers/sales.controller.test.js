@@ -938,12 +938,14 @@ describe('SalesController', () => {
       expect(data.receiptItemFiltered).toBe(true);
       expect(filter.$and).toContainEqual({
         $or: [
-          ...['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
+          ...['items.name', 'items.item_name', 'items.product_name', 'items.item_sku', 'items.barcode_id', 'items.sku', 'items.barcode'].map((field) => ({
             [field]: { $regex: 'a\\+b\\.', $options: 'i' },
           })),
           {
             sale_process: { $in: ['PartialReturn', 'FullReturn'] },
-            'items_return.returnArray.returnValue.item_name': { $regex: 'a\\+b\\.', $options: 'i' },
+            $or: ['item_name', 'item_sku', 'barcode_id', 'sku', 'barcode'].map((field) => ({
+              ['items_return.returnArray.returnValue.' + field]: { $regex: 'a\\+b\\.', $options: 'i' },
+            })),
           },
         ],
       });
