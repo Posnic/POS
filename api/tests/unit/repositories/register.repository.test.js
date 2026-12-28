@@ -171,11 +171,19 @@ describe('RegisterRepository', () => {
       fields: { register_name: {}, register_status: {} },
       branchId: FAKE_BRANCH,
       licenseId: FAKE_LICENSE,
-      user: { _id: FAKE_USER, username: 'admin', firstname: 'Admin' },
+      user: { _id: FAKE_USER, username: 'admin', firstname: 'Admin', usertype: 'admin' },
       branchName: 'Main Branch',
       timeZone: 'Asia/Kolkata',
       loggedUserId: FAKE_USER,
-      getCollection: jest.fn().mockResolvedValue(col),
+      getCollection: jest
+        .fn()
+        .mockImplementation(async (name) =>
+          name === 'users'
+            ? { findOne: async () => ({ usertype: 'admin' }) }
+            : name === 'branches'
+              ? { findOne: async () => ({ cash_register_enable: true }) }
+              : col
+        ),
       getSelectFields: jest.fn().mockReturnValue({}),
     };
 
@@ -371,7 +379,6 @@ describe('RegisterRepository', () => {
   describe('registeraddInsert', () => {
     test('creates new register', async () => {
       col.findOne.mockResolvedValue(null);
-      modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '100' });
       expect(r.status).toBe(true);
       expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_OPENED);
@@ -379,7 +386,6 @@ describe('RegisterRepository', () => {
     });
     test('updates existing opened register', async () => {
       col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: 'Opened' });
-      modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '200' });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalled();
@@ -469,7 +475,23 @@ describe('RegisterRepository', () => {
   });
 
   describe('registercloseUpdate', () => {
+    test('a missing or unowned drawer cannot be closed', async () => {
+      modelMock.user.usertype = 'cashier';
+      col.findOne.mockResolvedValue(null);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const r = await repo.registercloseUpdate({
+        cash_register_id: FAKE_ID,
+        lock_device_id: 'west',
+      });
+      expect(r.statusCode).toBe(409);
+      expect(col.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ current_user_id: expect.anything(), lock_device_id: 'west' })
+      );
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
     test('closes register', async () => {
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: REGISTER_STATUS.OPENED });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);

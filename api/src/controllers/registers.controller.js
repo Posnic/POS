@@ -12,6 +12,11 @@ const { getRequestDeviceId } = require('../utils/device-id.util');
 const { AuditService, AUDIT_EVENTS } = require('../services/audit.service');
 
 class RegistersController extends BaseController {
+  // The register model holds mutable branch and cashier fields across awaits.
+  forRequest() {
+    return new RegistersController();
+  }
+
   constructor() {
     super();
     this.registerModel = new RegisterModel();

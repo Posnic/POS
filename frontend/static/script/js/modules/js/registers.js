@@ -36,7 +36,11 @@ PosnicPro.registers = {
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
                 var status, action = '';
-                if (r.in_use && r.in_use_by_me) {
+                if (r.read_only) {
+                    status = '<span class="badge badge-light"><i class="feather icon-lock" aria-hidden="true"></i> ' +
+                        $('<span>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')).html() + '</span> ' +
+                        $('<bdi>').text(r.in_use_by || '').prop('outerHTML');
+                } else if (r.in_use && r.in_use_by_me) {
                     status = '<span class="badge badge-success"><lang class="lang_open_your_session">Open, your session</lang></span>';
                     // Resume covers the browser that lost its local session
                     // record; when the session is already live here the
@@ -72,7 +76,7 @@ PosnicPro.registers = {
     /* Row's Open/Resume button -> ask for the float -> open. */
     promptOpen: function (idx) {
         var r = (PosnicPro.registers._overviewRows || [])[idx];
-        if (!r) return;
+        if (!r || r.read_only || (r.in_use && (!r.in_use_by_me || !r.resume_session_id))) return;
         PosnicPro.registers._openTarget = r;
         $('#register_open_name').text(r.register_name);
         $('#register_open_float').val('0.00');
@@ -87,6 +91,7 @@ PosnicPro.registers = {
             data: JSON.stringify({
                 register_name: r.register_name,
                 register_Id: r.register_id,
+                resume_session_id: r.in_use ? r.resume_session_id : undefined,
                 opening_float: $('#register_open_float').val()
             })
         };
