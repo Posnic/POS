@@ -10,9 +10,10 @@ function parse(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|would|could) you (?:please )?/, '')
-    .replace(/ please$/, '');
+    .replace(/ please$/, '')
+    .replace(/^no,? (?=make it \d)/, '');
   if (
-    /^(?:make (?:it|this item) tax (?:inclusive|exclusive)|change (?:it|this item) to (?:inclusive|exclusive) tax|remove tax (?:for|from) (?:it|this item))$/.test(
+    /^(?:make (?:it|this item) tax (?:inclusive|exclusive|free)|remove (?:tax|gst)|change (?:it|this item) to (?:inclusive|exclusive) tax|remove tax (?:for|from) (?:it|this item))$/.test(
       text
     )
   )
@@ -23,28 +24,70 @@ function parse(question) {
     )
   )
     return { kind: 'item_tax', useDefaultTax: true };
-  const edit =
-    /^(?:change|update|set|edit) (?:(?:the )?tax (?:on|for) (.+?)|(.+?) tax|tax|(.+?)) (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent)( tax)?$/.exec(
-      text
-    );
-  const amend =
-    /^(?:(?:make it|actually,?|use) )?(\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst)(?: instead)?$/.exec(
-      text
-    );
-  // A rate alone can answer a pending creation or pricing question.
-  // Only redirect it here with an explicit correction cue.
-  if (amend && !/^(?:make it|actually|use) |^actually, | instead$/.test(text)) return null;
-  if (!amend && (!edit || (edit[3] && !edit[5]))) return null;
-  const ref = edit?.[1] || edit?.[2] || edit?.[3];
-  if (ref && /^(?:default|outlet|shop|branch|sales|gst|our|my|all|every)\b/.test(ref)) return null;
+  // Parse the rate independently of the product. Never substitute tax
+  // synonyms in product names or treat a bare percentage as an edit.
+  const shorthand = /^(\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst) instead$/.exec(text);
+  if (shorthand) return { kind: 'item_tax', rate: shorthand[1], target: null };
+  const rate = /^(.{1,160}?) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: (tax|gst))?(?: instead)?$/.exec(
+    text
+  );
+  if (!rate) return null;
+  const [, instruction, value, suffix] = rate;
+  const change = /^(?:change|update|set|edit) (.+?) (?:to|at)$/.exec(instruction);
+  const correction = /^(?:(.+?) )?(?:tax|gst)(?: rate)? should be$/.exec(instruction);
+  let ref;
+  if (change) {
+    const subject = change[1];
+    const field = /^(?:the )?(?:tax|gst)(?: rate)? (?:on|for) (.+)$/.exec(subject);
+    const product = /^(.+?) (?:tax|gst)(?: rate)?$/.exec(subject);
+    if (field || product) ref = field?.[1] ?? product[1];
+    else if (!/^(?:the )?(?:tax|gst)(?: rate)?$/.test(subject)) {
+      if (!suffix) return null;
+      ref = subject;
+    }
+  } else if (correction && !question.includes('?')) ref = correction[1];
+  else if (suffix && /^(?:make .+|actually,?|use)$/.test(instruction)) {
+    if (instruction.startsWith('make ')) ref = instruction.slice(5);
+  } else return null;
+  if (
+    ref &&
+    (/^(?:default|outlet|shop|branch|sales|gst|tax|our|my|all|every|no|never|don['’]?t|do not|a new|an? item|a product|how|why|what|if)\b/.test(
+      ref
+    ) ||
+      /[%₹$]|\b(?:plus|including|with|except|unless|instead of|price|discount|not)\b/.test(ref))
+  )
+    return null;
   return {
     kind: 'item_tax',
-    rate: amend?.[1] ?? edit[4],
+    rate: value,
     target:
       ref && !/^(?:it|its|this|this item|this product|the item|the product|the)$/.test(ref)
         ? ref
         : null,
   };
+}
+
+function guide(op) {
+  const start = 'Nothing changed. Open Inventory → Items.\n';
+  if (op.manual)
+    return start + 'Edit the product and check its tax settings and selling price before saving.';
+  if (op.useDefaultTax) return start + 'Edit the product, choose the branch default tax and save.';
+  return start + 'Edit the product, choose its tax and save.';
+}
+
+// A how-to question remains read-only even when Cloud is active.
+async function directions(req, question) {
+  if (!/\b(?:tax|gst|vat)\b/i.test(question)) return;
+  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const how = /^how (?:to|do i|can i) (.+)$/.exec(text);
+  const op = how && parse(how[1]);
+  if (!op) return;
+  const data = { intent: 'help', answer: guide(op) };
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  return { ...data, conversation_id };
 }
 
 function pendingRate(req, last) {
@@ -99,6 +142,18 @@ async function configuredRates(db, req, op, itemTax) {
   return branch?.default_tax ? itemTax(db, req, null, branch.default_tax) : [];
 }
 
+// Product tax is shared. Only edit an item owned by this outlet and
+// still assigned exclusively to it. Legacy items have no assignment list.
+function singleOutlet(scope) {
+  return {
+    ...scope,
+    $or: [
+      { 'branch_access.0': { $exists: false } },
+      { 'branch_access.0.branch_id': scope.branch_id, 'branch_access.1': { $exists: false } },
+    ],
+  };
+}
+
 async function propose(req, db, question, op, { scope, itemTax, usableItemTax }) {
   const last =
     !op.target && req.body.conversation_id
@@ -127,7 +182,7 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     ? await db
         .collection('items')
         .find({
-          ...scope,
+          ...singleOutlet(scope),
           ...activeCatalog(),
           ...(await require('./demo-data').filter(req.tenantContext)),
           ...selector,
@@ -263,7 +318,7 @@ async function confirm(
   const { before, after, itemId, _id, op } = row;
   const items = db.collection('items');
   const match = {
-    ...scope,
+    ...singleOutlet(scope),
     ...activeCatalog(),
     ...(await require('./demo-data').filter(req.tenantContext)),
     _id: itemId,
@@ -369,4 +424,13 @@ async function reviewPriceItem(req, last) {
     review?.itemId && { itemId: String(review.itemId), pending: review.state === 'pending', id }
   );
 }
-module.exports = { parse, resume, propose, confirm, configuredRates, reviewPriceItem };
+module.exports = {
+  guide,
+  directions,
+  parse,
+  resume,
+  propose,
+  confirm,
+  configuredRates,
+  reviewPriceItem,
+};
