@@ -405,9 +405,29 @@ module.exports=async(page,{db})=>{
         assert.ok(await page.$eval(row,e=>e===document.activeElement));
         await press('Enter');
         await page.waitForSelector('#leave-hold:focus');
+        const completedElsewhere=process.argv.includes('--parked-completed');
+        if(completedElsewhere){
+            const result=await sales.updateOne({_id:chosen,sale_process:'Hold'},
+                {$set:{sale_process:'Add',payment_status:'Paid',updated_date:new Date()}});
+            assert.equal(result.modifiedCount,1);
+        }
         await page.focus('#edit-held');
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),press('Enter')]);
         assert.equal(new URL(page.url()).hash,'#/sales/'+chosen+'/hold');
+        if(completedElsewhere){
+            await page.waitForSelector('#changed-hold[open], [id^=touchsale_item_qty]',{timeout:60000});
+            await snap('completed-elsewhere');
+            assert.equal(await page.$$eval('[id^=touchsale_item_qty]',els=>els.length),0,
+                'A stale parked link must not start editing a completed sale');
+            await page.waitForSelector('#changed-hold[open] button:focus',{visible:true,timeout:5000});
+            assert.match(await page.$eval('#changed-hold',el=>el.innerText),/Check payment status/i);
+            await press('Enter');
+            await page.waitForFunction(()=>location.hash==='#/sales',{timeout:6000});
+            assert.equal((await sales.findOne({_id:chosen})).payment_status,'Paid');
+            assert.deepEqual(await stock(),stockBefore);
+            console.log('STATE completed hold blocked before edit and redirected to sales history');
+            return;
+        }
         await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===2,{timeout:60000});
         await page.waitForFunction(()=>document.querySelector('.sale-tile-grid')?.innerText.includes('Croissant'),{timeout:45000});
         const restored=await page.evaluate(async()=>{

@@ -644,7 +644,7 @@ PosnicPro.sales = {
         loader.find(".loadingSpinner:first").remove();
     },
     showSalesHoldPage: function (id) {
-        PosnicPro.sales.view.showSalesEditPage(id);
+        PosnicPro.sales.view.showSalesEditPage(id, { parkedOnly: true });
     },
     /* #/sales/<id>: the invoice opens in the right pane - never a popup. */
     showDetails: function (id) {
@@ -2353,8 +2353,10 @@ PosnicPro.sales = {
             : bill.changedHold.amountChanged
             ? text('lang_total_pending_review','Total pending review')
             : text('lang_held_order_changed','This sale has changed');
-        dialog.querySelector('#changed-hold-status').textContent =
-            (beforeEdit ? text('lang_parked_title','Parked') : text('lang_not_saved','Not saved')) +
+        const unavailable = beforeEdit && !bill.changedHold.stillParked;
+        dialog.querySelector('#changed-hold-status').textContent = unavailable
+            ? text('lang_check_payment_status','Check payment status')
+            : (beforeEdit ? text('lang_parked_title','Parked') : text('lang_not_saved','Not saved')) +
             ' · ' + (currencyChanged ? text('lang_unpaid','Unpaid') : text('lang_check_payment_status','Check payment status'));
         if (currencyChanged) {
             const comparison = document.createElement('dl');
@@ -2402,7 +2404,8 @@ PosnicPro.sales = {
             dialog.querySelector('#changed-hold-question').before(totals);
             dialog.setAttribute('aria-describedby','changed-hold-status changed-hold-totals changed-hold-question');
         }
-        dialog.querySelector('#changed-hold-question').textContent = beforeEdit
+        dialog.querySelector('#changed-hold-question').hidden = unavailable;
+        dialog.querySelector('#changed-hold-question').textContent = unavailable ? '' : beforeEdit
             ? text('lang_refund_currency_check','Check the receipt currency and decimal places in Sales history.')
             : text('lang_discard_unsaved_changes','Discard unsaved changes?');
         // Direct links have no unsaved edits and no usable cart behind the dialog.

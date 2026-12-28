@@ -566,11 +566,33 @@ PosnicPro.sales.view = {
             });
         });
     },
-    showSalesEditPage: function (id) {
+    showSalesEditPage: function (id, { parkedOnly = false } = {}) {
         var loader = $(".loader-edit-sale");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
+        const spinner = $("<div class='loadingSpinner'></div>").appendTo(loader);
+        const route = location.hash;
         PosnicPro.get('sales/' + id, function (response) {
+            if (parkedOnly && location.hash !== route) {
+                spinner.remove();
+                return;
+            }
             if (response.type === 'success') {
+                // The same ID can now belong to a completed sale. A resume
+                // link must never silently turn into a regular edit.
+                if (parkedOnly && (response.data?.sale_process !== 'Hold' ||
+                    response.data.payment_status !== 'Unpaid')) {
+                    spinner.remove();
+                    $('.page_loader').hide();
+                    // The existing review dialog lives inside this workspace.
+                    $('#sales_new').show();
+                    PosnicPro.sales.clearChangedHold();
+                    PosnicPro.sales.editSaleId = id;
+                    PosnicPro.sales.EditRecentSaleParams = {
+                        sale_process: 'Hold',
+                        changedHold: { id, beforeEdit: true, stillParked: false }
+                    };
+                    PosnicPro.sales.reviewChangedHold();
+                    return;
+                }
                 data = response.data;
                 PosnicPro.sales.editSaleId = data._id || data.id || data.sales_document_id || id;
 
@@ -621,7 +643,7 @@ PosnicPro.sales.view = {
 
                     /*New Sales*/
                     PosnicPro.sales.recentMenu.editItems(id, response.data, 'edit');
-                    loader.find(".loadingSpinner:first").remove();
+                    spinner.remove();
                 } else {
                     $('#edit_sales_' + id).css('pointer-events', 'none');
                     $('#edit_icon_' + id).addClass('sales_icons');

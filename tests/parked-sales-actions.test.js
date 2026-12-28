@@ -101,3 +101,42 @@ test('parked completion invokes the receipt printer only when the saved print op
   }
   assert.deepEqual(calls, [['saved-sale', 'sale'], ['saved-sale', 'sale']]);
 });
+
+test('parked route ignores late responses and refuses completed or cancelled sales before hydration', () => {
+  const { $, PosnicPro } = boot(false);
+  const view = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/sales_view.js'), 'utf8');
+  const location = { hash: '#/sales/abc/hold' };
+  const callbacks = [];
+  PosnicPro.get = (url, done) => {
+    assert.equal(url, 'sales/abc');
+    callbacks.push(done);
+  };
+  let warned = 0;
+  const sales = PosnicPro.sales;
+  sales.clearChangedHold = () => {};
+  sales.reviewChangedHold = () => { warned++; };
+  const method = (text, from, to) => {
+    const begin = text.indexOf(from);
+    const finish = text.indexOf(to, begin);
+    assert.ok(begin >= 0 && finish > begin);
+    return vm.runInNewContext('({' + text.slice(begin, finish) + '})', { PosnicPro, $, location });
+  };
+  sales.view = method(view, 'showSalesEditPage: function', 'returnPage: function');
+  const route = method(source, 'showSalesHoldPage: function', 'showDetails: function');
+  $('body').append('<div class="loader-edit-sale"></div>');
+  route.showSalesHoldPage('abc');
+  location.hash = '#/sales';
+  callbacks.shift()({ type: 'success', data: { sale_process: 'Hold', payment_status: 'Unpaid' } });
+  assert.equal(warned, 0);
+  assert.equal(sales.editSaleId, undefined);
+  location.hash = '#/sales/abc/hold';
+  for (const [sale_process, payment_status] of [['Add','Paid'], ['Edit','Unpaid'], ['Hold','Cancelled']]) {
+    route.showSalesHoldPage('abc');
+    callbacks.shift()({ type: 'success', data: { sale_process, payment_status } });
+    assert.equal(sales.EditRecentSaleParams.changedHold.stillParked, false);
+    assert.equal(sales.EditRecentSaleParams.changedHold.beforeEdit, true);
+    assert.equal(sales.editSaleId, 'abc');
+  }
+  assert.equal(warned, 3);
+  assert.equal($('.loader-edit-sale').children().length, 0);
+});
