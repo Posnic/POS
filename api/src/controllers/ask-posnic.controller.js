@@ -4070,8 +4070,9 @@ class AskPosnicController {
             data.answer =
               'Open Customers and select a customer.\nCheck the day and month under Date of birth.';
           if (intent === 'distinct_buyers')
-            data.answer =
-              'Open Sales History and choose the date range.\nCount each customer once. Skip walk-ins and unnamed sales.';
+            data.answer = visits.productBuyers(question)
+              ? 'Open Sales History and choose the date range.\nCheck bills for the product and count each named customer once.'
+              : 'Open Sales History and choose the date range.\nCount each customer once. Skip walk-ins and unnamed sales.';
           if (intent === 'unconverted_customers')
             data.answer =
               'Compare Customers with Sales History for this outlet.\nCheck all dates for accounts with no purchases.';
@@ -4838,6 +4839,7 @@ class AskPosnicController {
               : await visits.read(req, intent, question, model.timeZone, {
                   period,
                   scope: followup.repeatScope,
+                  buyerScope: followup.buyerScope,
                   group: followup.repeatGroup,
                 });
         if (!preferences.store_conversations && result.scope?.repeatGroup)

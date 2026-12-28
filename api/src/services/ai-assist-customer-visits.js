@@ -64,7 +64,32 @@ function multiMethodRequest(question) {
   );
 }
 
+// Keep the receipt label literal. Never widen a filtered question to all buyers.
+function productBuyers(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '')
+    .replace(/^(?:(?:can|could|would) you (?:tell me )?)?(?:please )?/i, '');
+  const query =
+    /^(who|(?:which|how many(?: distinct| unique)?|list(?: all)?|show(?: me)?(?: all)?) (?:customers|buyers|clients|shoppers)(?: who| that)?) (?:bought|purchased) (.{1,100}?) (today|yesterday|(?:last|this) (?:week|month|year))$/i.exec(
+      text
+    );
+  if (
+    !query ||
+    segments.matches(text) ||
+    repeatGroup(query[2]) ||
+    /^(?:something|anything|nothing|again|once|twice|more than .*|at least .*|.+ times?)$/i.test(query[2]) ||
+    /\b(?:across|branches|outlets|except|only|excluding|today|yesterday|between|since|before|after|by card|by cash|and|or)\b/i.test(
+      query[2]
+    )
+  )
+    return null;
+  return { name: query[2], list: !/^how many/i.test(query[1]), period: query[3].toLowerCase() };
+}
+
 function buyerQuery(question) {
+  if (productBuyers(question)) return 'distinct_buyers';
   const q = question
     .trim()
     .replace(/\s+/g, ' ')
@@ -346,8 +371,16 @@ async function read(req, intent, question, zone, selected) {
   const now = moment.tz(zone);
   if (intent === 'customer_birthdays') return birthdayReport(req, question, now);
   const distinct = intent === 'distinct_buyers';
+  let product = distinct && productBuyers(question);
+  if (product) selected = { period: require('./ask-posnic.service').periodFrom(product.period) };
+  if (distinct && !product && selected?.buyerScope) {
+    const { branch_id, timezone, buyerProduct } = selected.buyerScope;
+    if (branch_id !== String(req.tenantContext.branchId) || timezone !== zone)
+      throw Object.assign(new Error('Ask again in the current outlet.'), { statusCode: 409 });
+    product = buyerProduct;
+  }
   if (distinct || intent === 'unconverted_customers') {
-    if (buyerQuery(question) !== intent)
+    if (!product && buyerQuery(question) !== intent)
       return {
         answer:
           'Ask for distinct buyers in one calendar period or customers with no recorded purchases at this outlet.',
@@ -390,7 +423,7 @@ async function read(req, intent, question, zone, selected) {
     } else if (
       /^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(selected?.period) &&
       !/\b(?:cash|card|upi|since|between|across|before|after|except|excluding|outlets?|branches|last \d+)\b/i.test(
-        question
+        product ? product.period : question
       )
     ) {
       const dates = require('./ask-posnic.service').dateRange(selected.period, zone);
@@ -410,6 +443,10 @@ async function read(req, intent, question, zone, selected) {
   const { licenseId, branchId } = req.tenantContext;
   const filter = await customerFilter(req.tenantContext, {});
   if (methods) return methodCustomers(req, range, filter, zone, selected.period);
+  const recordedName = product && {
+    $regex: '^' + product.name.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&') + '$',
+    $options: 'i',
+  };
   const [data] = await req.db
     .collection('sales')
     .aggregate(
@@ -418,6 +455,15 @@ async function read(req, intent, question, zone, selected) {
           $match: {
             license: licenseId,
             branch_id: branchId,
+            ...(product
+              ? {
+                  items: {
+                    $elemMatch: {
+                      $or: [{ item_name: recordedName }, { item_name: null, name: recordedName }],
+                    },
+                  },
+                }
+              : {}),
             ...postedSales(),
             date: { $lte: to.toDate(), ...(inactive ? {} : { $gte: from.toDate() }) },
           },
@@ -467,7 +513,7 @@ async function read(req, intent, question, zone, selected) {
         {
           $facet: {
             count: [{ $group: { _id: null, value: { $sum: 1 }, bills: { $sum: '$bills' } } }],
-            ...(distinct
+            ...(distinct && !product?.list
               ? {}
               : {
                   rows: [
@@ -489,6 +535,7 @@ async function read(req, intent, question, zone, selected) {
       count +
       ' distinct ' +
       (count === 1 ? 'buyer' : 'buyers') +
+      (product ? ' for “' + product.name + '”' : '') +
       ' here ' +
       (start === end ? 'on ' + start : 'from ' + start + ' through ' + end) +
       '.\nExcludes walk-ins and unnamed sales.';
@@ -496,8 +543,25 @@ async function read(req, intent, question, zone, selected) {
       answer,
       summary: answer,
       metrics: [],
+      ...(product?.list
+        ? {
+            customer_ids: data.rows.map((r) => String(r._id)),
+            presentation: {
+              version: 1,
+              title: 'Buyers of ' + product.name,
+              layout: 'visitHistory',
+              paginate: true,
+              columns: ['Customer', 'Last purchase', 'Shopping days', 'Bills'],
+              rows: data.rows.map((r) => [r.account.name, r.last, r.days, r.bills]),
+              note:
+                (count > 500 ? 'Showing the first 500. ' : '') +
+                'Matches the exact product name recorded at checkout. Counts posted bills containing the item, excluding cancelled and fully returned bills.',
+            },
+          }
+        : {}),
       period: selected.period,
       scope: {
+        ...(product ? { buyerProduct: { name: product.name, list: product.list } } : {}),
         branch_id: String(branchId),
         from: from.toISOString(),
         to: to.toISOString(),
@@ -720,6 +784,7 @@ async function methodCustomers(req, { from, to }, filter, zone, period) {
 }
 
 module.exports = {
+  productBuyers,
   canRead,
   multiMethodRequest,
   visitIntent,

@@ -83071,6 +83071,70 @@ test('catalog cash handoff drops the pending quantity after a different question
   assert.equal(await db.collection('assist_cash_reviews').countDocuments(),pending);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('product buyer questions match recorded items and keep outlet, period and customer scope',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const users=db.collection('users'),customers=db.collection('customers'),sales=db.collection('sales');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  const people=['Ana','Bob','Cam','Walk-in','Del'].map(name=>({...scope,name,_id:new ObjectId()}));
+  people[4].is_deleted=true;
+  await customers.insertMany(people);
+  const bill=(i,name,extra={})=>({...scope,customer_id:people[i]._id,customer_name:people[i].name,sale_process:'Add',
+    payment_status:'Paid',date:new Date(),sales_total:100,items:[{item_name:name,item_quantity:1}],...extra});
+  await sales.insertMany([
+    bill(0,'Tea'),bill(0,'TEA',{customer_id:String(people[0]._id)}),bill(1,'Tea Cake'),
+    bill(1,'Tea',{date:new Date(Date.now()-86400000)}),bill(2,'Tea',{training:true}),
+    bill(2,'Tea',{branch_id:otherBranch}),bill(2,'Tea',{license:new ObjectId()}),
+    bill(2,'Tea',{payment_status:'Cancelled'}),bill(2,'Tea',{sale_process:'FullReturn'}),
+    bill(3,'Tea'),bill(4,'Tea'),bill(1,'Tea (S)'),bill(2,'Coffee',{items:[{name:'Tea',item_quantity:1}]})
+  ]);
+  const before=await sales.find(scope).sort({_id:1}).toArray();
+  const q='Which customers bought Tea today?';
+  for(const [question,want] of [[q,['Ana','Cam']],['Who purchased Tea yesterday?',['Bob']],
+    ['Show me customers who bought Tea (S) today',['Bob']],['Who bought Tea Cake today?',['Bob']],
+    ['Who bought Tea.* today?',[]]]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'distinct_buyers',question+' '+reply.answer);
+    assert.deepEqual(reply.presentation.rows.map(row=>row[0]).sort(),want,question);
+    if(question===q)assert.equal(reply.presentation.rows.find(row=>row[0]==='Ana').at(-1),2);
+    assert.ok(!reply.action&&!reply.proposal&&!reply.sales_export);
+  }
+  const count=await ask('How many customers bought Tea today?');
+  assert.match(count.answer,/^2 distinct buyers/);
+  assert.ok(!count.customer_ids&&!count.presentation);
+  const earlier=await post('ask',{question:'What about yesterday?',conversation_id:count.conversation_id});
+  assert.match(earlier.answer,/^1 distinct buyer for “Tea”/);
+  assert.ok(!earlier.customer_ids&&!earlier.presentation);
+  const list=await ask(q);
+  const prior=await post('ask',{question:'Yesterday?',conversation_id:list.conversation_id});
+  assert.deepEqual(prior.presentation.rows.map(row=>row[0]),['Bob']);
+  await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  try{
+    await post('ask',{question:'Today?',conversation_id:list.conversation_id},{status:403});
+    const history=await call(assistant+'history/'+list.conversation_id);
+    const reports=history.messages.filter(m=>m.role==='assistant');
+    assert.equal(reports.length,2);
+    assert.deepEqual(reports.map(m=>m.payload.intent),['restricted','restricted']);
+    assert.doesNotMatch(JSON.stringify(history),/Ana|Bob|Cam|customer_ids/);
+  }finally{
+    await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
+  }
+  await post('ask',{question:q},{bearer:staffToken,status:403});
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+  const {visitIntent}=require('../../src/services/ai-assist-customer-visits');
+  const {productBuyers}=require('../../src/services/ai-assist-customer-visits');
+  for(const text of ['Which buyers purchased twice this week?', 'How many distinct customers bought something today?',
+    'How many customers bought at least two products this month?'])assert.equal(productBuyers(text),null,text);
+  for(const text of ['Message customers who bought Tea today','Who bought Tea across all outlets today?',
+    'Which customers bought Tea yesterday and today?','Which customers bought Tea last month by card?'])
+    assert.notEqual(visitIntent(text),'distinct_buyers',text);
+});
+test('product buyer guidance in Community stays brief and asks for no customer details',async()=>{
+  cloud=false;
+  const reply=await ask('Which customers bought Tea today?');
+  assert.match(reply.answer,/Sales History.*\n.*product/i);
+  assert.equal(reply.answer.split('\n').length,2);
+  assert.ok(!reply.customer_ids&&!reply.presentation&&!reply.action);
+});
 test('customer coverage separates distinct buyers from accounts without purchases at this outlet',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),customers=db.collection('customers'),sales=db.collection('sales');
