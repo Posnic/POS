@@ -1430,10 +1430,10 @@ class RegisterRepository {
     try {
       const collection = await this.model.getCollection('cashregister');
 
-      const result = await collection.updateOne(
-        this.drawerFilter(data.id, data.lock_device_id),
-        { $currentDate: { updated_date: true }, $set: { payment_note: data.note } }
-      );
+      const result = await collection.updateOne(this.drawerFilter(data.id, data.lock_device_id), {
+        $currentDate: { updated_date: true },
+        $set: { payment_note: data.note },
+      });
       if (!result.matchedCount)
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
 
