@@ -57,7 +57,8 @@ can share one 1000-request / 15-minute budget indefinitely.
 
 ## Additional availability change under test
 
-Only the six named automatic Captain floor GET routes receive a read allowance
+The six named automatic Captain floor GET routes and the read-only legacy
+POST `/sales/getTablesWithActiveOrders` receive a read allowance
 scoped to a server-signed user and handset identity. This covers QR pairing and
 password sign-in, which does not carry a pairing session or necessarily a chosen
 branch. They retain the existing 1000 requests / 15-minute limit and shop/IP
@@ -161,16 +162,22 @@ Authenticated BrowserStack Android verification is still required. The
 existing pilot `captain-1.3.78-test.1` is built from Captain `8959c27` and has
 APK SHA256 `a4b393394147c4cf3ecc51c3d010b6e0948bea3196ce6d2a6adb0d4e8929d503`.
 No duplicate APK build is needed. Native sign-in/ordering has not been
-verified: using a synthetic pairing code on the remote device awaits the
-owner's exception to the no-Posnic-credentials-in-BrowserStack rule. No
-BrowserStack session was started by this task. Five physical phones and
+verified. On 28 December the owner instructed BrowserStack verification and
+main integration after the synthetic-pairing requirement was explained. Only
+short-lived synthetic staff codes and grants are authorized for the test; shared
+QA passwords and customer data remain excluded. Native verification is pending
+a free App Live slot. No other test session may be interrupted. Five physical phones and
 Wi-Fi/carrier switching have not been tested.
 
-The optional private-host preview remains blocked by its disk threshold and
-later SSH timeout. No repeated upload, threshold bypass or shared-cache
-cleanup was performed. A successful isolated full-stack build, real local
-API checks and the deployed sandbox checks above provide the available
-coverage; they do not substitute for native-device execution.
+The earlier private-host preview was blocked by disk capacity and later SSH
+timeout. After the host upgrade, exact main candidate `70e2a379e` passed an
+isolated Server preview on 27 December: sign-in, five distinct staff/device
+sessions, 2/3/5 concurrent batches, exact sale-ID replays, bills, independent
+999/998/999/997 read counters, visible SC20 order and total, sign-out and
+shutdown (`started=true`, `stopped=true`, `rc=0`). QA1 was released. This
+success supersedes the earlier capacity blocker, without a threshold bypass
+or shared-cache deletion. A separate sample-data setup warning is retained
+in the evidence. These results do not substitute for native-device execution.
 
 ## Synchronization and rollout
 
@@ -181,3 +188,31 @@ data paths remain unchanged. A phone connected to a local till needs the
 corrected till API; a cloud-connected phone needs the corrected cloud API.
 An APK alone cannot correct the branch-wide reservation race. No production
 rollout, main integration or client announcement is authorized by this handoff.
+
+
+## Native protocol correction
+
+The pilot at `8959c27` calls `/sales/getTablesWithActiveOrders` with POST
+(`assets/kot/script.js`, around line532). GET-only allowance coverage missed
+this real polling path. The correction includes only that read-only POST;
+POST table creation, submissions, pairing and other write routes keep the
+shared write key. GET and POST floor reads share the same handset allowance,
+so alternating methods does not reset it.
+
+`CAPTAIN_POST_POLL_CHECK=1` exercises220 real floor POST reads from each of
+five authenticated handsets (1,100 total), then an actual order submission.
+`CAPTAIN_BUDGET_CHECK=1` mixes GET and the legacy POST for1,001 reads from one
+phone, then checks both methods from four peers and a new order write.
+Browser evidence now records the actual request method. These checks must
+pass before main integration; earlier GET-only runs do not prove this case.
+
+
+The GET-only candidate `a95c50a63` reproduced the missed POST failure with the
+real API/database: of1,100 floor POSTs, handset accepted counts were
+192,192,192,191,191; all remaining requests were429 and the following order
+submission also returned429. After the correction all five handsets accepted
+all220 POST reads and the order submission returned200. A subsequent1,001
+mixed-method reads from one phone accepted768 and throttled233; both GET and
+POST remained200 for all four peers and a later order write returned200.
+The21 related middleware tests passed. These are synthetic local tests, not
+attribution of the customer's exact latest incident.
