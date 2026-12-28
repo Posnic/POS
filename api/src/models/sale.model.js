@@ -303,6 +303,8 @@ const saleSchema = new mongoose.Schema(
       index: true,
     },
     parked_checkout_attempt: String,
+    // Server timestamp for exact counter settlements, including outlets without a drawer.
+    counter_hold_paid_at: Date,
     // Inserted with the bill, cleared only after checkout side effects finish.
     assist_posting_pending: Boolean,
     billing_transaction_id: {

@@ -2946,6 +2946,7 @@ const processSaleWithWalletAccess = async (
         }
       }
       doc.set(updateData);
+      if (context.exactParkedCash) doc.set('counter_hold_paid_at', mongo_date);
       // A counter hold can also add a tracked SKU while taking payment.
       // Also reserve the receiving shift for an unpaid hold or kitchen ticket.
       // An edit cannot update a journal row that belongs to an earlier close.

@@ -36,10 +36,10 @@ exports.exercise=async(page,{db},session)=>{
         const counted=session.catalog.find(item=>item.name==='Cinnamon Roll');
         assert.equal(weighed.weighed,true);
         assert.equal(counted.whole,true);
-        const preview=(product,quantity,unit)=>page.evaluate(line=>new Promise(resolve=>window.PosnicPro.post({
+        const preview=(product,quantity,unit)=>page.evaluate((line,register_id)=>new Promise(resolve=>window.PosnicPro.post({
             url:'sales/keyboard-preview',quietStatuses:[422],
-            data:JSON.stringify({items:[line],extra_discount:0,extra_discount_type:'price',customer_id:''})
-        },()=>resolve(200),xhr=>resolve(xhr.status))),{item_id:product.id,item_quantity:quantity,item_unit:unit});
+            data:JSON.stringify({register_id,items:[line],extra_discount:0,extra_discount_type:'price',customer_id:''})
+        },()=>resolve(200),xhr=>resolve(xhr.status))),{item_id:product.id,item_quantity:quantity,item_unit:unit},session.registerId);
         assert.equal(await preview(counted,1),200);
         assert.equal(await preview(counted,.305),422);
         assert.equal(await preview(counted,.305,'kg'),422);
@@ -256,6 +256,115 @@ exports.exercise=async(page,{db},session)=>{
         assert.equal(Number(moves[0].item_quantity),.305);
         assert.equal(moves[0].reference,sale.sales_id);
         console.log('STATE weight checkout passed: 0.305 kg, INR 122, 0.195 kg remaining');
+        if(process.argv.includes('--weight-return')){
+            assert.match(page.url(),/^http:\/\/(localhost|127\.0\.0\.1):\d+\//);
+            if(process.argv.includes('--weight-park')){
+                assert.equal(sale.sale_process,'Edit');
+                const check=()=>page.evaluate(scope=>new Promise((resolve,reject)=>window.PosnicPro.post({
+                    url:'sales/keyboard-return-review',data:JSON.stringify(scope)
+                },resolve,()=>reject(Error('Return lookup failed')))),{
+                    id:String(sale._id),register_id:session.registerId,expectedBranch:session.branch,
+                    expectedUser:session.user,currency:session.currency,digits:session.digits
+                });
+                const patch=update=>db.collection('sales').updateOne({_id:sale._id},update);
+                const deny=async()=>{
+                    const response=await check();
+                    assert.equal(response.unavailable,true);
+                    assert.equal(response.lines,undefined);
+                };
+                assert.ok(sale.counter_hold_paid_at instanceof Date);
+                assert.equal(+sale.counter_hold_paid_at,+sale.updated_date);
+                const proof={counter_hold_paid_at:sale.counter_hold_paid_at};
+                if(session.registerId){
+                    assert.match(sale.parked_checkout_attempt,/^[a-f0-9]{24}$/);
+                    proof.parked_checkout_attempt=sale.parked_checkout_attempt;
+                }
+                await patch({$unset:{counter_hold_paid_at:'',parked_checkout_attempt:''}});
+                await deny();
+                await patch({$set:{...proof,paid_bill_corrections:[{}]}});
+                await deny();
+                await patch({$unset:{paid_bill_corrections:''}});
+                if(session.registerId){
+                    const registers=db.collection('cashregister');
+                    const filter={register_status:'Opened'};
+                    const register=await registers.findOne(filter);
+                    assert.equal(register.register_sales.length,1);
+                    await registers.updateOne(filter,{$set:{'register_sales.0.register_amount':120}});
+                    await deny();
+                    await registers.updateOne(filter,{$set:{register_sales:register.register_sales}});
+                }
+                const verified=await check();
+                assert.equal(verified.lines[0].unit,'kg');
+                console.log('STATE unverified edits and corrections denied, verified parked receipt selectable');
+            }
+            await press('Escape');
+            const refund=async(qty,amount,index,expectedStock,changeUnit=false)=>{
+                await wait('#find-return:enabled');
+                await page.focus('#find-return');
+                await press('Enter');
+                await wait('#refund-number:focus');
+                await page.keyboard.sendCharacter(sale.sales_id);
+                await press('Enter');
+                await wait('#refund .refund-line input:focus');
+                const available=await page.$eval('#refund .refund-line',el=>el.innerText);
+                assert.ok(available.includes(index===1?'0.305 kg':'0.205 kg'),available);
+                assert.ok(await page.$eval('#refund .refund-line input',el=>el.getAttribute('aria-label').includes('kg')));
+                await shot('select-'+index);
+                await page.keyboard.down('Control');
+                await press('a');
+                await page.keyboard.up('Control');
+                await page.keyboard.sendCharacter(qty);
+                await press('Enter');
+                await wait('#refund footer button[type=button]:focus');
+                await shot('review-'+index);
+                const text=await page.$eval('#refund section',el=>el.innerText);
+                console.log('STATE review',text);
+                assert.ok(text.includes('₹'+amount+'.00'));
+                assert.ok(text.includes(index===1?'0.1 kg':'0.205 kg'),text);
+                const change=unit=>db.collection('items').updateOne({name:'Croissant'},{$set:{unit}});
+                if(changeUnit)await change('g');
+                await press('Tab');
+                await wait('#refund .primary:focus');
+                await press('Enter');
+                if(changeUnit){
+                    await page.waitForFunction(()=>document.querySelector('#refund').innerText.includes('Selling unit changed.'),{timeout:10000});
+                    await shot('refund-unit-changed');
+                    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+                    assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,.195);
+                    const unchanged=await db.collection('sales').findOne({_id:sale._id});
+                    assert.equal(unchanged.return_refund_transactions?.length||0,0);
+                    assert.equal(unchanged.return_refund_lock,undefined);
+                    await change('kg');
+                    await press('Escape');
+                    console.log('STATE refund refused changed stock unit before posting');
+                    return;
+                }
+                await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
+                    document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+                await shot('returned-'+index);
+                const current=await db.collection('sales').findOne({_id:sale._id});
+                const actual=(await db.collection('items').findOne({name:'Croissant'})).available_quantity;
+                console.log('STATE returned',current.items_return_total,actual,session.registerId?'register':'no register');
+                assert.equal(actual,expectedStock);
+                assert.equal(current.return_refund_transactions.length,index);
+                assert.equal(current.items_return_total,index===1?40:122);
+                assert.equal(await db.collection('stocklogs').countDocuments(),1+index);
+                if(session.registerId){
+                    const register=await db.collection('cashregister').findOne({register_status:'Opened'});
+                    assert.equal(String(register._id),session.registerId);
+                    assert.equal(register.refund_postings.length,index);
+                    assert.deepEqual(register.refund_locks,[]);
+                    const {tally}=require('../../../api/src/helpers/register-tally');
+                    const cash=tally(register,{currencyDigits:session.digits}).get('cash');
+                    assert.equal(cash,100*(100+122-current.items_return_total));
+                    console.log('STATE drawer',cash/100);
+                }
+                await press('Escape');
+            };
+            await refund('0.100',40,1,.295,true);
+            await refund('٠٫١٠٠',40,1,.295);
+            await refund('௦.௨௦௫',82,2,.5);
+        }
     }catch(error){
         await shot('failure');
         console.log('STATE weight failure',await page.evaluate(()=>['#weight-feedback','#scan-notice','#stock-notice','.lines','.total'].map(s=>document.querySelector(s)?.innerText?.slice(0,95))));

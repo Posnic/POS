@@ -46,6 +46,7 @@ async function returned({
   expectFailure = false,
   submit = (payload, options) => repository.returnSalesOrder(payload, options),
   unitConversion,
+  stockUnit = unitConversion?.base_unit,
   submittedReturnUnit,
   returnDays,
 } = {}) {
@@ -67,6 +68,7 @@ async function returned({
     available_quantity: 10,
     company_price: 20,
     track_inventory: !!unitConversion,
+    ...(stockUnit && { unit: stockUnit }),
   });
   const line = {
     item_id: String(itemId),
@@ -290,6 +292,63 @@ test('returning the only sold unit records one return and one matching register 
   assert.equal(refund.return_id, receipt.returnId);
   assert.equal(refund.amount, 125);
   assert.equal(refund.cashregister_id, registerId);
+});
+
+test('a changed or missing stock unit refuses a refund without consuming the sale', async () => {
+  for (const stockUnit of ['g', null]) {
+    const f = await returned({
+      unitConversion: { unit: 'kg', base_unit: 'kg', factor: 1 },
+      stockUnit,
+      expectFailure: true,
+    });
+    assert.equal(f.result.statusCode, 409);
+    assert.equal(f.result.data.measurementChanged, true);
+    assert.equal(f.item.available_quantity, 10);
+    assert.equal(f.stored.items[0].item_quantity, 2);
+    assert.equal(f.stored.return_refund_lock, undefined);
+    assert.equal(f.stored.return_refund_transactions?.length || 0, 0);
+  }
+});
+
+test('a stock unit change after review cannot post a movement in the new unit', async () => {
+  const request = new ObjectId().toHexString();
+  let checks = 0;
+  const f = await returned({
+    unitConversion: { unit: 'kg', base_unit: 'kg', factor: 1 },
+    expectFailure: true,
+    async submit(payload, options) {
+      const review = await repository.returnSalesOrder(payload, { ...options, preview: true });
+      assert.equal(review.data.items[0].unit, 'kg');
+      return repository.returnSalesOrder(payload, {
+        ...options,
+        expectedVersion: review.data.receipt_version,
+        expectedRefund: review.data.return_amount,
+        tillReturnRequestId: request,
+        async beforeRefund() {
+          if (++checks !== 2) return;
+          const changed = await db.collection('items').updateOne(
+            { _id: new ObjectId(payload.items_return[0].item_id), unit: 'kg' },
+            { $set: { unit: 'g' } }
+          );
+          assert.equal(changed.modifiedCount, 1);
+        },
+      });
+    },
+  });
+  assert.equal(checks, 2);
+  assert.equal(f.item.available_quantity, 10);
+  assert.equal(f.item.unit, 'g');
+  assert.equal(f.stored.return_refund_lock, undefined);
+  if (process.env.POSNIC_TEST_REPLICA === '1') {
+    assert.equal(f.result.statusCode, 409);
+    assert.equal(f.stored.return_refund_transactions?.length || 0, 0);
+    assert.equal(f.stored.refund_reconciliation_pending, undefined);
+  } else {
+    assert.equal(f.result.statusCode, 503);
+    assert.equal(f.stored.return_refund_transactions.length, 1);
+    assert.equal(f.stored.return_refund_transactions[0].till_request_id, request);
+    assert.ok(f.stored.refund_reconciliation_pending);
+  }
 });
 
 test('partial return restores base stock and preserves the selling-unit snapshot', async () => {
@@ -575,6 +634,7 @@ test('returning feet from a mixed pipe bill preserves the full length and restor
     license,
     available_quantity: 10,
     company_price: 70,
+    unit: 'm',
     track_inventory: true,
   });
   const full = {

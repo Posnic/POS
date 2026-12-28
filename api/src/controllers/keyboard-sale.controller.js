@@ -245,13 +245,10 @@ async function keyboardSale(req, res, next, operation) {
           message: 'Open your register in Classic first.',
         });
     }
-    if (reviewCash) {
-      // Confirm only a completed local cash edit by this cashier. Absence,
-      // a pending register posting or a correction never proves nonpayment.
-      const { saleId } = req.query;
-      if (!validId(saleId) || (!register && register_id)) return res.sendStatus(409);
+    // Use the same local drawer evidence for payment recovery and the
+    // first return on a paid counter hold. Neither operation posts cash.
+    async function settledCounterCash(saleId, allowReceipt) {
       const id = new ObjectId(saleId);
-      const allowReceipt = canPos(req.user, 'reprint_receipt');
       const sessions = require('../utils/session-filter.util');
       const filter = await sessions.applySessionFilterToSalesFilters(req, {});
       const { SALE_STATUS } = require('../constants');
@@ -272,10 +269,10 @@ async function keyboardSale(req, res, next, operation) {
         allowReceipt ? {} : { projection: { sales_id: 1, sales_total: 1, cash_received: 1, change_due: 1,
           multi_payment: 1, payment_mode: 1, '_syncMeta.src': 1 } }
       );
-      if (!sale || require('../utils/register-authority').isReplica(sale)) return res.sendStatus(409);
+      if (!sale || require('../utils/register-authority').isReplica(sale)) return null;
       const rows = require('../helpers/sale-payment-summary').rows(sale);
       if (rows.length !== 1 || rows[0].method !== 'Cash' || rows[0].amount !== sale.sales_total)
-        return res.sendStatus(409);
+        return null;
       if (register) {
         const ids = [id, saleId];
         const matching = {
@@ -296,12 +293,12 @@ async function keyboardSale(req, res, next, operation) {
         if (matched?.rows?.length !== 1 ||
             (matched.currencyCode && matched.currencyCode !== currencyCode) ||
             (matched.currencyDigits ?? matched.currency_digits ?? 2) !== money.currencyDigits)
-          return res.sendStatus(409);
+          return null;
         const [row] = matched.rows;
         if (!(row.sales_id instanceof ObjectId) || !id.equals(row.sales_id) || (row.sale_id != null && !id.equals(row.sale_id)) ||
             (row.sale_no != null && row.sale_no !== sale.sales_id) ||
             row.register_paymentmode !== 'Cash' || row.register_amount !== sale.sales_total)
-          return res.sendStatus(409);
+          return null;
         // The close tally uses the split before the tender label. Both must
         // agree before a lost payment acknowledgement can be cleared.
         try {
@@ -309,11 +306,21 @@ async function keyboardSale(req, res, next, operation) {
           const { toMinor } = require('../utils/currency');
           const totals = tally({ register_sales: [row] }, money);
           if (totals.size !== 1 || totals.get('cash') !== toMinor(sale.sales_total, money))
-            return res.sendStatus(409);
+            return null;
         } catch {
-          return res.sendStatus(409);
+          return null;
         }
       }
+      return sale;
+    }
+    if (reviewCash) {
+      // Confirm only a completed local cash edit by this cashier. Absence,
+      // a pending register posting or a correction never proves nonpayment.
+      const { saleId } = req.query;
+      if (!validId(saleId) || (!register && register_id)) return res.sendStatus(409);
+      const allowReceipt = canPos(req.user, 'reprint_receipt');
+      const sale = await settledCounterCash(saleId, allowReceipt);
+      if (!sale) return res.sendStatus(409);
       // Match the receipt reader's creator restriction. Never replay the settlement
       // or send the full sale, customer fields or internal notes to the client.
       const lines = allowReceipt && String(sale.created_by_id) === String(scope.userId) &&
@@ -786,6 +793,7 @@ async function keyboardSale(req, res, next, operation) {
         register,
         deviceId: scope.deviceId,
         operation,
+        settledCounterCash,
         validId,
         canFind,
       });

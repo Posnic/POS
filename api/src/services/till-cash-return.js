@@ -173,8 +173,21 @@ module.exports = async function tillCashReturn(req, res, context) {
   }
   const cash = sale.payment_mode === 'Cash' && !sale.wallet_amount &&
     sale.multi_payment?.Cash === sale.sales_total && Object.keys(sale.multi_payment).length === 1;
+  // Settling a parked sale writes Edit. Only allow that first refund
+  // after matching the cashier, unchanged receipt and exact cash posting.
+  let processMatches = sale.sale_process === (prior ? 'PartialReturn' : 'Add');
+  const paidHold = sale.counter_hold_paid_at instanceof Date
+    ? +sale.counter_hold_paid_at === +sale.updated_date
+    : register && validId(sale.parked_checkout_attempt);
+  if (!prior && sale.sale_process === 'Edit' && cash && paidHold && sale.idempotency_key &&
+      !sale.parked_checkout_locks?.length &&
+      String(sale.created_by_id) === input.expectedUser && service.plainCashBasket(sale) &&
+      context.settledCounterCash) {
+    const settled = await context.settledCounterCash(info.id, true);
+    processMatches = !!settled && version(settled) === revision;
+  }
   const eligible =
-    sale.sale_process === (prior ? 'PartialReturn' : 'Add') &&
+    processMatches &&
     sale.payment_status === 'Paid' &&
     (cash || allocate) &&
     !sale.payment_pending &&
@@ -245,6 +258,7 @@ module.exports = async function tillCashReturn(req, res, context) {
       name: line.item_name,
       ...require('../helpers/receipt-picker').savedCodes(line),
       quantity: line.item_quantity,
+      ...(typeof line.item_unit === 'string' && line.item_unit !== 'qty' && { unit: line.item_unit }),
       amount: line.total_amount,
     }));
   }
@@ -275,6 +289,8 @@ module.exports = async function tillCashReturn(req, res, context) {
     return_register_id: register?._id && String(register._id),
   };
   const result = await service.returnSalesOrder(payload, { preview: true });
+  if (!result.status && result.data?.measurementChanged)
+    return res.status(409).json({ measurementChanged: true });
   if (!result.status) return res.sendStatus(result.statusCode || 409);
   const quote = result.data;
   if (

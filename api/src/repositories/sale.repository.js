@@ -5430,6 +5430,7 @@ class SalesRepository {
       const returnId = 'RFS' + returnObjId.toHexString();
       const itemsReturn = [];
       const effects = [];
+      const restockUnits = new Map();
       let itemsTotalAmount = 0;
 
       const available = { $ifNull: ['$available_quantity', 0] };
@@ -5545,6 +5546,17 @@ class SalesRepository {
           tracked && !damaged
             ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
             : 0;
+        // The historical conversion restores base units. A later catalogue
+        // edit must never post that same number to a different stock unit.
+        const base = originalLine?.unit_conversion?.base_unit;
+        if (restock > 0 && typeof base === 'string' && base) {
+          if (base !== String(itemDoc.unit || 'qty')) {
+            await releaseReturnLock();
+            return { status: false, statusCode: 409, data: { measurementChanged: true },
+              message: 'The refund changed. Preview it again before confirming.' };
+          }
+          restockUnits.set(String(rawItemId), itemDoc.unit ?? null);
+        }
         effects.push({ key: normalizeReturnItemKey(item), tracked, restock, damaged });
         const returnPrefixId = `${returnId}-${itemsReturn.length + 1}`;
 
@@ -5791,6 +5803,7 @@ class SalesRepository {
             items: itemsReturn.map((line) => ({
               name: line.item_name,
               quantity: line.item_quantity,
+              ...(typeof line.item_unit === 'string' && line.item_unit !== 'qty' && { unit: line.item_unit }),
             })),
           },
         };
@@ -5974,6 +5987,8 @@ class SalesRepository {
           // Other receipts may restock the same SKU while this receipt is locked.
           // Take the movement's opening balance from the atomic update's pre-image.
           const openingQuantity = { $toDouble: balanceInput };
+          const checkedUnit = restockUnits.has(String(rawItemId));
+          if (checkedUnit) itemFilter.unit = { $eq: restockUnits.get(String(rawItemId)) };
           const itemDoc = await itemsCollection.findOneAndUpdate(
             { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
             [
@@ -5987,6 +6002,9 @@ class SalesRepository {
             ],
             { returnDocument: 'before', includeResultMetadata: false, ...refundOptions }
           );
+          // A concurrent edit after validation must go through the existing
+          // transaction rollback or pending reconciliation path.
+          if (!itemDoc && checkedUnit) throw new Error(incompleteRefund);
           if (!itemDoc) continue;
           const openingBalance = Number(itemDoc.available_quantity || 0);
           const closingBalance = stockBalance(openingBalance, itemQty);
@@ -6519,7 +6537,11 @@ class SalesRepository {
       await releaseReturnLock();
       return {
         status: false,
-        ...(standaloneWalletStarted ? { statusCode: 503 } : error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
+        // A standalone till may already have posted the refund. Preserve
+        // its recovery reference until the operator verifies the outcome.
+        ...(standaloneWalletStarted || (tillReturnRequestId && !refundSession && error.message === incompleteRefund)
+          ? { statusCode: 503 }
+          : error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
         data: null,
         message:
           refundSession && error.message === incompleteRefund

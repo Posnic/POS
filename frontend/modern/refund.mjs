@@ -1,7 +1,7 @@
 import { mountLineFinder } from './line-finder.mjs';
 import { refundLabels } from './refund.labels.mjs';
 import { mountExchange } from './exchange.mjs';
-import { decimalValue } from './weight.mjs';
+import { decimalValue, quantityValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
 export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,resumeScan,pointsChanged,exchanged,pickUnit,measure}) {
@@ -219,7 +219,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     }
     function step(input,delta){
         alert.textContent='';
-        const value=decimalValue(input.value,locale,3)||0;
+        const value=quantityValue(input.value,locale)||0;
         input.value=number(Math.max(0,Math.min(Number(input.max),value+delta)));
         input.focus();
         input.select();
@@ -400,7 +400,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 words.terminalRecord:
                 words.cashReturn,
                 words.recordReturn);
-            for(const line of result.selected) summary(number(line.quantity)+' × '+lineLabel(line),line.amount);
+            for(const line of result.selected){
+                const quantity=[number(line.quantity),line.unit].filter(Boolean).join(' ');
+                summary(quantity+' × '+[line.name,...(line.codes||[])].filter(Boolean).join(' · '),line.amount);
+            }
             if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
             if(result.roundOff)summary(t('lang_round_off','Round off'),result.roundOff);
             restored(result.restored,true);
@@ -419,9 +422,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 check.onchange=()=>{submit.disabled=!check.checked;};
             }
             review=result;
-        } catch {
-            show('error',words.staleReturn,t('lang_retry','Retry'));
+        } catch(error) {
+            show('error',returnMessage(error,words.staleReturn),t('lang_retry','Retry'));
         } finally { lock(false); (get('#refund-cash')||back).focus(); }
+    }
+    function returnMessage(error,fallback){
+        return error?.response?.measurementChanged===true?
+            t('lang_hold_unit_changed','Selling unit changed.')+' '+words.staleReturn:fallback;
     }
     let attempted=false;
     async function record(token) {
@@ -452,7 +459,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             refresh();
         } catch(error) {
             if([403,404,409,422].includes(error.status))
-                show('error',words.returnRefused,t('lang_retry','Retry'));
+                show('error',returnMessage(error,words.returnRefused),t('lang_retry','Retry'));
             else show('unknown',unknownMessage(),
                 words.checkRefund);
         } finally { lock(false); back.focus(); }
@@ -527,7 +534,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const lines=[];
             for(const [i,input] of Array.from(area.querySelectorAll('input')).entries()){
                 const line=review.lines[i];
-                const quantity=decimalValue(input.value,locale,3);
+                const quantity=quantityValue(input.value,locale);
                 if(!Number.isFinite(quantity)||quantity>line.quantity||(line.whole&&!Number.isInteger(quantity))){
                     alert.textContent=words.checkQuantity;
                     input.focus();
