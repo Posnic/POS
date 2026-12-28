@@ -35,7 +35,7 @@ const reports = {
   Finance:
     'productMargin negativeProductMargin zeroTaxSales profitOpportunities productLoss productRevenue productProfit grossProfit profitDrivers netProfit financialSummary netMargin grossMargin expenseCategories expenseComparison expenseOutliers payableAgeing receivableAgeing openAccounts cashFlow tax',
   Payments:
-    'settlementReview salesByTender cashFlow tillBalance tillOutliers openTillStatus openTillReview tillVariance reconcileTenders',
+    'settlementReview salesByTender cashFlow tillBalance tillPaidOuts tillOutliers openTillStatus openTillReview tillVariance reconcileTenders',
   Promotions: 'promotionMargin promotionWindows promotionLosses promotions dailyDiscounts',
   Pricing: 'marginReview belowPurchaseCost missingSellingPrices supplierPrices',
   Loyalty: 'loyaltyPoints',

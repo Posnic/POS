@@ -6,6 +6,7 @@ const { policy, toMinor, fromMinor } = require('../utils/currency');
 const { REGISTER_STATUS } = require('../constants/registers.constants');
 const intents = [
   'open_registers',
+  'till_paid_outs',
   'stale_registers',
   'cash_balance',
   'register_outliers',
@@ -229,6 +230,7 @@ function currentTills(text) {
 }
 
 function intentFrom(text) {
+  if (require('./ai-assist-till-withdrawals').matches(text)) return 'till_paid_outs';
   if (currentTills(text)) return 'open_registers';
   if (
     staleTopic(text) &&
@@ -435,6 +437,8 @@ async function read(req, model, intent, period, range, hours = 24) {
   const { branchId: branch_id, licenseId: license } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branch_id, license });
   if (!branch) throw Error('Outlet unavailable');
+  if (intent === 'till_paid_outs')
+    return require('./ai-assist-till-withdrawals').read(req, range, policy(branch));
   if (intent === 'open_registers') {
     if (period !== 'today')
       return {
