@@ -416,8 +416,10 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   t.after(managed.restore);
   let removeOnDownload = false;
   let assignmentDownloads = 0;
+  let onTransfer;
   t.mock.method(feed, 'download', async () => {
     assignmentDownloads++;
+    if (onTransfer) await onTransfer();
     if (removeOnDownload) await managed.ready([]);
     return bytes;
   });
@@ -438,7 +440,31 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   removeOnDownload = false;
   assignmentDownloads = 0;
   await managed.ready([branchId]);
+  // Simulate the process exiting after the verified directory is committed but
+  // before the assignment can become reviewable. Only the catalogue is back.
+  const installation = require('../api/src/services/extension-installation');
+  const stage = installation.stageExtensionArchive;
+  const interrupted = t.mock.method(installation, 'stageExtensionArchive', async (...args) => {
+    await stage(...args);
+    throw Error('fixture_interrupted');
+  });
+  await assert.rejects(reconcile(), /fixture_interrupted/);
+  interrupted.mock.restore();
+  assert.equal(assignmentDownloads, 1);
+  assert.equal(queue.read(root), null);
+  await assert.rejects(policy.review(db, scope, id), /assignment_unavailable/);
+  const interruptedRow = await db.collection('extension_device_assignments').findOne({});
+  assert.equal(interruptedRow.state, 'unavailable');
+  assert.equal(interruptedRow.packageDigest, undefined);
+  assert.equal(interruptedRow.stagingDigest.length, 64);
+  await assert.rejects(
+    policy.assertPinned(db, scope, { id, packageDigest: interruptedRow.stagingDigest }),
+    /assigned/
+  );
+  onTransfer = () => { throw Error('fixture_offline'); };
   assert.equal(await reconcile(), 'needs-approval');
+  assert.equal(assignmentDownloads, 1);
+  onTransfer = undefined;
   managed.restore();
   assert.equal(queue.read(root), null);
   assert.equal(await policy.required(db, scope, id), true);
@@ -477,7 +503,18 @@ test('paired assignment pins a signed package, preserves emergency disable and n
     packageDigest: review.packageDigest,
   };
   await db.collection('extension_installations').insertOne({ ...key, pendingAccessConsent: grant });
+  // A manager can stop the extension while the replacement ZIP is in flight.
+  fs.unlinkSync(receipt);
+  onTransfer = () =>
+    db.collection('extension_namespaces').insertOne({ ...key, lifecycle: { enabled: false } });
+  assert.equal(await reconcile(), 'disabled');
+  assert.equal(queue.read(root), null);
+  assert.equal(await reconcile(), 'disabled');
+  assert.equal(assignmentDownloads, 3);
+  onTransfer = undefined;
+  await db.collection('extension_namespaces').deleteOne(key);
   assert.equal(await reconcile(), 'queued');
+  assert.equal(assignmentDownloads, 3);
   assert.equal(queue.read(root).packageDigest, review.packageDigest);
   const reassigned = require('./helpers/extension-managed-fixture.cjs')(
     path.join(root, id), db, [branchId]

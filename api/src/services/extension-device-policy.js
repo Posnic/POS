@@ -137,7 +137,7 @@ function validRevision(row, previous) {
 // the verified files and current withdrawal list, never just the version.
 function cachedPackage(config, previous, entry) {
   const { id, version, sha256 } = entry;
-  const packageDigest = previous?.packageDigest;
+  const packageDigest = previous?.packageDigest || previous?.stagingDigest;
   if (
     previous?.releaseId !== sha256 ||
     previous.version !== version ||
@@ -199,7 +199,7 @@ async function reconcile(db, row, source, config) {
   await assertDeviceBranches(db, [branchId]);
   const key = access.key(scope, { id });
   const _id = JSON.stringify([license, branchId, id]);
-  const previous = await collection(db).findOne({ _id });
+  let previous = await collection(db).findOne({ _id });
   if (!validRevision(row, previous)) return 'conflict';
   const save = async (state, details = {}) => {
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
@@ -218,6 +218,7 @@ async function reconcile(db, row, source, config) {
       }
     );
     if (!result.matchedCount && !result.upsertedCount) throw Error('assignment_changed');
+    previous = value;
     return state;
   };
   if (mode === 'recommended' && !row.ownerAssigned) {
@@ -257,12 +258,17 @@ async function reconcile(db, row, source, config) {
     )
   )
     return save('unavailable', { version });
-  const installed = await db.collection('extension_installations').findOne(key);
-  const namespace = await db
-    .collection('extension_namespaces')
-    .findOne(key, { projection: { lifecycle: 1 } });
-  if (namespace?.lifecycle?.enabled === false || namespace?.lifecycle?.installed === false)
-    return save('disabled', { version });
+  let installed = await db.collection('extension_installations').findOne(key);
+  async function disabled() {
+    const namespace = await db
+      .collection('extension_namespaces')
+      .findOne(key, { projection: { lifecycle: 1 } });
+    return namespace?.lifecycle?.enabled === false || namespace?.lifecycle?.installed === false;
+  }
+  if (await disabled()) {
+    const digest = previous?.releaseId === releaseId && (previous.packageDigest || previous.stagingDigest);
+    return save('disabled', { version, ...(digest && { stagingDigest: digest }) });
+  }
   if (
     installed?.enabled &&
     installed.version === version &&
@@ -283,10 +289,6 @@ async function reconcile(db, row, source, config) {
     installed?.quarantinedDigests?.includes(previous.packageDigest)
   )
     return save('quarantined', { version, packageDigest: previous.packageDigest });
-  const grant = installed?.pendingAccessConsent;
-  const staleAssignment =
-    grant?.assignment &&
-    !matchesAssignment({ ...row, branch_id: scope.branchId }, grant.assignment);
   // The kit reader verifies every supplied archive before reconciling any
   // assignment. A repeat check can now reuse the same verified files as a paired till.
   let descriptor = cachedPackage(config, previous, entry);
@@ -316,6 +318,10 @@ async function reconcile(db, row, source, config) {
     if (installed?.quarantinedDigests?.includes(verified.packageDigest))
       return save('quarantined', { version, packageDigest: verified.packageDigest });
     await assertDeviceBranches(db, [branchId]);
+    // Journal the verified delivery for this branch before committing files.
+    // A staging digest is never an installation pin or permission grant.
+    if (!source.offlineBytes)
+      await save('unavailable', { version, stagingDigest: verified.packageDigest });
     const staged = await installation.stageExtensionArchive(bytes, config);
     descriptor = {
       ...require('./extension-package-loader').loadVerifiedDirectory(
@@ -326,6 +332,18 @@ async function reconcile(db, row, source, config) {
     };
   }
   const { packageDigest } = descriptor;
+  // Recovery may have paused or quarantined this release during the download.
+  await assertDeviceBranches(db, [branchId]);
+  if (await disabled()) return save('disabled', { version, stagingDigest: packageDigest });
+  installed = await db.collection('extension_installations').findOne(key);
+  if (installed?.quarantinedDigests?.includes(packageDigest))
+    return save('quarantined', { version, packageDigest });
+  if (installed?.version && semver.valid(installed.version) && semver.gt(installed.version, version))
+    return save('conflict', { version });
+  const grant = installed?.pendingAccessConsent;
+  const staleAssignment =
+    grant?.assignment &&
+    !matchesAssignment({ ...row, branch_id: scope.branchId }, grant.assignment);
   if (
     installed?.enabled &&
     runtime.get(id)?.packageDigest === packageDigest &&

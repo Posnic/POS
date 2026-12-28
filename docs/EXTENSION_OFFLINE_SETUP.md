@@ -40,6 +40,8 @@ The manager's approval follows the exact branch, release, policy revision and sh
 
 A paired till reuses a staged package only when the branch assignment still points to the same ZIP, the local receipt matches, and the signed package and current withdrawal checks pass. A missing receipt means the till must fetch and verify the archive again. Standalone setup still verifies the supplied offline kit.
 
+If Windows stops after saving the verified files but before displaying the permission review, the next assignment check can reuse the completed download for that same branch. It needs a current signed assignment, matching ZIP receipt and verified local files. The interrupted record cannot authorize installation. An emergency disable during transfer keeps the extension paused. A missing receipt or incomplete download requires a fresh transfer.
+
 An offline till cannot learn about a remote change until it receives a new policy or kit. Previously recorded permissions that predate assignment tracking retain their existing compatibility checks.
 
 ## Restart with a queued assignment
