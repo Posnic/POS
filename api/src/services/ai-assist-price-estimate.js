@@ -544,11 +544,11 @@ async function stockReference(req, prefs, check) {
   return { ...check, lines: qty + ' x @item:' + id };
 }
 
-// Only change the subject of a stock check for an exact active catalog
+// Only switch a single stock check or ordinary price quote on an active catalog
 // match. Leave unrelated changes of topic for the regular router.
-async function switchStockItem(req, prefs, text) {
+async function switchProduct(req, prefs, text) {
   if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
-  const change = /^(?:what|how) about (.{1,120})$/i.exec(text);
+  const change = /^(?:(?:what|how) about|and) (.{1,120}?)(?: instead)?$/i.exec(text);
   if (
     !change ||
     standaloneQuantity(change[1]) !== undefined ||
@@ -561,10 +561,18 @@ async function switchStockItem(req, prefs, text) {
     requireLastMessage: true,
   });
   if (
-    last?.intent !== 'item_availability' ||
+    !['item_availability', 'price_estimate'].includes(last?.intent) ||
     !require('./ai-assist-product-context').productForRead(req, last)
   )
     return;
+  const pricing = last.intent === 'price_estimate';
+  const line = last.basket_context?.[0];
+  // A discount or tax simulation belongs to the original product only.
+  if (pricing && (line?.quote || last.taxReviewId || !validQuantity(line?.qty))) return;
+  if (pricing && !allowed(req.user, 'sales', 'read'))
+    throw Object.assign(new Error('Your role needs sales read access to check checkout prices.'), {
+      statusCode: 403,
+    });
   requireItems(req, prefs);
   const model = await dashboard.ensureContext(req);
   try {
@@ -574,13 +582,20 @@ async function switchStockItem(req, prefs, text) {
       channel: 'pos',
     });
     if (item) {
-      const quantity = last.basket_context?.[0]?.qty;
+      const quantity = line?.qty;
+      if (pricing)
+        return { kind: 'price', lines: quantity + ' x @item:' + item._id, switched: true };
       return validQuantity(quantity)
         ? { kind: 'availability', quantity, lines: quantity + ' x @item:' + item._id }
         : { kind: 'stock', lines: '1 x @item:' + item._id };
     }
   } catch (error) {
     if (!error.itemChoices) throw error;
+    if (pricing)
+      return {
+        kind: 'price',
+        clarify: 'Which item do you mean? Enter its exact SKU to check the price.',
+      };
     return {
       kind: 'stock',
       clarify: 'Which item do you mean? Enter its exact SKU to check stock.',
@@ -701,7 +716,7 @@ async function followUp(req, text, subject, local) {
       : undefined;
   const stock = remaining || local?.position !== undefined || local?.again;
   const available = /^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
-  const revision = /^(?:what|how) about (.+)$/.exec(input);
+  const revision = /^(?:(?:what|how) about|and for) (.+)$/.exec(input);
   const ref = subject ? 'them' : stock ? undefined : price || (sale || available || revision)?.[1];
   if (!ref && !stock && !unit && !quantityReply) return null;
   // Bare numeric price lookups may be barcodes. A revision or a spoken
@@ -1329,6 +1344,36 @@ function stockTarget(text) {
   return { name, qty };
 }
 
+// Keep only the purpose of the last manual check. A guide is never a saved
+// product, a live quote or an instruction to edit a checkout.
+async function manualPriceFollowUp(req, text) {
+  if (!req.body.conversation_id) return;
+  const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
+  const qty = count && standaloneQuantity(count[1].toLowerCase());
+  const change = /^(?:(?:what|how) about|and) ([\p{L}\d][\p{L}\d .'-]{0,79})$/iu.exec(text);
+  if (qty != null && !validQuantity(qty)) return;
+  if (!validQuantity(qty)) {
+    if (
+      !change ||
+      /\b(?:for|it|this|that|last|next|month|week|year|gst|expenses?|purchases?|staff|ytd|then|also|or)\b/i.test(
+        change[1]
+      )
+    )
+      return;
+    // Use the same product-name exclusions as a catalog presence question.
+    if (!productQuestion('do we sell ' + change[1], text)) return;
+  }
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (prior?.intent !== 'help' || prior.manualPriceGuide !== true) return;
+  return validQuantity(qty)
+    ? 'In an empty New Sale, set the item quantity to ' +
+        qty +
+        ' and check the total with tax.\nRemove the item when you finish checking.'
+    : 'In an empty New Sale, search for the other item and check its total with tax.\nRemove it when you finish checking.';
+}
+
 async function fromChat(req, question, prefs, selected) {
   let text = question
     .trim()
@@ -1375,10 +1420,15 @@ async function fromChat(req, question, prefs, selected) {
     );
   if (!req.assistAccess.cloud) {
     // Unverified access permits manual guidance only. Never resolve a product or quote here.
+    const guide = readPrice && !simulation && (await manualPriceFollowUp(req, text));
     const manualPrice =
-      readPrice &&
-      !simulation &&
-      (detail || productPrice.possibleCount(text) || (priceSubject(text) !== text && basket(text)));
+      guide ||
+      (readPrice && comparison?.mode === 'discount') ||
+      (readPrice &&
+        !simulation &&
+        (detail ||
+          productPrice.possibleCount(text) ||
+          (priceSubject(text) !== text && basket(text))));
     if (
       selected ||
       req.body.cart_review ||
@@ -1450,7 +1500,16 @@ async function fromChat(req, question, prefs, selected) {
         check.quantity +
         ' requested.';
     }
-    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    if (guide) data.answer = guide;
+    const manualPriceGuide = Boolean(
+      manualPrice && !stock && !estimate && !coverage && !simulation
+    );
+    await platform.saveMessage(
+      req,
+      conversation_id,
+      'assistant',
+      manualPriceGuide ? { ...data, manualPriceGuide } : data
+    );
     return data;
   }
   const local =
@@ -1466,7 +1525,7 @@ async function fromChat(req, question, prefs, selected) {
         ? check.name
           ? { ...check, lines: '1 x ' + check.name }
           : await stockReference(req, prefs, check)
-        : (await followUp(req, text, subject, local)) || (await switchStockItem(req, prefs, text)));
+        : (await followUp(req, text, subject, local)) || (await switchProduct(req, prefs, text)));
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
@@ -1877,7 +1936,7 @@ async function fromChat(req, question, prefs, selected) {
         response.scope = { outlet: branch.branch_name, branch_id: String(branch._id) };
       } else {
         const answer =
-          (detail || selected?.taxDetail) && draft.lines.length === 1
+          (detail || selected?.taxDetail || follow?.switched) && draft.lines.length === 1
             ? productPrice.explain(draft.lines[0], format, tax, total) +
               (follow?.pendingTax ? '\nThe tax change is awaiting confirmation.' : '')
             : 'The total including tax is ' + total + '.';
