@@ -666,3 +666,47 @@ for (const missing of [false, true]) {
     assert.equal(shift.checkout_locks, undefined);
   });
 }
+
+test('delayed cash sale cannot write or compensate twice after recovery', async (t) => {
+    const license = BaseModel.license, branch_id = BaseModel.currentBranch;
+    const deviceId = 'test-revocation', session = new ObjectId(), actor = { _id: BaseModel.loggedUser };
+    const shifts = db.collection('cashregister'), products = db.collection('items');
+
+    await shifts.insertOne({ _id: session, license, branch_id, register_status: 'Opened',
+      register_sales: [], current_user_id: actor._id, lock_device_id: deviceId, register_id: new ObjectId() });
+    const records = [1, 2].map(i => ({ _id: new ObjectId(), license, branch_id,
+      name: 'Till access change ' + i, unit: 'qty', selling_price: 45, company_price: 12,
+      quantity: 12, available_quantity: 12, track_inventory: true, negative_stock: false,
+      item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive' }));
+    await products.insertMany(records);
+
+    const quantities = () => Promise.all(records.map(async ({ _id }) =>
+      (await products.findOne({ _id })).available_quantity));
+    const bill = { billing_transaction_id: 'test-delayed-checkout' };
+    const repository = require('../src/repositories/sale.repository');
+    const Register = require('../src/repositories/register.repository');
+    const create = repository.createSaleUnique;
+    let restored;
+    t.mock.method(repository, 'createSaleUnique', async function (...args) {
+      await shifts.updateOne({ _id: session }, { $set: { 'checkout_locks.0.started': new Date(0) } });
+      const drawer = await shifts.findOne({ _id: session });
+      await new Register().releaseUnstartedCheckout(drawer, drawer.checkout_locks[0], actor._id);
+      restored = await quantities();
+      return create.apply(this, args);
+    });
+    const reply = await sales.processSale({ ...bill, sales_total: '180', payment_mode: 'Cash',
+      cash_received: '180', multi_payment: { Cash: 180 }, register_id: String(session),
+      customer_name: 'Walk-In-Customer', items: records.map(({ _id }) => ({
+        item_id: String(_id), item_quantity: '2', sale_inline_item_price: '45', item_price_total: '90',
+      })),
+    }, '', 'Add', { ...context, deviceId });
+
+    assert.deepEqual(restored, [12, 12], reply.message);
+    assert.equal(reply.status, false);
+    assert.equal(reply.stockUncertain, true);
+    assert.deepEqual(await quantities(), [12, 12]);
+    assert.equal(await db.collection('sales').countDocuments(bill), 0);
+    const shift = await shifts.findOne({ _id: session });
+    assert.deepEqual(shift.register_sales, []);
+    assert.deepEqual(shift.checkout_locks, []);
+});
