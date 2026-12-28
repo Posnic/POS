@@ -747,6 +747,15 @@ async function discovery(req, preferences, version = 1, ids) {
   };
 }
 
+function invoiceDirections(req, instructions) {
+  if (require('../services/ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues))
+    return instructions;
+  const next = isShopAdmin(req.user) || req.user?.access?.setting?.write === true
+    ? 'Turn it on in Settings → Features, then try again.'
+    : 'Ask your shop admin to enable it in Settings → Features.';
+  return 'Invoices is off for this outlet.\n' + next;
+}
+
 class AskPosnicController {
   async campaignAccess(req, res, preferences) {
     const verify = require('../services/ai-assist-verified-read').begin(req, preferences);
@@ -2758,8 +2767,10 @@ class AskPosnicController {
               ? {
                   intent: 'help',
                   conversation_id,
-                  answer:
-                    'Open Invoices and search by customer name or invoice number.\nFor a receipt, open Sales History and check the bill details.',
+                  answer: invoiceDirections(
+                    req,
+                    'Open Invoices and search by customer name or invoice number.\nFor a receipt, open Sales History and check the bill details.'
+                  ),
                 }
               : {
                   intent: 'invoice_search_input',
@@ -3941,8 +3952,10 @@ class AskPosnicController {
               : 'Open the latest bill in Sales History and check its returns.\nVerify repayment separately before issuing a refund.';
         }
         if (data.cloud_offer === 'signup' && intent === 'cancelled_invoices')
-          data.answer =
-            'Open Invoices and select Cancelled in the status filter.\nWiden the date range to include older invoices.';
+          data.answer = invoiceDirections(
+            req,
+            'Open Invoices and select Cancelled in the status filter.\nWiden the date range to include older invoices.'
+          );
         if (data.cloud_offer === 'signup' && namedQuote)
           data.answer =
             'Open Quotations and choose New quotation.\nSelect the customer, add the items and check the total before saving.';
@@ -4059,8 +4072,10 @@ class AskPosnicController {
               'Compare Customers with Sales History for this outlet.\nCheck all dates for accounts with no purchases.';
         }
         if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'number')
-          data.answer =
-            'Open Invoices and search by invoice number.\nIf you have a receipt number, search Sales History instead.';
+          data.answer = invoiceDirections(
+            req,
+            'Open Invoices and search by invoice number.\nIf you have a receipt number, search Sales History instead.'
+          );
         else if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'unpaid')
           data.answer =
             'Open Sales History and check unpaid and partially paid bills.\nFor a linked invoice, use its invoice number to record payment.';

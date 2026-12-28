@@ -40836,6 +40836,32 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
   if(process.env.UNPAID_LOOKUP)fs.writeFileSync(process.env.UNPAID_LOOKUP,JSON.stringify({first,all,after,settled:{total:settled.sales_total,paid:settled.partial_balance,wallet:settled.wallet_amount,pending:settled.payment_pending,status:settled.payment_status,ledgerDebit:entry.amount}},null,2));
 });
 
+test('community invoice guidance follows the current outlet switch without changing it',async t=>{
+  cloud=false;
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:false}},{upsert:true});
+  t.after(()=>previous?flags.replaceOne(scope,previous):flags.deleteOne(scope));
+  const questions=['Locate an invoice by using the phone number','List every invoice that has been cancelled.','Find invoice number INV-72'];
+  for(const enabled of [false,true,false]){
+    await flags.updateOne(scope,{$set:{invoices_enable:enabled}});
+    for(const question of questions){
+      const reply=await ask(question);
+      assert.equal(reply.intent,'help');
+      assert.equal(reply.answer.split('\n').length,2);
+      assert.match(reply.answer,enabled?/^Open Invoices/:/^Invoices is off for this outlet\./,question+' '+reply.answer);
+      if(!enabled)assert.doesNotMatch(reply.answer,/Open Invoices|select Cancelled/i);
+      assert(!reply.action&&!reply.proposal&&!reply.invoice_list&&!reply.recent_sales);
+    }
+    if(!enabled){
+      await db.collection('users').updateOne({_id:cashier},{$set:{'access.setting.write':false}});
+      const staff=await post('ask',{question:questions[0]},{bearer:staffToken});
+      assert.match(staff.answer,/Ask your shop admin/);
+      assert.doesNotMatch(staff.answer,/Turn it on/);
+    }
+    assert.equal((await flags.findOne(scope)).invoices_enable,enabled);
+  }
+});
+
 test('community invoice search offers directions without asking for a phone number', async () => {
   cloud = false;
   for (const question of ['Find an invoice', 'Find invoice by phone number', 'Find invoice number INV-72', 'Locate an invoice by using the phone number']) {
