@@ -50190,7 +50190,8 @@ test('recurring delivery distinguishes supported intervals from skipped weeks wi
   }
   assert.equal(await count(),before+checks.length);
   cloud=false;subscriptionState='community';
-  for(const {question} of checks){
+  for(const question of [...checks.map(x=>x.question),'Check how each store is doing once a week.',
+    'Compare sales across stores once per month','Review how every shop is performing daily']){
     const reply=await ask(question);
     assert.match(reply.answer,/Nothing was scheduled or sent/,question);
     assert(!reply.schedule_setup&&!reply.action);
