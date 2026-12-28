@@ -210,3 +210,76 @@ test('recovery keeps original reply routing without cached notices or terminal a
   assert.equal(before.messages.length, 1);
   assert.equal(ready.initialSyncComplete, true);
 });
+
+test('keep checks every collection for existing IDs before inserting any batch', async t => {
+  const { manager, root } = setup(t);
+  const folder = path.join(root, 'posnic-backup-overlap');
+  fs.mkdirSync(folder);
+  const collections = [{ name: 'sales', documents: 1 }, { name: 'items', documents: 501 }];
+  fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version: '2.0', format: 'ejson', collections }));
+  for (const { name, documents } of collections) {
+    const rows = Array.from({ length: documents }, (_, i) => ({ _id: i, stock: 14 }));
+    fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(JSON.stringify(rows)));
+  }
+  const writes = [], batches = [];
+  const mongo = require('mongodb').MongoClient.prototype;
+  t.mock.method(mongo, 'connect', async () => {});
+  t.mock.method(mongo, 'db', () => ({ collection: name => ({
+    findOne: async query => {
+      if (name === '_posnic_sync') return null;
+      const ids = query._id.$in;
+      batches.push([name, ids.length]);
+      return name === 'items' && ids.some(id => Number(id) === 500) ? { _id: 500 } : null;
+    },
+    drop: async () => writes.push(name),
+    insertMany: async () => writes.push(name)
+  }) }));
+  t.mock.method(mongo, 'close', async () => {});
+  manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+  const result = await manager.restoreBackup(folder, { dropExisting: false });
+  assert.equal(result.success, false);
+  assert.match(result.error, /already exist.*No records were added/);
+  assert.deepEqual(batches, [['sales', 1], ['items', 500], ['items', 1]]);
+  assert.deepEqual(writes, []);
+});
+
+for (const fault of ['last batch', 'pending reply', 'none']) {
+  test('replace prepares every collection before switching: ' + fault, async t => {
+    const { manager } = setup(t);
+    const events = [];
+    let batches = 0;
+    const db = {
+      collection: name => ({
+        findOne: async () => fault === 'pending reply' && name === '_posnic_sync' ? { _id: 1 } : null
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async name => {
+        assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+        return {
+          insertMany: async rows => {
+            batches++;
+            events.push('insert ' + rows.length);
+            if (fault === 'last batch' && batches === 4) throw Error('copy interrupted');
+          },
+          rename: async (target, options) => {
+            assert.equal(options.dropTarget, true);
+            events.push('switch ' + target);
+          },
+          drop: async () => events.push('discard')
+        };
+      }
+    };
+    const results = await manager._writeRestore(db,
+      [{ name: 'sales' }, { name: 'branch_admin_grants' }, { name: 'items' }],
+      () => Array.from({ length: 501 }, (_, _id) => ({ _id })), true);
+    assert.deepEqual(events.slice(0, 4), ['insert 500', 'insert 1', 'insert 500', 'insert 1']);
+    if (fault === 'none') {
+      assert.deepEqual(events.slice(4), ['switch sales', 'switch items']);
+      assert.equal(results.reduce((sum, row) => sum + row.documents, 0), 1002);
+    } else {
+      assert.deepEqual(events.slice(4), ['discard', 'discard']);
+      assert.equal(results.length, 1);
+      assert.ok(results[0].error);
+    }
+  });
+}
