@@ -588,6 +588,49 @@ class BackupManager {
     }
   }
 
+  async _checkUniqueIndexes(db, name, docs) {
+    if (!docs.length) return;
+    const source = db.collection(name);
+    let indexes;
+    try {
+      indexes = (await source.listIndexes().toArray()).filter(spec => spec.unique && spec.name !== '_id_');
+    } catch (error) {
+      if (error.code === 26) return; // No destination collection yet.
+      throw error;
+    }
+    if (!indexes.length) return;
+
+    // Let MongoDB apply compound keys, array expansion, collation and partial
+    // filters exactly as on the till. Never copy TTL expiry to the scratch data.
+    const check = await db.createCollection('_posnic_restore_' + crypto.randomBytes(16).toString('hex'));
+    try {
+      for (const spec of indexes) {
+        const options = { name: spec.name, unique: true };
+        for (const field of ['collation', 'partialFilterExpression', 'sparse']) {
+          if (spec[field] !== undefined) options[field] = spec[field];
+        }
+        await check.createIndex(spec.key, options);
+      }
+      let batch = [];
+      for await (const row of source.find({}, { promoteValues: false, batchSize: 500 })) {
+        batch.push(row);
+        if (batch.length === 500) {
+          await check.insertMany(batch);
+          batch = [];
+        }
+      }
+      if (batch.length) await check.insertMany(batch);
+      for (let i = 0; i < docs.length; i += 500) await check.insertMany(docs.slice(i, i + 500));
+    } catch (error) {
+      if (error.code === 11000) {
+        throw new Error('A unique field conflicts with another record. No records were added. Check the backup and this device before retrying.');
+      }
+      throw new Error('Could not check unique fields. No records were added. Check available space before retrying.');
+    } finally {
+      await check.drop();
+    }
+  }
+
   async _writeRestore(db, collections, readDocuments, replace) {
     const staged = [];
     const restored = [];
@@ -821,6 +864,7 @@ class BackupManager {
                 throw new Error('Some backup records already exist on this device. No records were added. Restore to an empty installation to keep both copies.');
               }
             }
+            await this._checkUniqueIndexes(db, info.name, docs);
           }
         }
 

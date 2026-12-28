@@ -225,6 +225,7 @@ test('keep checks every collection for existing IDs before inserting any batch',
   const mongo = require('mongodb').MongoClient.prototype;
   t.mock.method(mongo, 'connect', async () => {});
   t.mock.method(mongo, 'db', () => ({ collection: name => ({
+    listIndexes: () => ({ toArray: async () => [] }),
     findOne: async query => {
       if (name === '_posnic_sync') return null;
       const ids = query._id.$in;
@@ -241,6 +242,38 @@ test('keep checks every collection for existing IDs before inserting any batch',
   assert.match(result.error, /already exist.*No records were added/);
   assert.deepEqual(batches, [['sales', 1], ['items', 500], ['items', 1]]);
   assert.deepEqual(writes, []);
+});
+
+test('Keep checks unique fields in bounded batches and cleans up after a conflict', async t => {
+  const { manager } = setup(t);
+  const batches = [];
+  const spec = { name: 'code', key: { code: 1 }, unique: true, sparse: true,
+    collation: { locale: 'en', strength: 2 }, expireAfterSeconds: 10 };
+  let dropped = false;
+  const db = {
+    collection: () => ({
+      listIndexes: () => ({ toArray: async () => [spec, { name: 'other', key: { qty: 1 } }] }),
+      async *find() { for (let i = 0; i < 501; i++) yield { code: i }; }
+    }),
+    createCollection: async name => {
+      assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+      return {
+        createIndex: async (key, options) => {
+          assert.deepEqual(key, spec.key);
+          assert.deepEqual(options, { name: 'code', unique: true, sparse: true, collation: spec.collation });
+        },
+        insertMany: async rows => {
+          batches.push(rows.length);
+          if (batches.length === 3) throw Object.assign(Error('private value'), { code: 11000 });
+        },
+        drop: async () => { dropped = true; }
+      };
+    }
+  };
+  await assert.rejects(manager._checkUniqueIndexes(db, 'items', [{ code: 5 }]), error =>
+    error.message.includes('No records were added') && !error.message.includes('private value'));
+  assert.deepEqual(batches, [500, 1, 1]);
+  assert.equal(dropped, true);
 });
 
 for (const replace of [false, true]) {
