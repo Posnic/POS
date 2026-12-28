@@ -1739,7 +1739,7 @@ class AskPosnicController {
       const budgetRequest = purchasing.matches(question);
       const budgetMeasure = purchasing.budgetMeasure(question);
       const budgetRevision = purchasing.revision(question);
-      const quantityEdit = purchasing.quantityEdit(question);
+      const explicitEdit = purchasing.quantityEdit(question);
       const buyOffer =
         /^(?:(?:please|can you|could you|would you)\s+)*buy\s+.+?\bget\s+\w+ free\b/i.test(
           question.trim()
@@ -1784,6 +1784,23 @@ class AskPosnicController {
               requireLastMessage: true,
             })
           : null;
+      // “Buy one more” can also start a new purchase. Only the immediately
+      // preceding budget plan makes it a correction to a planned quantity.
+      if (
+        explicitEdit &&
+        (previousTurn?.scope?.budget || previousTurn?.report_guide === 'purchase_budget')
+      )
+        purchase = null;
+      const productChoice =
+        req.assistAccess.cloud &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        !purchase &&
+        !explicitEdit &&
+        !budgetRevision &&
+        !transferReply?.cancel &&
+        purchasing.quantityChoice(question, previousTurn);
+      const quantityEdit = explicitEdit || productChoice;
       if (transferReply && previousTurn?.transfer_input) {
         const resumed = await transfers.resume(req, question, previousTurn, transferReply);
         if (resumed) return res.json({ type: 'success', data: resumed });
@@ -2275,6 +2292,7 @@ class AskPosnicController {
       const weekdayReply = weekdayReports.needsContext(question);
       const customerReceipts = req.assistAccess.cloud && routing.customerReceiptReply(question);
       const contextNeeded =
+        !!productChoice ||
         customerReceipts ||
         weekdayReply ||
         compareFollowup ||
@@ -2289,7 +2307,8 @@ class AskPosnicController {
         conversation.needsContext(question) ||
         loyaltyReport.needsContext(question);
       const priorAnswer = contextNeeded
-        ? priorReport ||
+        ? (productChoice && previousTurn) ||
+          priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
             requireLastMessage:
               !!quantityEdit ||
@@ -2311,6 +2330,7 @@ class AskPosnicController {
           .status(categoryReply.status)
           .json({ type: 'error', message: categoryReply.message });
       const followup =
+        (productChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
         selectedReport ||
         categoryReply ||
@@ -4039,7 +4059,7 @@ class AskPosnicController {
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'purchase_budget') {
           data.report_guide = 'purchase_budget';
           data.answer = quantityEdit
-            ? 'In Low Stock, check the product’s required quantity and purchase cost.\nAdjust the quantity within your budget before ordering.'
+            ? purchasing.quantityGuide(quantityEdit)
             : budgetRevision
               ? purchasing.revisionGuide(budgetRevision)
               : budgetMeasure
