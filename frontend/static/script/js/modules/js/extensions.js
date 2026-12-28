@@ -436,6 +436,7 @@
           action.className = "btn btn-outline-primary mb-2";
           action.textContent = assigned ? "Stop future delivery" : "Assign to branch tills";
           function confirmChoice(targeted) {
+            var original = info.textContent;
             action.disabled = true;
             if (picker) picker.hidden = true;
             info.textContent = assigned ? "Stop delivery to " + choices.branch + "? Existing installations and required releases stay in place." :
@@ -448,7 +449,18 @@
             var cancel = document.createElement("button");
             cancel.className = "btn btn-light mb-2";
             cancel.textContent = "Cancel";
-            cancel.onclick = showListings;
+            cancel.onclick = function () {
+              confirm.remove();
+              cancel.remove();
+              info.textContent = original;
+              action.disabled = false;
+              if (picker) {
+                picker.hidden = false;
+                picker.open = false;
+              }
+              if (picker && selected.size) heading.focus();
+              else action.focus();
+            };
             confirm.onclick = async function () {
               try {
                 current();
@@ -459,7 +471,11 @@
                 });
                 current();
                 choices.items = choices.items.filter(function (v) {return v.id !== item.id;}).concat(saved);
-                showListings();
+                row.remove();
+                if (saved.assigned || (item.compatible && !item.blocked)) {
+                  var nextAction = tillChoice(card, item, saved);
+                  if (nextAction.isConnected) nextAction.focus();
+                }
                 note.textContent = assigned ? "Future delivery stopped. Existing installations are unchanged." :
                   "Assignment saved. Eligible tills will check for this release at the next policy check.";
               } catch (error) {
@@ -532,6 +548,7 @@
               }
             };
             picker.ontoggle = function(){
+              if (picker.open) filterTills();
               action.hidden = picker.open || selected.size > 0;
               heading.textContent = !picker.open && selected.size ? "Review selection (" + selected.size + ")" : "Choose specific tills";
             };
@@ -542,9 +559,9 @@
             picker.append(search,list,count,review,clear);
             row.append(picker);
             refreshCount();
-            filterTills();
           }
           card.append(row);
+          return action;
         }
         if (choices) choices.items.forEach(function (v) {
           if (v.assigned && !entries.some(function (entry) {return entry.id === v.id;}))
@@ -635,7 +652,8 @@
           panel.showModal();
         }
         function showListings() {
-          listingActions.clear();
+          // Keep each review and selection bound to this exact listing for
+          // this page only. Filtering must not discard work or repeat staging.
           grid.textContent = "";
           var term = query.value.trim().toLowerCase();
           clearFilters.hidden = !(term || (category && category.value));
@@ -656,8 +674,15 @@
             return [item.displayName, item.id, item.category, item.description, item.publisher].join(" ").toLowerCase().includes(term);
           });
           note.textContent = !entries.length ? "No marketplace releases have been published for this shop yet." :
-            filtered.length ? "Review access before installing. Existing installations keep their settings." : "No matching extensions.";
+            !filtered.length ? "No matching extensions." :
+            !clearFilters.hidden ? filtered.length + (filtered.length === 1 ? " matching extension." : " matching extensions.") :
+            "Review access before installing. Existing installations keep their settings.";
           filtered.forEach(function (item) {
+            var existing = listingActions.get(item);
+            if (existing) {
+              grid.append(existing.card);
+              return;
+            }
             var card = element("article", "px-listing");
             var top = element("div", "px-top");
             var icon = element("span", "px-icon", Array.from(item.displayName)[0].toUpperCase());
@@ -672,7 +697,7 @@
             condition.setAttribute("role", "status");
             var footer = element("div", "px-foot");
             footer.append(command("Details", function () {details(item);}, "btn btn-link"));
-            var controls = {};
+            var controls = {card:card};
             listingActions.set(item, controls);
             if (item.installed) {
               controls.manage = command("Manage", async function () {

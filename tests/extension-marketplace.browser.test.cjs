@@ -5,9 +5,13 @@ const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 test('marketplace filters, review details, shortcuts and offline retry', async (t) => {
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1150, height: 840 }, hasTouch: true });
+  const { renderer, readDownload } = require('./helpers/extension-renderer.cjs');
+  const desktop = Boolean(process.env.POSNIC_TEST_EXTENSION_ELECTRON);
+  const viewport = { width: 1150, height: 840 };
+  const browser = desktop ? null : await chromium.launch({ headless: true });
+  if (browser) t.after(() => browser.close());
+  const page = desktop ? await renderer(t, viewport) : await browser.newPage({ viewport, hasTouch: true });
+  const choose = (control) => desktop ? control.click() : control.tap();
   page.setDefaultTimeout(3500);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -66,6 +70,11 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
         if (p.method === 'POST') window.posts++;
         if (p.url.endsWith('/status')) return done({ available: true, github: true });
         if (p.url.endsWith('/updates')) return done({ updates: [] });
+        if (p.url.endsWith('/till-choices')) {
+          const input = JSON.parse(p.data);
+          window.assignment = input;
+          return done({ ...input, selectedCount: input.targets?.length, revision: input.revision + 1 });
+        }
         if (p.url.endsWith('/marketplace')) {
           if (window.failure) return fail({});
           if (p.method === 'POST') {
@@ -89,6 +98,15 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
             });
           }
           return done({
+            choices: window.withTills ? {
+              branch: 'West Market',
+              branchId: 'branch-1',
+              tills: Array.from({ length: 14 }, (_, i) => ({
+                id: 'till-' + (100000 + i),
+                name: 'Counter ' + (i + 1),
+              })),
+              items: [],
+            } : undefined,
             listings: names.map((displayName, i) => ({
               displayName,
               id: 'sample.' + i,
@@ -161,7 +179,7 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await search.fill('no entries match this');
   await page.getByText('No matching extensions.').waitFor();
   await button('Clear filters').click();
-  await picker.tap();
+  await choose(picker);
   assert.equal(await page.getByRole('option').count(), 13);
   const field = page.getByRole('combobox');
   await field.fill('VenT');
@@ -173,7 +191,7 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await field.press('Escape');
   assert.equal(await picker.innerText(), 'Inventory');
   await picker.click();
-  await page.getByRole('option', { name: 'Procurement' }).tap();
+  await choose(page.getByRole('option', { name: 'Procurement' }));
   assert.equal(await button('Install').count(), 0);
   await button('Details').click();
   assert.equal(await dialog.getByRole('button').count(), 1);
@@ -182,9 +200,8 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   assert.equal(await page.locator('article').count(), 12);
   assert.equal(await page.evaluate(() => window.posts), 0);
   await button('View details').click();
-  const file = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download ZIP' }).click();
-  assert.equal((await file).suggestedFilename(), 'sample.0-1.2.0.zip');
+  const bytes = await readDownload(page, button('Download ZIP').and(dialog.locator('button')), 'sample.0-1.2.0.zip');
+  assert.equal(bytes.toString(), 'synthetic');
   assert.equal(await page.evaluate(() => window.lastRequest.action), 'download');
   assert.equal(await page.locator('fieldset').count(), 0);
   await button('View details').click();
@@ -200,6 +217,20 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   const optional = page.getByRole('checkbox', { name: /Save settings/ });
   assert.equal(await optional.isChecked(), false);
   await optional.check();
+  await button('View details').click();
+  await button('Return to access review').click();
+  await page.locator('fieldset:focus').waitFor();
+  assert.ok(await optional.isChecked());
+  assert.equal(await page.evaluate(() => window.posts), 2);
+  await search.fill('stock alerts');
+  assert.equal(await optional.count(), 0);
+  await search.fill('ledger');
+  assert.ok(await optional.isChecked());
+  await picker.click();
+  await field.fill('ventory');
+  await field.press('Enter');
+  await page.getByText('No matching extensions.').waitFor();
+  await button('Clear filters').click();
   await button('View details').click();
   await button('Return to access review').click();
   await page.locator('fieldset:focus').waitFor();
@@ -225,5 +256,43 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await button('Details').click();
   await dialog.getByRole('button', { name: 'Manage' }).click();
   assert.equal(await page.getByLabel('Search installed extensions').inputValue(), 'sample.2');
+  await page.evaluate(() => { window.withTills = true; });
+  await button('Marketplace').click();
+  await picker.waitFor();
+  const ledger = page.locator('article').filter({ hasText: 'Daily Ledger' });
+  await choose(ledger.getByText('Choose specific tills'));
+  const till = ledger.getByLabel('Find a till in West Market');
+  await ledger.getByRole('checkbox').last().waitFor();
+  assert.equal(await ledger.getByRole('checkbox').count(), 14);
+  await till.fill('TeR 13');
+  await till.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await ledger.getByText('Review selection (1)').waitFor();
+  await search.fill('inventory');
+  await search.fill('ledger');
+  await page.getByText('1 matching extension.', { exact: true }).waitFor();
+  await ledger.getByText('Review selection (1)').click();
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Marketplace-till-selection.png'), fullPage: true });
+  assert.ok(await ledger.getByRole('checkbox', { name: /Counter 13/ }).isChecked());
+  await button('Review selected tills').click();
+  await button('Cancel').click();
+  await ledger.getByText('Review selection (1)').click();
+  await button('Review selected tills').click();
+  assert.equal(await page.evaluate(() => window.assignment), undefined);
+  await button('Confirm assignment').click();
+  await button('Stop future delivery').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.assignment.targets), ['till-100012']);
+  await search.fill('');
+  await search.fill('ledger');
+  await button('Stop future delivery').click();
+  await button('Confirm stop').click();
+  await button('Assign to branch tills').waitFor();
+  assert.equal(await page.evaluate(() => window.assignment.assigned), false);
+  assert.equal(await page.evaluate(() => window.assignment.revision), 1);
+  await button('Install').click();
+  await page.locator('fieldset:focus').waitFor();
+  assert.equal(await optional.isChecked(), false);
   assert.deepEqual(errors, []);
 });
