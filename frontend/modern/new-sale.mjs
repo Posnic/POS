@@ -1704,6 +1704,19 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         }
     });
     on(given,'focus',()=>given.select());
+    const cashKeys=given.getAttribute('aria-keyshortcuts') || '';
+    given.setAttribute('aria-keyshortcuts',(cashKeys+' PageUp PageDown').trim());
+    on(given,'keydown',event=>{
+        if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !['PageUp','PageDown'].includes(event.key))return;
+        const list=get('#cash dl');
+        const total=list.lastElementChild;
+        if(!total || list.scrollHeight<=list.clientHeight || getComputedStyle(total).position!=='sticky')return;
+        // Keep one line of context and leave the amount and caret untouched.
+        const step=Math.max(1,list.clientHeight-total.offsetHeight-parseFloat(getComputedStyle(list).fontSize)*1.5);
+        event.preventDefault();
+        list.scrollTop+=event.key==='PageDown'?step:-step;
+    });
     for(const input of [given,received])on(input,'keydown',event=>{
         if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
             event.metaKey || event.shiftKey)return;
@@ -1947,7 +1960,9 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         // Keep each role with its name when the document and the till use different scripts.
         const identity=get('#cash p');
         identity.replaceChildren();
-        for(const text of [quote.label || customerLabel(),sellerLabel(seller?.label()),registerName]){
+        const lines=quote.pricing.items.length;
+        const count=lines>1 ? t('lang_lines','Lines')+' · '+number(lines) : '';
+        for(const text of [quote.label || customerLabel(),sellerLabel(seller?.label()),registerName,count]){
             if(!text)continue;
             if(identity.childNodes.length)identity.append(' · ');
             const group=document.createElement('bdi');
@@ -2076,6 +2091,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             return;
         }
         dialog.showModal();
+        details.scrollTop=0;
         if(dialog.open && quote?.pricing.walletReview) checkWallet();
         if((byKey || keyboard.active()) && quote.total===0 && !confirm.disabled){
             confirm.focus();

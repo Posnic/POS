@@ -78,9 +78,70 @@ module.exports=async function findReturn(page,{db}){
         assert.equal((await selected()).index,codes.length-1);
         await press('Escape');
     }
-    await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
+    if(process.argv.includes('--long-cash')){
+        const size=page.viewport();
+        const failures=[];
+        const inspect=async stage=>{
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            const missing=await page.$eval('#cash',el=>{
+                const lookup=['#cash-title','dl dt:last-of-type','dl dd:last-of-type','#cash-given','#change-result','#confirm'];
+                return lookup.filter(selector=>{
+                    const node=el.querySelector(selector),box=node.getBoundingClientRect();
+                    return !node.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+                });
+            });
+            console.log('STATE',stage,'hidden',JSON.stringify(missing));
+            if(missing.length)failures.push({stage,missing});
+            await shot(stage);
+        };
+        await press('F9');
+        await wait('#cash-given:focus');
+        for(const [width,height] of [[1366,768],[1024,768],[800,480],[320,568]]){
+            await page.setViewport({width,height});
+            await inspect('cash-'+width);
+            assert.match(await page.$eval('#cash p',el=>el.textContent),/Lines · 12/);
+            const amount=await page.$eval('#cash-given',el=>el.value);
+            const position=()=>page.$eval('#cash dl',el=>el.scrollTop);
+            assert.equal(await position(),0);
+            for(let i=0;i<24;i++){
+                const before=await position();
+                await press('PageDown');
+                if(await position()===before)break;
+            }
+            assert.ok(await position()>0);
+            assert.ok(await page.$eval('#cash dl',el=>{
+                const item=[...el.querySelectorAll('dt')].find(term=>term.textContent.includes('Orange juice'));
+                const rect=item.getBoundingClientRect();
+                return item.contains(document.elementFromPoint(rect.left+10,rect.top+rect.height/2));
+            }));
+            await inspect('cash-last-'+width);
+            for(let i=0;i<24 && await position()>0;i++)await press('PageUp');
+            assert.equal(await position(),0);
+            assert.equal(await page.$eval('#cash-given:focus',el=>el.value),amount);
+        }
+        await page.setViewport({width:1024,height:768});
+        await press('ArrowDown');
+        await wait('#cash-count input:focus');
+        await press('4');
+        await inspect('cash-counted');
+        assert.equal(await page.$eval('#cash-given',el=>el.value),'2000.00');
+        await press('Enter');
+        await wait('#confirm:focus');
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        await page.setViewport(size);
+        assert.deepEqual(failures,[]);
+        await press('Enter');
+    }else{
+        await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
+    }
     await wait('#sale-cart .receipt-number');
     const saved=await db.collection('sales').findOne();
+    if(process.argv.includes('--long-cash')){
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.deepEqual([saved.items.length,saved.sales_total,saved.multi_payment.Cash,saved.cash_received,saved.change_due],
+            [12,780,780,2000,1220]);
+        console.log('STATE one sale, 12 items, INR 780 cash due, 2000 received, 1220 returned');
+    }
     const orange=saved.items.find(line=>line.item_name==='Orange juice');
     console.log('STATE saved primary and alternate codes',orange.barcode_id,orange.barcode_aliases);
     await db.collection('items').updateOne({name:'Orange juice'},{$set:{

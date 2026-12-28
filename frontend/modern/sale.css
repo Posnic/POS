@@ -1009,6 +1009,26 @@
 .modern-sale .cart-heading { flex-wrap: wrap; }
 .modern-sale .cash-heading { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
 .modern-sale .cash-heading h2 { margin:0; }
+/* Keep the amount due visible as the cashier scrolls through the basket.
+   Reserve space for cash entry and confirmation before sizing the list. */
+.modern-sale #cash[open]:not([data-retrying],[data-direct]):has(#split-panel[hidden]):has(#credit-review[hidden]):not(:has(#cash-count[open])) {
+    & dl {
+        max-height: clamp(6.25rem, 100dvh - 24rem, 43dvh);
+        scroll-padding-block-end: 3.5em;
+    }
+    & dl :is(dt,dd)[data-tender]:nth-last-child(-n+2) {
+        position: sticky;
+        inset-block-end: 0;
+        background: var(--paper);
+    }
+    @media (max-height: 600px) and (min-width: 481px) {
+        padding-block: 12px;
+        & > p:first-of-type { margin-block: 2px 6px; }
+        & dl { margin-block: 6px; row-gap: 6px; }
+        & dl :is(dt,dd):nth-last-child(-n+2) { padding-block: 6px; }
+        & #change-panel { margin-block-end: 8px; }
+    }
+}
 /* Keep the customer, wallet warning and cash actions together on small tills.
    Split, credit, cash counting and interrupted checkout have their own layouts. */
 @media (max-width: 480px) and (max-height: 700px) {
