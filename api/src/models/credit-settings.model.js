@@ -1,7 +1,7 @@
 // src/models/credit-settings.model.js
 //
 // One row per branch: how this shop runs customer credit ("khata"/udhaar) and
-// how it reminds customers to pay. Currency-agnostic - a limit and a due amount
+// how it reminds customers to pay. The limit and reminder threshold
 // are plain numbers in the branch's own currency. The actual outstanding lives
 // in the `transaction` ledger; this is only the rules and the reminder config.
 const BaseModel = require('./base.model');
@@ -28,6 +28,8 @@ class CreditSettingsModel extends BaseModel {
     reminder_min_due: { type: 'Number', select: true }, // ignore dues below this
 
     currency: { type: 'String', select: true }, // display only
+    currencyCode: { type: 'String', select: true },
+    currencyDigits: { type: 'Number', select: true },
 
     created_date: { type: 'Date', select: true },
     updated_date: { type: 'Date', select: true },

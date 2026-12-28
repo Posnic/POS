@@ -462,7 +462,9 @@ export function mountDocumentBrowser(root,{actions,invoices=false,branchCountry,
             const uncertain=!error.status || error.status>=500 || error.status===408;
             if(issuing){
                 const code=error.response?.code;
-                alert.textContent=code==='CREDIT_CURRENCY_REVIEW'?
+                alert.textContent=code==='CREDIT_POLICY_REVIEW'?
+                    t('lang_credit_policy_review','Credit paused. Ask the owner to review the outlet currency in Credit rules.'):
+                    code==='CREDIT_CURRENCY_REVIEW'?
                     t('lang_credit_currency_review','Credit paused. Ask the owner to check the currency of outstanding bills.'):
                     code==='CREDIT_LIMIT'?t('lang_invoice_credit_block','Credit limit exceeded. Review the customer account before issuing.'):
                     code==='INVOICE_PERMISSION'?t('lang_invoice_authorized','An authorized operator must review the invoice prices and discounts.'):

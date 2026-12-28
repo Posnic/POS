@@ -359,6 +359,7 @@ $(document).on("change", "[data-message-rule]", function () {
     return;
   }
   if (kind === "credit") {
+    data.reviewed_outlet = data.current_outlet;
     data.reminder_enabled = enabled;
     if (enabled) data.reminder_channel = "whatsapp";
   } else data.deliver_channel = enabled ? "whatsapp" : "none";
@@ -368,7 +369,7 @@ $(document).on("change", "[data-message-rule]", function () {
     function (res) {
       input.prop("disabled", false);
       if (!res || res.type !== "success") input.prop("checked", !enabled);
-      else input.data("settings", data);
+      else input.data("settings", kind === "credit" && res.data ? res.data : data);
       PosnicPro.alert(
         (res && res.type) || "error",
         (res && res.message) || "Could not save.",

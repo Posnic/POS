@@ -20,7 +20,15 @@ PosnicPro.credit = {
   },
 
   load: function () {
+    var request = {};
+    PosnicPro.credit.request = request;
+    PosnicPro.credit.outlet = null;
+    PosnicPro.credit.saved = null;
+    $('#credit_default_limit,#credit_reminder_min_due').val('').prop('disabled', true);
+    $('#credit_policy_notice').empty().prop('hidden', true);
+    $('#credit_save').prop('disabled', true);
     PosnicPro.get('credit/settings', function (res) {
+      if (PosnicPro.credit.request !== request) return;
       if (res && res.type === 'success') PosnicPro.credit.render(res.data || {});
     });
     PosnicPro.credit.loadOutstanding();
@@ -34,24 +42,53 @@ PosnicPro.credit = {
     $('#credit_reminder_channel').val(c.reminder_channel || 'sms');
     $('#credit_reminder_template').val(c.reminder_template || '');
     $('#credit_reminder_min_due').val(c.reminder_min_due != null ? c.reminder_min_due : 0);
-    $('.credit-currency-label').text(c.currency || PosnicPro.credit.sign() || 'currency');
+    var outlet = c.current_outlet;
+    var review = !!c.policy_review;
+    this.outlet = outlet;
+    this.review = review;
+    var amounts = $('#credit_default_limit,#credit_reminder_min_due');
+    amounts.prop('required', true).prop('disabled', !outlet).attr('step', outlet ? Math.pow(10, -outlet.digits).toFixed(outlet.digits) : 'any');
+    $('.credit-currency-label').text(outlet ? outlet.code : '—');
+    $('#credit_save').prop('disabled', !outlet);
+    var notice = $('#credit_policy_notice').empty().prop('hidden', !review && !!outlet);
+    if (review || !outlet) {
+      var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+      notice.text(outlet ? t('lang_credit_rules_replace', 'Enter both amounts in the current currency. Previous amounts have not been converted.') :
+        t('lang_credit_policy_review', 'Credit paused. Ask the owner to review the outlet currency in Credit rules.'));
+      if (review) {
+        $('<div>').text((c.currencyCode || t('lang_unavailable', 'Unavailable')) + ' · ' +
+          t('lang_credit_default_limit', 'Credit default limit') + ' ' + c.default_credit_limit + ' · ' +
+          t('lang_credit_reminder_min_due', 'Credit reminder min due') + ' ' + c.reminder_min_due).appendTo(notice);
+        amounts.val('');
+      }
+    }
+    this.saved = review || !outlet ? null : JSON.stringify(this.collect());
   },
 
   collect: function () {
     return {
-      default_credit_limit: PosnicPro.credit.num($('#credit_default_limit').val(), 0),
+      reviewed_outlet: this.outlet,
+      replace_policy: this.review,
+      default_credit_limit: $('#credit_default_limit').val(),
       credit_terms_days: PosnicPro.credit.num($('#credit_terms_days').val(), 0),
       reminder_enabled: $('#credit_reminder_enabled').is(':checked'),
       reminder_channel: $('#credit_reminder_channel').val() || 'sms',
       reminder_template: $('#credit_reminder_template').val() || '',
-      reminder_min_due: PosnicPro.credit.num($('#credit_reminder_min_due').val(), 0),
+      reminder_min_due: $('#credit_reminder_min_due').val(),
     };
   },
 
   save: function () {
-    PosnicPro.put({ url: 'credit/settings', data: JSON.stringify(PosnicPro.credit.collect()) }, function (res) {
+    if (!this.outlet) return;
+    for (var input of $('#credit_default_limit,#credit_reminder_min_due').get()) {
+      if (!input.reportValidity()) return;
+    }
+    var request = this.request;
+    var payload = JSON.stringify(this.collect());
+    PosnicPro.put({ url: 'credit/settings', data: payload }, function (res) {
+      if (request !== PosnicPro.credit.request) return;
       PosnicPro.alert((res && res.type) || 'error', (res && res.message) || 'Could not save');
-      if (res && res.type === 'success') PosnicPro.credit.render(res.data || {});
+      if (res && res.type === 'success' && payload === JSON.stringify(PosnicPro.credit.collect())) PosnicPro.credit.render(res.data || {});
     });
   },
 
@@ -113,20 +150,22 @@ PosnicPro.credit = {
   },
 
   remindAll: function (dryRun) {
+    if (!this.saved || this.saved !== JSON.stringify(this.collect())) {
+      PosnicPro.alert('error', PosnicPro.i18n.t('lang_credit_rules_save_first', 'Save credit rules before running reminders.'));
+      $('#credit_save').trigger('focus');
+      return;
+    }
     if (!dryRun && !window.confirm('Send a payment reminder to every outstanding customer now?')) return;
-    // Save settings first so the run uses the latest template/channel.
-    PosnicPro.put({ url: 'credit/settings', data: JSON.stringify(PosnicPro.credit.collect()) }, function () {
-      PosnicPro.post({ url: 'credit/run-reminders', data: JSON.stringify({ dryRun: !!dryRun }) }, function (res) {
-        if (!res || res.type !== 'success') {
-          PosnicPro.alert((res && res.type) || 'error', (res && res.message) || 'Run failed');
-          return;
-        }
-        var d = res.data || {};
-        PosnicPro.alert(
-          'success',
-          (dryRun ? PosnicPro.i18n.t('lang_dry_run', 'Dry run: ') : PosnicPro.i18n.t('lang_reminders', 'Reminders: ')) + (d.sent || 0) + ' sent, ' + (d.failed || 0) + ' failed, ' + (d.skipped || 0) + ' skipped'
-        );
-      });
+    PosnicPro.post({ url: 'credit/run-reminders', data: JSON.stringify({ dryRun: !!dryRun, reviewed_outlet: this.outlet }) }, function (res) {
+      if (!res || res.type !== 'success') {
+        PosnicPro.alert((res && res.type) || 'error', (res && res.message) || 'Run failed');
+        return;
+      }
+      var d = res.data || {};
+      PosnicPro.alert(
+        'success',
+        (dryRun ? PosnicPro.i18n.t('lang_dry_run', 'Dry run: ') : PosnicPro.i18n.t('lang_reminders', 'Reminders: ')) + (d.sent || 0) + ' sent, ' + (d.failed || 0) + ' failed, ' + (d.skipped || 0) + ' skipped'
+      );
     });
   },
 };

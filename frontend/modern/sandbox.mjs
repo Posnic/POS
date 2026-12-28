@@ -140,6 +140,8 @@ async function start(client) {
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
                 error.status=xhr.status;
                 error.response=xhr.responseJSON;
+                if(error.response?.data?.credit_policy_review)
+                    error.message=t('lang_credit_policy_review','Credit paused. Ask the owner to review the outlet currency in Credit rules.');
                 if(error.response?.data?.credit_currency_review)
                     error.message=t('lang_credit_currency_review','Credit paused. Ask the owner to check the currency of outstanding bills.');
                 if(error.response?.data?.code==='currency_review')

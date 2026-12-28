@@ -25,6 +25,31 @@ const DEFAULTS = {
  * Checkout counts unpaid receipts and partial-payment ledger balances.
  * Reminder recipients continue to come from the transaction ledger.
  */
+function policyMatches(settings, outlet) {
+  return !!outlet?.currencyCode && settings.currencyCode === outlet.currencyCode &&
+    settings.currencyDigits === outlet.currencyDigits;
+}
+
+function reviewedPolicy(current, reviewed) {
+  return !!current && current.branch === reviewed?.branch && current.code === reviewed.code &&
+    current.digits === reviewed.digits && current.revision === (reviewed.revision ?? null);
+}
+
+function policyError() {
+  return Object.assign(new Error('Review the credit rules in the current outlet currency before continuing.'),
+    { code: 'CREDIT_POLICY_REVIEW' });
+}
+
+function policyAmount(value, outlet) {
+  const { toMinor, fromMinor } = require('../utils/currency');
+  if (!['number', 'string'].includes(typeof value) || !/^\d+(?:\.\d+)?$/.test(String(value)))
+    throw policyError();
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || !Number.isSafeInteger(Math.ceil(amount * 10 ** outlet.currencyDigits)) ||
+      fromMinor(toMinor(value, outlet), outlet) !== amount) throw policyError();
+  return amount;
+}
+
 class CreditService {
   // Fully unpaid till receipts have no partial-payment ledger to post to.
   // Freeze the original basket, prices, stock and business date during collection.
@@ -167,15 +192,23 @@ class CreditService {
 
   // ============================ settings ============================
 
-  async getSettings(branchId) {
+  async getSettings(branchId, { review = false } = {}) {
     const db = await BaseModel.getDb();
     const q = { license: BaseModel.license };
     if (branchId) q.branch_id = oid(branchId);
     const row = await db.collection('credit_settings').findOne(q);
+    const current = review && branchId && await require('../helpers/customer-wallet').walletCurrency(
+      db.collection('branches'), branchId, BaseModel.license
+    );
     return {
       ...DEFAULTS,
       ...(row || {}),
       branch_id: branchId ? oid(branchId) : row && row.branch_id,
+      ...(review && {
+        current_outlet: current?.currencyCode ? { branch: String(branchId), code: current.currencyCode,
+          digits: current.currencyDigits, revision: row?.updated_date instanceof Date ? row.updated_date.toISOString() : row?.updated_date ?? null } : null,
+        policy_review: !!(row?.default_credit_limit || row?.reminder_min_due) && !policyMatches(row, current),
+      }),
     };
   }
 
@@ -183,11 +216,15 @@ class CreditService {
     const db = await BaseModel.getDb();
     const now = new Date();
     const num = (v, d) => (v === undefined || v === null || v === '' ? d : Number(v));
+    const previous = await this.getSettings(branchId, { review: true });
+    const current = previous.current_outlet;
+    const reviewed = data.reviewed_outlet;
+    if (!reviewedPolicy(current, reviewed) || (previous.policy_review && data.replace_policy !== true))
+      throw policyError();
+    const outlet = { currencyCode: current.code, currencyDigits: current.digits };
     const set = {
-      default_credit_limit: Math.max(
-        0,
-        num(data.default_credit_limit, DEFAULTS.default_credit_limit)
-      ),
+      ...outlet,
+      default_credit_limit: policyAmount(data.default_credit_limit, outlet),
       credit_terms_days: Math.max(0, parseInt(num(data.credit_terms_days, 0), 10) || 0),
       reminder_enabled: data.reminder_enabled === true || data.reminder_enabled === 'true',
       reminder_channel: data.reminder_channel === 'whatsapp' ? 'whatsapp' : 'sms',
@@ -195,22 +232,24 @@ class CreditService {
         data.reminder_template !== undefined
           ? String(data.reminder_template)
           : DEFAULTS.reminder_template,
-      reminder_min_due: Math.max(0, num(data.reminder_min_due, 0)),
-      currency: data.currency !== undefined ? String(data.currency) : ctx.currency || '',
+      reminder_min_due: policyAmount(data.reminder_min_due, outlet),
+      currency: current.code,
       branch_id: oid(branchId),
       branch_name: ctx.branchName || '',
       updated_date: now,
       updated_by: ctx.userName || '',
       license: BaseModel.license,
     };
-    await db
+    const result = await db
       .collection('credit_settings')
       .updateOne(
-        { license: BaseModel.license, branch_id: oid(branchId) },
+        { license: BaseModel.license, branch_id: oid(branchId),
+          ...(previous._id && { _id: previous._id, updated_date: previous.updated_date ?? null }) },
         { $set: set, $setOnInsert: { created_date: now, created_by: ctx.userName || '' } },
-        { upsert: true }
+        { upsert: !previous._id }
       );
-    return this.getSettings(branchId);
+    if (!result.matchedCount && !result.upsertedCount) throw policyError();
+    return this.getSettings(branchId, { review: true });
   }
 
   // ============================ outstanding ============================
@@ -561,20 +600,24 @@ class CreditService {
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
     const rows = await this.balanceRows({ customerId, byCurrency: true });
     const open = rows.filter(row => row.due !== 0);
-    if (open.length) {
+    if (open.length || (!custLimit && limit > 0)) {
       const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
         db.collection('branches'), branchId, BaseModel.license
       );
-      const unit = open[0]._id?.unit;
-      if (open.length !== 1 || !outlet?.currencyCode || unit?.code !== outlet.currencyCode ||
-          unit.digits !== outlet.currencyDigits || !Number.isFinite(open[0].due)) {
+      if (!custLimit && limit > 0 && !policyMatches(settings, outlet)) {
+        const error = policyError();
+        return { allowed: false, code: error.code, error: error.message };
+      }
+      const unit = open[0]?._id?.unit;
+      if (open.length && (open.length !== 1 || !outlet?.currencyCode || unit?.code !== outlet.currencyCode ||
+          unit.digits !== outlet.currencyDigits || !Number.isFinite(open[0].due))) {
         return { allowed: false, code: 'CREDIT_CURRENCY_REVIEW',
           error: 'Check the currency of outstanding bills before adding credit.' };
       }
       // Compare minor units so a three-decimal debt survives and a payment
       // exactly at the limit is not rejected by floating-point addition.
       const { toMinor, fromMinor } = require('../utils/currency');
-      const due = toMinor(open[0].due, outlet);
+      const due = toMinor(open[0]?.due ?? 0, outlet);
       const next = due + toMinor(addAmount, outlet);
       if (!Number.isSafeInteger(next)) throw new Error('Invalid credit total');
       const allowed = limit <= 0 || next <= toMinor(limit, outlet);
@@ -680,12 +723,21 @@ class CreditService {
    * (a customer is not reminded twice in one day) and wrapped per recipient so
    * one bad number cannot stop the run. A cron tick calls this per tenant.
    */
-  async runReminders(branchId, { ctx = {}, dryRun = false, now = null } = {}) {
-    const settings = await this.getSettings(branchId);
+  async runReminders(branchId, { ctx = {}, dryRun = false, now = null, reviewed } = {}) {
+    const settings = await this.getSettings(branchId, { review: reviewed !== undefined });
+    if (reviewed !== undefined && !reviewedPolicy(settings.current_outlet, reviewed))
+      return { status: false, message: policyError().message, data: { status: 'skipped_currency', sent: 0 } };
     if (!settings.reminder_enabled) {
       return { status: true, data: { sent: 0, skipped: 0 }, message: 'Reminders are off' };
     }
     const db = await BaseModel.getDb();
+    if (settings.reminder_min_due > 0) {
+      const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
+        db.collection('branches'), branchId, BaseModel.license
+      );
+      if (!policyMatches(settings, outlet))
+        return { status: false, message: policyError().message, data: { status: 'skipped_currency', sent: 0 } };
+    }
     const remCol = db.collection('reminder_sends');
     const dayKey = (now ? new Date(now) : new Date()).toISOString().slice(0, 10);
     const { data: customers } = await this.outstanding(branchId, {

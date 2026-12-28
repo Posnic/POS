@@ -85,8 +85,10 @@ describe('CreditService settings + limit', () => {
 
   test('saveSettings then getSettings round-trips', async () => {
     const cs = makeCollection([]);
-    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ credit_settings: cs }));
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ credit_settings: cs,
+      branches: makeCollection([{ _id: new ObjectId(BRANCH), license: 'lic-test', currency: 'INR' }]) }));
     await svc.saveSettings(BRANCH, {
+      reviewed_outlet: { branch: BRANCH, code: 'INR', digits: 2 },
       default_credit_limit: 5000,
       credit_terms_days: 15,
       reminder_enabled: true,

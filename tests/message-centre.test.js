@@ -160,6 +160,50 @@ test("provider setup help follows selection and offers safe official links", () 
   assert.ok($('#messaging_email_help a[href*="help.brevo.com"]').length);
   dom.window.close();
 });
+test("credit review needs fresh amounts and a successful save before a bulk preview", (t) => {
+  const { dom, w, $, requests, writes } = setup();
+  t.after(() => dom.window.close());
+  w.eval(read("frontend/static/script/js/modules/js/credit.js"));
+  const settings = {
+    current_outlet: { branch: "test", code: "KWD", digits: 3, revision: "1" },
+    currencyCode: "INR", policy_review: true, default_credit_limit: 500,
+    reminder_min_due: 100, reminder_enabled: true, reminder_channel: "sms",
+  };
+  w.PosnicPro.credit.load();
+  w.PosnicPro.credit.load();
+  const reads = requests.filter(r => r.url === "credit/settings");
+  reads[1].cb({ type: "success", data: settings });
+  reads[0].cb({ type: "success", data: { ...settings, policy_review: false } });
+  assert.equal($("#credit_default_limit").val(), "");
+  assert.equal($("#credit_reminder_min_due").val(), "");
+  assert.match($("#credit_policy_notice").text(), /INR.*500.*100/);
+  assert.equal($("#credit_default_limit").attr("step"), "0.001");
+  $("#credit_remind_test,#credit_save").trigger("click");
+  assert.equal(writes.length, 0);
+  $("#credit_default_limit").val("9.999");
+  $("#credit_reminder_min_due").val("1.001");
+  $("#credit_save").trigger("click");
+  const payload = JSON.parse(writes[0].payload.data);
+  assert.equal(payload.replace_policy, true);
+  assert.deepEqual(payload.reviewed_outlet, settings.current_outlet);
+  assert.equal(payload.reminder_min_due, "1.001");
+  writes[0].cb({ type: "error" });
+  $("#credit_remind_test").trigger("click");
+  assert.equal(writes.length, 1);
+  $("#credit_save").trigger("click");
+  writes[1].cb({ type: "success", data: { ...settings, ...payload, policy_review: false,
+    currencyCode: "KWD", current_outlet: { ...settings.current_outlet, revision: "2" } } });
+  $("#credit_remind_test").trigger("click");
+  assert.equal(writes.length, 3);
+  assert.equal(writes[2].payload.url, "credit/run-reminders");
+  assert.deepEqual(JSON.parse(writes[2].payload.data), {
+    dryRun: true, reviewed_outlet: { ...settings.current_outlet, revision: "2" },
+  });
+  $("#credit_default_limit").val("0");
+  $("#credit_remind_all").trigger("click");
+  assert.equal(writes.length, 3);
+});
+
 test("failed automatic preference save reverts switch and preserves other settings", () => {
   const { dom, w, $, requests, writes } = setup();
   w.PosnicPro.messageCentre.mount();

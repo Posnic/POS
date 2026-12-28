@@ -30,7 +30,7 @@ class CreditController extends BaseController {
   async getSettings(req, res) {
     try {
       const ctx = this._ctx(req);
-      const data = await this.service.getSettings(ctx.branchId);
+      const data = await this.service.getSettings(ctx.branchId, { review: true });
       return this.success(res, data, 'Credit settings');
     } catch (e) {
       console.error('Error in credit.getSettings:', e);
@@ -53,6 +53,7 @@ class CreditController extends BaseController {
       const data = await this.service.saveSettings(ctx.branchId, req.body || {}, ctx);
       return this.success(res, data, 'Credit settings saved');
     } catch (e) {
+      if (e.code === 'CREDIT_POLICY_REVIEW') return this.error(res, e.message, 409, { code: e.code });
       console.error('Error in credit.saveSettings:', e);
       return this.error(res, e.message, 500);
     }
@@ -118,7 +119,8 @@ class CreditController extends BaseController {
       )
         return this.error(res, 'Messaging permission required.', 403);
       const dryRun = (req.body || {}).dryRun === true || (req.body || {}).dryRun === 'true';
-      const r = await this.service.runReminders(ctx.branchId, { ctx, dryRun });
+      const r = await this.service.runReminders(ctx.branchId, { ctx, dryRun, reviewed: req.body?.reviewed_outlet ?? null });
+      if (r.status === false) return this.error(res, r.message, 409, r.data);
       return this.success(res, r.data, r.message);
     } catch (e) {
       console.error('Error in credit.runReminders:', e);

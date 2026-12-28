@@ -2292,10 +2292,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 get('#edit-sale-customer').focus();
                 return;
             }
-            if (declined && quote.credit && !quote.approval && refusal.credit_currency_review) {
+            if (declined && quote.credit && !quote.approval && (refusal.credit_currency_review || refusal.credit_policy_review)) {
                 // Retain only what the cashier entered. Never prefill the missing
                 // amount or resubmit credit after a definitive refusal.
-                blockedCredit=true;
+                blockedCredit=refusal.credit_policy_review?'policy':'debt';
                 quote.creditBlocked=true;
                 cashEdited=true;
                 given.value=amounts.format(quote.credit.cash);
@@ -2376,13 +2376,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
             if (blockedCredit) {
                 showTender(false);
-                const combined=quote.walletWarning===walletWarning('currency') && !walletHold.hidden;
+                const combined=blockedCredit==='debt' && quote.walletWarning===walletWarning('currency') && !walletHold.hidden;
                 if (combined) {
                     quote.walletWarning=t('lang_wallet_credit_currency_hold',
                         'Wallet and credit paused. Ask the owner to check the currencies of the wallet and unpaid bills.');
                     walletHold.textContent=quote.walletWarning;
                 }
-                get('#cash [role=alert]').textContent=combined?'':t('lang_credit_currency_review',
+                get('#cash [role=alert]').textContent=combined?'':blockedCredit==='policy'?
+                    t('lang_credit_policy_review','Credit paused. Ask the owner to review the outlet currency in Credit rules.'):
+                    t('lang_credit_currency_review',
                     'Credit paused. Ask the owner to check the currency of outstanding bills.');
                 given.focus();
                 given.select();

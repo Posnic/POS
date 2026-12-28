@@ -87,6 +87,44 @@ async function run() {
     assert.equal(log.message, 'KWD 1.001');
     assert.equal(log.due, 1.001);
     console.log('PASS mixed and unknown balances withheld, KWD precision and original currency preserved');
+    const policyBranch = new ObjectId(), firstBuyer = new ObjectId();
+    const outlet = { _id: policyBranch, license, currency: 'INR' };
+    await db.collection('branches').insertOne(outlet);
+    await db.collection('customers').insertOne({ _id: firstBuyer, license });
+    const defaults = { default_credit_limit: 500, reminder_min_due: 100, reminder_enabled: true };
+    const initial = await service.getSettings(policyBranch, { review: true });
+    await service.saveSettings(policyBranch, { ...defaults, reviewed_outlet: initial.current_outlet });
+    const first = () => service.checkCreditLimit(firstBuyer, 200, policyBranch);
+    assert.equal((await first()).allowed, true);
+    await db.collection('branches').updateOne({ _id: policyBranch }, { $set: { currency: 'USD' } });
+    console.log('First credit sale after INR to USD switch', await first());
+    assert.equal((await first()).allowed, false);
+    assert.equal((await first()).code, 'CREDIT_POLICY_REVIEW');
+    const read = () => service.getSettings(policyBranch, { review: true });
+    const changed = await read();
+    assert.equal(changed.policy_review, true);
+    assert.equal(changed.currencyCode, 'INR');
+    assert.equal(changed.current_outlet.code, 'USD');
+    const update = fields => service.saveSettings(policyBranch, { ...defaults, reviewed_outlet: changed.current_outlet, ...fields });
+    const blocked = { code: 'CREDIT_POLICY_REVIEW' };
+    await assert.rejects(update({}), blocked);
+    await assert.rejects(update({ replace_policy: true, reviewed_outlet: initial.current_outlet }), blocked);
+    for (const amount of ['', null, -1, '1.001', 'NaN']) {
+      await assert.rejects(update({ replace_policy: true, default_credit_limit: amount }), blocked);
+    }
+    assert.equal((await service.runReminders(policyBranch, { dryRun: true })).data.status, 'skipped_currency');
+    assert.equal((await read()).default_credit_limit, 500);
+    const replaced = await update({ replace_policy: true, default_credit_limit: '199.99', reminder_min_due: 10 });
+    assert.equal(replaced.policy_review, false);
+    assert.equal(replaced.currencyCode, 'USD');
+    assert.equal((await first()).allowed, false);
+    assert.equal((await service.checkCreditLimit(firstBuyer, 199.99, policyBranch)).allowed, true);
+    await assert.rejects(update({ replace_policy: true }), blocked);
+    await db.collection('branches').updateOne({ _id: policyBranch }, { $set: { currencyDigits: 3 } });
+    assert.equal((await first()).code, 'CREDIT_POLICY_REVIEW');
+    await db.collection('credit_settings').updateOne({ branch_id: policyBranch }, { $unset: { currencyCode: 1 } });
+    assert.equal((await read()).policy_review, true);
+    console.log('PASS policy review, stale submissions, reminder hold, precision and explicit replacement');
   } finally {
     await client.close();
     await server.stop();
