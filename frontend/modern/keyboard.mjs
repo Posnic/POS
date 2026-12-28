@@ -501,6 +501,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     });
     const observer=new MutationObserver(sync);
     observer.observe(review,{attributes:true,attributeFilter:['disabled']});
+    // Keep Parked in the right menu when the basket changes while pricing
+    // is pending and Review remains disabled.
+    observer.observe(lines,{childList:true});
     if(receiptStatus)observer.observe(receiptStatus,{childList:true});
     on(signal,'abort',()=>{
         observer.disconnect();

@@ -1158,22 +1158,29 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     });
     const quotationControl=quotationClient?.submit && cartDocument(quotationClient);
     const invoiceControl=invoiceClient?.submit && cartDocument(invoiceClient,true);
+    // Rewriting an unchanged disabled attribute still wakes toolbar observers.
+    const classicButton=get('#classic'), countButton=get('#find-basket-line');
+    function disable(button,value){
+        if(button && button.disabled!==!!value)button.disabled=!!value;
+    }
     function refreshShiftAvailability() {
-        if(shiftButton)shiftButton.disabled=!!(cameraOpen || scanning || pending || uncertain || receipt?.pending);
+        disable(shiftButton,cameraOpen || scanning || pending || uncertain || receipt?.pending);
     }
     function controls() {
-        review.disabled = cameraOpen || scanning || !quote;
-        get('#find-basket-line').disabled=!cart.size || cameraOpen || scanning || pending || uncertain;
-        get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+        const browsingLocked=cameraOpen || scanning || receipt?.pending;
+        const leaveLocked=!!(browsingLocked || deferred || cart.size || discount.value || customer.value);
+        disable(review,cameraOpen || scanning || !quote);
+        disable(countButton,!cart.size || cameraOpen || scanning || pending || uncertain);
+        disable(classicButton,leaveLocked);
         refreshShiftAvailability();
-        if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
-        if(refund) refund.find.disabled=get('#classic').disabled;
-        if(balance) balance.button.disabled=get('#classic').disabled;
-        if(browseInvoices)browseInvoices.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
-        if(browseQuotes)browseQuotes.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
+        disable(receipt?.find,leaveLocked);
+        disable(refund?.find,leaveLocked);
+        disable(balance?.button,leaveLocked);
+        disable(browseInvoices?.button,browsingLocked);
+        disable(browseQuotes?.button,browsingLocked);
         quotationControl?.(review.disabled);
         invoiceControl?.(review.disabled);
-        holdControls?.(review.disabled,get('#classic').disabled,
+        holdControls?.(review.disabled,leaveLocked,
             !!(cart.size && quote && !cameraOpen && !scanning && !pending && !uncertain && !deferred && !receipt?.pending));
     }
     const discountText=priced=>lineDiscountText(priced,money,t,locale);
@@ -1253,7 +1260,6 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         review.textContent = cashReview;
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
-        const countButton=get('#find-basket-line');
         countButton.textContent=cart.size ? t('lang_lines','Lines')+' · '+number(cart.size) : '';
         countButton.setAttribute('aria-label',countButton.textContent+' · '+countButton.title);
         openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)

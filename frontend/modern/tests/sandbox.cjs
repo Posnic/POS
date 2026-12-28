@@ -903,6 +903,19 @@ async function run(){
             });
             updates.observe(range,{childList:true});
             updates.observe(feedback,{attributes:true,attributeOldValue:true,attributeFilter:['data-state']});
+            // Inspect each transition, including multiple writes in the same task.
+            const buttons=['#review','#classic','#find-basket-line'].map(id=>document.querySelector(id));
+            let redundantLocks=0;
+            const locks=new MutationObserver(records=>{
+                const after=new Map();
+                for(let i=records.length-1;i>=0;i--){
+                    const {target,oldValue}=records[i];
+                    const wasDisabled=oldValue!==null;
+                    if(wasDisabled===(after.get(target)??target.disabled))redundantLocks++;
+                    after.set(target,wasDisabled);
+                }
+            });
+            for(const button of buttons)locks.observe(button,{attributes:true,attributeFilter:['disabled'],attributeOldValue:true});
             const changes=new MutationObserver(records=>{hintWrites+=records.length;});
             if(hint)changes.observe(hint,{attributes:true,attributeFilter:['class']});
             const down=event=>{
@@ -925,7 +938,8 @@ async function run(){
                 observer.disconnect();
                 changes.disconnect();
                 updates.disconnect();
-                return {samples,rangeWrites,idleWrites};
+                locks.disconnect();
+                return {samples,rangeWrites,idleWrites,redundantLocks};
             };
         });
         const start=performance.now();
@@ -950,6 +964,8 @@ async function run(){
             const typed=performance.now();
             await page.waitForFunction(expected=>{
                 if(!document.querySelector('#kb-save:enabled'))return false;
+                if(!document.querySelector('#classic:disabled') || !document.querySelector('#find-basket-line:enabled'))
+                    throw Error('Basket controls out of sync with the priced sale');
                 const amount=document.querySelector('#sale-cart .total output');
                 const box=amount?.getBoundingClientRect();
                 if(!box?.width || !box.height || box.top<0 || box.bottom>innerHeight ||
@@ -976,9 +992,13 @@ async function run(){
         }
         const elapsed=performance.now()-start;
         page.off('request',track);
-        const {samples:events,rangeWrites,idleWrites}=await page.evaluate(read=>read(),readiness);
+        assert.ok(await page.$('#classic:enabled'));
+        assert.ok(await page.$('#find-basket-line:disabled'));
+        assert.ok(await page.$('#kb-save:disabled'));
+        const {samples:events,rangeWrites,idleWrites,redundantLocks}=await page.evaluate(read=>read(),readiness);
         await readiness.dispose();
         assert.equal(events.length,count);
+        assert.equal(redundantLocks,0,'scan must not rewrite unchanged checkout button states');
         for(const [i,{enter,ready,save}] of events.entries()){
             assert.ok(enter<=ready && ready<=save,'Save must be enabled before Shift+F9');
             samples[i].enterToReady=ready-enter;
