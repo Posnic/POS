@@ -49,6 +49,29 @@
       result = collect(sale.captain_payments);
     if (result.length) return result;
     const method = String(sale.payment_mode || '').trim();
+    const credit = sale.external_sale?.paymentBasis === 'customer-credit';
+    const receipts = sale.invoice_payment_receipts;
+    // Prefer the collection journal. Never use an inconsistent journal as a tender.
+    if (credit && Array.isArray(receipts) && receipts.length) {
+      const payments = collect(
+        receipts.map((entry) => ({
+          method: entry?.input?.method,
+          amount: entry?.amount,
+        }))
+      );
+      const total = payments.reduce((sum, row) => sum + row.amount, 0);
+      if (Math.round(total * 100) === Math.round(Number(sale.paid_amount) * 100)) return payments;
+      return [];
+    }
+    // Older imports may only record the final tender on the settled sale.
+    if (
+      credit &&
+      ((receipts != null && !Array.isArray(receipts)) ||
+        /^credit$/i.test(method) ||
+        !/^paid$/i.test(String(sale.payment_status || '')) ||
+        !/^0+(?:[.]0+)?$/.test(String(sale.payment_pending).trim()))
+    )
+      return [];
     // A legacy mixed label does not contain enough information to invent a split.
     if (!method || /[,;+]|\bmixed\b|\bsplit\b/i.test(method)) return [];
     let amount = sale.paid_amount;

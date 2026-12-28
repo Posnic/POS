@@ -16,11 +16,7 @@ const REPORTS = new Set([
   'sales_averages',
   'daily_sales_average',
   'receipt_average',
-  'profit',
-  'gross_profit',
-  'financial_summary',
-  'net_margin',
-  'gross_margin',
+  ...require('./ai-assist-earnings').intents,
   'tax',
   'tax_payable',
   'cash_flow',
@@ -1124,7 +1120,16 @@ function resolve(question, previous, { community = false } = {}) {
             'Dashboard profit summary': 'profit',
             'Sales period comparison': 'sales',
           }[previous.source];
-        if (['profit', 'sales', 'gross_profit', 'gross_margin', 'net_margin'].includes(metric))
+        if (
+          [
+            'profit',
+            'sales',
+            'gross_profit',
+            'gross_margin',
+            'net_margin',
+            'cost_of_goods_sold',
+          ].includes(metric)
+        )
           return {
             intent: 'comparison',
             comparison_metric: metric,

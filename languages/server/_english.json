@@ -260,6 +260,9 @@
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Ask your shop admin for access to purchase reports.": [
+    "src/services/ai-assist-purchase-totals.js"
+  ],
   "Assign suppliers to the products needing stock, then request a fresh review.": [
     "src/services/ask-posnic-inventory-drafts.service.js"
   ],
@@ -585,11 +588,20 @@
   "Check the active register on this device before collecting payment.": [
     "src/services/invoice-register.js"
   ],
+  "Check the branch name and any pending request.": [
+    "src/routes/users.routes.js"
+  ],
   "Check the cash received amount.": [
     "src/services/sale.service.js"
   ],
   "Check the configured tax before saving.": [
     "src/repositories/item.repository.js"
+  ],
+  "Check the credit sale and customer.": [
+    "src/services/invoice-sync.js"
+  ],
+  "Check the customer assigned to this sale.": [
+    "src/services/invoice-sync.js"
   ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
@@ -1538,6 +1550,9 @@
   "I couldn’t apply all those filters. Count low-stock products in the current outlet instead?": [
     "src/services/ai-assist-catalog-review.js"
   ],
+  "I couldn’t match that item at this outlet. Check the exact name or SKU.": [
+    "src/services/ai-assist-stock-received.js"
+  ],
   "ID is required": [
     "src/models/base.model.js"
   ],
@@ -1949,6 +1964,9 @@
   "More than 5,000 products match. No partial CSV was saved.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "More than one item matches. Which SKU should I check?\\nReply with SKU followed by the code.": [
+    "src/services/ai-assist-stock-received.js"
+  ],
   "Multiple sales reference this invoice. Review its sales before issuing.": [
     "src/services/invoice-booking.js"
   ],
@@ -2280,6 +2298,9 @@
   "Offline recovery is unavailable here.": [
     "src/routes/recovery.routes.js"
   ],
+  "Offline requests are unavailable.": [
+    "src/routes/users.routes.js"
+  ],
   "On the way": [
     "src/repositories/sale.repository.js"
   ],
@@ -2327,6 +2348,9 @@
   ],
   "Open Low Stock for this branch and search for the item.\\nCompare the quantity on hand with its alert level.": [
     "src/services/ai-assist-price-estimate.js"
+  ],
+  "Open Purchase Reports and choose the branch and dates.\\nSelect Apply to check invoice totals.": [
+    "src/services/ai-assist-purchase-totals.js"
   ],
   "Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.": [
     "src/services/ai-assist-workflows.js"
@@ -2743,6 +2767,9 @@
   "Recent cashback": [
     "src/services/cashback.service.js"
   ],
+  "Record this payment on the linked invoice.": [
+    "src/services/invoice-sync.js"
+  ],
   "Records fetched": [
     "src/repositories/sale.repository.js"
   ],
@@ -2751,6 +2778,9 @@
   ],
   "Referrals off": [
     "src/services/loyalty.service.js"
+  ],
+  "Refresh the receipt to check the payment.": [
+    "src/services/invoice-sync.js"
   ],
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
@@ -2899,6 +2929,9 @@
   "Review the customer group before setting prices.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the customer, balance and amount received.": [
+    "src/services/invoice-sync.js"
+  ],
   "Review the inventory change. Stock has not changed.": [
     "src/services/ai-assist-physical-stock.js"
   ],
@@ -2957,6 +2990,9 @@
     "src/services/ai-assist-customer-purchases.js"
   ],
   "Run the report again in the original outlet.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Run the report again in this outlet before comparing periods.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Run the report again.": [
@@ -3684,6 +3720,9 @@
   "This content is too long for a QR code. Shorten it and try again.": [
     "src/controllers/settings.controller.js"
   ],
+  "This credit sale is unavailable. Refresh Sales History.": [
+    "src/services/invoice-sync.js"
+  ],
   "This database already contains a shop. Installing would replace it, ": [
     "src/services/install.service.js"
   ],
@@ -4372,6 +4411,9 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your role cannot view that action.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Your role cannot view the cost of goods sold.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your role needs sales and receipt reprint permission.": [

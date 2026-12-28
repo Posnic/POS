@@ -1155,6 +1155,38 @@ function pricedItem(kind, sku, value, name) {
   };
 }
 
+async function relativePrice(req, question) {
+  if (
+    !req.assistAccess.cloud ||
+    !req.body.conversation_id ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const match =
+    /^(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that|(?:the )?(?:selling |retail |sale )?price) to) (.{1,32}?)(?: instead)?[.!]?$/i.exec(
+      question
+    );
+  if (!match) return;
+  const op = namedPriceRequest('change its price to ' + match[1]);
+  if (!op) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  // Never infer a selling price from a stock count, purchase cost or checkout.
+  if (
+    last?.checkout_draft_active ||
+    !(
+      last?.catalogTargetId ||
+      last?.intent === 'price_estimate' ||
+      (['catalog_saved', 'catalog_existing', 'catalog_review'].includes(last?.intent) &&
+        ['create', 'price'].includes(last.catalog_kind))
+    )
+  )
+    return;
+  return op;
+}
+
 async function resumePrice(req, question) {
   if (!req.body.conversation_id) return;
   const product = /^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
@@ -2883,6 +2915,7 @@ module.exports = {
   defaultTaxRead,
   resumeAvailability,
   resumeCustomer,
+  relativePrice,
   resumePrice,
   parse,
   propose,

@@ -175,7 +175,11 @@ describe('RegisterRepository', () => {
       branchName: 'Main Branch',
       timeZone: 'Asia/Kolkata',
       loggedUserId: FAKE_USER,
-      getCollection: jest.fn().mockResolvedValue(col),
+      getCollection: jest
+        .fn()
+        .mockImplementation(async (name) =>
+          name === 'users' ? { findOne: async () => ({ usertype: 'admin' }) } : col
+        ),
       getSelectFields: jest.fn().mockReturnValue({}),
     };
 
@@ -398,14 +402,16 @@ describe('RegisterRepository', () => {
       'stores exact opening amounts only (%i digits, %p)',
       async (currencyDigits, raw, expected) => {
         modelMock.getCollection = jest.fn(async (name) =>
-          name === 'branches'
-            ? {
-                findOne: async () => ({
-                  currencyDigits,
-                  register: [{ register_id: FAKE_ID, register_name: 'Main' }],
-                }),
-              }
-            : col
+          name === 'users'
+            ? { findOne: async () => ({ usertype: 'cashier' }) }
+            : name === 'branches'
+              ? {
+                  findOne: async () => ({
+                    currencyDigits,
+                    register: [{ register_id: FAKE_ID, register_name: 'Main' }],
+                  }),
+                }
+              : col
         );
         const result = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: raw });
         if (expected === null) {
@@ -420,13 +426,15 @@ describe('RegisterRepository', () => {
     );
     test('creates new register', async () => {
       modelMock.getCollection = jest.fn(async (name) =>
-        name === 'branches'
-          ? {
-              findOne: async () => ({
-                register: [{ register_id: FAKE_ID, register_name: 'Main' }],
-              }),
-            }
-          : col
+        name === 'users'
+          ? { findOne: async () => ({ usertype: 'cashier' }) }
+          : name === 'branches'
+            ? {
+                findOne: async () => ({
+                  register: [{ register_id: FAKE_ID, register_name: 'Main' }],
+                }),
+              }
+            : col
       );
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '100' });
       expect(r.status).toBe(true);

@@ -1300,3 +1300,128 @@ test('active register and reprint share the outlet calendar, including nested sa
   assert.equal(india.data.register_closedate, '12/26/2026 08:53 am');
   assert.deepEqual(await rows.findOne(key), before);
 });
+test('a changed cashier assignment takes effect before checkout or resume', async () => {
+  const f = await fixture();
+  const users = db.collection('users');
+  const actor = { _id: f.user._id };
+  const key = { _id: new ObjectId(f.sessionId) };
+  const shifts = db.collection('cashregister');
+  const before = await shifts.findOne(key);
+  const validate = () => f.repository.validateSessionOwner(f.sessionId, actor._id, 'till-a');
+  const resume = () => f.repository.registeraddInsert({
+    register_Id: String(before.register_id),
+    resume_session_id: String(f.sessionId),
+    lock_device_id: 'till-b',
+  });
+  assert.equal((await validate()).status, true);
+  for (const registers of [[new ObjectId()], 'invalid']) {
+    await users.updateOne(actor, { $set: { registers } });
+    assert.equal((await validate()).status, false);
+    assert.equal((await resume()).statusCode, 403);
+    assert.deepEqual(await shifts.findOne(key), before);
+  }
+  await users.updateOne(actor, { $set: { registers: [{ register_id: before.register_id }] } });
+  assert.equal((await validate()).status, true);
+  await users.updateOne(actor, { $set: { disabled: true } });
+  assert.equal((await validate()).status, false);
+  await users.deleteOne(actor);
+  assert.equal((await validate()).status, false);
+  assert.equal((await resume()).statusCode, 403);
+  assert.deepEqual(await shifts.findOne(key), before);
+});
+
+test('turning off drawers blocks opening and handoff but permits reconciliation', async () => {
+  const f = await fixture();
+  const shifts = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const before = await shifts.findOne(key);
+  const request = { cash_register_id: f.sessionId, lock_device_id: 'till-a' };
+  const branch = { _id: new ObjectId(f.branchId) };
+  await db.collection('branches').updateOne(branch, { $set: { cash_register_enable: false } });
+  for (const register of [before.register_id, new ObjectId()]) {
+    const result = await f.repository.registeraddInsert({
+      register_Id: String(register), lock_device_id: 'till-b', opening_float: '10',
+    });
+    assert.equal(result.statusCode, 403);
+  }
+  assert.deepEqual(await shifts.findOne(key), before);
+  assert.equal(await shifts.countDocuments(), 1);
+  assert.equal((await f.repository.registercloseUpdate(request)).data.closing_expected, 100);
+  assert.equal((await shifts.findOne(key)).register_status, 'Closed');
+});
+for (const parked of [false, true]) {
+  test(`drawer handoff waits for ${parked ? 'parked' : 'new'} checkout settlement`, async () => {
+    const f = await fixture();
+    const drawers = db.collection('cashregister');
+    const key = { _id: new ObjectId(f.sessionId) };
+    const shift = await drawers.findOne(key);
+    const sale = new ObjectId();
+    const args = {
+      registerId: f.sessionId,
+      branchId: shift.branch_id,
+      licenseId: shift.license,
+      userId: f.user._id,
+      deviceId: 'till-a',
+      sale,
+      saleId: sale,
+      entry: { sales_id: sale, register_amount: 42, register_paymentmode: 'Cash' },
+    };
+    const resume = (device) =>
+      f.repository.registeraddInsert({
+        register_Id: String(shift.register_id),
+        lock_device_id: device,
+        opening_float: '0',
+      });
+    const writer = parked
+      ? await f.repository.beginParkedCheckout(args)
+      : await f.repository.reserveCheckout(args);
+    assert.ok(writer);
+    const pending = await drawers.findOne(key);
+    assert.equal((await resume('till-b')).statusCode, 409);
+    assert.deepEqual(await drawers.findOne(key), pending);
+    assert.equal((await resume('till-a')).status, true);
+    await writer.finish('S1');
+    assert.equal((await resume('till-b')).status, true);
+    const moved = await drawers.findOne(key);
+    assert.equal(moved.lock_device_id, 'till-b');
+    assert.equal(moved.device_transfers.length, 1);
+    assert.equal(moved.register_sales.filter((r) => sale.equals(r.sales_id)).length, 1);
+    assert.equal(await f.repository.reserveCheckout({ ...args, sale: new ObjectId() }), null);
+  });
+}
+test('fresh and parked payments recheck drawer permission after opening', async () => {
+  const f = await fixture();
+  const drawers = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const before = await drawers.findOne(key);
+  const args = {
+    registerId: f.sessionId,
+    branchId: before.branch_id,
+    licenseId: before.license,
+    userId: f.user._id,
+    deviceId: 'till-a',
+    sale: new ObjectId(),
+    saleId: new ObjectId(),
+    entry: { register_amount: 42, register_paymentmode: 'Cash' },
+  };
+  const denied = async () => {
+    assert.equal(await f.repository.reserveCheckout(args), null);
+    await assert.rejects(f.repository.beginParkedCheckout(args), { statusCode: 403 });
+    assert.deepEqual(await drawers.findOne(key), before);
+  };
+  const users = db.collection('users');
+  const cashier = { _id: f.user._id };
+  await users.updateOne(cashier, { $set: { registers: [{ register_id: new ObjectId() }] } });
+  await denied();
+  await users.updateOne(cashier, { $unset: { registers: '' } });
+  const branch = { _id: before.branch_id };
+  const branches = db.collection('branches');
+  await branches.updateOne(branch, { $set: { cash_register_enable: false } });
+  await denied();
+  await branches.updateOne(branch, { $set: { cash_register_enable: true, register: [] } });
+  await denied();
+  await branches.updateOne(branch, { $set: { register: [{ register_id: before.register_id }] } });
+  const writer = await f.repository.reserveCheckout(args);
+  assert.ok(writer);
+  await writer.cancel();
+});

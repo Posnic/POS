@@ -29,8 +29,10 @@ test('custom authorization uses only its selected server and does not replace th
   await client.authorize({ ...details, website: 'https://customer.example', emptyReplica:true });
   assert.equal(initial.replicaProtocol,1);
   assert.equal(initial.replicaState,'empty');
+  assert.equal(initial.serverProtocol,1);
   await client.authorize(details);
   assert.equal(Object.hasOwn(initial,'replicaProtocol'),false);
+  assert.equal(Object.hasOwn(initial,'serverProtocol'),false);
   assert.deepEqual(urls, [
     'https://customer.example/api/desktop/requests', 'https://customer.example/api/desktop/token',
     'https://www.posnic.com/api/desktop/requests', 'https://www.posnic.com/api/desktop/token',

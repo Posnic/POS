@@ -100,6 +100,18 @@ function generateInvoicePDF(options) {
     saved.currencyCode || Number.isInteger(data.currencyDigits ?? data.currency_digits)
       ? saved.currencyDigits
       : outlet.currencyDigits;
+  // A return leaves the original invoice and tender snapshots intact.
+  // Match the remaining lines to the saved balance, never an inferred refund.
+  const afterReturn =
+    ['PartialReturn', 'FullReturn'].includes(data.sale_process) && data.items_total != null;
+  let remaining;
+  if (afterReturn) {
+    const amount = require('../helpers/reportable-sales').remainingSaleTotal(data);
+    const policy = { currencyDigits: digits };
+    remaining = Money.fromMinor(Money.toMinor(amount, policy), policy);
+    if (remaining < 0 || remaining !== Number(amount))
+      throw new Error('Invalid remaining sale total');
+  }
   const storeName = branch?.branch_name || 'Store';
   const storeAddress = branch?.store_address || '';
   const storeEmail = branch?.store_email || '';
@@ -124,17 +136,21 @@ function generateInvoicePDF(options) {
   let formattedDate = '';
   let filenameDatePart = '';
   if (saleDate) {
-    const date = new Date(saleDate);
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const year = date.getFullYear();
-    let hours = date.getHours();
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const ampm = hours >= 12 ? 'pm' : 'am';
-    hours = hours % 12 || 12;
-    const hoursStr = String(hours).padStart(2, '0');
-    formattedDate = `${month}/${day}/${year} ${hoursStr}:${minutes} ${ampm}`;
-    filenameDatePart = `${month}_${day}_${year}`;
+    // A WhatsApp attachment and a downloaded receipt must use the same
+    // business day as Sales History, regardless of the PDF worker's host.
+    const moment = require('moment-timezone');
+    const { branchTimezone, MONGO_FORMATS, DEFAULT_ORDER } = require('./date-preference');
+    const zone = branchTimezone(branch);
+    const date = moment(new Date(saleDate)).locale('en');
+    if (moment.tz.zone(zone)) date.tz(zone);
+    if (date.isValid()) {
+      const order = String(branch?.client_dateformat || '')
+        .trim()
+        .toLowerCase();
+      const pattern = Object.hasOwn(MONGO_FORMATS, order) ? order : DEFAULT_ORDER;
+      formattedDate = date.format(pattern.toUpperCase() + ' hh:mm a');
+      filenameDatePart = date.format('MM_DD_YYYY');
+    }
   }
 
   // Set response headers for PDF download
@@ -311,11 +327,9 @@ function generateInvoicePDF(options) {
   y += 12;
 
   // ---- items ----
-  const comparison = require('../helpers/receipt-design').saleSavings(
-    data,
-    branch?.print_savings,
-    digits
-  );
+  const comparison = afterReturn
+    ? null
+    : require('../helpers/receipt-design').saleSavings(data, branch?.print_savings, digits);
   const col = {
     no: { x: xL, w: 22, align: 'left' },
     item: { x: xL + 28, w: comparison ? 157 : 244, align: 'left' },
@@ -432,7 +446,8 @@ function generateInvoicePDF(options) {
 
   // ---- totals, right column ----
   const subtotal = parseFloat(data.sales_sub_total ?? data.items_subtotal ?? 0);
-  const grandTotal = parseFloat(data.sales_total ?? data.items_total ?? data.grand_total ?? 0);
+  const grandTotal =
+    remaining ?? parseFloat(data.sales_total ?? data.items_total ?? data.grand_total ?? 0);
   const totalQty = items.reduce((sum, item) => sum + parseFloat(item.item_quantity || 0), 0);
   const saleExtraDiscount = Math.abs(parseFloat(data.sale_extra_discount || 0));
 
@@ -469,8 +484,8 @@ function generateInvoicePDF(options) {
   };
 
   totalRow(wording('lang_bill_print_total_qty', 'Total qty'), String(totalQty));
-  totalRow(wording('lang_subtotal', 'Subtotal'), money(subtotal));
-  if (saleExtraDiscount > 0)
+  if (!afterReturn) totalRow(wording('lang_subtotal', 'Subtotal'), money(subtotal));
+  if (!afterReturn && saleExtraDiscount > 0)
     totalRow(wording('lang_extra_discount', 'Extra discount'), `- ${money(saleExtraDiscount)}`);
 
   // the heavy rule before TOTAL - the q-grand border
@@ -480,7 +495,13 @@ function generateInvoicePDF(options) {
     .lineWidth(1.2)
     .stroke(INK);
   y += 7;
-  totalRow(wording('lang_total', 'TOTAL'), money(grandTotal), { bold: true });
+  totalRow(
+    afterReturn
+      ? wording('lang_total_after_returns', 'After returns')
+      : wording('lang_total', 'TOTAL'),
+    money(grandTotal),
+    { bold: true }
+  );
 
   if (comparison) {
     doc.roundedRect(labelX - 9, y + 1, xR - labelX + 16, 27, 4).fill('#e6f4ed');
@@ -495,35 +516,37 @@ function generateInvoicePDF(options) {
   const partialBalance = parseFloat(data.partial_balance || 0);
   const paymentPending = parseFloat(data.payment_pending || 0);
   const isPartialPayment = data.partial_check === 'true' || data.partial_check === true;
-  if (isPartialPayment && partialBalance > 0) {
+  if (!afterReturn && isPartialPayment && partialBalance > 0) {
     totalRow(wording('lang_paid', 'Paid'), money(partialBalance));
     totalRow(wording('lang_balance_due_2', 'Balance due'), money(paymentPending), {
       color: '#c0392b',
     });
   }
 
-  // ---- payment, quiet block on the left ----
-  const multiPayment = data.multi_payment || {};
-  const paymentLines = Object.entries(multiPayment)
-    .filter(([, amount]) => parseFloat(amount) > 0)
-    .map(([method, amount]) => `${method}  ${money(amount)}`);
-  const payY = y + 6;
-  doc
-    .font(FB)
-    .fontSize(7.5)
-    .fillColor(MUTED)
-    .text(wording('lang_payment', 'PAYMENT'), xL, payY, { characterSpacing: 1.2 });
-  doc
-    .font(F)
-    .fontSize(9)
-    .fillColor(INK)
-    .text(
-      paymentLines.length ? paymentLines.join('\n') : data.payment_mode || 'Cash',
-      xL,
-      doc.y + 3,
-      { width: 220 }
-    );
-  y = Math.max(y, doc.y) + 10;
+  if (!afterReturn) {
+    // ---- payment, quiet block on the left ----
+    const multiPayment = data.multi_payment || {};
+    const paymentLines = Object.entries(multiPayment)
+      .filter(([, amount]) => parseFloat(amount) > 0)
+      .map(([method, amount]) => `${method}  ${money(amount)}`);
+    const payY = y + 6;
+    doc
+      .font(FB)
+      .fontSize(7.5)
+      .fillColor(MUTED)
+      .text(wording('lang_payment', 'PAYMENT'), xL, payY, { characterSpacing: 1.2 });
+    doc
+      .font(F)
+      .fontSize(9)
+      .fillColor(INK)
+      .text(
+        paymentLines.length ? paymentLines.join('\n') : data.payment_mode || 'Cash',
+        xL,
+        doc.y + 3,
+        { width: 220 }
+      );
+    y = Math.max(y, doc.y) + 10;
+  }
 
   // ---- footer ----
   const pageHeight = doc.page.height;

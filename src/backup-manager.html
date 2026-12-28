@@ -284,8 +284,8 @@
         }
 
         .backup-table th, .history-table th {
-            background: #506fe4;
-            color: white;
+            background: #e5f1ff;
+            color: #193653;
             padding: 12px;
             text-align: left;
             font-size: 13px;
@@ -386,6 +386,8 @@
         .modal-backdrop.show { display: flex; }
 
         .modal {
+            max-height: 94vh;
+            overflow-y: auto;
             background: white;
             border-radius: 10px;
             max-width: 500px;
@@ -396,6 +398,19 @@
 
         .modal h2 { margin-bottom: 14px; color: #333; }
         .modal p { color: #555; margin-bottom: 16px; line-height: 1.5; }
+
+        .restore-options { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+        .restore-options legend { font-weight: 600; margin-bottom: 8px; }
+        .restore-options label {
+            display: flex; align-items: flex-start; gap: 12px; padding: 12px;
+            border: 1px solid #cad9e9; border-radius: 8px; cursor: pointer;
+            margin: 0 0 8px; font-weight: 400; line-height: 1.45;
+        }
+        .restore-options input { flex: 0 0 18px; height: 18px; margin-top: 2px; }
+        .restore-options strong { display: block; }
+        .restore-options label:has(:checked) { border-color: #176db0; background: #eff7ff; }
+        .restore-options label:has(#restoreDropExisting:checked) { border-color: #bb6021; background: #fff6ed; }
+        #restoreModal .modal-actions { flex-wrap: wrap; }
 
         .modal-actions {
             display: flex;
@@ -627,22 +642,23 @@
 
     <!-- Modal: Restore Confirmation -->
     <div class="modal-backdrop" id="restoreModal">
-        <div class="modal">
-            <h2>⚠️ Confirm Restore</h2>
-            <p id="restoreModalText">Are you sure you want to restore this backup? This will replace existing data.</p>
-            <div class="checkbox-row">
-                <input type="checkbox" id="restoreDropExisting" checked>
-                <label for="restoreDropExisting">Drop existing collections before restore (recommended)</label>
-            </div>
-            <div class="alert alert-warning">
-                <strong>⚠️ Warning:</strong> Existing data will be replaced. We recommend running a fresh backup before restoring.
-            </div>
-            <div class="alert alert-info">
-                <strong>� Note:</strong> After restore, the application will automatically restart to ensure all data and sessions are refreshed cleanly. Please log in again afterwards.
-            </div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="restoreTitle" aria-describedby="restoreModalText">
+            <h2 id="restoreTitle">Restore a backup</h2>
+            <p id="restoreModalText"></p>
+            <fieldset class="restore-options">
+                <legend>How should Posnic handle existing records?</legend>
+                <label><input type="radio" name="restoreMode" id="restoreKeepExisting">
+                    <span><strong>Keep existing records</strong> Add records from the backup. Duplicate records can interrupt the restore.</span>
+                </label>
+                <label><input type="radio" name="restoreMode" id="restoreDropExisting">
+                    <span><strong>Replace existing records</strong> Erase current records in each collection included in the backup, including newer sales.</span>
+                </label>
+            </fieldset>
+            <p>Back up current data first. After a successful restore, Posnic will restart and ask you to sign in.</p>
+            <div class="alert alert-danger" id="restoreError" role="alert" hidden></div>
             <div class="modal-actions">
                 <button class="btn btn-secondary" id="restoreCancelBtn">Cancel</button>
-                <button class="btn btn-danger" id="restoreConfirmBtn">🔄 Restore Now</button>
+                <button class="btn btn-danger" id="restoreConfirmBtn" disabled>Restore</button>
             </div>
         </div>
     </div>
@@ -1074,11 +1090,27 @@
         // ============== RESTORE MODAL ==============
         let currentRestorePath = null;
 
+        const replaceRecords = document.getElementById('restoreDropExisting');
+        const keepRecords = document.getElementById('restoreKeepExisting');
+        function updateRestoreChoice() {
+            const button = document.getElementById('restoreConfirmBtn');
+            button.disabled = !currentRestorePath || replaceRecords.disabled || !(replaceRecords.checked || keepRecords.checked);
+            button.textContent = replaceRecords.checked ? 'Replace and restore' : 'Restore';
+            button.classList.toggle('btn-danger', replaceRecords.checked);
+            button.classList.toggle('btn-primary', !replaceRecords.checked);
+        }
+        for (const option of [replaceRecords, keepRecords]) option.addEventListener('change', updateRestoreChoice);
+
         function openRestoreModal(path, timestamp) {
+            if (replaceRecords.disabled) return;
             currentRestorePath = path;
+            keepRecords.checked = replaceRecords.checked = false;
+            updateRestoreChoice();
+            document.getElementById('restoreError').hidden = true;
             document.getElementById('restoreModalText').innerHTML = 
                 `Restore backup from <strong>${formatDate(timestamp)}</strong>?`;
             document.getElementById('restoreModal').classList.add('show');
+            keepRecords.focus();
         }
 
         document.getElementById('restoreCancelBtn').addEventListener('click', () => {
@@ -1092,9 +1124,13 @@
             const confirmBtn = document.getElementById('restoreConfirmBtn');
             const dropExisting = document.getElementById('restoreDropExisting').checked;
             
-            confirmBtn.disabled = true;
-            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring...';
-            showToast('Restore started... do not close the app', 'info');
+            const cancelBtn = document.getElementById('restoreCancelBtn');
+            const error = document.getElementById('restoreError');
+            if (!currentRestorePath || confirmBtn.disabled) return;
+            error.hidden = true;
+            confirmBtn.disabled = cancelBtn.disabled = true;
+            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring… Keep Posnic open';
+            keepRecords.disabled = replaceRecords.disabled = true;
             
             try {
                 const result = await api.restoreBackup(currentRestorePath, { dropExisting });
@@ -1104,16 +1140,19 @@
                     const sizeMB = (result.size / 1024 / 1024).toFixed(2);
                     const durationSec = (result.durationMs / 1000).toFixed(1);
                     showToast(`✅ Restored ${restoredCount} collections, ${result.totalDocuments} docs (${sizeMB} MB, ${durationSec}s)! App will restart in 2 seconds...`, 'success', 10000);
+                    currentRestorePath = null;
                     document.getElementById('restoreModal').classList.remove('show');
                 } else {
-                    showToast(`Restore failed: ${result.error}`, 'error', 6000);
+                    throw new Error(result.error || 'Could not read this backup.');
                 }
             } catch (err) {
-                showToast(`Error: ${err.message}`, 'error', 6000);
+                error.textContent = /^(Backup (collection set checksum mismatch|checksum mismatch:|document total mismatch)|Invalid backup|Duplicate backup collection:|Incomplete backup:)/.test(err.message)
+                    ? 'This backup is incomplete or has changed. No data was replaced. Choose another backup or recover the original files.'
+                    : 'Restore failed. ' + err.message;
+                error.hidden = false;
             } finally {
-                confirmBtn.disabled = false;
-                confirmBtn.innerHTML = '🔄 Restore Now';
-                currentRestorePath = null;
+                keepRecords.disabled = replaceRecords.disabled = cancelBtn.disabled = false;
+                updateRestoreChoice();
             }
         });
 

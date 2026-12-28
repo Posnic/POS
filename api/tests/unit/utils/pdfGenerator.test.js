@@ -64,6 +64,37 @@ describe('pdfGenerator', () => {
     ).toBeGreaterThanOrEqual(2);
     expect(texts).not.toContain('INR 999.00');
   });
+  test.each([
+    ['PartialReturn', 50, 'INR 50.00'],
+    ['FullReturn', 0, 'INR 0.00'],
+  ])(
+    'prints the retained balance for %s without stale invoice values',
+    (sale_process, items_total, total) => {
+      const data = {
+        sales_id: 'RETAINED',
+        sale_process,
+        items_total,
+        sales_total: 70,
+        sales_sub_total: 80,
+        sale_extra_discount: 10,
+        multi_payment: { cash: 70 },
+        partial_check: true,
+        partial_balance: 60,
+        payment_pending: 10,
+        items: items_total
+          ? [{ item_name: 'Tea', item_price: 25, item_quantity: 2, total_amount: 50 }]
+          : [],
+      };
+      generateInvoicePDF({ data, branch: { currency_type: 'INR' }, res: { setHeader: jest.fn() } });
+      const texts = PDFDocument.mock.results.at(-1).value.text.mock.calls.map(([text]) => text);
+      expect(texts[texts.indexOf('After returns') + 1]).toBe(total);
+      expect(texts.join(' ')).not.toMatch(
+        /Subtotal|Extra discount|Balance due|INR (?:70|80|10|60)\.00/
+      );
+      expect(data.sales_total).toBe(70);
+    }
+  );
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -198,4 +229,24 @@ test.each([
   expect(text.includes('You saved')).toBe(visible);
   if (visible)
     expect(text).toEqual(expect.arrayContaining(['INR 1000.00', 'INR 900.00', 'INR 200.00']));
+});
+test.each([
+  ['Asia/Kolkata', 'dd/mm/yyyy', '2026-12-27T16:33:54Z', '27/12/2026 10:03 pm', '12_27_2026'],
+  ['Asia/Kolkata', 'dd/mm/yyyy', '2026-12-26T19:00:00Z', '27/12/2026 12:30 am', '12_27_2026'],
+  ['America/New_York', 'mm/dd/yyyy', '2026-12-27T01:00:00Z', '12/26/2026 08:00 pm', '12_26_2026'],
+  ['Asia/Kathmandu', 'yyyy/mm/dd', '2026-12-27T18:15:00Z', '2026/12/28 12:00 am', '12_28_2026'],
+])('sale PDF uses the outlet date and time in %s for %s at %s', (zone, order, date, stamp, day) => {
+  const res = { setHeader: jest.fn() };
+  generateInvoicePDF({
+    data: { sales_id: 'CLOCK', date, items: [], sales_total: 100 },
+    branch: { time_zone: zone, client_dateformat: order },
+    res,
+  });
+  expect(PDFDocument.mock.results.at(-1).value.text.mock.calls.map((call) => call[0])).toContain(
+    stamp
+  );
+  expect(res.setHeader).toHaveBeenCalledWith(
+    'Content-Disposition',
+    expect.stringContaining('CLOCK_' + day + '.pdf')
+  );
 });

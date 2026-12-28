@@ -294,6 +294,8 @@ function messageRequest(question) {
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  if (intent === 'cost_of_goods_sold' && require('./ai-assist-income-language').soldCost(question))
+    return null;
   if (intent === 'unknown' && messageRequest(question)) return 'action';
   if (
     ['recorded_total', 'receipt_average', 'gross_profit'].includes(intent) &&
@@ -504,6 +506,11 @@ function classifyGap(question, intent) {
 // A name is data for the customer lookup. It never becomes a database expression.
 // Keep the customer's spelling for lookups and masked disambiguation prompts.
 // Extract the date separately so a translated date never becomes an all-time search.
+function customerReceiptReply(question) {
+  return /^(?:(?:please|can you|could you) )?(?:show(?: me)?|list|display|pull up|find) (?:his|her|their|that customer['’]s) (?:receipts|bills|invoices)[?.!]*$/i.test(
+    question.trim()
+  );
+}
 function customerInvoices(question) {
   const text = question
     .trim()
@@ -546,7 +553,7 @@ function customerInvoices(question) {
     return result(tamil[2], tamil[1] && (tamil[1].startsWith('நே') ? 'yesterday' : 'today'));
   const body = text
     .replace(
-      /^(?:(?:can|could|would) you )?(?:please )?(?:(?:can|could|may) (?:i|we) (?:see|get|view)|(?:find|show|list|get|pull up|look up|search(?: for)?)(?: me)?) /i,
+      /^(?:(?:can|could|would) you )?(?:please )?(?:(?:can|could|may) (?:i|we) (?:see|get|view)|(?:find|show|display|list|get|pull up|look up|search(?: for)?)(?: me)?) /i,
       ''
     )
     .replace(/^(?:the|all(?: of)?(?: the)?) /i, '');
@@ -558,6 +565,41 @@ function customerInvoices(question) {
   const rest = prefix ? phrase.slice(prefix[0].length) : phrase;
   const day = prefix?.[1] || suffix?.[1];
   const document = '(?:(?:cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:invoices?|bills?|receipts?)';
+  // Keep the count attached to the customer, never to a shop-wide list.
+  const latest =
+    '(?:last|latest|most recent) ([0-9]+|[a-z]+(?:[ -][a-z]+)?) (?:receipts|bills|invoices)';
+  const owned = new RegExp("^(?:customer )?(.+?)['’]s " + latest + '$', 'iu').exec(rest);
+  const requested = new RegExp(
+    '^' + latest + ' (?:for|from|belonging to) (?:customer )?(.+)$',
+    'iu'
+  ).exec(rest);
+  if (owned || requested) {
+    // A date after "from" or "for" belongs to the outlet report, not a customer.
+    if (requested) {
+      const range = 'from ' + requested[2];
+      if (
+        require('./ask-posnic.service').allTime.test(range) ||
+        require('./ai-assist-largest-bill').hasExplicitWindow(range)
+      )
+        return null;
+    }
+    const customer = result(owned ? owned[1] : requested[2], day);
+    const count = require('./ai-assist-largest-bill').reportQuantity(
+      owned ? owned[2] : requested[1]
+    );
+    if (
+      !customer ||
+      /^(?:me|my|our|us|today|yesterday|this|last|all|the shop|the outlet)$/i.test(customer.name) ||
+      /\b(?:except|excluding|including|between|since|during|with items|with cash|with card|with upi|and|by cashier|paid by|across)\b/i.test(
+        customer.name
+      ) ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 100
+    )
+      return null;
+    return { ...customer, customerLimit: count };
+  }
   const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
   if (owner) return result(owner[1], day);
   const target = new RegExp(
@@ -684,6 +726,26 @@ function invoiceSearch(question) {
   const identifier = number?.[1] || (/^(?=[\w./-]*\d)[\w./-]{1,100}$/.test(selector) && selector);
   if (identifier) return { field: 'number', value: identifier, period: period?.[1] };
   return null;
+}
+function lifetimeSpend(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  const match =
+    /^(?:how much (?:has|did) (?:customer )?(.+?) (?:spent|spend) (?:in total|overall|in all|over all time)|what (?:is|was) the total (?:amount|sum) (?:that )?(?:customer )?(.+?) (?:has )?spent|(?:show|what is) (?:customer )?(.+?)['’]s (?:total|lifetime) (?:spend|spending))$/iu.exec(
+      text
+    );
+  const name = match?.slice(1).find(Boolean);
+  if (
+    !name ||
+    !/^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ||
+    /\b(?:i|we|you|they|he|she|it|everyone|customers|staff|supplier|vendor|employee|cashier|business|shop|store|outlet|branch|except|excluding|including|between|since|and|during|from|today|yesterday|week|month|year)\b/i.test(
+      name
+    )
+  )
+    return null;
+  return name;
 }
 function namedRevenue(question) {
   const period =
@@ -3188,7 +3250,9 @@ module.exports = {
   calendarChoice,
   clarify,
   namedRevenue,
+  lifetimeSpend,
   customerInvoices,
+  customerReceiptReply,
   invoiceSearch,
   invoiceCorrection,
 };

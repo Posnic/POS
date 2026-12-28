@@ -12,7 +12,7 @@ const { sortControl, validSort } = require('./ai-assist-table-controls');
 const series = require('./ai-assist-series-contract');
 const groups = {
   Customers:
-    'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers multiMethodCustomers returningCustomers customerStatement customerPurchases customerSuggestions customer',
+    'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches customerExists lapsedCustomers repeatBuyers distinctBuyers customerBirthdays unconvertedCustomers multiMethodCustomers returningCustomers customerStatement customerPurchases customerSuggestions customer',
   Inventory:
     'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock lowStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
   Products:
@@ -23,7 +23,7 @@ const groups = {
     'afterHours accessDenials staffCommission shiftPerformance staffAttendance staffSignals staffActivity sensitiveActivity overrideActivity operationalAudit reversalReview refundPatterns cancellationPatterns teamDiscounts cashierComparison teamSales employeeLeader employee',
   Promotions: 'promotionMargin promotionWindows promotionLosses promotions dailyDiscounts',
   Finance:
-    'productMargin profitOpportunities productLoss productRevenue productProfit grossProfit businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillOutliers openTillReview tillVariance reconcileTenders tax',
+    'productMargin profitOpportunities productLoss productRevenue productProfit grossProfit costOfGoodsSold businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillOutliers openTillReview tillVariance reconcileTenders tax',
   Sales:
     'quoteFunnel fewestOutletBills weakestOutlet performance total unspecifiedSalesAverages averageTransactionValue averageCustomerSpend latest averageRevenuePerCalendarDay items peak bill slow categories segments busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyRefunds dailyTrend salesByTender',
 };
