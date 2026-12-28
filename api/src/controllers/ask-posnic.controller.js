@@ -3961,6 +3961,27 @@ class AskPosnicController {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);
         }
+        if (
+          intent === 'cashier_comparison' &&
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          platform.capabilityAllowed(preferences, 'help', req.user)
+        ) {
+          delete data.cloud_offer;
+          if (
+            employeeDirectory.canCompare(req) &&
+            require('../services/assist-directory').canNavigate(req.user, 'sales')
+          ) {
+            data.link = '#/sales';
+            const metric = require('../services/ai-assist-team-metrics').cashierMetric(question);
+            data.answer =
+              'Open Sales History and filter by seller and date.\n' +
+              (metric === 'hour'
+                ? 'Divide bills during closed shifts by hours worked after breaks.'
+                : metric === 'day'
+                  ? 'Divide each seller’s bill count by the days they made sales.'
+                  : 'For each currency, divide sales after returns by the bill count.');
+          } else data.answer = 'Ask your manager for access to staff sales reports.';
+        }
         if (data.cloud_offer === 'signup' && intent === 'customer_average')
           data.answer =
             'In Sales History, exclude bills without a customer.\nDivide the remaining sales total by the number of distinct customers.';
@@ -5727,7 +5748,11 @@ class AskPosnicController {
             period,
             intent,
             question,
-            followup.teamSelection
+            followup.teamSelection,
+            followup.intent === 'cashier_comparison' &&
+              previous?.scope?.branch_id === String(req.tenantContext.branchId)
+              ? previous.scope.cashier_metric
+              : undefined
           )),
           intent,
           period,
