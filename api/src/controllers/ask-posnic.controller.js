@@ -2568,7 +2568,12 @@ class AskPosnicController {
       const definition =
         !req.body.checkout_draft &&
         !req.body.cart_review &&
-        require('../services/ai-assist-earnings').terminology(question);
+        (require('../services/ai-assist-earnings').terminology(question) ||
+          require('../services/assist-directory').saleHistoryGuide(
+            question,
+            req,
+            platform.capabilityAllowed(preferences, 'insights', req.user)
+          ));
       if (definition || conversation.outsideScope(question)) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res

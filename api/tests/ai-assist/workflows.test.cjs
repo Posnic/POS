@@ -84815,6 +84815,53 @@ async function verifyReportDownload(t,output,question,label,verify,selector=".as
   }
  }
 
+test('Sale history help explains recorded events without promising every edit or exposing a report',async()=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
+ await users.updateOne({_id:cashier},{$set:{'access.report.read':false}});
+ const questions=[
+  "Can I find every edit to a sale today?",
+  "Where do I see the edit history for a bill?",
+  "How can we check changes made to a receipt yesterday?",
+  "Can I see who edited a sale?",
+  "Does POS keep a complete history of changes to sales?",
+  "How do I track edits to a sale this week?",
+  "Where can I see the audit trail for a sale?",
+  "Can I see all changes to a sale?"
+];
+ const guide=require('../../src/services/assist-directory').saleHistoryGuide;
+ for(const q of ["Can I edit a sale today?","Show me sales today","Show operational audit today","Who edited sale 123 today?","Show sales by customer today","Can I find every edit to a sale today and refund it?","Can I see changes to inventory?","Show edits to a sale this week","Who edited a sale yesterday?"])
+   assert.equal(guide(q,{assistAccess:{cloud:false}},false),undefined,q);
+ const snapshot=()=>Promise.all(['sales','assist_proposals','assist_cash_reviews','stocklogs'].map(name=>db.collection(name).find({}).toArray()));
+ const before=await snapshot();
+ for(const edition of [true,false]){
+   cloud=edition;if(!edition)subscriptionState='community';
+   const commands=new Set();
+   for(const question of questions){
+     const r=await ask(question);
+     assert.equal(r.intent,'help',question);
+     assert.match(r.answer,/refunds and price overrides, but not every sale edit\.\nAsk /,question+' '+r.answer);
+     assert.equal(r.answer.split('\n').length,2);
+     assert.ok(!r.action&&!r.proposal&&!r.presentation&&!r.metrics&&!r.tool);
+     if(edition){
+       const period=question.match(/(today|yesterday|this week)/)?.[0]||'today';
+       const command='Show the operational audit for '+period;
+       assert.ok(r.answer.includes('“'+command+'”'),r.answer);
+       commands.add(command);
+     }else assert.match(r.answer,/shop admin/);
+   }
+   for(const command of commands){
+     const audit=await ask(command);
+     assert.equal(audit.intent,'operational_audit',audit.answer);
+     assert.equal(audit.presentation.title,'Operational audit · '+command.split(' for ')[1].replace(/^this /,''));
+   }
+   const staff=await post('ask',{question:questions[0]},{bearer:staffToken});
+   assert.match(staff.answer,/shop admin/);
+   assert.ok(!staff.presentation&&!staff.action&&!staff.metrics);
+ }
+ assert.deepEqual(await snapshot(),before);
+});
+
 test('Register lookup guidance matches sale IDs to sessions without opening or changing a till',async()=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{'access.report.read':true}});

@@ -621,6 +621,30 @@ async function attendanceDirections(req, control) {
   );
 }
 
+// The audit records selected events, not successive versions of a saved sale.
+// Leave live queries, identifiers and requests to change a bill to their tools.
+function saleHistoryGuide(question, req, insights) {
+  const topic = directionQuestion(question);
+  const start =
+    /^(?:(?:how|where) (?:(?:can|do|could) (?:i|we)|to)|(?:can|could) (?:i|we)) (?:see|view|check|track|review|find(?: out)?) |^does (?:posnic|pos) (?:track|keep|record) /;
+  if (!start.test(topic)) return;
+  const request = topic.replace(start, '');
+  const period = request.match(/ (today|yesterday|(?:this|last) (?:week|month))$/);
+  const subject = period ? request.slice(0, period.index) : request;
+  const history =
+    /^(?:(?:all |every |the )?(?:edits?|changes?) (?:made )?to|(?:a |the )?(?:complete |full )?(?:edit history|change history|audit trail|history of (?:changes|edits)) (?:of|for|to)|who (?:edited|changed|updated)) (?:a |the |my )?(?:sales?|bills?|receipts?)$/;
+  if (!history.test(subject)) return;
+  const scope = 'Posnic records events like refunds and price overrides, but not every sale edit.';
+  if (!req.assistAccess.cloud || !insights || !require('../ai-assist-staff-activity').allowed(req))
+    return scope + '\nAsk your shop admin to check the recorded events for that sale.';
+  return (
+    scope +
+    '\nAsk “Show the operational audit for ' +
+    (period?.[1] || 'today') +
+    '” to review outlet activity.'
+  );
+}
+
 // A register session, not the active till, identifies where an older sale was made.
 function saleRegisterGuide(question) {
   const topic = directionQuestion(question);
@@ -819,6 +843,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  saleHistoryGuide,
   approvalGuide,
   purchaseDirections,
   expiryDirections,
