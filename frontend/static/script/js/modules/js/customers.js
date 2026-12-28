@@ -787,50 +787,93 @@ PosnicPro.customers = {
     },
     showTransaction: function (id) {
         // Never carry an amount or attachment into a different wallet.
-        if ($('#customerTransaction_id').val() !== String(id)) {
+        var customers = PosnicPro.customers;
+        if ($('#customerTransaction_id').val() !== String(id) || customers._walletBranch !== PosnicPro.local?.get('branch_id_set')) {
+            customers._walletBranch = PosnicPro.local?.get('branch_id_set');
+            customers._walletDraft = {};
             PosnicPro.customers.transanctionClearForm();
-            $('#transaction_image, #transaction_value_check, #get_transaction_image_value, #upload_file_transaction').val('');
         }
         var title = PosnicPro.customers._openDocId === String(id) ? $('#customers_doc .p-doc-title').text() : '';
         $('#transaction_title').text(title || PosnicPro.i18n.t('lang_newcustomer_title', 'Customer'));
         $("#customerTransaction_id").val(id);
         $("#infobar-settings-sidebar-transaction").addClass("sidebarshow");
-        $("#transactionSubmitForm").removeAttr("disabled");
+        customers.walletBusy(Boolean(customers._walletPending?.has(String(id))));
     },
-    transaction: function () {
-        var params = {
-            method: 'POST',
-            url: 'customers/transaction',
-            data: JSON.stringify(PosnicPro.getFormData($('#transaction_add_list_form')))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                $('#customer_current_balance').val(response.data);
-                $("#transactionSubmitForm").removeAttr("disabled");
-                $("#transaction_add_list_form").trigger('reset');
-                PosnicPro.commonDate();
-                $('#transaction_image_upload').attr('src', 'static/images/default/category.svg');
-                $('#transaction_value_check').val('');
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        }, PosnicPro.customers.walletError);
-        return false;
+    walletBusy: function (busy) {
+        var form = $('#transaction_add_list_form');
+        form.attr('aria-busy', String(busy));
+        form.find('#transactionSubmitForm, .infobar-settings-reset, #transaction_amount, #transaction_notes, #transaction_type, #transaction_date, #wallet-attach, #upload_file_transaction').prop('disabled', busy);
     },
+    transaction: function (upload) {
+        var customers = PosnicPro.customers;
+        var form = $('#transaction_add_list_form');
+        var id = $('#customerTransaction_id').val();
+        var draft = customers._walletDraft;
+        var branch = customers._walletBranch;
+        var pending = customers._walletPending || (customers._walletPending = new Set());
+        if (!id || pending.has(id) || branch !== PosnicPro.local?.get('branch_id_set')) return false;
 
-    transactionImageFormSubmit: function () {
-        var data = new FormData(document.getElementById("transaction_add_list_form"));
-        PosnicPro.requestImage('POST', "customers/uploadTransactionImage", data, false, function (response) {
-            if (response.type === 'success') {
-                $("#transaction_image_upload").html(response.data);
-                $('#transaction_image').val(response.data);
-                PosnicPro.customers.transaction();
+        // Capture the validated entry before locking inputs. An upload must
+        // never read a different customer's form when its reply arrives.
+        var entry = PosnicPro.getFormData(form);
+        var image = upload === true ? new FormData(form[0]) : null;
+        $('#wallet-entry-warning').prop('hidden', true).empty();
+        pending.add(id);
+        customers.walletBusy(true);
+
+        function current() {
+            return customers._walletDraft === draft && branch === PosnicPro.local?.get('branch_id_set');
+        }
+        function finish() {
+            pending.delete(id);
+            if ($('#customerTransaction_id').val() === id) customers.walletBusy(false);
+            return current();
+        }
+        function failed(xhr) {
+            if (!finish()) return;
+            var response = xhr.responseJSON;
+            if (response?.code === 'WALLET_HISTORY_MISMATCH') {
+                $('#wallet-entry-warning').prop('hidden', false)
+                    .text(PosnicPro.i18n.t('lang_wallet_mismatch', response.message));
+                if ($('#infobar-settings-sidebar-transaction').hasClass('sidebarshow')) $('#transaction_amount').trigger('focus');
             } else {
-                PosnicPro.alert(response.type, response.message);
+                customers.walletError(xhr);
             }
-        });
+        }
+        function save() {
+            PosnicPro.request({
+                method: 'POST',
+                url: 'customers/transaction',
+                quietStatuses: [409],
+                data: JSON.stringify(entry)
+            }, function (response) {
+                if (!finish()) return;
+                if (response.type === 'success') {
+                    $('#customer_current_balance').val(response.data);
+                    customers.transanctionClearForm();
+                }
+                PosnicPro.alert(response.type, response.message);
+            }, failed);
+        }
+        if (image) {
+            PosnicPro.request({
+                method: 'POST', url: 'customers/uploadTransactionImage', data: image,
+                processData: false, contentType: false
+            }, function (response) {
+                if (!current() || response.type !== 'success') {
+                    if (finish()) PosnicPro.alert(response.type, response.message);
+                    return;
+                }
+                entry.transaction_image = response.data;
+                save();
+            }, failed);
+        } else {
+            save();
+        }
         return false;
+    },
+    transactionImageFormSubmit: function () {
+        return PosnicPro.customers.transaction(true);
     },
 
     transactionValidForm: function () {
@@ -880,7 +923,7 @@ PosnicPro.customers = {
         $("#transaction_add_list_form").submit(function (event) {
             event.preventDefault();
             if ($('#transaction_add_list_form').valid()) {            // checks form for validity
-                $("#transactionSubmitForm").attr("disabled", "disabled");
+                if (this.getAttribute("aria-busy") === "true") return;
                 if ($('#transaction_value_check').val() !== '') {
                     PosnicPro.customers.transactionImageFormSubmit();
                 } else {
@@ -894,9 +937,11 @@ PosnicPro.customers = {
     },
     transanctionClearForm: function () {
         $('#transaction_add_list_form')[0].reset();
+        $('#wallet-entry-warning').prop('hidden', true).empty();
         $('#transaction_notes').html('');
-        $('#transaction_image_upload').html('');
-        $('#transaction_image_upload').attr('src', 'static/images/default/category.svg');
+        $('#transaction_image_upload').prop('hidden', true).removeAttr('src');
+        $('#wallet-file-name').empty();
+        $('#transaction_image, #transaction_value_check, #get_transaction_image_value, #upload_file_transaction').val('');
         $('.error_transaction').css('display', 'none');
         PosnicPro.commonDate();
     },
@@ -1557,8 +1602,31 @@ $("#transactionSubmitForm").one('click', function () {
     PosnicPro.customers.transactionValidForm();
 });
 
-$('#upload_file_transaction').change(function () {
-    $('#transaction_value_check').val(this.files[0].name);
+$('#wallet-attach').on('click', function () {
+    document.getElementById('upload_file_transaction').click();
+});
+
+$('#upload_file_transaction').on('change', function () {
+    var file = this.files[0];
+    $('#transaction_image_upload').prop('hidden', true).removeAttr('src');
+    $('#wallet-file-name').empty();
+    $('#transaction_value_check').val('');
+    if (!file) return;
+    if (file.size >= 5242880 || !/\.(jpe?g|png)$/i.test(file.name) || !/^image\/(jpe?g|png)$/i.test(file.type)) {
+        this.value = '';
+        PosnicPro.alert('error', file.size >= 5242880
+            ? PosnicPro.i18n.t('lang_file_size_should_be_less_than_5mb', 'File size should be less than 5 MB.')
+            : 'JPG, JPEG, PNG');
+        return;
+    }
+    $('#transaction_value_check').val(file.name);
+    $('#wallet-file-name').text(file.name);
+    var input = this;
+    var reader = new FileReader();
+    reader.onload = function () {
+        if (input.files[0] === file) $('#transaction_image_upload').attr('src', reader.result).prop('hidden', false);
+    };
+    reader.readAsDataURL(file);
 });
 
 $(function () {

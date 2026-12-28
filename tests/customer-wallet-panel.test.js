@@ -85,3 +85,135 @@ test('switching customers ignores late report and receipt replies and respects h
     dom.window.close();
   }
 });
+
+function delayedWallet(t) {
+  const read = file => fs.readFileSync(path.join(__dirname, '../frontend', file), 'utf8');
+  const dom = new JSDOM(read('modals/customer.html'), { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.eval(read('static/script/js/jquery.min.js'));
+  const $ = w.$;
+  const requests = [];
+  w.PosnicPro = {
+    commonDate() {}, alert() {}, i18n: { t: (_, fallback) => fallback },
+    local: { get: () => 'branch' },
+    getFormData: form => Object.fromEntries(form.serializeArray().map(x => [x.name, x.value])),
+    request: (params, success, fail) => requests.push({ params, success, fail }),
+    requestImage: (method, url, data, type, success) => requests.push({ params: { url }, success }),
+  };
+  const src = read('static/script/js/modules/js/customers.js');
+  w.eval('PosnicPro.customers = {' + src.slice(src.indexOf('walletError: function'), src.indexOf('resetEditButton: function')) + '};');
+  const customers = w.PosnicPro.customers;
+  customers.showTransaction('first');
+  $('#transaction_amount').val('2');
+  return { customers, $, requests, local: w.PosnicPro.local };
+}
+
+test('an upload for the previous wallet cannot submit another customer’s draft', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  customers.transactionImageFormSubmit();
+  customers.showTransaction('second');
+  $('#transaction_amount').val('7');
+  requests[0].success({ type: 'success', data: 'first.png' });
+  assert.equal(requests.length, 1);
+  assert.equal($('#transaction_image').val(), '');
+  assert.equal($('#transaction_amount').val(), '7');
+});
+
+test('a late save cannot reset another wallet or its attachment', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  customers.transaction();
+  customers.showTransaction('second');
+  $('#transaction_amount').val('7');
+  $('#transaction_value_check').val('second.png');
+  requests[0].success({ type: 'success', data: 2 });
+  assert.equal($('#transaction_amount').val(), '7');
+  assert.equal($('#transaction_value_check').val(), 'second.png');
+});
+
+test('reopening while pending prevents a second submit and refusal preserves the draft', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  customers.transaction();
+  customers.showTransaction('first');
+  customers.transaction();
+  assert.equal(requests.length, 1);
+  assert.equal($('#transactionSubmitForm').prop('disabled'), true);
+  requests[0].fail({ responseJSON: { code: 'WALLET_HISTORY_MISMATCH' } });
+  assert.equal($('#transactionSubmitForm').prop('disabled'), false);
+  assert.equal($('#transaction_amount').val(), '2');
+});
+
+test('a successful upload posts the captured values once and clears its attachment', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  $('#transaction_value_check').val('ticket.png');
+  customers.transactionImageFormSubmit();
+  $('#transaction_amount').val('9');
+  requests[0].success({ type: 'success', data: 'ticket.png' });
+  assert.equal(requests.length, 2);
+  const payload = JSON.parse(requests[1].params.data);
+  assert.equal(payload.amount, '2');
+  assert.equal(payload.id, 'first');
+  assert.equal(payload.transaction_image, 'ticket.png');
+  requests[1].success({ type: 'success', data: 2 });
+  assert.equal($('#transaction_value_check').val(), '');
+  assert.equal($('#transactionSubmitForm').prop('disabled'), false);
+  assert.equal($('#customerTransaction_id').val(), 'first');
+});
+
+test('leaving and returning to a wallet invalidates the former upload', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  customers.transactionImageFormSubmit();
+  customers.showTransaction('second');
+  customers.showTransaction('first');
+  requests[0].success({ type: 'success', data: 'previous.png' });
+  assert.equal(requests.length, 1);
+  assert.equal($('#transactionSubmitForm').prop('disabled'), false);
+  assert.equal(Number($('#transaction_amount').val()), 0);
+});
+
+test('upload failure releases the original wallet without creating a transaction', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  customers.transactionImageFormSubmit();
+  requests[0].fail({ status: 503 });
+  assert.equal(requests.length, 1);
+  assert.equal($('#transaction_amount').val(), '2');
+  assert.equal($('#transaction_amount').prop('disabled'), false);
+  assert.equal($('#transactionSubmitForm').prop('disabled'), false);
+});
+
+test('a branch change cancels the upload continuation even for the same customer ID', t => {
+  const { customers, $, requests, local } = delayedWallet(t);
+  customers.transactionImageFormSubmit();
+  local.get = () => 'other-branch';
+  customers.showTransaction('first');
+  requests[0].success({ type: 'success', data: 'other-branch.png' });
+  assert.equal(requests.length, 1);
+  assert.equal($('#transaction_image').val(), '');
+  assert.equal(Number($('#transaction_amount').val()), 0);
+});
+
+test('wallet attachment rejects unsupported formats and clears stale preview information', t => {
+  const { $, requests } = delayedWallet(t);
+  const input = $('#upload_file_transaction')[0];
+  const w = input.ownerDocument.defaultView;
+  const source = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/customers.js'), 'utf8');
+  const start = source.indexOf("$('#wallet-attach').on('click'");
+  const end = source.indexOf('$(function ()', start);
+  assert.ok(start > 0 && end > start);
+  w.eval(source.slice(start, end));
+  assert.equal(input.accept, '.jpg,.jpeg,.png');
+  for (const [name, type, size] of [
+    ['bad.gif', 'image/gif', 4], ['bad.bmp', 'image/bmp', 5],
+    ['wrong.png', 'image/gif', 6], ['big.jpg', 'image/jpeg', 5242880],
+  ]) {
+    $('#transaction_value_check').val('last.jpg');
+    $('#wallet-file-name').text('last.jpg');
+    Object.defineProperty(input, 'files', { configurable: true, value: [{ name, type, size }] });
+    $(input).trigger('change');
+    assert.equal(input.value, '');
+    assert.equal($('#transaction_value_check').val(), '');
+    assert.equal($('#wallet-file-name').text(), '');
+    assert.equal($('#transaction_image_upload').prop('hidden'), true);
+    assert.equal(requests.length, 0);
+  }
+});

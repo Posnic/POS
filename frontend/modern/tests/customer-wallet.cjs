@@ -139,6 +139,22 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.click('#transaction_amount', { clickCount: 3 });
   await page.keyboard.type('2');
   await new Promise((r) => setTimeout(r, 440));
+  // Hold only the actual server refusal so we can exercise reopening
+  // and repeated submission deterministically while the reply is pending.
+  await page.evaluate(() => {
+    const request = PosnicPro.request;
+    window.walletAttempts = 0;
+    PosnicPro.request = function (params, success, failure) {
+      if (params.url !== 'customers/transaction') return request.apply(this, arguments);
+      window.walletAttempts++;
+      return request.call(this, params, success, xhr => {
+        window.releaseWallet = () => {
+          PosnicPro.request = request;
+          failure(xhr);
+        };
+      });
+    };
+  });
   const response = page.waitForResponse(
     (r) => new URL(r.url()).pathname.endsWith('/customers/transaction'),
     { timeout: 10000 },
@@ -146,8 +162,34 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.click('#transactionSubmitForm');
   const r = await response;
   console.log('STATE wallet status', r.status());
+  assert.equal(r.status(), 409);
+  await page.waitForFunction(() => typeof window.releaseWallet === 'function', { timeout: 5000 });
+  const pending = await page.evaluate(id => {
+    PosnicPro.customers.showTransaction(id);
+    PosnicPro.customers.transaction();
+    const state = [window.walletAttempts, $('#transaction_amount').prop('disabled'),
+      $('#transactionSubmitForm').prop('disabled')];
+    window.releaseWallet();
+    return state;
+  }, String(insertedId));
+  assert.deepEqual(pending, [1, true, true]);
+  assert.equal(await page.$eval('#transactionSubmitForm', el => el.disabled), false);
+  assert.equal(await page.$eval('#transaction_amount', el => el.disabled), false);
+  console.log('STATE one request while pending, refusal released inputs');
   await new Promise((r) => setTimeout(r, 550));
+  await page.waitForSelector('#wallet-entry-warning[role=alert]', { visible: true, timeout: 4000 });
+  assert.ok(await page.$('#transaction_amount:focus'));
   await capture('wallet-refusal');
+  assert.ok(await page.evaluate(() => ['#transactionSubmitForm', '#transaction_add_list_form button.infobar-settings-close']
+    .every(selector => {
+      const el = document.querySelector(selector);
+      const r = el.getBoundingClientRect();
+      return r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })), 'wallet controls outside viewport or obscured');
+  assert.equal(await page.evaluate(() =>
+    (document.body.innerText.match(/Wallet history|سجل المحفظة/g) || []).length), 1);
+  assert.ok(await page.$eval('#wallet-entry-warning', el =>
+    el.getBoundingClientRect().top >= document.querySelector('#transaction_amount').getBoundingClientRect().bottom));
   assert.equal(r.status(), 409);
   assert.equal((await customers.findOne({ _id: insertedId })).balance, -5);
   assert.equal(await db.collection('transaction').countDocuments({ customer_id: insertedId }), 0);
@@ -169,6 +211,24 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.evaluate((id) => PosnicPro.customers.showTransaction(id), String(insertedId));
   assert.equal(await page.$eval('#transactionSubmitForm', (el) => el.disabled), false);
   assert.equal(await page.$eval('#transaction_amount', (el) => el.value), '2');
+  // Exercise keyboard attachment without opening a native file dialog.
+  await page.evaluate(() => {
+    const input = document.querySelector('#upload_file_transaction');
+    input.addEventListener('click', event => {
+      event.preventDefault();
+      const transfer = new DataTransfer();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 4;
+      const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+      transfer.items.add(new File([bytes], 'wallet-test.png', { type: 'image/png' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, { once: true });
+  });
+  await page.focus('#wallet-attach');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#transaction_image_upload:not([hidden])', { visible: true, timeout: 3000 });
+  assert.equal(await page.$eval('#wallet-file-name', el => el.textContent), 'wallet-test.png');
   const next = await customers.insertOne({
     license: branch.license,
     branch_id: branch._id,
@@ -177,6 +237,10 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   });
   await page.evaluate((id) => PosnicPro.customers.showTransaction(id), String(next.insertedId));
   assert.equal(await page.$eval('#transaction_amount', (el) => Number(el.value)), 0);
+  assert.ok(await page.$('#wallet-entry-warning[hidden]'));
+  assert.ok(await page.$('#transaction_image_upload[hidden]'));
+  assert.equal(await page.$eval('#wallet-file-name', el => el.textContent), '');
+  assert.equal(await page.$eval('#upload_file_transaction', el => el.files.length), 0);
   assert.deepEqual(
     await db
       .collection('sales')

@@ -840,6 +840,7 @@
                         </select>
                     </div>
                 </div>
+                <div id="wallet-entry-warning" role="alert" class="alert alert-warning text-body py-2 mb-2" hidden></div>
                 <div class="form-row">
                     <div class="form-group col-md-12">
                         <label for="transaction_notes">
@@ -851,33 +852,17 @@
                     </div>
                 </div>
 
-                <div class="profilebox text-center">
-                    <div class="form-row">
-                        <div class="col-md-12 itemImageSize">
-                            <ul class="list-inline">
-                                <li class="list-inline-item">
-                                    <img src="static/images/default/category.svg" class="img_upload_temp_view"
-                                         id="transaction_image_upload" alt="NoImg" loading="lazy" decoding="async">
-                                    <div class="profilename">
-                                        <label for="upload_file_transaction">
-                                            <span class="btn btn-success-rgba font-18 category-image-label-title"
-                                                  style="cursor:pointer"><i class="feather icon-edit"></i></span>
-                                        </label>
-                                    </div>
-                                    <input type="file" name="ImageTransaction" id="upload_file_transaction"
-                                           class="inputfile inputfile-1"
-                                           onchange="PosnicPro.imageReadURL(this, 'transaction', '205', '160');"
-                                           accept=".gif, .jpg, .png, .jpeg, .bmp" data-placeholder="No file"
-                                           data-btnclass="btn-light" tabindex="-1"
-                                           style="position: absolute; clip: rect(0px, 0px, 0px, 0px);" hidden>
-                                    <input type="hidden" name="transaction_image" id="transaction_image">
-                                    <input type="hidden" name="get_transaction_image_value"
-                                           id="get_transaction_image_value">
-                                    <input type="hidden" name="transaction_value_check" id="transaction_value_check">
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
+                <div class="d-flex align-items-center mb-3">
+                    <button type="button" id="wallet-attach" class="btn btn-outline-secondary flex-shrink-0">
+                        <lang class="lang_rd_upload_image">Upload image</lang>
+                    </button>
+                    <img id="transaction_image_upload" class="mx-2" width="40" height="40" alt="" hidden>
+                    <bdi id="wallet-file-name" class="text-truncate" aria-live="polite"></bdi>
+                    <input type="file" name="ImageTransaction" id="upload_file_transaction"
+                           accept=".jpg,.jpeg,.png" hidden>
+                    <input type="hidden" name="transaction_image" id="transaction_image">
+                    <input type="hidden" name="get_transaction_image_value" id="get_transaction_image_value">
+                    <input type="hidden" name="transaction_value_check" id="transaction_value_check">
                 </div>
 
                 <div class="form-row">
