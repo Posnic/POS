@@ -224,6 +224,10 @@ module.exports=async(page,{db},reload=false)=>{
                         assert.equal(await page.evaluate(()=>PosnicPro.sales.seller.value()),'QA0592');
                         assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
                         await snap('replacement');
+                        if(process.argv.includes('--arabic-tender')){
+                            await page.evaluate(()=>PosnicPro.i18n.change('ar'));
+                            await page.waitForFunction(()=>document.documentElement.dir==='rtl',{timeout:12000});
+                        }
                         await page.focus('.salesBalanceAmount .change-pay-text');
                         await press('Enter');
                         await wait('#save_btn');
@@ -234,10 +238,14 @@ module.exports=async(page,{db},reload=false)=>{
                             return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
                         }));
                         await snap('corrected-tender');
+                        if(process.argv.includes('--arabic-tender')){
+                            const hint=await page.$eval(drawer+' .lang_alt_1_9_to_focus_a_payment_method_space_to',el=>el.innerText);
+                            assert.ok(hint.includes('طريقة الدفع') && hint.includes('Alt') && hint.includes('Enter'),hint);
+                        }
                         await page.focus('#save_btn');
                         await press('Enter');
                         await page.waitForFunction(number=>Array.from(document.querySelectorAll('tr')).some(row=>
-                            row.offsetWidth && row.innerText.includes(number) && row.innerText.includes('Paid')),
+                            row.offsetWidth && row.innerText.includes(number) && /Paid|مدفوعة?/.test(row.innerText)),
                             {timeout:30000},held.sales_id);
                         assert.ok(await page.evaluate(()=>!document.querySelector('#infobar-settings-sidebar-tender-details')?.offsetWidth));
                         await snap('corrected-history');
