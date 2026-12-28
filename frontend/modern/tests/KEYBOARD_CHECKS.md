@@ -25,6 +25,17 @@ node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-int
 
 The original mode passes a 35 ms delay to Puppeteer for each character. Its total time also includes browser automation overhead. The comparison sends one digit at a time and waits out the remainder of 35 ms from the start of each dispatch. A late digit delays the following digit. Both use real keyboard events, Enter and Shift+F9. Both require confirmed responses, empty baskets, restored focus, unique sales and correct stock and totals. Compare inputMode and completedInMinute, including misses. Keep the two results separate. Neither measures a physical scanner or a human cashier.
 
+## Ordinary scans with Sales Team enabled
+
+Run a two-sale check first. The second command adds the timed register and barcode-only cases.
+
+~~~sh
+node frontend/modern/tests/sandbox.cjs --barcodes --optional-team --large
+node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-interval --shift-roundtrip --many-registers --optional-team --barcode-only
+~~~
+
+The synthetic branch has 14 sellers and optional attribution. Verify the initial roster is available before timing. During product sales there must be zero Sales Team requests, zero repeated page range announcements and no assigned seller. The saved unassigned credit still records the cashier. This measures browser requests, not all database reads during payment. The large catalogue without a timed or optional-team run still exercises paging separately.
+
 ## Open register and end-of-shift checks
 
 Run these separately with the disposable shop. For a quick two-sale register check use the first command. Run the minute and invoice scenarios independently.

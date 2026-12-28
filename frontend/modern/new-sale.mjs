@@ -254,7 +254,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
         }
     });
-    const status = get('[role=status]'), output = get('output'), lines = get('.lines');
+    const status = get('[role=status]'), output = get('#sale-cart .total output'), lines = get('.lines');
     let openCustomerPicker, customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();
     const shortages=new Map();
@@ -642,11 +642,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     pages.setAttribute('aria-label',t('lang_product_pages','Product pages'));
     previous.textContent=t('lang_previous','Previous');
     next.textContent=t('lang_next','Next');
-    let page=firstPage, paging=false;
+    let page=firstPage, paging=false, renderedPage, renderedBusy;
     function pager() {
         const hidden=!page || !!search.value.trim() || (!page.offset && page.next===null);
         if (pages.hidden!==hidden) pages.hidden=hidden;
-        if (pages.hidden) return;
+        // Scanning hides the pager temporarily. Restore the same page without
+        // rebuilding product families or announcing an unchanged range.
+        if (pages.hidden || (renderedPage===page && renderedBusy===paging)) return;
+        renderedPage=page;
+        renderedBusy=paging;
         previous.disabled=paging || !page.offset;
         next.disabled=paging || page.next===null;
         pages.querySelector('span').textContent=paging ? t('lang_loading_2','Loading...') : number(page.offset+1)+'–'+number(page.offset+families(page.products).length);
@@ -722,7 +726,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     function searchState(state, text='') {
         // Keep a live status stable while the scanner sends successive digits.
         if (productFeedback.dataset.state===state && message.textContent===text &&
-            state==='loading') return;
+            (state==='loading' || state==='idle')) return;
         productFeedback.dataset.state=state;
         message.textContent=text;
         grid.setAttribute('aria-busy',String(state==='loading'));

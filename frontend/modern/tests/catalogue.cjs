@@ -111,10 +111,17 @@ exports.exercise=async(page,db,session)=>{
     assert.equal(await page.$eval('#product-feedback',el=>el.dataset.state),'idle');
     await page.select('.layout-choice','keyboard');
     await press('F2');
+    const total=async expected=>{
+        await wait('#sale-cart .total output');
+        assert.equal(await page.$eval('#sale-cart .total output',el=>el.innerText.trim()),expected);
+    };
+    await total('₹40.00');
     await scan('9000000000001');
     await wait('#barcode-picker[open]');
     assert.equal((await page.$$('#barcode-options button')).length,2);
     assert.ok(await page.$('#cancel-scan:focus'));
+    await total('₹40.00');
+    assert.equal(await page.$eval('#barcode-code output',el=>el.hidden),true);
     for(const [key,n] of [['ArrowUp',2],['Home',1],['ArrowDown',2],['ArrowUp',1],['End',2]]){
         await press(key);
         assert.ok(await page.$('#barcode-options button:nth-child('+n+'):focus'));
@@ -122,6 +129,7 @@ exports.exercise=async(page,db,session)=>{
     if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'shared.png')});
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await total('₹40.00');
     // Optional local regression on the disposable shop. Only observe item reads
     // for the exact scan and checkout, never the earlier free-text searches.
     const trace=process.argv.includes('--scan-plan');
@@ -133,12 +141,14 @@ exports.exercise=async(page,db,session)=>{
     try{
         await scan('8123000001199');
         await page.waitForFunction(()=>document.querySelector('.lines').innerText.includes('80.00'),{timeout:8000});
+        await total('₹80.00');
         if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'large.png')});
         await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
         await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount&&document.activeElement.id==='product-query');
     }finally{
         if(trace)await db.command({profile:0,filter:'unset'});
     }
+    await total('₹0.00');
     if(trace){
         const plans=await db.collection('system.profile').find({ns},{
             projection:{_id:0,op:1,docsExamined:1,keysExamined:1,millis:1,planSummary:1}

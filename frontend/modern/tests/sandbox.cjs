@@ -4,6 +4,9 @@ const puppeteer=require('../../../api/node_modules/puppeteer');
 async function run(){
     const barcodeOnly=process.argv.includes('--barcode-only');
     if(barcodeOnly && !process.argv.includes('--barcodes'))throw Error('--barcode-only requires --barcodes');
+    const optionalTeam=process.argv.includes('--optional-team');
+    if(optionalTeam && (!process.argv.includes('--barcodes') || process.argv.includes('--seller') ||
+        process.argv.includes('--seller-scanner')))throw Error('--optional-team needs a standalone barcode run');
     const scannerInterval=process.argv.includes('--scanner-interval');
     if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
         throw Error('--scanner-interval requires --minute --barcodes');
@@ -67,6 +70,7 @@ async function run(){
                     register_id:String(701+index).padStart(24,'0'),register_name:'Counter '+(701+index)
                 })) : [{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
         }
+        if(optionalTeam)await require('./seller.cjs').seed(fixture.db,true,'optional');
         const scanSeller=process.argv.includes('--seller-scanner');
         const limit=process.argv.includes('--line-limit');
         const denied=process.argv.includes('--line-denied');
@@ -102,6 +106,10 @@ async function run(){
         if(large)await require('./catalogue.cjs').seed(fixture.db);
         browser=await puppeteer.launch({headless:true});
         page=await browser.newPage();
+        let rosterReady;
+        if(optionalTeam)page.on('response',response=>{
+            if(new URL(response.url()).pathname==='/sales-team/lookup' && response.ok())rosterReady=response;
+        });
         const tileRequests=[];
         if(process.argv.includes('--checkout-entry')){
             const bakery=await fixture.db.collection('branches').findOne({branch_name:'Test Bakery'});
@@ -441,7 +449,7 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
-        if(large && !process.argv.includes('--minute')){
+        if(large && !optionalTeam && !process.argv.includes('--minute')){
             await page.waitForSelector('.keyboard-sale');
             await require('./catalogue.cjs').exercise(page,fixture.db,session);
             assert.deepEqual(errors,[]);
@@ -854,10 +862,20 @@ async function run(){
             await page.click('#barcode-mode');
             assert.equal(await page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed')),'true');
         }
+        if(optionalTeam){
+            assert.equal(session.salesTeamEnabled,true);
+            await page.waitForSelector('#seller-selection button',{visible:true});
+            const roster=await (rosterReady ?? await page.waitForResponse(response=>
+                new URL(response.url()).pathname==='/sales-team/lookup' && response.ok())).json();
+            assert.equal(roster.data.mode,'optional');
+            assert.ok(roster.data.people.length>10);
+        }
+        let teamRequests=0;
         let scans=0,reprices=0,searches=0,receiptReads=0,drawerReads=0;
         const track=request=>{
             if(barcodes){
                 const url=new URL(request.url());
+                if(url.pathname.startsWith('/sales-team/'))teamRequests++;
                 if(url.pathname==='/sales/keyboard-receipt')receiptReads++;
                 if(url.pathname==='/sales/keyboard-preview'){
                     if(request.method()==='POST')reprices++;
@@ -874,7 +892,17 @@ async function run(){
         const readiness=await page.evaluateHandle(()=>{
             const samples=[];
             const hint=document.querySelector('.kb-line-help');
-            let hintWrites=0;
+            let hintWrites=0,rangeWrites=0,idleWrites=0;
+            const range=document.querySelector('#pages span');
+            const feedback=document.querySelector('#product-feedback');
+            const updates=new MutationObserver(records=>{
+                for(const record of records){
+                    if(record.target===range)rangeWrites++;
+                    if(record.target===feedback && record.oldValue==='idle' && feedback.dataset.state==='idle')idleWrites++;
+                }
+            });
+            updates.observe(range,{childList:true});
+            updates.observe(feedback,{attributes:true,attributeOldValue:true,attributeFilter:['data-state']});
             const changes=new MutationObserver(records=>{hintWrites+=records.length;});
             if(hint)changes.observe(hint,{attributes:true,attributeFilter:['class']});
             const down=event=>{
@@ -896,7 +924,8 @@ async function run(){
                 document.removeEventListener('keydown',down,true);
                 observer.disconnect();
                 changes.disconnect();
-                return samples;
+                updates.disconnect();
+                return {samples,rangeWrites,idleWrites};
             };
         });
         const start=performance.now();
@@ -919,7 +948,15 @@ async function run(){
             }
             await page.keyboard.press('Enter');
             const typed=performance.now();
-            await page.waitForFunction(()=>!!document.querySelector('#kb-save:enabled'),{polling:'mutation'});
+            await page.waitForFunction(expected=>{
+                if(!document.querySelector('#kb-save:enabled'))return false;
+                const amount=document.querySelector('#sale-cart .total output');
+                const box=amount?.getBoundingClientRect();
+                if(!box?.width || !box.height || box.top<0 || box.bottom>innerHeight ||
+                    box.left<0 || box.right>innerWidth || getComputedStyle(amount).visibility!=='visible' ||
+                    amount.textContent.trim()!==expected)throw Error('Missing or incorrect visible total before cash save');
+                return true;
+            },{polling:'mutation'},i%2?'₹60.00':'₹40.00');
             const priced=performance.now();
             const reply=page.waitForResponse(r=>isSale(r.request()));
             await page.keyboard.down('Shift');
@@ -939,7 +976,7 @@ async function run(){
         }
         const elapsed=performance.now()-start;
         page.off('request',track);
-        const events=await page.evaluate(read=>read(),readiness);
+        const {samples:events,rangeWrites,idleWrites}=await page.evaluate(read=>read(),readiness);
         await readiness.dispose();
         assert.equal(events.length,count);
         for(const [i,{enter,ready,save}] of events.entries()){
@@ -951,6 +988,10 @@ async function run(){
             const writes=events.reduce((sum,event)=>sum+event.hintWrites,0);
             console.log('Scanner guidance class writes',writes);
             assert.ok(writes<=count,'Do not rewrite keyboard guidance for each scanner digit');
+            console.log('Catalogue range writes',rangeWrites,'repeated idle writes',idleWrites);
+            assert.equal(rangeWrites,0,'no unchanged page announcements during product scans');
+            if(barcodeOnly)assert.equal(idleWrites,0,'no repeated idle announcements during exact scans');
+            assert.equal(teamRequests,0,'ordinary product scans and sales must not call Sales Team endpoints');
             assert.equal(scans,count,'each fresh sale uses one live scan');
             if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
             assert.equal(receiptReads,0,'ordinary sales do not fetch a receipt preview');
@@ -971,6 +1012,11 @@ async function run(){
         assert.equal(movements.length,count);
         assert.equal(byReceipt.size,count);
         for(const [i,sale] of sales.entries()){
+            if(optionalTeam){
+                // Optional mode records the cashier even when no seller was selected.
+                const {id,code,via}=sale.salesperson_credit;
+                assert.deepEqual({id,code,via},{id:'',code:'',via:'none'});
+            }
             assert.equal(confirmed[i],String(sale._id));
             assert.equal(receipts[i],sale.sales_id);
             assert.equal(Number(sale.multi_payment.Cash),i%2?60:40);
@@ -996,6 +1042,7 @@ async function run(){
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
         console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,receiptReads,
+            optionalTeam,teamRequests,drawerReads,
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
         if(count===60)console.log(JSON.stringify({samples}));

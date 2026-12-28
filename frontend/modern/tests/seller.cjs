@@ -1,7 +1,7 @@
 // Isolated Test Bakery only. Exercise the real lookup and save endpoints.
 const assert=require('node:assert/strict');
 const badge='00000000-0000-4000-8000-000000000154';
-exports.seed=async (db,expanded=false)=>{
+exports.seed=async (db,expanded=false,mode='required')=>{
     const team=require('../../../api/src/services/sales-team');
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
     const scope=team.scope(branch.license,branch._id);
@@ -14,7 +14,7 @@ exports.seed=async (db,expanded=false)=>{
         names.forEach((name,i)=>people.push({name,active:true,code:'S'+String(i+1).padStart(3,'0'),
             id:String(i+1).padStart(24,'0'),badge:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')}));
     }
-    await db.collection('settings').insertOne({...settings,revision:1,mode:'required',people});
+    await db.collection('settings').insertOne({...settings,revision:1,mode,people});
     await db.collection('branches').updateOne({_id:branch._id},{$set:{sales_team_enable:true}});
 };
 exports.exercise=async(page,db,session)=>{
