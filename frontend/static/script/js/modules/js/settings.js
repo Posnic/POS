@@ -6385,6 +6385,11 @@ PosnicPro.features = {
          */
         // A branch link must still complete first-run setup before returning to the editor.
         var branchHash = typeof posnicBranchHash === 'function' ? posnicBranchHash() : '';
+        // A settings response and the startup poll can both open this welcome.
+        // The first call already moved to Features. Keep its validated return route.
+        if (!branchHash && window.location.hash === '#/settings/modules') {
+            branchHash = PosnicPro.features._introBranch || '';
+        }
         PosnicPro.features._introBranch = branchHash;
         $('#feature_intro_branch').prop('hidden', !branchHash);
         $('#feature_intro_save .lang_feature_intro_save').prop('hidden', !!branchHash);

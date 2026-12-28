@@ -45,3 +45,21 @@ test('first-run completion returns once to the requested form, normal setup stil
     assert.equal(features._introBranch,'');
   }
 });
+
+test('setup poll after the settings reply retains the original branch destination', () => {
+  const code = read('static/script/js/modules/js/settings.js');
+  const start = code.indexOf('    maybeShowIntro: function');
+  const method = code.slice(start, code.indexOf('\n    },', start) + 7);
+  for (const hash of ['#/branches/new', '#/branches/0123456789abcdef01234567/edit', '#/dashboard']) {
+    const location = {hash};
+    const features = {_blob: () => ({first_run_decided:false}), renderIntro() {}};
+    const ctx = {window:{location}, PosnicPro:{features},
+      hasher:{setHash:route => { location.hash = '#/' + route; }},
+      $:() => ({length:1, prop() {}, modal() {}})};
+    const check = vm.runInNewContext(session + '({' + method + '}).maybeShowIntro', ctx);
+    check();
+    assert.equal(location.hash, '#/settings/modules');
+    check();
+    assert.equal(features._introBranch, hash.startsWith('#/branches/') ? hash : '');
+  }
+});
