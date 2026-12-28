@@ -177,14 +177,22 @@ test(
     await button('Verify package').click();
     await p.getByText(/This release was withdrawn/).waitFor();
     const loader = local('api/src/services/extension-package-loader');
-    const start = await loader.initializeInstalledExtensions({ root, publicKey, db });
-    try {
-      assert.deepEqual(start.failures, []);
-      assert.deepEqual(start.loaded, []);
-      assert.equal(fs.existsSync(path.join(root, id)), false);
-    } finally {
-      await start.release();
+    async function restartWithoutApproval() {
+      // A Windows till supplies a database. A hosted runtime loads the
+      // shared package root separately from its tenant databases.
+      for (const database of [db, undefined]) {
+        const start = await loader.initializeInstalledExtensions({ root, publicKey, db: database });
+        try {
+          assert.deepEqual(start.failures, []);
+          assert.deepEqual(start.loaded, []);
+          assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+        } finally {
+          await start.release();
+        }
+      }
     }
+    await restartWithoutApproval();
+    assert.equal(fs.existsSync(path.join(root, id)), false);
     reviews = null;
     await tab('marketplace');
     await details();
@@ -200,6 +208,22 @@ test(
     await button('Apply on next restart').waitFor();
     assert.equal(queue.read(root), null);
     assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    await restartWithoutApproval();
+    const installations = db.collection('extension_installations');
+    const sibling = await installations.insertOne({
+      license,
+      branch_id: new ObjectId(),
+      extensionId: id,
+      enabled: true,
+    });
+    const missing = await loader.initializeInstalledExtensions({ root, publicKey, db });
+    try {
+      assert.deepEqual(missing.failures, [{ id, code: 'ENOENT' }]);
+      assert.deepEqual(missing.loaded, []);
+    } finally {
+      await missing.release();
+      await installations.deleteOne({ _id: sibling.insertedId });
+    }
     await details();
     await button('Return to access review').click();
     reviews = [];
@@ -228,6 +252,7 @@ test(
     await button('Cancel queued installation').click();
     await p.getByText('Advanced: install a package from a file').waitFor();
     assert.equal(queue.read(root), null);
+    await restartWithoutApproval();
     unavailable = true;
     await p.evaluate(() => {
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
@@ -304,6 +329,20 @@ test(
     await p.getByText('Disabled · data retained', { exact: true }).waitFor();
     const state = await db.collection('extension_namespaces').findOne({ extensionId: id });
     assert.equal(state.lifecycle.enabled, false);
+    // Restaging on an existing product must not hide a damaged installation,
+    // even when hosted startup has no tenant database to inspect.
+    fs.unlinkSync(path.join(root, id, 'current'));
+    await local('api/src/services/extension-installation').stageExtensionArchive(archive, {
+      root,
+      publicKey,
+    });
+    const hosted = await loader.initializeInstalledExtensions({ root, publicKey });
+    try {
+      assert.deepEqual(hosted.failures, [{ id, code: 'ENOENT' }]);
+      assert.deepEqual(hosted.loaded, []);
+    } finally {
+      await hosted.release();
+    }
     assert.deepEqual(errors, []);
   }
 );

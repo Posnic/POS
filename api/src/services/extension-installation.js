@@ -13,16 +13,19 @@ const fail = (code) => {
 function ensureDirectory(absolute) {
   const root = path.parse(absolute).root;
   let current = root;
+  let created = false;
   for (const part of path.relative(root, absolute).split(path.sep).filter(Boolean)) {
     current = path.join(current, part);
     try {
       fs.mkdirSync(current, { mode: 0o700 });
+      if (current === absolute) created = true;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
     const info = fs.lstatSync(current);
     if (info.isSymbolicLink() || !info.isDirectory()) fail('extension_install_directory_invalid');
   }
+  return created;
 }
 function durableFile(filename, bytes) {
   const descriptor = fs.openSync(filename, 'wx', 0o600);
@@ -57,8 +60,15 @@ async function stageExtensionArchive(
       packageDigest,
       sha256,
     });
-    // Only publish a product directory after the package and its release
-    // decision pass. Startup interprets every product folder as an install.
+    // Only the creator of a new product directory can mark it uninstalled.
+    // A later upload cannot hide a lost pointer on an existing installation.
+    const directory = path.join(base, metadata.id);
+    if (ensureDirectory(directory)) {
+      durableFile(
+        path.join(directory, '.first-stage.json'),
+        JSON.stringify({ version: metadata.version, packageDigest, releaseId: sha256 })
+      );
+    }
     ensureDirectory(versions);
     ensureDirectory(receipt);
     try {

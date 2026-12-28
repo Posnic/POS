@@ -141,30 +141,38 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
   };
 }
 
-// A fresh till may have several verified assignments awaiting separate
-// approvals. Only one can become current per restart. Never suppress missing
-// files for a previously installed package, including a different branch.
+// A manager can leave a staged ZIP or assignment awaiting access review.
+// Never suppress a missing pointer for a previously installed package,
+// including an installation belonging to a different branch.
 async function awaitingFirstApproval(db, directory, extensionId) {
   if (
-    !db ||
     fs.lstatSync(path.join(directory, 'current'), { throwIfNoEntry: false }) ||
     fs.lstatSync(path.join(directory, 'previous'), { throwIfNoEntry: false })
   )
     return false;
-  const row = await db
-    .collection('extension_device_assignments')
-    .findOne(
-      { extensionId, state: 'needs-approval' },
-      { projection: { version: 1, packageDigest: 1, releaseId: 1 } }
-    );
+  const marker = path.join(directory, '.first-stage.json');
+  const staged = fs.lstatSync(marker, { throwIfNoEntry: false });
+  if (!staged && !db) return false;
+  // Older paired assignments predate the on-disk first-stage record.
+  const row = staged
+    ? JSON.parse(readExtensionFile(marker, 1024).toString('utf8'))
+    : await db.collection('extension_device_assignments').findOne(
+        { extensionId, state: 'needs-approval' },
+        { projection: { version: 1, packageDigest: 1, releaseId: 1 } }
+      );
   if (
     !row ||
+    typeof row.packageDigest !== 'string' ||
+    typeof row.releaseId !== 'string' ||
+    typeof row.version !== 'string' ||
     !/^[a-f0-9]{64}$/.test(row.packageDigest) ||
     !/^[a-f0-9]{64}$/.test(row.releaseId) ||
     !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(row.version)
   )
     return false;
   if (
+    !fs.lstatSync(path.join(directory, 'versions'), { throwIfNoEntry: false })?.isDirectory() ||
+    !fs.lstatSync(path.join(directory, 'versions', row.version), { throwIfNoEntry: false })?.isDirectory() ||
     !fs
       .lstatSync(path.join(directory, '.archive-receipts', row.packageDigest, row.releaseId), {
         throwIfNoEntry: false,
@@ -177,6 +185,15 @@ async function awaitingFirstApproval(db, directory, extensionId) {
       ?.isFile()
   )
     return false;
+  if (staged) {
+    const manifest = readExtensionFile(
+      path.join(directory, 'versions', row.version, 'manifest.json'),
+      128 * 1024
+    );
+    if (crypto.createHash('sha256').update(manifest).digest('hex') !== row.packageDigest)
+      return false;
+  }
+  if (!db) return true;
   return !(await db.collection('extension_installations').findOne(
     {
       extensionId,

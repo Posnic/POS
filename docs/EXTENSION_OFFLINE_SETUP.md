@@ -10,6 +10,12 @@ Choose an authorized signed ZIP up to 24 MB, then select **Verify package**. Che
 
 When satisfied, choose **Apply on next restart**, finish open sales, restart Posnic from the tray menu and check **Your extensions**. Uploading a ZIP does not assign it to other tills. For required and assigned packages on a standalone till, use the branch kit below.
 
+### Leave a review unfinished
+
+If you leave before choosing **Apply on next restart**, Posnic keeps the verified package files on the host. A normal restart skips a new package that is still awaiting its first approval. Cancelling a queued first installation also leaves it inactive. To continue, open the listing or choose the signed ZIP again, check the release decision and review access.
+
+For support, the first staging record identifies the version, package digest and ZIP digest. It grants no permissions. Activation retires the record when the current version is written. An older folder with no reliable staging or assignment record still needs investigation if its active version is missing. Do not recreate the record manually or delete shop data.
+
 ## Prepare the till
 
 1. Before disconnecting, record the expected license and branch. Get a fresh kit approved for exactly that shop and branch from central operations. Never use another shop's kit. The folder contains private signed software and identifiers. Keep it off public download services and out of the Windows installer.

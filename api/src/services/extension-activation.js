@@ -305,6 +305,10 @@ async function activateStagedVersion({
     if (journal.previous && journal.previous !== version)
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
     atomicWrite(path.join(directory, 'current'), version + '\n');
+    // The journal protects interrupted activation until the pointer and
+    // installation records agree. Never classify this product as new again.
+    const marker = path.join(directory, '.first-stage.json');
+    if (fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile()) fs.unlinkSync(marker);
     if (afterPointer) await afterPointer();
     if (
       !targetDescriptor.accessPolicy &&
