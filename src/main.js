@@ -1340,19 +1340,34 @@ async function connectVerifiedCloudDevice(activation, base) {
     await require(path.join(migrationRoot, 'api/src/database/migrations/supplier-email-index'))
       .migrateSupplierEmailIndex(db);
   } finally { await localClient.close(); }
-  require('./replica-enrolment').persistBinding(
-    fs, identityFile, verifiedIdentity.tenantDb, deviceId, devicePolicy
-  );
-
-  fs.writeFileSync(CLOUD_CONFIG_FILE, JSON.stringify({
+  const nextConfig = JSON.stringify({
     gatewayUrl,
     deviceToken,
     deviceId,
     ...(devicePolicy ? {devicePolicy} : {}),
     localDb: 'PosnicPro',
     statusPort: Number(process.env.SYNC_AGENT_PORT)
-  }, null, 2), { mode: 0o600 });
-  fs.chmodSync(CLOUD_CONFIG_FILE, 0o600);
+  }, null, 2);
+  // Finish the private config write before claiming an empty profile. Leave
+  // the prior connection intact until the shop binding has been verified.
+  const staged = CLOUD_CONFIG_FILE + '.' + require('node:crypto').randomUUID() + '.tmp';
+  const fd = fs.openSync(staged, 'wx', 0o600);
+  let published = false;
+  try {
+    try {
+      fs.writeFileSync(fd, nextConfig);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    require('./replica-enrolment').persistBinding(
+      fs, identityFile, verifiedIdentity.tenantDb, deviceId, devicePolicy
+    );
+    fs.renameSync(staged, CLOUD_CONFIG_FILE);
+    published = true;
+  } finally {
+    if (!published) fs.rmSync(staged, { force: true });
+  }
   if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
 
   if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
