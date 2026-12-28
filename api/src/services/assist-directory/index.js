@@ -175,6 +175,9 @@ function checkoutDirections(topic) {
 // Match complete concepts, not a single keyword. If two guides qualify,
 // leave the question for the ordinary multi-step or clarification path.
 const helpWorkflows = workflows.filter((w) => w.helpTerms);
+const settingsGuides = helpWorkflows.filter(
+  (w) => w.contextWords && w.page.startsWith('settings/')
+);
 function workflowDirections(topic) {
   if (
     !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
@@ -206,8 +209,8 @@ function guideTask(w, topic) {
     return null;
   return task;
 }
-function matchedGuide(topic, purchases) {
-  const matches = helpWorkflows.filter((w) => {
+function matchedGuide(topic, purchases, candidates = helpWorkflows) {
+  const matches = candidates.filter((w) => {
     if ((w.page === 'purchaseorders') !== purchases) return false;
     const task = guideTask(w, topic);
     if (!task) return false;
@@ -600,6 +603,14 @@ function saleRegisterGuide(question) {
 
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  // Match configuration instructions only when the entire task is covered.
+  // A request to print a specific bill still belongs to the receipt workflow.
+  const settings = matchedGuide(
+    directionQuestion(question).replace(/^(?:can|could) (?:i|we) /, 'how to '),
+    false,
+    settingsGuides
+  );
+  if (settings) return pageDirections(question, req.user, req.assistFeatureValues, settings);
   if (saleRegisterGuide(question)) {
     const prefix = req.body?.client?.surface === 'mobile' ? 'In web POS, open ' : 'Open ';
     return permittedDirections(

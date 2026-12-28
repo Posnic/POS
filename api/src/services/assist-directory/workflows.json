@@ -1,5 +1,26 @@
 [
   {
+    "page": "settings/hardware",
+    "aliases": ["receipt printer selection"],
+    "helpTerms": [["choose", "select", "switch", "change", "set", "configure", "pick"], ["printer"], ["receipt", "receipts", "bill", "bills"]],
+    "contextWords": ["different", "default", "used", "for", "to", "printing", "another", "on", "till"],
+    "guide": "On the desktop till, open Hardware Manager → Receipt Printer.\nChoose the printer and select Save settings."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt branding"],
+    "helpTerms": [["add", "show", "put", "include", "display", "print", "use"], ["logo"], ["receipt", "receipts", "bill", "bills"]],
+    "contextWords": ["shop", "store", "company", "business", "branch", "outlet", "to", "on", "in", "my", "our", "s"],
+    "guide": "Save the logo in Branches. Go to Core Settings → Print → Receipt Design.\nAdd Store logo and select Save designs."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt layout settings"],
+    "helpTerms": [["edit", "change", "customize", "customise", "design", "modify", "adjust"], ["receipt", "receipts"], ["layout", "design", "template", "format"]],
+    "contextWords": ["my", "our", "on", "for", "of"],
+    "guide": "Open Core Settings → Print → Receipt Design.\nIn the Receipt Designer, edit your layout and select Save designs."
+  },
+  {
     "page": "users",
     "form": "user_form_upload",
     "aliases": ["employee branch assignment"],

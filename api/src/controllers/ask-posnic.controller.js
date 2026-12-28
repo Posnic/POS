@@ -4329,7 +4329,7 @@ class AskPosnicController {
         !/\b(?:design(?:er)?|customi[sz]e|settings?|format(?:ting)?|layout|logo|headers?|footers?|templates?|paper|print(?:er|ing)?|reprint|fonts?|width|margins?)\b/i.test(
           question
         );
-      const help = receiptQuestion ? null : assistant.answerHelp(intent);
+      const help = receiptQuestion ? null : assistant.answerHelp(intent, req.user);
       if (intent === 'features_help')
         return await directoryResponse(req, res, preferences, conversationId, { kind: 'tasks' });
       if (
