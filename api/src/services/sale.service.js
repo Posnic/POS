@@ -1229,6 +1229,35 @@ const processSale = async (
       itemsTotalForDoc,
     } = calculateSaleHeader(data, sale_tot_amount, context);
 
+    const currencyPolicy = require('../utils/currency').policy(context.branchSettings || {});
+    const cashTender = {};
+    let receivedMinor;
+    if (
+      context.counterCheckout &&
+      process === 'Add' &&
+      id === '' &&
+      data.cash_received != null &&
+      String(data.payment_mode).toLowerCase() === 'cash' &&
+      Object.keys(data.multi_payment || {}).every((mode) => mode.toLowerCase() === 'cash') &&
+      String(data.wallet_check) !== 'true' &&
+      String(data.partial_check) !== 'true' &&
+      String(data.unpaid) !== 'true' &&
+      data.sale_method !== 'Table-Order'
+    ) {
+      try {
+        receivedMinor = require('../utils/currency').toMinor(data.cash_received, currencyPolicy);
+      } catch {
+        return { status: false, message: 'Check the cash received amount.' };
+      }
+    }
+    if (receivedMinor !== undefined) {
+      const change = receivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
+      if (change < 0)
+        return { status: false, message: 'Cash received is below the current sale total.' };
+      cashTender.cash_received = receivedMinor / currencyPolicy.factor;
+      cashTender.change_due = change / currencyPolicy.factor;
+    }
+
     // PHP-like helper functions for exact logic parity
     const isset = (value) => value !== undefined && value !== null;
     const empty = (value) => !value || (typeof value === 'string' && value.trim() === '');
@@ -1594,6 +1623,13 @@ const processSale = async (
       payment_description: (data.payment_description || '').trim(),
       discount_description: (data.discount_description || '').trim(),
       // Use full precision values to mirror PHP's stored doubles
+      ...(id === '' && context.counterCheckout
+        ? {
+            currencyDigits: currencyPolicy.currencyDigits,
+            currencyCode: currencyPolicy.currencyCode,
+          }
+        : {}),
+      ...cashTender,
       total: salesTotalForDoc,
       sales_total: salesTotalForDoc,
       sales_round_off: roundOffForDoc,

@@ -78,6 +78,7 @@ async function returned({
     branch_id: branchId,
     sale_process: 'Add',
     payment_status: 'Paid',
+    payment_mode: 'Cash',
     date: invoiceDate,
     updated_date: invoiceDate,
     sales_total: original,
@@ -155,6 +156,13 @@ test('returning the only sold unit records one return and one matching register 
   const refund = stored.return_refund_transactions[0];
   assert.equal(refund.return_id, receipt.returnId);
   assert.equal(refund.amount, 125);
+  const session = await db.collection('cashregister').findOne({ _id: new ObjectId(registerId) });
+  assert.equal(session.refund_locks.length, 0);
+  assert.equal(session.refund_postings.length, 1);
+  assert.equal(session.register_sales.length, 1);
+  assert.equal(session.register_sales[0].register_amount, -125);
+  assert.equal(session.register_sales[0].refund_id, receipt.returnId);
+  assert.equal(session.register_sales[0].register_paymentmode, 'Cash');
   assert.equal(refund.cashregister_id, registerId);
 });
 

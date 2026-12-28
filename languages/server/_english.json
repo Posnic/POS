@@ -392,6 +392,9 @@
   "Cash added successfully": [
     "src/repositories/register.repository.js"
   ],
+  "Cash received is below the current sale total.": [
+    "src/services/sale.service.js"
+  ],
   "Cashback issued": [
     "src/services/cashback.service.js"
   ],
@@ -460,6 +463,9 @@
   ],
   "Check pending sales and refresh the register before closing.": [
     "src/repositories/register.repository.js"
+  ],
+  "Check the cash received amount.": [
+    "src/services/sale.service.js"
   ],
   "Check the parked payment and refresh the register totals before closing.": [
     "src/repositories/register.repository.js"

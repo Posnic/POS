@@ -5361,6 +5361,7 @@ class SalesRepository {
         ? round(itemsTotMinusExtraDisc)
         : itemsTotMinusExtraDisc;
 
+      const { currencyDigits } = require('../utils/currency').snapshot(saleDocument);
       const returnObjId = new MongooseObjectId();
       const returnRegisterId =
         await require('../services/business-return-register').verifiedReturnRegister(db, {
@@ -5372,6 +5373,14 @@ class SalesRepository {
           at: now,
         });
 
+      if (
+        !returnRegisterId &&
+        branchSettings?.cash_register_enable !== false &&
+        branchSettings?.register?.length
+      )
+        throw Object.assign(new Error('Resume your register before recording this refund'), {
+          status: 409,
+        });
       const itemsReturnData = {
         returnArray: {
           returnObjId,
@@ -5383,13 +5392,30 @@ class SalesRepository {
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
-          roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
-          extraDiscount: round(Math.abs(extraDiscount), 2),
+          roundOff: round(roundOffValue, currencyDigits),
+          itemsTotalAmount: round(returnItemsTotalAmount, currencyDigits),
+          extraDiscount: round(Math.abs(extraDiscount), currencyDigits),
           extraDiscountType: payload.extra_discount_type,
         },
       };
 
+      const returnId = itemsReturnData.returnArray.returnId;
+      const drawer =
+        returnRegisterId &&
+        (await require('../services/business-return-register').reserveRefund(
+          db,
+          {
+            id: returnRegisterId,
+            actor: BaseModel.loggedUser,
+            device: deviceId,
+            invoice: saleDocument,
+            returnId,
+            amount: itemsReturnData.returnArray.itemsTotalAmount,
+            digits: currencyDigits,
+            at: now,
+          },
+          {}
+        ));
       const pushReturnResult = await salesCollection.updateOne(
         {
           _id: saleObjectId,
@@ -5416,7 +5442,7 @@ class SalesRepository {
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
+                amount: round(returnItemsTotalAmount, currencyDigits),
                 item_count: itemsReturn.length,
                 created_at: now,
                 ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
@@ -5430,6 +5456,7 @@ class SalesRepository {
       );
 
       if (!pushReturnResult.modifiedCount) {
+        if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
           status: false,
@@ -5757,7 +5784,7 @@ class SalesRepository {
           items_subtotal: sale_subtotal_amount,
           return_tax: round(return_sale_tax_amount, 2),
           return_discount: round(return_sale_discount_amount, 2),
-          items_return_total: round(return_sale_amount, 2),
+          items_return_total: round(return_sale_amount, currencyDigits),
           return_round_off: round(return_round_off, 2),
           items_return_subtotal: return_sale_subtotal_amount,
           sales_description:
@@ -5790,37 +5817,34 @@ class SalesRepository {
           total_companyprice: sale_company_amount,
         };
 
-        await salesCollection.updateOne(
+        const settled = await salesCollection.updateOne(
           {
             _id: saleObjectId,
             ...licenseFilter,
             'return_refund_lock.token': lockToken,
+            'return_refund_transactions.return_obj_id': returnObjId,
           },
           {
-            $set: updateData,
+            $set: {
+              ...updateData,
+              ...(drawer
+                ? {
+                    'return_refund_transactions.$.drawer_settlement': drawer.settlement(updateData),
+                  }
+                : {}),
+            },
           }
         );
-
-        try {
-          const cashregisterCollection = db.collection('cashregister');
-          await cashregisterCollection.updateOne(
-            {
-              'register_sales.sales_id': saleObjectId,
-              ...licenseFilter,
-            },
-            {
-              $set: {
-                'register_sales.$.sale_process': updatedSaleProcess,
-                'register_sales.$.register_amount': sale_total_amount,
-                'register_sales.$.registerItems_return_total': return_sale_amount,
-              },
-            }
-          );
-        } catch (err) {
-          console.error('Error updating cashregister for return sale:', err);
-        }
+        if (!settled.matchedCount) throw new Error('Refund totals were not saved.');
+        if (drawer) await drawer.finish(updateData);
       } catch (aggErr) {
-        console.error('Error updating sale aggregates for return:', aggErr);
+        throw Object.assign(
+          new Error(
+            'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
+            { cause: aggErr }
+          ),
+          { status: 409 }
+        );
       }
 
       const printFlag =

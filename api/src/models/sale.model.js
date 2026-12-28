@@ -466,6 +466,10 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    currencyDigits: Number,
+    currencyCode: String,
+    cash_received: Number,
+    change_due: Number,
     payment_status: {
       type: String,
       default: PAYMENT_STATUS.COMPLETED,
