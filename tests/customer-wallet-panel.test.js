@@ -274,3 +274,50 @@ test('wallet differentiates a standalone debit and a linked sale in reports', t 
   assert.equal(info({ type: 'in', pending: 5 }).standalone, false);
   assert.equal(info({ type: 'in' }).label, 'Credit');
 });
+
+test('wallet review distinguishes unknown units from precision conflicts and clears old warnings', () => {
+  const read = file => fs.readFileSync(path.join(__dirname, '../frontend', file), 'utf8');
+  const dom = new JSDOM(read('modals/customer.html'), { runScripts: 'outside-only' });
+  try {
+    const w = dom.window;
+    w.eval(read('static/script/js/jquery.min.js'));
+    const $ = w.$;
+    const src = read('static/script/js/modules/js/customers.js');
+    const start = src.indexOf('transactiondetailsTable: function');
+    const end = src.indexOf('transactiondetailsreportexport: function', start);
+    assert.ok(start > 0 && end > start);
+    const requests = [];
+    w.currentHash = 'customerreport/first';
+    w.PosnicPro = {
+      local: { get: () => 'outlet' },
+      i18n: { t: (key, fallback) => key === 'lang_about_unavailable' ? 'غير متاح' : fallback },
+      appendReportTableBody() {},
+      get: (_, success, fail) => requests.push({ success, fail }),
+    };
+    w.eval('PosnicPro.transactiondetails = {' + src.slice(start, end) + '};');
+    const readHistory = w.PosnicPro.transactiondetails.transactiondetailsTable;
+    const values = () => Array.from($('#history-mismatch .wallet-unit-warning bdi[dir="ltr"]'), el => el.textContent);
+    const conflict = (code, digits) => ({
+      code: 'WALLET_UNIT_CONFLICT',
+      data: { walletCurrencyConflict: { entry: { code, digits }, outlet: { code: 'INR', digits: 2 } } },
+    });
+    readHistory();
+    requests.shift().fail({ responseJSON: conflict(null, null) });
+    assert.deepEqual(values(), ['غير متاح', 'INR']);
+    assert.ok($('#customer_transaction dl').hasClass('d-none'));
+    assert.equal($('#history-retry').prop('hidden'), false);
+    assert.equal($('[data-id="transactionreportexport"]').prop('hidden'), true);
+    readHistory();
+    readHistory();
+    requests.pop().success(conflict('INR', 3));
+    requests.shift().success(conflict('USD', 2));
+    assert.deepEqual(values(), ['INR #.000', 'INR #.00']);
+    readHistory();
+    assert.deepEqual(values(), []);
+    assert.equal($('#customer_transaction dl').hasClass('d-none'), false);
+    requests.shift().success(conflict('USD', 2));
+    assert.deepEqual(values(), ['USD', 'INR']);
+  } finally {
+    dom.window.close();
+  }
+});

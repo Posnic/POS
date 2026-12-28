@@ -474,8 +474,16 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
       { timeout: 7000 }, units);
     assert.deepEqual(await visibleUnits(), ['INR #.000', 'INR #.00']);
     console.log('STATE wallet review shows saved and current codes, then precision masks');
+    await deposits.updateOne(originalEntry, { $unset: { wallet_unit_v1: '', currencyCode: '', currencyDigits: '' } });
+    await page.focus('#history-retry button');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(selector => document.querySelectorAll(selector)[1]?.textContent === 'INR',
+      { timeout: 7000 }, units);
+    const unavailable = await page.evaluate(() => PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
+    assert.deepEqual(await visibleUnits(), [unavailable, 'INR']);
+    assert.ok(await page.$(csvButton + '[hidden]'));
   } finally {
-    await deposits.updateOne(originalEntry, { $set: { currencyCode: 'INR', currencyDigits: 2 } });
+    await deposits.updateOne(originalEntry, { $set: { wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2 } });
   }
   await page.focus('#history-retry button');
   await page.keyboard.press('Enter');
@@ -509,7 +517,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   console.log('STATE manual history mismatch withheld balance and export, original restored');
   // Simulate the inbound ledger cursor getting ahead of the customer cursor
   // on the till that opened this wallet. The local owner has no remote source.
-  const arrival = { ...scope, customer_id: next.insertedId, amount: 3, type: 'in', sale_id: '',
+  const arrival = { ...scope, wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2, customer_id: next.insertedId, amount: 3, type: 'in', sale_id: '',
     updated_date: new Date(), _syncMeta: { src: 'remote' } };
   const incoming = db.collection('transaction');
   const received = await incoming.insertOne(arrival);
@@ -787,7 +795,8 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   })).insertedId;
   const ledger = db.collection('transaction');
   await ledger.insertOne({
-    ...scope, customer_id: walletId, sale_id: '', type: 'in', amount: 5, updated_date: new Date(), date: new Date(),
+    ...scope, customer_id: walletId, sale_id: '', wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2,
+    type: 'in', amount: 5, updated_date: new Date(), date: new Date(),
   });
   const sales = db.collection('sales');
   const billId = (await sales.insertOne({
@@ -831,6 +840,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   const paid = await sales.findOne({ _id: billId });
   assert.equal(paid.payment_status, 'Paid');
   assert.equal(paid.wallet_settlement.amount, 3);
+  assert.equal(paid.wallet_settlement.unit.currencyCode, 'INR');
   const debit = await ledger.findOne({ sale_id: billId });
   assert.equal(String(debit._id), String(billId));
   assert.equal(debit.amount, 3);

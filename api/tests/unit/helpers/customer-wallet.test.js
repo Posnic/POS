@@ -11,14 +11,14 @@ test('currency review projects only validated units within the requested ledger 
   const outlet = { currencyCode: 'INR', currencyDigits: 2 };
   const filters = { customer_id: customer, license, branch_id: branch };
   const collection = { findOne: jest.fn().mockResolvedValueOnce({
-    currencyCode: 'USD', currencyDigits: 3, amount: 50, customer_id: customer,
-  }).mockResolvedValueOnce({ currencyCode: ['USD'], currencyDigits: 12 }).mockResolvedValueOnce(null) };
+    wallet_unit_v1: true, currencyCode: 'USD', currencyDigits: 3, amount: 50, customer_id: customer,
+  }).mockResolvedValueOnce({ wallet_unit_v1: true, currencyCode: ['USD'], currencyDigits: 12 }).mockResolvedValueOnce(null) };
   const args = [collection, customer, license, branch, outlet, filters];
   expect(await walletUnitDifference(...args)).toEqual({
     entry: { code: 'USD', digits: 3 }, outlet: { code: 'INR', digits: 2 },
   });
-  expect(collection.findOne).toHaveBeenCalledWith(expect.objectContaining({ $and: [filters], wallet_unit_v1: true }),
-    { projection: { currencyCode: 1, currencyDigits: 1, _id: 0 } });
+  expect(collection.findOne).toHaveBeenCalledWith(expect.objectContaining({ $and: [filters], $or: expect.any(Array) }),
+    { projection: { wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1, _id: 0 } });
   expect((await walletUnitDifference(...args)).entry).toEqual({ code: null, digits: null });
   expect(await walletUnitConflict(...args)).toBe(false);
   expect(await walletUnitConflict(collection, customer, license, branch, null)).toBe(true);

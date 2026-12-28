@@ -1414,7 +1414,8 @@ PosnicPro.transactiondetails = {
                     $('<strong>').text(t('lang_currency_title', 'Currency') + ' · ' +
                         t('lang_needs_review', 'Needs review')).appendTo(warning);
                     const pair = $('<div class="d-flex flex-wrap">').appendTo(warning);
-                    const precision = entry.digits !== currentUnit.digits;
+                    const precision = entry.code && entry.code === currentUnit.code &&
+                        entry.digits !== currentUnit.digits;
                     const describe = (label, value) => {
                         const group = $('<div class="mt-2">').appendTo(pair);
                         $('<span>').text(label).appendTo(group);

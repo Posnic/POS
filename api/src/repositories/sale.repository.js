@@ -8015,11 +8015,13 @@ class SalesRepository {
           if (wallet > 0) {
             const entries = await transactionCollection.find({
               sale_id: saleDetails._id, license, branch_id: saleDetails.branch_id,
-            }, { projection: { customer_id: 1, amount: 1, type: 1 } }).limit(2).toArray();
+            }, { projection: { customer_id: 1, amount: 1, type: 1, wallet_unit_v1: 1 } }).limit(2).toArray();
             const [entry] = entries;
             if (entries.length !== 1 || entry.type !== 'out' ||
                 String(entry.customer_id) !== String(saleDetails.customer_id) ||
                 entry.amount !== money.fromMinor(wallet, currency)) throw new Error('order_changed');
+            // Combining a new payment with an unknown debit would relabel the old amount.
+            if (entry.wallet_unit_v1 !== true) return { status: false, data: null, message: 'WALLET_UNIT_CONFLICT' };
             priorDebit = entry._id;
           }
           plans.push({ saleDetails, saleQuery, currency, amount, paid, due, wallet, priorDebit });
@@ -8045,7 +8047,7 @@ class SalesRepository {
         if (!settlement) {
           // The submitted amount identifies this retry. The linked ledger
           // row represents the entire bill, including any earlier wallet use.
-          settlement = { amount, at: new Date(), ...(plan.priorDebit ? {
+          settlement = { amount, at: new Date(), unit: outlet, ...(plan.priorDebit ? {
             debit_id: plan.priorDebit, total_debit: money.fromMinor(wallet + due, currency),
           } : {}) };
           const changed = await saleCollection.updateOne(
@@ -8125,6 +8127,12 @@ class SalesRepository {
           throw new Error('order_changed');
         const debitKey = { ...transactionFilter, _id: settlement.debit_id ?? own?._id ?? saleDetails._id };
         const debit = {
+          // A retry may run after a currency change, even on a different till.
+          // Old paid bills without a snapshot must not acquire today's unit.
+          ...(settlement.unit ? {
+            wallet_unit_v1: true, currencyCode: settlement.unit.currencyCode,
+            currencyDigits: settlement.unit.currencyDigits, currencySymbol: settlement.unit.currencySymbol,
+          } : {}),
           description: 'Edit sale',
           amount: settlement.total_debit ?? settlement.amount,
           type: 'out',

@@ -126,7 +126,7 @@ async function walletCurrency(branches, branchId, license) {
 }
 
 // A deposit in another currency cannot fund a sale in this outlet.
-// Restrict this check to server-stamped entries. Never backfill old rows
+// Check stamped units and unresolved older funds. Never backfill old rows
 // from the outlet's current currency or take currency data from a form.
 async function walletUnitConflict(...args) {
   return Boolean(await walletUnitDifference(...args));
@@ -135,14 +135,38 @@ async function walletUnitConflict(...args) {
 // Return only display-safe units from one conflicting entry, never ledger data.
 async function walletUnitDifference(collection, customerId, license, branchId, outlet, filters) {
   if (!outlet) return {};
-  const conflict = await collection.findOne({
-    $and: [filters || { customer_id: new ObjectId(customerId), license, branch_id: new ObjectId(branchId) }],
+  const scope = filters || { customer_id: new ObjectId(customerId), license, branch_id: new ObjectId(branchId) };
+  const different = {
     wallet_unit_v1: true, $or: [
       { currencyCode: { $ne: outlet.currencyCode } },
       { currencyDigits: { $ne: outlet.currencyDigits } },
       ...(!outlet.currencyCode ? [{ currencySymbol: { $ne: outlet.currencySymbol } }] : []),
     ],
-  }, { projection: { currencyCode: 1, currencyDigits: 1, _id: 0 } });
+  };
+  const legacy = { wallet_unit_v1: { $ne: true }, amount: { $ne: 0 } };
+  const fields = { projection: { wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1, _id: 0 } };
+  let conflict = await collection.findOne({ $and: [scope], $or: [different, legacy] }, fields);
+  if (conflict && conflict.wallet_unit_v1 !== true) {
+    // Never assign today's currency to an old balance. Fully offset historical
+    // entries can stay archived. Do not offset amounts across different outlets.
+    const sum = type => ({ $sum: { $cond: [
+      { $eq: ['$type', type] }, { $convert: { input: '$amount', to: 'decimal', onError: null } }, 0,
+    ] } });
+    const unresolved = await collection.aggregate([
+      { $match: { $and: [scope, legacy] } },
+      { $group: {
+        _id: '$branch_id',
+        invalid: { $max: { $cond: [{ $and: [
+          { $in: ['$type', ['in', 'out']] }, { $isNumber: '$amount' }, { $gte: ['$amount', 0] },
+        ] }, 0, 1] } },
+        incoming: sum('in'),
+        outgoing: sum('out'),
+      } },
+      { $match: { $or: [{ invalid: 1 }, { $expr: { $ne: ['$incoming', '$outgoing'] } }] } },
+      { $limit: 1 }, { $project: { _id: 0, invalid: 1 } },
+    ]).toArray();
+    conflict = unresolved.length ? {} : await collection.findOne({ $and: [scope, different] }, fields);
+  }
   if (!conflict) return null;
   const unit = ({ currencyCode, currencyDigits }) => ({
     code: typeof currencyCode === 'string' && /^[A-Z]{3}$/.test(currencyCode) ? currencyCode : null,
@@ -187,8 +211,12 @@ async function checkoutWallet(db, { license, branchId, customerId, displayed, cu
     projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 },
   });
   const ledger = db.collection('transaction');
-  if (!customer || await walletMismatch(customer, ledger, license) ||
-      await walletUnitConflict(ledger, customerId, license, branchId, outlet)) return null;
+  if (!customer || await walletMismatch(customer, ledger, license)) return null;
+  // Preserving a payment on an edit spends no new credit. Still check the
+  // original bill and any recorded units without assigning a legacy currency.
+  const recordedOnly = sale?.wallet_amount > 0
+    ? { customer_id: key._id, license, branch_id: branchId, wallet_unit_v1: true } : undefined;
+  if (await walletUnitConflict(ledger, customerId, license, branchId, outlet, recordedOnly)) return null;
   const money = require('../utils/currency');
   // Classic hides the checkbox after credit has been collected. An edit
   // must neither spend today's available balance nor undo the old payment.
