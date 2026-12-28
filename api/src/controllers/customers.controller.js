@@ -14,55 +14,7 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
-async function walletSnapshot(transactionCollection, customerId, license) {
-  // Sale-linked entries have their own lifecycle. Track only manual wallet
-  // entries here, in the same pass that calculates the full customer balance.
-  const standalone = { $eq: [{ $ifNull: ['$sale_id', ''] }, ''] };
-  const aggregateResult = await transactionCollection
-    .aggregate([
-      {
-        $match: {
-          customer_id: new ObjectId(customerId),
-          license,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          entries: { $sum: { $cond: [standalone, 1, 0] } },
-          highest: { $max: { $cond: [standalone, '$_id', null] } },
-          totalIn: {
-            $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
-          },
-          totalOut: {
-            $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
-          },
-        },
-      },
-      {
-        $addFields: {
-          balance: { $subtract: ['$totalIn', '$totalOut'] },
-        },
-      },
-    ])
-    .toArray();
-  const { balance = 0, entries = 0, highest } = aggregateResult[0] || {};
-  return { balance, wallet_history: { entries, highest: highest == null ? null : String(highest) } };
-}
-
-// Customer snapshots travel between tills without the wallet history. Never
-// rebuild a synced balance from a local ledger that disagrees with it.
-async function walletMismatch(customer, transactions, license) {
-  if (customer._syncMeta?.src == null) return false;
-  const stored = Number(customer.balance ?? 0);
-  const local = await walletSnapshot(transactions, customer._id, license);
-  if (!Number.isFinite(stored) || stored !== local.balance) return true;
-  // Older senders only supplied a balance. Newer snapshots also catch
-  // offsetting entries missing on a peer. Equality cannot prove full parity.
-  const expected = customer.wallet_history;
-  return expected !== undefined && (expected?.entries !== local.wallet_history.entries ||
-    expected?.highest !== local.wallet_history.highest);
-}
+const { walletSnapshot, walletMismatch } = require('../helpers/customer-wallet');
 
 // The customer partial_balance flag grants credit. Only receipts and
 // outstanding ledger entries establish a debt. Query one visible page at a time.

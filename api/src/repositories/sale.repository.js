@@ -7890,6 +7890,20 @@ class SalesRepository {
       const loggedUserName = data.loggedUserName;
       const loggedUserId = data.loggedUserId;
 
+      // A replicated customer balance can arrive without the deposits behind
+      // it. Check before marking even the first bill paid or creating a debit.
+      if (data.id && ObjectId.isValid(String(data.id))) {
+        const customer = await customerCollection.findOne(
+          { _id: new ObjectId(data.id), license, is_deleted: { $ne: true } },
+          { projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 } }
+        );
+        if (!customer) throw new Error('order_changed');
+        const { walletMismatch } = require('../helpers/customer-wallet');
+        if (await walletMismatch(customer, transactionCollection, license)) {
+          return { status: false, data: null, message: 'WALLET_HISTORY_MISMATCH' };
+        }
+      }
+
       // Process each sale
       for (const saleData of data.sales) {
         // Build query filter
@@ -8109,12 +8123,12 @@ class SalesRepository {
         customerFilter.branch_id = new ObjectId(branch_id);
       }
 
-      // Update customer balance
-      await customerCollection.updateOne(customerFilter, {
-        $set: {
-          balance: totalWalletAmount,
-        },
-      });
+      // Advance the customer sync checkpoint on a real change only. A replay
+      // must not publish a fresh version of the same wallet balance.
+      await customerCollection.updateOne(
+        { ...customerFilter, balance: { $ne: totalWalletAmount } },
+        { $set: { balance: totalWalletAmount, updated_date: new Date() } }
+      );
 
       return {
         status: true,

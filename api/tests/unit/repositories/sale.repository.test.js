@@ -133,6 +133,25 @@ const FAKE_LICENSE = '64f9a1c2e3b4d5e6f7000003';
 const FAKE_CUSTOMER = '64f9a1c2e3b4d5e6f7000004';
 const FAKE_ITEM = '64f9a1c2e3b4d5e6f7000005';
 
+describe('wallet settlement', () => {
+  test('refuses an incomplete replicated wallet before touching any sale or debit', async () => {
+    const customers = { findOne: jest.fn().mockResolvedValue({
+      _id: FAKE_CUSTOMER, balance: 5, _syncMeta: { src: 'remote' },
+    }), updateOne: jest.fn() };
+    const sales = { findOne: jest.fn(), updateOne: jest.fn() };
+    const transaction = { aggregate: () => ({ toArray: async () => [] }), updateOne: jest.fn() };
+    BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers })[name] });
+    const result = await salesRepository.salesPaymentCloseModel({
+      id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
+      sales: [{ id: FAKE_ID, amount: 3, paidamount: 0 }],
+    });
+    expect(result).toMatchObject({ status: false, message: 'WALLET_HISTORY_MISMATCH' });
+    expect(sales.updateOne).not.toHaveBeenCalled();
+    expect(transaction.updateOne).not.toHaveBeenCalled();
+    expect(customers.updateOne).not.toHaveBeenCalled();
+  });
+});
+
 describe('returnProductReportPage', () => {
   test('reads returned products from the page and totals all matching rows', async () => {
     const collection = (await BaseModel.getDb()).collection('sales');

@@ -462,6 +462,49 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.waitForSelector('#history-mismatch:not([hidden])', {visible: true, timeout: 5000});
   assert.ok(await page.$(csvButton + '[hidden]'));
   console.log('STATE history mouse round trip passed');
+  // A peer snapshot can arrive between reviewing a bill and submitting it.
+  const otherWallet = { _id: other.insertedId };
+  await customers.updateOne(otherWallet, { $set: { balance: 5 } });
+  await page.evaluate(id => hasher.setHash('customerreport/' + id), String(other.insertedId));
+  await page.waitForFunction(id => String(PosnicPro.record_id) === id, {timeout: 8000}, String(other.insertedId));
+  await page.focus('#customer-closed-tab');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#walletsubmitbutton:enabled', {visible: true, timeout: 8000});
+  assert.equal(await page.$$eval('#listpayment input:checked', rows => rows.length), 1);
+  await customers.updateOne(otherWallet, { $set: {
+    _syncMeta: { src: 'remote' }, wallet_history: { entries: 1, highest: String(other.insertedId) },
+  } });
+  const customerBefore = await customers.findOne(otherWallet);
+  const settlement = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sales/salesPaymentClose'),
+    {timeout: 12000}).catch(() => null);
+  await page.focus('#walletsubmitbutton');
+  await page.keyboard.press('Enter');
+  const refused = await settlement;
+  assert.equal(refused?.status(), 409);
+  assert.equal((await refused.json()).code, 'WALLET_HISTORY_MISMATCH');
+  await page.waitForSelector('#settlement-mismatch:not([hidden])', {visible: true, timeout: 5000});
+  assert.ok(await page.$('#walletsubmitbutton:disabled'));
+  assert.equal(await page.$('#listpayment input'), null);
+  await page.focus('#customer-detail-tab');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#customer_detail.active.show', {visible: true, timeout: 4000});
+  await page.focus('#customer-closed-tab');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#settlement-mismatch:not([hidden])', {visible: true, timeout: 5000});
+  assert.ok(await page.$('#walletsubmitbutton:disabled'));
+  assert.deepEqual(await customers.findOne(otherWallet), customerBefore);
+  assert.equal(await db.collection('transaction').countDocuments({customer_id: other.insertedId}), 0);
+  await page.waitForFunction(() => {
+    const tab = document.querySelector('#sale_closed');
+    const warning = tab.querySelector('#settlement-mismatch');
+    const box = warning.getBoundingClientRect();
+    return tab.classList.contains('show') && getComputedStyle(tab).opacity === '1' &&
+      warning.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }, { timeout: 8000 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(() => (document.body.innerText.match(/Wallet history|سجل المحفظة/g) || []).length), 1);
+  await capture('wallet-settlement');
+  console.log('STATE stale settlement 409, balance 5, no debit, unavailable on reopening');
   console.log('STATE zero-net missing history warned, stale rows removed, balance and export withheld');
   console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
   assert.deepEqual(

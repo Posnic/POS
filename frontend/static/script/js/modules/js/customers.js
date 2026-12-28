@@ -1589,7 +1589,23 @@ PosnicPro.closesalesdetails = {
     partialy_checkbox: [],
     walletbalance: 0,
     fixedwalletbalance: 0,
+    resetSettlement: function (mismatch) {
+        const state = PosnicPro.closesalesdetails;
+        state.partialy_checkbox = [];
+        state.fixedwalletbalance = state.walletbalance = 0;
+        $('#walletsubmitbutton').prop('disabled', true);
+        $('#listpayment').empty();
+        $('.closedsale_details_wallet').text('—');
+        $('#sale_closed .customer-payment-details,#sale_closed .customer-payment-details-hide').hide();
+        $('#settlement-mismatch').prop('hidden', !mismatch);
+    },
     closesalesdetailsTable: function () {
+        const state = PosnicPro.closesalesdetails;
+        const request = { route: currentHash, branch: PosnicPro.local.get('branch_id_set') };
+        state.request = request;
+        state.resetSettlement(false);
+        const current = () => request === state.request && currentHash === request.route &&
+            PosnicPro.local.get('branch_id_set') === request.branch;
 
         let customer_id = currentHash.split('/');
         let data = {
@@ -1600,7 +1616,9 @@ PosnicPro.closesalesdetails = {
             data: data
         };
         PosnicPro.get(params, function (response) {
+            if (!current()) return;
             if (response.type === 'success') {
+                if (response.data.wallet_mismatch) return state.resetSettlement(true);
                 PosnicPro.closesalesdetails.partialy_checkbox = [];
                 let currency = PosnicPro.local.get('currencySign');
                 PosnicPro.closesalesdetails.walletbalance = response.data.wallet;
@@ -1643,6 +1661,7 @@ PosnicPro.closesalesdetails = {
                 }
             }
         }, function (xhr) {
+            if (!current()) return;
             var response = jQuery.parseJSON(xhr.responseText);
             PosnicPro.alert(response.type, response.message);
         });
@@ -1677,7 +1696,10 @@ PosnicPro.closesalesdetails = {
 
     paymentClose: function () {
 
-        if (PosnicPro.closesalesdetails.partialy_checkbox.length === 0) {
+        const state = PosnicPro.closesalesdetails;
+        const request = state.request;
+        if (!request || request.route !== currentHash || request.branch !== PosnicPro.local.get('branch_id_set')) return false;
+        if (state.partialy_checkbox.length === 0) {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_select_a_sale', 'Select a sale.'));
             return false;
         }
@@ -1685,12 +1707,15 @@ PosnicPro.closesalesdetails = {
         var params = {
             method: 'POST',
             url: 'sales/salesPaymentClose',
+            quietStatuses: [409],
             data: JSON.stringify({
                 "sales": PosnicPro.closesalesdetails.partialy_checkbox,
                 "id": customer_id[1]
             })
         };
         PosnicPro.request(params, function (response) {
+            if (request !== state.request || request.route !== currentHash ||
+                request.branch !== PosnicPro.local.get('branch_id_set')) return;
             if (response.type === 'success') {
                 let currency = PosnicPro.local.get('currencySign');
                 $('.closedsale_details_wallet').html(currency + ' ' + response.data.toFixed(2));
@@ -1698,6 +1723,13 @@ PosnicPro.closesalesdetails = {
                 PosnicPro.closesalesdetails.closesalesdetailsTable();
             } else {
                 PosnicPro.alert(response.type, response.message);
+            }
+        }, function (xhr) {
+            if (request !== state.request || request.route !== currentHash ||
+                request.branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return state.resetSettlement(true);
+            if (xhr.status === 409 || !xhr.responseJSON?.message) {
+                PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
             }
         });
     }

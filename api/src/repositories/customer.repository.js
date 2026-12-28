@@ -594,6 +594,14 @@ class CustomerRepository extends BaseModel {
       return { wallet: 0, sales: [] };
     }
 
+    if (customer._syncMeta?.src != null) {
+      const transactions = await this.getCollection('transaction');
+      const { walletMismatch } = require('../helpers/customer-wallet');
+      if (await walletMismatch(customer, transactions, BaseModel.license)) {
+        return { wallet: null, sales: [], wallet_mismatch: true };
+      }
+    }
+
     // Get wallet balance from customer record
     const walletBalance = customer.balance || customer.wallet_balance || 0;
 
