@@ -64286,6 +64286,69 @@ test('restocking from low stock keeps the budget, shows gaps and requires a fres
   assert.deepEqual(await snapshot(),before);
 });
 
+test('purchase funding questions reconcile the full cost against the limit, not the proposed spend',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+  const supplier_id=new ObjectId();
+  await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'East',company_name:'East'});
+  const create=(name,cost,extra={})=>item(name,{name,supplier_id,supplier_name:'East',available_quantity:0,reorder_point:3,company_price:cost,...extra});
+  await create('Tea',42.25);
+  const id=await create('Rice',null);
+  await create('Remote',200,{branch_id:otherBranch});
+  const first=await ask('What can we restock with ₹100?');
+  const follow=async question=>{
+    const r=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.equal(r.intent,'purchase_budget',r.answer);
+    assert.ok(!r.budget_review&&!r.proposal&&!r.action);
+    assert.equal(r.scope.budget.limit,10000);
+    assert.ok(r.answer.split('\n').length<=3);
+    return r.answer;
+  };
+  assert.match(await follow('How much more do I need?'),/26\.75 more.*126\.75 for priced items.*\n.*1 missing cost/);
+  assert.match(await follow('How much is left in my budget?'),/15\.50 unallocated.*\n.*84\.50 planned/);
+  await db.collection('items').updateOne({_id:id},{$set:{company_price:5.15}});
+  assert.match(await follow('What is the total restocking cost?'),/142\.20 to cover the plan.*42\.20 more/);
+  assert.match(await follow('How much extra money do we need?'),/42\.20 more/);
+  const pack=await ask('What can we restock with ₹100 in packs of 4?');
+  const gap=await post('ask',{question:'How much more do I need to spend?',conversation_id:pack.conversation_id});
+  assert.match(gap.answer,/89\.60 more.*189\.60/);
+  const enough=await ask('What can we restock with ₹150?');
+  const ok=await post('ask',{question:'How much are we short by?',conversation_id:enough.conversation_id});
+  assert.match(ok.answer,/Within budget.*142\.20/);
+  const topic=await ask('Show sales today');
+  const unrelated=await post('ask',{question:'How much more do I need?',conversation_id:topic.conversation_id});
+  assert.notEqual(unrelated.intent,'purchase_budget');
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('purchase funding rechecks permissions and never expands a restricted plan to the whole outlet',async t=>{
+  const {question}=await budgetFixture(t);
+  const base=await ask(question);
+  const q={conversation_id:base.conversation_id,question:'What is the total restocking cost?'};
+  const total=await post('ask',q);
+  assert.equal(total.scope.budget.fast,true);
+  assert.deepEqual(total.presentation.rows.map(row=>row[0]).sort(),base.presentation.rows.map(row=>row[0]).sort());
+  assert.equal(total.budget_review,undefined);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{insights_enabled:false}});
+  const denied=await post('ask',q,{status:403,envelope:true});
+  assert.ok(!denied.data);
+  assert.doesNotMatch(JSON.stringify(denied),/Coffee|Milk|Tea|INR/);
+});
+
+test('purchase funding guidance gives manual arithmetic without exposing amounts',async()=>{
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    const plan=await ask('What can I restock with ₹350?');
+    assert.match(plan.answer,/Low Stock/);
+    for(const [question,expected] of [['How much more do I need?',/total.*purchase cost/],['How much is left in my budget?',/Subtract planned spending/]]){
+      const r=await post('ask',{question,conversation_id:plan.conversation_id});
+      assert.equal(r.intent,'help');
+      assert.match(r.answer,expected);
+      assert.ok(!r.action&&!r.budget_review&&!r.presentation&&!r.proposal&&!r.answer.includes('350'));
+    }
+  }
+});
+
 test('spoken replenishment limits reject stale costs, qualified lists and unrelated amounts',async t=>{
   await setMode('ask');
   const {products}=await budgetFixture(t);
