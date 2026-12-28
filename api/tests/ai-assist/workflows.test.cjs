@@ -6276,6 +6276,116 @@ test('product GST review checks assignment before showing a product and before s
    assert.equal((await read()).tax,18);
  }
 });
+test('product GST inclusive change preserves the configured rate and confirms the final shelf price',async()=>{
+  const {items,read,standard}=await taxCorrectionFixture();
+  const created=await ask('add coke to the items price 40rs plus tax');
+  const original=await read();
+  const chat=question=>post('ask',{question,conversation_id:created.conversation_id});
+  assert.equal(original.tax_type,'exclusive');
+  const review=await chat('make it 40 incl gst');
+  assert.equal(review.catalog_kind,'item_tax',review.answer);
+  assert.ok(review.proposal);
+  assert.match(review.answer,/40.*includ.*18%/i);
+  assert.deepEqual(await read(),original);
+  await post('reviews/'+review.proposal+'/cancel');
+  assert.deepEqual(await read(),original);
+  const next=await ask('change coke price to 40 inclusive of gst');
+  assert.ok(next.proposal,next.answer);
+  const confirm=()=>post('reviews/'+next.proposal+'/confirm');
+  await confirm();
+  const saved=await read();
+  assert.deepEqual([saved.tax_type,saved.tax,String(saved.tax_id),saved.selling_price],['inclusive',18,String(standard),40]);
+  await confirm();
+  assert.deepEqual(await read(),saved);
+  const history=await db.collection('price_history').find({...scope,item_id:saved._id,field:'tax_type'}).toArray();
+  assert.deepEqual(history.map(v=>[v.old_value,v.new_value]),[['exclusive','inclusive']]);
+  const quote=await ask('how much for 2 coke incl tax?');
+  assert.match(quote.answer,/80\.00/);
+  assert.equal(await items.countDocuments(scope),1);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('product GST verification questions read the latest saved product without proposing edits',async()=>{
+  const {read}=await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const initial=await read();
+  for(const question of ['is GST 5%?','is 40 including gst?','tax included or extra?','what is the GST rate?']){
+    const last=await ask('we have coke already ?');
+    const result=await post('ask',{question,conversation_id:last.conversation_id});
+    assert.match(result.answer,/40.*18%.*47\.20/is,question+' '+result.answer);
+    assert.ok(!result.proposal&&!result.cash_review&&!result.action);
+    assert.deepEqual(await read(),initial);
+  }
+});
+test('product GST inclusion refuses mismatches, changed records and lost permissions',async()=>{
+ const {read,items,taxes,standard}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const original=await read();
+ const request=async question=>{
+   const current=await ask('we have coke already ?');
+   return post('ask',{question,conversation_id:current.conversation_id});
+ };
+ for(const question of ['make it 45 incl gst','40 including 5% GST','40 including GST?','do not make it tax inclusive']){
+   const result=await request(question);
+   assert.ok(!result.proposal&&!result.cash_review,question);
+   assert.deepEqual(await read(),original);
+ }
+ const prepare=async()=>{
+   const review=await request('no 40rs tax included');
+   assert.ok(review.proposal,review.answer);
+   return 'reviews/'+review.proposal+'/confirm';
+ };
+ const first=await prepare();
+ await items.updateOne({_id:original._id},{$set:{selling_price:41}});
+ await post(first,{},{status:409});
+ assert.equal((await read()).tax_type,'exclusive');
+ await items.updateOne({_id:original._id},{$set:{selling_price:40}});
+ const second=await prepare();
+ await taxes.updateOne({_id:standard},{$set:{rate:12}});
+ await post(second,{},{status:409});
+ assert.equal((await read()).tax_type,'exclusive');
+ await taxes.updateOne({_id:standard},{$set:{rate:18}});
+ const third=await prepare();
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.item.write':false}});
+ await post(third,{},{status:403});
+ assert.deepEqual(await read(),original);
+});
+for(const state of ['community','unknown'])test('product GST inclusion guidance in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ for(const question of ['40 inclusive of tax','make it 40 incl gst','no 40rs tax included','change Coke price to 40 inclusive of GST','make it tax inclusive','change tax type to inclusive']){
+   const reply=await ask(question);
+   assert.match(reply.answer,/Inventory → Items.*\n.*inclusive tax/i,question+' '+reply.answer);
+   assert.ok(!reply.proposal&&!reply.action);
+ }
+});
+test('product GST gross scenarios use the current product without offering edits',async()=>{
+ const {read}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const original=await read();
+ for(const question of ['how much is tax in 40 incl GST?','what if 40 includes tax?','what if ₹40 includes 18% tax?']){
+   const start=await ask('we have coke already ?');
+   const result=await post('ask',{question,conversation_id:start.conversation_id});
+   assert.match(result.answer,/18%.*40\.00.*6\.10.*33\.90/s,question+' '+result.answer);
+   assert.equal(result.intent,'price_estimate');
+   assert.ok(!result.proposal&&!result.action);
+   assert.deepEqual(await read(),original);
+ }
+});
+test('product GST final price needs an explicit choice before review',async()=>{
+ const {read}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const original=await read();
+ for(const question of ['40 is final price','change its price to 40 with tax']){
+   const start=await ask('we have coke already ?');
+   const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+   const result=await follow(question);
+   assert.match(result.answer,/include tax or have tax added/);
+   assert.ok(!result.proposal);
+   const choice=await follow('40 including tax');
+   assert.ok(choice.proposal,choice.answer);
+   assert.match(choice.answer,/40 including 18%/);
+   assert.deepEqual(await read(),original);
+ }
+});
 test('item tax correction binds the recent product, rate and component fields without changing the outlet default',async()=>{
  const {standard,reduced,items,fields,read}=await taxCorrectionFixture();
  const created=await ask('add coke to the items price 40rs plus tax');

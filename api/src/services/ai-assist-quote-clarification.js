@@ -5,8 +5,15 @@ const { priceBasket } = require('./ai-assist-cash-sales');
 const { computeLineTax } = require('./tax-engine');
 
 function included(text) {
+  // Normalize a gross amount before product lookup. The existing calculator
+  // still checks outlet currency, precision and the applicable rate.
+  const amount =
+    /^what if (₹|rs\.?|inr)?\s*(\d{1,10}(?:\.\d{1,4})?) (?:already )?includes (?:(\d{1,3}(?:\.\d{1,2})?)\s*% )?(?:tax|gst|vat)$/i.exec(
+      text
+    );
   const m =
-    /^how much (?:tax|gst|vat) (?:is )?(?:included )?in (₹|rs\.?|inr)?\s*(\d{1,10}(?:\.\d{1,4})?)(?: (?:at|with) (\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)(?: (?:gst|tax|vat))?)?$/i.exec(
+    amount ||
+    /^how much (?:is )?(?:tax|gst|vat) (?:is )?(?:included )?in (₹|rs\.?|inr)?\s*(\d{1,10}(?:\.\d{1,4})?)(?: (?:including|incl\.?) (?:tax|gst|vat))?(?: (?:at|with) (\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)(?: (?:gst|tax|vat))?)?$/i.exec(
       text
     );
   if (!m) return;

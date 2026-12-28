@@ -94,6 +94,7 @@ const TRACKED_FIELDS = [
   { field: 'unit', label: 'Unit', type: 'text' },
   { field: 'hsncode', label: 'HSN code', type: 'text' },
   { field: 'tax_name', label: 'Tax', type: 'text' },
+  { field: 'tax_type', label: 'Tax type', type: 'text' },
   { field: 'tax', label: 'Tax rate', type: 'percent' },
   { field: 'discount_amount', label: 'Discount amount', type: 'money' },
   { field: 'discount_percentage', label: 'Discount', type: 'percent' },
@@ -6488,6 +6489,13 @@ class ItemRepository extends BaseModel {
         set.tax_id = fields.tax_id;
         set.tax_name = fields.tax_name;
         set.tax_fields = fields.tax_fields;
+        if (fields.tax_type !== undefined) {
+          if (!['inclusive', 'exclusive'].includes(fields.tax_type) ||
+              !['inclusive', 'exclusive'].includes(conditions.tax_type) ||
+              conditions.tax !== fields.tax || String(conditions.tax_id) !== String(fields.tax_id))
+            return { status: false, message: 'Check the current tax before changing the tax type.' };
+          set.tax_type = fields.tax_type;
+        }
         set.tax_revision = revision;
       }
       if (fields.tax !== undefined) {
