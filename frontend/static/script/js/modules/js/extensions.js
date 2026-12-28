@@ -136,7 +136,7 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  async function installationControls(run, marketplace) {
+  async function installationControls(run, marketplace, recovery) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
     if (run !== generation) return;
@@ -152,7 +152,7 @@
     body.className = "card-body";
     section.append(body);
     var heading = document.createElement("h5");
-    heading.textContent = state.safeMode ? "Extension safe mode" : "Install or update an extension";
+    heading.textContent = recovery ? "Recovery" : marketplace ? "Explore extensions" : state.safeMode ? "Extension safe mode" : "Install or update an extension";
     if (state.safeMode) {
       var warning = document.createElement("p");
       warning.textContent = "Extensions and connectors are paused. Review any queued installation before restarting normally from the Posnic tray menu.";
@@ -198,6 +198,54 @@
       return;
     }
     var pinnedBranch = openingBranch;
+    if (recovery) {
+      note.textContent = "Disable a tool without deleting data or review a previous version. Complete open sales first. If Posnic fails to open, launch with --disable-posnic-extensions.";
+      var inventory = await request("/installation/recovery");
+      current();
+      if (!inventory.items.length) note.textContent = "No installed extensions need recovery in this shop.";
+      inventory.items.forEach(function (item) {
+        var panel = document.createElement("div");
+        panel.className = "border rounded p-3 mb-2";
+        var title = document.createElement("strong");
+        title.textContent = item.id + (item.version ? " · " + item.version : "");
+        var message = document.createElement("p");
+        message.setAttribute("role","status");
+        message.textContent = item.enabled ? "Enabled" : "Disabled · data retained";
+        panel.append(title,message);
+        body.append(panel);
+        function recoveryAction(label,action) {
+          var button = document.createElement("button");
+          button.className = "btn btn-light mr-2 mb-2";
+          button.textContent = label;
+          button.onclick = async function () {
+            try {
+              current();
+              button.disabled = true;
+              var staged = action === "repair" ?
+                await request("/installation/updates",{id:item.id,repair:true}) :
+                await request("/installation/recovery",{id:item.id,action:action});
+              current();
+              if (action === "disable") {
+                await PosnicPro.extensions.showDataTablePage("recovery");
+              } else if (staged.accessReview) {
+                reviewAccess(staged,panel,button);
+                button.focus();
+              } else {
+                await PosnicPro.extensions.showDataTablePage("installation");
+              }
+            } catch(error) {
+              message.textContent = error.message;
+              button.disabled = false;
+            }
+          };
+          panel.append(button);
+        }
+        if (item.enabled) recoveryAction("Disable and retain data","disable");
+        else if (!state.safeMode) recoveryAction("Check for repair","repair");
+        recoveryAction("Review previous version","previous");
+      });
+      return;
+    }
     if (marketplace) {
       section.style.maxWidth = "none";
       heading.textContent = "Explore extensions";
@@ -587,7 +635,8 @@
         " · " +
         staged.version +
         ". Apply this version to the current shop on the next restart?";
-      apply.textContent = "Apply on next restart";
+      if (staged.recovery) note.textContent = "Restore " + staged.id + " " + staged.version + " on restart? The replaced version will be blocked. Disabled extensions stay disabled.";
+      apply.textContent = staged.recovery ? "Restore on next restart" : "Apply on next restart";
       apply.disabled = false;
       apply.onclick = async function () {
         try {
@@ -596,6 +645,7 @@
           await request("/installation/activate", {
             id: staged.id,
             version: staged.version,
+            recovery: staged.recovery || undefined,
             approval: {
               packageDigest: staged.packageDigest,
               policyDigest: staged.accessReview.digest,
@@ -756,11 +806,18 @@
           };
           tabs.append(button);
         }
+        var recovery = selectedTab === "recovery" && data.canManage;
         var marketplace = selectedTab === "marketplace" && data.canManage;
         if (data.canManage) tab("Marketplace", "marketplace", marketplace);
-        tab("Your extensions (" + data.extensions.length + ")", "installed", !installing && !marketplace);
+        tab("Your extensions (" + data.extensions.length + ")", "installed", !installing && !marketplace && !recovery);
         if (data.canManage) tab("Install or update", "installation", installing);
+        if (data.canManage) tab("Recovery", "recovery", recovery);
         content.append(tabs);
+        if (recovery) {
+          status("Recover installed extensions without removing shop records.");
+          await installationControls(run, false, true);
+          return;
+        }
         if (marketplace) {
           status("Browse published extensions for this shop.");
           await installationControls(run, true);

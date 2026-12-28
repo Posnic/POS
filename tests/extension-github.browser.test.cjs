@@ -26,6 +26,22 @@ test('private releases show warnings, scope changes stop staging and disconnect 
         local: { get: () => window.branch },
         request(p, done) {
           if (p.url.endsWith('/status')) return done({ available: true, github: true });
+          if (p.url.endsWith('/recovery')) {
+            if (!p.data)
+              return done({
+                items: [{ id: 'example.orders', version: '1.1.0', enabled: !window.disabled }],
+              });
+            if (JSON.parse(p.data).action === 'disable') {
+              window.disabled = true;
+              return done({ enabled: false });
+            }
+            return done({
+              id: 'example.orders',
+              version: '1.0.1',
+              recovery: true,
+              accessReview: { permissions: [] },
+            });
+          }
           if (p.url.endsWith('/marketplace')) {
             if (p.method === 'POST')
               return done({
@@ -108,6 +124,11 @@ test('private releases show warnings, scope changes stop staging and disconnect 
     await page.getByLabel('Search marketplace').fill('rDeR');
     await button('Install').click();
     await button('Apply on next restart').waitFor();
+    await button('Recovery').click();
+    await button('Disable and retain data').click();
+    await button('Check for repair').waitFor();
+    await button('Review previous version').click();
+    await button('Restore on next restart').waitFor();
     await button('Install or update').click();
     await page.getByText('Connect a GitHub repository').click();
     await page.getByLabel('GitHub repository URL').fill('https://github.com/example/orders');

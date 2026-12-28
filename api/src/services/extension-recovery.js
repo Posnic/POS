@@ -1,0 +1,78 @@
+'use strict';
+const path = require('node:path');
+const queue = require('./extension-install-queue');
+const { pointer } = require('./extension-activation');
+const { key } = require('./extension-access');
+const { loadVerifiedDirectory } = require('./extension-package-loader');
+const policy = require('../../../src/extension-access-policy');
+const namespace = require('./extension-namespace');
+function fail(message) {
+  throw Object.assign(new Error(message), { status: 409, code: 'extension_recovery_unavailable' });
+}
+function read(config, id, which) {
+  if (typeof id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(id)) fail('Invalid extension.');
+  const directory = path.join(config.root, id);
+  const version = pointer(directory, which);
+  if (!version) fail('No saved version is available.');
+  const result = loadVerifiedDirectory(path.join(directory, 'versions', version), config.publicKey);
+  if (result.descriptor.id !== id || result.descriptor.version !== version)
+    fail('The saved version could not be verified.');
+  return { ...result.descriptor, packageDigest: result.packageDigest };
+}
+async function list(db, scope) {
+  const rows = await db
+    .collection('extension_installations')
+    .find({ license: scope.license, branch_id: scope.branchId, enabled: true })
+    .toArray();
+  const states = await db
+    .collection('extension_namespaces')
+    .find({ license: scope.license, branch_id: scope.branchId })
+    .project({ extensionId: 1, lifecycle: 1 })
+    .toArray();
+  return rows.flatMap((row) => {
+    const lifecycle = states.find((entry) => entry.extensionId === row.extensionId)?.lifecycle;
+    if (lifecycle?.installed === false) return [];
+    return [{ id: row.extensionId, version: row.version, enabled: lifecycle?.enabled !== false }];
+  });
+}
+async function recover(db, scope, userId, input) {
+  const config = queue.configuration();
+  const id = input?.id;
+  if (typeof id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(id)) fail('Invalid extension.');
+  const filter = key(scope, { id });
+  const row = await db.collection('extension_installations').findOne({ ...filter, enabled: true });
+  if (!row) fail('This extension is unavailable for this shop.');
+  const state = await db
+    .collection('extension_namespaces')
+    .findOne(filter, { projection: { lifecycle: 1, pending: 1 } });
+  if (state?.lifecycle?.installed === false || state?.pending)
+    fail('Resolve pending work or restore the removed extension first.');
+  if (input.action === 'disable') {
+    const current = read(config, id, 'current');
+    if (current.packageDigest !== row.packageDigest)
+      fail('The installation changed. Reopen Recovery.');
+    return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'] }, false);
+  }
+  if (input.action !== 'previous') fail('Unknown recovery action.');
+  const previous = read(config, id, 'previous');
+  if (
+    previous.packageDigest === row.packageDigest ||
+    row.quarantinedDigests?.includes(previous.packageDigest) ||
+    !previous.accessPolicy ||
+    !row.accessHistory?.some(
+      (grant) => grant.packageDigest === previous.packageDigest && !grant.revoked
+    )
+  )
+    fail('No previously approved version with a signed access policy is available for this shop.');
+  await queue.checkSource(db, scope, id, previous.packageDigest);
+  return {
+    id,
+    version: previous.version,
+    recovery: true,
+    currentDigest: row.packageDigest,
+    packageDigest: previous.packageDigest,
+    accessReview: policy.review(previous.accessPolicy),
+    accessRevision: row.accessRevision || 0,
+  };
+}
+module.exports = { list, recover };

@@ -63,6 +63,36 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       }
     }
   );
+  installer.get('/recovery', async (req, res) => {
+    try {
+      const items = await require('../services/extension-recovery').list(req.db, req.installScope);
+      res.set('Cache-Control', 'no-store').json({ items });
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  installer.post('/recovery', async (req, res) => {
+    try {
+      const actor = String(req.user._id || req.user.id);
+      const result = await require('../services/extension-recovery').recover(
+        req.db,
+        req.installScope,
+        actor,
+        req.body
+      );
+      res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {
+      if (!error.status)
+        return res.status(409).json({
+          error: {
+            code: 'extension_recovery_unavailable',
+            message:
+              'No compatible verified copy is available. Leave the extension disabled and install a signed repair.',
+          },
+        });
+      respondError(res, error);
+    }
+  });
   installer.get('/marketplace', async (req, res) => {
     try {
       const rows = await req.db
@@ -154,7 +184,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         extensionId: item.id,
         'lifecycle.enabled': false,
       });
-      if (disabled) access.fail('Enable this extension before updating it.', 409);
+      if (disabled && (req.body?.repair !== true || disabled.lifecycle?.installed === false))
+        access.fail('Use Recovery to repair an installed extension while disabled.', 409);
       const result = await require('../services/extension-updates').install(
         req.body.id,
         req.installScope,
@@ -222,6 +253,23 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         version: req.body?.version,
         scope: req.installScope,
         beforeQueue: async (descriptor) => {
+          const prior = await req.db
+            .collection('extension_installations')
+            .findOne(extensionAccess.key(req.installScope, descriptor));
+          if (prior?.quarantinedDigests?.includes(descriptor.packageDigest))
+            access.fail('This version is quarantined. Choose a different release.', 409);
+          let rollbackFrom;
+          if (req.body?.recovery === true) {
+            const recovery = await require('../services/extension-recovery').recover(
+              req.db,
+              req.installScope,
+              String(req.user._id || req.user.id),
+              { id: descriptor.id, action: 'previous' }
+            );
+            if (recovery.packageDigest !== descriptor.packageDigest)
+              access.fail('The saved version changed.', 409);
+            rollbackFrom = recovery.currentDigest;
+          }
           const reviewedSource = await queue.checkSource(
             req.db,
             req.installScope,
@@ -236,7 +284,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             req.body?.approval,
             { pending: true }
           );
-          return { reviewedSource };
+          return { reviewedSource, rollbackFrom };
         },
       });
       res.json({ id: pending.id, version: pending.version, restartRequired: true });

@@ -12,7 +12,7 @@ const runtime = require('../api/src/services/extension-runtime');
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const id = 'example.inventory';
 const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
-function signed(root, version) {
+function signed(root, version, withAccess = false) {
   const folder = path.join(root, id, 'versions', version);
   fs.mkdirSync(folder, { recursive: true });
   const metadata = {
@@ -23,7 +23,18 @@ function signed(root, version) {
     entrypoint: 'worker.js',
     initialState: 'state.json',
     commands: { read: ['read'] },
-    requiredCapabilities: [],
+    requiredCapabilities: withAccess ? ['access.consent.v1'] : [],
+    ...(withAccess
+      ? {
+          accessPolicy: {
+            version: 1,
+            permissions: [{ id: 'orders.read', required: true, purpose: 'Review orders' }],
+            commands: { read: ['orders.read'] },
+            connectorOperations: {},
+            destinations: [],
+          },
+        }
+      : {}),
   };
   const files = {
     'extension.json': JSON.stringify(metadata),
@@ -99,3 +110,74 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   assert.equal(fs.readFileSync(current, 'utf8').trim(), '1.1.0');
   assert.equal(fs.readFileSync(path.join(root, id, 'previous'), 'utf8').trim(), '1.0.0');
 });
+
+test(
+  'restoring a previous signed version keeps the branch disabled and blocks the replaced digest',
+  { skip: !process.env.MONGOMS_SYSTEM_BINARY },
+  async (t) => {
+    const { MongoMemoryServer } = require('mongodb-memory-server');
+    const { MongoClient, ObjectId } = require('mongodb');
+    const recovery = require('../api/src/services/extension-recovery');
+    const access = require('../api/src/services/extension-access');
+    const policy = require('../src/extension-access-policy');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-recovery-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const mongo = await MongoMemoryServer.create({
+      binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+    });
+    const client = new MongoClient(mongo.getUri());
+    t.after(async () => {
+      await client.close();
+      await mongo.stop();
+    });
+    const db = client.db('synthetic');
+    const config = { db, root, publicKey };
+    t.mock.method(queue, 'configuration', () => config);
+    const shop = { license: new ObjectId(scope.license), branchId: new ObjectId(scope.branchId) };
+    const actor = { userId: '3'.repeat(24), permissions: ['manage'] };
+    await db.collection('branches').insertOne({ _id: shop.branchId, license: shop.license });
+    const original = signed(root, '1.0.0', true),
+      bad = signed(root, '1.1.0', true);
+    let revision = 0;
+    async function apply(version, rollbackFrom) {
+      await queue.queue({
+        ...config,
+        id,
+        version,
+        scope: shop,
+        beforeQueue: async (descriptor) => {
+          await access.save(
+            db,
+            shop,
+            descriptor,
+            actor,
+            {
+              packageDigest: descriptor.packageDigest,
+              policyDigest: policy.digest(descriptor.accessPolicy),
+              expectedRevision: revision++,
+              permissions: ['orders.read'],
+            },
+            { pending: true }
+          );
+          return { rollbackFrom };
+        },
+      });
+      return queue.apply(config);
+    }
+    await apply('1.0.0');
+    await apply('1.1.0');
+    await recovery.recover(db, shop, actor.userId, { id, action: 'disable' });
+    const before = await db.collection('extension_namespaces').findOne({ extensionId: id });
+    const prior = await recovery.recover(db, shop, actor.userId, { id, action: 'previous' });
+    assert.equal(prior.packageDigest, original);
+    assert.equal(prior.currentDigest, bad);
+    await apply(prior.version, prior.currentDigest);
+    assert.equal((await recovery.list(db, shop))[0].enabled, false);
+    assert.deepEqual(
+      (await db.collection('extension_namespaces').findOne({ extensionId: id })).data,
+      before.data
+    );
+    await assert.rejects(apply('1.1.0'), /extension_version_quarantined/);
+    assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), '1.0.0');
+  }
+);

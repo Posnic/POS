@@ -58,6 +58,8 @@ Use a lowercase repository identifier. Approval is tied to the exact reviewed ar
 
 Use the desktop tray action **Restart without extensions** or launch the closed desktop application with `--disable-posnic-extensions`. This skips queued installation, extension registration and connector startup. Review or cancel the queued change before restarting normally. Safe mode does not clear a failed migration or modify sales. Existing operator rollback checks still apply.
 
+Managers can open **Recovery** to disable a verified tool without deleting its data. **Review previous version** requires a prior shop approval, a compatible saved package and a new explicit access decision. Restoration on restart quarantines the replaced digest. A disabled tool remains disabled during repair. Without a verified predecessor, leave it disabled and obtain a corrected build. This workflow does not replay orders or reverse finished payments.
+
 The GitHub review mechanism covers this import channel. A universal revocation service, independent publisher administration and automated device provisioning are separate work. Test the signed package, authorization and restart in isolation before rollout.
 
 [GitHub device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) · [Release asset API](https://docs.github.com/en/rest/releases/assets)

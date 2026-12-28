@@ -53,6 +53,7 @@ async function activateStagedVersion({
   capabilities = runtime.capabilities,
   afterPointer,
   requestedByShop = false,
+  rollbackFrom,
 } = {}) {
   if (
     !path.isAbsolute(root || '') ||
@@ -107,6 +108,8 @@ async function activateStagedVersion({
         (s) => s.license === String(row.license) && s.branchId === String(row.branch_id)
       );
       if (!row.enabled && !requested) continue;
+      if (row.quarantinedDigests?.includes(verified.packageDigest))
+        fail('extension_version_quarantined');
       if (!targetDescriptor.accessPolicy) {
         if (row.accessConsent) fail('extension_access_downgrade_denied');
         continue;
@@ -149,6 +152,7 @@ async function activateStagedVersion({
         journal.id !== id ||
         journal.version !== version ||
         journal.packageDigest !== verified.packageDigest ||
+        journal.rollbackFrom !== rollbackFrom ||
         JSON.stringify(journal.enableScopes) !== JSON.stringify(normalized)
       )
         fail('extension_activation_recovery_required');
@@ -185,7 +189,17 @@ async function activateStagedVersion({
           publicKey,
           capabilities
         ).packageDigest;
+      if (
+        rollbackFrom !== undefined &&
+        (!requestedByShop ||
+          !previousDigest ||
+          previousDigest !== rollbackFrom ||
+          previousDigest === verified.packageDigest ||
+          pointer(directory, 'previous') !== version)
+      )
+        fail('extension_recovery_version_changed');
       journal = {
+        rollbackFrom,
         id,
         version,
         packageDigest: verified.packageDigest,
@@ -237,6 +251,9 @@ async function activateStagedVersion({
         {
           $set: { packageDigest: verified.packageDigest, version, enabled: true },
           $setOnInsert: { _id: installationId },
+          ...(journal.rollbackFrom
+            ? { $addToSet: { quarantinedDigests: journal.rollbackFrom } }
+            : {}),
         },
         { upsert: true }
       );

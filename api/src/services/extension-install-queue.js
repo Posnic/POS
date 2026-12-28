@@ -69,6 +69,7 @@ function queue({ root, publicKey, id, version, scope, beforeQueue }) {
     const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
     return Promise.resolve(beforeQueue(descriptor)).then((result) => {
       if (result?.reviewedSource === true) request.reviewedSource = true;
+      if (result?.rollbackFrom) request.rollbackFrom = result.rollbackFrom;
       return persist(root, request);
     });
   }
@@ -143,6 +144,7 @@ async function apply({ root, publicKey, db }) {
     id: request.id,
     version: request.version,
     requestedByShop: true,
+    rollbackFrom: request.rollbackFrom,
     enableScopes: [{ license: request.license, branchId: request.branchId }],
   });
   fs.unlinkSync(file(root));
