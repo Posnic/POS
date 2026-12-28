@@ -45111,7 +45111,12 @@ test('all recorded stock history includes older sales and refreshes downloads af
   if(process.env.AGEING_PROOF)fs.writeFileSync(process.env.AGEING_PROOF,JSON.stringify({question,choices:choice.suggestions,cases,history:history.answer,exported:file.rows,today:today.presentation.rows,fresh:fresh.answer},null,2));
 });
 
-test('unsold stock uses outlet calendar days and keeps the report for a shorter follow-up',async()=>{
+test('unsold stock uses outlet calendar days and keeps the report for a shorter follow-up',async(t)=>{
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  await outlets.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
   const moment=require('moment-timezone');
   const start=moment.tz('Asia/Kolkata').startOf('day').subtract(89,'days');
   const recent=moment.tz('Asia/Kolkata').subtract(3,'days').toDate();
@@ -45212,6 +45217,15 @@ test('inventory report history follows current item access independently of fina
   },null,2));
 });
 
+test('stock list grammar keeps unsupported restrictions and relative subjects unresolved',()=>{
+  const {quantityReport}=require('../../src/services/ai-assist-stock-snapshot');
+  for(const question of ['Show only sold out ones','List only sold out drinks','List products that were sold out yesterday',
+    'Display products with no stock in another branch','List items with zero stock except milk',
+    'List products that are almost sold out','Show just the ones that are sold out','Do not show sold out items']){
+    assert.equal(quantityReport(question),undefined,question);
+  }
+});
+
 test('out-of-stock catalog shows actual depleted items and exports every matching SKU',async()=>{
   const auth={bearer:staffToken};
   await item('DEBT',{available_quantity:-2,branch_id:otherBranch,branch_access:[{branch_id:branch}]});
@@ -45224,6 +45238,20 @@ test('out-of-stock catalog shows actual depleted items and exports every matchin
   const report=await post('ask',{question},auth);
   assert.equal(report.intent,'out_of_stock');
   assert.deepEqual(report.presentation.rows,[['Drink DEBT','DEBT',-2],['Drink ZERO','ZERO',0]]);
+  for(const [question,intent,quantities] of [
+    ['Show me only products that are sold out.','out_of_stock',[-2,0]],
+    ['Display just the items we have no stock of.','out_of_stock',[-2,0]],
+    ['Can you list the SKUs with no stock left?','out_of_stock',[-2,0]],
+    ['Display the products with a negative inventory count.','negative_stock',[-2]],
+    ['Show items that have negative stock.','negative_stock',[-2]],
+    ['List the SKUs with a zero stock balance','zero_stock',[0]],
+    ['List only items with negative stock','negative_stock',[-2]],
+    ['Show just the products with exactly zero units on hand','zero_stock',[0]],
+  ]){
+    const result=await post('ask',{question},auth);
+    assert.equal(result.intent,intent,question);
+    assert.deepEqual(result.presentation.rows.map(row=>row[2]),quantities,question);
+  }
   const params={intent:report.intent,report_branch:String(branch)};
   const records=Array.from({length:201},(_,i)=>({...scope,itemid:'TEST-'+i,name:'Bulk '+i,available_quantity:0,track_inventory:true}));
   await db.collection('items').insertMany(records);
