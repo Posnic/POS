@@ -89,10 +89,39 @@ async function fixture(t) {
     clock += 6000;
   };
   f.list = () => run('list');
-  f.stage = () => run('stage', { assetId: 12, sha256 });
+  f.stage = (assetId = 12) => run('stage', { assetId, sha256 });
   f.disconnect = () => run('disconnect');
   return f;
 }
+
+test('manifest warnings never stage and a missing match clears prior choices', async (t) => {
+  const f = await fixture(t);
+  f.manifest.extensions[id] = { repository, version: '^1.0.0', asset: f.file.name };
+  const other = {
+    tag_name: 'v1.2.0',
+    assets: [{ ...f.file, id: 21 }, { ...f.file, name: 'unrelated.zip', id: 22 }],
+  };
+  f.recent = [other, f.release];
+  await f.start();
+  const result = await f.list();
+  assert.deepEqual(result.warnings, [{ tag: other.tag_name, asset: f.file.name, status: 'unreviewed' }]);
+  assert.deepEqual(result.assets.map((a) => a.assetId), [12]);
+  await assert.rejects(f.stage(21), /reviewed/);
+  f.recent = [other];
+  for (const [records, status] of [
+    [[], 'unreviewed'],
+    [[{ ...f.approval, status: 'blocked' }], 'blocked'],
+    [null, 'unknown'],
+  ]) {
+    f.reviews = records;
+    assert.deepEqual(await f.list(), {
+      assets: [], unresolved: true, warnings: [{ tag: other.tag_name, asset: f.file.name, status }],
+    });
+    await assert.rejects(f.stage(), /reviewed/);
+  }
+  assert.ok(f.calls.every((call) => call === '?per_page=20'));
+  await f.disconnect();
+});
 
 test('an old lock finds the exact published ZIP beyond both browsing limits', async (t) => {
   const f = await fixture(t);

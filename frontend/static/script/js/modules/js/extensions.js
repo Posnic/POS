@@ -1067,10 +1067,12 @@
           throw error;
         });
       }
-      function renderReleases(assets) {
+      function renderReleases(assets, warnings, unresolved) {
         results.textContent = "";
-        message.textContent = assets.length ? "Recent release packages" : "No eligible ZIP files in the latest 20 releases.";
-        assets.forEach(function (asset) {
+        message.textContent = unresolved ? "No unique approved match for this manifest. Check the requested versions and release files." :
+          warnings?.length ? "Other releases use the requested filename. Posnic could not verify their versions against your manifest." :
+          assets.length ? "Recent release packages" : "No eligible ZIP files in the latest 20 releases.";
+        (warnings || []).concat(assets).forEach(function (asset) {
           var card = document.createElement("div");
           card.className = "border rounded mb-2 p-3";
           var name = document.createElement("strong");
@@ -1168,7 +1170,7 @@
             }
             devicePrompt = null;
             connect.textContent = "Refresh releases";
-            renderReleases(response.assets);
+            renderReleases(response.assets, response.warnings, response.unresolved);
           }
         } catch (error) {
           message.textContent = error.message;

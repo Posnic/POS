@@ -170,16 +170,23 @@ function createSource({
     check(key, s);
     const records = reviews();
     const recent = review.releases(s.repo, releases, records);
-    if (!s.manifest) return recent;
+    if (!s.manifest) return { assets: recent };
+    // A filename is enough to warn, never enough to infer identity or version.
+    // Keep notices out of the session's stageable asset list.
+    const names = new Set(requested.filter((dep) => !dep.sha256).map((dep) => dep.asset));
+    const warnings = recent
+      .filter((a) => a.status !== 'approved' && names.has(a.asset))
+      .map(({ tag, asset, status }) => ({ tag, asset, status }));
     const locked = review.releases(s.repo, pinned, records);
     if (locked.some((asset) => asset.status !== 'approved'))
       fail(
         'Posnic approval for a locked release is missing or withdrawn. Installation is blocked.'
       );
     try {
-      return dependencies.resolve(s.manifest, s.repo, recent, locked);
+      return { assets: dependencies.resolve(s.manifest, s.repo, recent, locked), warnings };
     } catch (error) {
       if (error.code !== 'extension_manifest_invalid') throw error;
+      if (warnings.length) return { assets: [], warnings, unresolved: true };
       fail(
         'No unique approved match for the manifest. Check the requested versions and release files.'
       );
@@ -269,7 +276,7 @@ function createSource({
           delete s.device;
         }
         s.assets = [];
-        const assets = await listAssets(key, s);
+        const { assets, warnings, unresolved } = await listAssets(key, s);
         const update = await current(s.update, s.repo);
         const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
         const rows = ids.length ? await history(ids) : [];
@@ -293,7 +300,11 @@ function createSource({
             ? { ...asset, status: 'quarantined' }
             : asset
         );
-        return { assets: s.assets };
+        return {
+          assets: s.assets,
+          ...(warnings?.length && { warnings }),
+          ...(unresolved && { unresolved }),
+        };
       }
       const asset = s.assets?.find((a) => a.assetId === input.assetId);
       if (

@@ -740,14 +740,43 @@ async function runJourney(t, paired = false) {
   const install = async (first, replay = false) => {
     await open();
     await page.getByText('Connect a GitHub repository').click();
-    if (first) await page.getByLabel('GitHub repository URL').fill(repository);
-    else await button('Check updates for ' + id).click();
+    if (first) {
+      await page.getByLabel('GitHub repository URL').fill(repository);
+      await page.getByLabel(/Optional extension manifest/).fill(JSON.stringify({
+        schemaVersion: 1,
+        extensions: { [id]: { repository, version: '^1.0.0', asset: 'orders.zip' } },
+      }));
+    } else await button('Check updates for ' + id).click();
     if (replay) await page.getByLabel(/Optional extension manifest/).fill(lockJSON);
     await button('Connect with GitHub').click();
     await page.getByText(/DEMO-CODE/).waitFor();
     clock += 6000;
     await button('Check authorization').click();
     await page.getByText(first ? /Not reviewed by Posnic/ : /Update from 1.0.0/).waitFor();
+    if (first) {
+      await page.getByText(/Other releases use the requested filename/).waitFor();
+      const warning = page.getByText('v' + version + ' · orders.zip').locator('..');
+      await warning.getByText(/Not reviewed by Posnic/).waitFor();
+      assert.equal(await warning.getByRole('button').count(), 0);
+      assert.equal(await button('Verify and review access').count(), 1);
+      assert.equal(downloads, 0);
+      if (process.env.PRINT_EVIDENCE_DIR)
+        await page.screenshot({
+          path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Manifest-release-warning.png'),
+          fullPage: true,
+        });
+      publish([{ ...releases[0], status: 'blocked' }]);
+      await button('Refresh releases').click();
+      await page.getByText(/No unique approved match/).waitFor();
+      await page.getByText(/Blocked · This release was withdrawn/).waitFor();
+      assert.equal(await button('Verify and review access').count(), 0);
+      assert.equal(downloads, 0);
+      assert.equal(queue.read(root), null);
+      publish([releases[0]]);
+      await button('Refresh releases').click();
+      await page.getByText(/Other releases use the requested filename/).waitFor();
+      assert.equal(await button('Verify and review access').count(), 1);
+    }
     await button('Verify and review access').click();
     await button('Apply on next restart').waitFor();
     if (!first) await page.getByText(/Compared with version 1.0.0/).waitFor();
