@@ -205,6 +205,9 @@ export function mountBalance(root,{on,reviewBalance,settleBalance,money,locale,a
         }
     }
     on(form,'submit',event=>{event.preventDefault();if(!attempt)submit();});
+    on(dialog,'keydown',event=>{
+        if(event.repeat && (event.key==='Enter' || event.key===' '))event.preventDefault();
+    });
     on(action,'click',submit);
     return {button,dialog,open,remember(number){recent=number;}};
 }

@@ -598,6 +598,25 @@ async function keyboardSale(req, res, next, operation) {
       req.user.access?.sales?.write === true &&
       canPos(req.user, 'refund') &&
       !(Number(req.user.access?.pos?.refund_max_amount) > 0);
+    const canCollectCredit = Boolean(register && canReviewShift && req.user.access?.sale?.write !== false &&
+      req.user.access?.sales?.write !== false && sales.canReviewCounterCredit(req.user, branch));
+    if (operation === 'creditReview' || operation === 'creditCash') {
+      if (!canCollectCredit) return res.sendStatus(403);
+      const { expectedUser, expectedBranch, number, currency, digits } = req.body;
+      if (typeof number !== 'string' || !number.trim() || number.length > 128 ||
+          expectedUser !== String(scope.userId) || expectedBranch !== String(branchId) ||
+          currency !== currencyCode || digits !== money.currencyDigits) return res.sendStatus(409);
+      const sessions = require('../utils/session-filter.util');
+      const Credit = require('../services/credit.service');
+      const result = await Credit.counterReceipt({
+        db, license, branchId, userId: new ObjectId(scope.userId), deviceId: scope.deviceId,
+        session: await sessions.applySessionFilterToSalesFilters(req, {}),
+        registerId: String(register._id), number, currency, digits,
+        confirmation: operation === 'creditCash' ? req.body : null,
+      });
+      if (!result) return res.status(409).json({ submission_outcome: 'not_saved' });
+      return res.json({ data: result });
+    }
     if (operation === 'heldCash') {
       if (!canReviewShift) return res.sendStatus(403);
       const { expectedUser, expectedBranch, currency, digits, revision, total } = req.body;
@@ -928,6 +947,7 @@ async function keyboardSale(req, res, next, operation) {
         customerFields,
         canReturn,
         canHold: canReadSales,
+        ...(canCollectCredit ? { canCollectCredit } : {}),
         ...(canReadSales && kind === 'tiles' && start === 0
           ? { parkedZone: branch.time_zone || process.env.DEFAULT_TIMEZONE || 'UTC' }
           : {}),
@@ -1123,6 +1143,8 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.creditReview = (req, res, next) => keyboardSale(req, res, next, 'creditReview');
+module.exports.creditCash = (req, res, next) => keyboardSale(req, res, next, 'creditCash');
 module.exports.heldCash = (req, res, next) => keyboardSale(req, res, next, 'heldCash');
 module.exports.invoice = (req, res, next) => keyboardSale(req, res, next, 'invoice');
 module.exports.quotation = (req, res, next) => keyboardSale(req, res, next, 'quotation');

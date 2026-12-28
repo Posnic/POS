@@ -31,14 +31,38 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift){
     await page.waitForSelector('#product-query',{visible:true,timeout:10000});
     await page.keyboard.press('F2');
     await page.waitForSelector('#product-query:focus',{timeout:5000});
-    await post('sales/'+bill._id,{
-        register_id:next,customer_id:String(bill.customer_id),customer_name:bill.customer_name,
-        payment_mode:'Cash',multi_payment:{Cash:40},sales_total:40,unpaid:false,
-        items:bill.items.map(row=>({
-            item_id:String(row.item_id),item_name:row.item_name,item_price_total:40,item_quantity:1
-        }))
-    },'PUT');
+    await page.focus('.kb-extra summary');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#take-payment',{visible:true,timeout:4000});
+    await page.focus('#take-payment');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#bill-number:focus',{timeout:5000});
+    await page.keyboard.type(bill.sales_id);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#balance h3:focus',{timeout:5000});
+    assert.equal((await db.collection('sales').findOne({_id:bill._id})).payment_status,'Unpaid');
+    assert.ok(await page.$eval('#balance h3',(el,name)=>el.textContent.includes(name),bill.customer_name));
+    await capture('balance-review');
+    await page.evaluate(()=>{
+        const client=window.PosnicPro,post=client.post.bind(client);
+        window.cashWrites=0;
+        client.post=(options,ok,fail)=>{
+            if(options.url!=='sales/keyboard-credit-cash')return post(options,ok,fail);
+            window.cashWrites++;
+            return post(options,()=>fail({status:0}),fail);
+        };
+    });
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.waitForSelector('#balance-action:focus',{timeout:5000});
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#balance [role=alert]:not(:empty)',{timeout:6000});
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#balance',{hidden:true,timeout:5000});
+    assert.equal(await page.evaluate(()=>window.cashWrites),1);
     const saved=await db.collection('sales').findOne({_id:bill._id});
+    assert.deepEqual(saved.items,bill.items);
+    assert.deepEqual(saved.date,bill.date);
     assert.equal(saved.payment_status,'Paid');
     assert.equal(saved.payment_pending,0);
     assert.equal(String(saved.cashregister_id),next);

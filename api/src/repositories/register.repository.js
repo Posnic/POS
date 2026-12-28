@@ -2006,7 +2006,11 @@ class RegisterRepository {
       await this.finishParkedCheckout(scope, lock, false);
       throw new Error('Not enough stock for this change. The original sale is still on hold.');
     }
-    return { attempt, finish: () => this.finishParkedCheckout(scope, lock, true) };
+    return {
+      attempt,
+      finish: () => this.finishParkedCheckout(scope, lock, true),
+      cancel: () => this.finishParkedCheckout(scope, lock, false),
+    };
   }
 
   async clearParkedReceipts(session, marker) {

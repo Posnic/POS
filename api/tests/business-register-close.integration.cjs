@@ -1311,3 +1311,59 @@ test('active register and reprint share the outlet calendar, including nested sa
   assert.equal(india.data.register_closedate, '12/26/2026 08:53 am');
   assert.deepEqual(await rows.findOne(key), before);
 });
+
+test('cash collection rejects stale and ambiguous receipts and replaces one pending entry once', async () => {
+  const Credit = require('../src/services/credit.service');
+  const { sessionId, branchId, user } = await fixture();
+  const license = user.license, branch_id = new ObjectId(branchId);
+  const previous = [BaseModel.license, BaseModel.currentBranch];
+  BaseModel.license = license;
+  BaseModel.currentBranch = branch_id;
+  try {
+    const buyer = new ObjectId(), sale = new ObjectId();
+    await db.collection('customers').insertOne({ _id: buyer, license, branch_id, name: 'Test' });
+    const sales = db.collection('sales'), registers = db.collection('cashregister');
+    const shift = { _id: new ObjectId(sessionId) };
+    const receipt = {
+      _id: sale, branch_id, license, sales_id: 'C-12', created_by_id: user._id,
+      customer_id: buyer, customer_name: 'Test', cashregister_id: String(sessionId),
+      currencyCode: 'INR', currencyDigits: 2, channel: 'pos', updated_date: new Date(),
+      idempotency_key: 'desktop-sale-123', payment_status: 'Unpaid', sales_total: 40,
+      payment_pending: 40, payment_mode: '', wallet_amount: 0, partial_balance: 0,
+      partial_check: false, sale_process: 'Add', sale_method: 'Live-Order',
+      kitchen_required: false, was_kot_proceeded: false, items_return_total: 0,
+      items: [{ item_name: 'Tea', item_quantity: 1 }],
+    };
+    await sales.insertOne(receipt);
+    await registers.updateOne(shift, { $push: { register_sales: {
+      sales_id: sale, register_amount: 40, register_paymentmode: 'Pending',
+    } } });
+    const read = (args = {}) => Credit.counterReceipt({
+      db, license, branchId: branch_id, userId: user._id, deviceId: 'till-a', session: {},
+      registerId: String(sessionId), number: 'C-12', currency: 'INR', digits: 2, ...args,
+    });
+    const confirmation = await read();
+    assert.equal(confirmation.due, 40);
+    for (const args of [{ userId: new ObjectId() }, { branchId: new ObjectId() },
+      { session: { _id: new ObjectId() } }, { currency: 'EUR' },
+      { confirmation: { ...confirmation, total: 41 } }]) assert.equal(await read(args), null);
+    const duplicate = new ObjectId();
+    await sales.insertOne({ ...receipt, _id: duplicate });
+    assert.equal(await read(), null);
+    await sales.deleteOne({ _id: duplicate });
+    await sales.updateOne({ _id: sale }, { $set: { customer_name: 'Changed' } });
+    assert.equal(await read({ confirmation }), null);
+    assert.deepEqual((await registers.findOne(shift)).parked_checkout_locks || [], []);
+    const current = await read();
+    const both = await Promise.allSettled([read({ confirmation: current }), read({ confirmation: current })]);
+    assert.equal(both.filter(r => r.value?.total === 40).length, 1);
+    assert.equal(await read({ confirmation: current }), null);
+    const saved = await registers.findOne(shift);
+    assert.equal(saved.register_sales.length, 1);
+    assert.equal(saved.register_sales[0].register_paymentmode, 'Cash');
+    assert.equal(saved.parked_checkout_locks.length, 0);
+    assert.equal((await sales.findOne({ _id: sale })).payment_pending, 0);
+  } finally {
+    [BaseModel.license, BaseModel.currentBranch] = previous;
+  }
+});

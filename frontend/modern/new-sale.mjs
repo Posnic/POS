@@ -1176,7 +1176,11 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         }
     }
     if (balance) {
-        get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
+        billActions.register(balance.button,balance.dialog);
+        get('#take-payment').textContent = get('#balance-title').textContent =
+            t('lang_modern_collect_bill','Collect unpaid bill');
+        get('#receipt-hint').textContent=t('lang_modern_unpaid_only',
+            'Enter the full receipt number for an unpaid bill. Only full cash payment is available here.');
     }
     const browseInvoices=invoiceClient && mountDocumentBrowser(root,{
         actions:billActions,invoices:true,branchCountry,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt

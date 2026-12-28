@@ -130,7 +130,7 @@ async function start(client) {
     function post(url,data,key){
         return new Promise((resolve,reject)=>{
             client.post({url,data:JSON.stringify(data),idempotencyKey:key,timeout:20000,
-                quietStatuses:url==='sales/keyboard-receipt'
+                quietStatuses:url==='sales/keyboard-receipt' || url.startsWith('sales/keyboard-credit-')
                     ? [0,400,403,404,408,409,410,422,500,502,503,504]
                     : [400,403,404,409,410,422,500]},result=>{
                 if(result?.type==='error'||result?.status===false)reject(Error(result.message));
@@ -196,6 +196,7 @@ async function start(client) {
         const scale=10**session.digits;
         return (Math.round(received*scale)-Math.round(total*scale))/scale;
     }
+    const checkingCredit=new Set();
     const cashRecovery={
         pending(){
             check();
@@ -482,6 +483,50 @@ async function start(client) {
             return result.completed===true;
         }:undefined,
         allowDeferred:false,
+        ...(session.canCollectCredit ? {
+            async reviewBalance(number){
+                check();
+                const response=await post('sales/keyboard-credit-review',{
+                    ...shift,number,expectedBranch:session.branch,expectedUser:session.user,
+                    currency:session.currency,digits:session.digits
+                }).catch(error=>{
+                    if(error.status===409)throw Error(t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
+                    throw error;
+                });
+                check();
+                return response.data;
+            },
+            async settleBalance({id,number,revision,total},request){
+                check();
+                const key=cashPrefix+id;
+                const verifyOnly=checkingCredit.has(request) || localStorage.getItem(key)!==null;
+                if(!verifyOnly)localStorage.setItem(key,JSON.stringify({number,total}));
+                checkingCredit.add(request);
+                try{
+                    if(!verifyOnly){
+                        const {data}=await post('sales/keyboard-credit-cash',{
+                            ...shift,id,number,revision,total,expectedBranch:session.branch,expectedUser:session.user,
+                            currency:session.currency,digits:session.digits
+                        },request);
+                        if(data?.id!==id || data.number!==number || data.total!==total)throw Error();
+                    }else{
+                        // A retry only reads proof from the receipt and the receiving register.
+                        await cashRecovery.verify({id,number,total});
+                    }
+                    cashRecovery.clear({id});
+                    checkingCredit.delete(request);
+                    return {};
+                }catch(error){
+                    if(!verifyOnly && error.response?.submission_outcome==='not_saved'){
+                        checkingCredit.delete(request);
+                        cashRecovery.clear({id});
+                        throw Error(t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
+                    }
+                    error.uncertain=true;
+                    throw error;
+                }
+            }
+        } : {}),
         ...(session.canHold ? {
             hold(draft,total,key){
                 return submit(draft,total,key,null);

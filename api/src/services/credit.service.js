@@ -26,6 +26,78 @@ const DEFAULTS = {
  * Reminder recipients continue to come from the transaction ledger.
  */
 class CreditService {
+  // Fully unpaid till receipts have no partial-payment ledger to post to.
+  // Freeze the original basket, prices, stock and business date during collection.
+  static async counterReceipt({
+    db, license, branchId, userId, deviceId, session, registerId, number, currency, digits, confirmation,
+  }) {
+    const { localRegister } = require('../utils/register-authority');
+    const sales = db.collection('sales');
+    const identity = { license, branch_id: branchId, sales_id: number, created_by_id: userId };
+    const records = await sales.find({ $and: [session, identity] }).limit(2).toArray();
+    if (records.length !== 1) return null;
+    const [bill] = records;
+    const { SALE_STATUS } = require('../constants');
+    const total = bill.sales_total;
+    const id = String(bill._id);
+    const factor = 10 ** digits;
+    if (!Number.isSafeInteger(Math.round(total * factor)) || total <= 0 ||
+        Math.round(total * factor) / factor !== total || !bill.cashregister_id ||
+        !bill.customer_name || !ObjectId.isValid(bill.customer_id) ||
+        !bill.items?.length || bill.items.some(row => row.return || !row.item_name || !(row.item_quantity > 0)) ||
+        require('../helpers/sale-payment-summary').rows(bill).length) return null;
+    const filter = {
+      ...identity, ...localRegister, _id: bill._id, customer_id: bill.customer_id,
+      currencyCode: currency, currencyDigits: digits, updated_date: bill.updated_date,
+      cashregister_id: bill.cashregister_id, payment_pending: total, sales_total: total,
+      payment_status: 'Unpaid', partial_check: false, partial_balance: 0, payment_mode: '',
+      sale_process: 'Add', sale_method: 'Live-Order', channel: 'pos', wallet_amount: 0,
+      kitchen_required: false, was_kot_proceeded: false, table_id: { $in: ['', null] },
+      items_return_total: 0, is_deleted: { $ne: true }, external_sale: null,
+      status: { $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED] },
+      idempotency_key: /^desktop-sale-/, captain_payment_plan: null, captain_edit_token: null,
+      parked_checkout_attempt: bill.parked_checkout_attempt || null, payment_correction_pending: null, return_refund_lock: null,
+      'return_refund_transactions.0': { $exists: false }, 'payment_corrections.0': { $exists: false },
+      'paid_bill_corrections.0': { $exists: false }, 'captain_payments.0': { $exists: false },
+    };
+    const eligible = { $and: [session, filter] };
+    const Customer = require('../repositories/customer.repository');
+    if (!(await sales.findOne(eligible, { projection: { _id: 1 } })) ||
+        !(await new Customer().findById(bill.customer_id)) ||
+        await db.collection('transaction').findOne({ license, sale_id: { $in: [bill._id, id] } }))
+      return null;
+    const revision = require('crypto').createHash('sha256').update(JSON.stringify(bill)).digest('hex');
+    if (!confirmation) return {
+      id, number, revision, total, paid: 0, due: total, customer: bill.customer_name,
+      items: bill.items.map(row => ({ name: row.item_name, quantity: row.item_quantity, unit: row.item_unit })),
+    };
+    if (confirmation.id !== id || confirmation.revision !== revision || confirmation.total !== total)
+      return null;
+    const Register = require('../repositories/register.repository');
+    const now = new Date();
+    const claim = await new Register().beginParkedCheckout({
+      registerId, branchId, licenseId: license, userId, deviceId, saleId: id,
+      sourceProcess: 'Add', sourceRegisterId: bill.cashregister_id, previous: bill.parked_checkout_attempt,
+      entry: {
+        sales_id: bill._id, sale_no: number, date: now, register_amount: total,
+        register_discount: bill.discount, register_tax: bill.tax, registerItems_return_total: 0,
+        register_paymentmode: 'Cash', multi_payment: { Cash: total },
+      },
+    });
+    // A thrown write may have committed. Leave its lock for register recovery.
+    const result = await sales.updateOne(eligible, { $set: {
+      payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash', multi_payment: { Cash: total },
+      updated_date: now, updated_by_id: userId, sale_process: 'Edit', cashregister_id: registerId,
+      parked_checkout_attempt: claim.attempt,
+    } });
+    if (result.matchedCount === 0) {
+      await claim.cancel();
+      return null;
+    }
+    await claim.finish();
+    return { id, number, total };
+  }
+
   // ============================ pure ============================
 
   /** Fill {name} {due} {currency} {shop} in a reminder template. */
