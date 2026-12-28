@@ -1952,7 +1952,8 @@ const processSaleWithWalletAccess = async (
       };
     }
 
-    if (data.counter_wallet !== undefined) {
+    const reviewedWallet = data.counter_wallet !== undefined;
+    if (reviewedWallet) {
       const reviewed = data.counter_wallet;
       const tender = data.multi_payment;
       const remaining = walletPlan && currency.fromMinor(
@@ -1963,6 +1964,8 @@ const processSaleWithWalletAccess = async (
           reviewed.currency !== currencyPolicy.currencyCode || reviewed.digits !== currencyPolicy.currencyDigits ||
           reviewed.amount !== walletPlan.amount || reviewed.remaining !== remaining ||
           reviewed.available !== data.customer_current_balance ||
+          (data.cash_received !== undefined && (!remaining || !Number.isFinite(data.cash_received) ||
+            receivedMinor !== undefined || data.sale_method === 'Table-Order')) ||
           !tender || tender.Wallet !== walletPlan.amount ||
           Object.keys(tender).length !== (remaining ? 2 : 1) ||
           (remaining && tender.Cash !== remaining) || data.payment_mode !== (remaining ? 'Wallet, Cash' : 'Wallet')) {
@@ -1995,8 +1998,7 @@ const processSaleWithWalletAccess = async (
     // increase a submitted tender or rewrite an already collected payment.
     if (
       (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid') &&
-      data.wallet_check !== true &&
-      data.wallet_check !== 'true' &&
+      (reviewedWallet || (data.wallet_check !== true && data.wallet_check !== 'true')) &&
       data.multi_payment &&
       typeof data.multi_payment === 'object' &&
       Object.keys(data.multi_payment).length > 0
@@ -2037,7 +2039,7 @@ const processSaleWithWalletAccess = async (
       if (
         counter &&
         paymentStatus === 'Paid' &&
-        !partialCheck &&
+        (!partialCheck || reviewedWallet) &&
         receivedMinor === undefined &&
         data.cash_received != null &&
         data.sale_method !== 'Table-Order' &&

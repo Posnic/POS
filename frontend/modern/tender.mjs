@@ -97,7 +97,7 @@ export function saleConfirmation(t,money,{total,wallet,allocation,credit,change,
         parts.push(t('lang_modern_no_payment_due','No payment due'));
     } else {
         if(wallet) parts.push(tenderLabel(t,'Wallet')+' '+money(wallet.amount));
-        const payments=allocation ?? {Cash:wallet?.remaining ?? total};
+        const payments=allocation ?? (wallet?.remaining===0 ? {} : {Cash:wallet?.remaining ?? total});
         for(const [name,amount] of Object.entries(payments)) {
             const label=tenderLabel(t,name);
             parts.push(label+' '+money(amount));

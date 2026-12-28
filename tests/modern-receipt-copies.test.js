@@ -46,6 +46,14 @@ test('cash handover is reconciled and never counted as another payment', () => {
   const copy = (patch, rows = payments) => copyDocument({ ...paid, ...patch }, branch, rows);
   assert.deepEqual(copy({}).receipt_cash, { received: 50.25, change: 14.25 });
   assert.deepEqual(copy({}).multi_payment, payments);
+  const split = [{ method: 'Wallet', amount: 16 }, { method: 'Cash', amount: 20 }];
+  const settled = { payment_status: 'Paid', payment_pending: 0, partial_check: true, partial_balance: 36, wallet_amount: 16 };
+  assert.equal(copy(settled, split).partial_check, false);
+  assert.equal(copy({ ...settled, payment_pending: 1 }, split).partial_check, true);
+  const gross = { cash_received: 25, change_due: 5 };
+  assert.deepEqual(copy(gross, split).receipt_cash, { received: 25, change: 5 });
+  assert.equal(copy({ ...gross, payment_corrections: [{}] }, split).receipt_cash, undefined);
+  assert.equal(copy(gross, [{ method: 'Cash', amount: 16 }, split[1]]).receipt_cash, undefined);
   for (const patch of [{ cash_received: 50 }, { change_due: 14.251 }, { change_due: Infinity },
     { cash_received: '50.25' }, { payment_corrections: [{}] }, { cash_received: 36, change_due: 0 }])
     assert.equal(copy(patch).receipt_cash, undefined);

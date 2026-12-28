@@ -3107,12 +3107,13 @@ describe('SalesService', () => {
       expect(review.data.wallet).toEqual({ available: balance, amount, remaining, currency: 'INR', digits: 2 });
       const multi_payment = remaining ? { Wallet: amount, Cash: remaining } : { Wallet: amount };
       const result = await salesService.processSale({
-        ...data, counter_wallet: review.data.wallet, wallet_check: true, customer_current_balance: balance,
+        ...data, ...(remaining ? { cash_received: 200 } : {}), counter_wallet: review.data.wallet, wallet_check: true, customer_current_balance: balance,
         partial_balance: 200, partial_check: true, payment_mode: Object.keys(multi_payment).join(', '), multi_payment,
       }, '', 'Add', { ...context, reviewCounterWallet: true });
       expect(result).toMatchObject({ status: true, data: { customer_balance: balance - amount } });
       expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
         payment_status: 'Paid', wallet_amount: amount, payment_pending: 0, multi_payment,
+        ...(remaining ? { cash_received: 200, change_due: 70 } : {}),
       });
       expect(transaction.insertOne).toHaveBeenCalledTimes(1);
       expect(transaction.insertOne).toHaveBeenCalledWith(expect.objectContaining({
@@ -3120,7 +3121,7 @@ describe('SalesService', () => {
       }));
     });
 
-    test.each(['currency', 'cash', 'amount', 'permission', 'total', 'changed balance'])(
+    test.each(['currency', 'cash', 'amount', 'permission', 'total', 'changed balance', 'short cash', 'precision'])(
       'refuses a changed counter wallet %s before stock or payment', async scenario => {
         const { transaction } = walletFixture({ balance: scenario === 'changed balance' ? 69 : 70 });
         const data = makeSaleData({
@@ -3129,12 +3130,13 @@ describe('SalesService', () => {
           counter_wallet: { available: 70, amount: scenario === 'amount' ? 71 : 70, remaining: 130,
             currency: scenario === 'currency' ? 'USD' : 'INR', digits: 2 },
           multi_payment: { Wallet: 70, Cash: scenario === 'cash' ? 129 : 130 },
+          ...(scenario === 'short cash' ? { cash_received: 129 } : scenario === 'precision' ? { cash_received: 130.001 } : {}),
         });
         const result = await salesService.processSale(data, '', 'Add', makeContext({
           counterCheckout: true, reviewCounterWallet: scenario !== 'permission', branchSettings: { currency: 'INR', cash_register_enable: false },
         }));
         expect(result.status).toBe(false);
-        expect(result.message).toMatch(/wallet/i);
+        expect(result.message).toMatch(/wallet|cash received/i);
         expect(salesRepository.create).not.toHaveBeenCalled();
         expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
         expect(transaction.insertOne).not.toHaveBeenCalled();

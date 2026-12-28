@@ -204,6 +204,12 @@ function copyDocument(sale, branch, payments) {
     minor(data.round_off) + data.charges.reduce((sum, charge) => sum + minor(charge.amount), 0);
   if (total !== minor(data.items_total) ||
       payments.reduce((sum, payment) => sum + minor(payment.amount), 0) !== total) return null;
+  // A wallet debit uses the partial-payment ledger even when fully settled.
+  // The reconciled tender rows already account for the entire guest payment.
+  if (sale.payment_status === 'Paid' && sale.payment_pending === 0 && sale.partial_balance === sale.sales_total &&
+      sale.wallet_amount > 0 && payments.some(row => row.method === 'Wallet' && row.amount === sale.wallet_amount)) {
+    data.partial_check = false;
+  }
   const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
   data.receipt_date = moment(sale.date).tz(zone && moment.tz.zone(zone) ? zone : 'UTC')
     .format('DD/MM/YYYY HH:mm');
@@ -212,10 +218,11 @@ function copyDocument(sale, branch, payments) {
   // Later corrections can leave historical amounts on the saved bill.
   const exact = amount => Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * money.factor)) &&
     Math.round(amount * money.factor) / money.factor === amount;
-  if (!sale.payment_corrections?.length && payments.length === 1 && payments[0].method === 'Cash' &&
+  const cash = payments.filter(row => row.method === 'Cash');
+  if (!sale.payment_corrections?.length && cash.length === 1 &&
+      exact(cash[0].amount) && cash[0].amount > 0 &&
       exact(sale.cash_received) && exact(sale.change_due) && sale.change_due > 0 &&
-      sale.cash_received >= sale.sales_total &&
-      minor(sale.cash_received) - minor(sale.change_due) === total) {
+      minor(sale.cash_received) - minor(sale.change_due) === minor(cash[0].amount)) {
     data.receipt_cash = { received: sale.cash_received, change: sale.change_due };
   }
   data.currencyCode = sale.currencyCode;

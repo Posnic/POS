@@ -1075,7 +1075,7 @@ class SalesController extends BaseController {
         const key = req.headers?.['idempotency-key'];
         if (processValue !== 'Add' || counterCredit || !this.canReviewCounterWallet(user, context.branchSettings) ||
             !payload.customer_id || payload.sales_id || payload.source_quote_revision || payload.redeem_points ||
-            payload.tip_amount || payload.business_decision_id || payload.cash_received !== undefined ||
+            payload.tip_amount || payload.business_decision_id ||
             payload.wallet_check !== true || payload.partial_check !== true || payload.unpaid ||
             typeof key !== 'string' || key !== payload.idempotencyKey || !/^[a-f0-9-]{36}$/i.test(key)) {
           return creditRefusal(403, 'Review the customer and payment again.');

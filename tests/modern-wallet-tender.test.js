@@ -36,3 +36,11 @@ test('wallet payment keeps currency precision and journals only the reviewed spl
     assert.equal(walletPayment({}, total, wallet, currency, digits), null);
   }
 });
+
+test('wallet-only confirmation omits zero cash while split confirmations show cash and change', async () => {
+  const { saleConfirmation } = await import('../frontend/modern/tender.mjs');
+  const message = (amount, change) => saleConfirmation((key, fallback) => fallback, String,
+    { total: 200, wallet: { amount, remaining: 200 - amount }, change });
+  assert.doesNotMatch(message(200, 0), /Cash|Change to return/);
+  assert.match(message(70, 70), /Wallet 70 .*Cash 130 .*Change to return 70 .*Sale total 200/);
+});

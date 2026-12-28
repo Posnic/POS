@@ -2090,7 +2090,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
             // Cash received is gross, even when only part of the bill is cash.
             // The allocation stays net. The service computes the change.
-            const handedOver=cashEdited && !changePanel.hidden && (!allocation || allocation.Cash>0) && !wallet && !credit
+            const handedOver=cashEdited && !changePanel.hidden && (!allocation || allocation.Cash>0) && (!wallet || wallet.remaining>0) && !credit
                 ? {cash_received:amounts.parse(given.value)/scaleMoney} : {};
             const documented={...attributed,...(quote.fromQuotation?{}:notes.fields()),...handedOver};
             const forcePrint=quote.printRequested;
