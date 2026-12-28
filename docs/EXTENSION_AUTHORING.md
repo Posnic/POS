@@ -71,6 +71,8 @@ The test creates the databases, runs the worker and checks these outcomes.
 
 | Situation | Expected outcome |
 |---|---|
+| A company disconnects, reconnects with the same mapping, or a till disconnects after reservation. | Recheck the connection before sending. Release only this unsent reservation. Leave earlier uncertain exports intact. |
+| A refund or its original sale is no longer settled at the final check. | Stop before sending. Reconcile the changed source before trying again. |
 | Two tills approve the same $25 sale. One loses its reply. | One provider receipt. Both tills can reconcile it after reconnecting to the original company and mapping. |
 | A $5 refund loses its reply. Another till requests a new refund. | The new refund waits until the original $5 receipt is matched. |
 | Two separate $15 refunds compete for the remaining $20. | Only one succeeds. Total refunds are $20 and the sale has $5 remaining. |
@@ -80,6 +82,8 @@ The test creates the databases, runs the worker and checks these outcomes.
 | A writer stops after claiming an event and no receipt is visible. | Keep the event uncertain. An empty lookup never authorizes a second write. |
 | A till disconnects before it records a successful provider response. | Reject the stale local revision. Reconnect and acknowledge the original receipt. |
 | An event changes amount or a provider returns mismatched or duplicate receipts. | Hold the event for review without posting again. |
+
+The simulator checks the current till revision, company connection revision and settlement evidence again before dispatch. Only the writer that knows it has made no attempt can release its reservation. A crash or any failure once dispatch begins leaves the outcome uncertain until reconciled. A disconnect after the final check cannot recall a request already in flight. This exercise uses synthetic records and does not establish live provider behavior.
 
 Every till must supply the same stable event identity for the same business transaction. The shared journal reserves the event and refund balance together before the simulated provider write. The receipt collection allows duplicates so the test can detect accidental extra writes. A local acknowledgement uses the till revision captured before dispatch.
 

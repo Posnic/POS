@@ -21,14 +21,17 @@ function practiceOutbox(db, shop, company, readEvent) {
       { _id: key },
       {
         $set: { connected: true, item, account },
-        $inc: { revision: 1 },
+        $inc: { revision: 1, connectionRevision: 1 },
         $setOnInsert: { jobs: [] },
       },
       { upsert: true }
     );
   }
   async function disconnect() {
-    await journal.updateOne({ _id: key }, { $set: { connected: false }, $inc: { revision: 1 } });
+    await journal.updateOne(
+      { _id: key },
+      { $set: { connected: false }, $inc: { revision: 1, connectionRevision: 1 } }
+    );
   }
   async function match(job) {
     const rows = await receipts.find({ scope: key, jobId: job.jobId }).limit(2).toArray();
@@ -147,12 +150,45 @@ function practiceOutbox(db, shop, company, readEvent) {
         }
         requireDemo(amountMinor <= remaining, 'Refund exceeds the shared balance');
       }
+      const reservation = { jobId, claimRevision: current.revision + 1, posted: false };
       const claim = await journal.updateOne(expected, {
-        $push: { jobs: { jobId, document, request, posted: false } },
+        $push: { jobs: { ...reservation, document, request } },
         $inc: { revision: 1 },
       });
       if (!claim.modifiedCount) continue;
       if (simulation.stopBeforeWrite) return 'uncertain';
+      try {
+        // Evidence and consent may change while the shared reservation is made.
+        // A reconnect with the same mapping is a new authorization decision.
+        await verifyOriginal({ jobId, document, request });
+        if (saleId) {
+          const original = current.jobs.find((j) => j.jobId === saleId);
+          await verifyOriginal(original);
+          requireDemo(await match(original), 'Original sale is not confirmed');
+        }
+        const local = await till.read();
+        requireDemo(
+          !local.busy && local.revision === revision && same(local.state.company, state.company),
+          'Till disconnected or changed'
+        );
+        const live = await journal.findOne({
+          _id: key,
+          connected: true,
+          connectionRevision: current.connectionRevision,
+          item,
+          account,
+          jobs: { $elemMatch: reservation },
+        }, { projection: { _id: 1 } });
+        requireDemo(live, 'Company disconnected or mapping changed');
+      } catch (error) {
+        // Only this writer knows it has not attempted a send. Never release
+        // an earlier uncertain claim or a claim after entering provider I/O.
+        await journal.updateOne(
+          { _id: key, jobs: { $elemMatch: reservation } },
+          { $pull: { jobs: reservation }, $inc: { revision: 1 } }
+        );
+        throw error;
+      }
       // Only the winning claimant can reach this simulated provider. The
       // receipt collection deliberately has no event uniqueness constraint.
       await receipts.insertOne({

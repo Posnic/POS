@@ -390,6 +390,47 @@ test('independent till databases replay only one sale and enforce a shared refun
   assert.equal(await one.replay(c, concurrent), 'posted');
   assert.equal(await receipts.countDocuments(raceKey), 1);
 
+  // Disconnect or correct a settlement after the shared reservation,
+  // before the provider receives anything. No uncertain send has occurred.
+  const beforeSend = 'demo-before-send';
+  const beforeKey = { jobId: company + ':' + beforeSend };
+  events.set(beforeSend, {
+    ...events.get(sharedRefund), eventId: beforeSend, saleId: concurrent, amountMinor: 100,
+  });
+  await a.preview(beforeSend, 100, concurrent);
+  await a.approve(beforeSend);
+  const afterClaim = (pause) => coordinator({
+    collection(name) {
+      if (name !== 'practice_export_journal') return shared.collection(name);
+      return {
+        findOne: journal.findOne.bind(journal),
+        async updateOne(filter, change, ...args) {
+          const result = await journal.updateOne(filter, change, ...args);
+          if (result.modifiedCount && change.$push?.jobs) await pause();
+          return result;
+        },
+      };
+    },
+  });
+  for (const [pause, reason] of [
+    [() => two.disconnect(), /Company disconnected/],
+    [async () => { await two.disconnect(); await two.connect(mapping); }, /Company disconnected/],
+    [() => a.run({ type: 'disconnect' }), /Till disconnected/],
+    [() => { events.get(beforeSend).settled = false; }, /settled demo event/],
+    [() => { events.get(concurrent).settled = false; }, /settled demo event/],
+  ]) {
+    await assert.rejects(afterClaim(pause).replay(a, beforeSend), reason);
+    assert.equal(await receipts.countDocuments(beforeKey), 0);
+    assert.equal(await journal.countDocuments({ 'jobs.jobId': beforeKey.jobId }), 0);
+    assert.equal(await journal.countDocuments({ 'jobs.jobId': company + ':' + uncertain }), 1);
+    events.get(beforeSend).settled = events.get(concurrent).settled = true;
+    await two.connect(mapping);
+    await a.run({ type: 'connect', ...mapping });
+  }
+  assert.equal(await one.replay(a, beforeSend, { loseReply: true }), 'uncertain');
+  assert.equal(await two.replay(a, beforeSend), 'posted');
+  assert.equal(await receipts.countDocuments(beforeKey), 1);
+
   // Conflicting or duplicate provider evidence needs human review.
   const { _id, ...copy } = await receipts.findOne(key);
   await receipts.updateOne({ _id }, { $set: { 'provider.response.SalesReceipt.Id': 'different' } });
