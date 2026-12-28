@@ -56,7 +56,24 @@ PosnicPro.sales = {
     },
     resetOrderRequest: function () {
         PosnicPro.sales._orderRequestId = null;
+        PosnicPro.sales._submissionClock = null;
         if (PosnicPro.sales.lineEdit) PosnicPro.sales.lineEdit._priceApprovalToken = null;
+    },
+    saveSubmission: function (params) {
+        var payload = JSON.parse(params.data);
+        var scope = JSON.stringify([API_URL, PosnicPro.local.get('branch_id_set'),
+            PosnicPro.local.get('userid'), payload.idempotencyKey]);
+        var picker = $('#time-format').val();
+        var clock = PosnicPro.sales._submissionClock;
+        // A live timestamp changes on every click. Keep the first instant for
+        // this request only. The journal still compares every submitted field.
+        if (clock && clock.scope === scope && picker === clock.picker) {
+            payload.date = clock.date;
+            params.data = JSON.stringify(payload);
+        }
+        var entry = PosnicPro.sales.submissionJournal().save(payload);
+        PosnicPro.sales._submissionClock = { scope: scope, picker: picker, date: payload.date };
+        return entry;
     },
     submissionJournal: function () {
         return window.PosnicOrderJournal.create(window.localStorage, function () {
@@ -4721,7 +4738,7 @@ PosnicPro.sales.addSale = {
             PosnicPro.sales.guardDiscountApproval(params, function () {
             var savedSubmission;
             try {
-                savedSubmission = PosnicPro.sales.submissionJournal().save(JSON.parse(params.data));
+                savedSubmission = PosnicPro.sales.saveSubmission(params);
                 if (PosnicPro.orderRecovery) PosnicPro.orderRecovery.refresh();
                 if (savedSubmission.state === 'confirmed') {
                     throw new Error(PosnicPro.i18n.t('lang_submission_already_saved', 'This order was already saved. Refresh the sales list.'));
