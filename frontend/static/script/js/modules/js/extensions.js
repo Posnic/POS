@@ -136,7 +136,7 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  async function installationControls(run, marketplace, recovery, directory) {
+  async function installationControls(run, marketplace, recovery, directory, recoveryId) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
     if (run !== generation) return;
@@ -163,12 +163,12 @@
     note.setAttribute("role", "status");
     body.append(note);
     document.getElementById("extensions_content").append(section);
-    if (!state.available) {
+    if (!state.available && !recovery) {
       note.textContent =
         "Extension installation is not configured on this host. Contact your installation administrator.";
       return;
     }
-    if (state.busy) {
+    if (state.busy && !recovery) {
       note.textContent = state.pending
         ? state.pending.id +
           " " +
@@ -234,6 +234,10 @@
     var pinnedBranch = openingBranch;
     if (recovery) {
       note.textContent = "Disable a tool without deleting data or review a previous version. Complete open sales first." + (state.safeMode ? "" : " If startup fails, choose Restart without extensions.");
+      var stopOnly = !state.available || state.busy;
+      if (stopOnly) note.textContent = state.busy
+        ? "An installation is pending. Finish open sales before disabling a tool. Check Install or update before restarting."
+        : "Installation is unavailable. You can still disable a tool and retain its data.";
       var inventory = await request("/installation/recovery");
       current();
       if (!inventory.items.length) note.textContent = "No installed extensions need recovery in this shop.";
@@ -242,6 +246,8 @@
         panel.className = "border rounded p-3 mb-2";
         var title = document.createElement("strong");
         title.textContent = item.id + (item.version ? " · " + item.version : "");
+        panel.setAttribute("role", "group");
+        panel.setAttribute("aria-label", "Recovery for " + item.id);
         var message = document.createElement("p");
         message.setAttribute("role","status");
         message.textContent = item.enabled ? (state.safeMode ? "Paused · enabled on normal startup" : "Enabled") : "Disabled · data retained";
@@ -260,7 +266,7 @@
                 await request("/installation/recovery",{id:item.id,action:action});
               current();
               if (action === "disable") {
-                await PosnicPro.extensions.showDataTablePage("recovery");
+                await PosnicPro.extensions.showDataTablePage("recovery", null, item.id);
               } else if (staged.accessReview) {
                 reviewAccess(staged,panel,button);
                 button.focus();
@@ -275,8 +281,12 @@
           panel.append(button);
         }
         if (item.enabled) recoveryAction("Disable and retain data","disable");
-        else if (!state.safeMode) recoveryAction("Check for repair","repair");
-        recoveryAction("Review previous version","previous");
+        else if (!stopOnly && !state.safeMode) recoveryAction("Check for repair","repair");
+        if (!stopOnly) recoveryAction("Review previous version","previous");
+        if (item.id === recoveryId) {
+          panel.tabIndex = -1;
+          panel.focus();
+        }
       });
       return;
     }
@@ -1402,7 +1412,7 @@
         });
       } catch (_) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); /* No extension navigation when the authorised list is unavailable. */ }
     },
-    showDataTablePage: async function (selectedTab, assignmentNotice) {
+    showDataTablePage: async function (selectedTab, assignmentNotice, recoveryId) {
       var run = show("Extensions");
       var branch = String(PosnicPro.local.get("branch_id_set") || "");
       try {
@@ -1450,7 +1460,7 @@
         }
         if (recovery) {
           status("Recover installed extensions without removing shop records.");
-          await installationControls(run, false, true, data.extensions);
+          await installationControls(run, false, true, data.extensions, recoveryId);
           return;
         }
         if (marketplace) {
@@ -1481,7 +1491,13 @@
         [["","All statuses"],["enabled","Enabled"],["disabled","Disabled"],["removed","Removed"]].forEach(function (entry) {
           state.add(new Option(entry[1],entry[0]));
         });
-        if (data.extensions.length) content.append(search,state);
+        if (data.extensions.length) {
+          var filters = document.createElement("div");
+          filters.className = "d-flex flex-wrap";
+          search.classList.add("mr-2");
+          filters.append(search, state);
+          content.append(filters);
+        }
         var list = document.createElement("div");
         list.className = "row";
         content.append(list);
@@ -1519,6 +1535,49 @@
               : "Open this extension to use its tools.";
             body.append(enabled, heading, note);
             if (data.canManage) {
+              var assignment = item.assignment;
+              var required = assignment && assignment.policy === "required";
+              if (assignment) {
+                var policy = document.createElement("p");
+                policy.className = "small mt-3 mb-1 font-weight-bold";
+                policy.textContent = required ? "Required by Posnic" :
+                  assignment.policy === "assigned" ? "Assigned by shop" : "Assignment status unavailable";
+                var progress = document.createElement("p");
+                progress.className = "small mb-1";
+                progress.style.overflowWrap = "anywhere";
+                var target = assignment.version && assignment.version !== item.version
+                  ? "Version " + assignment.version + " · " : "";
+                var states = {
+                  current: "Assigned version installed",
+                  queued: "Waiting for restart",
+                  "needs-approval": "Permission review needed",
+                  unavailable: "Unavailable. Check the assignment before retrying.",
+                  quarantined: "Blocked after rollback",
+                  conflict: "Installation conflict. Review the pending changes.",
+                  expired: "Offline kit expired",
+                  refresh: "Check assignments for the latest status."
+                };
+                progress.textContent = assignment.state === "disabled"
+                  ? "Assignment retained while stopped." : target + (states[assignment.state] || states.refresh);
+                if (["unavailable","quarantined","conflict","expired"].includes(assignment.state))
+                  progress.classList.add("alert", "alert-warning", "py-2", "px-2");
+                body.append(policy, progress);
+              }
+              if (required || (assignment && assignment.policy === "unknown") || item.enabled === false) {
+                var recover = document.createElement("button");
+                recover.type = "button";
+                recover.className = "btn btn-outline-primary mt-3 mr-2";
+                recover.textContent = "Open recovery";
+                recover.setAttribute("aria-label", "Open recovery for " + item.displayName);
+                recover.onclick = function () {
+                  if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || "")) {
+                    status("The shop changed. Reopen Extensions before recovery.");
+                    return;
+                  }
+                  PosnicPro.extensions.showDataTablePage("recovery", null, item.id);
+                };
+                if (item.installed !== false) body.append(recover);
+              }
               var toggle = document.createElement("button");
               toggle.type = "button";
               toggle.className = "btn btn-light mt-3";
@@ -1543,8 +1602,7 @@
                   }
                 }
               };
-              body.append(toggle);
-              toggle.hidden = item.installed === false;
+              if (item.installed !== false && (!required || item.enabled === false)) body.append(toggle);
               var removal = document.createElement("button");
               removal.type = "button";
               removal.className = "btn btn-light mt-3 ml-2";
@@ -1566,7 +1624,7 @@
                   }
                 }
               };
-              body.append(removal);
+              if (!required || item.installed === false) body.append(removal);
               var history = document.createElement("button");
               history.type = "button";
               history.className = "btn btn-light mt-3 ml-2";
@@ -1635,14 +1693,22 @@
           request('/installation/updates').then(function (result) {
             if (run !== generation || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
             var available = (result.updates || []).filter(function (item) { return item.version; });
+            var pendingAssignments = data.extensions.filter(function (item) {
+              return item.assignment && !["current", "disabled"].includes(item.assignment.state);
+            }).length;
             updateNotice.textContent = available.length
               ? PosnicPro.i18n.t('lang_extension_updates_available', 'Updates available') + ': ' + available.length + ' '
-              : PosnicPro.i18n.t('lang_no_extension_updates_available', 'No extension updates available.');
-            if (available.length) {
+              : pendingAssignments ? "" : PosnicPro.i18n.t('lang_no_extension_updates_available', 'No extension updates available.');
+            if (pendingAssignments) {
+              updateNotice.append(pendingAssignments === 1 ? "One branch assignment needs attention." :
+                pendingAssignments + " branch assignments need attention.");
+            }
+            if (available.length || pendingAssignments) {
               var reviewUpdates = document.createElement('button');
               reviewUpdates.type = 'button';
               reviewUpdates.className = 'btn btn-primary btn-sm ml-2';
-              reviewUpdates.textContent = PosnicPro.i18n.t('lang_view_extension_updates', 'View updates');
+              reviewUpdates.textContent = pendingAssignments ? "Review assignments" :
+                PosnicPro.i18n.t('lang_view_extension_updates', 'View updates');
               reviewUpdates.onclick = function () { PosnicPro.extensions.showDataTablePage('installation'); };
               updateNotice.append(reviewUpdates);
             }

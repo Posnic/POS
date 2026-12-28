@@ -88,6 +88,49 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('only managers see the current branch policy and required packages retain emergency protection', async t => {
+  const collection = db.collection('extension_device_assignments');
+  const row = {
+    license, branch_id: branchId, extensionId: descriptor.id, mode: 'required',
+    version: '1.0.1', state: 'unavailable', packageDigest: 'e'.repeat(64),
+    releaseId: 'f'.repeat(64), accessReview: { private: true },
+  };
+  const { insertedIds } = await collection.insertMany([
+    row, { ...row, branch_id: new ObjectId(), mode: 'optional', ownerAssigned: true },
+    { ...row, license: new ObjectId(), version: '2.0.0' },
+  ]);
+  t.after(() => collection.deleteMany({ _id: { $in: Object.values(insertedIds) } }));
+  const list = async token => {
+    const response = await fetch(url.replace('/posnic.example', ''), {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).extensions[0];
+  };
+  assert.equal((await list('reader')).assignment, undefined);
+  const current = await list('owner');
+  assert.equal(current.version, descriptor.version);
+  assert.deepEqual(current.assignment, { policy: 'required', state: 'unavailable', version: '1.0.1' });
+  assert.equal((await request('/enabled', {body:{enabled:false}})).status, 409);
+  assert.equal((await request('/installed', {body:{installed:false,retainData:true}})).status, 409);
+  const update = changes => collection.updateOne({ _id: insertedIds[0] }, { $set: changes });
+  await update({ mode: 'optional', ownerAssigned: true, version: descriptor.version, state: 'installed' });
+  assert.equal((await list('owner')).assignment.state, 'refresh');
+  await update({ packageDigest: descriptor.packageDigest });
+  assert.deepEqual((await list('owner')).assignment, {
+    policy: 'assigned', state: 'current', version: descriptor.version,
+  });
+  await update({ ownerAssigned: false });
+  assert.equal((await list('owner')).assignment, undefined);
+  const original = db.collection.bind(db);
+  t.mock.method(db, 'collection', (name, ...args) => {
+    if (name === 'extension_device_assignments') throw Error('status temporarily unavailable');
+    return original(name, ...args);
+  });
+  assert.deepEqual((await list('owner')).assignment, { policy: 'unknown', state: 'refresh' });
+  assert.equal((await list('reader')).assignment, undefined);
+});
+
 test('paired assignment refresh uses the manager session and ignores requested branch overrides', async () => {
   const policy = require('../src/services/extension-device-policy');
   const endpoint = url.replace('/posnic.example','/installation/refresh-assignments');

@@ -48,6 +48,58 @@ async function visibleExtensions(req, registry = runtime) {
       enabled: !disabled.has(item.id),
       installed: !removed.has(item.id),
     }));
+  if (canManage && extensions.length) {
+    // Only expose policy for tools already visible in this branch. Keep
+    // package hashes, grant details and assignments for other tills private.
+    let assignments;
+    try {
+      assignments = await req.db
+        .collection('extension_device_assignments')
+        .find(
+          {
+            license: scope.license,
+            branch_id: scope.branchId,
+            extensionId: { $in: extensions.map((item) => item.id) },
+            $or: [{ mode: 'required' }, { ownerAssigned: true }],
+          },
+          {
+            projection: {
+              extensionId: 1,
+              mode: 1,
+              version: 1,
+              state: 1,
+              packageDigest: 1,
+              kitExpiresAt: 1,
+            },
+          }
+        )
+        .toArray();
+    } catch {
+      // A status lookup must never prevent a manager reaching Recovery.
+      // Change endpoints independently check the current policy.
+      for (const item of extensions) item.assignment = { policy: 'unknown', state: 'refresh' };
+      return { extensions, canManage };
+    }
+    const byId = new Map(assignments.map((row) => [row.extensionId, row]));
+    for (const item of extensions) {
+      const row = byId.get(item.id);
+      if (!row) continue;
+      const matches = row.packageDigest === enabled.get(item.id) && row.version === item.version;
+      let state = ['queued', 'needs-approval', 'unavailable', 'quarantined', 'conflict'].includes(
+        row.state
+      )
+        ? row.state
+        : 'refresh';
+      if (!item.installed || !item.enabled) state = 'disabled';
+      else if (matches && ['installed', 'queued'].includes(row.state)) state = 'current';
+      else if (row.kitExpiresAt && row.kitExpiresAt <= Date.now()) state = 'expired';
+      item.assignment = {
+        policy: row.mode === 'required' ? 'required' : 'assigned',
+        state,
+        ...(typeof row.version === 'string' && { version: row.version }),
+      };
+    }
+  }
   return { extensions, canManage };
 }
 

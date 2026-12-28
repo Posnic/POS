@@ -447,6 +447,13 @@ async function runJourney(t, paired = false) {
       await refresh();
       await page.getByText(/example.orders 1.0.1 · Required by Posnic · installed/).waitFor();
       await approve(assigned, otherId);
+      if (partial) {
+        await button('Recovery').click();
+        const panel = page.getByRole('group', { name: 'Recovery for ' + id });
+        await panel.getByRole('button', { name: 'Disable and retain data' }).waitFor();
+        assert.equal(await panel.getByRole('button').count(), 1);
+        assert.equal(queue.read(root).id, otherId);
+      }
       await boot([id, otherId]);
       await refresh();
       await page.getByText(/example.deliveries 1.0.1 · Assigned by shop · installed/).waitFor();
@@ -509,6 +516,41 @@ async function runJourney(t, paired = false) {
         await boot([id, otherId]);
         assert.equal(runtime.get(id).version, version);
         assert.deepEqual(await installations.findOne(key), before);
+        await button('Your extensions (2)').click();
+        const required = page.getByRole('article').filter({ hasText: 'Required by Posnic' });
+        const shop = page.getByRole('article').filter({ hasText: 'Assigned by shop' });
+        await required.getByText(/Version 1.0.2 · Unavailable/).waitFor();
+        await button('Review assignments').waitFor();
+        assert.equal(await page.getByText('No extension updates available.').count(), 0);
+        await required.getByRole('link', { name: id + ' · ' + version }).waitFor();
+        assert.equal(await required.getByRole('button', { name: /Disable|Remove/ }).count(), 0);
+        await shop.getByText('Assigned version installed').waitFor();
+        await shop.getByRole('button', { name: 'Disable ' + otherId }).waitFor();
+        if (process.env.PRINT_EVIDENCE_DIR)
+          await page.screenshot({
+            path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Installed-policy.png'),
+          });
+
+        await button('Review assignments').click();
+        await retry.waitFor();
+        await button('Your extensions (2)').click();
+        // A broken signing-key path must not hide the emergency stop.
+        queue.configuration.mock.mockImplementation(() => {
+          throw Error('missing key');
+        });
+        await required.getByRole('button', { name: 'Open recovery for ' + id }).press('Enter');
+        const recovery = page.getByRole('group', { name: 'Recovery for ' + id });
+        await recovery.waitFor();
+        assert.ok(await recovery.evaluate((node) => node === document.activeElement));
+        assert.equal(await recovery.getByRole('button').count(), 1);
+        await recovery.getByRole('button', { name: 'Disable and retain data' }).click();
+        await recovery.getByText('Disabled · data retained').waitFor();
+        assert.equal(
+          (await db.collection('extension_namespaces').findOne(key)).lifecycle.enabled,
+          false
+        );
+        assert.deepEqual(await installations.findOne(key), before);
+        queue.configuration.mock.mockImplementation(() => config);
       }
       // Stale pending assignment metadata cannot conceal damage to an installed copy.
       await db

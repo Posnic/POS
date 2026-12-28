@@ -74,6 +74,12 @@ Check the connection, then choose **Check branch assignments**. The till retries
 
 For a standalone till, **Check offline setup kit** validates the entire kit before changing an assignment. A damaged kit must be replaced even when the till already has a copy of the extension. An unchanged verified kit can reuse the staged package while it waits for approval. Review and restart for each outstanding activation.
 
+### Check an installed assignment
+
+In **Extensions → Installed**, managers can compare the running version with the version assigned to this branch. The assignment shows the last recorded delivery result. A failed update can leave the previous version running. Choose **Review assignments** to inspect delivery details before retrying. If the policy is unavailable, check again before making changes.
+
+Only central Posnic administrators can make an extension mandatory. Required extensions have no ordinary Disable or Remove action. If one disrupts sales, finish any open sale if possible, then choose **Open recovery** and **Disable and retain data**. This emergency action remains available while an update is queued or the installer cannot read its signing key. It preserves the assignment and any previously approved queue entry. Review pending work under **Install or update** before restarting.
+
 ## Recovery and limits
 
 The host checks an independent central signature, license, branch, revision, expiry, signed publisher catalogue, approved offline distribution flag, compatibility, ZIP hash, package signature and declared access. The signed inventory is checked before importing any entry. Processing is per package. A storage fault can leave a partially staged kit. Check the assignments and retry with intact files. Rechecking the same kit does not create a second installation.
