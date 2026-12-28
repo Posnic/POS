@@ -94,7 +94,6 @@ const TRACKED_FIELDS = [
   { field: 'unit', label: 'Unit', type: 'text' },
   { field: 'hsncode', label: 'HSN code', type: 'text' },
   { field: 'tax_name', label: 'Tax', type: 'text' },
-  { field: 'tax_type', label: 'Tax type', type: 'text' },
   { field: 'tax', label: 'Tax rate', type: 'percent' },
   { field: 'discount_amount', label: 'Discount amount', type: 'money' },
   { field: 'discount_percentage', label: 'Discount', type: 'percent' },
@@ -579,7 +578,12 @@ class ItemRepository extends BaseModel {
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
     const changes = [];
-    for (const { field, label, type } of TRACKED_FIELDS) {
+    // Imports replay a fixed field list. Only a reviewed tax-type change
+    // opts into the extra history entry and its retry key.
+    const fields = review?.trackTaxType
+      ? [...TRACKED_FIELDS, { field: 'tax_type', label: 'Tax type', type: 'text' }]
+      : TRACKED_FIELDS;
+    for (const { field, label, type } of fields) {
       if (newDoc[field] === undefined) continue; // not being set - not a change
       if (type === 'text') {
         const oldV = textVal(oldDoc[field]);

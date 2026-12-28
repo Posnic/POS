@@ -519,7 +519,11 @@ async function confirm(
       undefined,
       // Tax type, name and rate have separate history rows. Reuse the repository's
       // per-field retry keys so recovery cannot duplicate either entry.
-      { importStamp: 'item-tax-' + _id, at: row.appliedAt ?? verified.updated_date }
+      {
+        trackTaxType: !!op.mode,
+        importStamp: 'item-tax-' + _id,
+        at: row.appliedAt ?? verified.updated_date,
+      }
     );
   } catch {
     data.answer += ' The item history entry could not be recorded.';
