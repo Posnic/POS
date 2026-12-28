@@ -30,6 +30,18 @@ The practice page uses the host’s isolated extension frame. It needs both stat
 1. Use a development setup with Chromium available to Playwright and a local MongoDB binary configured through MONGOMS_SYSTEM_BINARY. The integration test serves a temporary API on loopback and uses a disposable database.
 2. In the practice page connect the demo company and preview the $25 paid sale. Check the demo item and account before choosing **Approve export**.
 3. Try **Simulate offline**. Confirm the job stays queued. Choose **Simulate lost reply**, disconnect and reconnect. Use **Reconcile** to match the original receipt. Refunds require a confirmed sale and the original mappings.
-4. Preview and approve the $5 refund. Two sessions with the same branch revision try to post it. Only one write should commit. Refresh the other session and check for $20 net, two posted receipts and no pending jobs. Revoking consent blocks further state reads.
+4. Preview and approve a $5 refund. Choose **Simulate timeout before posting**. The original sale reserves $5 and no receipt is created. Choose **Reconcile**. Only a confirmed rejection by the simulator returns the export to review. Approve the same event again.
+5. Have two sessions try to post that refund from the same revision. One write should commit. Refresh the other session. Expect $20 net, $20 available for further refunds and two posted receipts.
+6. Preview a second $5 refund. Approve it, simulate a lost reply and reconcile from the second session. Expect three distinct receipts, $15 net and $15 still refundable. No second refund can start while the first remains uncertain. Revoking consent blocks further state reads.
+
+### How the practice simulator resolves an uncertain export
+
+| Evidence for the same company and event | Result |
+|---|---|
+| One matching receipt, including the amount, currency, document type, item, account and original sale reference | Mark it posted without another write. |
+| No receipt and a separate confirmation that the simulator never accepted the export | Return the original event to preview and require new manager approval. |
+| No receipt with an unknown outcome, conflicting details or duplicate receipts | Leave the job on hold. Do not submit another export. |
+
+The simulator can distinguish non-acceptance because it controls both sides of the exercise. Do not infer non-acceptance from a timeout or an empty search in a real provider.
 
 The simulator coordinates browser sessions through one branch database. Separate offline databases still need a shared outbox and remote reconciliation. The fixture uses no real sales, OAuth or Intuit requests. Before any sandbox pilot, implement per-company authorization and revocation, protected token storage, verified source events, provider-specific mapping, remote receipt matching and testing of tax, rounding and expired consent. Keep production endpoints disabled.

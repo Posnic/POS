@@ -44,7 +44,17 @@ async function refresh(input, message) {
   get('message').textContent = input ? 'Checking the branch revision…' : 'Reading branch records…';
   document.querySelectorAll('button').forEach((b) => (b.disabled = true));
   try {
-    if (input) await request('command', input);
+    if (input) {
+      const result = await request('command', input);
+      if (result.needsApproval)
+        message =
+          'The simulator confirmed it did not accept this export. Review and approve it again.';
+      else if (result.unresolved)
+        message =
+          'No matching receipt yet. Keep this export on hold until the outcome is confirmed.';
+      else if (result.conflict)
+        message = 'Receipt details conflict. Check the practice records before continuing.';
+    }
     const { namespace, capabilities } = await request('bootstrap');
     render(namespace, capabilities.permissions);
     get('message').textContent = namespace.busy
@@ -147,6 +157,14 @@ function render({ state, revision, busy: locked }, rights) {
     );
   get('rows').replaceChildren();
   if (!jobs.length) get('rows').append(node('p', 'No receipts in this practice company.'));
+  const refundsBySale = new Map();
+  for (const job of jobs) {
+    if (!job.document.saleId) continue;
+    const group = refundsBySale.get(job.document.saleId) || { reserved: 0, pending: false };
+    group.reserved += job.document.amountMinor;
+    if (job.status !== 'posted') group.pending = true;
+    refundsBySale.set(job.document.saleId, group);
+  }
   for (const job of jobs.reverse()) {
     const doc = job.document;
     const eventId = job.jobId.slice(prefix.length);
@@ -188,6 +206,12 @@ function render({ state, revision, busy: locked }, rights) {
         { ...flush, simulateLostReply: true },
         'Response lost. Reconcile before retrying.'
       );
+      action(
+        buttons,
+        'Simulate timeout before posting',
+        { ...flush, simulateBeforeWrite: true },
+        'No reply. Reconcile before retrying.'
+      );
       action(buttons, 'Post to simulator', flush, 'Posted to the practice company.', true);
     }
     if (manage && job.status === 'uncertain')
@@ -198,12 +222,16 @@ function render({ state, revision, busy: locked }, rights) {
         'Matched the existing receipt. No duplicate posted.',
         true
       );
+    const related = refundsBySale.get(job.jobId);
+    const remaining = doc.amountMinor - (related?.reserved || 0);
+    if (job.status === 'posted' && doc.kind === 'SalesReceipt')
+      detail.append(node('p', 'Available to refund · ' + usd(remaining)));
     if (
       write &&
       job.status === 'posted' &&
       doc.kind === 'SalesReceipt' &&
-      doc.amountMinor >= 500 &&
-      !jobs.some((j) => j.document.saleId === job.jobId)
+      remaining >= 500 &&
+      !related?.pending
     )
       action(
         buttons,

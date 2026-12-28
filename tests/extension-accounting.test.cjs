@@ -73,6 +73,20 @@ test('build, verify and run the accounting sample without external access', asyn
     cents: 300,
   };
   await assert.rejects(run('preview', earlyRefund), /demo company/);
+  const saved = structuredClone(state);
+  for (const receipts of [
+    [],
+    [...saved.receipts, ...saved.receipts],
+    [{ ...saved.receipts[0], document: { ...saved.receipts[0].document, amountMinor: 499 } }],
+  ]) {
+    state = structuredClone({ ...saved, receipts });
+    const result = await run('flush', { online: true });
+    assert.equal(receipts.length ? result.conflict : result.unresolved, true);
+    assert.equal(state.jobs[0].status, 'uncertain');
+    assert.deepEqual(state.receipts, receipts);
+    await assert.rejects(run('approve', { confirmed: true }), /demo company/);
+  }
+  state = saved;
   await run('disconnect');
   await assert.rejects(run('flush', { online: true }), /demo company/);
   await run('connect', { ...connection, company: 'demo-other' });
@@ -86,7 +100,24 @@ test('build, verify and run the accounting sample without external access', asyn
   await run('preview', refund);
   await assert.rejects(run('preview', { ...refund, eventId: 'demo-more' }), /demo company/);
   await run('approve', { eventId: refund.eventId, confirmed: true });
-  for (let i = 0; i < 2; i++) await run('flush', { eventId: refund.eventId, online: true });
+  const sendRefund = { eventId: refund.eventId, online: true };
+  assert.equal((await run('flush', { ...sendRefund, simulateBeforeWrite: true })).uncertain, true);
+  assert.equal(state.receipts.length, 1);
+  await assert.rejects(
+    run('preview', { ...refund, eventId: 'demo-extra', cents: 100 }),
+    /demo company/
+  );
+  assert.equal((await run('flush', sendRefund)).needsApproval, true);
+  await assert.rejects(run('flush', sendRefund), /demo company/);
+  await run('approve', { eventId: refund.eventId, confirmed: true });
+  assert.equal((await run('flush', { ...sendRefund, simulateLostReply: true })).uncertain, true);
+  assert.equal((await run('flush', sendRefund)).reconciled, true);
+  await run('flush', sendRefund);
+  await assert.rejects(
+    run('preview', { ...refund, eventId: 'demo-extra', cents: 201 }),
+    /demo company/
+  );
+  await run('preview', { ...refund, eventId: 'demo-extra', cents: 200 });
   assert.deepEqual(
     state.receipts.map((r) => r.document.kind),
     ['SalesReceipt', 'RefundReceipt']
@@ -252,6 +283,16 @@ test('two tills review the same synthetic company through the signed frame and d
   await a.click('Reconcile', 'Matched the existing receipt. No duplicate posted.');
   await a.click('Preview refund · $5.00', 'Review the refund against its original sale.');
   await a.click('Approve export', 'Approved. The receipt is queued.');
+  await a.click('Simulate timeout before posting', 'No reply. Reconcile before retrying.');
+  assert.equal((await read()).state.receipts.length, 1);
+  assert.equal(await a.button('Post to simulator').count(), 0);
+  assert.equal(await a.button('Preview refund · $5.00').count(), 0);
+  await a.click(
+    'Reconcile',
+    'The simulator confirmed it did not accept this export. Review and approve it again.'
+  );
+  assert.equal((await read()).state.receipts.length, 1);
+  await a.click('Approve export', 'Approved. The receipt is queued.');
   const b = await till({ ...actor, userId: new ObjectId() });
   await b.button('Post to simulator').waitFor();
   await Promise.all([a.button('Post to simulator').click(), b.button('Post to simulator').click()]);
@@ -273,17 +314,39 @@ test('two tills review the same synthetic company through the signed frame and d
   );
   const final = await read();
   assert.equal(final.state.receipts.length, 2);
-  assert.equal(final.revision, 11);
+  assert.equal(final.revision, 14);
   assert.equal(
     (await readNamespace(db, { ...scope, branchId: new ObjectId() }, descriptor, actor)).state.jobs
       .length,
     0
   );
   await a.click('Refresh', '$20.00');
+  await a.frame.getByText('Available to refund · $20.00').waitFor();
+  await a.button('Preview refund · $5.00').waitFor();
   if (process.env.PRINT_EVIDENCE_DIR)
     await a.page.screenshot({
       path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-accounting.png'),
     });
+  await a.click('Preview refund · $5.00', 'Review the refund against its original sale.');
+  await a.click('Approve export', 'Approved. The receipt is queued.');
+  await a.click('Simulate lost reply', 'Response lost. Reconcile before retrying.');
+  assert.equal(await a.button('Preview refund · $5.00').count(), 0);
+  await a.frame.getByText('Available to refund · $15.00').waitFor();
+  assert.equal((await read()).state.receipts.length, 3);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await a.page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-refund-hold.png'),
+    });
+  await b.click('Refresh', 'Refund · $5.00 · Check receipt before retrying');
+  await b.click('Reconcile', 'Matched the existing receipt. No duplicate posted.');
+  await b.frame.getByText('$15.00', { exact: true }).waitFor();
+  const settled = await read();
+  assert.equal(settled.revision, 18);
+  assert.equal(settled.state.receipts.length, 3);
+  assert.equal(new Set(settled.state.receipts.map((r) => r.jobId)).size, 3);
+  assert.ok(settled.state.jobs.every((j) => j.status === 'posted'));
+  for (const refund of settled.state.receipts.slice(1))
+    assert.equal(refund.document.saleId, settled.state.receipts[0].jobId);
   await db
     .collection('extension_installations')
     .updateOne({ extensionId: descriptor.id }, { $set: { 'accessConsent.revoked': true } });
