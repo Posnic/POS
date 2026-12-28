@@ -520,6 +520,7 @@ function isTenderCollection(question) {
 function intentFrom(question) {
   if (require('./ai-assist-team-metrics').cashierMetric(question)) return 'cashier_comparison';
   if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
+  if (reportLanguage.zeroTaxSales(question)) return 'zero_tax_sales';
   if (collectedTaxRequest(question)) return 'tax';
   const reorder = require('./ask-posnic-reorder.service');
   if (reorder.outletForecast(question) || reorder.productRequest(question))
