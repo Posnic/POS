@@ -12317,7 +12317,6 @@ $(document).ready(function () {
     // local blob) and on cross-tab storage writes, so no refresh needed.
     PosnicPro.sales.applyQuickSaleGate();
     $(window).on('hashchange storage', PosnicPro.sales.applyQuickSaleGate);
-    PosnicPro.sales.loadCatTiles();
 });
 PosnicPro.sales.defaultDenominations = function () {
     return PosnicPro.currencyDenominations(PosnicPro.local.get('currencySign'));
@@ -12782,10 +12781,17 @@ PosnicPro.autoTile = function (name) {
    which beats the category's, which beats the name-hash dressing. */
 PosnicPro.sales._catTiles = {};
 PosnicPro.sales.loadCatTiles = function () {
+    // Decorative category metadata requires category read access. Wait for
+    // the dashboard permissions response, and discard stale branch results.
+    var cache = PosnicPro.sales._catTiles = {};
+    var branch = PosnicPro.local.get('branch_id_set');
+    if (!branch || (!PosnicPro.authority.moduleAdmin(PosnicPro.local.get('usertype')) &&
+        !PosnicPro.checkAccess('category', 'read'))) return;
     PosnicPro.get({
         url: 'categories',
-        data: { page: 1, limit: 200, branch_id: PosnicPro.local.get('branch_id_set') }
+        data: { page: 1, limit: 200, branch_id: branch }
     }, function (r) {
+        if (cache !== PosnicPro.sales._catTiles || branch !== PosnicPro.local.get('branch_id_set')) return;
         var rows = (r && r.data && (r.data.list || r.data)) || [];
         if (!rows.forEach) { rows = []; }
         var map = {};

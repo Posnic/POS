@@ -1011,6 +1011,7 @@
                                         if (!response || response.type !== 'success' || !response.data) return;
                                         PosnicPro.userACL = response.data;
                                         PosnicPro.ACLApplyForAll();
+                                        if (PosnicPro.sales?.loadCatTiles) PosnicPro.sales.loadCatTiles();
                                         $(function () {
                                             PosnicPro.stocklogs.viewLowStockDashboard();
                                             PosnicPro.settings.viewSettings(PosnicPro.local.get('branch_id_set'));

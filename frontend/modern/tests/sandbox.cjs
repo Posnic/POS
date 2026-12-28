@@ -102,6 +102,17 @@ async function run(){
         if(large)await require('./catalogue.cjs').seed(fixture.db);
         browser=await puppeteer.launch({headless:true});
         page=await browser.newPage();
+        const tileRequests=[];
+        if(process.argv.includes('--checkout-entry')){
+            const bakery=await fixture.db.collection('branches').findOne({branch_name:'Test Bakery'});
+            const category=await fixture.db.collection('categories').updateOne(
+                {name:'Food',license:bakery.license},{$set:{branch_id:bakery._id,tile_color:'#215846'}});
+            assert.equal(category.matchedCount,1);
+            page.on('response',response=>{
+                const url=new URL(response.url());
+                if(url.pathname==='/categories' && url.searchParams.get('limit')==='200')tileRequests.push(response.status());
+            });
+        }
         page.setDefaultTimeout(60000);
         const errors=[];
         page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
@@ -132,7 +143,13 @@ async function run(){
         if(process.argv.includes('--receipt-currencies'))return await require('./receipt-currencies.cjs')(page,fixture);
         if(process.argv.includes('--checkout-entry')){
             await page.waitForFunction(()=>location.hash==='#/dashboard');
-            return await require('./checkout-entry.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
+            await require('./checkout-entry.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
+            const denied=process.argv.includes('--no-customers');
+            assert.deepEqual(tileRequests,denied?[]:[200]);
+            const inherited=await page.evaluate(()=>Object.values(PosnicPro.sales._catTiles).some(tile=>tile.color==='#215846'));
+            assert.equal(inherited,!denied);
+            console.log('Category tile responses',tileRequests,'inherited',inherited);
+            return;
         }
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
