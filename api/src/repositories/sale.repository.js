@@ -4827,6 +4827,8 @@ class SalesRepository {
 
   async returnSalesOrder(payload = {}, { SaleModel, deviceId } = {}) {
     let returnLockContext = null;
+    const incompleteRefund =
+      'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
       const { salesCollection, saleObjectId, licenseFilter, signature, token } = returnLockContext;
@@ -4901,6 +4903,9 @@ class SalesRepository {
           message: 'Sale not found',
         };
       }
+
+      if (saleDocument.refund_reconciliation_pending)
+        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
 
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
@@ -4977,12 +4982,12 @@ class SalesRepository {
           _id: saleObjectId,
           ...licenseFilter,
           payment_correction_pending: { $exists: false },
+          refund_reconciliation_pending: { $exists: false },
           $and: [
             {
               $or: [
                 { return_refund_lock: { $exists: false } },
                 { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
-                { 'return_refund_lock.signature': returnSignature },
               ],
             },
             {
@@ -5409,6 +5414,8 @@ class SalesRepository {
             actor: BaseModel.loggedUser,
             device: deviceId,
             invoice: saleDocument,
+            lockToken,
+            returnObjId,
             returnId,
             amount: itemsReturnData.returnArray.itemsTotalAmount,
             digits: currencyDigits,
@@ -5416,44 +5423,57 @@ class SalesRepository {
           },
           {}
         ));
-      const pushReturnResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-        },
-        require('../services/business-item-origin').withOriginalItemFacts(
-          saleDocument,
+      // The invoice and the inventory marker must become visible together.
+      // A lost reply may mean this write committed. Never advise a blind retry.
+      const pushReturnResult = await salesCollection
+        .updateOne(
           {
-            ...(saleDocument.salesperson_credit &&
-            !saleDocument.salesperson_origin &&
-            !saleDocument.items_return?.length
-              ? {
-                  $set: {
-                    salesperson_origin: require('../services/sales-team-report').original(
-                      saleDocument
-                    ),
-                  },
-                }
-              : {}),
-            $push: {
-              items_return: itemsReturnData,
-              return_refund_transactions: {
-                signature: returnSignature,
-                return_obj_id: returnObjId,
-                return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, currencyDigits),
-                item_count: itemsReturn.length,
-                created_at: now,
-                ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
-                created_by: BaseModel.loggedUser || null,
-                created_by_name: BaseModel.loggedUserName || 'System',
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+          },
+          require('../services/business-item-origin').withOriginalItemFacts(
+            saleDocument,
+            {
+              $set: {
+                refund_reconciliation_pending: { return_id: returnId, started_at: now },
+                ...(saleDocument.salesperson_credit &&
+                !saleDocument.salesperson_origin &&
+                !saleDocument.items_return?.length
+                  ? {
+                      salesperson_origin: require('../services/sales-team-report').original(
+                        saleDocument
+                      ),
+                    }
+                  : {}),
+              },
+              $push: {
+                items_return: itemsReturnData,
+                return_refund_transactions: {
+                  signature: returnSignature,
+                  return_obj_id: returnObjId,
+                  return_id: itemsReturnData.returnArray.returnId,
+                  amount: round(returnItemsTotalAmount, currencyDigits),
+                  item_count: itemsReturn.length,
+                  created_at: now,
+                  ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+                  created_by: BaseModel.loggedUser || null,
+                  created_by_name: BaseModel.loggedUserName || 'System',
+                },
               },
             },
-          },
-          now
+            now
+          )
         )
-      );
+        .catch((cause) => {
+          throw Object.assign(
+            new Error(
+              'Refund could not be confirmed. Check the receipt and register before retrying.',
+              { cause }
+            ),
+            { status: 409 }
+          );
+        });
 
       if (!pushReturnResult.modifiedCount) {
         if (drawer) await drawer.cancel();
@@ -5507,7 +5527,12 @@ class SalesRepository {
           if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
             const countStr = String(itemQty);
 
-            await stockLogsRepository.createStockLog({
+            const restored = await itemsCollection.updateOne(
+              { ...itemFilter, available_quantity: itemDoc.available_quantity ?? null },
+              { $set: { available_quantity: closingBalance, updated_date: now } }
+            );
+            if (!restored.matchedCount) throw new Error(incompleteRefund);
+            const logged = await stockLogsRepository.createStockLog({
               stocklog: true,
               branch_id: branchId,
               view_item_id: itemObjectId,
@@ -5525,16 +5550,11 @@ class SalesRepository {
               changed_by: BaseModel.loggedUserName || 'System',
             });
 
-            await itemsCollection.updateOne(itemFilter, {
-              $set: {
-                available_quantity: closingBalance,
-                updated_date: now,
-              },
-            });
+            if (!logged?.status) throw new Error(incompleteRefund);
           }
         }
       } catch (e) {
-        console.error('Error updating stock for return sale:', e);
+        throw Object.assign(new Error(incompleteRefund, { cause: e }), { status: 409 });
       }
 
       try {
@@ -5823,8 +5843,10 @@ class SalesRepository {
             ...licenseFilter,
             'return_refund_lock.token': lockToken,
             'return_refund_transactions.return_obj_id': returnObjId,
+            'refund_reconciliation_pending.return_id': returnId,
           },
           {
+            $unset: { refund_reconciliation_pending: 1 },
             $set: {
               ...updateData,
               ...(drawer

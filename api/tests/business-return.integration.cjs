@@ -41,6 +41,7 @@ async function returned({
   unitConversion,
   submittedReturnUnit,
   returnDays,
+  interrupted = false,
 } = {}) {
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -128,7 +129,7 @@ async function returned({
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
   );
-  assert.equal(result.status, returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
+  assert.equal(result.status, !interrupted && returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
   const stored = await db.collection('sales').findOne({ _id: saleId });
   return {
     result,
@@ -367,3 +368,85 @@ test('configured return cutoff refuses an old invoice before stock or refund wri
   assert.equal(outcome.stored.return_refund_lock, undefined);
   assert.equal(outcome.stored.return_refund_transactions, undefined);
 });
+
+for (const stage of ['invoice', 'invoice reply', 'stock', 'drawer', 'acknowledgement']) {
+  test('standalone refund interruption at ' + stage, async (t) => {
+    const proto = require('mongodb').Collection.prototype;
+    const write = proto.updateOne;
+    let injected = false, activeChecked = false;
+    t.after(() => { proto.updateOne = write; });
+    proto.updateOne = async function (filter, update, ...args) {
+      const target = this.collectionName === 'sales' && update.$push?.return_refund_transactions
+        ? 'invoice' : this.collectionName === 'items' ? 'stock'
+        : this.collectionName === 'cashregister' && update.$push?.refund_postings
+          ? 'drawer' : null;
+      if (!injected && (stage === target || (stage === 'invoice reply' && target === 'invoice') || (stage === 'acknowledgement' && target === 'drawer'))) {
+        injected = true;
+        if (target === 'invoice') {
+          const registers = db.collection('cashregister');
+          const session = await registers.findOne({ 'refund_locks.invoice_id':filter._id });
+          const active = await require('../src/services/business-return-register').recoverRefund(
+            {registers, sales:this}, session, session.refund_locks[0], BaseModel.loggedUser, 'Writer active');
+          assert.equal(active, false);
+          assert.equal((await registers.findOne({_id:session._id})).refund_locks.length,1);
+          activeChecked = true;
+        }
+        if (stage === 'acknowledgement' || stage === 'invoice reply') await write.call(this, filter, update, ...args);
+        throw Error('Synthetic interruption at ' + stage);
+      }
+      return write.call(this, filter, update, ...args);
+    };
+    const f = await returned({ registerMode: 'valid', interrupted: true,
+      unitConversion: { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 100 } });
+    proto.updateOne = write;
+    assert.ok(injected);
+    if (stage.startsWith('invoice')) assert.ok(activeChecked);
+    const registers = db.collection('cashregister');
+    const key = { _id: new ObjectId(f.registerId) };
+    const read = () => registers.findOne(key);
+    const repo = new (require('../src/repositories/register.repository'))({
+      branchId: BaseModel.currentBranch, licenseId: BaseModel.license,
+      user: { _id: BaseModel.loggedUser, usertype: 'cashier' },
+      getCollection: async name => db.collection(name),
+    });
+    const close = () => repo.registercloseUpdate({
+      cash_register_id: f.registerId, lock_device_id: 'refund-till', closing_reason: 'Synthetic recovery'
+    });
+    if (stage === 'invoice') {
+      assert.equal(f.stored.items_return.length, 0);
+      assert.equal(f.item.available_quantity, 10);
+      assert.equal((await close()).status, false);
+      const row = await read();
+      assert.equal(row.refund_locks.length, 0);
+      assert.equal(row.refund_cancellations.length, 1);
+      assert.equal(row.register_sales?.length || 0, 0);
+      assert.equal((await close()).data.closing_expected, 0);
+      return;
+    }
+    assert.equal(f.stored.items_return.length, 1);
+    assert.equal(f.stored.return_refund_transactions.length, 1);
+    assert.equal(f.result.statusCode, 409);
+    if (stage === 'stock' || stage === 'invoice reply') {
+      assert.equal(f.item.available_quantity, 10);
+      const repeat = await repository.returnSalesOrder({sales_id:String(f.stored._id), items_return:f.stored.items, return_register_id:f.registerId}, {deviceId:'refund-till'});
+      assert.equal(repeat.statusCode,409);
+      assert.match(repeat.message,/unfinished refund/);
+      assert.ok(f.stored.refund_reconciliation_pending);
+      assert.equal((await close()).status, false);
+      assert.equal((await read()).register_status, 'Opened');
+      assert.equal((await read()).refund_locks.length, 1);
+      return;
+    }
+    assert.equal(f.item.available_quantity, 10.3048);
+    if (stage === 'drawer') {
+      assert.equal((await close()).status, false);
+      assert.equal((await read()).register_status, 'Opened');
+    }
+    const row = await read();
+    assert.equal(row.refund_locks.length, 0);
+    assert.equal(row.refund_postings.length, 1);
+    assert.equal(row.register_sales.length, 1);
+    assert.equal(row.register_sales[0].register_amount, -100);
+    assert.equal((await close()).data.closing_expected, -100);
+  });
+}
