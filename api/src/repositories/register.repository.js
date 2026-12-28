@@ -46,13 +46,26 @@ class RegisterRepository {
     );
   }
 
-  async drawerEnabled(branchId, license, registerId) {
+  async drawerEnabled(branchId, license, registerId, money) {
     const branches = await this.model.getCollection('branches');
     const branch = await branches.findOne(
       { _id: branchId, license },
-      { projection: { register: 1, cash_register_enable: 1 } }
+      {
+        projection: {
+          register: 1,
+          cash_register_enable: 1,
+          currencyCode: 1,
+          currencyDigits: 1,
+          currency_code: 1,
+          currency_digits: 1,
+          currency: 1,
+          currency_type: 1,
+          currency_text: 1,
+        },
+      }
     );
     if (!branch || branch.cash_register_enable === false) return false;
+    if (money) Object.assign(money, require('../utils/currency').policy(branch));
     // Older outlets can predate the register list. An explicit list is authoritative.
     return (
       branch.register == null ||
@@ -687,7 +700,8 @@ class RegisterRepository {
 
       if (isReplica(document))
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
-      if (!(await this.drawerEnabled(branchIdToSave, licenseToSave, registerId)))
+      const currency = {};
+      if (!(await this.drawerEnabled(branchIdToSave, licenseToSave, registerId, currency)))
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
 
       if (document) {
@@ -773,13 +787,45 @@ class RegisterRepository {
         };
       }
 
+      const { currencyCode, currencyDigits } = currency;
+      const { toMinor, fromMinor } = require('../utils/currency');
+      // Opening cash is a physical count. Reject precision loss instead of
+      // rounding a different amount into the till's permanent opening balance.
+      const raw = data.opening_float ?? 0;
+      const text = String(raw).trim();
+      const invalid = {
+        status: false,
+        statusCode: 400,
+        message: ERROR_MESSAGES.NOT_VALID_INPUT,
+        data: { field: 'opening_float', digits: currencyDigits },
+      };
+      if (
+        !['number', 'string'].includes(typeof raw) ||
+        text.length > 32 ||
+        !/^(?:\d+|\d*\.\d+)$/.test(text)
+      )
+        return invalid;
+      const normalized = text.replace(/^\./, '0.');
+      const fraction = normalized.split('.')[1] || '';
+      if (fraction.length > currencyDigits && !/^0+\.0+$/.test(normalized)) return invalid;
+      const money = { currencyCode, currencyDigits };
+      let opening;
+      try {
+        const units = toMinor(normalized, money);
+        opening = fromMinor(units, money);
+        if (toMinor(opening, money) !== units) return invalid;
+      } catch {
+        return invalid;
+      }
       const registerCollectionData = {
         register_name: (data.register_name || '').trim(),
         register_id: registerId,
         date: new Date(),
         branch_id: branchIdToSave,
         branch_name: this.model.branchName || BaseModel.currentBranchName || '',
-        opening_float: parseFloat(data.opening_float) || 0,
+        opening_float: opening,
+        currencyCode,
+        currencyDigits,
         register_status: REGISTER_STATUS.OPENED,
         register_opendate: new Date(),
         register_closedate: '',
@@ -836,12 +882,7 @@ class RegisterRepository {
         updateFields.register_name = data.register_name.trim();
       }
 
-      if (data.opening_float !== undefined) {
-        const opening = parseFloat(data.opening_float);
-        if (!Number.isNaN(opening)) {
-          updateFields.opening_float = opening;
-        }
-      }
+      // Opening cash is immutable. Use a journal entry for subsequent movements.
 
       if (data.payment_note !== undefined) {
         updateFields.payment_note = (data.payment_note || '').toString();

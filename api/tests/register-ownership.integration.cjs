@@ -51,6 +51,34 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
     assert.equal((await open(new ObjectId(), 'denied')).statusCode, 403);
     assert.equal(await shifts.countDocuments(), 0);
   });
+  await t.test('opening cash follows outlet precision and cannot be overwritten', async () => {
+    for (const [currencyCode, currencyDigits, valid, invalid] of [
+      ['JPY', 0, '0', '0.01'], ['USD', 2, '1.25', '1.251'], ['KWD', 3, '1.005', '1.0051'],
+    ]) {
+      const id = new ObjectId();
+      await users.updateOne({ _id: actor }, { $push: { registers: id } });
+      await branches.updateOne({ _id: branchId }, { $set: { currencyCode, currencyDigits } });
+      const start = opening_float => repo.registeraddInsert({
+        register_Id: String(id), opening_float, lock_device_id: 'precision',
+      });
+      for (const value of [invalid, '-5', '10x']) assert.equal((await start(value)).statusCode, 400);
+      const opened = await start(valid);
+      assert.equal(opened.status, true);
+      assert.equal((await start('900')).data, opened.data);
+      const key = { _id: new ObjectId(opened.data) };
+      const fields = { cash_register_id: opened.data, lock_device_id: 'precision' };
+      assert.equal((await repo.registerUpdateList({ ...fields, opening_float: '900' })).status, false);
+      const row = await shifts.findOne(key);
+      assert.equal(row.opening_float, Number(valid));
+      assert.equal(row.currencyDigits, currencyDigits);
+      const closed = await repo.registercloseUpdate(fields);
+      assert.equal(closed.data.closing_expected, Number(valid));
+      // The ownership fixtures below independently assert the total collection size.
+      assert.equal((await shifts.deleteOne({ ...key, register_status: 'Closed', register_id: id })).deletedCount, 1);
+    }
+    await branches.updateOne({ _id: branchId }, { $unset: { currencyCode: '', currencyDigits: '' } });
+    await users.updateOne({ _id: actor }, { $set: { registers: [register] } });
+  });
   const first = await open(register, 'one');
   assert.equal(first.status, true);
   const key = { _id: new ObjectId(first.data) };

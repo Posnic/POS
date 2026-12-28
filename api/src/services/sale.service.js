@@ -1442,7 +1442,9 @@ const processSale = async (
         status: false,
         accessRejected: true,
         data: { code: 'register_unavailable' },
-        message: 'Open or resume a register at this outlet before taking payment.',
+        message: context.outletUnavailable
+          ? 'Could not verify outlet settings. Check the connection and retry.'
+          : 'Open or resume a register at this outlet before taking payment.',
       };
     }
 
