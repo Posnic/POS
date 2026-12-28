@@ -49797,6 +49797,44 @@ test('receipt lines preserve older field names, fractional quantities and saved 
   if(process.env.RECEIPT_LINES_PROOF)fs.writeFileSync(process.env.RECEIPT_LINES_PROOF,JSON.stringify({latest:lines,exported:page.rows[0].items,receiptTotal:page.rows[0].amount},null,2));
 });
 
+test('stock ambiguities offer relevant reports without claiming a movement or a cash adjustment',async t=>{
+  const users=db.collection('users');
+  const original=await users.findOneAndUpdate({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+  t.after(()=>users.updateOne({_id:owner},{$set:{access:original.access}}));
+  const restricted=await post('ask',{question:'What needs topping up?'},{bearer:staffToken});
+  assert.ok(!restricted.suggestions?.includes("Show today's cash balance"));
+  await item('SHORT',{available_quantity:-2});
+  const top=await ask('What do I need to top up?');
+  assert.match(top.answer,/stock.*cash/i);
+  assert.deepEqual(top.suggestions,['Show low stock',"Show today's cash balance"]);
+  const trend=await ask('Which items have gone negative?');
+  assert.match(trend.answer,/Inventory logs/);
+  assert.deepEqual(trend.suggestions,['Find products with negative inventory']);
+  for(const [r,n,intent] of [[top,0,'low_stock'],[top,1,'cash_balance'],[trend,0,'negative_stock']]){
+    const report=await post('ask',{question:r.suggestions[n],conversation_id:r.conversation_id});
+    assert.equal(report.intent,intent,report.answer);
+    assert.ok(!report.action&&!report.proposal);
+  }
+});
+
+test('unverified inventory access explains each balance without a signup offer or reported figures',async()=>{
+  cloud=false;subscriptionState='unknown';
+  await item('PRIVATE-ITEM',{available_quantity:-123});
+  for(const [question,expected] of [
+    ['Anything sold out?',/at 0 or below/],
+    ['Items with zero balance in stock',/exactly 0/],
+    ['Any stock in minus?',/below 0/],
+    ['Anything getting low?',/alert levels/],
+    ['How much is sitting on the shelves at cost?',/positive quantities.*purchase cost/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.match(r.answer,expected);
+    assert.doesNotMatch(r.answer,/PRIVATE-ITEM|123/);
+    assert.ok(!r.cloud_offer&&!r.presentation&&!r.proposal&&!r.action);
+  }
+});
+
 test('catalog balance wording distinguishes zero, negative, sold out and below minimum',async()=>{
   for(const [sku,qty,extra] of [['DEBT',-0.5],['NONE',0],['LOW',1],['AT',2],['READY',5],['REMOTE',0,{branch_id:otherBranch}],['SERVICE',0,{track_inventory:false}]])
     await item(sku,{available_quantity:qty,reorder_point:2,...extra});
@@ -55776,6 +55814,7 @@ test('ranked customers reconcile currencies, lifetime spend, ties and outlet gra
 });
 
 test('customer spending changes reconcile calendar boundaries, segments and retention suggestions',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales'),customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   const end=require('moment-timezone').tz('Asia/Kolkata').startOf('month');

@@ -1216,6 +1216,8 @@ function outsideScope(question) {
 
 const reportLabels = Object.freeze({
   low_stock: 'Show low stock',
+  negative_stock: 'Find products with negative inventory',
+  cash_balance: "Show today's cash balance",
   top_items: 'Show top products this month',
   no_sale_items: 'Show unsold items this month',
   sales: 'Show sales today',
@@ -1225,6 +1227,24 @@ const reportLabels = Object.freeze({
 const fallbackReports = new Map(Object.entries(reportLabels).map(([key, label]) => [label, key]));
 
 function fallback(question, reason) {
+  const topic = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  if (/^(?:what (?:do (?:i|we) need to|should (?:i|we)) top up|what needs topping up)$/.test(topic))
+    return {
+      answer: 'Are you checking stock to replenish or cash in the till?',
+      suggestions: [reportLabels.low_stock, reportLabels.cash_balance],
+    };
+  if (
+    /^(?:which|what) (?:items|products|skus) (?:have )?(?:gone|turned|went) negative$/.test(topic)
+  )
+    return {
+      answer:
+        'Check negative stock for current balances.\nFor when a balance fell below zero, check Inventory logs.',
+      suggestions: [reportLabels.negative_stock],
+    };
   if (/^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question))
     return {
       answer:
