@@ -4075,6 +4075,10 @@ class AskPosnicController {
             req.body?.client
           );
         if (data.cloud_offer === 'signup' || unverifiedCloud) {
+          if (intent === 'open_registers')
+            data.answer = registers.allowed(req)
+              ? 'I can’t check live till status here.\nAsk each cashier to confirm whether their register is open.'
+              : 'Ask your shop admin for register report access.';
           if (intent === 'overdue_customers')
             data.answer =
               'Open Invoices and check unpaid or partly paid bills.\nCount overdue days from each bill’s due date.';
@@ -5905,7 +5909,11 @@ class AskPosnicController {
         if (flow) delete data.flow_rows;
         if (!flow) {
           if (intent === 'stale_registers') data.scope.hours = hours;
-          if (intent === 'stale_registers' || (intent === 'cash_balance' && period === 'today'))
+          if (
+            intent === 'open_registers' ||
+            intent === 'stale_registers' ||
+            (intent === 'cash_balance' && period === 'today')
+          )
             data.scope.asOf = new Date().toISOString();
           if (result.presentation?.rows.length)
             data.register_export = registers.fingerprint(

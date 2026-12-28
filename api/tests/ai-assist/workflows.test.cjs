@@ -750,7 +750,7 @@ async function checkReportGrants(t,role,target){
     item:['lowStock','stockCover','stockHealth','stockAgeing'],
     report:['cashFlow','settlementReview','tax','tillBalance'],
     expense:['expenseCategories','expenseComparison','expenseOutliers','netProfit','netMargin','financialSummary'],
-    register:['openTillReview','tillVariance','tillBalance'],
+    register:['openTillStatus','openTillReview','tillVariance','tillBalance'],
     user:['staffSchedule','openTimecards','shiftCoverage','employeeLeader','staffAttendance'],
     supplier:['supplierTerms','alternativeSuppliers'],branchWrite:['adjustmentOutliers'],
     financials:['total','grossProfit','salesByTender','netProfit','shiftCoverage'],
@@ -1202,6 +1202,8 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.ok((await get()).reports.some(x=>x.name==='tax'));
   const granted=await get({},'?version=2');
   const grantedV3=await contracts({},granted);
+  assert.ok(grantedV3.reports.some(r=>r.name==='openTillStatus'));
+  assert.ok(!staff.reports.some(r=>r.name==='openTillStatus'));
   assert.ok(grantedV3.reports.some(r=>r.name==='openTillReview'));
   assert.ok(!staff.reports.some(r=>r.name==='openTillReview'));
   assert.deepEqual(granted.reports.find(r=>r.name==='employee').parameters.required,['report','employeeName']);
@@ -83765,4 +83767,53 @@ test('Transfer history wording scopes actual movements, dates, follow-ups and ma
  assert.match((await post('ask',{question:out},{bearer:staffToken})).answer,/shop admin/);
  assert.deepEqual(await logs.find({}).toArray(),before);
  if(process.env.ASSIST_HISTORY_PROOF)fs.writeFileSync(process.env.ASSIST_HISTORY_PROOF,JSON.stringify({steps,unchanged:true},null,2));
+});
+
+test('Current till status includes fresh sessions without widening overdue alerts or exporting cash',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const store=db.collection('cashregister');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
+ const at=Date.now();
+ const till=(register_name,hours,extra={})=>({...scope,register_name,register_status:'Opened',register_opendate:new Date(at-hours*3600000),register_closedate:'',opening_balance:849321,...extra});
+ const fresh=till('Window',1);
+ const old=till('Counter',36);
+ const hidden=[{branch_id:otherBranch},{license:new ObjectId()},{deleted:true},{training:true},{is_training:true},{is_deleted:true},{register_status:'Closed'}];
+ await store.insertMany([fresh,old,till('Uncertain',2,{register_opendate:null}),...hidden.map(extra=>till('Excluded',1,extra))]);
+ const before=await store.find({}).toArray();
+ const q='Are any tills still open?';
+ let params;
+ for(const question of [q,'Are there any open tills?', 'Which cash registers are open right now?', 'List open drawers','How many tills are currently open?']){
+  const r=await ask(question);
+  assert.equal(r.intent,'open_registers',question+' '+r.answer);
+  assert.deepEqual(r.presentation.stats,[['Open tills','2'],['Unverified','1']]);
+  assert.deepEqual(r.presentation.rows.map(x=>x[0]).sort(),['Counter','Uncertain','Window']);
+  assert.match(r.answer,/2 tills.*open.*1 session/i);
+  assert.ok(r.scope.asOf&&!r.scope.hours&&!r.action&&!r.proposal);
+  assert.doesNotMatch(JSON.stringify(r),/849321|Excluded|24 hours/);
+  params={report_branch:String(branch),from:r.scope.from,to:r.scope.to,period:r.period,intent:r.intent,check:r.register_export};
+  const verified=await post('reports/registers',params);
+  assert.deepEqual(verified.view.rows,r.presentation.rows);
+ }
+ const delayed=await ask('Which tills were left open?');
+ assert.equal(delayed.intent,'stale_registers');
+ assert.equal(delayed.scope.hours,24);
+ assert.deepEqual(delayed.presentation.rows.map(r=>r[0]).sort(),['Counter','Uncertain']);
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+ await post('reports/registers',params,{bearer:staffToken,status:403});
+ assert.deepEqual(await store.find({}).toArray(),before);
+ await store.updateOne({_id:fresh._id},{$set:{register_status:'Closed',register_closedate:new Date()}});
+ await post('reports/registers',params,{status:409});
+ const one=await ask(q);
+ assert.match(one.answer,/1 till is open/i);
+ await store.updateMany({register_name:{$in:['Counter','Uncertain']}},{$set:{register_status:'Closed',register_closedate:new Date()}});
+ const none=await ask(q);
+ assert.match(none.answer,/no open tills/i);
+ assert.ok(!none.presentation&&!none.register_export);
+ cloud=false;subscriptionState='community';
+ const manual=await ask(q);
+ assert.match(manual.answer,/live till status.*\nAsk each cashier/);
+ assert.ok(!manual.presentation&&!manual.register_export&&!manual.proposal&&!manual.action);
+ const registers=require('../../src/services/ai-assist-registers');
+ for(const question of ['Open a till','Close every open register','Are any tills open for 12 hours?','Monitor tills still open daily','Show open tills yesterday','Show the cash balance of open tills'])
+   assert.notEqual(registers.intentFrom(question),'open_registers',question);
 });
