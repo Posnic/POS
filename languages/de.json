@@ -3124,6 +3124,7 @@
   "lang_walk_in_customer_click_to_choose_or_add": "Laufkunde. Klicken, um zu wählen oder hinzuzufügen",
   "lang_customer_match_hint": "Ähnliche Treffer. Geben Sie eine E-Mail-Adresse ein, um die Suche einzugrenzen.",
   "lang_wallet_entry": "Wallet-Buchung",
+  "lang_wallet_time_check": "Datum und Uhrzeit der Filiale prüfen. Wählen Sie eine eindeutige Uhrzeit.",
   "lang_wallet_mismatch": "Die Buchungen stimmen nicht mit dem synchronisierten Guthaben überein. Prüfen Sie zuerst die ursprüngliche Kasse.",
   "lang_wallet": "Wallet-Guthaben :",
   "lang_wallet_amount": "Wallet-Betrag",

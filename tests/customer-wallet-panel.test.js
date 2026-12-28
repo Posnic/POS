@@ -93,9 +93,11 @@ function delayedWallet(t) {
   const w = dom.window;
   w.eval(read('static/script/js/jquery.min.js'));
   const $ = w.$;
+  for (const file of ['moment.js', 'moment-timezone-with-data.min.js']) w.eval(read('static/script/js/' + file));
   const requests = [];
   w.PosnicPro = {
-    commonDate() {}, alert() {}, i18n: { t: (_, fallback) => fallback },
+    timeZone: () => 'Asia/Kathmandu',
+    commonDate() {}, alert() {}, i18n: { t: (_, fallback) => fallback, code: () => 'en' },
     local: { get: () => 'branch' },
     getFormData: form => Object.fromEntries(form.serializeArray().map(x => [x.name, x.value])),
     request: (params, success, fail) => requests.push({ params, success, fail }),
@@ -106,7 +108,8 @@ function delayedWallet(t) {
   const customers = w.PosnicPro.customers;
   customers.showTransaction('first');
   $('#transaction_amount').val('2');
-  return { customers, $, requests, local: w.PosnicPro.local };
+  w.eval('PosnicPro.transactiondetails = {' + src.slice(src.indexOf('entryDetails: function'), src.indexOf('previewWalletImage: function')) + '};');
+  return { customers, $, requests, local: w.PosnicPro.local, app: w.PosnicPro };
 }
 
 test('an upload for the previous wallet cannot submit another customer’s draft', t => {
@@ -218,4 +221,56 @@ test('wallet attachment rejects unsupported formats and clears stale preview inf
     assert.equal($('#transaction_image_upload').prop('hidden'), true);
     assert.equal(requests.length, 0);
   }
+});
+
+test('wallet uses the outlet minute on both JSON and image submissions', t => {
+  const { customers, $, requests } = delayedWallet(t);
+  $('#transaction_date').val('2026/01/15 12:15 AM');
+  customers.transaction();
+  assert.equal(JSON.parse(requests[0].params.data).date, '2026-01-14T18:30:00.000Z');
+  requests[0].fail({ status: 503 });
+  $('#transaction_date').val('2026/01/15 12:15 PM');
+  customers.transactionImageFormSubmit();
+  assert.equal(requests[1].params.data.get('date'), '2026-01-15T06:30:00.000Z');
+});
+
+test('wallet rejects skipped, repeated or invalid clock readings before a request', t => {
+  const { customers, $, requests, app } = delayedWallet(t);
+  app.timeZone = () => 'America/New_York';
+  for (const stamp of ['2026/03/08 02:15 AM', '2026/11/01 01:30 AM', '2026/02/29 01:00 PM']) {
+    $('#transaction_date').val(stamp);
+    customers.transaction();
+    assert.equal(requests.length, 0);
+    assert.equal($('#transaction_amount').val(), '2');
+    assert.equal($('#wallet-entry-warning').prop('hidden'), false);
+  }
+  $('#transaction_date').val('2026/03/08 3:15 AM');
+  customers.transaction();
+  assert.equal(JSON.parse(requests[0].params.data).date, '2026-03-08T07:15:00.000Z');
+});
+
+test('wallet displays the entry date, respects numeric order and exports each repeated hour with its offset', t => {
+  const { customers, app } = delayedWallet(t);
+  const row = { date: '2026-01-14T18:30:00.000Z', updated_date: '2026-02-01T00:00:00Z' };
+  app.local.get = key => key === 'dateformatset' ? 'dd/mm/yyyy' : 'disable';
+  assert.equal(customers.walletDate(row), '15/01/2026');
+  app.i18n.code = () => 'ar';
+  app.local.get = () => 'enable';
+  assert.doesNotMatch(customers.walletDate(row), /Thu|Jan|AM/);
+  assert.ok(customers.walletDate(row).includes('\u00a0'));
+  app.i18n.code = () => 'en';
+  assert.match(customers.walletDate(row), /12:15\u00a0AM$/);
+  assert.equal(customers.walletDate(row, true), '2026-01-15 00:15 +05:45');
+  app.timeZone = () => 'America/New_York';
+  assert.equal(customers.walletDate({ date: '2026-11-01T05:30:00Z' }, true), '2026-11-01 01:30 -04:00');
+  assert.equal(customers.walletDate({ date: '2026-11-01T06:30:00Z' }, true), '2026-11-01 01:30 -05:00');
+});
+
+test('wallet differentiates a standalone debit and a linked sale in reports', t => {
+  const { app } = delayedWallet(t);
+  const info = app.transactiondetails.entryDetails;
+  assert.equal(info({ type: 'out', sale_id: '' }).label, 'Debit');
+  assert.equal(info({ type: 'out', sale_id: 'bill' }).label, 'Sale - Debit');
+  assert.equal(info({ type: 'in', pending: 5 }).standalone, false);
+  assert.equal(info({ type: 'in' }).label, 'Credit');
 });

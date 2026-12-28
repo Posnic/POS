@@ -44,6 +44,7 @@ async function run(){
         const settingsTools=process.argv.includes('--settings-tools');
         const walletTest=process.argv.includes('--customer-wallet');
         if(walletTest){
+            await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{time_zone:'Asia/Kathmandu'}});
             const account=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:restricted?'cashier':'owner'},
                 {$set:{'access.customer':{read:true,write:!restricted},'access.dashboard.financials':!restricted}});

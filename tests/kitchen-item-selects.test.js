@@ -128,7 +128,10 @@ test('Escape closes a choice before leaving its containing form', t => {
   for (const extra of [{repeat:true},{isComposing:true}]) {
     panel[0].dispatchEvent(new win.KeyboardEvent('keydown',{bubbles:true,key:'Escape',...extra}));
   }
+  const preview = $('<div class="swal2-container"><div class="swal2-show"></div></div>').appendTo(win.document.body);
+  escape(preview[0]);
   assert.equal(closed,0);
+  preview.find('div').attr('class','swal2-hide');
   escape(panel[0]);
   assert.equal(closed,1);
 });

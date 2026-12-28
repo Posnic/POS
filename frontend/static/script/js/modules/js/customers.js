@@ -804,6 +804,69 @@ PosnicPro.customers = {
         form.attr('aria-busy', String(busy));
         form.find('#transactionSubmitForm, .infobar-settings-reset, #transaction_amount, #transaction_notes, #transaction_type, #transaction_date, #wallet-attach, #upload_file_transaction').prop('disabled', busy);
     },
+    // The form displays the outlet clock. Never let the browser or server
+    // interpret that clock in its own time zone.
+    walletInstant: function (input) {
+        const zone = PosnicPro.timeZone();
+        if (!moment.tz.zone(zone)) return null;
+        const value = input.value.trim();
+        const wall = moment.utc(value, ['YYYY/MM/DD h:mm A', 'YYYY/MM/DD hh:mm A'], 'en', true);
+        if (!wall.isValid()) return null;
+        const clock = wall.valueOf();
+        const offset = ms => moment.tz(ms, zone).utcOffset();
+        // Test both sides of a transition. A clock gap has no possible
+        // instant. A repeated hour needs an explicit, unambiguous choice.
+        const offsets = new Set([offset(clock - 86400000), offset(clock + 86400000)]);
+        const matches = Array.from(offsets, minutes => clock - minutes * 60000)
+            .filter(ms => ms + offset(ms) * 60000 === clock);
+        if (matches.length === 1) return new Date(matches[0]).toISOString();
+        if (matches.length === 2 && value === input.dataset.outletClock) {
+            const now = Date.now();
+            const current = matches.find(ms => ms <= now && now < ms + 60000);
+            if (current !== undefined) return new Date(current).toISOString();
+        }
+        return null;
+    },
+    walletDate: function (row, forExport = false) {
+        const zone = PosnicPro.timeZone();
+        const stamp = row.date || row.created_date || row.updated_date;
+        if (!stamp || !moment.tz.zone(zone)) return row.string_date || '—';
+        const instant = new Date(stamp);
+        if (!Number.isFinite(instant.valueOf())) return '—';
+        if (forExport) return moment(instant).tz(zone).locale('en').format('YYYY-MM-DD HH:mm Z');
+        const locale = PosnicPro.i18n.code().replace('_', '-');
+        const order = PosnicPro.local.get('dateformatset');
+        const withTime = PosnicPro.local.get('timeformat') === 'enable';
+        const key = JSON.stringify([locale, zone, order, withTime]);
+        const customers = PosnicPro.customers;
+        if (customers._walletClock?.key !== key) {
+            const options = { timeZone: zone, calendar: 'gregory', day: '2-digit' };
+            const numeric = ['yyyy/mm/dd', 'mm/dd/yyyy', 'dd/mm/yyyy'].includes(order);
+            if (numeric) Object.assign(options, { month: '2-digit', year: 'numeric' });
+            else if (order === 'D mm/dd') Object.assign(options, { weekday: 'short', month: '2-digit' });
+            else {
+                options.month = 'long';
+                options.year = order === 'MM dd yyyy' ? 'numeric' : '2-digit';
+                if (order !== 'MM dd yyyy' && order !== 'd MM yy') options.weekday = 'short';
+            }
+            customers._walletClock = {
+                key, numeric,
+                date: new Intl.DateTimeFormat(locale, options),
+                time: withTime && new Intl.DateTimeFormat(locale, { timeZone: zone, hour: 'numeric', minute: '2-digit' })
+            };
+        }
+        const clock = customers._walletClock;
+        let date;
+        if (clock.numeric) {
+            const parts = clock.date.formatToParts(instant);
+            const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+            date = order.replace(/yyyy|mm|dd/g, key => fields[{yyyy:'year', mm:'month', dd:'day'}[key]]);
+        } else {
+            date = clock.date.format(instant);
+        }
+        if (!clock.time) return date;
+        return date + ' ' + clock.time.format(instant).replace(/\s/g, '\u00a0');
+    },
     transaction: function (upload) {
         var customers = PosnicPro.customers;
         var form = $('#transaction_add_list_form');
@@ -816,7 +879,18 @@ PosnicPro.customers = {
         // Capture the validated entry before locking inputs. An upload must
         // never read a different customer's form when its reply arrives.
         var entry = PosnicPro.getFormData(form);
+        const input = $('#transaction_date')[0];
+        if (input.value) {
+            entry.date = customers.walletInstant(input);
+            if (!entry.date) {
+                $('#wallet-entry-warning').prop('hidden', false).text(PosnicPro.i18n.t('lang_wallet_time_check',
+                    'Check the branch date and time. Choose a time that occurs once.') + ' · ' + PosnicPro.timeZone());
+                input.focus();
+                return false;
+            }
+        }
         var image = upload === true ? new FormData(form[0]) : null;
+        if (image && entry.date) image.set('date', entry.date);
         $('#wallet-entry-warning').prop('hidden', true).empty();
         pending.add(id);
         customers.walletBusy(true);
@@ -877,7 +951,6 @@ PosnicPro.customers = {
             rules: {
                 date: {
                     required: true,
-                    date: true,
                     transactionDate: true
                 },
                 amount: {
@@ -906,8 +979,9 @@ PosnicPro.customers = {
             }
         });
         jQuery.validator.addMethod("transactionDate", function (value, element) {
-            return this.optional(element) || moment(value, 'YYYY/MM/DD LT').isValid();
-        }, "Use the date format");
+            return this.optional(element) || Boolean(PosnicPro.customers.walletInstant(element));
+        }, () => PosnicPro.i18n.t('lang_wallet_time_check',
+            'Check the branch date and time. Choose a time that occurs once.') + ' · ' + PosnicPro.timeZone());
         $("#transaction_add_list_form").submit(function (event) {
             event.preventDefault();
             if ($('#transaction_add_list_form').valid()) {            // checks form for validity
@@ -1252,6 +1326,16 @@ PosnicPro.transactiondetails = {
         name: '',
         arguments: ''
     },
+    entryDetails: function (row) {
+        const standalone = !row.sale_id && !Number(row.pending) && !Number(row.sale_total);
+        const description = standalone && row.description === 'Add transaction'
+            ? PosnicPro.i18n.t('lang_wallet_entry', 'Wallet entry') : row.description;
+        const [tone, key, label] = row.type === 'in' ? ['success', 'lang_credit_title', 'Credit']
+            : row.type !== 'out' ? ['warning', 'lang_sale_due', 'Sale - Due']
+            : row.sale_id ? ['info', 'lang_sale_debit', 'Sale - Debit']
+            : ['danger', 'lang_debit_title', 'Debit'];
+        return { standalone, description, tone, label: PosnicPro.i18n.t(key, label) };
+    },
     previewWalletImage: function (trigger, url) {
         const restore = () => {
             if (trigger.isConnected) trigger.focus();
@@ -1354,15 +1438,10 @@ PosnicPro.transactiondetails = {
                         let deleteTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" title="Delete Transaction" data-t-title="lang_delete_transaction" onclick="return PosnicPro.transactiondetails.removeTransactionDetails(\'' + row._id + '\');" class="point-cursor mobile_tooltip text-danger"><i class="feather icon-trash"></i></a>';
                         let deleteSaleTransaction = '<span data-module="customers" data-access="delete" data-toggle="tooltip" title="Connected with sale" data-t-title="lang_connected_with_sale" class="point-cursor mobile_tooltip text-secondary" style="cursor: default;"><i class="feather icon-link"></i></a>';
                         let row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                        let type = (row.type === 'in') ? '<span class="badge badge-success-inverse"><lang class="lang_credit_title">Credit</lang></span>'
-                                : (row.type === 'out' && row.sale_id !== '') ? '<span class="badge badge-info-inverse"><lang class="lang_sale_debit">Sale - Debit</lang></span>'
-                                : (row.type === 'out') ? '<span class="badge badge-danger-inverse"><lang class="lang_debit_title">Debit</lang></span>'
-                                : '<span class="badge badge-warning-inverse"><lang class="lang_sale_due">Sale - Due</lang></span>';
+                        const { standalone, description, tone, label } = PosnicPro.transactiondetails.entryDetails(row);
+                        const type = $('<span>').addClass('badge badge-' + tone + '-inverse').text(label)[0].outerHTML;
                         let trash = (row.sale_id !== '') ? deleteSaleTransaction : deleteTransaction;
                         let connect = (row.sale_id !== '') ? '<span class="badge badge-secondary"><lang class="lang_sale_bill">Sale Bill</lang></span>' : '';
-                        const standalone = !row.sale_id && !Number(salesPending) && !Number(saleTotal);
-                        const description = standalone && row.description === 'Add transaction'
-                            ? PosnicPro.i18n.t('lang_wallet_entry', 'Wallet entry') : row.description;
                         const trow = '<tr><td scope="row">' + row_no + '</td><td class="entry-date">' + connect +
                             '</td><td class="entry-note text-center"></td><td class="text-left">' + type +
                             '</td><td class="entry-amount text-center"></td><td class="entry-paid text-center"></td>' +
@@ -1370,7 +1449,7 @@ PosnicPro.transactiondetails = {
                             '<td class="text-center wallet-image"></td><td class="text-center">' + trash + '</td></tr>';
                         $('#view_customer_transaction_details, #view_transactiondetails').children('tbody').each(function () {
                             const tr = $(trow).appendTo(this);
-                            tr.find('.entry-date').prepend($('<bdi>').text(PosnicPro.convertDate(row.string_date)));
+                            tr.find('.entry-date').prepend($('<bdi>').text(PosnicPro.customers.walletDate(row)));
                             tr.find('.entry-note').text(description || '');
                             tr.find('.entry-amount').append($('<bdi dir="ltr">').text((row.type === 'out' ? '−' : '+') + amount(row.amount)));
                             tr.find('.entry-paid').text(standalone ? '—' : amount(saleTotal - salesPending));
@@ -1428,18 +1507,19 @@ PosnicPro.transactiondetails = {
                     }
 
                 } else {
-                    var transactioncustomerreport = [];
-                    data = response.data.table.data.list;
-                    $(data).each(function (key, val) {
-                        let salesPending = val.pending !== undefined ? val.pending : 0.00;
-                        let saleTotal = val.sale_total !== undefined ? val.sale_total : 0.00;
-                        let paid = saleTotal - salesPending;
-                        let date = val.string_date;
-                        let description = val.description;
-                        let pending = salesPending;
-                        let total = saleTotal;
-                        let wallet = val.amount;
-                        transactioncustomerreport.push({Date: date, Description: description, Type: type, wallet: wallet, Paid: paid, Pending: pending, Total: total});
+                    const transactioncustomerreport = response.data.table.data.list.map(row => {
+                        const { standalone, description, label } = PosnicPro.transactiondetails.entryDetails(row);
+                        const pending = Number(row.pending || 0);
+                        const total = Number(row.sale_total || 0);
+                        return {
+                            Date: PosnicPro.customers.walletDate(row, true),
+                            Description: description,
+                            Type: label,
+                            wallet: row.type === 'out' ? -Number(row.amount || 0) : Number(row.amount || 0),
+                            Paid: standalone ? null : total - pending,
+                            Pending: standalone ? null : pending,
+                            Total: standalone ? null : total
+                        };
                     });
                     PosnicPro.JSONToCSVConvertor(transactioncustomerreport, 'transaction-customer-reports', true);
                     PosnicPro.transactiondetails.transactiondetailsTable();

@@ -271,16 +271,43 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.ok(await page.$('#transaction_image_upload[hidden]'));
   assert.equal(await page.$eval('#wallet-file-name', el => el.textContent), '');
   assert.equal(await page.$eval('#upload_file_transaction', el => el.files.length), 0);
-  await page.evaluate(() => $('#transaction_date').val(moment().format('YYYY/MM/DD LT')));
+  const clock = await page.evaluate(() => {
+    const zone = PosnicPro.timeZone();
+    $('#transaction_date').val('2026/01/15 12:15 AM').trigger('change');
+    return { zone, language: PosnicPro.i18n.code(), expected: moment.tz('2026-01-15 00:15', 'YYYY-MM-DD HH:mm', zone).toISOString() };
+  });
+  console.log('STATE wallet clock', clock, 'branch', branch.time_zone);
   await page.click('#transaction_amount', { clickCount: 3 });
   await page.keyboard.type('7');
   const content = await attach();
-  const saved = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/customers/transaction'));
+  const saved = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/customers/transaction'),
+    { timeout: 12000 }).catch(() => null);
   await page.click('#transactionSubmitForm');
-  assert.equal((await saved).status(), 200);
+  const result = await saved;
+  if (!result) {
+    console.log('STATE wallet form', await page.evaluate(() => {
+      const button = document.querySelector('#transactionSubmitForm');
+      const box = button.getBoundingClientRect();
+      const date = document.querySelector('#transaction_date');
+      return {
+        active: document.activeElement.id, date: date.value,
+        instant: PosnicPro.customers.walletInstant(date),
+        amount: document.querySelector('#transaction_amount').value,
+        disabled: button.disabled, target: document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)?.outerHTML.slice(0, 100),
+        labels: [...document.querySelectorAll('#transaction_add_list_form label.error')].map(el => el.textContent),
+        warning: document.querySelector('#wallet-entry-warning').textContent,
+      };
+    }));
+    await capture('wallet-history');
+    assert.fail('No wallet response');
+  }
+  assert.equal(result.status(), 200);
   await page.waitForFunction(() => !document.querySelector('#transactionSubmitForm').disabled);
   const entries = await db.collection('transaction').find({ customer_id: next.insertedId }).toArray();
   assert.equal(entries.length, 1);
+  console.log('STATE stored instant', entries[0].date.toISOString());
+  assert.equal(clock.zone, branch.time_zone || clock.zone);
+  assert.equal(entries[0].date.toISOString(), clock.expected);
   assert.equal(entries[0].amount, 7);
   assert.equal(entries[0].wallet_attachment.content, content);
   assert.equal((await customers.findOne({ _id: next.insertedId })).balance, 7);
@@ -320,6 +347,36 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await capture('wallet-image');
   await page.keyboard.press('Escape');
   await page.waitForSelector(view + ':focus', { timeout: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.ok(await page.$eval(view, el => !!el.closest('.sidebarview') && el === document.activeElement),
+    'Escape closed the report under the image');
+  const exported = await page.evaluate(async () => {
+    const output = PosnicPro.reportExport;
+    const download = output._download;
+    const date = document.querySelector('#view_transactiondetails .entry-date').textContent;
+    const label = document.querySelector('#view_transactiondetails tbody .badge').textContent;
+    try {
+      const csv = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Wallet CSV timeout')), 8000);
+        output._download = blob => {
+          clearTimeout(timer);
+          resolve(blob.text());
+        };
+        PosnicPro.transactiondetails.transactiondetailsTable('transactionreportexport');
+      });
+      return { csv, date, label };
+    } finally {
+      output._download = download;
+    }
+  });
+  assert.ok(exported.date.includes('\u00a0'), 'keep day period with the time');
+  assert.ok(exported.csv.includes(exported.label));
+  assert.ok(!exported.csv.includes('transactionreportexport'));
+  assert.ok(!exported.csv.includes(content));
+  assert.ok(exported.csv.includes('2026-01-15 00:15 '));
+  if (clock.zone === 'Asia/Kathmandu') assert.ok(exported.csv.includes('+05:45'));
+  if (clock.language === 'ar') assert.doesNotMatch(exported.date, /Jan|Thu|AM/);
+  console.log('STATE wallet display and CSV', exported.date, exported.csv.split('\n').at(-1));
   console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
   assert.deepEqual(
     await db

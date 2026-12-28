@@ -3123,6 +3123,7 @@
   "lang_walk_in_customer_click_to_choose_or_add": "عميل عابر. انقر للاختيار أو الإضافة",
   "lang_customer_match_hint": "نتائج متشابهة. أدخل البريد الإلكتروني لتحديد العميل.",
   "lang_wallet_entry": "حركة المحفظة",
+  "lang_wallet_time_check": "تحقّق من تاريخ الفرع ووقته. اختر وقتًا لا يتكرر.",
   "lang_wallet_mismatch": "سجل المحفظة لا يطابق الرصيد المتزامن. راجع جهاز البيع الأصلي قبل المحاولة مرة أخرى.",
   "lang_wallet": "المحفظة :",
   "lang_wallet_amount": "مبلغ المحفظة",

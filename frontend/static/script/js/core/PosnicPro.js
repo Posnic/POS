@@ -6310,6 +6310,9 @@ $(document).on('keydown.infobarEscape', function (e) {
     // A nested picker may already have closed before this event bubbles.
     // Holding Escape must not dismiss the draft on the following repeat.
     if (e.isDefaultPrevented() || e.originalEvent?.repeat || e.originalEvent?.isComposing) return;
+    // SweetAlert handles Escape on window, after this document handler.
+    // Leave the report or draft underneath it open.
+    if (document.querySelector('.swal2-container .swal2-show')) return;
     var $open = $('.infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview');
     if (!$open.length) return;
     $open.last().find('.infobar-settings-close').first().trigger('click');

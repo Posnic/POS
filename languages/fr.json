@@ -3129,6 +3129,7 @@
   "lang_walk_in_customer_click_to_choose_or_add": "Client de passage. Cliquez pour choisir ou ajouter",
   "lang_customer_match_hint": "Résultats similaires. Saisissez une adresse e-mail pour affiner la recherche.",
   "lang_wallet_entry": "Opération sur le portefeuille",
+  "lang_wallet_time_check": "Vérifiez la date et l’heure du magasin. Choisissez une heure qui ne se répète pas.",
   "lang_wallet_mismatch": "L’historique du portefeuille ne correspond pas au solde synchronisé. Vérifiez la caisse d’origine avant de réessayer.",
   "lang_wallet": "Portefeuille :",
   "lang_wallet_amount": "Montant du portefeuille",
