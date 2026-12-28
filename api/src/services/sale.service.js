@@ -1691,6 +1691,10 @@ const processSale = async (
     } = tipTender(tip, finalSaleTotAmount, currencyPolicy.currencyDigits);
 
     const cashTender = {};
+    // Partial tender only proves the cash collected. Verify the whole bill
+    // against the amount used for the credit claim before posting anything.
+    if (context.reviewedCreditTotal !== undefined && context.reviewedCreditTotal !== effectiveDue)
+      return { status: false, data: amountReview, message: 'Review the sale total again.' };
     let receivedMinor = context.cashReceivedMinor;
     if (
       receivedMinor === undefined &&

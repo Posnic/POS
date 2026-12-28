@@ -667,6 +667,21 @@ class SalesController extends BaseController {
     }
   }
 
+  // An offline copy of another server's balance cannot authorize new debt.
+  canReviewCounterCredit(user, branch) {
+    return (
+      branch?.module_credit_enable === true &&
+      // The existing credit ledger rounds balances to two decimal places.
+      require('../utils/currency').policy(branch).currencyDigits <= 2 &&
+      user.access?.customer?.read !== false &&
+      user.access?.sale?.read !== false &&
+      this.checkPermission('customer', 'read', user) &&
+      this.checkPermission('customers', 'read', user) &&
+      this.checkPermission('sales', 'read', user) &&
+      require('../services/loyalty-checkout').localCounterPoints()
+    );
+  }
+
   async applySaleBenefits(req, saleData, pointsClaim) {
     const saleId = saleData && (saleData._id || saleData.sales_id);
     if (!saleId) return;
@@ -1036,6 +1051,37 @@ class SalesController extends BaseController {
       // which is a line-by-line port of PHP sales_model::salesInsertUpdate.
       const processValue =
         processOverride != null && processOverride !== undefined ? processOverride : 'Add';
+      const counterCredit = payload.counter_credit !== undefined;
+      const creditRefusal = (status, message, details = {}) => {
+        const key = req.headers?.['idempotency-key'];
+        const identified = typeof key === 'string' && key === req.body?.idempotencyKey &&
+          /^[a-f0-9-]{36}$/i.test(key);
+        return this.error(res, message, status, identified ? {
+          code: 'credit_review',
+          submission_outcome: 'not_saved',
+          request_id: key,
+          ...details,
+        } : undefined);
+      };
+      if (counterCredit) {
+        const paid = payload.partial_balance;
+        const factor = require('../utils/currency').policy(context.branchSettings).factor;
+        if (
+          payload.counter_credit !== true || processValue !== 'Add' ||
+          !this.canReviewCounterCredit(user, context.branchSettings) ||
+          !payload.customer_id || payload.sales_id || payload.source_quote_revision ||
+          payload.wallet_check || payload.redeem_points || payload.tip_amount ||
+          payload.cash_received !== undefined || payload.business_decision_id ||
+          !Number.isSafeInteger(Math.round(payload.sales_total * factor)) ||
+          Math.round(payload.sales_total * factor) / factor !== payload.sales_total ||
+          !Number.isFinite(paid) ||
+          paid < 0 || paid >= payload.sales_total || Math.round(paid * factor) / factor !== paid ||
+          payload.partial_check !== (paid > 0) || payload.unpaid !== (paid === 0) ||
+          !payload.multi_payment || Object.keys(payload.multi_payment).length !== (paid ? 1 : 0) ||
+          (paid ? payload.multi_payment.Cash !== paid || payload.payment_mode !== 'Cash' : payload.payment_mode !== '')
+        ) return creditRefusal(403, 'Review the customer and payment again.');
+        context.reviewedCreditTotal = payload.sales_total;
+      }
       const auditChanges =
         processValue === 'Hold'
           ? { priceChanges: [], discounts: [] }
@@ -1184,6 +1230,14 @@ class SalesController extends BaseController {
             !(await req.releaseRejectedStock())
           )
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
+          if (counterCredit) {
+            const { limit, outstanding } = creditCheck.data || {};
+            const factor = require('../utils/currency').policy(context.branchSettings).factor;
+            return creditRefusal(creditCheck.statusCode || 400, creditCheck.error,
+              Number.isFinite(limit) && Number.isFinite(outstanding)
+                ? { maximum_credit_due: Math.max(0, Math.round(limit * factor) - Math.round(outstanding * factor)) / factor }
+                : {});
+          }
           return this.error(
             res,
             creditCheck.error,

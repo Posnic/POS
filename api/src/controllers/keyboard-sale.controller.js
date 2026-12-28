@@ -1079,6 +1079,10 @@ async function keyboardSale(req, res, next, operation) {
       if (!proposal.revision || proposal.revision !== req.body.revision) return res.sendStatus(409);
       return await quotes.save(db, scope, documentId, proposal, res, invoice);
     }
+    if (
+      customer_id && !hasTip && !req.body.redeem_points && !req.body.sales_id &&
+      sales.canReviewCounterCredit(req.user, branch)
+    ) result.data.customerCredit = true;
     return res.json(result.data);
   } catch (err) {
     return next(err);

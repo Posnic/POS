@@ -6507,5 +6507,18 @@
   "lang_wallet_return_unavailable": "Gutschrift nicht verfügbar. Prüfe die ursprüngliche Zahlung und den Guthabenverlauf an der ursprünglichen Kasse.",
   "lang_wallet_return_unknown": "Prüfe Erstattungsverlauf und Kundenguthaben, bevor du fortfährst. Nicht doppelt gutschreiben.",
   "lang_refund_currency_check": "Prüfe im Verkaufsverlauf die Währung und die Anzahl der Nachkommastellen auf dem Beleg.",
-  "lang_invoice_pending_payment": "Die Zahlungsbestätigung steht noch aus. Kassieren Sie den Betrag nicht erneut."
+  "lang_invoice_pending_payment": "Die Zahlungsbestätigung steht noch aus. Kassieren Sie den Betrag nicht erneut.",
+  "lang_modern_cash_today": "Heute bar erhalten",
+  "lang_modern_pay_full": "Vollständig bezahlen",
+  "lang_modern_pay_later": "Später bezahlen",
+  "lang_modern_no_credit": "Kein Kredit verfügbar. Bitte den Gesamtbetrag von {amount} bezahlen.",
+  "lang_modern_below": "Betrag unter {amount} mit höchstens {digits} Nachkommastellen eingeben.",
+  "lang_modern_exceeded": "Kreditlimit überschritten.",
+  "lang_modern_minimum": "Heute mindestens bar zu zahlen",
+  "lang_modern_zero_cash": "0 eingeben, um den gesamten Betrag offen zu lassen.",
+  "lang_modern_record_due": "Offenen Betrag erfassen",
+  "lang_modern_partial": "Teilzahlung bestätigen",
+  "lang_modern_record_unpaid": "Unbezahlten Verkauf erfassen",
+  "lang_modern_credit_changed": "Der Kundenkredit hat sich geändert. Zahlung erneut prüfen.",
+  "lang_retail_short": "Bestand reicht nicht aus. Menge reduzieren und bereits erhaltenes Bargeld prüfen."
 }

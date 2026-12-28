@@ -333,7 +333,7 @@ async function start(client) {
                 error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows,...(!payments?{code:'hold_stock_short'}:{})}};
                 error.stockRefused=true;
             }
-            if(rows?.code==='discount_review' && !firstAttempt)throw error;
+            if(['discount_review','credit_review'].includes(rows?.code) && !firstAttempt)throw error;
             if(error.response && journal.reject(entry,error.response)){
                 error.uncertain=false;
                 pendingKey=undefined;
@@ -627,7 +627,13 @@ async function start(client) {
         authorizeCheckoutDiscount:session.checkoutApproval===true ? authorizeCheckoutDiscount : undefined,
         async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){
             check();
-            if(wallet || credit)throw Error('Use Classic for this payment.');
+            if(wallet || (credit && (allocation || !draft.customer_id || total!==merchandise)))
+                throw Error('Use Classic for this payment.');
+            if(credit){
+                const paid=credit.cash;
+                return submit({...draft,counter_credit:true,partial_check:paid>0,
+                    partial_balance:paid,unpaid:paid===0},total,key,paid?{Cash:paid}:{},approval);
+            }
             // Coupon review compares merchandise. Only the tender includes a collected tip.
             return submit(draft,merchandise ?? total,key,allocation || {Cash:total},approval);
         }

@@ -6616,5 +6616,18 @@
   "lang_wallet_return_unknown": "Controleer de eerdere terugbetalingen en het klanttegoed voordat je verdergaat. Schrijf het bedrag niet dubbel bij.",
   "lang_refund_currency_check": "Controleer in de verkoopgeschiedenis de valuta en het aantal decimalen op de bon.",
   "lang_po_converted_copy": "PDF-bestanden tot 20 pagina's. Alleen een geconverteerde kopie wordt bewaard. Bewaar het origineel.",
-  "lang_invoice_pending_payment": "Wachten op bevestiging van de betaling. Reken niet opnieuw af."
+  "lang_invoice_pending_payment": "Wachten op bevestiging van de betaling. Reken niet opnieuw af.",
+  "lang_modern_cash_today": "Vandaag contant ontvangen",
+  "lang_modern_pay_full": "Volledig betalen",
+  "lang_modern_pay_later": "Later betalen",
+  "lang_modern_no_credit": "Geen krediet beschikbaar. Betaal het volledige bedrag van {amount}.",
+  "lang_modern_below": "Voer een bedrag lager dan {amount} in met maximaal {digits} decimalen.",
+  "lang_modern_exceeded": "Kredietlimiet overschreden.",
+  "lang_modern_minimum": "Vandaag minimaal contant te betalen",
+  "lang_modern_zero_cash": "Voer 0 in om het volledige bedrag open te laten staan.",
+  "lang_modern_record_due": "Openstaand bedrag vastleggen",
+  "lang_modern_partial": "Deelbetaling bevestigen",
+  "lang_modern_record_unpaid": "Onbetaalde verkoop vastleggen",
+  "lang_modern_credit_changed": "Het klantkrediet is gewijzigd. Controleer de betaling opnieuw.",
+  "lang_retail_short": "Onvoldoende voorraad. Verlaag het aantal en controleer het ontvangen contante bedrag."
 }

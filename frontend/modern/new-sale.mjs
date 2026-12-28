@@ -1570,7 +1570,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         }
     });
     on(given,'focus',()=>given.select());
-    on(given,'keydown',event=>{
+    for(const input of [given,received])on(input,'keydown',event=>{
         if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
             event.metaKey || event.shiftKey)return;
         event.preventDefault();
@@ -1966,7 +1966,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 if(credit && !fresh.customerCredit){
                     dialog.close();
                     await update();
-                    status.textContent='Customer credit changed. Review the payment again.';
+                    status.textContent=t('lang_modern_credit_changed','Customer credit changed. Review the payment again.');
                     focusPayment();
                     return;
                 }

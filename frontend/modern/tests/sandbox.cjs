@@ -868,6 +868,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--credit-sale')){
+            await require('./credit-sale.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--checkout')){
             await require('./checkout.cjs')(page,fixture.db,session);
             assert.deepEqual(errors,[]);

@@ -78,6 +78,21 @@ test('quotation and payment tax labels use the installed language', async () => 
   }
 });
 
+test('counter credit prompts keep the reviewed amount and decimal precision', () => {
+  const tokens = value => (value.match(/\{\w+\}/g) || []).sort();
+  const source = fs.readFileSync(path.join(root, 'frontend/modern/new-sale.mjs'), 'utf8');
+  for (const code of ['ar', 'de', 'nl', 'ta']) {
+    const pack = require('../languages/' + code + '.json');
+    for (const suffix of ['cash_today', 'pay_full', 'pay_later', 'no_credit', 'below', 'exceeded',
+      'minimum', 'zero_cash', 'record_due', 'partial', 'record_unpaid', 'credit_changed']) {
+      const key = 'lang_modern_' + suffix;
+      assert.ok(source.includes("'" + key + "'"), key);
+      assert.ok(pack[key]?.trim(), code + ' ' + key);
+      assert.deepEqual(tokens(pack[key]), tokens(english[key]), code + ' ' + key);
+    }
+  }
+});
+
 test('Dutch has every current UI key without empty filler values', () => {
   const dutch = require('../languages/nl.json');
   for (const key of Object.keys(english)) assert.ok(dutch[key] && dutch[key].trim(), key);

@@ -394,6 +394,25 @@ describe('SalesController', () => {
     expect(context.userId).toBe(VALID_ID);
   });
 
+  test('counter credit requires an explicit branch choice, readable customer and authoritative ledger', () => {
+    const branch = { module_credit_enable: true, currencyDigits: 2 };
+    const local = jest.spyOn(require('../../../src/services/loyalty-checkout'), 'localCounterPoints');
+    try {
+      local.mockReturnValue(true);
+      expect(ctrl.canReviewCounterCredit(adminUser(), branch)).toBe(true);
+      expect(ctrl.canReviewCounterCredit(adminUser(), {})).toBe(false);
+      expect(ctrl.canReviewCounterCredit(adminUser(), { ...branch, currencyDigits: 3 })).toBe(false);
+      for (const key of ['customer', 'sale']) {
+        const user = adminUser({ access: { [key]: { read: false } } });
+        expect(ctrl.canReviewCounterCredit(user, branch)).toBe(false);
+      }
+      local.mockReturnValue(false);
+      expect(ctrl.canReviewCounterCredit(adminUser(), branch)).toBe(false);
+    } finally {
+      local.mockRestore();
+    }
+  });
+
   describe('create', () => {
     test('sale write access is required even without a discount', async () => {
       const res = mockRes();
