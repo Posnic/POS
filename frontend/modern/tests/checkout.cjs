@@ -653,6 +653,66 @@ module.exports=async function checkout(page,db,session){
             assert.doesNotMatch(tender,/cash|change|upi|85[.]00/i);
             assert.equal(await page.$('#payment-review'),null);
             await shot('history-corrected');
+            const audit=panel+' .payment-history';
+            assert.equal(await page.$(audit+' li'),null);
+            await press('Tab');await wait(audit+' summary:focus');
+            const readAudit=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-receipt' &&
+                JSON.parse(r.request().postData()).paymentAudit===true,{timeout:12000});
+            await press('Enter');
+            const payload=await (await readAudit).json();
+            assert.equal(payload.audit.entries.length,1);
+            assert.doesNotMatch(JSON.stringify(payload),/fingerprint|requestId|previousCash|actorId|register_sales|payment_description/);
+            await wait(audit+' li time');
+            const entry=await page.$eval(audit+' li',el=>el.innerText);
+            assert.match(entry,/Wrong method selected/);
+            assert.match(entry,/Card.*40[.]00/is);
+            assert.match(entry,/Cash.*(?:15|40)[.]00/is);
+            const savedChange=(await db.collection('sales').findOne({_id:sale._id})).payment_corrections[0];
+            assert.equal(await page.$eval(audit+' time',el=>el.dateTime),savedChange.at.toISOString());
+            assert.equal(payload.audit.entries[0].actor,savedChange.actor);
+            await shot('history-audit');
+            assert.ok(await page.$eval('#receipt-picker > ol',el=>{
+                const top=el.getBoundingClientRect().top;
+                return el.querySelector('li > button').getBoundingClientRect().top>=top-1;
+            }),'Receipt number stays visible with the first change on desktop');
+            await page.setViewport({width:360,height:640});
+            assert.ok(await page.$eval('#receipt-picker',el=>el.scrollWidth<=el.clientWidth+1));
+            await page.$eval(audit,el=>el.scrollIntoView({block:'center'}));
+            await shot('history-audit-small');
+            await page.setViewport({width:1366,height:768});
+            await press('Enter');await page.waitForFunction(sel=>!document.querySelector(sel+' li'),{},audit);
+            assert.equal(await receiptStatus(sale._id,{paymentAudit:true,receiptCopy:true}),400);
+            await page.click('#receipt-picker .preview-copy');
+            await wait('#saved-receipt iframe');
+            const guest=await page.$eval('#saved-receipt iframe',el=>el.srcdoc);
+            assert.doesNotMatch(guest,/Wrong method selected|actorId|fingerprint|previousCash/i);
+            assert.match(guest,/Card.*40[.]00/is);
+            await press('Escape');await wait('#receipt-picker .preview-copy:focus');
+            console.log('Payment audit matched the saved timestamp and actor. Guest copy excluded the correction.');
+            if(process.argv.includes('--revoke-audit')){
+                const users=db.collection('users');
+                const owner=await users.findOne({username:'bakery'},{projection:{usertype:1,access:1}});
+                const restricted={_id:owner._id,usertype:'cashier','access.sales.write':false};
+                assert.equal((await users.updateOne({_id:owner._id},{$set:{
+                    usertype:'cashier','access.sales.read':true,'access.sales.write':false,'access.pos.reprint_receipt':true
+                }})).matchedCount,1);
+                try{
+                    const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-receipt');
+                    await page.click(audit+' summary');
+                    assert.equal((await response).status(),403);
+                    await wait('#receipt-picker [role=alert]:not(:empty)');
+                    assert.equal(await page.$('#receipt-picker li'),null);
+                    assert.equal(await page.$('#receipt-picker .payment-history'),null);
+                    console.log('Revoked sales write access blocked the audit and cleared the list');
+                }finally{
+                    const restore={};
+                    for(const key of ['usertype','access']){
+                        if(Object.hasOwn(owner,key))(restore.$set??={})[key]=owner[key];
+                        else (restore.$unset??={})[key]='';
+                    }
+                    assert.equal((await users.updateOne(restricted,restore)).matchedCount,1);
+                }
+            }
             assert.equal(await page.evaluate(()=>window.printAttempts||0),0);
             await press('Escape');await wait('.kb-extra summary:focus');
             await press('F2');await wait('#product-query:focus');

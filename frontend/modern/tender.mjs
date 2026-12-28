@@ -1,5 +1,14 @@
 import { splitLabels } from './layout.labels.mjs';
 
+export function receiptAmount(locale,policy,value,digits=2){
+    const places=policy.currencyDigits??digits;
+    if(!policy.currencyCode)return (policy.currencySymbol?policy.currencySymbol+' ':'')+
+        new Intl.NumberFormat(locale,{minimumFractionDigits:places,maximumFractionDigits:places}).format(value)+
+        (policy.currencySymbol?'':'*');
+    return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
+        minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
+}
+
 // Cash handed over is separate from the net tender. The service verifies change.
 export function tenderAmounts(locale, precision) {
     const format = new Intl.NumberFormat(locale, {useGrouping:false,

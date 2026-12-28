@@ -199,4 +199,35 @@ function copyDocument(sale, branch, payments) {
   return data;
 }
 
-module.exports = { criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate };
+// Counter staff see recorded changes, never command IDs, fingerprints,
+// register journals, customer fields or payment references.
+function paymentAudit(sale, branch) {
+  if (!Array.isArray(sale.payment_corrections) || !sale.payment_corrections.length) return null;
+  const entries = [];
+  for (const change of sale.payment_corrections) {
+    const entry = { kind: 'payment' };
+    for (const key of ['before', 'after']) {
+      const rows = change?.[key];
+      if (!Array.isArray(rows) || !rows.length || rows.some((row) =>
+        typeof row?.method !== 'string' || !Number.isFinite(row.amount) || row.amount < 0
+      )) return null;
+      entry[key] = rows.map(({ method, amount }) => ({ method, amount }));
+    }
+    const at = change.at instanceof Date || typeof change.at === 'string' ? new Date(change.at) : null;
+    entry.at = at && Number.isFinite(+at) ? at.toISOString() : null;
+    entry.actor = typeof change.actor === 'string' ? change.actor : '';
+    entry.reason = typeof change.reason === 'string' ? change.reason : '';
+    entries.push(entry);
+  }
+  const zone = branch.time_zone || process.env.DEFAULT_TIMEZONE;
+  return {
+    entries: entries.reverse(),
+    timeZone: zone && moment.tz.zone(zone) ? zone : 'UTC',
+    currencyCode: sale.currencyCode,
+    currencyDigits: sale.currencyDigits,
+  };
+}
+
+module.exports = {
+  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit,
+};

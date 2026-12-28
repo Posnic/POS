@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { copyDocument } = require('../api/src/helpers/receipt-picker');
+const { copyDocument, paymentAudit } = require('../api/src/helpers/receipt-picker');
 
 const branch = {
   branch_name: 'Sample shop', time_zone: 'Asia/Kolkata', currencyCode: 'INR', currencyDigits: 2,
@@ -35,6 +35,32 @@ test('Missing rates, mismatched totals and stale tender cannot produce a copy', 
     {items: []}, {date: null}, {discount: 5}, {sales_total: 40},
   ]) assert.equal(copyDocument({...sale,...changes}, branch, payments), null);
   assert.equal(copyDocument(sale,branch,[{method:'Cash',amount:40}]), null);
+});
+
+test('Audit history is newest first, strips private fields and stays out of customer copies', () => {
+  const change = {
+    at: new Date('2026-01-02T20:31:00Z'), actor: 'Operator', actorId: 'private-staff-id',
+    reason: 'Wrong method selected', before: [{method:'Card',amount:36,reference:'private-reference'}],
+    after: payments, id: 'private-request', fingerprint: 'private-key', previousCash:{cash_received:100},
+  };
+  const second = {...change, at:'2026-01-02T20:32:00Z', before: payments,
+    after: [{method:'Card',amount:36}], reason:'custom <b>reason</b>'};
+  const record = {...sale, payment_corrections:[change,second]};
+  const audit = paymentAudit(record,branch);
+  assert.equal(audit.timeZone,branch.time_zone);
+  assert.equal(audit.currencyCode,sale.currencyCode);
+  assert.deepEqual(audit.entries.map(item=>item.reason),[second.reason,change.reason]);
+  assert.equal(audit.entries[1].at,change.at.toISOString());
+  assert.deepEqual(audit.entries[1].before,[{method:'Card',amount:36}]);
+  assert.doesNotMatch(JSON.stringify(audit),/private-|previousCash|fingerprint|actorId/);
+  assert.equal(record.payment_corrections[0],change);
+  const guest=copyDocument(record,branch,second.after);
+  assert.ok(guest);
+  assert.doesNotMatch(JSON.stringify(guest),/private-|Wrong method selected|custom <b>|Operator/);
+  assert.equal(paymentAudit(sale,branch),null);
+  assert.equal(paymentAudit({...sale,payment_corrections:[{...change,before:[]}]},branch),null);
+  assert.equal(paymentAudit({...sale,payment_corrections:[{...change,after:[{amount:NaN}]}]},branch),null);
+  assert.equal(paymentAudit({...sale,payment_corrections:[{...change,at:'bad'}]},{}).entries[0].at,null);
 });
 
 test('Saved printer choices survive, a kitchen default is never guessed and four-inch paper matches', async () => {

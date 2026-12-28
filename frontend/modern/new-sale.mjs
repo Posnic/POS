@@ -330,7 +330,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 await editor.start();
             }),
             paymentFor:record=>readTender && record.currencyCode===currency && record.currencyDigits===digits &&
-                record.sales_total>0 && (()=>readTender(record._id,record.sales_id,record.sales_total)),
+                record.sales_total>0 && (mode=>readTender(record._id,record.sales_id,record.sales_total,mode)),
             async returnAction(record,itemQuery){
                 if(!canStartReturn() || !refundClient.cashOnly || record.currencyCode!==currency ||
                     record.currencyDigits!==digits)return;

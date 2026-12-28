@@ -1273,7 +1273,7 @@
 .modern-sale #receipt-picker li button[aria-expanded] .return-state { grid-column:2/-1; }
 .modern-sale #receipt-picker li button[aria-expanded=true]::before { content:'−'; }
 .modern-sale #receipt-picker li button[aria-expanded] { grid-template-columns:auto minmax(0,1fr) minmax(0,auto); }
-.modern-sale #receipt-picker ol { display:grid; padding:0; list-style:none; gap:6px; }
+.modern-sale #receipt-picker > ol { display:grid; padding:0; list-style:none; gap:6px; }
 .modern-sale #receipt-picker li > button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); text-align:start; gap:4px 12px; }
 .modern-sale #receipt-picker li > button > :is(bdi:first-child,bdi:nth-child(3)) { justify-self:start; }
 .modern-sale #receipt-picker li :is(time,bdi:nth-child(3)) { font-size:.9em; font-weight:400; }
@@ -1282,7 +1282,7 @@
 @media(max-width:540px) {
     .modern-sale #receipt-picker form { gap:6px 10px; margin-block:6px; }
     .modern-sale #receipt-picker form :is(input,select,label span) { min-width:0; max-width:100%; overflow-wrap:anywhere; }
-    .modern-sale #receipt-picker ol { margin-block:8px; }
+    .modern-sale #receipt-picker > ol { margin-block:8px; }
     .modern-sale #receipt-picker li > button { gap:4px 8px; padding:8px 10px; min-height:48px; }
     .modern-sale #receipt-picker li time { text-wrap:balance; }
     .modern-sale #receipt-picker .receipt-lines button { scroll-margin-block:12px; }
@@ -1329,7 +1329,7 @@
 @media (min-width:761px) and (min-height:640px) {
     .modern-sale #receipt-picker[open] { display:flex; flex-direction:column; }
     .modern-sale #receipt-picker[open] > :not(ol) { flex-shrink:0; }
-    .modern-sale #receipt-picker ol:not(:empty) {
+    .modern-sale #receipt-picker > ol:not(:empty) {
         overflow:auto;
         min-height:9rem;
         margin-block:6px;
@@ -2194,22 +2194,29 @@
     .modern-sale #receipt-editor .re-scale select { flex-grow:1; }
 }
 
-.modern-sale #receipt-audit {
+.modern-sale :is(#receipt-audit,.payment-history) {
     grid-column:1/-1; min-width:0; border:var(--edge); border-radius:12px;
     overflow-wrap:anywhere; padding-inline:12px;
 }
-.modern-sale #receipt-audit summary { cursor:pointer; padding-block:12px; min-height:46px; font-weight:600; }
-.modern-sale #receipt-audit summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.modern-sale #receipt-audit ol { list-style:none; margin:0; padding:0; }
-.modern-sale #receipt-audit li { padding-block:12px; border-block-start:var(--edge); }
-.modern-sale #receipt-audit li>div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-weight:600; }
-.modern-sale #receipt-audit :is(dt,dd) { border:0; padding:0; font-size:inherit; }
-.modern-sale #receipt-audit dt { font-weight:400; }
-.modern-sale #receipt-audit dl { max-height:none; overflow:visible; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; margin:10px 0 0; }
-.modern-sale #receipt-audit dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; text-align:end; }
+.modern-sale :is(#receipt-audit,.payment-history) summary { cursor:pointer; padding-block:12px; min-height:46px; font-weight:600; }
+.modern-sale :is(#receipt-audit,.payment-history) summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.modern-sale :is(#receipt-audit,.payment-history) ol { list-style:none; margin:0; padding:0; }
+.modern-sale :is(#receipt-audit,.payment-history) li { padding-block:12px; border-block-start:var(--edge); }
+.modern-sale :is(#receipt-audit,.payment-history) li>div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-weight:600; }
+.modern-sale :is(#receipt-audit,.payment-history) :is(dt,dd) { border:0; padding:0; font-size:inherit; }
+.modern-sale :is(#receipt-audit,.payment-history) dt { font-weight:400; }
+.modern-sale :is(#receipt-audit,.payment-history) dl { max-height:none; overflow:visible; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; margin:10px 0 0; }
+.modern-sale :is(#receipt-audit,.payment-history) dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; text-align:end; }
+.modern-sale #receipt-picker .payment-history { margin-block-start:6px; line-height:1.35; }
+.modern-sale #receipt-picker .payment-history time { text-align:start; }
+@media(min-width:521px) {
+    .modern-sale #receipt-picker .payment-history dl { grid-auto-flow:column; grid-template-rows:auto auto; gap:4px 18px; }
+    .modern-sale #receipt-picker .payment-history dd { text-align:start; }
+    .modern-sale #receipt-picker .payment-history li { padding-block:8px; }
+}
 @media(max-width:520px) {
-    .modern-sale #receipt-audit dl { grid-template-columns:minmax(0,1fr); }
-    .modern-sale #receipt-audit dd { text-align:start; margin-bottom:6px; }
+    .modern-sale :is(#receipt-audit,.payment-history) dl { grid-template-columns:minmax(0,1fr); }
+    .modern-sale :is(#receipt-audit,.payment-history) dd { text-align:start; margin-bottom:6px; }
 }
 .modern-sale #payment-review { width:min(540px,95vw); max-height:94dvh; padding:clamp(14px,3vw,24px); overflow:auto; }
 .modern-sale #payment-review :is(form,.pc-edit,.pc-rows,.pc-original,.pc-decision) { display:grid; gap:10px; min-width:0; }

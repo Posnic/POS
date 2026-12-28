@@ -362,11 +362,11 @@ async function start(client) {
     function verifyReceiptScope(){
         try{check();}catch(error){throw Object.assign(error,{status:403});}
     }
-    async function readTender(id,bill,total,copy=false){
+    async function readTender(id,bill,total,mode){
         verifyReceiptScope();
         const result=await post('sales/keyboard-receipt',{
             saleId:id,...shift,expectedBranch:session.branch,expectedUser:session.user,
-            ...(copy?{receiptCopy:true}:{})
+            ...(mode==='copy'?{receiptCopy:true}:mode==='audit'?{paymentAudit:true}:{})
         }).finally(verifyReceiptScope);
         const minor=n=>Math.round(n*10**session.digits);
         if(result.bill!==bill || !Array.isArray(result.payments) ||
@@ -405,7 +405,7 @@ async function start(client) {
         historyCorrection:correction,
         readTender:session.canPreview?readTender:undefined,
         readCopy:session.canPreview?async record=>{
-            const {data}=await readTender(record._id,record.sales_id,record.sales_total,true);
+            const {data}=await readTender(record._id,record.sales_id,record.sales_total,'copy');
             if(!data || data.sales_id!==record.sales_id || data.items_total!==record.sales_total ||
                 data.currencyCode!==record.currencyCode || data.currencyDigits!==record.currencyDigits)throw Error();
             return {data,presentation:data};

@@ -403,12 +403,16 @@ async function keyboardSale(req, res, next, operation) {
       if (receipt ? !canPreview : !canUsePoints()) return res.sendStatus(403);
       const { expectedUser, expectedBranch, saleId } = req.body || {};
       const copy = receipt && req.body?.receiptCopy === true;
+      const audit = receipt && req.body?.paymentAudit === true;
+      if (audit && copy) return res.sendStatus(400);
+      const canAudit = receipt && require('../utils/branch-access').allowed(req.user, 'sales');
+      if (audit && !canAudit) return res.sendStatus(403);
       if (expectedUser !== String(scope.userId) || expectedBranch !== String(branchId))
         return res.sendStatus(409);
       if (
         (listPoints ? saleId !== undefined : !validId(saleId)) ||
         Object.keys(req.body).some(
-          (key) => !(copy && key === 'receiptCopy') &&
+          (key) => !(copy && key === 'receiptCopy') && !(audit && key === 'paymentAudit') &&
             !['expectedUser', 'expectedBranch', 'saleId', 'register_id'].includes(key)
         )
       )
@@ -455,7 +459,7 @@ async function keyboardSale(req, res, next, operation) {
               currencyDigits: 1,
               captain_transfer_allocation: 1,
               '_syncMeta.src': 1,
-              payment_corrections: { $slice: -1 },
+              payment_corrections: audit ? 1 : { $slice: -1 },
               multi_payment: 1,
               payment_mode: 1,
               paid_amount: 1,
@@ -475,6 +479,12 @@ async function keyboardSale(req, res, next, operation) {
           const data = require('../helpers/receipt-picker').copyDocument(sale, branch, payments);
           if (!data) return res.sendStatus(409);
           return res.json({ bill: sale.sales_id, payments, data });
+        }
+        if (audit) {
+          if (!copyAvailable || !sale.payment_corrections?.length) return res.sendStatus(409);
+          const history = require('../helpers/receipt-picker').paymentAudit(sale, branch);
+          if (!history) return res.sendStatus(409);
+          return res.json({ bill: sale.sales_id, payments, audit: history });
         }
         let canCorrect = false;
         if (
@@ -496,6 +506,7 @@ async function keyboardSale(req, res, next, operation) {
           copyAvailable,
           bill: sale.sales_id,
           corrected: !!sale.payment_corrections?.length,
+          ...(canAudit && copyAvailable && sale.payment_corrections?.length && { auditAvailable: true }),
           canCorrect,
           payments,
           received: sale.cash_received,

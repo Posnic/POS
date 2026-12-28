@@ -2,14 +2,9 @@ import { receiptPrintKey } from './receipt-output.mjs';
 import { tenderLabel } from './tender.mjs';
 import { lineDiscountText } from './line-discount.mjs';
 import { historyCustomer } from './customer.mjs';
-export function receiptAmount(locale,policy,value,digits=2){
-    const places=policy.currencyDigits??digits;
-    if(!policy.currencyCode)return (policy.currencySymbol?policy.currencySymbol+' ':'')+
-        new Intl.NumberFormat(locale,{minimumFractionDigits:places,maximumFractionDigits:places}).format(value)+
-        (policy.currencySymbol?'':'*');
-    return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
-        minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
-}
+import { paymentHistory } from './receipt-audit.mjs';
+import { receiptAmount } from './tender.mjs';
+export { receiptAmount };
 
 // A single receipt can have several identical returns. Keep each event
 // together and use the shop clock, even on a till in another time zone.
@@ -45,7 +40,7 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
 }
 
 // Recheck access and tender on each opening. Do not fetch payments for a list.
-function paymentDetails(read,t,format,active,denied,legacyCopy,correct){
+function paymentDetails(read,t,format,active,denied,legacyCopy,correct,locale){
     const panel=document.createElement('details');
     panel.className='receipt-payment';
     const label=document.createElement('summary');
@@ -84,6 +79,9 @@ function paymentDetails(read,t,format,active,denied,legacyCopy,correct){
                 notice.setAttribute('role','status');
                 notice.textContent=t('lang_retail_updated','Bill updated');
                 body.append(notice);
+            }
+            if(result.auditAvailable){
+                body.append(paymentHistory({locale,t,live,denied,active,read,current:result.payments}));
             }
             if(correct && result.canCorrect){
                 const launcher=document.createElement('button');
@@ -401,7 +399,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 // Older servers signal copy availability only after a tender read.
                                 disclosure=paymentDetails(read,t,value=>amount(record,value),active,denied,
                                     record.counterCopy===undefined && copy,
-                                    correctTender && (options=>correctTender({...options,dialog,record})));
+                                    correctTender && (options=>correctTender({...options,dialog,record})),locale);
                                 detail.append(disclosure);
                             }
                             const reveal=()=>{
