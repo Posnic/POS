@@ -178,6 +178,10 @@ const helpWorkflows = workflows.filter((w) => w.helpTerms);
 const settingsGuides = helpWorkflows.filter(
   (w) => w.contextWords && w.page.startsWith('settings/')
 );
+const approvalGuides = helpWorkflows.filter((w) => w.contextWords && w.page === 'onlineorders');
+function approvalGuide(question) {
+  return matchedGuide(directionQuestion(question), false, approvalGuides);
+}
 function workflowDirections(topic) {
   if (
     !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
@@ -348,7 +352,11 @@ function directionDestination(question) {
   if (stock?.below) return 'items below minimum stock';
   if (stock?.exact) return 'items at minimum stock';
   if (
-    /^(?:low stocks?|(?:if |whether )?stock is low|what(?: s| is) running low)$/.test(subject) ||
+    (destination && /^stock alerts?$/.test(subject)) ||
+    /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||
+    /^(?:what(?: ?s| is)|(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
+      subject
+    ) ||
     stock
   )
     return 'low stock';
@@ -782,6 +790,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  approvalGuide,
   purchaseDirections,
   expiryDirections,
   productGuide,

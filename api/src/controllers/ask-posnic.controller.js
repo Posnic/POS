@@ -291,16 +291,18 @@ function historyRequest(question) {
   return { type: type || (/^orders?/.test(subject) ? 'purchase_order' : ''), unfinished };
 }
 
-async function historyResponse(req, res, preferences, { type = '', unfinished = false, before }) {
-  const allowed = historyTypes.filter(
+function visibleHistoryTypes(req, preferences, type = '') {
+  if (!req.assistAccess.cloud || !platform.capabilityAllowed(preferences, 'actions', req.user))
+    return [];
+  return historyTypes.filter(
     (key) =>
       (!type || key === type) && preferences.allowed_actions.includes(key) && canPrepare(req, key)
   );
-  if (
-    !req.assistAccess.cloud ||
-    !platform.capabilityAllowed(preferences, 'actions', req.user) ||
-    !allowed.length
-  )
+}
+
+async function historyResponse(req, res, preferences, { type = '', unfinished = false, before }) {
+  const allowed = visibleHistoryTypes(req, preferences, type);
+  if (!allowed.length)
     return res
       .status(403)
       .json({ type: 'error', message: 'You do not have access to these AI Assist actions.' });
@@ -2589,10 +2591,15 @@ class AskPosnicController {
               expenses.matches(question)
             ? 'expense entry'
             : undefined;
+        const approval = !guideDestination && directory.approvalGuide(question);
         const product = !guideDestination && directory.productGuide(req, question);
         const answer = guideDestination
           ? directory.pageDirections(question, req.user, req.assistFeatureValues, guideDestination)
-          : product?.answer || (await directory.answer(req, question));
+          : approval === 'pending approval choices' && visibleHistoryTypes(req, preferences).length
+            ? 'Ask “Show my pending AI Assist actions”.\nFor manual order approvals, open Online orders.'
+            : approval
+              ? directory.pageDirections(question, req.user, req.assistFeatureValues, approval)
+              : product?.answer || (await directory.answer(req, question));
         const guide =
           !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(

@@ -150,7 +150,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -6547,6 +6547,31 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('shop questions separate catalog presence from customer price and never repeat the sale',async()=>{
+  const {read,items}=await taxCorrectionFixture();
+  const start=await ask('add coke to the items price 40rs plus tax');
+  assert.match(start.answer,/18% default tax/);
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const before=await read();
+  for(const question of ['do we already sell coke?', 'coke is there?', 'do i have coke in my shop?',
+    'do we already carry coke?', 'have we got coke in our store?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'item_availability',question);
+    assert.match(reply.answer,/coke.*already exists.*Quantity not tracked/i);
+    assert.ok(!reply.action&&!reply.proposal);
+  }
+  for(const question of ['whats the price of coke after tax?', 'what does coke cost with gst?',
+    'what’s the price of coke including tax?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'price_estimate',question);
+    assert.match(reply.answer,/INR 47\.20/);
+    assert.ok(!reply.action&&!reply.proposal);
+  }
+  assert.deepEqual(await read(),before);
+  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('product tax questions use saved prices and quantities without creating sales',async()=>{
   await setMode('auto');
   const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
@@ -6602,6 +6627,21 @@ test('product tax questions respect item and sales access, local prices and sele
     await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':read,'access.sales.read':sales}});
     await post('ask',{question},{bearer:staffToken,status:403});
   }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('unverified Cloud gives manual tax price directions without quoting an item',async()=>{
+  cloud=false;
+  subscriptionState='unknown';
+  const {conversation_id}=await ask('do we already sell coke?');
+  for(const question of ['whats the price of coke after tax?', 'what does coke cost with gst?',
+    'What’s the price of Tea including GST?', 'How much for 2 Coke with tax?']){
+    const reply=await post('ask',{question,conversation_id});
+    assert.equal(reply.intent,'help',question);
+    assert.match(reply.answer,/New Sale.*total with tax[.]\nRemove it/,question);
+    assert.ok(!reply.presentation&&!reply.proposal&&!reply.action&&!reply.cloud_offer&&!reply.basket_picker);
+  }
+  assert.doesNotMatch((await ask('How much are sales today with tax?')).answer,/empty New Sale/);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
@@ -14770,6 +14810,8 @@ test('informal stock directions preserve product, branch and time qualifiers',as
     'How do I know which products are running low?', 'How do I check if stock is low?',
     'How to get low stock?', 'How to find low stocks?', 'how to find lowstock', 'How to find low stock in my shop?',
     'How do I find low stock on mobile?', 'How to check low stock in POS?',
+    'Where can I see items low in stock?', 'How do I see whats low on stock?',
+    'Where to find stock alerts?', 'Where can I see products that are low on stock?',
     'How do I see which items need reordering?']){
     const reply=await post('ask',{question,client});
     assert.equal(reply.mode,'directory',question);
@@ -14780,6 +14822,7 @@ test('informal stock directions preserve product, branch and time qualifiers',as
   for(const question of ['How to find low stock for Coke?', 'Which products are running low?',
     'Where can I check items below reorder level in Delhi?', 'How do I restock an item tomorrow?',
     'How to find lowstock for Coke?', 'How do I restock Tea?',
+    'Where to find stock alerts for Tea?', 'How do I see whats low on stock in Delhi?',
     'How do I see which items need reordering today?', 'How do I check if stock is low in Delhi?',
     'How do I know which items are running low and order them?', 'How to get stock for Coke?'])
     assert.equal(directory.pageDirections(question),null,question);
@@ -57085,7 +57128,10 @@ test('register report permissions follow the current employee across questions, 
   const closed=offset=>({...base,register_status:'Closed',register_closedate:day.clone().subtract(offset,'days').toDate(),
     countedAmount:[{paymenttype:'Cash',value:offset<2?112:100}],
     closing_expected:100,closing_counted:offset<2?112:100,over_short:offset<2?12:0});
-  const records=[{...base,register_status:'Opened'},...Array.from({length:10},(_,i)=>closed(i))];
+  const records=[{...base,register_status:'Opened',cashInOutDetail:[
+    {recorded_at:day.toDate(),cashout_amount:25,cashin_amount:0},
+    {recorded_at:day.toDate(),cashout_amount:0,cashin_amount:25}
+  ]},...Array.from({length:10},(_,i)=>closed(i))];
   await store.insertMany(records.flatMap(row=>[row,{...row,branch_id:otherBranch,register_name:'Elsewhere Counter'},
     {...row,license:new ObjectId(),register_name:'Foreign Counter'}]));
   const snapshot=()=>store.find({}).sort({_id:1}).toArray();
@@ -57097,6 +57143,7 @@ test('register report permissions follow the current employee across questions, 
     cash_balance:"Show today's cash balance.",
     register_variance:'Find discrepancies in the cash register today',
     tender_reconciliation:"Reconcile today's cash, card and UPI payments.",
+    till_paid_outs:'Show till cash outs today',
     open_registers:'Which cash registers are open right now?',
     stale_registers:'Which tills were left open?',
     register_outliers:'Identify unusual cash register discrepancies yesterday'
@@ -57106,6 +57153,7 @@ test('register report permissions follow the current employee across questions, 
     cash_balance:['100.00'],
     register_variance:['100.00','112.00','Over 12.00'],
     tender_reconciliation:['100.00','112.00','Over 12.00'],
+    till_paid_outs:[1,'25.00'],
     open_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open'],
     stale_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open 24h+'],
     register_outliers:['Over 12.00','0.00',8,'Unusual']
@@ -84034,7 +84082,7 @@ test('Negative product margins use period revenue and recorded cost per product,
   const r=await ask(q);assert.equal(r.intent,'clarification',q+' '+r.answer);
   assert.ok(!r.ranking_export&&!r.presentations);
  }
- if(process.env.NEGATIVE_MARGIN_WEB)await verifyFilteredProductChart(t,process.env.NEGATIVE_MARGIN_WEB,questions[0],'margin',(bars,csv)=>{
+ if(process.env.NEGATIVE_MARGIN_WEB)await verifyReportDownload(t,process.env.NEGATIVE_MARGIN_WEB,questions[0],'margin',(bars,csv)=>{
    assert.deepEqual(bars,['Tea\n-25%','Coffee\n-2%']);
    assert.match(csv,/Gross margin \(%\)/);
    assert.match(csv,/Tea.*-25/);
@@ -84109,7 +84157,7 @@ test('Zero-tax sale lines separate recorded amounts from tax payable and catalog
  for(const q of ['How much tax do I owe today?','Set tax on Milk to zero','How do I sell items without tax?','Which products are configured as tax exempt?']){
   assert.notEqual(require('../../src/services/ask-posnic.service').intentFrom(q),'zero_tax_sales',q);
  }
- if(process.env.ZERO_TAX_WEB)await verifyFilteredProductChart(t,process.env.ZERO_TAX_WEB,questions[0],'recorded-tax',(bars,csv)=>{
+ if(process.env.ZERO_TAX_WEB)await verifyReportDownload(t,process.env.ZERO_TAX_WEB,questions[0],'recorded-tax',(bars,csv)=>{
    assert.deepEqual(bars,['Milk\n90.00','Tea\n20.00']);
    assert.match(csv,/"INR","Milk","3","90"/);
    assert.match(csv,/"INR","Tea","1","20"/);
@@ -84122,7 +84170,7 @@ test('Zero-tax sale lines separate recorded amounts from tax payable and catalog
  assert.deepEqual(await sales.find({}).toArray(),before);
 });
 
-async function verifyFilteredProductChart(t,output,question,label,verify){
+async function verifyReportDownload(t,output,question,label,verify,selector=".assist-ranking-download"){
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
   t.after(()=>browser.close());
   for(const width of [320,768,1440]){
@@ -84130,21 +84178,26 @@ async function verifyFilteredProductChart(t,output,question,label,verify){
    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850,isMobile:width<1024,hasTouch:width<1024},
     {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
    await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
-   await page.waitForSelector('.assist-ranking-download button',{timeout:12000});
+   await page.waitForSelector(selector+' button',{timeout:12000});
    const card=await page.waitForSelector('.assist-business-report');
    await card.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
-   await card.$eval('[data-display="chart"]',el=>el.click());
-   const bars=await card.$$eval('.assist-bar-row',nodes=>nodes.map(n=>n.innerText));
+   let bars;
+   if(selector==='.assist-ranking-download'){
+     await card.$eval('[data-display="chart"]',el=>el.click());
+     bars=await card.$$eval('.assist-bar-row',nodes=>nodes.map(n=>n.innerText));
+   }else{
+     bars=await card.evaluate(el=>el.innerText);
+   }
    await page.screenshot({path:path.join(output,width+'-'+label+'.png')});
 
    const dir=path.join(output,String(width));
    fs.mkdirSync(dir);
    const client=await page.createCDPSession();
    await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
-   const button=await page.$('.assist-ranking-download button');
+   const button=await page.$(selector+' button');
    await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
    await button.click();
-   await page.waitForFunction(()=>document.querySelector('.assist-ranking-download').innerText.includes('CSV download started.'),{timeout:12000});
+   await page.waitForFunction(sel=>document.querySelector(sel).innerText.includes('CSV download started.'),{timeout:12000},selector);
    for(let n=0;n<100&&!fs.readdirSync(dir).some(f=>f.endsWith('.csv'));n++)await new Promise(resolve=>setTimeout(resolve,100));
    const files=fs.readdirSync(dir).filter(f=>f.endsWith('.csv'));
    assert.equal(files.length,1);
@@ -84219,4 +84272,88 @@ test('Receipt settings guidance distinguishes hardware, store branding and layou
    }
  }
  assert.deepEqual(await db.collection('branches').findOne({_id:branch}),before);
+});
+
+test('Till withdrawals use dated cash-out entries, not sales, till balances or reversed postings',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const users=db.collection('users'),store=db.collection('cashregister');
+ await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false}});
+ const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+ const at=n=>day.clone().add(n,'minutes').toDate();
+ const move=(n,cashout_amount,cashin_amount=0)=>({recorded_at:at(n),cashout_amount,cashin_amount});
+ const base={...scope,register_name:'West till',register_id:new ObjectId(),register_status:'Opened',register_opendate:at(-1500),
+  currencyCode:'INR',currencyDigits:2,cashout_amount:999,opening_float:500,register_sales:[],
+  cashInOutDetail:[move(-1441,99),move(-1440,10.05),move(-1,2.35),move(0,70),move(-45,13),{...move(-20,0,13),reversal_of:4},move(-18,0,25),{...move(-16,25),reversal_of:6}]};
+ const {insertedId}=await store.insertOne({...base});
+ await store.insertMany([{...base,training:true},{...base,branch_id:otherBranch},{...base,license:new ObjectId()}]);
+ const before=await store.find({}).toArray();
+ const q='How much cash went out of the till yesterday?';
+ const r=await ask(q);
+ assert.equal(r.intent,'till_paid_outs',r.answer);
+ assert.match(r.answer,/INR 12\.40/);
+ assert.deepEqual(r.presentation.rows,[['West till',2,'12.40']]);
+ if(process.env.WITHDRAWAL_WEB)await verifyReportDownload(t,process.env.WITHDRAWAL_WEB,q,'cash-out',(view,csv)=>{
+   assert.match(view,/West till/);
+   assert.match(view,/12\.40/);
+   assert.match(csv,/"West till","2","12.40","INR"/);
+   assert.match(csv,/Asia\/Kolkata/);
+   assert.equal(csv.trim().split(/\r?\n/).length,2);
+ },'.assist-record-actions');
+ const download={intent:r.intent,period:r.period,from:r.scope.from,to:r.scope.to,report_branch:r.scope.branch_id,check:r.register_export};
+ assert.deepEqual(await store.find({}).toArray(),before);
+ const registers=require('../../src/services/ai-assist-registers');
+ for(const question of ['Show cash withdrawals from the register today','What was paid out of the cash drawer last week?','Show till cash outs this month'])
+  assert.equal(registers.intentFrom(question),r.intent,question);
+ for(const question of ['Take 50 out of the till','How much cash went out of the till for rent yesterday?','Show cash flow','Show cash paid out by employee','Show till cash outs for next week','Show cash withdrawals from register 3 today'])
+  assert.notEqual(registers.intentFrom(question),r.intent,question);
+ await store.updateOne({_id:insertedId},{$push:{cashInOutDetail:{...move(0,0,2.35),reversal_of:2}}});
+ await post('reports/registers',download,{status:409});
+ assert.match((await ask(q)).answer,/INR 10\.05/);
+ for(const malformed of [
+  {currencyCode:'USD'}, {currencyDigits:3}, {cashInOutDetail:[move(-2,null)]},
+  {cashInOutDetail:[move(-2,1),{...move(-1,0,4),reversal_of:0}]},
+  {cashInOutDetail:[{cashout_amount:11}]}
+ ]){
+   const {insertedId:id}=await store.insertOne({...base,...malformed});
+   const result=await ask(q);
+   assert.match(result.answer,/unavailable/i);
+   assert.ok(!result.register_export&&!result.presentation);
+   await store.deleteOne({_id:id});
+ }
+ await store.insertOne({...base,cashInOutDetail:null});
+ const unknown=await ask(q);
+ assert.match(unknown.answer,/unavailable|cannot verify/i);
+ assert.ok(!unknown.register_export&&!unknown.presentation);
+});
+
+test('Approval directions separate unfinished Assist actions from manual online orders without making decisions',async()=>{
+ const questions=['Where do I review pending approvals?','How can I see my pending approvals?','Where can we find requests awaiting approval?'];
+ const snapshot=()=>Promise.all(['assist_proposals','sales','purchase_orders'].map(name=>db.collection(name).find({}).toArray()));
+ const before=await snapshot();
+ const directory=require('../../src/services/assist-directory');
+ for(const q of ['Approve all pending requests','How do I approve pending discounts?','Where do I review pending payroll approvals?','Show pending purchase orders','Can you reject online orders?','How do I turn on manual approval?']){
+   assert.equal(directory.approvalGuide(q),null,q);
+   const answer=await directory.answer({body:{},user:{}},q);
+   assert.doesNotMatch(answer||'',/Show my pending AI Assist actions|manual approval is on/i,q);
+ }
+ for(const q of questions){
+   const r=await ask(q);
+   assert.match(r.answer,/Show my pending AI Assist actions.*\n.*Online orders/i,q+' '+r.answer);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.proposal&&!r.action&&!r.presentation&&!r.workflow_history);
+ }
+ const history=await ask('Show my pending AI Assist actions');
+ assert.equal(history.intent,'workflow_history');
+ assert.equal(history.workflow_history.unfinished,true);
+ const staff=await post('ask',{question:questions[0]},{bearer:staffToken});
+ assert.doesNotMatch(staff.answer,/Show my pending AI Assist actions/);
+ assert.ok(!staff.workflow_history&&!staff.proposal&&!staff.action);
+ const online=await ask('Where can I review pending online orders?');
+ assert.match(online.answer,/Online orders.*manual approval/is);
+ assert.doesNotMatch(online.answer,/AI Assist actions/);
+ cloud=false;subscriptionState='community';
+ const local=await ask(questions[0]);
+ assert.match(local.answer,/Online orders.*manual approval/is);
+ assert.doesNotMatch(local.answer,/Show my pending AI Assist actions/);
+ assert.deepEqual(await snapshot(),before);
 });
