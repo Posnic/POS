@@ -2,7 +2,7 @@ require('dotenv').config({ quiet: true });
 const express = require('express');
 const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
-const { perShopKey } = require('./src/middleware/rate-limit-key');
+const { perAvailabilityKey } = require('./src/middleware/rate-limit-key');
 const helmet = require('helmet');
 const { filterXSS } = require('xss');
 const hpp = require('hpp');
@@ -404,7 +404,7 @@ const limiter = rateLimit({
   message: 'Too many requests from this IP, please try again later!',
   // Per shop, per client - see src/middleware/rate-limit-key.js for why this
   // one includes the shop and the sign-in limiters deliberately do not.
-  keyGenerator: perShopKey,
+  keyGenerator: perAvailabilityKey,
   // Skip rate limiting for GET requests to JSON endpoints
   skip: (req) => {
     // Allow GET requests to JSON data endpoints
