@@ -1280,6 +1280,27 @@ function productQuestion(text, question) {
 }
 
 // An item can exist even when it is out of stock or unavailable for checkout.
+// An explicit item assignment takes precedence over its original branch.
+// Keep name and SKU alternatives separate from outlet eligibility.
+async function outletItems(context) {
+  const { licenseId: license, branchId: branch_id } = context;
+  if (!license || !branch_id)
+    throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  return {
+    license,
+    is_deleted: { $ne: true },
+    $and: [
+      (await require('./demo-data').filter(context)) || {},
+      {
+        $or: [
+          { 'branch_access.branch_id': branch_id },
+          { 'branch_access.0': { $exists: false }, branch_id },
+        ],
+      },
+    ],
+  };
+}
+
 async function catalogPresence(req, name, prefs, question) {
   if (!req.assistAccess.cloud) {
     const offer = require('./ai-assist-workflows').cloudPrompt(
@@ -1324,12 +1345,7 @@ async function catalogPresence(req, name, prefs, question) {
   await dashboard.ensureContext(req);
   const { licenseId: license, branchId: branch_id } = req.tenantContext;
   const items = req.db.collection('items');
-  const filter = {
-    license,
-    branch_id,
-    is_deleted: { $ne: true },
-    ...(await require('./demo-data').filter(req.tenantContext)),
-  };
+  const filter = await outletItems(req.tenantContext);
   const projection = {
     name: 1,
     itemid: 1,
@@ -1672,11 +1688,8 @@ async function retailLimit(req, prefs, question, subject) {
           .collection('items')
           .find(
             {
-              license,
-              branch_id,
-              is_deleted: { $ne: true },
+              ...(await outletItems(req.tenantContext)),
               ...require('./ask-posnic-catalog').activeCatalog(),
-              ...(await require('./demo-data').filter(req.tenantContext)),
               ...search,
             },
             { projection: { name: 1, mrp_price: 1 } }

@@ -84043,6 +84043,25 @@ for(const state of ['community','unknown'])test('counter shorthand manual price 
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('counter shorthand uses the current assignment for MRP and product lookup',async()=>{
+  await taxCorrectionFixture();
+  const items=db.collection('items');
+  const product=await item('C-1',{name:'Coke',mrp_price:55,selling_price:40});
+  const first=await ask('we have coke already ?');
+  assert.match(first.answer,/already exists/);
+  await items.updateOne({_id:product},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  for(const result of [await post('ask',{question:'what is its mrp?',conversation_id:first.conversation_id}),
+    await ask('MRP of Coke'),await ask('we have coke already ?')]){
+    assert.doesNotMatch(result.answer,/55|already exists/);
+    assert.ok(!result.catalogTargetId);
+  }
+  await items.updateOne({_id:product},{$set:{branch_id:otherBranch,branch_access:[{branch_id:branch}]}});
+  assert.match((await ask('MRP of C-1')).answer,/MRP.*55/);
+  assert.match((await ask('we have coke already ?')).answer,/already exists/);
+  await items.updateOne({_id:product},{$set:{is_active:false}});
+  assert.doesNotMatch((await ask('MRP of C-1')).answer,/55/);
+});
+
 test('counter shorthand checks GST and MRP separately and posts a cash receipt once',async()=>{
   const {read,items,standard}=await taxCorrectionFixture();
   const customer=new ObjectId();
