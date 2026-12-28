@@ -423,6 +423,10 @@
     margin-block-end: 12px;
 }
 .modern-sale #customer-picker div button { min-height: 44px; }
+.modern-sale #customer-picker .customer-search-error {
+    padding-block: 8px;
+    overflow-wrap: anywhere;
+}
 .modern-sale #customer-picker .customer-result {
     display: flex;
     flex-wrap: wrap;

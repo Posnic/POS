@@ -128,8 +128,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         <button class="primary" id="review" disabled>Review cash payment</button>
       </aside>
       <dialog id="customer-picker" aria-labelledby="find-title">
-        <h2 id="find-title">Find customer</h2>
-        <label>Name or phone<input type="search" autocomplete="off"></label>
+        <h2 id="find-title"></h2>
+        <label><span></span><input type="search" autocomplete="off" dir="auto"></label>
         <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
       </dialog>
       <dialog id="cash" aria-labelledby="cash-title"><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
@@ -174,6 +174,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     const submitHint=findCode.textContent+' · Enter ↵';
     get('#barcode-title').textContent = t('lang_choose_product_for_this_barcode', 'Choose a product for this barcode');
     get('#barcode-code span').textContent = t('lang_barcode_title', 'Barcode');
+    get('#find-title').textContent = t('lang_search_customers', 'Search customers');
+    get('#customer-picker label span').textContent = t('lang_name_or_phone_number', 'Name or phone number');
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
     get('.customer-label').textContent = t('lang_customer', 'Customer');
@@ -454,7 +456,15 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             results.replaceChildren();
         }
         reset();
-        on(get('#cancel-find'), 'click', () => picker.close());
+        function cancelLookup() {
+            picker.close();
+            // A compact cart hides the scanner. Otherwise a pointer-opened
+            // picker should leave the till ready for the next barcode.
+            if (compact.matches && root.classList.contains('show-cart')) trigger.focus();
+            else if (document.activeElement === trigger) search.focus();
+        }
+        on(get('#cancel-find'), 'click', cancelLookup);
+        on(picker, 'cancel', event=>{ event.preventDefault(); cancelLookup(); });
         on(picker, 'close', () => { if(!picker.open){ input.value = ''; reset(); } });
         on(input,'blur',()=>{ acceptCustomer=false; });
         on(window,'blur',()=>{ acceptCustomer=false; });
@@ -464,7 +474,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             // and leaves the scanner trapped inside the customer picker.
             if(event.key==='Escape'){
                 event.preventDefault();
-                picker.close();
+                cancelLookup();
                 return;
             }
             if((event.key==='PageDown' || event.key==='PageUp') &&
@@ -514,7 +524,13 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 try {
                     const {matches,more}=await findCustomers(query,page);
                     if(token!==generation || life.signal.aborted || !picker.open)return;
-                    status.remove();
+                    // Reject an incomplete page before rendering any selectable
+                    // rows. A missing identifier must never become a walk-in.
+                    if(!Array.isArray(matches) || matches.some(person=>
+                        typeof person?.id!=='string' || !person.id.trim() ||
+                        !(String(person.name || '').trim() || String(person.phone || '').trim())
+                    )) throw new Error('Invalid customer lookup response');
+                    const rows=document.createDocumentFragment();
                     function pageButton(label,destination) {
                         const control=button(label,label,()=>{
                             input.focus();
@@ -524,7 +540,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         control.setAttribute('aria-keyshortcuts',destination>page?'PageDown':'PageUp');
                         return control;
                     }
-                    if(page>1)results.append(pageButton(t('lang_previous_page','Previous page'),page-1));
+                    if(page>1)rows.append(pageButton(t('lang_previous_page','Previous page'),page-1));
                     for(const c of matches){
                         const label=[c.name,c.phone].filter(Boolean).join(' · ');
                         const row=button(label,'',()=>select(c));
@@ -539,17 +555,21 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                             row.append(phone);
                         }
                         markCurrent(row,c.id);
-                        results.append(row);
+                        rows.append(row);
                     }
+                    if(more)rows.append(pageButton(t('lang_next_page','Next page'),page+1));
+                    if(!matches.length && (query || page>1))rows.append(t('lang_no_matching_customers','No matching customers'));
+                    status.replaceWith(rows);
                     if(focusFirst && document.activeElement===input)results.querySelector('.customer-result')?.focus();
-                    if(more)results.append(pageButton(t('lang_next_page','Next page'),page+1));
-                    if(!matches.length && (query || page>1))results.append(t('lang_no_matching_customers','No matching customers'));
                     if(acceptCustomer && matches.length===1 && !more && document.activeElement===input &&
                         input.value.trim()===query)select(matches[0]);
                 } catch {
                     if(token===generation && !life.signal.aborted && picker.open){
                         const retry=t('lang_desktop_retry','Try again');
-                        status.replaceWith(button(retry,retry,()=>{input.focus();lookup(page);}));
+                        status.className='customer-search-error';
+                        status.textContent=t('lang_search_failed',
+                            t('lang_failed_to_load_details','Could not load customers.'));
+                        results.append(button(retry,retry,()=>{input.focus();lookup(page);}));
                     }
                 } finally {
                     if(token===generation)pendingCustomer=acceptCustomer=false;
