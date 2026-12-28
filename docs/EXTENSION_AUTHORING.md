@@ -11,6 +11,18 @@ node --test tests/extension-accounting.test.cjs
 
 The [test](../tests/extension-accounting.test.cjs) packages the [sample](../examples/extensions/accounting-fixture), creates an ephemeral signing key, verifies and stages a ZIP under the temporary directory, runs its worker and removes the temporary package. The key never becomes trusted by a shop. The test makes no accounting requests. Do not use this sample as a real bookkeeping system.
 
+## Test the Windows renderer
+
+Run the following command from the POS checkout with the root and API dependencies available to Node, Playwright installed and MONGOMS_SYSTEM_BINARY pointing to a local MongoDB executable. Use a disposable temporary directory. Set MONGOMS_RUNTIME_DOWNLOAD to false to avoid downloading MongoDB. The tests create their own synthetic shop and signed packages.
+
+```sh
+node --test --test-concurrency=1 tests/extension-github-journey.browser.test.cjs tests/extension-marketplace-install.browser.test.cjs
+```
+
+The default uses headless Chromium. To repeat the checks on Windows, set POSNIC_TEST_EXTENSION_ELECTRON for the test process to the absolute path of the trusted Electron executable matching the root package lock. Use the Electron runtime binary, never an installed customer application. Check that all six scenarios pass with zero skips and that each prints the locked Electron version.
+
+The offscreen window loads Posnic’s desktop preload and checks sandboxing, context isolation and web security. Each run has a fresh profile. The test saves the ZIP to that profile and compares the bytes without a native chooser. GitHub and delivery services use fixtures. Restart checks invoke the package loader in process. The installed application, first-run wizard, tray restart, native save dialog, device pairing and deployed service need separate verification.
+
 ## Create your own package
 
 1. Copy all six sample files to your own private project. Give the extension a permanent lowercase reverse-domain ID and a new semantic version for every change. Keep manifestVersion and apiVersion at 1. Declare the worker and initial state by relative path. Check [host capabilities](EXTENSION_HOST_IMPLEMENTATION.md) before targeting a host.

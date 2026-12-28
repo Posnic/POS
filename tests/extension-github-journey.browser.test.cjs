@@ -28,7 +28,7 @@ test('mixed offline kit installs two assignments separately without network acce
 async function runJourney(t, paired = false) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
-  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const { renderer } = require('./helpers/extension-renderer.cjs');
   const express = require('express');
   const { createRouter } = require('../api/src/routes/extensions.routes');
   const github = require('../api/src/services/extension-github');
@@ -36,15 +36,14 @@ async function runJourney(t, paired = false) {
   const runtime = require('../api/src/services/extension-runtime');
   const loader = require('../api/src/services/extension-package-loader');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'private-journey-'));
-  let mongo, client, server, browser, started;
+  let mongo, client, server, started;
   t.after(async () => {
-    await browser?.close();
     if (server) await new Promise((resolve) => server.close(resolve));
     await started?.release();
     runtime.clear();
     await client?.close();
     await mongo?.stop();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
   });
   mongo = await MongoMemoryServer.create();
   client = await MongoClient.connect(mongo.getUri());
@@ -149,8 +148,7 @@ async function runJourney(t, paired = false) {
   server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
-  browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  const page = await renderer(t, { width: 1000, height: 800 });
   page.setDefaultTimeout(5000);
   const origin = 'http://127.0.0.1:' + server.address().port;
   await page.route('**/*', (route) =>
@@ -164,6 +162,11 @@ async function runJourney(t, paired = false) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const open = async () => {
     await page.goto(origin);
+    if (process.env.POSNIC_TEST_EXTENSION_ELECTRON)
+      assert.equal(
+        await page.evaluate(() => typeof window.electronAPI?.diagnostics?.state),
+        'function'
+      );
     await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
     await page.evaluate((branch) => {
       window.$ = (selector) => ({

@@ -9,7 +9,7 @@ test(
   'listing details verify a signed ZIP and preserve shop consent through upload, restart and recovery',
   { skip: !process.env.MONGOMS_SYSTEM_BINARY },
   async (t) => {
-    const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+    const { renderer, readDownload } = require('./helpers/extension-renderer.cjs');
     const express = require('express');
     const { MongoMemoryServer } = require('mongodb-memory-server');
     const { MongoClient, ObjectId } = require('mongodb');
@@ -113,13 +113,13 @@ test(
     const server = app.listen(0, '127.0.0.1');
     await require('events').once(server, 'listening');
     t.after(() => server.close());
-    const browser = await chromium.launch({ headless: true });
-    t.after(() => browser.close());
-    const p = await browser.newPage();
+    const p = await renderer(t);
     p.setDefaultTimeout(5500);
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
     await p.goto('http://127.0.0.1:' + server.address().port);
+    if (process.env.POSNIC_TEST_EXTENSION_ELECTRON)
+      assert.equal(await p.evaluate(() => typeof window.electronAPI?.diagnostics?.state), 'function');
     await p.addStyleTag({ path: 'frontend/static/style/css/bootstrap.min.css' });
     await p.evaluate(() => {
       window.$ = (selector) => ({
@@ -156,12 +156,8 @@ test(
     await p.getByText('Accounting practice', { exact: true }).first().waitFor();
     await details();
     await dialog.getByText('Posnic approval unavailable', { exact: true }).waitFor();
-    const [download] = await Promise.all([
-      p.waitForEvent('download'),
-      dialog.getByRole('button', { name: 'Download ZIP' }).click(),
-    ]);
-    assert.deepEqual(fs.readFileSync(await download.path()), bytes);
-    await download.delete();
+    const archive = await readDownload(p, dialog.getByRole('button', { name: 'Download ZIP' }));
+    assert.deepEqual(archive, bytes);
     assert.equal(queue.read(root), null);
     assert.equal(fs.existsSync(path.join(root, id)), false);
     reviews = [approval];
