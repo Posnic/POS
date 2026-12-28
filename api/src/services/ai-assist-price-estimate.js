@@ -727,7 +727,7 @@ async function quotedCheckout(req, input) {
     if (counted || all || (sale && !/^(?:them|these|those)$/.test(target)))
       return {
         clarify:
-          'Give each item and quantity for a new quote, or say “Bill them” for the whole basket.',
+          'Which item do you mean? Give each item and quantity, or say “Bill them” for the whole basket.',
       };
     if (prompt) return { prompt: true, prior };
     const useDiscount = sale?.[3]?.startsWith('with ');
