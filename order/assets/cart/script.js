@@ -59,10 +59,15 @@ function keepPromo(code) {
 /** What an offer says, in the customer's language. */
 function offerWords(offer, money) {
     const value = Number(offer.value) || 0;
-    const off = String(offer.type || "") === "percent"
+    const percent = offer.type === "percent";
+    let off = percent
         ? t("{n}% off", { n: value })
         : t("{amount} off", { amount: money(value) });
 
+    const cap = Number(offer.max_discount);
+    if (percent && cap > 0 && Number.isFinite(cap)) {
+        off = t("{off}, up to {cap}", { off, cap: money(cap) });
+    }
     if (Number(offer.min_bill) > 0) {
         return t("{off} on orders over {min}", { off: off, min: money(Number(offer.min_bill)) });
     }
