@@ -4140,22 +4140,22 @@ ipcMain.handle('backup:restore', async (event, folderPath, options) => {
     if (result.success) {
       // Schedule restart AFTER returning the success response to the renderer,
       // so the UI can show the success toast first.
-      setTimeout(() => {
+      setTimeout(async () => {
+        if (shutdownInProgress) return;
         try {
-          console.log('🔄 Restore complete - restarting app for clean state...');
-
-          // Clear all storage caches just to be safe
           if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.session.clearStorageData({
+            await mainWindow.webContents.session.clearStorageData({
               storages: ['localstorage', 'sessionstorage', 'cookies', 'indexdb', 'cachestorage']
-            }).catch(() => { });
+            });
           }
-
-          app.relaunch();
-          app.exit(0);
         } catch (e) {
-          console.error('Failed to restart app:', e.message);
+          console.error('Failed to clear browser data after restore:', e.message);
         }
+        // Use the same shutdown as Restart so the API and bundled MongoDB
+        // release the profile before Electron starts the replacement process.
+        if (shutdownInProgress) return;
+        relaunchAfterQuit = true;
+        app.quit();
       }, 2000); // 2 second delay so user sees the success toast
     }
 

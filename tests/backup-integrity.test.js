@@ -80,3 +80,268 @@ for (const problem of ['deleted file', 'damaged data', 'missing manifest entry',
     assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(next.path, 'sales.json.gz'))).toString(), json);
   });
 }
+
+for (const change of ['omit empty collection', 'duplicate', 'wrong total', 'reordered', 'legacy']) {
+  test('restore checks the complete collection set before writes: ' + change, async t => {
+    const { manager, root } = setup(t);
+    const digest = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const folder = path.join(root, 'posnic-backup-verify');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => {
+      const json = name === 'sales' ? '[{"total":42}]' : '[]';
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(json));
+      return { name, hash: digest(json), documents: JSON.parse(json).length };
+    });
+    const manifest = {
+      version: '2.0', format: 'ejson', collections, totalDocuments: 1,
+      dataHash: digest(collections.map(c => c.name + ':' + c.hash).sort().join('|'))
+    };
+    if (change === 'omit empty collection') collections.pop();
+    if (change === 'duplicate') collections.push(collections[1]);
+    if (change === 'wrong total') manifest.totalDocuments++;
+    if (change === 'reordered') collections.reverse();
+    if (change === 'legacy') {
+      manifest.version = '1.0';
+      delete manifest.dataHash;
+      delete manifest.format;
+    }
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest));
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    if (change === 'reordered' || change === 'legacy') {
+      assert.match(result.error, /Database must not be touched/);
+    } else {
+      assert.match(result.error, /collection set checksum mismatch|Duplicate backup collection|document total mismatch/);
+    }
+  });
+}
+
+test('restore retains the chosen copy on failure and disables duplicate requests while busy', async t => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.resolve(__dirname, '../src/backup-manager.html'), 'utf8');
+  const { window } = new JSDOM(html, { runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const calls = [];
+  let finish;
+  window.electron = {
+    getBackupConfig: async () => ({ success: true, config: {} }),
+    listBackups: async () => ({ success: true, backups: [] }),
+    restoreBackup: (folder, options) => {
+      calls.push([folder, options.dropExisting]);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  };
+  window.eval(window.document.querySelector('script:not([src])').textContent);
+  const el = id => window.document.getElementById(id);
+  window.openRestoreModal('copy-a', new Date().toISOString());
+  assert.equal(window.document.activeElement, el('restoreKeepExisting'));
+  assert.equal(el('restoreConfirmBtn').disabled, true);
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls, []);
+  el('restoreDropExisting').click();
+  assert.equal(el('restoreConfirmBtn').textContent, 'Replace and restore');
+  el('restoreConfirmBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(el('restoreCancelBtn').disabled, true);
+  assert.equal(el('restoreDropExisting').disabled, true);
+  assert.deepEqual(calls, [['copy-a', true]]);
+  finish({ success: false, error: 'Backup collection set checksum mismatch' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(el('restoreError').textContent, /No data was replaced/);
+  assert.equal(el('restoreError').hidden, false);
+  assert.equal(el('restoreCancelBtn').disabled, false);
+  el('restoreKeepExisting').click();
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls[1], ['copy-a', false]);
+  finish({ success: true, restored: [], size: 0, totalDocuments: 0, durationMs: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el('restoreModal').classList.contains('show'), false);
+  window.openRestoreModal('copy-b', new Date().toISOString());
+  assert.equal(el('restoreConfirmBtn').disabled, true);
+  assert.equal(el('restoreKeepExisting').checked, false);
+  assert.equal(el('restoreDropExisting').checked, false);
+  el('restoreCancelBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(calls.length, 2);
+});
+
+for (const change of ['missing', 'replaced']) {
+  test('restore stops before dropping a collection when validated data is ' + change, async t => {
+    const { manager, root } = setup(t);
+    const folder = path.join(root, 'posnic-backup-recheck');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => ({ name, documents: 1 }));
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ collections }));
+    for (const { name } of collections) {
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync('[{"total":42}]'));
+    }
+    const writes = [];
+    const collection = {
+      findOne: async () => null,
+      drop: async () => writes.push('drop'),
+      insertMany: async () => writes.push('insert')
+    };
+    const mongo = require('mongodb').MongoClient.prototype;
+    t.mock.method(mongo, 'connect', async () => {
+      const file = path.join(folder, 'sales.json.gz');
+      if (change === 'missing') fs.unlinkSync(file);
+      else fs.writeFileSync(file, zlib.gzipSync('[{"total":12}]'));
+    });
+    t.mock.method(mongo, 'db', () => ({ collection: () => collection }));
+    t.mock.method(mongo, 'close', async () => {});
+    manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    assert.match(result.error, /Restore incomplete/);
+    assert.equal(result.restored.length, 1);
+    assert.equal(result.restored[0].name, 'sales');
+    assert.equal(manager.loadHistory()[0].collections, 0);
+    assert.deepEqual(writes, []);
+  });
+}
+
+test('recovery keeps original reply routing without cached notices or terminal authority', () => {
+  const reply = {
+    _id: 'queued', type: 'counter-v1', tenantDb: 'training', deviceId: 'till',
+    revision: 2, key: 'branch-register', responses: [{ id: 'notice', action: 'close' }]
+  };
+  const before = { ...reply, messages: [{ text: 'Old' }], fetchedAt: new Date(), activeUntil: new Date() };
+  const ready = { _id: '__status', initialSyncComplete: true, replicaReady: { revision: 2 } };
+  const checkpoint = { _id: 'sales', last: 12 };
+  assert.deepEqual(BackupManager._restoreSyncState([
+    before, { ...before, _id: 'empty', responses: [] }, { _id: '__lan_authority' }, ready, checkpoint
+  ]), [reply, { _id: '__status', initialSyncComplete: false }, checkpoint]);
+  assert.equal(before.messages.length, 1);
+  assert.equal(ready.initialSyncComplete, true);
+});
+
+test('keep checks every collection for existing IDs before inserting any batch', async t => {
+  const { manager, root } = setup(t);
+  const folder = path.join(root, 'posnic-backup-overlap');
+  fs.mkdirSync(folder);
+  const collections = [{ name: 'sales', documents: 1 }, { name: 'items', documents: 501 }];
+  fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version: '2.0', format: 'ejson', collections }));
+  for (const { name, documents } of collections) {
+    const rows = Array.from({ length: documents }, (_, i) => ({ _id: i, stock: 14 }));
+    fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(JSON.stringify(rows)));
+  }
+  const writes = [], batches = [];
+  const mongo = require('mongodb').MongoClient.prototype;
+  t.mock.method(mongo, 'connect', async () => {});
+  t.mock.method(mongo, 'db', () => ({ collection: name => ({
+    listIndexes: () => ({ toArray: async () => [] }),
+    findOne: async query => {
+      if (name === '_posnic_sync') return null;
+      const ids = query._id.$in;
+      batches.push([name, ids.length]);
+      return name === 'items' && ids.some(id => Number(id) === 500) ? { _id: 500 } : null;
+    },
+    drop: async () => writes.push(name),
+    insertMany: async () => writes.push(name)
+  }) }));
+  t.mock.method(mongo, 'close', async () => {});
+  manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+  const result = await manager.restoreBackup(folder, { dropExisting: false });
+  assert.equal(result.success, false);
+  assert.match(result.error, /already exist.*No records were added/);
+  assert.deepEqual(batches, [['sales', 1], ['items', 500], ['items', 1]]);
+  assert.deepEqual(writes, []);
+});
+
+test('Keep checks unique fields in bounded batches and cleans up after a conflict', async t => {
+  const { manager } = setup(t);
+  const batches = [];
+  const spec = { name: 'code', key: { code: 1 }, unique: true, sparse: true,
+    collation: { locale: 'en', strength: 2 }, expireAfterSeconds: 10 };
+  let dropped = false;
+  const db = {
+    collection: () => ({
+      listIndexes: () => ({ toArray: async () => [spec, { name: 'other', key: { qty: 1 } }] }),
+      async *find() { for (let i = 0; i < 501; i++) yield { code: i }; }
+    }),
+    createCollection: async name => {
+      assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+      return {
+        createIndex: async (key, options) => {
+          assert.deepEqual(key, spec.key);
+          assert.deepEqual(options, { name: 'code', unique: true, sparse: true, collation: spec.collation });
+        },
+        insertMany: async rows => {
+          batches.push(rows.length);
+          if (batches.length === 3) throw Object.assign(Error('private value'), { code: 11000 });
+        },
+        drop: async () => { dropped = true; }
+      };
+    }
+  };
+  await assert.rejects(manager._checkUniqueIndexes(db, 'items', [{ code: 5 }]), error =>
+    error.message.includes('No records were added') && !error.message.includes('private value'));
+  assert.deepEqual(batches, [500, 1, 1]);
+  assert.equal(dropped, true);
+});
+
+for (const replace of [false, true]) {
+  test(`restore publishes business records before queued work (replace=${replace})`, async t => {
+    const { manager } = setup(t);
+    const published = [];
+    const db = {
+      collection: name => ({
+        findOne: async () => null,
+        insertMany: async () => published.push(name)
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async () => ({
+        insertMany: async () => {},
+        rename: async name => published.push(name),
+        drop: async () => {}
+      })
+    };
+    const names = ['_posnic_sync', 'items', 'sync_outbox', 'sales'];
+    const manifest = names.map(name => Object.freeze({ name }));
+    const result = await manager._writeRestore(db, Object.freeze(manifest), () => [{ _id: 1 }], replace);
+    assert.equal(result.length, 4);
+    assert.deepEqual(published.slice(0, 2), ['items', 'sales']);
+    assert.deepEqual(published.slice(2).sort(), ['_posnic_sync', 'sync_outbox']);
+  });
+}
+
+for (const fault of ['last batch', 'pending reply', 'none']) {
+  test('replace prepares every collection before switching: ' + fault, async t => {
+    const { manager } = setup(t);
+    const events = [];
+    let batches = 0;
+    const db = {
+      collection: name => ({
+        findOne: async () => fault === 'pending reply' && name === '_posnic_sync' ? { _id: 1 } : null
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async name => {
+        assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+        return {
+          insertMany: async rows => {
+            batches++;
+            events.push('insert ' + rows.length);
+            if (fault === 'last batch' && batches === 4) throw Error('copy interrupted');
+          },
+          rename: async (target, options) => {
+            assert.equal(options.dropTarget, true);
+            events.push('switch ' + target);
+          },
+          drop: async () => events.push('discard')
+        };
+      }
+    };
+    const results = await manager._writeRestore(db,
+      [{ name: 'sales' }, { name: 'branch_admin_grants' }, { name: 'items' }],
+      () => Array.from({ length: 501 }, (_, _id) => ({ _id })), true);
+    assert.deepEqual(events.slice(0, 4), ['insert 500', 'insert 1', 'insert 500', 'insert 1']);
+    if (fault === 'none') {
+      assert.deepEqual(events.slice(4), ['switch sales', 'switch items']);
+      assert.equal(results.reduce((sum, row) => sum + row.documents, 0), 1002);
+    } else {
+      assert.deepEqual(events.slice(4), ['discard', 'discard']);
+      assert.equal(results.length, 1);
+      assert.ok(results[0].error);
+    }
+  });
+}

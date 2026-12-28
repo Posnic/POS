@@ -22,6 +22,10 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
+// A stopped process can leave an unpublished copy behind. Never export it
+// as shop data or accept the internal name from an archive.
+const restoreStage = /^_posnic_restore_[a-f0-9]{32}$/;
+
 class BackupManager {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || process.cwd();
@@ -112,6 +116,21 @@ class BackupManager {
     }
   }
 
+  _readBackupFile(folder, name, root = folder) {
+    const file = path.join(folder, name);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    try {
+      const opened = fs.fstatSync(fd, { bigint: true });
+      const entry = fs.lstatSync(file, { bigint: true });
+      if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+          path.dirname(fs.realpathSync(file)) !== fs.realpathSync(folder) ||
+          !this._isInside(root, file)) throw new Error('Missing backup file');
+      return fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
   // The previous copy may have been deleted, moved or damaged. Keep the
   // fresh dump whenever the earlier copy cannot be checked against it.
   _hasIntactCopy(root, dataHash, collections) {
@@ -121,20 +140,7 @@ class BackupManager {
           !path.basename(previous.path).startsWith('posnic-backup-') ||
           fs.lstatSync(previous.path).isSymbolicLink() ||
           path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
-      const read = name => {
-        const file = path.join(previous.path, name);
-        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
-        try {
-          const opened = fs.fstatSync(fd, { bigint: true });
-          const entry = fs.lstatSync(file, { bigint: true });
-          if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
-              path.dirname(fs.realpathSync(file)) !== fs.realpathSync(previous.path) ||
-              !this._isInside(root, file)) throw new Error('Missing backup file');
-          return fs.readFileSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
-      };
+      const read = name => this._readBackupFile(previous.path, name, root);
       const manifest = JSON.parse(read('manifest.json').toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
           manifest.totalDocuments !== collections.reduce((sum, c) => sum + c.documents, 0) ||
@@ -313,6 +319,10 @@ class BackupManager {
    * Dump all MongoDB collections to backup folder
    * @returns {Promise<{collections, totalDocs, totalSize, dataHash}>}
    */
+  _includedCollection(c) {
+    return !restoreStage.test(c.name) && !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection';
+  }
+
   async _dumpDatabase(backupFolder) {
     const { MongoClient } = require('mongodb');
     const uri = this.getMongoUri();
@@ -334,10 +344,8 @@ class BackupManager {
       const collectionsList = await db.listCollections().toArray();
       
       // Filter out system collections
-      const userCollections = collectionsList.filter(c => 
-        !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection'
-      );
-      
+      const userCollections = collectionsList.filter(c => this._includedCollection(c));
+
       const collectionsInfo = [];
       let totalDocs = 0;
       let totalSize = 0;
@@ -523,6 +531,155 @@ class BackupManager {
 
   // ============== RESTORE OPERATIONS ==============
 
+  async _checkPendingWork(db) {
+    // A detached replica can still contain the only copy of a sale.
+    // Standalone tills also record markers, but have no sync history.
+    const projection = { projection: { _id: 1 } };
+    const sync = db.collection('_posnic_sync');
+    if (await sync.findOne({ type: 'counter-v1', 'responses.0': { $exists: true } }, projection) ||
+        (await sync.findOne({}, projection) && await db.collection('sync_outbox').findOne({}, projection))) {
+      throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
+    }
+  }
+
+  async _checkUniqueIndexes(db, name, docs) {
+    if (!docs.length) return;
+    const source = db.collection(name);
+    let indexes;
+    try {
+      indexes = (await source.listIndexes().toArray()).filter(spec => spec.unique && spec.name !== '_id_');
+    } catch (error) {
+      if (error.code === 26) return; // No destination collection yet.
+      throw error;
+    }
+    if (!indexes.length) return;
+
+    // Let MongoDB apply compound keys, array expansion, collation and partial
+    // filters exactly as on the till. Never copy TTL expiry to the scratch data.
+    const check = await db.createCollection('_posnic_restore_' + crypto.randomBytes(16).toString('hex'));
+    try {
+      for (const spec of indexes) {
+        const options = { name: spec.name, unique: true };
+        for (const field of ['collation', 'partialFilterExpression', 'sparse']) {
+          if (spec[field] !== undefined) options[field] = spec[field];
+        }
+        await check.createIndex(spec.key, options);
+      }
+      let batch = [];
+      for await (const row of source.find({}, { promoteValues: false, batchSize: 500 })) {
+        batch.push(row);
+        if (batch.length === 500) {
+          await check.insertMany(batch);
+          batch = [];
+        }
+      }
+      if (batch.length) await check.insertMany(batch);
+      for (let i = 0; i < docs.length; i += 500) await check.insertMany(docs.slice(i, i + 500));
+    } catch (error) {
+      if (error.code === 11000) {
+        throw new Error('A unique field conflicts with another record. No records were added. Check the backup and this device before retrying.');
+      }
+      throw new Error('Could not check unique fields. No records were added. Check available space before retrying.');
+    } finally {
+      await check.drop();
+    }
+  }
+
+  async _writeRestore(db, collections, readDocuments, replace) {
+    const staged = [];
+    const restored = [];
+    let current;
+    try {
+      // A manifest may list pending replies or uploads before the records
+      // they reference. Publish both queues last in Keep and Replace modes.
+      // Otherwise a failed business write can also block the next restore.
+      const isQueue = info => info.name === '_posnic_sync' || info.name === 'sync_outbox';
+      const ordered = [...collections].sort((a, b) => Number(isQueue(a)) - Number(isQueue(b)));
+      for (const info of ordered) {
+        if (info.name === 'branch_admin_grants') continue;
+        current = info.name;
+        const docs = readDocuments(info);
+        let collection = db.collection(current);
+        if (replace) {
+          const previous = await db.listCollections({ name: current }).next();
+          if (previous && (previous.type !== 'collection' || previous.options?.capped ||
+              previous.options?.timeseries || previous.options?.clusteredIndex)) {
+            throw new Error('Cannot replace a special collection');
+          }
+          const indexes = previous ? await collection.listIndexes().toArray() : [];
+          const name = '_posnic_restore_' + crypto.randomBytes(16).toString('hex');
+          collection = await db.createCollection(name, previous?.options || {});
+          staged.push({ collection, target: current, documents: docs.length });
+          for (const spec of indexes) {
+            if (spec.name === '_id_') continue;
+            const { key, v, ns, ...settings } = spec;
+            // MongoDB returns a text index using internal keys. Restore its
+            // declared fields in the same position within any compound key.
+            const fields = [];
+            for (const [field, direction] of Object.entries(key)) {
+              if (field === '_fts' && direction === 'text' && settings.weights) {
+                for (const term of Object.keys(settings.weights)) fields.push([term, 'text']);
+              } else if (field !== '_ftsx' || key._fts !== 'text') {
+                fields.push([field, direction]);
+              }
+            }
+            await collection.createIndex(fields, settings);
+          }
+        }
+        for (let i = 0; i < docs.length; i += 500) {
+          await collection.insertMany(docs.slice(i, i + 500), { ordered: false });
+        }
+        if (!replace) restored.push({ name: current, documents: docs.length });
+      }
+
+      // A standalone server cannot switch several namespaces atomically.
+      // Finish every insert and index build before switching any collection.
+      // If a queue itself fails to switch, reconcile any published work
+      // before retrying. Never bypass the pending-work check.
+      // The copy can take minutes. A new offline sale or counter reply
+      // during staging must prevent the switch.
+      if (replace) await this._checkPendingWork(db);
+      for (const stage of staged) {
+        current = stage.target;
+        await stage.collection.rename(current, { dropTarget: true });
+        stage.published = true;
+        restored.push({ name: current, documents: stage.documents });
+      }
+    } catch (error) {
+      console.error('[BackupManager] Restore failed for', current, error.message);
+      restored.push({ name: current, error: error.message });
+    } finally {
+      for (const stage of staged) {
+        if (stage.published) continue;
+        try {
+          await stage.collection.drop();
+        } catch (error) {
+          if (error.code !== 26) console.warn('[BackupManager] Could not remove temporary restore collection');
+        }
+      }
+    }
+    return restored;
+  }
+
+  static _restoreSyncState(docs) {
+    // Never transfer the previous terminal's approvals, readiness or inbox.
+    // Keep unsent replies bound to the original tenant, register and device.
+    return docs.flatMap(doc => {
+      if (doc._id === '__lan_authority') return [];
+      if (doc.type === 'counter-v1') {
+        if (!doc.responses?.length) return [];
+        const { _id, type, tenantDb, deviceId, revision, key, responses } = doc;
+        return [{ _id, type, tenantDb, deviceId, revision, key, responses }];
+      }
+      if (doc._id === '__status' && doc.replicaReady) {
+        const copy = { ...doc, initialSyncComplete: false };
+        delete copy.replicaReady;
+        return [copy];
+      }
+      return [doc];
+    });
+  }
+
   /**
    * Restore database from a backup folder
    * @param {string} backupFolder - Absolute path to backup folder
@@ -556,29 +713,50 @@ class BackupManager {
         throw new Error(`Backup folder not found: ${backupFolder}`);
       }
       
+      backupFolder = fs.realpathSync(backupFolder);
+      if (!this._mayRestoreFrom(backupFolder)) throw new Error('Backup folder changed');
       const manifestPath = path.join(backupFolder, 'manifest.json');
       if (!fs.existsSync(manifestPath)) {
         throw new Error('Invalid backup: manifest.json not found');
       }
       
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const manifest = JSON.parse(this._readBackupFile(backupFolder, 'manifest.json').toString('utf8'));
       if (!Array.isArray(manifest.collections) || manifest.collections.some(c =>
-        !c || typeof c.name !== 'string' || !c.name || /[\\/\0]/.test(c.name) || c.name === '..')) {
+        !c || typeof c.name !== 'string' || !c.name || restoreStage.test(c.name) || c.name.startsWith('system.') || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
       }
+      const checked = new Map();
+      const hashes = [];
+      let checkedDocuments = 0;
       for (const c of manifest.collections) {
+        if (checked.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
         const file = path.join(backupFolder, `${c.name}.json.gz`);
         if (fs.existsSync(file) && !this._isInside(backupFolder, file)) throw new Error('Backup file escapes selected folder');
         // Validate every collection before any existing data can be replaced.
         if (c.error || !fs.existsSync(file)) throw new Error('Incomplete backup: ' + c.name);
-        const json = zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
-        if (c.hash && crypto.createHash('sha256').update(json).digest('hex') !== c.hash) {
+        const json = zlib.gunzipSync(this._readBackupFile(backupFolder, c.name + '.json.gz')).toString('utf8');
+        const actualHash = crypto.createHash('sha256').update(json).digest('hex');
+        checked.set(c.name, actualHash);
+        hashes.push(`${c.name}:${actualHash}`);
+        if (c.hash && actualHash !== c.hash) {
           throw new Error('Backup checksum mismatch: ' + c.name);
         }
         const docs = require('bson').EJSON.parse(json, { relaxed: false });
         if (!Array.isArray(docs) || docs.some(d => !d || typeof d !== 'object' || Array.isArray(d)) ||
             (typeof c.documents === 'number' && docs.length !== c.documents)) {
           throw new Error('Invalid backup documents: ' + c.name);
+        }
+        checkedDocuments += docs.length;
+      }
+      // Recompute the export digest from actual contents before connecting.
+      // Older exports without an aggregate digest retain per-file validation.
+      if (manifest.version === '2.0' && manifest.format === 'ejson') {
+        if (manifest.dataHash !== undefined &&
+            crypto.createHash('sha256').update(hashes.sort().join('|')).digest('hex') !== manifest.dataHash) {
+          throw new Error('Backup collection set checksum mismatch');
+        }
+        if (manifest.totalDocuments !== undefined && manifest.totalDocuments !== checkedDocuments) {
+          throw new Error('Backup document total mismatch');
         }
       }
       const backupSize = this._getFolderSize(backupFolder);
@@ -597,96 +775,86 @@ class BackupManager {
       
       try {
         const db = client.db(this.dbName);
-        const restored = [];
-        
-        for (const collInfo of manifest.collections) {
-          if (collInfo.name === 'branch_admin_grants') continue;
-          if (collInfo.error) {
-            console.log(`[BackupManager]   ⊘ Skipping ${collInfo.name} (had error in backup)`);
-            continue;
+        await this._checkPendingWork(db);
+        const readDocuments = collInfo => {
+          // A removable volume may have changed while connecting to Mongo.
+          // Compare the exact input used for insertion, including legacy copies.
+          const compressed = this._readBackupFile(backupFolder, collInfo.name + '.json.gz');
+          const json = zlib.gunzipSync(compressed).toString('utf8');
+          if (crypto.createHash('sha256').update(json).digest('hex') !== checked.get(collInfo.name)) {
+            throw new Error('Backup changed after validation');
           }
-          
-          const filePath = path.join(backupFolder, `${collInfo.name}.json.gz`);
-          if (!fs.existsSync(filePath)) {
-            console.log(`[BackupManager]   ⊘ ${collInfo.name}: file missing, skipping`);
-            continue;
+
+          // Always use EJSON to parse - it handles both:
+          //   - New EJSON backups ({"$oid": "...", "$date": "..."}): direct parse
+          //   - Legacy string backups (plain hex strings, ISO dates): parse + repair
+          const { EJSON } = require('bson');
+          let docs = EJSON.parse(json, { relaxed: false });
+
+          // For legacy v1 backups where ObjectIds were stored as plain strings
+          // and dates as ISO strings, repair them to proper BSON types.
+          // This ensures exact type preservation: ObjectId stays ObjectId, Date stays Date.
+          if (isLegacyBackup && Array.isArray(docs)) {
+            docs = docs.map(d => BackupManager._repairLegacyDoc(d));
           }
-          
-          try {
-            // Read and decompress
-            const compressed = fs.readFileSync(filePath);
-            const json = zlib.gunzipSync(compressed).toString('utf8');
-            
-            // Always use EJSON to parse - it handles both:
-            //   - New EJSON backups ({"$oid": "...", "$date": "..."}): direct parse
-            //   - Legacy string backups (plain hex strings, ISO dates): parse + repair
-            const { EJSON } = require('bson');
-            let docs = EJSON.parse(json, { relaxed: false });
-            
-            // For legacy v1 backups where ObjectIds were stored as plain strings
-            // and dates as ISO strings, repair them to proper BSON types.
-            // This ensures exact type preservation: ObjectId stays ObjectId, Date stays Date.
-            if (isLegacyBackup && Array.isArray(docs)) {
-              docs = docs.map(d => BackupManager._repairLegacyDoc(d));
-            }
-            
-            const collection = db.collection(collInfo.name);
-            
-            // Drop existing if requested
-            if (options.dropExisting) {
-              try {
-                await collection.drop();
-              } catch (dropErr) {
-                if (dropErr.code !== 26 && dropErr.codeName !== 'NamespaceNotFound') throw dropErr;
+
+          if (collInfo.name === '_posnic_sync') docs = BackupManager._restoreSyncState(docs);
+          return docs;
+        };
+
+        // An unordered insert can commit the non-conflicting part of a batch
+        // before reporting a duplicate. Check all collections before writing.
+        // Re-read and verify each file again at insertion. This does not replace
+        // MongoDB's unique constraints or lock out concurrent writers.
+        if (!options.dropExisting) {
+          for (const info of manifest.collections) {
+            if (info.name === 'branch_admin_grants') continue;
+            const docs = readDocuments(info);
+            for (let i = 0; i < docs.length; i += 500) {
+              const ids = docs.slice(i, i + 500).filter(d => Object.hasOwn(d, '_id')).map(d => d._id);
+              if (ids.length && await db.collection(info.name).findOne(
+                { _id: { $in: ids } }, { projection: { _id: 1 } }
+              )) {
+                throw new Error('Some backup records already exist on this device. No records were added. Restore to an empty installation to keep both copies.');
               }
             }
-            
-            // Insert documents
-            if (docs.length > 0) {
-              // Insert in batches to avoid memory issues
-              const batchSize = 500;
-              for (let i = 0; i < docs.length; i += batchSize) {
-                const batch = docs.slice(i, i + batchSize);
-                await collection.insertMany(batch, { ordered: false });
-              }
-            }
-            
-            restored.push({
-              name: collInfo.name,
-              documents: docs.length
-            });
-            
-            console.log(`[BackupManager]   ✓ ${collInfo.name}: ${docs.length} docs restored`);
-          } catch (err) {
-            console.error(`[BackupManager]   ✗ Failed to restore ${collInfo.name}:`, err.message);
-            restored.push({
-              name: collInfo.name,
-              error: err.message
-            });
+            await this._checkUniqueIndexes(db, info.name, docs);
           }
         }
-        
+
+        const restored = await this._writeRestore(db, manifest.collections, readDocuments, options.dropExisting);
         const durationMs = Date.now() - startTime;
         const totalDocuments = restored.reduce((sum, r) => sum + (r.documents || 0), 0);
         const failures = restored.filter(r => r.error);
+        const completed = restored.length - failures.length;
+        let recovery;
+        if (failures.length) {
+          if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
+            recovery = 'Restore incomplete. Keep this shop closed. Preserve both the backup and this device. Reconcile pending sync work before retrying or restore to an empty installation.';
+          } else if (options.dropExisting && completed === 0) {
+            recovery = 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.';
+          } else {
+            recovery = 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.';
+          }
+        }
         
         this.appendHistory({
           timestamp: new Date().toISOString(),
           status: failures.length ? 'failed' : 'restored',
           ...(failures.length ? { error: 'Restore incomplete: ' + failures.map(r => r.name).join(', ') } : {}),
           source: backupFolder,
-          collections: restored.length,
+          collections: completed,
           totalDocuments: totalDocuments,
           size: backupSize,
           durationMs: durationMs,
           dropExisting: !!options.dropExisting
         });
         
-        console.log(`[BackupManager] Restore complete: ${restored.length} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
+        console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${completed} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
         
         return { 
           success: failures.length === 0,
-          ...(failures.length ? { error: 'Restore incomplete; some collections failed. Keep the backup and review before using this shop.' } : {}),
+          ...(recovery ? { error: recovery } : {}),
           restored, 
           manifest,
           size: backupSize,
