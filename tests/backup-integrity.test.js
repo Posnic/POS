@@ -243,6 +243,31 @@ test('keep checks every collection for existing IDs before inserting any batch',
   assert.deepEqual(writes, []);
 });
 
+for (const replace of [false, true]) {
+  test(`restore publishes business records before queued work (replace=${replace})`, async t => {
+    const { manager } = setup(t);
+    const published = [];
+    const db = {
+      collection: name => ({
+        findOne: async () => null,
+        insertMany: async () => published.push(name)
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async () => ({
+        insertMany: async () => {},
+        rename: async name => published.push(name),
+        drop: async () => {}
+      })
+    };
+    const names = ['_posnic_sync', 'items', 'sync_outbox', 'sales'];
+    const manifest = names.map(name => Object.freeze({ name }));
+    const result = await manager._writeRestore(db, Object.freeze(manifest), () => [{ _id: 1 }], replace);
+    assert.equal(result.length, 4);
+    assert.deepEqual(published.slice(0, 2), ['items', 'sales']);
+    assert.deepEqual(published.slice(2).sort(), ['_posnic_sync', 'sync_outbox']);
+  });
+}
+
 for (const fault of ['last batch', 'pending reply', 'none']) {
   test('replace prepares every collection before switching: ' + fault, async t => {
     const { manager } = setup(t);

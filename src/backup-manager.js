@@ -593,7 +593,12 @@ class BackupManager {
     const restored = [];
     let current;
     try {
-      for (const info of collections) {
+      // A manifest may list pending replies or uploads before the records
+      // they reference. Publish both queues last in Keep and Replace modes.
+      // Otherwise a failed business write can also block the next restore.
+      const isQueue = info => info.name === '_posnic_sync' || info.name === 'sync_outbox';
+      const ordered = [...collections].sort((a, b) => Number(isQueue(a)) - Number(isQueue(b)));
+      for (const info of ordered) {
         if (info.name === 'branch_admin_grants') continue;
         current = info.name;
         const docs = readDocuments(info);
@@ -632,7 +637,8 @@ class BackupManager {
 
       // A standalone server cannot switch several namespaces atomically.
       // Finish every insert and index build before switching any collection.
-      // An interrupted switch can be retried from the same verified archive.
+      // If a queue itself fails to switch, reconcile any published work
+      // before retrying. Never bypass the pending-work check.
       // The copy can take minutes. A new offline sale or counter reply
       // during staging must prevent the switch.
       if (replace) await this._checkPendingWork(db);
