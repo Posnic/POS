@@ -743,6 +743,32 @@ describe('getUserRegisterList', () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // userDefaultBranchSet
 // ═══════════════════════════════════════════════════════════════════════════════
+describe.each(['userDefaultBranchSet', 'changeBranch'])('%s session isolation', (method) => {
+  test.each([undefined, { userId: 'other', save: jest.fn() }, { userId: 'owner' }])(
+    'rejects a missing, mismatched or unsavable session (%#)',
+    async (session) => {
+      const saved = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      const license = '112233445566778899aabbcc';
+      process.env.POSNIC_SESSION_BRANCH_LICENSE = license;
+      try {
+        const req = mockReq({
+          session,
+          user: { ...mockReq().user, _id: 'owner', license, branch_access: [{ branch_id: 'b1' }] },
+          query: { id: 'b1' },
+          body: { branch_no: 'b1' },
+        });
+        const res = mockRes();
+        await ctrl[method](req, res);
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(mockUsersService.changeBranch).not.toHaveBeenCalled();
+      } finally {
+        if (saved === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+        else process.env.POSNIC_SESSION_BRANCH_LICENSE = saved;
+      }
+    }
+  );
+});
+
 describe('userDefaultBranchSet', () => {
   test('400 when branch id missing', async () => {
     const res = mockRes();
