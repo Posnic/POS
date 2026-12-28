@@ -312,6 +312,14 @@ router.post('/markBillPrinted', ensureKioskKey, bindController(salesController.m
  * `needs_attention` is where the queue parks a job whose till went quiet, and
  * before these there was no door to that status from anywhere.
  */
+router.post('/receiptCounterReply', ensurePrintDevice, async (req, res, next) => {
+  try {
+    const accepted = await require('../services/mobile-receipt-counters').reply(req);
+    return res.status(accepted ? 200 : 409).json({ accepted });
+  } catch (error) {
+    return next(error);
+  }
+});
 router.post('/claimPrintJobs', ensurePrintDevice, bindController(salesController.claimPrintJobs));
 router.post('/finishPrintJob', ensurePrintDevice, bindController(salesController.finishPrintJob));
 router.post(
@@ -474,6 +482,7 @@ router.post(
 );
 
 router.use(protect);
+router.post('/credit-collection/:id', bindController(salesController.collectCredit));
 router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-return-review', require('../controllers/keyboard-sale.controller').review);

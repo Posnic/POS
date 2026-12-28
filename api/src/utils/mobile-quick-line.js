@@ -33,7 +33,8 @@ function receiptKeys(journal, lines, remaining) {
     legacy.set(id, (legacy.get(id) || 0) + 1);
   }
   return lines.map((line) => {
-    if (line.itemId) return line.modifiers ? line.id : String(line.itemId);
+    if (line.itemId)
+      return line.modifiers || line.savings || line.details ? line.id : String(line.itemId);
     const id = legacyKey(journal, line.name, line.price);
     return keys.has(id) && legacy.get(id) === 1 ? id : key(journal, line.id);
   });

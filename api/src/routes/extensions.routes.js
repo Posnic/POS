@@ -83,13 +83,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         'lifecycle.enabled': false,
       });
       if (disabled) access.fail('Enable this extension before updating it.', 409);
-      res.json(
-        await require('../services/extension-updates').install(
-          req.body?.id,
-          req.installScope,
-          registry
-        )
+      const result = await require('../services/extension-updates').install(
+        req.body.id,
+        req.installScope,
+        registry
       );
+      if (result.accessReview) result.accessRevision = row.accessRevision || 0;
+      res.json(result);
     } catch (error) {
       updateError(res, error);
     }

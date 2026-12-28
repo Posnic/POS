@@ -209,4 +209,134 @@ function basisReply(question) {
     return 'gross_profit';
   return null;
 }
-module.exports = { basisReply, incomeAfterCosts, earningsRatio, expenseBasis, tamilProfitBasis };
+// A sold-cost total is neither an inventory valuation nor a product named "cost of goods".
+function soldCost(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  return /^(?:(?:please )?(?:what(?:'s| is| was)|(?:show|give|tell)(?: me)?|calculate|check|report) )?(?:(?:my|our|the) )?(?:total )?(?:value of )?(?:cogs|cost of (?:goods sold|sales|(?:the )?(?:products|items) sold)|(?:goods|items|products) sold at (?:purchase )?cost)(?: (?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(
+    text
+  );
+}
+
+// A relative comparison inherits only the measure and calendar period.
+// Never carry forward figures or drop a custom time or product restriction.
+function periodComparison(question, previous) {
+  let text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^please /, '');
+  if (
+    !/^(?:compare|cogs|cost of|total cost|the cost|goods sold|items sold|products sold)\b/.test(
+      text
+    )
+  )
+    return;
+  text = text
+    .replace(
+      /^compare (today|yesterday|(?:this|last) (?:week|month|year))(?:['’]s)? (cogs|cost of sales|cost of goods sold)\b/,
+      'compare $2 $1'
+    )
+    .replace(
+      /^compare (cogs|cost of sales|cost of goods sold) (?:with|against|to) yesterday$/,
+      'compare $1 today with yesterday'
+    )
+    .replace(
+      /^compare (cogs|cost of sales|cost of goods sold) (?:with|against|to) (?:last|previous) (week|month|year)$/,
+      'compare $1 this $2 with last $2'
+    );
+  const relative = /^compare(?: it| that| this)? (?:with|to|against) (.+)$/.exec(text);
+  const metric = previous?.intent === 'comparison' ? previous.comparison_metric : previous?.intent;
+  const eligible = ['cost_of_goods_sold', 'gross_profit', 'profit', 'gross_margin', 'net_margin'];
+  const calendar = /^(today|yesterday|(?:this|last|previous) (?:week|month|year))$/;
+  const pair = /^(?:the )?(?:previous|prior) period$/;
+  const normalize = (v) => v.replace(/^this /, '').replace(/^(?:previous|last) /, 'last_');
+  const adjacent = (a, b) => {
+    for (const [present, past] of [
+      ['today', 'yesterday'],
+      ['week', 'last_week'],
+      ['month', 'last_month'],
+      ['year', 'last_year'],
+    ]) {
+      if ((present === a && past === b) || (present === b && past === a)) return present;
+    }
+  };
+  let current, target, measure;
+  if (relative) {
+    if (
+      !eligible.includes(metric) ||
+      !previous.scope?.branch_id ||
+      previous.paired_sales ||
+      previous.ranking_hours ||
+      previous.sales_hours
+    )
+      return;
+    if (!calendar.test(relative[1]) && !pair.test(relative[1])) return;
+    current = previous.period;
+    target = relative[1];
+    measure = metric;
+  } else {
+    const match =
+      /^(compare )?(.+?) (?:for )?(today|yesterday|(?:this|last|previous) (?:week|month|year))(?: (?:with|to|against|vs\.?|versus|and) (.+))?$/.exec(
+        text
+      );
+    if (!match || (!match[1] && !match[4]) || !soldCost(match[2])) {
+      if (
+        /\b(?:compare|vs|versus)\b/.test(text) &&
+        /\b(?:cogs|cost of (?:sales|goods sold)|(?:goods|items|products) sold at cost)\b/.test(
+          text
+        ) &&
+        !/\b(?:profit|margin|minus|subtract|expenses?|less)\b/.test(text)
+      )
+        return {
+          clarification:
+            'I can compare the whole outlet’s cost of goods sold for adjacent days, weeks, months or years. Which periods should I use?',
+          suggestions: [
+            'Compare COGS today with yesterday',
+            'Compare COGS this month with last month',
+          ],
+        };
+      return;
+    }
+    current = normalize(match[3]);
+    target = match[4] || 'previous period';
+    measure = 'cost_of_goods_sold';
+  }
+  const period = pair.test(target) ? current : adjacent(current, normalize(target));
+  if (
+    ![
+      'today',
+      'yesterday',
+      'week',
+      'month',
+      'year',
+      'last_week',
+      'last_month',
+      'last_year',
+    ].includes(period)
+  )
+    return {
+      clarification:
+        'Choose two adjacent periods of the same kind, such as today and yesterday or this month and last month.',
+    };
+  return {
+    intent: 'comparison',
+    comparison_metric: measure,
+    period,
+    ...(relative && { comparisonBranch: previous.scope.branch_id }),
+  };
+}
+
+module.exports = {
+  periodComparison,
+  soldCost,
+  basisReply,
+  incomeAfterCosts,
+  earningsRatio,
+  expenseBasis,
+  tamilProfitBasis,
+};

@@ -1155,6 +1155,38 @@ function pricedItem(kind, sku, value, name) {
   };
 }
 
+async function relativePrice(req, question) {
+  if (
+    !req.assistAccess.cloud ||
+    !req.body.conversation_id ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const match =
+    /^(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that|(?:the )?(?:selling |retail |sale )?price) to) (.{1,32}?)(?: instead)?[.!]?$/i.exec(
+      question
+    );
+  if (!match) return;
+  const op = namedPriceRequest('change its price to ' + match[1]);
+  if (!op) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  // Never infer a selling price from a stock count, purchase cost or checkout.
+  if (
+    last?.checkout_draft_active ||
+    !(
+      last?.catalogTargetId ||
+      last?.intent === 'price_estimate' ||
+      (['catalog_saved', 'catalog_existing', 'catalog_review'].includes(last?.intent) &&
+        ['create', 'price'].includes(last.catalog_kind))
+    )
+  )
+    return;
+  return op;
+}
+
 async function resumePrice(req, question) {
   if (!req.body.conversation_id) return;
   const product = /^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
@@ -2738,13 +2770,22 @@ async function details(req, res) {
   right(req, 'item', 'read');
   if (!ObjectId.isValid(req.params.id)) fail('Invalid item.');
   const db = await Base.getDb();
-  const item = await db
-    .collection('items')
-    .findOne(
-      { ...outlet(req), _id: new ObjectId(req.params.id), is_deleted: { $ne: true } },
-      { projection: { name: 1, itemid: 1, selling_price: 1, available_quantity: 1, tax: 1 } }
-    );
+  const item = await db.collection('items').findOne(
+    { ...outlet(req), _id: new ObjectId(req.params.id), is_deleted: { $ne: true } },
+    {
+      projection: {
+        name: 1,
+        itemid: 1,
+        selling_price: 1,
+        available_quantity: 1,
+        track_inventory: 1,
+        tax: 1,
+      },
+    }
+  );
   if (!item) fail('Item unavailable in this outlet.');
+  item.track_inventory = String(item.track_inventory) === 'true';
+  if (!item.track_inventory) delete item.available_quantity;
   return res.json({ type: 'success', data: item });
 }
 
@@ -2874,6 +2915,7 @@ module.exports = {
   defaultTaxRead,
   resumeAvailability,
   resumeCustomer,
+  relativePrice,
   resumePrice,
   parse,
   propose,

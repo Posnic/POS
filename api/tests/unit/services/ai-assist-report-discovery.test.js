@@ -43,7 +43,8 @@ test.each(keys)(
       expected.push('rankingSalesAllowed');
     if (catalogRankings.includes(key)) expected.push('catalogReportAllowed');
     if (key === 'dailyDiscounts' || key === 'dailyRefunds') expected.push('rankingSalesAllowed');
-    if (['grossProfit', 'grossMargin'].includes(key)) expected.push('rankingSalesAllowed');
+    if (['grossProfit', 'grossMargin', 'costOfGoodsSold'].includes(key))
+      expected.push('rankingSalesAllowed');
     if (['netProfit', 'financialSummary', 'netMargin'].includes(key))
       expected.push('netEarningsAllowed');
     if (['cancelledInvoices', 'reversalReview', 'cancellationPatterns'].includes(key))

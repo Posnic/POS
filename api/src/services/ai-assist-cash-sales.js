@@ -289,7 +289,44 @@ function cashClause(text) {
   return { basket, tender: { amount: normalized, rupees: Boolean(amount[1]) } };
 }
 
+function deferredBasket(question) {
+  const match =
+    /^(?:please )?(?:just )?(?:sell|ring up) (?:the )?(.+?)(?:,?\s+(?:but |and )?)(?:(?:do not|don['’]t|without) (?:take|taking|collect|collecting|process|processing) |hold off (?:on )?(?:taking |collecting |processing )?)(?:a |the |any )?payments?(?: yet| for now)?[.!?]*$/i.exec(
+      question.trim()
+    );
+  if (
+    !match ||
+    /\b(?:cash|paid|upi|credit|pay|payment|checkout|discount|stock|tax|refund|return)\b|[@₹$;]/i.test(
+      match[1]
+    )
+  )
+    return;
+  return { orderText: match[1], addToCart: true, holdRequested: true };
+}
+
+// An explicit review request is never a tender, hold or payment instruction.
+function cashReviewRequest(question) {
+  const match =
+    /^(?:(?:can|could|would) you |please )?(?:make|prepare|create|start) (?:a |the )?cash (?:bill|sale) for (.+?)(?:,? and (?:(?:leave|keep) (?:it|the bill)|set (?:it|the bill) aside) for (?:review|checking)| for (?:my )?review(?: only)?)$/i.exec(
+      question.trim().replace(/[?.!]+$/, '')
+    );
+  if (
+    !match ||
+    !startsWithQuantity(match[1]) ||
+    /\b(?:for|to|from|then|confirm|complete|post|send|reserve|hold|park|pay|charge|payment|customer|price|tax|at|instead|unless|except)\b|[@+=\n]/i.test(
+      match[1]
+    )
+  )
+    return;
+  const orderText = countedCashOrder(match[1] + ', cash');
+  if (orderText) return { orderText, reviewOnly: true };
+}
+
 function parse(question) {
+  const review = cashReviewRequest(question);
+  if (review) return review;
+  const deferred = deferredBasket(question);
+  if (deferred) return deferred;
   const cash = cashClause(question.trim());
   question = checkoutCommand(cash ? cash.basket + ' for cash' : question);
   const split =
@@ -1282,8 +1319,12 @@ async function prepareReview(
   }
   return result;
 }
-async function propose(req, question, { orderText, tender, priced, addToCart }) {
-  if (addToCart && req.body.cart_review)
+async function propose(
+  req,
+  question,
+  { orderText, tender, priced, addToCart, holdRequested, reviewOnly }
+) {
+  if ((addToCart || reviewOnly) && req.body.cart_review)
     fail(
       'Use Add item on the current bill to check its outlet price. Your existing cart is unchanged.',
       409
@@ -1312,6 +1353,7 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
     const linesText =
       bundle?.lines ??
       (await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText, {
+        shortPlurals: Boolean(reviewOnly),
         deferChoices: true,
         forSale: true,
         channel: 'pos',
@@ -1355,6 +1397,16 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
       if (tender) error.picker.tender = tender;
     }
     throw error;
+  }
+  if (holdRequested) {
+    if (!review.receipt_summary.can_hold)
+      fail('This bill cannot be held. No payment was taken.', 409);
+    review.receipt_summary.hold_requested = true;
+    review.answer = 'Review the items before you confirm the hold. No payment taken.';
+  }
+  if (reviewOnly) {
+    review.receipt_summary.review_items = true;
+    review.answer = 'Review this cash bill. No payment has been recorded.';
   }
   return saveReview(req, question, review, tender);
 }

@@ -84,7 +84,83 @@ function balanceTarget(question) {
   return { name, follow: !!follow && !owe && !specific };
 }
 
-function guidance(question, community) {
+// A generic request opens a choice of unpaid purchases. An incoming payment,
+// named supplier, amount or invoice must never be dropped to fit this route.
+function paymentEntry(text) {
+  return /^(?:please )?(?:record|log|add|enter|save) (?:a |the )?(?:(?:supplier|vendor|purchase) payment|payment (?:for|to) (?:a |the |my |our )?(?:supplier|vendor))$/i.test(
+    text
+  );
+}
+
+function creditPurchases(question) {
+  return /^(?:(?:can|could|would) you )?(?:(?:list|find|show|identify)(?: me)? (?:all |the )?)?(?:(?:supplier )?purchases (?:made |bought )?on (?:credit|account)|(?:credit|on[ -]account) purchases)(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?[?.!]*$/i.test(
+    question.trim().replace(/\s+/g, ' ')
+  );
+}
+
+// A credit clarification is local to the immediately preceding turn and outlet.
+// Save a calendar key, never a client-supplied date range or report filter.
+async function creditChoice(req, question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[.?!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const calendar = require('./ask-posnic.service');
+  if (
+    /^(?:list|identify|show|find)(?: me)? (?:all |the )?transactions paid (?:with|on) credit(?: (?:during |for )?(?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(
+      text
+    )
+  )
+    return { kind: 'menu', period: calendar.periodFrom(text) };
+  if (!req.body.conversation_id) return;
+  const choice =
+    /^(?:(?:show|list)(?: me)? )?(?:the )?(?:(supplier purchases(?: on (?:account|credit))?|on account|first(?: one)?|1)|(customer credit sales|sales on credit|second(?: one)?|2)|(credit[ -]card(?: payments?| sales)?|third(?: one)?|3))(?: (?:for )?(today|yesterday|(?:this|last) (?:week|month|year)))?$/.exec(
+      text
+    );
+  const periodOnly = /^(?:what about )?(today|yesterday|(?:this|last) (?:week|month|year))$/.test(
+    text
+  );
+  if (!choice && !periodOnly) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const saved = last?.credit_choice;
+  if (
+    !saved ||
+    saved.branch !== String(req.tenantContext.branchId) ||
+    !/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(saved.period)
+  )
+    return;
+  if (choice && saved.kind === 'menu')
+    return {
+      kind: choice[1] ? 'supplier' : choice[2] ? 'customer' : 'card',
+      period: choice[4] ? calendar.periodFrom(choice[4]) : saved.period,
+    };
+  if (periodOnly && ['supplier', 'customer', 'card'].includes(saved.kind))
+    return { kind: saved.kind, period: calendar.periodFrom(text) };
+}
+
+function guidance(question, community, user, features) {
+  if (community && creditPurchases(question))
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'on account purchases'
+    );
+  const text = question
+    .trim()
+    .replace(/[.!?]$/, '')
+    .replace(/\s+/g, ' ');
+  const steps = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (.+)$/i.exec(text);
+  if ((community && paymentEntry(text)) || (steps && paymentEntry(steps[1])))
+    return require('./assist-directory').pageDirections(
+      question,
+      user,
+      features,
+      'supplier payment entry'
+    );
   const how =
     /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (?:check|see|find|view) (?:(?:a|the|my|our) )?(?:supplier|vendor) (?:balances?|dues|payments)[?.!]*$/i.test(
       question.trim()
@@ -142,12 +218,7 @@ function paymentRequest(question, allowPosition = false) {
     .trim()
     .replace(/[.!?]$/, '')
     .replace(/\s+/g, ' ');
-  if (
-    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:supplier|vendor|purchase) payment$/i.test(
-      text
-    )
-  )
-    return {};
+  if (paymentEntry(text)) return {};
   // Anchor the target to an explicit purchase. An invoice by itself can
   // equally refer to a customer collection. Never interpret "pay" as "paid".
   const reference = /,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120})$/i.exec(text);
@@ -291,7 +362,7 @@ async function savedAccess(req, prefs, chats) {
     for (const { role, payload } of chat.messages || []) {
       if (
         role !== 'assistant' ||
-        payload?.intent !== 'supplier_balances' ||
+        !['supplier_balances', 'purchase_totals'].includes(payload?.intent) ||
         payload.scope?.branch_id !== String(req.tenantContext.branchId)
       )
         continue;
@@ -487,6 +558,7 @@ async function chatPayment(req, question) {
   });
   if (
     prior?.intent !== 'supplier_balances' ||
+    prior.scope?.on_account ||
     prior.scope?.branch_id !== platform.scope(req).branch_id
   )
     return;
@@ -502,6 +574,74 @@ async function chatPayment(req, question) {
     }),
     selectedId: Array.isArray(displayed) && position > 0 ? displayed[position - 1] : undefined,
   };
+}
+
+// Original receipt terms survive settlement. A remaining balance alone
+// cannot tell us whether a supplier extended credit at purchase time.
+async function onAccount(req, question, prefs, choice) {
+  if (!canRead(req, prefs)) fail('Receiving and financial access are required.', 403);
+  const { licenseId, branchId } = req.tenantContext;
+  const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch) fail('Choose an available outlet.', 403);
+  const timezone = branchTimezone(branch);
+  const calendar = require('./ask-posnic.service');
+  const period = choice?.period || calendar.periodFrom(question);
+  const { start_date, end_date } = calendar.dateRange(period, timezone);
+  const docs = await req.db
+    .collection('receivings')
+    .find(
+      {
+        ...(await paymentScope(req.tenantContext)),
+        payment_mode: /^on account$/i,
+        date: { $gte: new Date(start_date), $lte: new Date(end_date) },
+      },
+      { projection: { date: 1, receiving_id: 1, supplier_name: 1 } }
+    )
+    .sort({ date: -1, _id: -1 })
+    .limit(51)
+    .maxTimeMS(15000)
+    .toArray();
+  const shown = docs.slice(0, 50);
+  const label = (d) => moment(d).tz(timezone).format('YYYY-MM-DD');
+  const dates =
+    label(start_date) === label(end_date)
+      ? 'on ' + label(start_date)
+      : 'from ' + label(start_date) + ' through ' + label(end_date);
+  const answer =
+    (docs.length > 50
+      ? 'Latest 50 purchases'
+      : docs.length + (docs.length === 1 ? ' purchase' : ' purchases')) +
+    ' on account ' +
+    dates +
+    '.';
+  const data = {
+    intent: 'supplier_balances',
+    mode: 'direct',
+    answer,
+    summary: answer,
+    period,
+    credit_choice: { kind: 'supplier', branch: String(branchId), period },
+    scope: { branch_id: String(branchId), timezone, on_account: true },
+    presentation: {
+      version: 1,
+      title: 'Purchases on account',
+      layout: 'priceComparison',
+      paginate: true,
+      columns: ['Purchase', 'Supplier', 'Date'],
+      rows: shown.map((r) => [
+        String(r.receiving_id || r._id),
+        String(r.supplier_name || 'Unassigned'),
+        label(r.date),
+      ]),
+      orderIds: shown.map((r) => String(r._id)),
+      note: 'Includes purchases marked On account even if later paid. Open a purchase to review payments.',
+    },
+  };
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', { ...data, balance_refs: [] });
+  return data;
 }
 
 async function fromChat(req, question, prefs, payment, target = payment?.target) {
@@ -1066,6 +1206,9 @@ async function confirm(req, res) {
 
 module.exports = {
   chatTarget,
+  creditPurchases,
+  creditChoice,
+  onAccount,
   guidance,
   savedAccess,
   reconcile,

@@ -129,6 +129,14 @@ function receiptBranch(sale, branch) {
   };
 }
 
+// Only explicitly customer-facing handset comments belong on a receipt.
+function mobileReceiptNote(sale, item) {
+  return String(sale.billing_transaction_id || '').startsWith('mobile:') &&
+    typeof item.item_description === 'string' &&
+    item.item_description.trim()
+    ? { receipt_item_note: item.item_description.trim().slice(0, 240) }
+    : {};
+}
 function itemLines(sale, branch, allocation = null, combine = true, displayInclusive = true) {
   const monetary = Money.policy(receiptBranch(sale, branch) || {});
   const rows = Array.isArray(sale && sale.items) ? sale.items : [];
@@ -191,6 +199,7 @@ function itemLines(sale, branch, allocation = null, combine = true, displayInclu
     const rate = inclusive && qty ? Money.fromMinor(amountMinor, monetary) / qty : baseRate;
     return {
       name: String(it.name || it.item_name).trim(),
+      ...mobileReceiptNote(sale, it),
       unit: String(it.item_unit || it.unit || ''),
       ...require('../utils/item-localization').snapshot(it),
       /*
@@ -941,6 +950,7 @@ function receiptDocument(sale, branch, bill) {
   doc.items = (sale.items || []).filter(billable).map((item) => ({
     ...(item.receipt_mrp > 0 ? { receipt_mrp: item.receipt_mrp } : {}),
     item_name: item.item_name || item.name,
+    ...mobileReceiptNote(sale, item),
     item_quantity: num(item.item_quantity ?? item.quantity ?? item.qty),
     item_price: num(item.item_price ?? item.unit_price ?? item.item_base_price ?? item.price),
     item_unit: item.item_unit || item.unit || '',

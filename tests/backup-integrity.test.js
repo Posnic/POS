@@ -77,3 +77,136 @@ for (const problem of ['deleted file', 'damaged data', 'missing manifest entry',
     assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(next.path, 'sales.json.gz'))).toString(), json);
   });
 }
+
+for (const change of ['omit empty collection', 'duplicate', 'wrong total', 'reordered', 'legacy']) {
+  test('restore checks the complete collection set before writes: ' + change, async t => {
+    const { manager, root } = setup(t);
+    const digest = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const folder = path.join(root, 'posnic-backup-verify');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => {
+      const json = name === 'sales' ? '[{"total":42}]' : '[]';
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync(json));
+      return { name, hash: digest(json), documents: JSON.parse(json).length };
+    });
+    const manifest = {
+      version: '2.0', format: 'ejson', collections, totalDocuments: 1,
+      dataHash: digest(collections.map(c => c.name + ':' + c.hash).sort().join('|'))
+    };
+    if (change === 'omit empty collection') collections.pop();
+    if (change === 'duplicate') collections.push(collections[1]);
+    if (change === 'wrong total') manifest.totalDocuments++;
+    if (change === 'reordered') collections.reverse();
+    if (change === 'legacy') {
+      manifest.version = '1.0';
+      delete manifest.dataHash;
+      delete manifest.format;
+    }
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest));
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    if (change === 'reordered' || change === 'legacy') {
+      assert.match(result.error, /Database must not be touched/);
+    } else {
+      assert.match(result.error, /collection set checksum mismatch|Duplicate backup collection|document total mismatch/);
+    }
+  });
+}
+
+test('restore retains the chosen copy on failure and disables duplicate requests while busy', async t => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.resolve(__dirname, '../src/backup-manager.html'), 'utf8');
+  const { window } = new JSDOM(html, { runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const calls = [];
+  let finish;
+  window.electron = {
+    getBackupConfig: async () => ({ success: true, config: {} }),
+    listBackups: async () => ({ success: true, backups: [] }),
+    restoreBackup: (folder, options) => {
+      calls.push([folder, options.dropExisting]);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  };
+  window.eval(window.document.querySelector('script:not([src])').textContent);
+  const el = id => window.document.getElementById(id);
+  window.openRestoreModal('copy-a', new Date().toISOString());
+  assert.equal(window.document.activeElement, el('restoreKeepExisting'));
+  assert.equal(el('restoreConfirmBtn').disabled, true);
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls, []);
+  el('restoreDropExisting').click();
+  assert.equal(el('restoreConfirmBtn').textContent, 'Replace and restore');
+  el('restoreConfirmBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(el('restoreCancelBtn').disabled, true);
+  assert.equal(el('restoreDropExisting').disabled, true);
+  assert.deepEqual(calls, [['copy-a', true]]);
+  finish({ success: false, error: 'Backup collection set checksum mismatch' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(el('restoreError').textContent, /No data was replaced/);
+  assert.equal(el('restoreError').hidden, false);
+  assert.equal(el('restoreCancelBtn').disabled, false);
+  el('restoreKeepExisting').click();
+  el('restoreConfirmBtn').click();
+  assert.deepEqual(calls[1], ['copy-a', false]);
+  finish({ success: true, restored: [], size: 0, totalDocuments: 0, durationMs: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el('restoreModal').classList.contains('show'), false);
+  window.openRestoreModal('copy-b', new Date().toISOString());
+  assert.equal(el('restoreConfirmBtn').disabled, true);
+  assert.equal(el('restoreKeepExisting').checked, false);
+  assert.equal(el('restoreDropExisting').checked, false);
+  el('restoreCancelBtn').click();
+  el('restoreConfirmBtn').click();
+  assert.equal(calls.length, 2);
+});
+
+for (const change of ['missing', 'replaced']) {
+  test('restore stops before dropping a collection when validated data is ' + change, async t => {
+    const { manager, root } = setup(t);
+    const folder = path.join(root, 'posnic-backup-recheck');
+    fs.mkdirSync(folder);
+    const collections = ['sales', 'items'].map(name => ({ name, documents: 1 }));
+    fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ collections }));
+    for (const { name } of collections) {
+      fs.writeFileSync(path.join(folder, name + '.json.gz'), zlib.gzipSync('[{"total":42}]'));
+    }
+    const writes = [];
+    const collection = {
+      findOne: async () => null,
+      drop: async () => writes.push('drop'),
+      insertMany: async () => writes.push('insert')
+    };
+    const mongo = require('mongodb').MongoClient.prototype;
+    t.mock.method(mongo, 'connect', async () => {
+      const file = path.join(folder, 'sales.json.gz');
+      if (change === 'missing') fs.unlinkSync(file);
+      else fs.writeFileSync(file, zlib.gzipSync('[{"total":12}]'));
+    });
+    t.mock.method(mongo, 'db', () => ({ collection: () => collection }));
+    t.mock.method(mongo, 'close', async () => {});
+    manager.getMongoUri = () => 'mongodb://127.0.0.1:27017';
+    const result = await manager.restoreBackup(folder, { dropExisting: true });
+    assert.equal(result.success, false);
+    assert.match(result.error, /Restore incomplete/);
+    assert.equal(result.restored.length, 1);
+    assert.equal(result.restored[0].name, 'sales');
+    assert.deepEqual(writes, []);
+  });
+}
+
+test('recovery keeps original reply routing without cached notices or terminal authority', () => {
+  const reply = {
+    _id: 'queued', type: 'counter-v1', tenantDb: 'training', deviceId: 'till',
+    revision: 2, key: 'branch-register', responses: [{ id: 'notice', action: 'close' }]
+  };
+  const before = { ...reply, messages: [{ text: 'Old' }], fetchedAt: new Date(), activeUntil: new Date() };
+  const ready = { _id: '__status', initialSyncComplete: true, replicaReady: { revision: 2 } };
+  const checkpoint = { _id: 'sales', last: 12 };
+  assert.deepEqual(BackupManager._restoreSyncState([
+    before, { ...before, _id: 'empty', responses: [] }, { _id: '__lan_authority' }, ready, checkpoint
+  ]), [reply, { _id: '__status', initialSyncComplete: false }, checkpoint]);
+  assert.equal(before.messages.length, 1);
+  assert.equal(ready.initialSyncComplete, true);
+});

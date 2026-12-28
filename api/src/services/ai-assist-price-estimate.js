@@ -1256,17 +1256,91 @@ async function hiddenMenuItems(req, question, prefs) {
   return { ...data, conversation_id };
 }
 
+// A spoken quantity can follow the item. Keep the entire item name and
+// validate the requested count before passing it to the stock calculator.
+function orderCoverage(text) {
+  const order =
+    /^(?:can|could) (?:we|i) (?:get|supply|provide|fill|cover) (.+?) for (?:this|the|that|my|our) order$/i.exec(
+      text
+    );
+  const counted = order && countedItem(order[1]);
+  const match =
+    !order &&
+    /^(?:is there|do (?:we|you|i) have|have (?:we|you) got) enough (?:stock of )?(.+?) for (?:an? order of )?(.+)$/i.exec(
+      text
+    );
+  if (!counted && !match) return;
+  const name = (counted ? counted.name : match[1]).trim();
+  const qty = counted
+    ? counted.quantity
+    : standaloneQuantity(match[2].toLowerCase().replace(/ (?:units?|pieces?)$/, ''));
+  if (
+    !validQuantity(qty) ||
+    !name ||
+    name.length > 120 ||
+    /[,;+\n]|\b(?:it|this|that|them|stock|items?|products?|orders?|sales?|payments?|branches?|outlets?|and|or|except|if|unless|without|at|reserve|hold|sell|pay|today|tomorrow|yesterday)\b/i.test(
+      name
+    )
+  )
+    return;
+  return { name, qty };
+}
+
+// Only an explicit price-only request can override document language.
+// Ordinary saved quotations and named customers keep their own workflow.
+function estimateOnly(text) {
+  const match =
+    /^(?:(?:can|could|would) you |please )?(?:quote(?: me)?(?: for)?|(?:give|show) (?:me |us )?(?:a |the )?(?:quote|price|estimate|total) for|price) (.+?)(?:,? without (?:starting|creating|making|opening|issuing|raising) (?:a |an |the )?(?:bill|invoice|sale|order|checkout)|,? (?:price|estimate) only)$/i.exec(
+      text
+    );
+  if (
+    !match ||
+    /[;\n]|\b(?:send|save|pay|charge|discount|branch|outlet|customer|email|instead|except|or|then|unless|if)\b/i.test(
+      match[1]
+    )
+  )
+    return;
+  return basket('How much for ' + match[1]);
+}
+
+// A target is supplied by the operator, not the outlet's reorder point.
+function stockTarget(text) {
+  const match =
+    /^(?:how many (.+?) (?:are we |are you )?short of (\S+)(?: are we)?|(?:we are|we['’]re) short by how many (.+?) (?:compared to|out of) (\S+))$/i.exec(
+      text
+    );
+  if (!match) return;
+  const name = match[1] || match[3];
+  const qty = standaloneQuantity((match[2] || match[4]).toLowerCase());
+  if (
+    !Number.isFinite(qty) ||
+    qty <= 0 ||
+    name.length > 120 ||
+    /[,;+\n]|\b(?:sales|bills|orders|invoices|customers|payments|days|staff|employees|branches|and|or|yesterday|today)\b/i.test(
+      name
+    )
+  )
+    return;
+  return { name, qty };
+}
+
 async function fromChat(req, question, prefs, selected) {
   let text = question
     .trim()
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const coverage = readPrice && orderCoverage(text);
+  const estimate = readPrice && estimateOnly(text);
+  const target = coverage || (readPrice && stockTarget(text));
+  if (target) text = 'Check availability for ' + target.qty + ' ' + target.name;
   if (readPrice && hiddenMenuList(text)) return hiddenMenuItems(req, question, prefs);
   const simulation =
     readPrice && (taxComparison.parse(text, true) || (await clarification.request(req, text)));
   let comparison = simulation?.scenario || selected?.comparison;
-  const detail = readPrice && (simulation?.prompt || productPrice.productPriceQuestion(text));
+  const count =
+    readPrice && !simulation && req.body.conversation_id && productPrice.possibleCount(text);
+  let detail = readPrice && (simulation?.prompt || productPrice.productPriceQuestion(text));
   if (detail) text = detail;
   const why =
     readPrice &&
@@ -1295,16 +1369,33 @@ async function fromChat(req, question, prefs, selected) {
       text
     );
   if (!req.assistAccess.cloud) {
-    if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
+    // Unverified access permits manual guidance only. Never resolve a product or quote here.
+    const manualPrice = readPrice && !simulation && (detail || productPrice.possibleCount(text));
+    if (
+      selected ||
+      req.body.cart_review ||
+      (req.assistAccess.state !== 'community' &&
+        !((manualPrice || coverage || estimate) && req.assistAccess.state === 'unknown'))
+    )
+      return null;
     const { price, unit, includesTax } = priceReference(text);
     const stock =
+      target ||
       check ||
       remainingStock(text) ||
       onHandItem(text) ||
       subject === 'availability' ||
       subject === 'alternatives' ||
       alternatives;
-    if (!stock && !unit && subject !== 'price' && !(price && includesTax)) return null;
+    if (
+      !estimate &&
+      !manualPrice &&
+      !stock &&
+      !unit &&
+      subject !== 'price' &&
+      !(price && includesTax)
+    )
+      return null;
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
@@ -1315,7 +1406,20 @@ async function fromChat(req, question, prefs, selected) {
         : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
       conversation_id,
     };
-    if (subject === 'alternatives' || alternatives) {
+    if (estimate) {
+      data.answer =
+        'Open Items and check each selling price and tax.\nMultiply by the requested quantities and add the line totals. No bill was started.';
+    } else if (coverage) {
+      data.answer =
+        'Open Items and check the quantity available at this branch.\nCompare it with the requested ' +
+        coverage.qty +
+        ' before accepting the order.';
+    } else if (target) {
+      data.answer =
+        'Open Inventory → Items and check the quantity on hand.\nSubtract it from ' +
+        target.qty +
+        ' to see how many more you need.';
+    } else if (subject === 'alternatives' || alternatives) {
       data.answer =
         'Open Inventory → Items and look for another variant.\nCheck its pack size, price and available quantity at this outlet.';
     } else if (comparison?.mode === 'gross') {
@@ -1420,6 +1524,7 @@ async function fromChat(req, question, prefs, selected) {
       ? selected.items
       : onHand ||
         (availability || alternatives)?.[1].replace(/\s+in stock$/i, '') ||
+        estimate ||
         basket(detail || question);
   if (!query && !follow) return null;
   const explicitBasket =
@@ -1512,7 +1617,12 @@ async function fromChat(req, question, prefs, selected) {
       ? follow.lines
       : onHand && !/,|\s+and\s+/i.test(query)
         ? '1 x ' + onHand
-        : await chatLines(req, query, { forSale: true, deferChoices: true, channel: 'pos' });
+        : await chatLines(req, query, {
+            forSale: true,
+            deferChoices: true,
+            channel: 'pos',
+            shortPlurals: Boolean(target || estimate),
+          });
   const stockLanguage = local?.language || selected?.stockLanguage;
   const labels = onHand && inventoryLanguage.labels(req, prefs, stockLanguage);
   const threshold = follow?.threshold || selected?.threshold;
@@ -1629,6 +1739,16 @@ async function fromChat(req, question, prefs, selected) {
           rows,
         },
       };
+      if (target && rows.length === 1) {
+        const [label, needed, available, status] = rows[0];
+        response.answer = response.summary =
+          label +
+          ' · ' +
+          status +
+          (typeof available === 'number'
+            ? '\n' + available + ' on hand. Target ' + needed + '.'
+            : '');
+      }
       if (local?.quantity !== undefined && items.length === 1)
         inventoryLanguage.quantityReport(response, items[0].item, req, prefs, stockLanguage);
       const options = await stockAlternatives(
@@ -1692,9 +1812,22 @@ async function fromChat(req, question, prefs, selected) {
         response.answer = response.summary = 'No eligible variant found for this quantity.';
       }
     } else {
-      const draft = await drafts.prepare(model, { lines_text: lines }, true, 'pos', {
-        requireStock: false,
-      });
+      const quoteLines = (lines_text) =>
+        drafts.prepare(model, { lines_text }, true, 'pos', { requireStock: false });
+      let draft;
+      try {
+        draft = await quoteLines(lines);
+      } catch (error) {
+        if (!count || follow || error.picker?.query !== count || error.picker.choices.length)
+          throw error;
+        const last = await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        });
+        const id = require('./ai-assist-product-context').productForRead(req, last);
+        if (!/^[a-f0-9]{24}$/i.test(id)) throw error;
+        draft = await quoteLines(count + ' x @item:' + id);
+        detail = true;
+      }
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
       const quote = priceBasket(branch, draft.lines);
       const { currency, header, tax, rows } = quote;

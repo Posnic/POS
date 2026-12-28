@@ -1459,6 +1459,18 @@ class SalesController extends BaseController {
       if (!filter.$and.length) delete filter.$and;
       const provenance = require('../helpers/sales-history-provenance')(req.query);
       if (provenance.length) filter.$and = [...(filter.$and || []), ...provenance];
+      await require('../helpers/mobile-receipt-search')(req.db, filter, validBranchIds);
+      // Search the reference printed on imported receipts as well as the
+      // internal bill ID. Keep each alternative inside its original scope.
+      for (const clause of [filter, ...(Array.isArray(filter.$or) ? filter.$or : [])]) {
+        if (typeof clause?.sales_id?.$regex !== 'string') continue;
+        const bill = clause.sales_id;
+        delete clause.sales_id;
+        clause.$and = [
+          ...(clause.$and || []),
+          { $or: [{ sales_id: bill }, { 'external_sale.sourceOrder.reference': bill }] },
+        ];
+      }
       const result = await salesService.listSales(filter, options, { SaleModel });
 
       const docs = Array.isArray(result?.results) ? result.results : [];
@@ -1503,6 +1515,44 @@ class SalesController extends BaseController {
       return this.success(res, data);
     } catch (error) {
       if (error.status) return this.error(res, error.message, error.status);
+      next(error);
+    }
+  }
+
+  async collectCredit(req, res, next) {
+    try {
+      const allowed = (user) =>
+        user &&
+        !user.access?.sales?.session_filter &&
+        this.checkPermission('sales', 'read', user) &&
+        this.checkPermission('sales', 'write', user);
+      if (req.isApiKey || req.isScopedApiToken || !allowed(req.user))
+        return this.error(res, 'You cannot collect this payment.', 403);
+      await this.ensureContext(req);
+      const { branchId, licenseId } = req.tenantContext || {};
+      const beforePayment = async () => {
+        const current = await require('../middleware/auth').revalidateOperator(req);
+        if (!allowed(current) || !require('../services/ai-assist-operator').activeOperator(current))
+          throw Object.assign(new Error('Check your sales permissions.'), { statusCode: 403 });
+      };
+      await beforePayment();
+      const result = await require('../services/invoice-sync').recordCreditPayment(
+        req.params.id,
+        req.body,
+        {
+          branchId,
+          licenseId,
+          userId: req.user._id,
+          userName: req.user.username || req.user.email,
+          deviceId: require('../utils/device-id.util').getRequestDeviceId(req),
+          beforePayment,
+        }
+      );
+      if (!result.status) return this.error(res, result.message, 409);
+      return this.success(res, result.data, result.message);
+    } catch (error) {
+      if ([403, 409].includes(error.statusCode))
+        return this.error(res, error.message, error.statusCode);
       next(error);
     }
   }
@@ -8061,6 +8111,7 @@ class SalesController extends BaseController {
       const { pacingFor, waitForJob, worthHolding } = require('../helpers/print-pace');
 
       const ask = {
+        counterId: req.body.counterProtocol === 1 ? req.printCounter : undefined,
         branchId: req.body.branchId,
         tillId: req.body.tillId || req.body.till_id || '',
         kind: req.body.kind || 'bill',
@@ -8088,7 +8139,18 @@ class SalesController extends BaseController {
       }
 
       const jobs = this.mongoDateFilter(this.mongoIDFilter(out.data || []));
-      return this.success(res, { jobs, poll: pacingFor(ask.branchId, jobs.length) }, 'success');
+      // A directory failure must not withhold jobs that were already claimed.
+      const probe =
+        ask.counterId && ask.kind === 'bill'
+          ? await require('../services/mobile-receipt-counters')
+              .poll(req)
+              .catch(() => null)
+          : null;
+      return this.success(
+        res,
+        { jobs, poll: pacingFor(ask.branchId, jobs.length), ...(probe ? { probe } : {}) },
+        'success'
+      );
     } catch (error) {
       console.error('Error in claimPrintJobs:', error);
       return this.error(res, ERROR_MESSAGES.SOMETHING_WENT_WRONG, 500);
@@ -8099,6 +8161,8 @@ class SalesController extends BaseController {
     try {
       const { finishPrintJob } = require('../repositories/print-job.repository');
       const out = await finishPrintJob(req.body.id || req.body.jobId, {
+        counterId: req.printCounter,
+        attempt: req.body.attempt,
         ok: req.body.ok !== false,
         error: req.body.error || '',
       });
@@ -8130,6 +8194,7 @@ class SalesController extends BaseController {
     try {
       const { jobsNeedingAttention } = require('../repositories/print-job.repository');
       const out = await jobsNeedingAttention({
+        counterId: req.printCounter,
         branchId: req.body.branchId || req.query.branchId,
         limit: Number(req.body.limit) || 20,
       });
@@ -8164,6 +8229,7 @@ class SalesController extends BaseController {
     try {
       const { resolveAttention } = require('../repositories/print-job.repository');
       const out = await resolveAttention(req.body.id || req.body.jobId, {
+        counterId: req.printCounter,
         printed: req.body.printed === true || req.body.printed === 'true',
         by: req.body.by || '',
       });

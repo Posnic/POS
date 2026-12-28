@@ -142,10 +142,12 @@ async function queuePrintJob(job = {}, { Model } = {}) {
  * tills running. findOneAndUpdate with the status in the FILTER cannot do
  * that: whoever loses the race matches nothing.
  *
- * A job whose till died mid-print is picked up again once it goes stale, which
- * is why `printing` is in the filter alongside `queued`.
+ * A stale job needs a paper check before it can be queued again.
  */
-async function claimPrintJobs({ branchId, tillId, kind = 'bill', limit = 5 } = {}, { Model } = {}) {
+async function claimPrintJobs(
+  { branchId, counterId, tillId, kind = 'bill', limit = 5 } = {},
+  { Model } = {}
+) {
   const model = Model || printJobModel();
   try {
     if (!branchId) return { status: true, message: 'No branch', data: [] };
@@ -173,7 +175,10 @@ async function claimPrintJobs({ branchId, tillId, kind = 'bill', limit = 5 } = {
             // Older queued jobs acquire their first attempt counter through the atomic increment.
             $or: [{ attempts: { $lt: MAX_ATTEMPTS } }, { attempts: { $exists: false } }],
             /* Addressed to this till, or to nobody in particular. */
-            till_id: { $in: [null, '', String(tillId || '')] },
+            till_id: {
+              $in: [null, '', String(tillId || ''), ...(counterId ? ['counter:' + counterId] : [])],
+            },
+            counter_id: counterId ? { $in: [null, counterId] } : null,
             /*
              * ONLY queued. A job left in `printing` by a till that never came
              * back is NOT fair game: it may already be on paper. sweepStale
@@ -238,12 +243,16 @@ async function sweepStale({ branchId } = {}, { Model } = {}) {
 }
 
 /** What is waiting on a person, so a till can show it. */
-async function jobsNeedingAttention({ branchId, limit = 20 } = {}, { Model } = {}) {
+async function jobsNeedingAttention({ branchId, counterId, limit = 20 } = {}, { Model } = {}) {
   const model = Model || printJobModel();
   try {
     if (!branchId) return { status: true, message: 'No branch', data: [] };
     const rows = await model
-      .find({ branch_id: asObjectId(branchId), status: NEEDS_ATTENTION })
+      .find({
+        branch_id: asObjectId(branchId),
+        status: NEEDS_ATTENTION,
+        counter_id: counterId ? { $in: [null, counterId] } : null,
+      })
       .sort({ created_at: 1 })
       .limit(Math.max(1, Math.min(100, limit)))
       .lean();
@@ -262,7 +271,7 @@ async function jobsNeedingAttention({ branchId, limit = 20 } = {}, { Model } = {
  * of retry this design allows, because it is the only kind that cannot be wrong
  * about what already came out.
  */
-async function resolveAttention(id, { printed = false, by = '' } = {}, { Model } = {}) {
+async function resolveAttention(id, { counterId, printed = false, by = '' } = {}, { Model } = {}) {
   const model = Model || printJobModel();
   try {
     if (!ObjectId.isValid(String(id))) {
@@ -270,6 +279,8 @@ async function resolveAttention(id, { printed = false, by = '' } = {}, { Model }
     }
     const job = await model.findById(asObjectId(id)).lean();
     if (!job) return { status: false, message: 'No such job', data: null };
+    if (job.counter_id && job.counter_id !== counterId)
+      return { status: false, message: 'Check the selected counter.', data: null };
     if (job.status !== NEEDS_ATTENTION) {
       /* Two people answering the same question must not undo each other, and
          the second answer must not requeue something already closed. */
@@ -305,7 +316,11 @@ async function resolveAttention(id, { printed = false, by = '' } = {}, { Model }
  * counted at claim time, which is what makes a till that crashes mid-print
  * count too rather than looping for ever.
  */
-async function finishPrintJob(id, { ok = true, error = '' } = {}, { Model } = {}) {
+async function finishPrintJob(
+  id,
+  { counterId, attempt, ok = true, error = '' } = {},
+  { Model } = {}
+) {
   const model = Model || printJobModel();
   try {
     if (!ObjectId.isValid(String(id))) {
@@ -313,6 +328,38 @@ async function finishPrintJob(id, { ok = true, error = '' } = {}, { Model } = {}
     }
     const job = await model.findById(asObjectId(id)).lean();
     if (!job) return { status: false, message: 'No such job', data: null };
+
+    // A late reply cannot finish a second attempt. A failed print may have
+    // reached paper, so never put an addressed receipt back on the queue.
+    if (job.counter_id) {
+      const refused = {
+        status: false,
+        message: 'Check the selected counter and print attempt.',
+        data: null,
+      };
+      if (
+        job.counter_id !== counterId ||
+        !Number.isSafeInteger(attempt) ||
+        job.attempts !== attempt
+      )
+        return refused;
+      if (job.status === 'done' && ok)
+        return { status: true, message: 'Already printed', data: { id: String(id), ok: true } };
+      const result = await model.updateOne(
+        { _id: asObjectId(id), counter_id: counterId, attempts: attempt, status: 'printing' },
+        {
+          $set: {
+            status: ok ? 'done' : NEEDS_ATTENTION,
+            printed_at: ok ? new Date() : null,
+            last_error: ok
+              ? ''
+              : String(error || 'Check the printer before retrying.').slice(0, 300),
+          },
+        }
+      );
+      if (!result.matchedCount) return refused;
+      return { status: true, message: 'success', data: { id: String(id), ok: !!ok } };
+    }
 
     /*
      * Out of attempts is not "give up quietly". Five failures is a printer a

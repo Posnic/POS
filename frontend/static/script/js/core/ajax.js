@@ -132,6 +132,11 @@ PosnicPro.request = function (params, callback, failure = null) {
         request.done(function (data, _status, xhr) {
             var csrfToken = xhr.getResponseHeader('X-CSRF-TOKEN');
             if (csrfToken) { PosnicPro.csrfToken = csrfToken; }
+            if (xhr.getResponseHeader('X-Posnic-Counters') === '1') {
+                PosnicPro.counterInboxEnabled = true;
+                if (params.url !== 'registers/counterMessages' && PosnicPro.bellFeed && PosnicPro.bellFeed.checkCounters)
+                    PosnicPro.bellFeed.checkCounters(selectingBranch || (method === 'POST' && /^registers\//.test(params.url)));
+            }
             callback(data);
         });
 

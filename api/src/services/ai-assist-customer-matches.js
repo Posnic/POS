@@ -29,9 +29,50 @@ function contactKeys(person) {
   return keys;
 }
 
-async function read(req, question) {
+function accountName(question) {
+  const q = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+  const match =
+    /^(?:do (?:i|we) (?:already )?have|have (?:i|we) (?:already )?(?:opened|created|added)|is there(?: already)?) (?:a|an) (?:(?:customer|client) )?account (?:called|named|for) ["“]?([\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .’'&-]{0,99})["”]?$/iu.exec(
+      q
+    );
+  if (
+    !match ||
+    /\b(?:and then|or|with|across|except|including|whose|yesterday|today|last week|last month|phone|email|password|send|delete|remove|merge|update|change|balance)\b/i.test(
+      match[1]
+    )
+  )
+    return null;
+  return match[1];
+}
+
+async function read(req, question, intent) {
   const scope = { branch_id: String(req.tenantContext.branchId) };
   const reply = (answer) => ({ scope, answer, customer_ids: [], metrics: [], link: '#/customers' });
+  if (intent === 'customer_exists') {
+    const name = accountName(question);
+    if (!name) return reply('Which customer account name should I check?');
+    const filter = await customerFilter(req.tenantContext, { name });
+    const matches = await req.db
+      .collection('customers')
+      .find(filter, { projection: { _id: 1 }, maxTimeMS: 10000 })
+      .collation({ locale: 'en', strength: 2 })
+      .limit(2)
+      .toArray();
+    if (!matches.length)
+      return reply(
+        'No visible customer account matches “' + name + '”.\nCheck the spelling in Customers.'
+      );
+    if (matches.length > 1)
+      return reply(
+        'Several customer accounts match “' +
+          name +
+          '”.\nOpen Customers to choose the right record.'
+      );
+    return reply('I found one customer account named “' + name + '”.');
+  }
   if (
     /\b(?:combine|merge|consolidate|deduplicate|dedupe|delete|remove|disable|update|change|send|across|excluding|except|last|yesterday|since|before|after|between|sales?|orders?|invoices?|payments?)\b|\d|@/i.test(
       question
@@ -122,4 +163,4 @@ async function read(req, question) {
   };
 }
 
-module.exports = { matches, read };
+module.exports = { accountName, matches, read };

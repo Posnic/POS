@@ -3,7 +3,14 @@
 const { profitGroups, emptyProfit } = require('./ask-posnic-scheduled-financials');
 const { policy } = require('../utils/currency');
 const assistant = require('./ask-posnic.service');
-const intents = ['profit', 'gross_profit', 'financial_summary', 'gross_margin', 'net_margin'];
+const intents = [
+  'cost_of_goods_sold',
+  'profit',
+  'gross_profit',
+  'financial_summary',
+  'gross_margin',
+  'net_margin',
+];
 
 function permitted(user, intent, includesExpenses = true) {
   if (
@@ -13,7 +20,7 @@ function permitted(user, intent, includesExpenses = true) {
     return false;
   return (
     !includesExpenses ||
-    ['gross_profit', 'gross_margin'].includes(intent) ||
+    ['cost_of_goods_sold', 'gross_profit', 'gross_margin'].includes(intent) ||
     require('./ai-assist-operator').allowed(user, 'expense', 'read')
   );
 }
@@ -138,7 +145,8 @@ async function read(
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
   const outlet = policy(branch);
-  const gross = intent === 'gross_profit' || intent === 'gross_margin';
+  const costOnly = intent === 'cost_of_goods_sold';
+  const gross = costOnly || intent === 'gross_profit' || intent === 'gross_margin';
   const include = !gross && branch.pl_include_cashbook !== false;
   if (!permitted(req.user, intent, include))
     return {
@@ -176,12 +184,58 @@ async function read(
         return unavailable(
           daily
             ? daily.missingCost(missing)
-            : 'Profit unavailable because purchase cost is missing or invalid on ' +
+            : (costOnly ? 'Cost of goods sold' : 'Profit') +
+                ' unavailable because purchase cost is missing or invalid on ' +
                 missing +
                 (missing === 1 ? ' sale.' : ' sales.')
         );
       const prefix = code ? code + ' · ' : '';
       const fmt = (v) => v.toFixed(digits);
+      if (costOnly) {
+        const label = 'Cost of goods sold';
+        if (previous) {
+          const before = fmt(prior.cogs);
+          const after = fmt(row.cogs);
+          const change = fmt(row.cogs - prior.cogs);
+          const suffix = codes.size > 1 ? ' · ' + code : '';
+          return {
+            answer:
+              prefix +
+              label +
+              (before === after
+                ? ' stayed at ' + after
+                : ' changed from ' + before + ' to ' + after) +
+              '.',
+            metrics: [
+              { label: 'Current cost of goods sold' + suffix, value: after },
+              { label: 'Previous cost of goods sold' + suffix, value: before },
+              { label: 'Change' + suffix, value: change },
+            ],
+            presentation: {
+              version: 1,
+              title: label + ' · ' + code,
+              columns: ['Period', label],
+              chartColumn: 1,
+              currencyDigits: digits,
+              rows: [
+                ['Previous period', Number(before)],
+                ['Current period', Number(after)],
+              ],
+              stats: [['Change', change]],
+            },
+            source: 'Cost of goods sold period comparison',
+          };
+        }
+        const when = ['week', 'month', 'year'].includes(period)
+          ? 'this ' + period
+          : period.replace(/_/g, ' ');
+        return {
+          answer: prefix + label + ' for ' + when + ' is ' + fmt(row.cogs) + '.',
+          metrics: [{ label: label + (codes.size > 1 ? ' · ' + code : ''), value: fmt(row.cogs) }],
+          source: 'Recorded sales costs',
+          link: '#/dashboard',
+        };
+      }
       const overview = (p) => ({
         financials: true,
         profit: gross ? { ...p, net_profit: p.gross_profit } : p,
@@ -448,4 +502,45 @@ function refineBasis(intent, previous, branch) {
     ...(previous.paired_sales ? { includeSales: 'en' } : {}),
   };
 }
-module.exports = { refineBasis, intents, read, checkExport, permitted };
+// Match a whole glossary question. Dates, possessives and filters belong to
+// the reporting pipeline, even when the same measures are mentioned.
+const definitions = new Map([
+  ['gross profit', 'Gross profit is sales before tax minus the cost of goods sold.'],
+  [
+    'net profit',
+    'Net profit is gross profit minus losses on damaged returns and any cash book expenses included in your report.',
+  ],
+  [
+    'gross margin',
+    'Gross margin is gross profit divided by sales excluding tax, expressed as a percentage.',
+  ],
+  [
+    'net margin',
+    'Net margin is net profit divided by sales excluding tax, expressed as a percentage.',
+  ],
+  ['cost of goods sold', 'Cost of goods sold (COGS) is the purchase cost of the items sold.'],
+]);
+function terminology(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please |can you |could you )/, '')
+    .replace(/\b(profit|margin)s\b/g, '$1')
+    .replace(/\bcogs\b/g, 'cost of goods sold')
+    .replace(/\b(gross|net) profit margin\b/g, '$1 margin');
+  const phrase = text.match(
+    /^(?:what(?: is|['’]s| are) |explain |define |meaning of |how (?:do (?:you|i)|does posnic) calculate |how is |what does )(.+)$/
+  );
+  const subject = (phrase ? phrase[1] : text)
+    .replace(/^(?:the )?difference between /, '')
+    .replace(/ (?:mean|calculated|meaning|in posnic)$/, '')
+    .replace(/^(gross|net) (and|vs\.?|versus|&) (net|gross) (profit|margin)$/, '$1 $4 $2 $3 $4');
+  const terms = subject.split(/ (?:and|vs\.?|versus|&) /);
+  if (terms.length > 2 || !terms.every((term) => definitions.has(term))) return null;
+  const comparison = /^(?:the )?difference between /.test(text) || / (?:vs\.?|versus) /.test(text);
+  if (!phrase && !comparison && !text.endsWith(' meaning')) return null;
+  return [...new Set(terms)].map((term) => definitions.get(term)).join('\n');
+}
+module.exports = { terminology, refineBasis, intents, read, checkExport, permitted };

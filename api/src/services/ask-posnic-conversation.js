@@ -16,11 +16,7 @@ const REPORTS = new Set([
   'sales_averages',
   'daily_sales_average',
   'receipt_average',
-  'profit',
-  'gross_profit',
-  'financial_summary',
-  'net_margin',
-  'gross_margin',
+  ...require('./ai-assist-earnings').intents,
   'tax',
   'tax_payable',
   'cash_flow',
@@ -101,6 +97,50 @@ const regroup =
   /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
 const groupingChoices =
   /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
+function groupingReply(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const parts = /^(.*?)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?$/.exec(text);
+  const ordinal = /^(?:the |option )?(first|second|third|fourth|[1-4])(?: one)?$/.exec(parts[1]);
+  if (ordinal) {
+    const words = ['first', 'second', 'third', 'fourth'];
+    return { position: Number(ordinal[1]) || words.indexOf(ordinal[1]) + 1, when: parts[2] };
+  }
+  const dimension = regroup.exec(parts[1]) || regroup.exec('by ' + parts[1]);
+  if (dimension) return { dimension: dimension[2], when: parts[2] };
+}
+
+function resolveGrouping(reply, previous, branch) {
+  if (
+    !reply ||
+    previous?.intent !== 'clarification' ||
+    !previous.sales_grouping ||
+    previous.grouping_branch !== branch ||
+    !Array.isArray(previous.suggestions)
+  )
+    return;
+  const { salesGrouping } = require('./ai-assist-report-capabilities');
+  const wanted = reply.dimension && salesGrouping('sales by ' + reply.dimension);
+  for (const [index, label] of previous.suggestions.entries()) {
+    const match =
+      /^Show sales by (customer|employee|branch|category)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?$/.exec(
+        label
+      );
+    if (!match) continue;
+    const intent = salesGrouping('sales by ' + match[1]);
+    if (!intent || (reply.position ? index + 1 !== reply.position : intent !== wanted)) continue;
+    const when = reply.when || match[2] || 'today';
+    return {
+      intent,
+      period: require('./ask-posnic.service').periodFrom(when),
+      label: 'Show sales by ' + match[1] + ' ' + when,
+    };
+  }
+}
+
 function relativeFollowup(question) {
   const phrase = question
     .trim()
@@ -1080,7 +1120,16 @@ function resolve(question, previous, { community = false } = {}) {
             'Dashboard profit summary': 'profit',
             'Sales period comparison': 'sales',
           }[previous.source];
-        if (['profit', 'sales', 'gross_profit', 'gross_margin', 'net_margin'].includes(metric))
+        if (
+          [
+            'profit',
+            'sales',
+            'gross_profit',
+            'gross_margin',
+            'net_margin',
+            'cost_of_goods_sold',
+          ].includes(metric)
+        )
           return {
             intent: 'comparison',
             comparison_metric: metric,
@@ -1301,6 +1350,8 @@ function operationChoice(question) {
 }
 
 module.exports = {
+  groupingReply,
+  resolveGrouping,
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
   earningsQuestion,

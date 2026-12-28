@@ -720,6 +720,7 @@ PosnicPro.sales = {
         PosnicPro.listFilter.mount({
             onRefresh: function () { return PosnicPro.sales.loadHistory(); },
             key: 'sales',
+            shopTime: true,
             onClear: function () { PosnicPro.sales._saleFacets = {}; },
             primaryControls: function (row, state, filterButton) {
                 var self = PosnicPro.sales;
@@ -997,10 +998,11 @@ PosnicPro.sales = {
         var chip = function (label, value) {
             $('<span class="sales-history-stat">').append($('<span>').text(label), $('<strong>').text(value)).appendTo(host);
         };
-        chip(t('lang_salecut_title', 'Sales'), summary.count);
+        chip(t('lang_salecut_title', 'Sales'), summary.completedCount ?? summary.count);
         (summary.currencies || []).forEach(function (group) {
             var money = function (amount) { return (group.currencyCode || group.currencySymbol || PosnicPro.local.get('currencySign') || '') + ' ' + Number(amount).toLocaleString(undefined, { minimumFractionDigits: group.currencyDigits, maximumFractionDigits: group.currencyDigits }); };
-            chip(t('lang_total', 'Total'), money(group.total));
+            chip(t('lang_total', 'Total'), money(group.completedTotal ?? group.total));
+            if (group.outstanding > 0) chip(t('lang_po_outstanding', 'Outstanding'), money(group.outstanding));
             (group.payments || []).forEach(function (payment) { chip(payment.method, money(payment.amount)); });
         });
         if (!summary.currencies.length) chip(t('lang_total', 'Total'), (PosnicPro.local.get('currencySign') || '') + ' 0.00');
@@ -1080,13 +1082,13 @@ PosnicPro.sales = {
                         : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
                 html += '<tr class="md-row sales-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
                     + ' data-id="' + esc(r._id) + '" style="cursor:pointer;">'
-                    + '<td>' + esc(r.sales_id) + '</td>'
+                    + '<td>' + esc(r.order_reference || r.sales_id) + '</td>'
                     + '<td>' + esc(r.customer_name || 'Walk-in') + '</td>'
                     + '<td>' + esc(r.sold_by || '—') + '</td>'
                     + '<td class="sl-col-date">' + esc(historyTime ? PosnicPro.convertDate(historyTime) : '-') + '</td>'
                     + (restaurant ? '<td>' + esc(r.table_number || '-') + '</td>' : '')
                     + '<td class="text-right sl-col-items">' + esc(r.number_of_items != null ? r.number_of_items : (r.items || []).length) + '</td>'
-                    + '<td class="text-right">' + cur + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(digits) + '</td>'
+                    + '<td class="text-right">' + esc(r.order_currency || cur) + '&nbsp;' + (Number(r.sales_total) || 0).toFixed(digits) + '</td>'
                     + '<td class="text-center">' + pill + '</td>'
                     + '</tr>';
             });
@@ -1230,7 +1232,7 @@ PosnicPro.sales = {
        document in the product wears. */
     buildSaleSheet: function (d) {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
-        var money = function (v) { return PosnicPro.local.get('currencySign') + '&nbsp;' + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); };
+        var money = function (v) { return esc(d.external_sale?.currency || PosnicPro.local.get('currencySign')) + '&nbsp;' + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };
         var unpaid = /partial|^unpaid$/i.test(String(d.payment_status || ''));
         var proc = String(d.sale_process || '');
@@ -1254,7 +1256,7 @@ PosnicPro.sales = {
         seller += '</div>';
         var title = '<div class="q-title-block">'
             + '<div class="q-doc-title">' + (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_tax_invoice', 'TAX INVOICE') : PosnicPro.i18n.t('lang_sales_receipt', 'SALES RECEIPT')) + '</div>'
-            + '<div class="q-num">' + esc(d.sales_id) + '</div>'
+            + '<div class="q-num">' + esc(d.external_sale?.sourceOrder?.reference || d.sales_id) + '</div>'
             + '<div class="q-muted">Date: ' + esc(d.string_date ? String(d.string_date).slice(0, 10) : (d.date ? String(d.date).slice(0, 10) : '-')) + '</div>'
             + '<div class="q-status" data-status="' + (cancelled ? 'cancelled' : /return/i.test(proc) ? 'returned' : unpaid ? 'unpaid' : 'paid') + '">' + esc(stamp) + '</div>'
             + '</div>';
@@ -1282,9 +1284,14 @@ PosnicPro.sales = {
                 + '<td class="text-right">' + money(unit) + '</td>'
                 + '<td class="text-right">' + money(l.display_amount != null ? l.display_amount : unit * (Number(l.item_quantity) || 0)) + '</td></tr>';
         });
+        // Extension sales store the net total. This sheet shows the discount separately.
+        var subtotal = d.sales_sub_total;
+        if (d.external_sale && Number(d.discount) > 0 && Number(subtotal) === Number(d.sales_total)) {
+            subtotal = Number(d.sales_total) + Number(d.discount);
+        }
         items += '</tbody><tfoot>'
             + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td>'
-            + '<td class="text-right">' + money(d.sales_sub_total) + '</td></tr>'
+            + '<td class="text-right">' + money(subtotal) + '</td></tr>'
             + (Number(d.discount) > 0
                 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_discount_title">Discount</lang></td><td class="text-right">-' + money(d.discount) + '</td></tr>'
                 : '')
@@ -1346,7 +1353,56 @@ PosnicPro.sales = {
             });
         }).catch(function () { /* dismissed */ });
     },
+    openCreditCollection: function (d, id, trigger) {
+        var host = $('#sales_doc .doc-scroll');
+        var existing = host.find('[data-credit-form]');
+        if (existing.length) { existing.find('input').first().focus(); return; }
+        var form = $('<form class="border rounded p-3 m-2 bg-white" data-credit-form></form>');
+        if (d.credit_payment_resume) {
+            trigger.disabled = true;
+            function failed(){trigger.disabled=false;PosnicPro.alert('error', PosnicPro.i18n.t('lang_refresh_sale', 'Refresh sale'));}
+            PosnicPro.post({url:'sales/credit-collection/'+id,data:JSON.stringify({request_id:d.credit_payment_resume,customer_id:d.customer_id,resume:true})},function(r){
+                if (!r || r.type !== 'success') return failed();
+                if (trigger.isConnected && PosnicPro.sales._openDocId === id) {PosnicPro.sales.loadHistory();PosnicPro.sales.openDoc(id);}
+            },failed);
+            return;
+        }
+        var due = Number(d.payment_pending);
+        var request = Array.from(crypto.getRandomValues(new Uint32Array(4)), function(n){return n.toString(16).padStart(8,'0');}).join('');
+        form.append($('<div class="font-weight-bold mb-2"></div>').text(d.customer_name + ' · ' + (d.external_sale.currency || '') + ' ' + due.toFixed(2) + ' outstanding'));
+        form.append('<div class="form-row"><label class="col-sm-6">Amount received<input class="form-control" type="number" name="received" min="0.01" step="0.01" required></label>'
+            + '<label class="col-sm-6">Method<select class="form-control" name="methodName"><option value="Bank transfer" data-t="lang_bank_transfer">Bank transfer</option><option value="Cash" data-t="lang_cash_title">Cash</option><option value="Card" data-t="lang_card">Card</option><option value="Cheque" data-t="lang_cheque_title">Cheque</option><option value="UPI" data-t="lang_upi">UPI</option><option value="Other" data-t="lang_feedback_other">Other</option></select></label></div>'
+            + '<label class="w-100">Reference (optional)<input class="form-control" name="reference" maxlength="80"></label>'
+            + '<div role="alert" class="text-danger mb-2"></div><button type="submit" class="btn btn-primary mr-2"><lang class="lang_record_payment">Record payment</lang></button><button type="button" class="btn btn-light"><lang class="lang_cancel_title">Cancel</lang></button>');
+        var amount = form.find('[name=received]').attr('max',due.toFixed(2)).val(due.toFixed(2));
+        form.find('button[type=button]').on('click',function(){form.remove();trigger.focus();});
+        var busy = false;
+        form.on('submit',function(event){
+            event.preventDefault();
+            if (busy || PosnicPro.sales._openDocId !== id || !form[0].isConnected) return;
+            var data = {request_id:request,customer_id:d.customer_id,expected_balance:due,payment_revision:d.credit_payment_revision,
+                amount:Number(amount.val()),method:form.find('select').val(),reference:form.find('[name=reference]').val().trim(),
+                register_id:PosnicPro.sales.saleRegisterId() || null};
+            busy = true;
+            form.find(':input').prop('disabled',true);
+            function failure(message){
+                busy = false;
+                form.find(':input').prop('disabled',false);
+                form.find('[role=alert]').text(message || 'Payment could not be confirmed. Refresh the sale before trying again.');
+            }
+            PosnicPro.post({url:'sales/credit-collection/'+id,data:JSON.stringify(data)},function(r){
+                if (!r || r.type !== 'success') return failure(r && r.message);
+                if(!form[0].isConnected || PosnicPro.sales._openDocId !== id) return;
+                PosnicPro.sales.loadHistory();
+                PosnicPro.sales.openDoc(id);
+                PosnicPro.alert('success',r.message || 'Payment recorded');
+            },function(xhr){failure(xhr && xhr.responseJSON && xhr.responseJSON.message);});
+        });
+        host.prepend(form).scrollTop(0);
+        amount.focus().select();
+    },
     renderSaleDoc: function (d) {
+        var creditOrder = d.external_sale?.paymentBasis === 'customer-credit';
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var id = String(d._id || d.id || PosnicPro.sales._openDocId);
         var partial = /partial/i.test(String(d.payment_status || ''));
@@ -1361,9 +1417,11 @@ PosnicPro.sales = {
             : unpaid ? '<span class="rs-pill unpaid"><lang class="lang_unpaid">Unpaid</lang></span>' : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
         var toolbar = '<div class="p-doc-toolbar">'
             + '<button type="button" class="btn btn-sm btn-light" title="Show or hide the list" data-t-title="lang_show_or_hide_the_list" aria-label="Show or hide the list" data-t-aria-label="lang_show_or_hide_the_list" onclick="PosnicPro.masterDetail.toggleRail(\'#sales_split\');"><i class="feather icon-sidebar"></i></button>'
-            + '<span class="p-doc-title">' + esc(d.sales_id) + '</span>' + pill
+            + '<span class="p-doc-title">' + esc(d.external_sale?.sourceOrder?.reference || d.sales_id) + '</span>' + pill
             + '<span class="ml-auto"></span>'
-            + (unpaid && !cancelled
+            + ((unpaid || d.credit_payment_resume) && !cancelled && creditOrder
+                ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" data-credit-collect><i class="feather icon-credit-card mr-1"></i>' + (d.credit_payment_resume ? PosnicPro.i18n.t('lang_resume', 'Resume') : PosnicPro.i18n.t('lang_settlement', 'Take Payment')) + '</button>'
+                : unpaid && !cancelled
                 ? '<button type="button" class="btn btn-sm btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.sales.showPayment(\'' + esc(id) + '\');"><i class="feather icon-credit-card mr-1"></i><lang class="lang_settlement">Take Payment</lang></button>'
                 : '')
             + '<div class="btn-group" data-sale-edit-menu data-module="sales" data-access="write">'
@@ -1394,6 +1452,7 @@ PosnicPro.sales = {
             + '</div>';
         PosnicPro.sales._correctionSaleId = id;
         $('#sales_doc').html(toolbar + '<div class="doc-scroll">' + PosnicPro.restaurantSaleDetails.render(d) + PosnicPro.sales.buildSaleSheet(d) + '</div>');
+        if (creditOrder) $('#sales_doc [data-credit-collect]').on('click',function(){PosnicPro.sales.openCreditCollection(d,id,this);});
         if (window.PosnicPaymentCorrection) PosnicPaymentCorrection.attach(id, d);
     },
     searchItem: function (id) {
@@ -7503,8 +7562,16 @@ $(document).on('click', '#sale_add_discount', function () {
     var open = function () {
         $('.addDisc-hide-show').show();
         setTimeout(function () {
-            try { $('#extraDisc').editable('show'); } catch (e) { $('#extraDisc').trigger('click'); }
-            setTimeout(function () { $('.editable-input input').focus().select(); }, 120);
+            var discount = $('#extraDisc');
+            // X-editable moves the caret to the end after emitting shown.
+            // Select before the first keystroke, without a timer stealing focus.
+            discount.off('shown.billDiscount').one('shown.billDiscount', function () {
+                queueMicrotask(function () {
+                    var input = document.activeElement;
+                    if (input && input.matches('.editable-input input#extraDisc')) input.select();
+                });
+            });
+            try { discount.editable('show'); } catch (e) { discount.trigger('click'); }
         }, 60);
     };
     // New sales request approval once the manager can see the actual amount.
