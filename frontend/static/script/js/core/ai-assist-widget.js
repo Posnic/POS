@@ -5640,6 +5640,10 @@ $(function () {
                 return;
             }
         }
+        if(report.intent==='purchase_totals' && report.scope && report.link==='#/receivingreport'){
+            recordLink(reportControls(report),report.link,i18n.t('lang_view_report','View report'));
+            return;
+        }
         // Older saved totals only carry the bill count in the answer.
         const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
         if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;

@@ -37,6 +37,7 @@ const branchStock = require('../services/ai-assist-branch-stock');
 const outletInsights = require('../services/ask-posnic-outlet-insights.service');
 const openAccounts = require('../services/ai-assist-open-accounts');
 const supplierBalances = require('../services/ai-assist-supplier-balances');
+const purchaseTotals = require('../services/ai-assist-purchase-totals');
 const supplierPrices = require('../services/ai-assist-supplier-prices');
 const orderCheck = require('../services/ai-assist-order-check');
 const outstandingOrders = require('../services/ai-assist-outstanding-orders');
@@ -1450,6 +1451,13 @@ class AskPosnicController {
         );
         return res.json({ type: 'success', data });
       }
+      const invoiceWindow =
+        !req.body.checkout_draft && (await purchaseTotals.windowFor(req, question));
+      if (invoiceWindow)
+        return res.json({
+          type: 'success',
+          data: await purchaseTotals.answer(req, question, preferences, invoiceWindow),
+        });
       const expenses = require('../services/ai-assist-expenses');
       if (req.assistAccess.cloud && expenses.matches(question))
         return res.json({
@@ -6822,6 +6830,9 @@ class AskPosnicController {
           (!openAccounts.intents.includes(intent) ||
             (openAccounts.allowed(req, preferences, intent === 'open_accounts') &&
               message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (intent !== purchaseTotals.intent ||
+            (purchaseTotals.canRead(req, preferences) &&
+              canOpenSupplierBalance(message.payload))) &&
           (intent !== 'supplier_balances' || canOpenSupplierBalance(message.payload)) &&
           (intent !== 'stock_received' || canOpenArrival(message.payload)) &&
           (!orderCheck.intents.includes(intent) ||
@@ -7029,6 +7040,7 @@ class AskPosnicController {
         }
         if (savedOrders) return { ...message, payload: savedOrders };
         if (
+          intent === purchaseTotals.intent ||
           intent === 'supplier_balances' ||
           intent === 'stock_received' ||
           orderCheck.intents.includes(intent)
