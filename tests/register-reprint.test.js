@@ -263,12 +263,18 @@ test('range CSV preserves a signed cash shortage independently of card receipts'
 
 test('the visible history row and its export agree on all four reconciliation amounts',t=>{
   const {w,load,requests,$,page}=historyList(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const header=core.slice(core.indexOf('    appendReportTableBody: function'),core.indexOf('    appendViewDataTableBody: function'));
+  w.PosnicPro.appendReportTableBody=w.eval('({' + header + '}).appendReportTableBody');
   const data=page('Synthetic');
   Object.assign(data.data.list[0],{currencyCode:'USD',digits:2,opening_float:100,register_amount:138,
     counted_cash:136.5,difference:-1.5,tenders:[{method:'card',expected:30}]});
   load();
   requests.shift().ok(data);
   const cells=Array.from($('#view_registerreport tbody tr td'),el=>el.textContent);
+  const headings=Array.from($('#view_registerreport thead th'),el=>el.textContent.trim());
+  assert.equal(headings.length,cells.length);
+  assert.deepEqual(headings.slice(-4),['Register amount','Counted','Difference','Card']);
   assert.deepEqual(cells.slice(-4),['USD 138.00','USD 136.50','USD -1.50','USD 30.00']);
   let csv;
   w.PosnicPro.JSONToCSVConvertor=rows=>{csv=rows[0];};
