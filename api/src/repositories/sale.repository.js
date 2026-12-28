@@ -5583,11 +5583,7 @@ class SalesRepository {
             : {}),
           return: returnFlag,
           item_name: originalLine?.item_name || item.item_name,
-          item_sku:
-            (originalLine && (originalLine.item_sku || originalLine.item_code)) ||
-            itemDoc.itemid ||
-            itemDoc.sku ||
-            '',
+          ...require('../helpers/receipt-picker').snapshotCodes(null, originalLine || {}),
           item_price: price,
           item_discount: discountAmount,
           item_discount_percentage: discountPercentage,
@@ -5595,7 +5591,6 @@ class SalesRepository {
           ...require('../utils/order-line').identity(item),
           item_id: instant && !counterAmount ? '' : rawItemId,
           total_amount: totalAmount,
-          barcode_id: itemDoc.barcode_id,
           company_price_total: companyPrice,
           category_id: itemDoc.category_id,
           category_name: itemDoc.category_name,

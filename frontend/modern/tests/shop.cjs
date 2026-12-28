@@ -63,6 +63,9 @@ exports.start = async function ({restricted=false}={}) {
             await db.collection('items').insertOne({ license, branch_id:branch, category_id:category,
                 category_name:'Food', branch_access:[{branch_id:branch}], name, itemid:name.slice(0,3), item_name:name, selling_price:price,
                 price, unit:'Pc', available_quantity:stock, quantity:stock, track_inventory:true, tax:0,
+                ...(process.argv.includes('--find-return') && name==='Orange juice' &&
+                    {barcode_id:'009511',barcodes:['009511','001258','0012390814259']}),
+                ...(process.argv.includes('--find-return') && name==='Apple juice' && {barcode_id:'0012589'}),
                 ...(process.argv.includes('--basket-fields') && index===0 && {barcodes:['8123000001199']}),
                 tax_type:'exclusive', item_status:'regular', demo_pack:'training', status:'active',
                 image:index>=withPhoto?'item.svg':'/static/images/demo/bakery-' + name.toLowerCase().replaceAll(' ', '-') + '.webp' });

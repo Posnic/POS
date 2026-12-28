@@ -80,6 +80,12 @@ module.exports=async function findReturn(page,{db}){
     }
     await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
     await wait('#sale-cart .receipt-number');
+    const saved=await db.collection('sales').findOne();
+    const orange=saved.items.find(line=>line.item_name==='Orange juice');
+    console.log('STATE saved primary and alternate codes',orange.barcode_id,orange.barcode_aliases);
+    await db.collection('items').updateOne({name:'Orange juice'},{$set:{
+        barcode_id:'NEW-09511',barcodes:['NEW-09511'],itemid:'NEW-ORA'
+    }});
     await page.click('.kb-extra summary');await page.click('#browse-receipts');
     await wait('#receipt-picker li > button');
     await page.click('#receipt-picker summary');
@@ -95,6 +101,19 @@ module.exports=async function findReturn(page,{db}){
     assert.equal(await page.$eval(search,el=>el.value),'JuIcE');
     assert.ok(await page.$$eval('#refund .refund-line input',els=>els.every(e=>!Number(e.value))));
     await wait('#refund [data-match]');
+    const replace=async term=>{
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await page.keyboard.sendCharacter(term);
+    };
+    await replace('001258');
+    await shot('exact-scan');
+    assert.match(await page.$eval('#refund [data-match]',el=>el.innerText),/Orange juice/);
+    await press('ArrowDown');
+    assert.match(await page.$eval('#refund [data-match]',el=>el.innerText),/Apple juice/);
+    await replace('NEW-09511');
+    assert.equal(await page.$('#refund [data-match]'),null);
+    await replace('JuIcE');
+    assert.ok(await page.$$eval('#refund .refund-line input',els=>els.every(e=>e.value==='0')));
     await press('ArrowDown');
     await page.click('#refund-next');
     const viewport=page.viewport();
@@ -152,7 +171,11 @@ module.exports=async function findReturn(page,{db}){
     const product='#receipt-picker input[name=product]';
     await press('ArrowUp');await wait(product+':focus');
     await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
-    await page.keyboard.sendCharacter('Orange juice');await press('Enter');
+    const returned=sales[0].items_return[0].returnArray.returnValue[0];
+    assert.equal(returned.barcode_id,'009511');
+    assert.equal(returned.item_sku,'Ora');
+    assert.deepEqual(returned.barcode_aliases,['001258','0012390814259']);
+    await page.keyboard.sendCharacter('001258');await press('Enter');
     await page.waitForFunction(()=>!document.querySelector('#receipt-picker ol').hasAttribute('aria-busy'));
     await shot('returned-search');
     assert.ok(await page.$('#receipt-picker li:only-child > button:focus .return-state'),'returned product still finds its receipt');
@@ -163,5 +186,14 @@ module.exports=async function findReturn(page,{db}){
     assert.equal(await page.$('#receipt-picker .receipt-returned .receipt-line-amount'),null);
     assert.equal((await page.$$('#receipt-picker .receipt-line-amount')).length,11);
     await shot('returned-detail');
+    await wait('#receipt-picker .return-items');
+    await page.focus('#receipt-picker .return-items');
+    await press('Enter');
+    await wait('#refund .refund-line input');
+    assert.equal(await page.$eval('#refund-find',el=>el.value),'');
+    assert.equal(await page.$('#refund [data-match]'),null);
+    assert.ok(await page.$$eval('#refund .refund-line input',els=>els.every(e=>e.value==='0')));
+    await press('Escape');
+    console.log('STATE returned exact code never directs refund to a partial match');
     assert.deepEqual(await stock(),after);
 };

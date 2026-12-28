@@ -156,6 +156,7 @@ const saleItemSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    barcode_aliases: { type: [String], default: undefined },
     barcode_id: {
       type: String,
       trim: true,
@@ -1085,6 +1086,7 @@ saleSchema.pre('save', async function () {
         item_unit: src.item_unit != null ? src.item_unit : 'qty',
         total_amount: src.total_amount != null ? src.total_amount : 0,
         barcode_id: src.barcode_id != null ? src.barcode_id : '',
+        ...(src.barcode_aliases?.length ? { barcode_aliases: src.barcode_aliases } : {}),
         company_price_total: src.company_price_total != null ? src.company_price_total : 0,
         category_id: src.category_id != null ? src.category_id : undefined,
         category_name: src.category_name != null ? src.category_name : '',

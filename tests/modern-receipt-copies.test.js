@@ -2,7 +2,28 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { copyDocument, paymentAudit, lines, returnedMatches } = require('../api/src/helpers/receipt-picker');
+const { copyDocument, paymentAudit, lines, returnedMatches, snapshotCodes, savedCodes, criteria } = require('../api/src/helpers/receipt-picker');
+
+test('alternate scans remain tied to the receipt across edits and returns', () => {
+  const original = snapshotCodes({ itemid: 'S-19', barcode_id: '0777',
+    barcodes: ['0777', '0012+3', 'S-19', ' 0012+3 ', '00.A', '', null] });
+  assert.deepEqual(original, { item_sku: 'S-19', barcode_id: '0777', barcode_aliases: ['0012+3', '00.A'] });
+  const changed = { itemid: 'NEW', barcode_id: '900', barcodes: ['901'] };
+  const settled = snapshotCodes(changed, original);
+  assert.deepEqual(settled, original);
+  assert.deepEqual(snapshotCodes(changed, {}), { item_sku: '', barcode_id: '' });
+  assert.deepEqual(savedCodes({ ...settled, barcodes: ['not-saved'], supplier_code: 'private' }),
+    { codes: ['S-19', '0777', '0012+3', '00.A'] });
+  const returned = { sale_process: 'PartialReturn', items_return: [
+    { returnArray: { returnValue: [{ ...settled, item_name: 'Tea', item_quantity: 1 }] } },
+  ] };
+  assert.equal(returnedMatches(returned, '0012+3').length, 1);
+  assert.deepEqual(returnedMatches(returned, '001223'), []);
+  assert.deepEqual(returnedMatches(returned, '901'), []);
+  const filter = JSON.stringify(criteria({ receipt_item: '0012+3' }, 'branch', 'UTC'));
+  assert.ok(filter.includes('items.barcode_aliases'));
+  assert.ok(filter.includes('items_return.returnArray.returnValue.barcode_aliases'));
+});
 
 test('receipt code lookup keeps leading zeros and treats SKU punctuation literally', () => {
   const saved = { item_name: 'Tea', item_sku: 'XY+6.', barcode_id: '000031', sku: 'XY+6.',

@@ -6,10 +6,24 @@ const literalText = (text) => text.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '
 
 // Use only identifiers saved with this line. A catalogue lookup could now
 // point at a replacement item and would miss deleted products.
-const codeFields = ['item_sku', 'barcode_id', 'sku', 'barcode'];
+const codeFields = ['item_sku', 'barcode_id', 'sku', 'barcode', 'barcode_aliases'];
+// Keep only sale-time identifiers. A later edit, settlement or return must
+// never substitute the codes now assigned to the catalogue item.
+function snapshotCodes(product, previous) {
+  const source = previous || product;
+  const item_sku = previous ? source.item_sku || source.item_code || source.sku : source.itemid;
+  const barcode_id = String(source.barcode_id || source.barcode || '').trim();
+  const aliases = previous
+    ? (Array.isArray(source.barcode_aliases) ? source.barcode_aliases : [])
+    : require('../utils/item-barcodes').codes(product);
+  const extra = [...new Set(aliases.filter(code => typeof code === 'string' && code.trim() &&
+    code !== barcode_id && code !== item_sku))];
+  return { item_sku: item_sku || '', barcode_id, ...(extra.length && { barcode_aliases: extra }) };
+}
 function savedCodes(line) {
   if (!line) return {};
-  const codes = [...new Set(codeFields.map((field) => line[field])
+  const codes = [...new Set(codeFields.flatMap((field) =>
+    field === 'barcode_aliases' && Array.isArray(line[field]) ? line[field] : [line[field]])
     .filter((value) => typeof value === 'string' && value.trim()))];
   return codes.length ? { codes } : {};
 }
@@ -261,5 +275,5 @@ function paymentAudit(sale, branch) {
 }
 
 module.exports = {
-  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, savedCodes, codeFields, lineDiscount,
+  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, snapshotCodes, savedCodes, codeFields, lineDiscount,
 };

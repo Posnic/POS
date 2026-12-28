@@ -318,12 +318,17 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 info.append(t('lang_return_amount','Return amount')+' · ',value);
                                 detail.append(info);
                             }
+                            const needle=term.normalize().toLowerCase();
+                            const exactCode=line=>needle && line.codes?.find(code=>code.normalize().toLowerCase()===needle);
+                            const currentExact=record.lines.some(exactCode);
+                            const returnedExact=record.returned_matches?.some(exactCode);
+                            const matches=value=>!currentExact && !returnedExact &&
+                                value.normalize().toLowerCase().includes(needle);
                             const renderLine=line=>{
                                 const row=document.createElement('div');
                                 const product=document.createElement('bdi');
                                 product.textContent=line.name || '—';
-                                const matches=value=>value.normalize().toLowerCase().includes(term.normalize().toLowerCase());
-                                const code=term && line.codes?.find(matches);
+                                const code=exactCode(line) || (term && line.codes?.find(matches));
                                 if(term && (code || matches(product.textContent)))row.dataset.match='';
                                 const label=document.createElement('span');
                                 label.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
@@ -422,7 +427,9 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             if(full)return;
                             // A failed optional return check never hides a readable receipt.
                             if(returnAction){
-                                const start=await returnAction(record,term).catch(()=>null);
+                                // A returned scan must never point at a different remaining
+                                // product just because its barcode has the same prefix.
+                                const start=await returnAction(record,returnedExact && !currentExact?'':term).catch(()=>null);
                                 if(!start || seq!==request || version!==current || !dialog.open)return;
                                 const action=document.createElement('button');
                                 action.type='button';
