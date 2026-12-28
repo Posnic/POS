@@ -71,6 +71,14 @@ async function present(db, scope, rows) {
   return rows.map((row) => {
     const { extensionId: id, mode, state, version, ownerAssigned, releaseId, revision } = row;
     const item = { id, mode, state, version, ...(ownerAssigned ? { ownerAssigned } : {}) };
+    // Expiry stops pending changes. Preserve the recorded outcome for running,
+    // disabled and quarantined packages, and leave the stored policy intact.
+    if (
+      row.kitExpiresAt &&
+      row.kitExpiresAt <= Date.now() &&
+      ['needs-approval', 'queued', 'recommended'].includes(state)
+    )
+      item.state = 'expired';
     if (isSuggestion(row) && digest.test(releaseId)) {
       item.suggestion = {
         releaseId,

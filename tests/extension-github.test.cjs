@@ -713,6 +713,7 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
   await db
     .collection('extension_device_assignments')
     .updateOne({ extensionId: id }, { $set: { kitExpiresAt: Date.now() - 1 } });
+  assert.equal((await service.pending(db, scope))[0].state, 'expired');
   await assert.rejects(service.review(db, scope, id), /Refresh/);
   await assert.rejects(service.assertAssignment(db, scope, review, review.assignment), /Refresh/);
   await assert.rejects(service.assertPinned(db, scope, review), /Refresh/);

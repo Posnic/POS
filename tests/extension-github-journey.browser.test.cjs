@@ -451,6 +451,34 @@ async function runJourney(t, paired = false) {
       assert.equal(await db.collection('extension_installations').countDocuments(), 1);
       await refresh();
       await page.getByText(/example.orders 1.0.1 · Required by Posnic · installed/).waitFor();
+      if (offline) {
+        const active = runtime.get(id).packageDigest;
+        const assignments = db.collection('extension_device_assignments');
+        await assignments.updateMany({ license, branch_id: branchId }, {
+          $set: { kitExpiresAt: Date.now() - 1 },
+        });
+        await open();
+        const expired = page.getByText(/^Offline kit expired\. Connect/);
+        await expired.waitFor();
+        assert.equal(await retry.isEnabled(), true);
+        await page.getByText(/Assigned by shop · Kit expired/).waitFor();
+        await page.getByText('Optional recommendation · Kit expired').waitFor();
+        assert.equal(await assigned.count(), 0);
+        assert.equal(await consent.count(), 0);
+        await page.getByText(/example.orders 1.0.1 · Required by Posnic · installed/).waitFor();
+        assert.equal(queue.read(root), null);
+        assert.equal(runtime.get(id).packageDigest, active);
+        if (process.env.PRINT_EVIDENCE_DIR)
+          await page.screenshot({
+            path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Expired-offline-kit.png'),
+            fullPage: true,
+          });
+        await refresh();
+        await assigned.waitFor();
+        assert.equal(await expired.count(), 0);
+        assert.equal(runtime.get(id).packageDigest, active);
+        assert.equal(outbound, 0);
+      }
       await approve(assigned, otherId);
       if (!partial) {
         // Lose the source after approval but before the activation restart.

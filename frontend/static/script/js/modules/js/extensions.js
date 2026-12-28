@@ -888,11 +888,25 @@
         var dismissedTitle = document.createElement("summary");
         var hiddenCount = 0;
         dismissed.append(dismissedTitle);
+        if (result.items.some(function (item) {
+          return item.state === "expired" && !item.suggestion?.dismissed;
+        })) {
+          var notice = document.createElement("p");
+          notice.className = "alert alert-warning";
+          notice.setAttribute("role", "status");
+          notice.textContent = "Offline kit expired. " + (state.offlineKit ?
+            "Connect a new signed kit for this branch and select “Check offline setup kit”." :
+            state.canRefreshAssignments && !state.safeMode ? "Select “Check branch assignments” to refresh this till." :
+            "Contact your administrator to refresh this branch’s assignments.") +
+            " Existing installations are unchanged.";
+          assignments.append(notice);
+        }
         result.items.forEach(function (item) {
           var row = document.createElement("div");
           row.className = "border rounded p-3 mb-2";
           var label = document.createElement("p");
-          label.textContent = item.id + (item.version ? " " + item.version : "") + " · " + (item.mode === "required" ? "Required by Posnic" : item.ownerAssigned ? "Assigned by shop" : "Recommended") + " · " + item.state.replace(/-/g, " ");
+          label.textContent = item.id + (item.version ? " " + item.version : "") + " · " + (item.mode === "required" ? "Required by Posnic" : item.ownerAssigned ? "Assigned by shop" : "Recommended") + " · " + (item.state === "expired" ? "Kit expired" : item.state.replace(/-/g, " "));
+          var expiredKit = item.state === "expired";
           row.append(label);
           if (item.suggestion) {
             var suggestion = item.suggestion;
@@ -902,6 +916,7 @@
             label.className = "text-muted small mt-1 mb-2";
             label.setAttribute("role","status");
             label.textContent = suggestion.dismissed ? "Dismissed for this branch on this till." :
+              expiredKit ? "Optional recommendation · Kit expired" :
               suggestion.canReview ? "Recommended by Posnic · Optional. Review the signed package before installing." :
               "Optional recommendation · A compatible signed release is needed for review. Check the connected marketplace.";
             function choiceButton(text, action) {
@@ -938,7 +953,7 @@
               hiddenCount++;
               return;
             }
-            if (suggestion.canReview) choiceButton("Review recommendation","review");
+            if (!expiredKit && suggestion.canReview) choiceButton("Review recommendation","review");
             choiceButton("Dismiss this version","dismiss");
           }
           if (item.state === "needs-approval") {

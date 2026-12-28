@@ -34,6 +34,8 @@ Review one package and apply it on restart. Reopen **Extensions → Install or u
 
 Review the branch and ZIP approval status before granting access. A central requirement or a shop assignment does not establish that Posnic reviewed the ZIP. An unavailable review list on an unconfigured offline till shows a warning. A blocked release stays blocked.
 
+If a pending assignment shows **Offline kit expired**, obtain a fresh signed kit for the same branch from central Posnic administration. Connect it and select **Check offline setup kit** again. Review any pending access requests. An expired kit cannot authorize a new install. Existing installations stay in place. A package already waiting for restart must still pass the startup checks below.
+
 The manager's approval follows the exact branch, release, policy revision and shop assignment revision. The till checks its locally recorded assignment again before activation, including kit expiration. If the assignment changes before restart, cancel the stale queue, refresh the assignments or kit and review the current release. Removing and reassigning the same ZIP also requires a fresh review. A withdrawn assignment stops future setup once received and leaves installed copies and sales data intact. Use Recovery to stop an installed copy.
 
 A paired till reuses a staged package only when the branch assignment still points to the same ZIP, the local receipt matches, and the signed package and current withdrawal checks pass. A missing receipt means the till must fetch and verify the archive again. Standalone setup still verifies the supplied offline kit.
