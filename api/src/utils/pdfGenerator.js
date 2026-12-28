@@ -124,17 +124,21 @@ function generateInvoicePDF(options) {
   let formattedDate = '';
   let filenameDatePart = '';
   if (saleDate) {
-    const date = new Date(saleDate);
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const year = date.getFullYear();
-    let hours = date.getHours();
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const ampm = hours >= 12 ? 'pm' : 'am';
-    hours = hours % 12 || 12;
-    const hoursStr = String(hours).padStart(2, '0');
-    formattedDate = `${month}/${day}/${year} ${hoursStr}:${minutes} ${ampm}`;
-    filenameDatePart = `${month}_${day}_${year}`;
+    // A WhatsApp attachment and a downloaded receipt must use the same
+    // business day as Sales History, regardless of the PDF worker's host.
+    const moment = require('moment-timezone');
+    const { branchTimezone, MONGO_FORMATS, DEFAULT_ORDER } = require('./date-preference');
+    const zone = branchTimezone(branch);
+    const date = moment(new Date(saleDate)).locale('en');
+    if (moment.tz.zone(zone)) date.tz(zone);
+    if (date.isValid()) {
+      const order = String(branch?.client_dateformat || '')
+        .trim()
+        .toLowerCase();
+      const pattern = Object.hasOwn(MONGO_FORMATS, order) ? order : DEFAULT_ORDER;
+      formattedDate = date.format(pattern.toUpperCase() + ' hh:mm a');
+      filenameDatePart = date.format('MM_DD_YYYY');
+    }
   }
 
   // Set response headers for PDF download
