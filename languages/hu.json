@@ -6435,5 +6435,7 @@
   "lang_wallet_return_unavailable": "A pénztárca visszatérése nem elérhető. Ellenőrizze az eredeti fizetési és pénztárca főkönyvét a kibocsátó ábrán.",
   "lang_wallet_return_unknown": "További intézkedések megtétele előtt ellenőrizze a visszatérítési előzményeket és az ügyfél pénztárcáját. Ne adjon kétszer jóváírást.",
   "lang_refund_currency_check": "Ellenőrizze a nyugta pénznemét és a tizedesjegyek számát az értékesítési előzményekben.",
+  "lang_sl_label_position": "{current}. címke, összesen {total}",
+  "lang_sl_pending": "A nyomtatási feladat várakozik. Újbóli nyomtatás előtt ellenőrizze a nyomtatót és a nyomtatási sort.",
   "lang_po_converted_copy": "Legfeljebb 20 oldalas PDF-fájlok. Csak az átalakított példányt mentjük. Őrizze meg az eredetit."
 }

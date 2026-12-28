@@ -6435,5 +6435,7 @@
   "lang_wallet_return_unavailable": "Hindi magagamit ang pagbabalik ng wallet. Suriin ang orihinal na pagbabayad at wallet ledger sa publish till.",
   "lang_wallet_return_unknown": "Suriin ang kasaysayan ng pagbabalik at ang wallet ng customer bago gumawa ng anumang karagdagang aksyon. Huwag mag-credit nang dalawang beses.",
   "lang_refund_currency_check": "Tingnan ang pera at bilang ng decimal na lugar ng resibo sa kasaysayan ng mga benta.",
+  "lang_sl_label_position": "Label {current} sa {total}",
+  "lang_sl_pending": "Nakabinbin ang pag-print. Suriin ang printer at pila bago mag-print muli.",
   "lang_po_converted_copy": "Mga PDF na hanggang 20 pahina. Ang na-convert na kopya lang ang sine-save. Itago ang orihinal."
 }

@@ -6435,5 +6435,7 @@
   "lang_wallet_return_unavailable": "Returnarea portofelului nu este disponibilă. Verificați registrul original de plată și portofel de pe caseta emitentă.",
   "lang_wallet_return_unknown": "Verificați istoricul rambursărilor și portofelul clientului înainte de a întreprinde orice acțiune suplimentară. Nu creditați de două ori.",
   "lang_refund_currency_check": "Verifică moneda și numărul de zecimale de pe bon în istoricul vânzărilor.",
+  "lang_sl_label_position": "Eticheta {current} din {total}",
+  "lang_sl_pending": "Imprimare în așteptare. Verificați imprimanta și coada înainte de a imprima din nou.",
   "lang_po_converted_copy": "Fișiere PDF de cel mult 20 de pagini. Se păstrează doar o copie convertită. Păstrați originalul."
 }

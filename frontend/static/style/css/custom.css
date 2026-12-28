@@ -2509,7 +2509,8 @@ input:checked + .slider:before {
     .global-search-trigger { width: 36px; padding: 0; justify-content: center; }
 }
 #posnic-mobile-search { width: 36px; padding: 0; justify-content: center; }
-/* Keep the customer dialog's Save action clear until the dialog closes. */
+/* Keep floating shortcuts clear of the label and customer dialog actions. */
+body:has(#view_print_lable.show) :is(#ai-assist-launch, #posnic-desktop-fab),
 body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     display: none !important;
 }

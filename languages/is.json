@@ -6435,5 +6435,7 @@
   "lang_wallet_return_unavailable": "Veskisskil ófáanleg. Athugaðu upprunalegu greiðslu- og veskisbókina á útgáfunni.",
   "lang_wallet_return_unknown": "Athugaðu endurgreiðslusögu og veskið viðskiptavinarins áður en þú grípur til frekari aðgerða. Ekki skuldbinda tvisvar.",
   "lang_refund_currency_check": "Athugaðu gjaldmiðil og fjölda aukastafa á kvittuninni í sölusögunni.",
+  "lang_sl_label_position": "Miði {current} af {total}",
+  "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur.",
   "lang_po_converted_copy": "PDF-skrár með allt að 20 síðum. Aðeins umbreytt afrit er vistað. Geymdu frumritið."
 }

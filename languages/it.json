@@ -6516,5 +6516,7 @@
   "lang_wallet_return_unavailable": "Restituzione del portafoglio non disponibile. Controlla il registro originale dei pagamenti e del portafoglio sulla cassa di emissione.",
   "lang_wallet_return_unknown": "Controlla la cronologia dei rimborsi e il portafoglio del cliente prima di intraprendere ulteriori azioni. Non accreditare due volte.",
   "lang_refund_currency_check": "Controlla la valuta e il numero di decimali della ricevuta nella cronologia delle vendite.",
+  "lang_sl_label_position": "Etichetta {current} di {total}",
+  "lang_sl_pending": "Stampa in attesa. Controlla la stampante e la coda prima di stampare di nuovo.",
   "lang_po_converted_copy": "PDF fino a 20 pagine. Viene salvata solo una copia convertita. Conservare l’originale."
 }

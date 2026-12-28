@@ -6520,5 +6520,7 @@
   "lang_wallet_return_unavailable": "Le retour du portefeuille n'est pas disponible. Vérifiez le paiement original et le registre du portefeuille sur la caisse émettrice.",
   "lang_wallet_return_unknown": "Vérifiez l'historique des remboursements et le portefeuille du client avant de prendre d'autres mesures. Ne créditez pas deux fois.",
   "lang_refund_currency_check": "Vérifiez la devise et le nombre de décimales du reçu dans l’historique des ventes.",
+  "lang_sl_label_position": "Étiquette {current} sur {total}",
+  "lang_sl_pending": "Impression en attente. Vérifiez l’imprimante et la file d’attente avant de relancer l’impression.",
   "lang_po_converted_copy": "PDF de 20 pages maximum. Seule une copie convertie est enregistrée. Conservez l’original."
 }
