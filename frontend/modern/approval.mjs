@@ -22,20 +22,20 @@ export function mountApproval(root, on, authorize, purpose = 'discount', title =
     const get = selector => dialog.querySelector(selector);
     const entry = get('input'), method = get('select'), error = get('[role=alert]');
     const submit = get('[type=submit]');
-    get('label').firstChild.textContent=t('lang_modern_approval_method','Approval method');
+    get('label').firstChild.textContent=t('lang_assist_approval_mode','Approval mode');
     method.options[0].textContent=t('lang_manager_pin','Manager PIN');
-    method.options[1].textContent=t('lang_modern_manager_card','Manager card');
+    method.options[1].textContent=t('lang_swipe_manager_card','Swipe manager card…');
     get('[type=button]').textContent=t('lang_cancel','Cancel');
     submit.textContent=t('lang_approve','Approve');
-    let accept;
+    let accept, context;
     function reset() {
         entry.value = error.textContent = '';
         entry.disabled = method.disabled = submit.disabled = false;
         entry.inputMode = method.value === 'pin' ? 'numeric' : 'text';
-        get('span').textContent = method.value === 'pin' ? t('lang_modern_enter_pin','Enter PIN') : t('lang_modern_swipe_card','Swipe manager card');
+        get('label span').textContent = method.value === 'pin' ? t('lang_enter_a_pin','Enter a PIN') : t('lang_swipe_manager_card','Swipe manager card…');
     }
     function cancel() {
-        accept = undefined;
+        accept = context = undefined;
         reset();
         dialog.close();
     }
@@ -48,9 +48,9 @@ export function mountApproval(root, on, authorize, purpose = 'discount', title =
         if (!accept || submit.disabled) return;
         const current = accept;
         entry.disabled = method.disabled = submit.disabled = true;
-        error.textContent = t('lang_modern_check_approval','Checking approval…');
+        error.textContent = t('lang_business_checking_request','Checking your request');
         try {
-            const response = authorize(method.value,entry.value.trim());
+            const response = authorize(method.value,entry.value.trim(),context);
             entry.value = '';
             const token = await response;
             if (accept !== current || !dialog.isConnected) return;
@@ -60,20 +60,37 @@ export function mountApproval(root, on, authorize, purpose = 'discount', title =
             if (accept !== current) return;
             reset();
             const messages = {
-                403:t('lang_modern_approval_declined','Approval declined. Check the manager and try again.'),
+                403:t('lang_business_request_declined','Request declined')+' · '+t('lang_desktop_retry','Try again'),
                 429:t('lang_modern_approval_wait','Too many requests. Wait before trying again.')
             };
             error.textContent = messages[failure.status] ||
-                t('lang_modern_approval_connection','Could not confirm approval. Check the connection and try again.');
+                t('lang_pm_connection_error','Could not connect. Check your connection and try again.');
             entry.focus();
         }
     });
-    return (summary, approved, heading=title)=>{
+    return (summary, approved, heading=title, target)=>{
+        context = target;
         get('h2').textContent=heading;
         method.value = 'pin';
         reset();
-        get('p').textContent = summary;
+        const detail=get('p');
+        if(Array.isArray(summary)){
+            const items=document.createElement('span');
+            items.className='approval-items';
+            const rows=summary.map(value=>{
+                const row=document.createElement('bdi');
+                row.textContent=value;
+                return row;
+            });
+            const total=rows.pop();
+            items.append(...rows);
+            detail.replaceChildren(items,total);
+        }else{
+            detail.textContent=summary;
+        }
         accept = approved;
         dialog.showModal();
+        const items=detail.querySelector('.approval-items');
+        if(items && items.scrollHeight>items.clientHeight)items.tabIndex=0;
     };
 }

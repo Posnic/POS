@@ -586,6 +586,31 @@ describe('SalesController', () => {
       });
     });
 
+    test.each([true, false])('discount refusal identifies only the exact attempt (%s)', async (same) => {
+      const key = 'c58afd49-659c-46da-991b-0ef7cbbda640';
+      const res = mockRes();
+      await ctrl.create(
+        mockReq({
+          user: cashier(),
+          headers: { 'idempotency-key': same ? key : 'other-attempt' },
+          body: discountedBody({ approval_token: 'expired', idempotencyKey: key }),
+        }),
+        res,
+        mockNext()
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
+      const response = res.json.mock.calls[0][0];
+      if (same) {
+        expect(response.data).toEqual({
+          code: 'discount_review',
+          submission_outcome: 'not_saved',
+          request_id: key,
+        });
+      } else {
+        expect(response.data?.submission_outcome).toBeUndefined();
+      }
+    });
+
     test('a supplied remote decision cannot bypass the verified checkout gate', async () => {
       const {
         createCheckoutDecisions,

@@ -877,6 +877,11 @@ async function keyboardSale(req, res, next, operation) {
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
         askQuantity: branch.sales_ask_quantity === true,
+        // Follow the role's explicit manager workflow. Preview and save still
+        // enforce the actual discount limits independently.
+        checkoutApproval:
+          Array.isArray(req.user.access?.pos_manager_approval) &&
+          req.user.access.pos_manager_approval.includes('discount_apply'),
         quickEdit:
           branch.sale_quick_edit_enable !== false &&
           canPos(req.user, 'price_override') &&

@@ -120,11 +120,13 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const print=canPrint && action(foot,'print',receiptAction(t,previewOnly),'page:keyboard-sale.print',()=>finish(true));
     // Retain the existing button and its remappable key hint across repricing.
     const cashCaption=save.firstChild.nodeValue, paymentCaption=payment.firstChild.nodeValue;
-    let reviewingZero=false;
-    function zeroActions(zero){
-        if(zero===reviewingZero)return;
+    let reviewingZero=false, approving=false;
+    function zeroActions(zero, approval=false){
+        if(zero===reviewingZero && approving===approval)return;
         reviewingZero=zero;
-        save.firstChild.nodeValue=zero?t('lang_save_title','Save'):cashCaption;
+        approving=approval;
+        save.firstChild.nodeValue=approval?t('lang_manager_approval','Manager approval'):zero?t('lang_save_title','Save'):cashCaption;
+        if(print)print.hidden=approval;
         payment.firstChild.nodeValue=zero?t('lang_ask_review_sale','Review sale'):paymentCaption;
     }
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
@@ -548,6 +550,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             changedName.textContent=(changed || previous)?.row.querySelector('b')?.textContent || '—';
             counts.textContent=number(previous?.count ?? 0)+' → '+number(changed?.count ?? 0);
         },
+        approval(required){ zeroActions(reviewingZero,required); },
         pricing(){ pricing=true; },
         clear(){
             zeroActions(false);

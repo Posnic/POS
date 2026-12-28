@@ -292,7 +292,22 @@ async function start(client) {
     }
     const root=document.querySelector('main');
     const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5',...(session.couponsEnabled?['Alt+7']:[]),'Alt+8','F6','F9'],local);
-    async function submit(draft,total,key,payments){
+    async function authorizeCheckoutDiscount(method,value,{draft,key,total}){
+        check();
+        const checkout={...shift,idempotencyKey:key,sales_total:total};
+        for(const field of ['sales_id','customer_id','extra_discount','extra_discount_type','coupon_code','redeem_points','items'])
+            if(draft[field]!==undefined)checkout[field]=draft[field];
+        const card=method==='card';
+        const result=await post(card?'authorizations/verify-card':'authorizations/verify-pin',{
+            action:'discount_apply',checkout,...(card?{card_uid:value}:{pin:value})
+        });
+        check();
+        const proof=result?.data;
+        if(proof?.action!=='discount_apply' || typeof proof.approval_token!=='string' || !proof.approval_token)
+            throw Error();
+        return proof.approval_token;
+    }
+    async function submit(draft,total,key,payments,approval){
         check();
         const money={currency:session.currency,digits:session.digits};
         const payload={...draft,...shift,sales_total:total,idempotencyKey:key};
@@ -303,7 +318,9 @@ async function start(client) {
         const firstAttempt=pendingKey===undefined;
         pendingKey=key;
         try{
-            const result=await post(payments?'sales':'sales/hold',entry.payload,key);
+            // Keep the short-lived proof out of the durable recovery journal.
+            const body=approval ? {...entry.payload,approval_token:approval} : entry.payload;
+            const result=await post(payments?'sales':'sales/hold',body,key);
             journal.confirm(entry,result);
             pendingKey=undefined;
             return result.data;
@@ -316,6 +333,7 @@ async function start(client) {
                 error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows,...(!payments?{code:'hold_stock_short'}:{})}};
                 error.stockRefused=true;
             }
+            if(rows?.code==='discount_review' && !firstAttempt)throw error;
             if(error.response && journal.reject(entry,error.response)){
                 error.uncertain=false;
                 pendingKey=undefined;
@@ -606,11 +624,12 @@ async function start(client) {
             check();
             return post('sales/keyboard-preview',{...draft,...shift});
         },
+        authorizeCheckoutDiscount:session.checkoutApproval===true ? authorizeCheckoutDiscount : undefined,
         async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){
             check();
-            if(wallet || credit || approval)throw Error('Use Classic for this payment.');
+            if(wallet || credit)throw Error('Use Classic for this payment.');
             // Coupon review compares merchandise. Only the tender includes a collected tip.
-            return submit(draft,merchandise ?? total,key,allocation || {Cash:total});
+            return submit(draft,merchandise ?? total,key,allocation || {Cash:total},approval);
         }
     });
     if(location.hash==='#return')root.querySelector('#find-return:enabled')?.click();

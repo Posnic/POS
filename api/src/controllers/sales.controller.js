@@ -862,6 +862,7 @@ class SalesController extends BaseController {
         return {
           status: false,
           accessRejected: true,
+          discountApprovalRejected: true,
           message: ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL,
         };
       }
@@ -1271,6 +1272,23 @@ class SalesController extends BaseController {
               ? 'Stock changed for ' + affected.item_name + '.'
               : 'Stock changed during checkout.',
           });
+        }
+        // A discount refusal is returned before inventory or payment writes.
+        // Identify only this exact submission, never a previous uncertain sale.
+        if (result.accessRejected && result.discountApprovalRejected && processValue === 'Add') {
+          const key = req.headers?.['idempotency-key'];
+          if (
+            req.body?.approval_token &&
+            typeof key === 'string' &&
+            key === req.body.idempotencyKey &&
+            /^[a-f0-9-]{36}$/i.test(key)
+          ) {
+            return this.error(res, result.message, 403, {
+              code: 'discount_review',
+              submission_outcome: 'not_saved',
+              request_id: key,
+            });
+          }
         }
         if (result.accessRejected) return this.error(res, result.message, 403);
         if (decisionOptions && result.decisionError) {

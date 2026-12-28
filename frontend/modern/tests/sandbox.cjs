@@ -72,12 +72,14 @@ async function run(){
         }
         if(optionalTeam)await require('./seller.cjs').seed(fixture.db,true,'optional');
         const scanSeller=process.argv.includes('--seller-scanner');
-        const limit=process.argv.includes('--line-limit') || process.argv.includes('--cap-recovery');
+        const manager=process.argv.includes('--checkout-approval');
+        const limit=manager || process.argv.includes('--line-limit') || process.argv.includes('--cap-recovery');
         const denied=process.argv.includes('--line-denied');
         const quickEditOff=process.argv.includes('--line-disabled');
         if(limit || denied)await fixture.db.collection('users').updateOne({username:'bakery'},{$set:{
             usertype:'cashier','access.pos':{discount_apply:!denied,price_override:true,discount_max_percent:10}
         }});
+        const approval=manager && await require('./checkout-approval.cjs').seed(fixture.db);
         if(quickEditOff)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{sale_quick_edit_enable:false}});
         const customerDisplay=process.argv.includes('--customer-display');
@@ -127,7 +129,7 @@ async function run(){
         const errors=[];
         page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
         page.on('response',r=>{if(r.status()>=400)console.log(new URL(r.url()).pathname,r.status());});
-        await page.setViewport({width:1366,height:768});
+        await page.setViewport({width:1366,height:768,hasTouch:manager});
         process.env.DEMO_MODE='false';
         await page.goto(fixture.origin+'/public/login.html');
         await page.waitForSelector('#username',{visible:true});
@@ -420,6 +422,11 @@ async function run(){
         }
         if(couponTest){
             await require('./coupon-flow.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(manager){
+            await require('./checkout-approval.cjs').exercise(page,fixture.db,approval);
             assert.deepEqual(errors,[]);
             return;
         }

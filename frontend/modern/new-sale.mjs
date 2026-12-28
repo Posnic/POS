@@ -33,7 +33,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, authorizeCheckoutDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -199,6 +199,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     get('.discount label').firstChild.nodeValue = discountCaption;
     search.placeholder = t('lang_modern_product_hint', t('lang_search_or_scan_barcode', 'Name, SKU or barcode'));
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
+    const checkoutApproval=requestApproval || (authorizeCheckoutDiscount &&
+        mountApproval(root,on,authorizeCheckoutDiscount,'discount',t('lang_manager_approval','Manager approval'),t));
     const editLine = quickEdit && mountLineDiscount(root,{on,t,money,currency,locale,digits,signal:life.signal});
     const notes=mountSaleNotes(root,{on,t});
     get('#discount-reason').firstChild.nodeValue=t('lang_discountnote_title','Discount note (optional)');
@@ -977,7 +979,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 const action = button(t('lang_line_discount','Line discount')+' · '+label,t('lang_discount_title','Discount'),()=>editLine({
                     summary:label+' · '+new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count)+
                         ' × '+money(line.price??item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
-                    value:line.adjustment,approvalAvailable:!!requestApproval,
+                    value:line.adjustment,approvalAvailable:!!checkoutApproval,
                     price:value=>priceAdjustment(saleDraft(line,value)),
                     apply:value=>{
                         if (cart.get(lineKey(item))!==line) return;
@@ -1220,10 +1222,12 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         disable(balance?.button,leaveLocked);
         disable(browseInvoices?.button,browsingLocked);
         disable(browseQuotes?.button,browsingLocked);
-        quotationControl?.(review.disabled);
-        invoiceControl?.(review.disabled);
-        holdControls?.(review.disabled,leaveLocked,
-            !!(cart.size && quote && !cameraOpen && !scanning && !pending && !uncertain && !deferred && !receipt?.pending));
+        // Approval is for this checkout only, never another document or hold.
+        const restricted=review.disabled || !!quote?.pricing.discountPolicy?.needsApproval;
+        quotationControl?.(restricted);
+        invoiceControl?.(restricted);
+        holdControls?.(restricted,leaveLocked,
+            !!(!restricted && cart.size && quote && !cameraOpen && !scanning && !pending && !uncertain && !deferred && !receipt?.pending));
     }
     const discountText=priced=>lineDiscountText(priced,money,t,locale);
     function describeDiscount(line,priced) {
@@ -1393,7 +1397,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             const rule = pricing.discountPolicy;
             if (rule) policy.textContent=discountGuidance(rule,locale,t);
             if (rule?.needsApproval) {
-                if (!requestApproval) {
+                if (!checkoutApproval) {
                     // The price is only a preview while the discount is blocked.
                     totalCaption.nodeValue=t('lang_preview','Preview')+' ';
                     if(Number(draft.extra_discount)>0){
@@ -1404,6 +1408,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                     return;
                 }
                 review.textContent = t('lang_manager_approval','Manager approval');
+                keyboard.approval(true);
             }
             if (discounted) revealDiscount();
             if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
@@ -1742,19 +1747,20 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         }
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
-            const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
-                line.name+' × '+line.quantity+' · '+discountText(line));
+            const summary = quote.pricing.items.map(line=>
+                [line.name+' × '+number(line.quantity),discountText(line)].filter(Boolean).join(' · '));
             if (quote.draft.extra_discount) summary.push(discountCaption+' · '+
                 (percentage ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(quote.draft.extra_discount/100) + ' · ' : '')+money(quote.pricing.header.salesExtraDiscount));
             if (quote.pricing.tip) summary.push(tipLabel(t,quote.pricing.tip.collect)+' '+money(quote.pricing.tip.amount));
             summary.push(t('lang_sale_total','Sale total')+' '+money(quote.total));
-            requestApproval(summary.join(' · '), token=>{
+            checkoutApproval([customerLabel(),...summary], token=>{
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
-                policy.textContent = 'Discount approved';
+                keyboard.approval(false);
+                policy.textContent = t('lang_business_approved_ready','Approved, ready to save');
                 review.textContent = quote.total===0 ? t('lang_ask_review_sale','Review sale') : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? paymentReview : cashReview;
                 focusPayment();
-            });
+            },undefined,{draft:current.draft,key:current.key,total:current.pricing.header.salesTotalForDoc ?? current.total});
             return;
         }
         // F7 on a zero total must wait for explicit confirmation. A new
@@ -2047,6 +2053,17 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 quote.key=crypto.randomUUID();
                 confirm.textContent=cashText.confirm;
             }
+            if(declined && quote.approval && !quote.fromQuotation && refusal.code!=='amount_review' &&
+                !error.stockRefused && refusal.code!=='customer_review'){
+                // The proof was scoped to the retired request key.
+                quote.approval=undefined;
+                dialog.close();
+                keyboard.approval(true);
+                review.textContent=t('lang_manager_approval','Manager approval');
+                policy.textContent=error.message+' · '+t('lang_needs_manager_approval','Needs manager approval');
+                focusPayment();
+                return;
+            }
             if (declined && refusal.code==='amount_review' && !quote.fromQuotation) {
                 const previous=quote.total;
                 dialog.close();
@@ -2106,9 +2123,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
             if (!quote.fromQuotation && !error.uncertain && error.status === 403 && quote.approval) {
                 quote.approval = undefined;
+                keyboard.approval(true);
                 dialog.close();
                 review.textContent = t('lang_manager_approval','Manager approval');
-                policy.textContent = 'Sale declined. Check permissions and request approval again.';
+                policy.textContent = t('lang_needs_manager_approval','Needs manager approval');
                 focusPayment();
                 return;
             }

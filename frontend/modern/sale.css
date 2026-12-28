@@ -308,6 +308,20 @@
 .modern-sale #charge-result { font-weight: 600; margin-block: 12px; }
 .modern-sale #sale-charges footer { background: var(--paper); padding-block-start: 8px; }
 .modern-sale #refund-approval p { white-space: pre-line; }
+@media (max-height: 560px) {
+    .modern-sale #discount-approval { padding: 12px 16px; width: min(540px, 95vw); }
+    .modern-sale #discount-approval form:has(.approval-items) { gap: 10px; }
+    .modern-sale #discount-approval h2 { font-size: 1.15rem; }
+    .modern-sale #discount-approval [role=alert]:empty { display: none; }
+}
+@media (max-height: 560px) and (min-width: 520px) {
+    .modern-sale #discount-approval form:has(.approval-items) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .modern-sale #discount-approval form:has(.approval-items) > :not(label) { grid-column: 1 / -1; }
+    .modern-sale #discount-approval label { display: flex; flex-direction: column; justify-content: end; overflow-wrap: anywhere; }
+}
+.modern-sale #discount-approval .approval-items { display: block; max-height: 24vh; overflow: auto; }
+.modern-sale #discount-approval p bdi { display: block; padding-block: 2px; }
+.modern-sale #discount-approval p > bdi { font-weight: 700; border-block-start: 1px solid currentColor; margin-block-start: 6px; padding-block-start: 6px; }
 .modern-sale :is(#discount-approval,#refund-approval) form { display: grid; gap: 16px; }
 .modern-sale :is(#discount-approval,#refund-approval) :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
 .modern-sale #discount-reason[hidden], .modern-sale #discount-policy:empty { display: none; }
