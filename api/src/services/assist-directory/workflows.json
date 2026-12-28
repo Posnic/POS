@@ -37,6 +37,36 @@
   {
     "page": "users",
     "form": "user_form_upload",
+    "aliases": ["employee refund access"],
+    "helpTerms": [["cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["give", "grant", "allow", "enable", "permit"], ["return", "returns", "refund", "refunds"]],
+    "contextWords": ["access", "permission", "permissions", "to", "for", "issue", "process", "make", "sales", "sale"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nTill / POS Actions → enable Refund / return. Review the refund limit and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee discount approval"],
+    "helpTerms": [["cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["disable", "block", "prevent", "stop", "restrict", "disallow", "revoke", "remove"], ["discount", "discounts"], ["issuing", "giving", "applying", "apply", "issue", "give", "permission", "permissions", "access", "for", "from"]],
+    "contextWords": ["access", "permission", "permissions", "to", "for", "from", "applying", "issuing", "giving", "manual", "apply", "issue", "give"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nTill / POS Actions → turn off Apply discount for manager approval. Select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee financial visibility"],
+    "helpTerms": [["who can", "who may", "cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["change", "control", "manage", "restrict", "hide", "limit", "allow"], ["cost", "costs", "purchase prices", "purchase price"], ["hide", "access", "visibility", "see", "view"]],
+    "contextWords": ["purchase", "item", "product", "from", "to", "for", "can", "who", "may", "see", "view", "access", "visibility", "of"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nDashboard → Financial figures (₹) also covers profit and expenses. Review access and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
     "aliases": ["employee branch assignment"],
     "helpTerms": [
       ["assign", "add", "grant", "give", "link"],
@@ -468,6 +498,20 @@
       "vendor"
     ],
     "guide": "Open Suppliers and choose Add Supplier. Enter the supplier details, complete the required fields shown on the form, and save."
+  },
+  {
+    "page": "quickreport",
+    "view": "modules/dailyReport.html",
+    "aliases": ["day end export"],
+    "helpTerms": [
+      ["day end", "dayend", "end of day", "daily sales"],
+      ["download", "export", "save", "get"],
+      ["pdf", "csv", "excel", "xlsx", "export"]
+    ],
+    "contextWords": ["report", "summary", "sales", "as", "to", "file", "in", "format", "my", "our", "copy", "of"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for report access to export the Day-End Summary.",
+    "guide": "Open Reports → Sales → Day-End. Choose the date and select Apply.\nSelect Export, then PDF, CSV or Excel."
   },
   {
     "page": "salereport",

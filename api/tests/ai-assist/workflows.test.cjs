@@ -83156,6 +83156,12 @@ test('quoted profit explains the calculation without shop figures in '+state,asy
  assert.match(answer.answer,/New Sale.*tax\.\nSubtract.*purchase cost/);
  assert.doesNotMatch(answer.answer,/\d|today/);
  assert.ok(!answer.cash_review&&!answer.proposal&&!answer.action&&!answer.presentation);
+ for(const question of ['whats my margin on it?', 'What is the profit margin on that?']){
+  const margin=await post('ask',{question,conversation_id:price.conversation_id});
+  assert.equal(margin.conversation_id,price.conversation_id);
+  assert.match(margin.answer,/discounted total minus tax\.\nIf positive, margin = \(net sales − purchase cost\) ÷ net sales × 100/);
+  assert.ok(!margin.cash_review&&!margin.proposal&&!margin.action&&!margin.presentation);
+ }
 });
 
 test('quoted profit requires financial access on every read and when reopening history',async t=>{
@@ -84627,4 +84633,56 @@ test('Approval directions separate unfinished Assist actions from manual online 
  assert.match(local.answer,/Online orders.*manual approval/is);
  assert.doesNotMatch(local.answer,/Show my pending AI Assist actions/);
  assert.deepEqual(await snapshot(),before);
+});
+test('employee permission guides distinguish staff settings from sales and preserve access',async()=>{
+ const users=db.collection('users');
+ const snapshot=()=>users.find({license},{projection:{access:1,role_id:1}}).sort({_id:1}).toArray();
+ await users.updateOne({_id:owner},{$set:{'access.user.read':true,'access.user.write':true}});
+ const before=await snapshot();
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   ['How do I give a cashier access to returns?',/Refund . return/],
+   ['How can we allow employees to issue refunds?',/Refund . return/],
+   ['Where can I change who can see purchase costs?',/Dashboard.*Financial figures/],
+   ['How do I hide costs from cashiers?',/Dashboard.*Financial figures/],
+   ['How do I stop staff from issuing discounts?',/turn off Apply discount/i],
+   ['How can we disable discounts for employees?',/turn off Apply discount/i]
+  ]){
+   const result=await ask(question);
+   assert.match(result.answer,expected,question+' '+result.answer);
+   assert.match(result.answer,/Employees.*Edit.*Custom.*\n.*Save/i);
+   assert.equal(result.mode,'directory');
+   assert.ok(!result.action&&!result.proposal&&!result.presentation&&!result.tool);
+   const restricted=await post('ask',{question},{bearer:staffToken});
+   assert.match(restricted.answer,/shop admin|employee write access/i);
+   assert.doesNotMatch(restricted.answer,/Custom/);
+  }
+ }
+ assert.deepEqual(await snapshot(),before);
+ const directory=require('../../src/services/assist-directory');
+ for(const q of ['Give cashiers access to returns','How do I return a sale?','How do I apply a staff discount?',
+  'Where do I see purchase costs?','How do I stop staff from returning damaged items?',
+  'How do I remove a staff discount?','How do I change employee costs?',
+  'How do I give staff access to returns and discounts?','How do I change purchase costs?']){
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Custom/,q);
+ }
+});
+
+test('Day-End export directions distinguish output formats from files to upload',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const pdf='How do I download the day end PDF?';
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const q of [pdf,'Where can we export the Day-End Summary as CSV?','How to save the daily sales report in Excel?']){
+   const r=await ask(q);
+   assert.match(r.answer,/Reports.*Sales.*Day-End.*Apply.*\n.*Export.*PDF.*CSV.*Excel/,q+' '+r.answer);
+   assert.ok(!r.proposal&&!r.tool&&!r.action&&!r.presentation);
+  }
+ }
+ assert.match(directory.pageDirections(pdf,{access:{report:{read:false}}}),/report access/);
+ for(const q of ['Read my day end PDF','How do I upload a day-end PDF?','How do I download a supplier invoice PDF?','Export daily sales to Excel','How to export sales tax as a PDF?']){
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Day-End/,q);
+ }
 });

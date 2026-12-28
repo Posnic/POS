@@ -182,7 +182,13 @@ const approvalGuides = helpWorkflows.filter((w) => w.contextWords && w.page === 
 function approvalGuide(question) {
   return matchedGuide(directionQuestion(question), false, approvalGuides);
 }
+// Fully scoped guides may mention reports or transactions excluded from general navigation.
+const scopedGuides = helpWorkflows.filter(
+  (w) => w.contextWords && ['users', 'quickreport'].includes(w.page)
+);
 function workflowDirections(topic) {
+  const scopedGuide = matchedGuide(topic, false, scopedGuides);
+  if (scopedGuide) return scopedGuide;
   if (
     !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
     /\d|\b(?:not|cannot|failed|missing|error|broken|offline|supplier|purchase|receipt|refund|yesterday|today|profit|cost|costs|online|report|orders|sales history|shipping|parcel|delivery|discount|tax|fails|without)\b/.test(
