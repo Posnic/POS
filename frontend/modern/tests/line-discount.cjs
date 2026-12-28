@@ -122,6 +122,17 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount-receipt.png'});
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await page.click('.kb-extra summary');
+    await page.click('#browse-receipts');
+    await wait('#receipt-picker li:only-child > button');
+    await press('ArrowDown');await press('Enter');
+    await wait('#receipt-picker .receipt-line-amount');
+    const totals=await page.$$eval('#receipt-picker .receipt-line-amount',els=>els.map(el=>el.textContent));
+    assert.equal(totals.length,2);
+    assert.match(totals[0],/INR\s*36[.]00/);
+    assert.match(totals[1],/INR\s*60[.]00/);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount-history.png'});
+    await press('Escape');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     assert.equal(Number(sales[0].sales_total),96);

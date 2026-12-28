@@ -200,7 +200,17 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 product.textContent=line.name || '—';
                                 if(term && product.textContent.normalize().toLowerCase().includes(term.normalize().toLowerCase()))
                                     row.dataset.match='';
-                                row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
+                                const label=document.createElement('span');
+                                label.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
+                                row.className='receipt-line';
+                                row.append(label);
+                                if(Number.isFinite(line.amount)){
+                                    const total=document.createElement('bdi');
+                                    total.className='receipt-line-amount';
+                                    total.textContent=amount(record,line.amount);
+                                    total.title=t('lang_line_total','Line total');
+                                    row.append(total);
+                                }
                                 return row;
                             };
                             if(returned && record.returned_matches?.length){

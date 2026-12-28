@@ -160,6 +160,8 @@ module.exports=async function findReturn(page,{db}){
     await wait('#receipt-picker .receipt-returned [data-match]');
     assert.match(await page.$eval('#receipt-picker .receipt-returned',el=>el.innerText),/1 × Orange juice/);
     assert.equal(await page.$('#receipt-picker .receipt-lines > [data-match]'),null);
+    assert.equal(await page.$('#receipt-picker .receipt-returned .receipt-line-amount'),null);
+    assert.equal((await page.$$('#receipt-picker .receipt-line-amount')).length,11);
     await shot('returned-detail');
     assert.deepEqual(await stock(),after);
 };

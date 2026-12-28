@@ -99,6 +99,9 @@ function lines(sale) {
   return (sale.items || []).map((item) => ({
     name: String(item.name || item.item_name || item.product_name || ''),
     quantity: item.quantity ?? item.item_quantity ?? item.qty ?? null,
+    // The saved line total already accounts for changes to this line.
+    // Never infer a price from today's catalogue or spread bill adjustments.
+    ...(Number.isFinite(item.total_amount) ? { amount: item.total_amount } : {}),
   }));
 }
 

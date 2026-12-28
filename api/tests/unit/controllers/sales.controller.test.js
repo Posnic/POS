@@ -1001,8 +1001,10 @@ describe('SalesController', () => {
             _id: VALID_ID,
             sales_id: 'A.10',
             items: [
-              { item_name: 'Tea', item_quantity: 1.25, cost_price: 12 },
+              { item_name: 'Tea', item_quantity: 1.25, cost_price: 12, item_price: 20, total_amount: 21.125 },
               { name: 'Rice', quantity: 3 },
+              { item_name: 'Sample', item_quantity: 1, total_amount: 0 },
+              { name: 'Old', quantity: 2, total_amount: null, item_price: 30 },
             ],
           },
         ],
@@ -1015,8 +1017,10 @@ describe('SalesController', () => {
       );
       expect(salesService.listSales.mock.calls[0][0].$and).toContainEqual({ _id: VALID_ID });
       expect(res.json.mock.calls[0][0].data.list[0].lines).toEqual([
-        { name: 'Tea', quantity: 1.25 },
+        { name: 'Tea', quantity: 1.25, amount: 21.125 },
         { name: 'Rice', quantity: 3 },
+        { name: 'Sample', quantity: 1, amount: 0 },
+        { name: 'Old', quantity: 2 },
       ]);
     });
 

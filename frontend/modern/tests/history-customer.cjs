@@ -114,6 +114,17 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
         }),'matched receipt item is in view');
         await snap('partial');
+        const amounts=await page.$$eval('#receipt-picker .receipt-line-amount',nodes=>nodes.map(el=>el.textContent));
+        assert.equal(amounts.length,10);
+        assert.ok(amounts.every(value=>value.includes('INR') && /4[.٫]00|٤٫٠٠/.test(value)));
+        assert.ok(await page.$eval('#receipt-picker',el=>el.scrollWidth<=el.clientWidth+1));
+        const alignment=await page.$$eval('#receipt-picker .receipt-line-amount',els=>els.map(el=>{
+            const text=el.previousElementSibling.getBoundingClientRect(),price=el.getBoundingClientRect();
+            const rtl=getComputedStyle(el.parentElement).direction==='rtl';
+            return {gap:rtl?text.left-price.right:price.left-text.right,edge:rtl?price.left:price.right};
+        }));
+        assert.ok(alignment.every(({gap,edge})=>gap>=10 && Math.abs(edge-alignment[0].edge)<=1));
+        console.log('Ten recorded receipt amounts',amounts[0]);
         const action='#receipt-picker .return-items';
         await wait(action);
         await press('Tab');await wait(action+':focus');await press('Enter');

@@ -369,8 +369,11 @@ module.exports=async function cashReturn(page,{db},session){
             assert.ok(info.includes(money.format(40*(i+1))), 'Cumulative return amount');
             assert.ok(info.includes(money.format(40*(2-i))), 'Remaining receipt total');
             if(i===2)assert.ok(!await page.$(row+' .receipt-lines button'),'A fully returned bill is not a network failure');
-            if(i<2)assert.ok(info.includes(digits(2-i)+' × Croissant'));
-            else {
+            if(i<2){
+                assert.ok(info.includes(digits(2-i)+' × Croissant'));
+                assert.equal(await page.$eval(row+' .receipt-line-amount',el=>el.textContent),money.format(40*(2-i)));
+            }else {
+                assert.equal(await page.$(row+' .receipt-line-amount'),null);
                 assert.ok(!info.includes('Croissant'));
                 await page.click('#receipt-picker summary');
                 await page.type('#receipt-picker input[name=product]','oiss');
