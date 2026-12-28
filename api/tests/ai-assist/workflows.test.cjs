@@ -19979,6 +19979,7 @@ test('receipt help separates sale questions from layout and printer settings',as
   for(const q of ['How do I customize the receipt layout?', 'receipt printer settings']){
     const reply=await ask(q);
     assert.match(reply.answer,/Receipt Designer|printer settings/i);
+    assert.notEqual(reply.link,'#/receiptdesigner');
   }
 });
 
@@ -84180,4 +84181,42 @@ test('Register lookup guidance matches sale IDs to sessions without opening or c
    assert.match(mobile.answer,/web POS/i);
  }
  assert.deepEqual(await snapshot(),before);
+});
+
+test('Receipt settings guidance distinguishes hardware, store branding and layout without printing',async()=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{'access.branch.write':true}});
+ await users.updateOne({_id:cashier},{$set:{'access.branch.write':false}});
+ const settings=require('../../src/services/ask-posnic.service');
+ const directory=require('../../src/services/assist-directory');
+ for(const q of ['Print receipt 444','How do I print my last receipt?','How do I change the price on a receipt?','How do I remove the logo from a receipt?','How do I change a printer for kitchen orders?']){
+   const answer=await directory.answer({body:{},user:await users.findOne({_id:owner})},q);
+   assert.doesNotMatch(answer||'',/Hardware Manager|Store logo|Save designs/i,q);
+ }
+ const fallback=settings.answerHelp('receipt_help',await users.findOne({_id:owner}));
+ assert.equal(fallback.link,'#/settings/printers');
+ assert.match(fallback.answer,/Core Settings.*\n.*Printer Settings.*Receipt Design/);
+ assert.equal(settings.answerHelp('receipt_help',await users.findOne({_id:cashier})).link,undefined);
+ const cases=[
+  ['How do I change the printer used for receipts?',/Hardware Manager.*Receipt Printer.*Save settings/is],
+  ['Where can we choose a different receipt printer?',/Hardware Manager.*Receipt Printer.*Save settings/is],
+  ['Can I put the shop logo on receipts?',/Branches.*Store logo.*Save designs/is],
+  ['How do I add our logo to a receipt?',/Branches.*Store logo.*Save designs/is],
+  ['How do I customize the receipt layout?',/Receipt Design.*Save designs/is]
+ ];
+ const before=await db.collection('branches').findOne({_id:branch});
+ for(const edition of [true,false]){
+   cloud=edition;if(!edition)subscriptionState='community';
+   for(const [question,expected] of cases){
+     const r=await ask(question);
+     assert.match(r.answer,expected,question+' '+r.answer);
+     assert.equal(r.answer.split('\n').length,2);
+     assert.ok(!r.action&&!r.proposal&&!r.tool&&!r.presentation);
+     assert.notEqual(r.link,'#/receiptdesigner');
+     const denied=await post('ask',{question},{bearer:staffToken});
+     assert.match(denied.answer,/shop admin/i);
+     assert.ok(!denied.link&&!denied.tool);
+   }
+ }
+ assert.deepEqual(await db.collection('branches').findOne({_id:branch}),before);
 });
