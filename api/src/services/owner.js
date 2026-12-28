@@ -449,14 +449,39 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   const ops = db.collection('owner_operations');
   const key = { license, userId, operationId: body.operationId };
   if (action === 'list') {
-    const ids = rights.filter((g) => grant(g.branchId, 'transfers')).map((g) => g.branchId);
-    check(ids.length);
+    const paged = body.scope !== undefined;
+    input(!paged || ['all', 'open'].includes(body.scope));
+    input(body.before === undefined || (paged && valid(body.before)));
+    // Apply both endpoints' company and currency grants before the page limit.
+    // Otherwise obsolete routes can crowd visible transfers out of the directory.
+    const groups = [];
+    for (const { branchId, companyId, currency } of rights) {
+      if (!grant(branchId, 'transfers')) continue;
+      let group = groups.find((r) => r.companyId === companyId && r.currency === currency);
+      if (!group) {
+        group = { companyId, currency, ids: [] };
+        groups.push(group);
+      }
+      group.ids.push(branchId);
+    }
+    check(groups.length);
+    const size = paged ? 25 : 100;
     const result = await orders
-      .find({ license, from: { $in: ids }, to: { $in: ids } })
+      .find({
+        license,
+        $or: groups.map(({ companyId, currency, ids }) => ({
+          companyId, currency, from: { $in: ids }, to: { $in: ids },
+        })),
+        ...(body.scope === 'open' ? { status: { $in: Object.keys(stages) } } : {}),
+        ...(body.before ? { _id: { $lt: oid(body.before) } } : {}),
+      })
       .sort({ _id: -1 })
-      .limit(100)
+      .limit(paged ? size + 1 : size)
       .toArray();
-    return { transfers: result.filter((t) => allowed(t, 'transfers')).map(view) };
+    const transfers = result.slice(0, size).map(view);
+    return paged
+      ? { transfers, scope: body.scope, nextBefore: result.length > size ? transfers[size - 1].id : null }
+      : { transfers };
   }
   if (action === 'history') {
     input(valid(body.id));
