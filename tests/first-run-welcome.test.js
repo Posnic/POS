@@ -644,3 +644,11 @@ test('the shop arrives even if no transition ever fires', () => {
     assert.match(save, /if \(went\) \{ return; \}[\s\S]{0,20}went = true;/,
         'the navigation can run twice');
 });
+
+test('Fast sample-data completion cannot leave the progress dialog over the till', () => {
+    // Bootstrap ignores hide() while the opening transition is running.
+    const markup = settingsJs.match(/<div class="([^"]+)" id="demo_progress_modal"/);
+    assert.ok(markup);
+    assert.ok(!markup[1].split(/\s+/).includes('fade'));
+    assert.ok(settingsJs.includes("$('#demo_progress_modal').modal('hide')"));
+});
