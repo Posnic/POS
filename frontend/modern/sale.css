@@ -1318,7 +1318,14 @@
 
 .modern-sale :is(.kb-menu,.coupon-more) #browse-receipts { margin-block-start:0; }
 .modern-sale #browse-receipts { margin-block-start:10px; width:100%; }
-.modern-sale #receipt-picker { width:min(46rem,96vw); max-height:94dvh; padding:clamp(12px,3vw,22px); }
+/* Keep the fields under the pointer when live results shrink or expand. */
+.modern-sale #receipt-picker {
+    --receipt-inset:clamp(3dvh, 50dvh - 28rem, 12dvh);
+    width:min(46rem,96vw);
+    margin-block:var(--receipt-inset) auto;
+    max-height:calc(100dvh - 2 * var(--receipt-inset));
+    padding:clamp(12px,3vw,22px);
+}
 .modern-sale #receipt-picker > :is(div:first-child,footer:not([hidden])) { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
 .modern-sale #receipt-picker h2 { font-size:1.15em; margin:0; }
 .modern-sale #receipt-picker .receipt-preview-key { display:none; }

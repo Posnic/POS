@@ -197,6 +197,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         button.title=button.textContent+' · '+key;
     }
     let version=0,page=1,retryPage,requestedRow=0,searchField=fields.number;
+    let searchTimer,composing=false,liveResults=false;
     const copies=new WeakMap();
     const shortcut=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘P':'Ctrl+P';
     const copyHint=t('lang_receipt_preview','Receipt preview')+' · '+shortcut;
@@ -217,6 +218,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         on(field,'blur',()=>{requestedRow=0;});
     }
     function resetResults(){
+        clearTimeout(searchTimer);
+        liveResults=false;
         ++version;
         requestedRow=0;
         retryPage=null;
@@ -235,7 +238,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         get('button').focus();
         return true;
     }
-    async function query(target,restore,position=0){
+    async function query(target,restore,position=0,live=false){
         resetResults();
         requestedRow=position;
         const current=version;
@@ -478,6 +481,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 t('lang_no_entries_match_these_filters','No matching receipts. Try fewer filters.'));
             if([...result.list,...(result.summary?.currencies||[])].some(r=>!r.currencyCode&&!r.currencySymbol))
                 get('small').textContent=t('lang_receipt_unspecified_currency','* '+t('lang_currency','Currency')+' · '+t('lang_unavailable','Unavailable'));
+            liveResults=live && result.list.length>0;
             rows.replaceChildren(list);
             page=target;
             footer.hidden=result.total_pages<=1;
@@ -505,6 +509,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     }
     on(trigger,'click',()=>{
         form.hidden=false;
+        composing=false;
         searchField=fields.number;
         form.reset();
         more.open=!!lookup && window.matchMedia('(min-width:541px)').matches;
@@ -516,10 +521,19 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     });
     on(get('button'),'click',()=>dialog.close());
     on(dialog,'close',()=>{if(!dialog.open){form.reset();resetResults();}});
-    on(form,'input',()=>{
+    // Keep typing and scanner bursts in the field. Only an explicit key moves
+    // focus to a result. A new edit invalidates both queued and in-flight reads.
+    function edit(event){
         resetResults();
         if(!more.open)updateSummary();
-    });
+        if(composing || event.isComposing || !textFields.includes(event.target))return;
+        searchTimer=setTimeout(()=>{
+            if(dialog.open && dialog.isConnected && !form.hidden)void query(1,undefined,0,true);
+        },300);
+    }
+    on(form,'compositionstart',()=>{composing=true;resetResults();});
+    on(form,'compositionend',event=>{composing=false;edit(event);});
+    on(form,'input',edit);
     on(get('form button'),'click',()=>{form.reset();updateSummary();query(1);});
     // Editing a filter clears the failed page in resetResults. Retrying
     // unchanged filters must resume the page the cashier asked for.
@@ -531,7 +545,12 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     }
     on(form,'submit',event=>{
         event.preventDefault();
-        if(!event.isComposing)searchRows(retryPage??1);
+        if(composing || event.isComposing)return;
+        if(liveResults && textFields.includes(document.activeElement)){
+            rowAt(0)?.focus();
+            return;
+        }
+        searchRows(retryPage??1);
     });
     on(fields.sort,'change',()=>query(1));
     on(prev,'click',()=>searchRows(page-1));

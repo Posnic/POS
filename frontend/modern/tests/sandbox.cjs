@@ -853,8 +853,8 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
-        if(process.argv.includes('--history-customer')){
-            await require('./history-customer.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
+        if(process.argv.includes('--history-customer') || process.argv.includes('--receipt-search')){
+            await require('./history-customer.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}),false,undefined,process.argv.includes('--receipt-search'));
             assert.deepEqual(errors,[]);
             return;
         }

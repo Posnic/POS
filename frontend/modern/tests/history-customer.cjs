@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 
 // Scoped, synthetic records only. Read the two lists and open the hold for inspection.
-module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
+module.exports=async(page,db,snap,desktop=false,routeHistory,searchOnly=false)=>{
     assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
     assert.ok(branch?.license);
@@ -106,6 +106,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await sales.insertMany(records);
         await page.setViewport({width:1366,height:768});
         await page.select('.layout-choice','keyboard');
+        if(searchOnly)return await require('./receipt-search.cjs')(page,snap);
         await press('F2');await wait('#product-query:focus');
         await page.keyboard.type('8123000002124');
         assert.ok(await page.$('.kb-searching #kb-save:disabled'));
