@@ -352,6 +352,7 @@ test('desktop labels use a chosen printer and exact roll dimensions without a br
     assert.equal(getPrint(), undefined);
     assert.equal(new JSDOM(sent[0].html).window.document.querySelectorAll('.sl-label').length, 1);
     assert.match($('#sl-status').text(), /Sent 1 label/);
+    assert.equal($('#sl-status').attr('data-print-state'), 'sent');
     assert.equal(w.localStorage.getItem('posnic.shelf-label-printer.roll'), 'POS-80C');
     dom.window.close();
 });
@@ -388,7 +389,7 @@ test('queued thermal jobs stop the batch without reporting failure or resubmitti
     assert.equal(sent.length, 1);
     assert.match($('#sl-status').text(), /Label 1 of 3.*pending.*queue/);
     assert.doesNotMatch($('#sl-status').text(), /earlier|sent|failed/i);
-    assert.equal($('#sl-status').attr('data-pending'), 'true');
+    assert.equal($('#sl-status').attr('data-print-state'), 'pending');
     dom.window.close();
 });
 
