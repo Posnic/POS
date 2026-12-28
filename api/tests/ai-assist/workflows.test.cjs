@@ -64267,6 +64267,34 @@ test('customer recommendation widget resolves a Tamil name after the original qu
   fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify({name,trace,link,product}));
 });
 
+test('customer report dates guide Community users to bills without claiming live results',async()=>{
+  cloud=false;
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{invoices_enable:true}},{upsert:true});
+  for(const [q,action] of [
+    ['Show customer purchase history for last month',/items and quantities/],
+    ['What did Maya West buy yesterday?',/items and quantities/],
+    ['Recommend products for a customer for this month',/repeat purchases/],
+    ['Show customer statement for last month',/amount due/],
+  ]){
+    const reply=await ask(q);
+    assert.equal(reply.link,'#/sales',reply.answer);
+    assert.match(reply.answer,/^Open Sales History.*phone and date/);
+    assert.match(reply.answer,action);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert(!reply.presentation&&!reply.proposal&&!reply.action&&!reply.cloud_offer);
+  }
+  await db.collection('branch_features').updateOne(scope,{$set:{invoices_enable:false}});
+  const limited=await ask('Show customer statement for last month');
+  assert.equal(limited.link,'#/sales');
+  assert.match(limited.answer,/Statements require invoice and financial report access/);
+  assert(!limited.presentation&&!limited.action);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  const denied=await ask('Show customer purchase history for last month');
+  assert(!denied.link&&!denied.presentation);
+  assert.match(denied.answer,/access/);
+});
+
 test('customer product history and recommendations share scoped receipts and require current stock',async t=>{
   const moment=require('moment-timezone');
   const who=new ObjectId(),other=new ObjectId();
@@ -64308,6 +64336,40 @@ test('customer product history and recommendations share scoped receipts and req
   assert.deepEqual(named.presentation,result.presentation,JSON.stringify(named));
   const direct=await ask('Recommend relevant products for customer Maya West');
   assert.deepEqual(direct.presentation,follow.presentation);
+  const last=await ask('Show customer purchase history last month');
+  assert.equal(last.awaiting_product_customer,'history');
+  const prior=await post('ask',{question:'Maya West',conversation_id:last.conversation_id});
+  assert.equal(prior.period,'last_month',prior.answer);
+  assert.equal(prior.customer_id,String(who));
+  assert.deepEqual(prior.presentation.rows.find(r=>r[0]==='Tea'),['Tea',1,7,now.clone().startOf('month').subtract(1,'day').format('YYYY-MM-DD')]);
+  const dated=await ask('What did Maya West buy on '+now.format('YYYY-MM-DD')+'?');
+  assert.equal(dated.presentation?.rows.find(r=>r[0]==='Tea')?.[2],1,dated.answer);
+  const choice=await ask('Show customer purchase history for last month');
+  assert.equal(choice.awaiting_product_customer,'history',choice.answer);
+  const override=await post('ask',{question:'Maya West for today',conversation_id:choice.conversation_id});
+  assert.equal(override.presentation?.rows.find(r=>r[0]==='Tea')?.[2],1,override.answer);
+  const day=now.clone().startOf('month').subtract(1,'day').format('YYYY-MM-DD');
+  const byDate=await ask('Show customer purchase history on '+day);
+  const byName=await post('ask',{question:'Maya West',conversation_id:byDate.conversation_id});
+  assert.deepEqual(byName.presentation?.rows,prior.presentation.rows,byName.answer);
+  const month=now.clone().subtract(1,'month');
+  const monthly=await ask('Show customer purchase history for '+month.format('MMMM YYYY'));
+  assert.equal(monthly.awaiting_product_customer,'history',monthly.answer);
+  const byMonth=await post('ask',{question:'Maya West',conversation_id:monthly.conversation_id});
+  assert.deepEqual(byMonth.presentation?.rows,prior.presentation.rows,byMonth.answer);
+  const inRange=await ask('What did Maya West buy between '+month.startOf('month').format('YYYY-MM-DD')+' and '+day+'?');
+  assert.deepEqual(inRange.presentation?.rows,prior.presentation.rows,inRange.answer);
+  const rolling=await ask('Show customer purchase history for the past three weeks');
+  assert.equal(rolling.awaiting_product_customer,'history',rolling.answer);
+  assert.equal(rolling.customer_window,'past three weeks');
+  const parse=require('../../src/services/ai-assist-customer-purchases').parse;
+  assert.equal(parse('Show purchase history for customer May').name,'May');
+  assert.equal(parse('What did Sam and May buy last week?').name,'Sam and May');
+  const recommend=await ask('Recommend products for a customer for this month');
+  assert.equal(recommend.awaiting_product_customer,'recommend',recommend.answer);
+  const current=await post('ask',{question:'Maya West',conversation_id:recommend.conversation_id});
+  assert.match(current.answer,/No active in-stock/,current.answer);
+  assert.equal(current.period,'month');
   const explicit=await ask('What did Maya West buy today?');
   assert.equal(explicit.presentation.rows.find(r=>r[0]==='Tea')[2],1);
   await db.collection('items').updateOne({_id:tea},{$set:{available_quantity:0}});
@@ -64316,6 +64378,13 @@ test('customer product history and recommendations share scoped receipts and req
   const exhausted=await ask('Suggest products for customer Maya West');
   assert.match(exhausted.answer,/No active in-stock/);
   await db.collection('customers').updateOne({_id:other},{$set:{name:'Maya West'}});
+  const find=await ask('Show customer purchase history for last month');
+  const pick=await post('ask',{question:'Maya West',conversation_id:find.conversation_id});
+  const selectedName=pick.suggestions.find(x=>x.endsWith('0001'));
+  const chosen=await post('ask',{question:selectedName,conversation_id:pick.conversation_id});
+  assert.equal(chosen.customer_profile,'history',chosen.answer);
+  assert.equal(chosen.customer_id,String(who));
+  assert.deepEqual(chosen.presentation.rows,prior.presentation.rows);
   const ambiguous=await ask(question);
   assert.equal(ambiguous.presentation,undefined);
   assert.equal(ambiguous.suggestions.length,2);
@@ -65889,6 +65958,11 @@ test('customer account statements reconcile returns, settlements and currencies 
   const named=await post('ask',{question:'Meera Vale',conversation_id:clarify.conversation_id});
   assert.deepEqual(named.presentation,report.presentation);
   await post('ask',{question},{status:403,bearer:staffToken});
+  const last=await ask('Generate customer account statements for last month');
+  assert.equal(last.awaiting_product_customer,'statement',last.answer);
+  const empty=await post('ask',{question:'Meera Vale',conversation_id:last.conversation_id});
+  assert.match(empty.answer,/No recorded bills/,empty.answer);
+  assert.equal(empty.period,'last_month');
   const previous=await post('ask',{question:'last month',conversation_id:report.conversation_id});
   assert.match(previous.answer,/No recorded bills/,JSON.stringify(previous));
   for(const patch of [{refund_reconciliation_pending:true},{payment_correction_pending:true},
@@ -65911,7 +65985,17 @@ test('customer account statements reconcile returns, settlements and currencies 
   assert.ok(collision.suggestions?.length===2,JSON.stringify(collision));
   const selected=await ask(collision.suggestions.find(x=>x.endsWith('1001')));
   assert.match(selected.answer,/withheld/);
+  const retry=async()=>{
+    const prompt=await ask('Show customer statement for last month');
+    const choose=await post('ask',{question:'Meera Vale',conversation_id:prompt.conversation_id});
+    return {question:choose.suggestions.find(x=>x.endsWith('1001')),conversation_id:choose.conversation_id};
+  };
+  const resolved=await post('ask',await retry());
+  assert.equal(resolved.customer_profile,'statement',resolved.answer);
+  assert.match(resolved.answer,/No recorded bills/);
+  const locked=await retry();
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':false}});
+  await post('ask',locked,{status:403});
   await post('ask',{question},{status:403});
   const history=await call(assistant+'history/'+report.conversation_id);
   assert.ok(!JSON.stringify(history).includes('150.05'));

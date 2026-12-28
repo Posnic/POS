@@ -3399,6 +3399,7 @@ class AskPosnicController {
           periodList: true,
           customerInvoices: true,
           correctedCustomer: true,
+          profile: correction.profile,
           correctedPhone: correction.phone,
           tender: correction.tender,
           invoiceSelector: correction.selector,
@@ -4058,6 +4059,28 @@ class AskPosnicController {
         }
         if (byWeekday && (unverifiedCloud || data.cloud_offer === 'signup'))
           data.answer = weekdayReports.guide(followup.weekday, intent);
+        if (
+          profile &&
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          platform.capabilityAllowed(preferences, 'help', req.user)
+        ) {
+          const available =
+            customerPurchases.allowed(req.user) &&
+            require('../services/assist-directory').canNavigate(req.user, 'sales');
+          delete data.cloud_offer;
+          if (available) {
+            data.link = '#/sales';
+            data.answer =
+              'Open Sales History and filter by phone and date.\n' +
+              (profile.mode === 'statement'
+                ? receivableReport.canRead(req)
+                  ? 'Check each bill for returns, payments and the amount due.'
+                  : 'Statements require invoice and financial report access.'
+                : profile.mode === 'recommend'
+                  ? 'Look for repeat purchases and check stock before suggesting items.'
+                  : 'Open a bill to see the items and quantities.');
+          } else data.answer = 'Ask your manager for access to customer sales records.';
+        }
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
@@ -5084,12 +5107,15 @@ class AskPosnicController {
               : { start_date: null, end_date: new Date(), period: 'all_time', label: 'all time' };
           }
         }
-        if (profile) {
-          if (profile.branch && profile.branch !== String(model.branchId))
+        if (profile || correction?.profile) {
+          if (profile?.branch && profile.branch !== String(model.branchId))
             return res
               .status(403)
               .json({ type: 'error', message: 'Choose a customer in the current outlet.' });
-          if (profile.mode === 'statement' && !receivableReport.canRead(req))
+          if (
+            (profile?.mode || correction?.profile) === 'statement' &&
+            !receivableReport.canRead(req)
+          )
             return res
               .status(403)
               .json({ type: 'error', message: 'Invoice and financial report access required.' });
@@ -5098,6 +5124,8 @@ class AskPosnicController {
               type: 'error',
               message: 'Customer, sales and item read access are required.',
             });
+        }
+        if (profile) {
           if (!profile.name) {
             const data = {
               intent,
@@ -5138,7 +5166,13 @@ class AskPosnicController {
               period: 'all_time',
               label: 'all time',
             };
-          else recentRange = undefined;
+          else {
+            // A name-only reply has no date of its own. Resolve the requested
+            // period in the outlet calendar, independently of the customer's name.
+            recentRange = undefined;
+            recent.customerPeriod = profile.window;
+            period = assistant.periodFrom(profile.window, profile.window);
+          }
         }
         const inheritedTender =
           followup.measure || followup.keepReceiptTender
