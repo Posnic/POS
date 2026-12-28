@@ -8,7 +8,7 @@ const germanThreshold =
 // Match a complete question after a list request. An explicit present
 // marker is required for verbs that otherwise describe a historical change.
 const listRequest =
-  /^(?:(?:can|could|would) you (?:please |just )?)?(?:run a check on|check|run|give|show|pull up|get|grab|fetch|list)(?: me)? (?:a (?:quick )?list of )?/;
+  /^(?:(?:can|could|would) you (?:please |just )?)?(?:run a check on|check|run|give|show|display|pull up|get|grab|fetch|list)(?: me)? (?:a (?:quick )?list of )?/;
 const point =
   '(?:(?:their|the) )?(?:(?:reorder|restock) (?:points?|levels?|thresholds?)|minimum stock levels?)';
 const presentOnly = [
@@ -302,10 +302,14 @@ function productCount(text) {
   if (typeof text !== 'string') return;
   const request = /^(?:how many|count(?: the)?|number of) (.+)$/.exec(text);
   if (!request) return;
-  const body = request[1]
+  return productCondition(request[1], true);
+}
+// Lists and counts must consume the same complete stock predicate.
+function productCondition(input, count = false) {
+  let body = input
     .replace(/ (?:right now|now|currently|today)$/, '')
-    .replace(/ (?:here|(?:at|in) this (?:outlet|branch|store))$/, '')
-    .replace(/ (?:do we have|are there)$/, '');
+    .replace(/ (?:here|(?:at|in) this (?:outlet|branch|store))$/, '');
+  if (count) body = body.replace(/ (?:do we have|are there)$/, '');
   const match = /^(?:items|products|skus|goods) (.+)$/.exec(body);
   const condition = match
     ? match[1].replace(/^(?:(?:that|which) )?(?:are|have|with) (?:currently )?/, '')
@@ -317,7 +321,11 @@ function productCount(text) {
     )
   )
     return { below: false };
-  if (/^(?:out[ -]of[ -]stock|sold[ -]out)$/.test(condition)) return { report: 'depletedStock' };
+  if (
+    /^(?:out[ -]of[ -]stock|sold[ -]out|no stock(?: left)?)$/.test(condition) ||
+    (match && /^(?:that )?(?:we have|we've got) no stock (?:left )?of$/.test(condition))
+  )
+    return { report: 'depletedStock' };
   if (/^negative (?:stock|inventory|quantities)$/.test(condition))
     return { report: 'negativeStock' };
   if (/^(?:exactly )?(?:zero|0) (?:stock|inventory|units(?: left| on hand)?)$/.test(condition))
@@ -445,6 +453,12 @@ function quantityReport(question) {
   const count = countRequest(question);
   if (count) return count.report;
   const text = conversationalBody(question);
+  const list = text.replace(listRequest, '');
+  if (list !== text) {
+    const subject = list.replace(/^(?:only |just |all )?(?:the )?/, '');
+    const result = productCondition(subject);
+    if (result?.report) return result.report;
+  }
   for (const pattern of quantityPatterns) {
     const match = pattern.exec(text);
     if (match) return Object.keys(match.groups).find((key) => match.groups[key] !== undefined);
