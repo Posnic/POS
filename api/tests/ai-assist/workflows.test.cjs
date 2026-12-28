@@ -6630,6 +6630,21 @@ test('product tax questions respect item and sales access, local prices and sele
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('unverified Cloud gives manual tax price directions without quoting an item',async()=>{
+  cloud=false;
+  subscriptionState='unknown';
+  const {conversation_id}=await ask('do we already sell coke?');
+  for(const question of ['whats the price of coke after tax?', 'what does coke cost with gst?',
+    'What’s the price of Tea including GST?', 'How much for 2 Coke with tax?']){
+    const reply=await post('ask',{question,conversation_id});
+    assert.equal(reply.intent,'help',question);
+    assert.match(reply.answer,/New Sale.*total with tax[.]\nRemove it/,question);
+    assert.ok(!reply.presentation&&!reply.proposal&&!reply.action&&!reply.cloud_offer&&!reply.basket_picker);
+  }
+  assert.doesNotMatch((await ask('How much are sales today with tax?')).answer,/empty New Sale/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('Community tax-inclusive price questions give a short manual check without quoting shop data',async()=>{
   cloud=false;
   const {conversation_id}=await ask('we have coke already ?');

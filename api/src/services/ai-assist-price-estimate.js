@@ -1375,7 +1375,10 @@ async function fromChat(req, question, prefs, selected) {
     );
   if (!req.assistAccess.cloud) {
     // Unverified access permits manual guidance only. Never resolve a product or quote here.
-    const manualPrice = readPrice && !simulation && (detail || productPrice.possibleCount(text));
+    const manualPrice =
+      readPrice &&
+      !simulation &&
+      (detail || productPrice.possibleCount(text) || (priceSubject(text) !== text && basket(text)));
     if (
       selected ||
       req.body.cart_review ||
