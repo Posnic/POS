@@ -190,6 +190,26 @@ test('label designer is discoverable from All and Inventory only with item read 
   w.PosnicPro.userACL.item.read=false;rows=search();assert.equal(rows.length,0);
   dom.window.close();
 });
+test('Assist fields do not become create links from the header Add menu', () => {
+  const dom = new JSDOM('<nav class="vertical-menu"><a href="#/branches" data-module="branch" data-access="read">Branches</a></nav><nav class="add_dropdown"><a href="#/branches/new" data-module="branch" data-access="write">Branch</a><a href="#/users/new" data-module="user" data-access="write">Employee</a></nav>', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
+  try {
+    const w=dom.window;
+    w.PosnicPro={branches:{showAdd(){}},userACL:{user:{read:true,write:true},branch:{read:true,write:true}},authority:{installationOwner:()=>false},local:{get:()=>null}};
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
+    const answer=w.document.createElement('div');
+    const links=text=>{
+      answer.textContent=text;
+      w.PosnicPro.palette.linkPageMentions(answer);
+      assert.equal(answer.textContent,text);
+      return Array.from(answer.querySelectorAll('a'),a=>a.hash);
+    };
+    assert.deepEqual(links('Open Employees → Edit → Choose Branch. Select Employee.'),['#/users']);
+    assert.deepEqual(links('Open Add Branch or Add Employee.'),['#/branches/new','#/users/new']);
+    w.PosnicPro.userACL.branch.write=false;
+    assert.deepEqual(links('Open Add Branch.'),[]);
+  } finally {dom.window.close();}
+});
+
 test('Inventory logs links to the permitted ledger without falling back to the Inventory report', () => {
   const dom = new JSDOM('<nav class="vertical-menu"><a href="#/itemreport" data-module="report" data-access="read">Inventory</a></nav>', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
   try {

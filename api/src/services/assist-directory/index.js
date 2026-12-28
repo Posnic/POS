@@ -185,14 +185,36 @@ function workflowDirections(topic) {
     return null;
   return matchedGuide(topic, false);
 }
-function matchedGuide(topic, purchases) {
-  const padded = ' ' + topic + ' ';
-  const matches = helpWorkflows.filter(
-    (w) =>
-      (w.page === 'purchaseorders') === purchases &&
-      !w.excludeTerms?.some((term) => padded.includes(' ' + term + ' ')) &&
-      w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
+// Some instructions concern access changes. Require the full task to fit
+// the guide so a reference to payroll or another record cannot redirect it.
+const guideVocabulary = new Map(
+  helpWorkflows
+    .filter((w) => w.contextWords)
+    .map((w) => [w, new Set([...w.contextWords, ...w.helpTerms.flat().join(' ').split(' ')])])
+);
+function guideTask(w, topic) {
+  const vocabulary = guideVocabulary.get(w);
+  if (!vocabulary) return topic;
+  const task = topic.replace(
+    /^(?:(?:how|where) (?:(?:do|can|should) (?:i|we)|to)|is there a way to) /,
+    ''
   );
+  if (
+    task === topic ||
+    !task.split(' ').every((word) => /^(?:an?|the)$/.test(word) || vocabulary.has(word))
+  )
+    return null;
+  return task;
+}
+function matchedGuide(topic, purchases) {
+  const matches = helpWorkflows.filter((w) => {
+    if ((w.page === 'purchaseorders') !== purchases) return false;
+    const task = guideTask(w, topic);
+    if (!task) return false;
+    const padded = ' ' + task + ' ';
+    const contains = (term) => padded.includes(' ' + term + ' ');
+    return !w.excludeTerms?.some(contains) && w.helpTerms.every((group) => group.some(contains));
+  });
   return matches.length === 1 ? matches[0].aliases[0] : null;
 }
 function alternateSupplier(topic) {
@@ -405,6 +427,41 @@ function pageDirections(question, user, features, destination = directionDestina
   }
   return null;
 }
+// The header lists assigned outlets even for staff without branch administration.
+// Never infer the active register, expose branch names or switch on the user's behalf.
+function branchSwitcher(question, mobile) {
+  const text = directionQuestion(question);
+  const missing =
+    /^why (?:is (?:my |the )?(?:branch|outlet) (?:switcher|selector|picker) (?:missing|hidden)|(?:can t|cant|cannot) (?:i|we) (?:change|switch) (?:branches|outlets))$/.test(
+      text
+    );
+  if (missing)
+    return 'You need at least two assigned outlets.\nCheck for a fixed billing window or an open register.';
+  const action = text.replace(
+    /^(?:(?:how|where) (?:(?:can|do|should) (?:i|we)|to)|can (?:i|we)|where is) /,
+    ''
+  );
+  if (action === text) return;
+  const task = action.replace(
+    / (?:with (?:an? |my |the )?open (?:cash )?(?:register|till)|while (?:my |the )?(?:register|till) is open)$/,
+    ''
+  );
+  if (
+    !/^(?:(?:switch|change|select|choose) (?:to |between )?(?:(?:my|our|the|a|an) )?(?:(?:active|current|different|another) )?(?:branch|branches|outlets?)|(?:the |my )?(?:outlet|branch) (?:switcher|selector|picker))$/.test(
+      task
+    )
+  )
+    return;
+  if (task !== action)
+    return 'An open register blocks switching.\nFinish your shift and close your own till before you switch.';
+  return (
+    (mobile
+      ? 'In web POS, select the outlet name in the top bar.'
+      : 'Select the outlet name in the top bar.') +
+    '\nSearch for your assigned outlet and select it.'
+  );
+}
+
 // The About dialog reads the client version. A paired desktop and its
 // server can run different releases, so never substitute the server build.
 function productGuide(req, question, env = process.env) {
@@ -420,6 +477,8 @@ function productGuide(req, question, env = process.env) {
     .replace(/^(?:find|view|see|open|check|show|display|access|locate) (?:me )?/, '')
     .replace(/^(?:my|our|the|this|current) /, '');
   const mobile = req.body?.client?.surface === 'mobile';
+  const switchHelp = branchSwitcher(question, mobile);
+  if (switchHelp) return { answer: switchHelp };
   if (
     /^(?:(?:what|which) (?:is )?(?:the |my |our )?)?(?:(?:posnic |pos )?(?:app |desktop |server |software )?version|version of (?:the |my )?(?:app|posnic|pos|software))(?: (?:am i|are we|i m|i am|we re) (?:running|using))?$/.test(
       topic
@@ -479,8 +538,53 @@ async function trackingDirections(req, workflow) {
   return workflow.guide;
 }
 
+// Attendance is a personal header action. A register close or a manager's
+// timecard correction must not be interpreted as a request for these steps.
+const attendanceControls = inventory.operations.filter(
+  ([method, path]) => method === 'post' && /^\/shifts\/clock-(?:in|out)$/.test(path)
+);
+function attendanceControl(question) {
+  const topic = directionQuestion(question);
+  const task = topic.replace(
+    /^(?:(?:how|where) (?:to|(?:do|can|should) (?:i|we))|can (?:i|we)) /,
+    ''
+  );
+  if (task === topic) return;
+  const action = task.replace(
+    / without (?:closing|affecting) (?:(?:my|the|another|any|a different|someone else s) )?(?:cash )?(?:registers?|drawers?|tills?)$/,
+    ''
+  );
+  const direction = /^(?:clock in|punch in|(?:start|begin) (?:my |the |a )?shift)$/.test(action)
+    ? 'in'
+    : /^(?:clock out|punch out|(?:finish|end) (?:my |the |a )?shift)$/.test(action)
+      ? 'out'
+      : null;
+  if (direction)
+    return attendanceControls.find(([, path]) => path === '/shifts/clock-' + direction);
+}
+async function attendanceDirections(req, control) {
+  const { branchId, licenseId } = req.tenantContext;
+  const outlet = await req.db
+    .collection('branches')
+    .findOne({ _id: branchId, license: licenseId }, { projection: { staff_shifts_enable: 1 } });
+  if (!outlet) return 'Check your current outlet before using the time clock.';
+  if (outlet.staff_shifts_enable === false)
+    return 'Workforce is off at this outlet.\nAsk your shop admin about recording your shift.';
+  const button = control[1].endsWith('-out') ? 'Clock Out' : 'Clock In';
+  const location =
+    req.body?.client?.surface === 'mobile'
+      ? 'In desktop POS, use the clock icon'
+      : 'Select the clock icon in the top bar';
+  const result = button === 'Clock Out' ? 'ends' : 'starts';
+  return (
+    location + ' → ' + button + '.\nThis ' + result + ' your shift without changing any registers.'
+  );
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  const attendance = attendanceControl(question);
+  if (attendance) return attendanceDirections(req, attendance);
   const destination = workflowDirections(directionQuestion(question));
   const trackingGuide =
     destination && helpWorkflows.find((w) => w.requiresTracking && w.aliases.includes(destination));

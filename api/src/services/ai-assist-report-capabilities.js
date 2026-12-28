@@ -879,11 +879,17 @@ const reportCapabilities = {
     description:
       'Find atypical cash overages or shortages relative to each register’s previous closing differences.',
   },
+  openTillStatus: {
+    intent: 'open_registers',
+    permission: 'registerAllowed',
+    description:
+      'Count and list all tills currently open at this outlet, including newly opened tills. No cash amounts or closing actions.',
+  },
   openTillReview: {
     intent: 'stale_registers',
     permission: 'registerAllowed',
     description:
-      'Review current unclosed tills and inconsistent timestamps. The opening threshold defaults to 24 hours. Never closes a till.',
+      'Review overdue tills and inconsistent timestamps. The opening threshold defaults to 24 hours. Never closes a till.',
   },
   tillVariance: {
     intent: 'register_variance',
