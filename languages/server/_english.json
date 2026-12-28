@@ -1970,6 +1970,12 @@
   "More than 5,000 products match. No partial CSV was saved.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "More than one item matches. Give the exact SKU to check the reorder quantity.": [
+    "src/services/ask-posnic-reorder.service.js"
+  ],
+  "More than one item matches. Which SKU should I check?": [
+    "src/services/ask-posnic-reorder.service.js"
+  ],
   "More than one item matches. Which SKU should I check?\\nReply with SKU followed by the code.": [
     "src/services/ai-assist-stock-received.js"
   ],
