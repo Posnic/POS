@@ -232,6 +232,7 @@ function needsContext(question) {
   const purchasing = require('./ai-assist-purchase-budget');
   if (
     purchasing.revision(question) ||
+    purchasing.quantityEdit(question) ||
     purchasing.stockList.test(question.trim()) ||
     purchasing.spendingReply(question) ||
     purchasing.shortfallRequest(question) ||
@@ -696,6 +697,7 @@ function resolve(question, previous, { community = false } = {}) {
     previous?.intent === 'help' &&
     previous.report_guide === 'purchase_budget' &&
     (purchasing.revision(question) ||
+      purchasing.quantityEdit(question) ||
       purchasing.spendingReply(question) ||
       purchasing.followAmount(question) ||
       purchasing.shortfallRequest(question))
@@ -719,6 +721,7 @@ function resolve(question, previous, { community = false } = {}) {
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
     (purchasing.revision(question) ||
+      purchasing.quantityEdit(question) ||
       purchasing.followAmount(question) ||
       purchasing.spendingReply(question) ||
       purchasing.shortfallRequest(question) ||
