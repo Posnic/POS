@@ -113,6 +113,31 @@ module.exports = async function verifyShift(page, { origin, db }) {
         (process.argv.includes('--arabic-float') ? '١٠٠٫٠٠' : '100,00') : '100';
     await page.keyboard.type(initialFloat);
     assert.equal(await page.$eval('#opening_float',el=>el.value),initialFloat);
+    if (process.argv.includes('--many-registers')) {
+        const selectCounter = async suffix => {
+            await browse();
+            await page.keyboard.type(suffix);
+            await page.waitForFunction(sel => document.querySelectorAll(sel).length === 1, {}, results);
+            await press('Enter');
+            await page.waitForSelector(picker + ':focus');
+            assert.ok(await page.$eval('#choose_register_model',(el,id)=>el.value.endsWith(id),suffix));
+            await press('Tab');
+            await page.waitForSelector('#opening_float:focus');
+        };
+        await selectCounter('704');
+        await capture('other-drawer');
+        assert.equal(await page.$eval('#opening_float',el=>el.value),'0.00','Opening cash followed the cashier to another drawer');
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await page.keyboard.type('275');
+        await selectCounter('703');
+        assert.equal(await page.$eval('#opening_float',el=>el.value),initialFloat);
+        await selectCounter('704');
+        assert.equal(await page.$eval('#opening_float',el=>el.value),'275');
+        await selectCounter('703');
+        assert.equal(await page.$eval('#opening_float',el=>el.value),initialFloat);
+        assert.equal(await registers.countDocuments(),0);
+        console.log('STATE separate opening cash drafts for 703 and 704, no writes');
+    }
     if (process.argv.includes('--refresh-picker')) {
         const refresh = '#registerselect_form .register-refresh';
         const branches = db.collection('branches');

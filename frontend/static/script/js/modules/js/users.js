@@ -1154,7 +1154,7 @@ PosnicPro.users = {
      * in-use register shows a note under the select; opening your OWN open
      * register is fine (the server resumes the session) and says so.
      */
-    fillRegisterSelect: function ($selects, list, previous) {
+    fillRegisterSelect: function ($selects, list, previous, previousDrafts) {
         var label = PosnicPro.i18n.t('lang_select_register', 'Select Register');
         var unavailable = PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
         $selects.each(function () {
@@ -1189,11 +1189,21 @@ PosnicPro.users = {
                 if (mine && row.resume_session_id) option.dataset.session = row.resume_session_id;
                 $sel.append(option);
             });
-            // Never silently transfer a typed float to another register after a refresh.
-            if (previous) {
-                $sel.val(previous);
-                if (!$sel.val()) $float.val('0.00');
+            // Opening cash belongs to one physical drawer. Keep raw localized
+            // input only for this prompt, including a refresh of the same branch.
+            var drafts = new Map();
+            var activeDrawer = null;
+            var rememberCash = function () {
+                if (activeDrawer) drafts.set(activeDrawer, $float.val());
+            };
+            if (previousDrafts && $sel.data('registerBranch') === branch) {
+                $sel.find('option').each(function () {
+                    if (!this.dataset.inuse && !this.dataset.session && previousDrafts.has(this.value)) {
+                        drafts.set(this.value, previousDrafts.get(this.value));
+                    }
+                });
             }
+            if (previous) $sel.val(previous);
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
                 $note = $('<div class="register-inuse-note" role="status"></div>').attr('id', this.id + '_status');
@@ -1202,6 +1212,13 @@ PosnicPro.users = {
             var update = function () {
                 var $opt = $sel.find(':selected');
                 var blocked = !PosnicPro.users.canOpenRegister($sel);
+                var drawer = blocked || $opt.attr('data-session') ? null : $opt.val();
+                if (drawer !== activeDrawer || !drawer) {
+                    rememberCash();
+                    activeDrawer = drawer;
+                    $float.val(drafts.has(drawer) ? drafts.get(drawer) : '0.00')
+                        .triggerHandler('input.openingFloat');
+                }
                 $open.prop('disabled', blocked).text($opt.attr('data-session') ?
                     PosnicPro.i18n.t('lang_resume', 'Resume') : PosnicPro.i18n.t('lang_openregbutton', 'Open Register'));
                 $float.closest('.form-group').toggle(!blocked && !$opt.attr('data-session'));
@@ -1250,7 +1267,8 @@ PosnicPro.users = {
                         }
                         return;
                     }
-                    PosnicPro.users.fillRegisterSelect($sel, data.register_data, selected);
+                    rememberCash();
+                    PosnicPro.users.fillRegisterSelect($sel, data.register_data, selected, drafts);
                     $sel.next('.select2').find('.select2-selection').trigger('focus');
                 }, failed);
             });

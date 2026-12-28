@@ -354,6 +354,84 @@ test('both register links respect the switch, preserve close-out and initialize 
 });
 
 for (const salesPicker of [false, true]) {
+  test((salesPicker ? 'Checkout' : 'Login') + ' keeps opening cash with its drawer only while choosing', () => {
+    const { JSDOM } = require('jsdom');
+    const selectId = salesPicker ? 'sales_choose_register_model' : 'choose_register_model';
+    const openId = salesPicker ? 'sales_open_register' : 'open_register_log';
+    const amountId = salesPicker ? 'sales_opening_float' : 'opening_float';
+    const dom = new JSDOM('<div><select id="' + selectId + '"></select></div>' +
+      '<div class="form-group"><input id="' + amountId + '" value="0.00"></div>' +
+      '<button id="' + openId + '"></button>', { runScripts: 'outside-only' });
+    const w = dom.window;
+    try {
+      const $ = w.$ = require('jquery')(w);
+      let branch = 'a', rows;
+      w.PosnicPro = {
+        local: { get: () => branch },
+        i18n: { t: (_, fallback) => fallback },
+        get: (_, ok) => ok({ type: 'success', data: { register_data: rows } }),
+      };
+      w.eval('PosnicPro.users = {' + users.slice(users.indexOf('    openingFloatError: function'),
+        users.indexOf('    restoreRegisterSession: function')) + '};');
+      const field = $('#' + selectId), amount = $('#' + amountId);
+      const choose = id => field.val(id).trigger('change');
+      const refresh = () => $('.register-refresh').trigger('click');
+      const front = { register_id: 'front', register_name: 'Front' };
+      const back = { register_id: 'back', register_name: 'Back' };
+      rows = [front, back];
+      w.PosnicPro.users.fillRegisterSelect(field, rows);
+      amount.val('١٢٫٥٠').trigger('input');
+      choose('back');
+      assert.equal(amount.val(), '0.00');
+      amount.val('35,25').trigger('input');
+      rows = [back, front];
+      refresh();
+      assert.equal(amount.val(), '35,25');
+      choose('front');
+      assert.equal(amount.val(), '١٢٫٥٠');
+      choose('back');
+      assert.equal(amount.val(), '35,25');
+      rows = [front, { ...back, in_use: true }];
+      refresh();
+      assert.equal(amount.val(), '0.00');
+      assert.equal($('#' + openId).prop('disabled'), true);
+      rows = [front, back];
+      refresh();
+      assert.equal(amount.val(), '0.00');
+      choose('front');
+      assert.equal(amount.val(), '١٢٫٥٠');
+      amount.val('12.').trigger('input');
+      assert.equal(w.PosnicPro.users.readOpeningFloat(amount), null);
+      choose('back');
+      assert.equal(amount.attr('aria-invalid'), undefined);
+      assert.equal(amount.val(), '0.00');
+      choose('front');
+      assert.equal(amount.val(), '12.');
+      assert.equal(w.PosnicPro.users.readOpeningFloat(amount), null);
+      amount.val('12.50').trigger('input');
+      rows = [{ ...front, in_use: true, in_use_by_me: true, resume_session_id: 'existing' }, back];
+      refresh();
+      assert.equal(amount.val(), '0.00');
+      assert.equal($('#' + openId).text(), 'Resume');
+      rows = [front, back];
+      refresh();
+      assert.equal(amount.val(), '0.00');
+      amount.val('88').trigger('input');
+      rows = [back];
+      refresh();
+      assert.equal(field.val(), null);
+      assert.equal(amount.val(), '0.00');
+      assert.equal($('#' + openId).prop('disabled'), true);
+      choose('back');
+      amount.val('76').trigger('input');
+      branch = 'b';
+      w.PosnicPro.users.fillRegisterSelect(field, rows);
+      assert.equal(amount.val(), '0.00');
+    } finally {
+      dom.window.close();
+    }
+  });
+
   test((salesPicker ? 'Checkout' : 'Login') + ' distinguishes a refused opening from a lost reply', () => {
     const { JSDOM } = require('jsdom');
     const selectId = salesPicker ? 'sales_choose_register_model' : 'choose_register_model';
