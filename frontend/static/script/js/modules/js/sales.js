@@ -293,8 +293,51 @@ PosnicPro.sales = {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_sale_hard_delete_disabled', 'Hard delete of sales is disabled in Sales settings'));
             return;
         }
+        const dialog = $('#delete_modal');
+        if (dialog.is(':visible')) return;
+        const bill = PosnicPro.sales._removalBill;
+        if (dialog.length && bill && bill.id === String(id) && bill.branch === PosnicPro.local.get('branch_id_set')) {
+            PosnicPro.sales.reviewRemoval(dialog, bill);
+        }
         PosnicPro.deleteTableRowData(id, 'sales');
-        if (!PosnicPro.deleteConfirmation) $('.removeText').text(PosnicPro.i18n.t('lang_sale_hard_delete_confirm', 'Hard delete removes this sale from Sales History and moves its data to Recycle Bin.') + ' ' + PosnicPro.i18n.t('lang_sale_delete_stock_warning', 'Stock will be added back for inventory-tracked items. Untracked items are not changed.'));
+        $('.removeText').text(PosnicPro.i18n.t('lang_sale_hard_delete_confirm', 'Hard delete removes this sale from Sales History and moves its data to Recycle Bin.') + ' ' + PosnicPro.i18n.t('lang_sale_delete_stock_warning', 'Stock will be added back for inventory-tracked items. Untracked items are not changed.'));
+    },
+    reviewRemoval: function (dialog, bill) {
+        const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+        const title = dialog.find('.modal-title');
+        const body = dialog.find('.modal-body');
+        const cancel = dialog.find('.modal-footer [data-dismiss]');
+        const remove = dialog.find('.modal-footer [onclick]');
+        const original = [title, body, cancel, remove].map(el => el.contents().detach());
+        const label = t('lang_delete_sale', 'Delete sale');
+        title.text(label);
+        dialog.attr({'aria-label': label, 'aria-describedby': 'sale-removal-summary'});
+        const summary = $('<div id="sale-removal-summary">').appendTo(body);
+        const heading = $('<h5>').appendTo(summary);
+        $('<bdi>').text(bill.number || bill.id).appendTo(heading);
+        if (bill.customer) $('<bdi>').text(bill.customer).prepend(' · ').appendTo(heading);
+        if (Number.isFinite(bill.credit) && bill.credit > 0) {
+            const digits = Number.isInteger(bill.digits) && bill.digits >= 0 && bill.digits <= 6
+                ? bill.digits : PosnicPro.sales.currencyDigits;
+            const amount = bill.credit.toLocaleString(document.documentElement.lang || undefined,
+                {minimumFractionDigits: digits, maximumFractionDigits: digits});
+            const row = $('<p class="border rounded p-2">').text(t('lang_wallet_balance_3', 'Wallet balance') + ' ').appendTo(summary);
+            $('<bdi dir="ltr" class="font-weight-bold">').text('+ ' + [bill.currency, amount].filter(Boolean).join(' ')).appendTo(row);
+        }
+        $('<p class="removeText">').appendTo(summary);
+        $('<div>').text(t('lang_related_transactions_will_also_be_deleted', 'Related transactions will also be deleted.')).appendTo(summary);
+        cancel.removeClass('btn-outline-danger').addClass('btn-outline-dark').text(t('lang_cancel', 'Cancel'));
+        remove.removeClass('btn-outline-primary').addClass('btn-danger').text(label);
+        dialog.one('shown.bs.modal', () => cancel.trigger('focus'));
+        dialog.one('hidden.bs.modal', () => {
+            dialog.removeAttr('aria-label aria-describedby');
+            [title, body, cancel, remove].forEach((el, i) => el.empty().append(original[i]));
+            cancel.removeClass('btn-outline-dark').addClass('btn-outline-danger');
+            remove.removeClass('btn-danger').addClass('btn-outline-primary');
+            if (!PosnicPro.callbackRegistry?.confirmed && PosnicPro.sales._openDocId === bill.id) {
+                $('#sales_doc .btn-group:has([data-access="delete"]) > .dropdown-toggle').trigger('focus');
+            }
+        });
     },
     showPdf: function (id) {
         PosnicPro.sales.view.salesPdf(id);
@@ -1493,6 +1536,11 @@ PosnicPro.sales = {
                 : '')
             + '<button type="button" class="btn btn-sm btn-light" title="Close and show the full list" data-t-title="lang_close_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.sales.closeDoc(true);"><i class="feather icon-x"></i></button>'
             + '</div>';
+        PosnicPro.sales._removalBill = {
+            id, branch: PosnicPro.local.get('branch_id_set'), number: d.sales_id,
+            customer: d.customer_name, credit: d.wallet_settlement?.amount,
+            currency: d.currencyCode, digits: d.currencyDigits
+        };
         PosnicPro.sales._correctionSaleId = id;
         $('#sales_doc').html(toolbar + '<div class="doc-scroll">' + PosnicPro.restaurantSaleDetails.render(d) + PosnicPro.sales.buildSaleSheet(d) + '</div>');
         if (window.PosnicPaymentCorrection) PosnicPaymentCorrection.attach(id, d);

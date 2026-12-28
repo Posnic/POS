@@ -40,3 +40,82 @@ test('disabled deletion and non-super-admin roles expose no delete action',()=>{
         } finally {h.dom.window.close();}
     }
 });
+
+test('confirmation belongs to one branch and selection, including delayed approval and failed requests', () => {
+    const {dom,w} = setup('super_admin','true');
+    try {
+        const core = fs.readFileSync('frontend/static/script/js/core/PosnicPro.js','utf8');
+        const P = w.PosnicPro, requests = [], approvals = [];
+        let branch = 'A';
+        w.$.fn.modal = function () {return this;};
+        P.local.get = () => branch;
+        P.posCan = () => false;
+        P.requireManagerApproval = (_action, _context, next) => approvals.push(next);
+        P.delete = params => requests.push(JSON.parse(params.data)); // no success callback on HTTP failure
+        for (const name of ['deleteTableRowData','deleteTableSelectedRowData','deleteConfirmed']) {
+            const fn = blockAt(core, '    '+name+': function (');
+            w.eval('PosnicPro.'+name+' = '+fn.slice(fn.indexOf('function')));
+        }
+        P.deleteConfirmation = true; // unrelated legacy dialog
+        P.deleteTableRowData('bill','sales');
+        assert.equal(requests.length,0);
+        P.deleteConfirmed();
+        P.deleteConfirmed();
+        assert.equal(approvals.length,1);
+        P.deleteTableRowData('other','sales');
+        approvals.shift()({approval_token:'expired'});
+        assert.equal(requests.length,0);
+        P.deleteConfirmed();
+        branch = 'B';
+        approvals.shift()({approval_token:'wrong-branch'});
+        assert.equal(requests.length,0);
+        const selection = ['first','second'];
+        P.deleteTableSelectedRowData(selection,'sales');
+        selection.push('third');
+        P.deleteConfirmed();
+        const approve = approvals.shift();
+        approve({approval_token:'single-use'});
+        approve({approval_token:'duplicate'});
+        P.deleteTableRowData('last','customers');
+        assert.deepEqual(requests,[{data:['first','second'],approval_token:'single-use'}]);
+        P.deleteConfirmed();
+        assert.deepEqual(requests[1],{data:['last']});
+    } finally { dom.window.close(); }
+});
+
+test('history refresh handles first and last sales, late responses and branch changes without legacy filters', () => {
+    const script = fs.readFileSync('frontend/static/script/js/modules/js/sales_view.js','utf8');
+    const {dom,w} = setup('super_admin','true');
+    try {
+        let branch = 'A', refreshes = 0;
+        const requests = [];
+        const P = w.PosnicPro;
+        w.location.hash = '#/sales';
+        Object.defineProperty(w.document, 'hidden', {value:false});
+        P.local.get = () => branch;
+        P.userACL = {sales:{write:true}};
+        P.get = (_, cb) => requests.push(id => cb({type:'success',data:{sales_document_id:id}}));
+        P.sales.loadHistory = () => refreshes++;
+        w.eval(script.slice(script.indexOf('let lastSalesId;'),script.indexOf('// Auto-refresh for KOT'))+
+            ';window.checkHistory = checkNewSaleAndRefresh;');
+        const read = () => { w.checkHistory(); return requests.shift(); };
+        read()(null);
+        read()('first');
+        read()('first');
+        assert.equal(refreshes,1);
+        const late = read();
+        read()(null);
+        late('stale');
+        assert.equal(refreshes,2);
+        const oldBranch = read();
+        branch = 'B';
+        oldBranch('wrong');
+        read()('second');
+        w.location.hash = '#/sales/second';
+        read()('third');
+        assert.equal(refreshes,2);
+        w.location.hash = '#/sales';
+        read()('third');
+        assert.equal(refreshes,3);
+    } finally { dom.window.close(); }
+});

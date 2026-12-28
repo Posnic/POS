@@ -2660,28 +2660,24 @@ $('.sales_id_print').click(function () {
     hasher.setHash('#' + currentHash);
 });
 
-// Store last known sale document id
-let lastSalesId = null;
+// An empty branch has a real latest ID of null. Only undefined means no baseline yet.
+let lastSalesId;
+let lastSalesBranch;
+let saleCheckSequence = 0;
 function checkNewSaleAndRefresh() {
+    const branch = PosnicPro.local.get('branch_id_set');
+    const check = ++saleCheckSequence;
     PosnicPro.get('sales/getNewSale', function (response) {
-
-        if (response.type === 'success' && response.data) {
-            // latest sale from backend
-            var currentId = response.data.sales_document_id;
-
-            // First run: just store and skip refresh
-            if (lastSalesId === null) {
-                lastSalesId = currentId;
-                return;
-            }
-
-            // If new sale detected → refresh datatable
-            if (currentId !== lastSalesId) {
-                lastSalesId = currentId;
-                // 🔔 your existing function
-                PosnicPro.refreshDatatable('sales');
-            }
-        }
+        if (check !== saleCheckSequence || branch !== PosnicPro.local.get('branch_id_set') ||
+            document.hidden || window.location.hash !== '#/sales' || !PosnicPro.userACL?.sales?.write ||
+            response.type !== 'success' || !response.data) return;
+        const currentId = response.data.sales_document_id;
+        if (currentId === undefined) return;
+        const changed = branch === lastSalesBranch && lastSalesId !== undefined && currentId !== lastSalesId;
+        lastSalesBranch = branch;
+        lastSalesId = currentId;
+        // Sales History owns the list and its filters. The old DataTable no longer exists.
+        if (changed) PosnicPro.sales.loadHistory();
     });
 }
 

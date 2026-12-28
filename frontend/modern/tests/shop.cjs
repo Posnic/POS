@@ -11,6 +11,7 @@ exports.start = async function ({restricted=false}={}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
         process.env[key] = randomBytes(length).toString('hex');
+    const walletRemoval = process.argv.includes('--wallet-sale-removal');
     const mongo = await MongoMemoryServer.create({instance:{launchTimeout:60000}});
     process.env.MONGODB_URI = mongo.getUri('new_sale_review');
     let server,packages,release;
@@ -34,10 +35,11 @@ exports.start = async function ({restricted=false}={}) {
         const license=new ObjectId(), branch=new ObjectId(), user=new ObjectId();
         const password=randomBytes(10).toString('hex');
         await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test Bakery',sales_prefix:'T',
+            ...(walletRemoval?{allow_sale_hard_delete:true,module_recyclebin_enable:true,time_zone:'UTC'}:{}),
             enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,
-            usertype:restricted||writeOnly||noReprint||process.argv.includes('--basket-no-access')||process.argv.includes('--no-customers')?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
-            branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:!writeOnly},
+            usertype:restricted||writeOnly||noReprint||process.argv.includes('--basket-no-access')||process.argv.includes('--no-customers')?'cashier':walletRemoval?'super_admin':'owner',password:await api('bcryptjs').hash(password,10),
+            branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:!writeOnly,...(walletRemoval&&!restricted&&!writeOnly?{delete:true}:{})},
                 ...(noReprint?{pos:{reprint_receipt:false}}:{}),
                 ...(!restricted && !writeOnly && process.argv.includes('--sale-tools') && process.argv.includes('--quick-stock-owner')
                     ? {item:{read:true,write:true}} : {}),...(process.argv.includes('--catalog-display')?{plan:{read:!restricted}}:{})},authVersion:1});

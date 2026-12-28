@@ -2175,24 +2175,24 @@ PosnicPro = {
             closeButtonText: 'X'
         });
     },
-    deleteTableRowData: function (id, url) {
+    deleteTableRowData: function (id, url, confirmation, approval) {
         (url === 'sales') ? $('.removetransactiontext').show() : $('.removetransactiontext').hide();
         $('.removeText').text('');
         $('.deleteCountValue').text('');
-        if (PosnicPro.deleteConfirmation) {
+        if (confirmation?.confirmed && confirmation === PosnicPro.callbackRegistry) {
+            const target = PosnicPro.record_url;
             PosnicPro.callbackRegistry = {};
             var arr = [];
             var obj = {};
             obj = id;
             arr.push(obj);
             var params = {
-                url: '' + PosnicPro.record_url + '/delete',
-                data: JSON.stringify({ data: arr, approval_token: PosnicPro._approvalToken || undefined })
+                url: target + '/delete',
+                data: JSON.stringify({ data: arr, approval_token: approval?.approval_token || undefined })
             };
-            PosnicPro._approvalToken = null; // single-use
             PosnicPro.delete(params, function (response) {
                 if (response.type === 'success') {
-                    let actionUrl = (PosnicPro.record_url === 'customerCategory') ? PosnicPro.record_url.toLowerCase() : PosnicPro.record_url;
+                    let actionUrl = target === 'customerCategory' ? target.toLowerCase() : target;
                     $('.showing-hide-show-' + actionUrl).hide();
                     $("#" + actionUrl + "_deletebtn").addClass("disabled");
                     $("#" + actionUrl + "_exportbtn").addClass("disabled");
@@ -2222,22 +2222,23 @@ PosnicPro = {
                     }
                 }
                 PosnicPro.alert(response.type, response.message);
-                PosnicPro.deleteConfirmation = false;
             });
         } else {
             PosnicPro.record_url = url;
             PosnicPro.callbackRegistry = {
                 name: 'deleteTableRowData',
+                branch: PosnicPro.local.get('branch_id_set'),
                 arguments: id
             };
             $('#delete_modal').modal('show');
         }
     },
 
-    deleteTableSelectedRowData: function (e, action) {
+    deleteTableSelectedRowData: function (e, action, confirmation, approval) {
         (PosnicPro.record_url === 'sales') ? $('.removetransactiontext').show() : $('.removetransactiontext').hide();
         $('.removeText').text('selected details will be deleted');
-        if (PosnicPro.deleteConfirmation) {
+        if (confirmation?.confirmed && confirmation === PosnicPro.callbackRegistry) {
+            const target = PosnicPro.record_url;
             PosnicPro.callbackRegistry = {};
             var arr = [];
             var obj = {};
@@ -2246,13 +2247,12 @@ PosnicPro = {
                 arr.push(obj);
             });
             var params = {
-                url: '' + PosnicPro.record_url + '/delete',
-                data: JSON.stringify({ data: arr, approval_token: PosnicPro._approvalToken || undefined })
+                url: target + '/delete',
+                data: JSON.stringify({ data: arr, approval_token: approval?.approval_token || undefined })
             };
-            PosnicPro._approvalToken = null; // single-use
             PosnicPro.delete(params, function (response) {
                 if (response.type === 'success') {
-                    let actionUrl = (PosnicPro.record_url === 'customerCategory') ? PosnicPro.record_url.toLowerCase() : PosnicPro.record_url;
+                    let actionUrl = target === 'customerCategory' ? target.toLowerCase() : target;
                     $('.showing-hide-show-' + actionUrl).hide();
                     $("#" + actionUrl + "_deletebtn").addClass("disabled");
                     $("#" + actionUrl + "_exportbtn").addClass("disabled");
@@ -2274,25 +2274,34 @@ PosnicPro = {
                     PosnicPro[actionUrl][actionUrl + "Table"](actionUrl);
                 }
                 PosnicPro.alert(response.type, response.message);
-                PosnicPro.deleteConfirmation = false;
             });
         } else {
             PosnicPro.record_url = '';
             PosnicPro.record_url = action;
             PosnicPro.callbackRegistry = {
                 name: 'deleteTableSelectedRowData',
-                arguments: e
+                branch: PosnicPro.local.get('branch_id_set'),
+                arguments: Array.from(e || [])
             };
             $('#delete_modal').modal('show');
         }
     },
     /*delete confirmation*/
     deleteConfirmed: function () {
-        $('#delete_modal').modal('hide');
-        // Capture the pending callback now so the async approval path below is
-        // not affected by any later change to callbackRegistry.
+        // Bind any manager approval to this dialog, selection and branch only.
         var cb = PosnicPro.callbackRegistry;
-        var proceed = function () {
+        if (!cb || !cb.name || cb.confirmed) return;
+        cb.confirmed = true;
+        var target = PosnicPro.record_url;
+        var branch = PosnicPro.local.get('branch_id_set');
+        $('#delete_modal').modal('hide');
+        var proceed = function (approval) {
+            if (cb !== PosnicPro.callbackRegistry || target !== PosnicPro.record_url ||
+                branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (cb.name === 'deleteTableRowData' || cb.name === 'deleteTableSelectedRowData') {
+                if (cb.branch === branch) PosnicPro[cb.name](cb.arguments, target, cb, approval);
+                return;
+            }
             PosnicPro.deleteConfirmation = true;
             window['PosnicPro']['' + cb.name](cb.arguments);
         };
@@ -2302,12 +2311,7 @@ PosnicPro = {
             var sid = (typeof cb.arguments === 'string') ? cb.arguments : null;
             PosnicPro.requireManagerApproval('void_sale',
                 { saleId: sid, prompt: "Voiding a sale needs a manager's approval." },
-                function (approval) {
-                    // Stash the token so the delete request can prove the approval
-                    // to the server (it is single-use: cleared once sent).
-                    PosnicPro._approvalToken = approval && approval.approval_token;
-                    proceed();
-                });
+                proceed);
             return;
         }
         proceed();
