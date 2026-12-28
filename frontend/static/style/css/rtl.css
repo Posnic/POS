@@ -19,6 +19,12 @@
     text-align: right;
 }
 
+/* Closing a date picker sets an inline left of -100000px, extending RTL history offscreen. */
+html[dir="rtl"]:has(#view_registerreport) .datepickers-container .datepicker:not(.active) {
+    left: 0 !important;
+    visibility: hidden;
+}
+
 /* ---------------------------------------------------------- the chrome --- */
 
 /* Sidebar on the right, content and top bar pushed left. */
