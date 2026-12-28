@@ -92,7 +92,8 @@ function perShopKey(req) {
 // gets its own read budget, including password-signed-in phones. Authentication,
 // revocation and branch checks still
 // run at the route; this key never grants access. Login, pairing, writes and
-// unsigned callers retain the original shop/IP allowance.
+// unsigned callers retain the original shop/IP allowance. The legacy floor
+// POST is a read too; table creation and other POST routes are still writes.
 const captainFloorReads = new Set([
   '/sales/getTablesWithActiveOrders',
   '/sales/getListKot',
@@ -103,7 +104,10 @@ const captainFloorReads = new Set([
 ]);
 function perAvailabilityKey(req) {
   const base = perShopKey(req);
-  if (req.method !== 'GET' || !captainFloorReads.has(req.path)) return base;
+  const floorRead =
+    (req.method === 'GET' && captainFloorReads.has(req.path)) ||
+    (req.method === 'POST' && req.path === '/sales/getTablesWithActiveOrders');
+  if (!floorRead) return base;
   const match = /^Bearer ([^\s]+)$/i.exec(req.headers?.authorization || '');
   if (!match) return base;
   try {
