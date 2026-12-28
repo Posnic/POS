@@ -23,6 +23,12 @@ const dashboard = require('../controllers/dashboard.controller');
 const sales = require('../controllers/sales.controller');
 const { getRequestDeviceId } = require('../utils/device-id.util');
 const { REGISTER_STATUS } = require('../constants/registers.constants');
+class WalkInUnavailable extends Error {
+  constructor() {
+    super('Choose an active walk-in customer for this outlet, or select a customer in New Sale.');
+    this.statusCode = 400;
+  }
+}
 const fail = (message, statusCode = 400) => {
   throw Object.assign(new Error(message), { statusCode });
 };
@@ -666,6 +672,7 @@ async function snapshot(
       ObjectId.isValid(String(branch.default_customer)) &&
       (await db.collection('customers').findOne(
         {
+          is_deleted: { $ne: true },
           _id: new ObjectId(String(branch.default_customer)),
           license: req.tenantContext.licenseId,
           branch_id: req.tenantContext.branchId,
@@ -679,10 +686,7 @@ async function snapshot(
     (!customer || String(customer._id) === String(branch?.default_customer))
   )
     fail('Choose a named customer available in this outlet for a credit sale.');
-  if (!customer)
-    fail(
-      'Choose a default walk-in customer for this outlet, or use New Sale to choose a customer.'
-    );
+  if (!customer) throw new WalkInUnavailable();
   const { priceList } = await require('./pricing-authority').loadContext(db, {
     license: req.tenantContext.licenseId,
     branch_id: req.tenantContext.branchId,
@@ -1370,6 +1374,20 @@ async function propose(
       { offer: bundle?.offer }
     );
   } catch (error) {
+    // Only a new chat request can fall back to directions. Confirmation,
+    // edits and retries must still stop if the reviewed customer is gone.
+    if (error instanceof WalkInUnavailable) {
+      const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+        question,
+      });
+      const guide = {
+        intent: 'help',
+        answer:
+          'No active walk-in customer is set for this outlet.\nOpen New Sale and choose a customer. No sale was saved.',
+      };
+      await platform.saveMessage(req, conversation_id, 'assistant', guide);
+      return { ...guide, conversation_id };
+    }
     if (error.picker) {
       error.picker.quoted = quoted ? quoted[1] : null;
       if (priced) {

@@ -22783,6 +22783,46 @@ for(const failure of ['none','before','after'])test(
   }));
 });
 
+test('walk-in checkout needs a current customer at preview, payment and hold',async t=>{
+  const outlets=db.collection('branches'),customers=db.collection('customers'),id=new ObjectId();
+  const original=await outlets.findOne({_id:branch},{projection:{default_customer:1}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'default_customer')?
+    {$set:{default_customer:original.default_customer}}:{$unset:{default_customer:''}}));
+  const sku=await item('TEA-02',{name:'Tea',selling_price:12,tax:0,available_quantity:4,track_inventory:true});
+  const cash='Can you make a cash bill for two Tea and leave it for review?';
+  const hold="Sell Tea but don't take a payment yet.";
+  const unchanged=async()=>{
+    assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,4);
+    for(const name of ['sales','transaction','stocklogs'])
+      assert.equal(await db.collection(name).countDocuments(scope),0,name);
+  };
+  await outlets.updateOne({_id:branch},{$unset:{default_customer:''}});
+  const guide=async question=>{
+    const result=await ask(question);
+    assert.equal(result.intent,'help');
+    assert.match(result.answer,/New Sale/);
+    assert.match(result.answer,/customer/i);
+    assert.equal(result.answer.split('\n').length,2);
+    assert(!result.cash_review&&!result.action&&!result.proposal);
+    await unchanged();
+  };
+  await post('ask',{question:cash},{bearer:staffToken,status:403});
+  await guide(cash);
+  await customers.insertOne({...scope,_id:id,name:'Walk-in',is_deleted:true});
+  await outlets.updateOne({_id:branch},{$set:{default_customer:id}});
+  await guide(hold);
+  await customers.updateOne({_id:id},{$set:{is_deleted:false}});
+  const first=await ask(cash),second=await ask(hold);
+  assert(first.cash_review&&second.cash_review);
+  assert(first.receipt_summary.review_items&&second.receipt_summary.hold_requested);
+  await customers.updateOne({_id:id},{$set:{is_deleted:true}});
+  for(const [review,operation,body] of [[first,'confirm',{revision:0,cash_received:'24'}],[second,'hold',{revision:0}]]){
+    const error=await post('cash-sales/'+review.cash_review+'/'+operation,body,{status:400,envelope:true});
+    assert.match(error.message,/walk-in customer/i);
+  }
+  await unchanged();
+});
+
 test('stock targets and deferred checkout use live inventory and require explicit reservation',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
