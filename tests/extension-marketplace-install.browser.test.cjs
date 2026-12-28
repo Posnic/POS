@@ -66,6 +66,7 @@ test(
           displayName: 'Accounting practice',
           description: 'Synthetic sales and refunds',
           marketplace: true,
+          featured: true,
           allowDownload: true,
           posnicVersions: '*',
           url: 'https://example.test/demo.zip',
@@ -201,9 +202,9 @@ test(
     await p.getByText(/Posnic approval changed/).waitFor();
     assert.equal(fs.existsSync(path.join(root, id)), false);
     await tab('marketplace');
-    await details();
-    await button('Verify and review access').click();
+    await button('Install extension').click();
     await p.getByText('Approved by Posnic for this ZIP.').waitFor();
+    await button('Continue access review').press('Enter');
     await p.locator('fieldset:focus').waitFor();
     await button('Apply on next restart').waitFor();
     assert.equal(queue.read(root), null);

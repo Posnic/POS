@@ -606,6 +606,18 @@
             item.review === "unreviewed" ? "Not reviewed by Posnic" : "Posnic approval unavailable";
         }
         var listingActions = new Map();
+        var featuredPrimary;
+        function openListingAction(controls, target) {
+          if (!target?.isConnected || target.disabled) return;
+          // Staging turns the card button into approval. Shortcuts can only
+          // return to that review, never grant permissions or apply a change.
+          if (target === controls.install && controls.review) {
+            controls.review.focus();
+            return;
+          }
+          target.focus();
+          target.click();
+        }
         function details(item) {
           var panel = element("dialog", "px-details");
           panel.setAttribute("aria-label", item.displayName);
@@ -637,15 +649,7 @@
             if (!target || target.disabled) return;
             buttons.append(command(label, function () {
               panel.close();
-              if (!target.isConnected || target.disabled) return;
-              target.focus();
-              // The card's install control becomes the approval button after staging.
-              // A listing must never invoke that second action on the manager's behalf.
-              if (target === controls.install && controls.review) {
-                controls.review.focus();
-                return;
-              }
-              target.click();
+              openListingAction(controls, target);
             }, primary ? "btn btn-primary" : "btn btn-light"));
           }
           offer("Download ZIP", controls.download);
@@ -662,13 +666,20 @@
           grid.textContent = "";
           var term = query.value.trim().toLowerCase();
           clearFilters.hidden = !(term || (category && category.value));
-          var spot = entries.find(function (v) { return v.featured && v.compatible && !v.blocked && v.review === "approved"; });
+          var spot = entries.find(function (v) { return v.featured && v.compatible && !v.blocked && !v.withdrawn && !v.quarantined && v.review === "approved"; });
           featured.hidden = !spot || !clearFilters.hidden;
           featured.replaceChildren();
+          featuredPrimary = null;
           if (!featured.hidden) {
             var copy = element("div");
+            featuredPrimary = command(spot.installed ? "Manage extension" : "Install extension", function () {
+              var controls = listingActions.get(spot);
+              if (controls) openListingAction(controls, controls.manage || controls.install);
+            }, "btn btn-primary mr-2");
+            if (listingActions.get(spot)?.review) featuredPrimary.textContent = "Continue access review";
             copy.append(element("small", "", "FEATURED INTEGRATION"), element("h3", "", spot.displayName),
-              element("p", "", spot.description), command("View details", function () { details(spot); }, "btn btn-primary"));
+              element("p", "", spot.description), featuredPrimary,
+              command("View details", function () { details(spot); }, "btn btn-link"));
             var art = element("div", "px-art");
             art.setAttribute("aria-hidden", "true");
             art.innerHTML = '<svg viewBox="0 0 260 124" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><circle cx="194" cy="61" r="60" fill="#c6ebe1" stroke="none"/><rect x="12" y="26" width="82" height="56" rx="7" fill="white"/><path d="M46 82v12h-18v5h52v-5h-18V82M29 65l14-12 11 5 24-20M68 38h10v10M112 50h37l-8-8m8 31h-37l8 8"/><rect x="166" y="19" width="68" height="86" fill="white" rx="8"/><path d="M180 36h39M180 47h21M183 87V75m16 12V65m16 22V57" /></svg>';
@@ -747,6 +758,7 @@
                   } else {
                     condition.textContent = "Package verified";
                     controls.review = reviewAccess(result,footer,button);
+                    if (item === spot && featuredPrimary) featuredPrimary.textContent = "Continue access review";
                     controls.review.tabIndex = -1;
                     controls.review.focus();
                   }

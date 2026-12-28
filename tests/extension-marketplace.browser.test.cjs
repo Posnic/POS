@@ -113,7 +113,8 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
               category: categories[i],
               publisher: 'Example Studio',
               version: '1.2.0',
-              featured: i === 0,
+              featured: i === (window.featureIndex || 0),
+              quarantined: window.rolledBack === i,
               description: [
                 'Prepare a daily sales summary for your accounting team.',
                 'Flag products that fall below their reorder point.',
@@ -217,6 +218,9 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   const optional = page.getByRole('checkbox', { name: /Save settings/ });
   assert.equal(await optional.isChecked(), false);
   await optional.check();
+  await button('Continue access review').press('Enter');
+  await page.locator('fieldset:focus').waitFor();
+  assert.equal(await page.evaluate(() => window.posts), 2);
   await button('View details').click();
   await button('Return to access review').click();
   await page.locator('fieldset:focus').waitFor();
@@ -294,5 +298,30 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await button('Install').click();
   await page.locator('fieldset:focus').waitFor();
   assert.equal(await optional.isChecked(), false);
+  await page.evaluate(() => { window.rolledBack = 0; });
+  await button('Marketplace').click();
+  await picker.waitFor();
+  assert.equal(await button('Install extension').count(), 0);
+  assert.equal(await button('View details').count(), 0);
+  await page.evaluate(() => { window.featureIndex = 2; });
+  await button('Marketplace').click();
+  await button('Manage extension').click();
+  assert.equal(await page.getByLabel('Search installed extensions').inputValue(), 'sample.2');
+  await page.evaluate(() => { window.rolledBack = null; window.featureIndex = 0; window.withTills = false; });
+  await button('Marketplace').click();
+  await picker.waitFor();
+  await search.fill('stock');
+  await button('Clear filters').click();
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({ path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Marketplace-featured.png') });
+  const before = await page.evaluate(() => window.posts);
+  await choose(button('Install extension'));
+  await page.locator('fieldset:focus').waitFor();
+  assert.equal(await page.evaluate(() => window.lastRequest.action), 'stage');
+  await optional.check();
+  await choose(button('Continue access review'));
+  await page.locator('fieldset:focus').waitFor();
+  assert.equal(await page.evaluate(() => window.posts), before + 1);
+  assert.ok(await optional.isChecked());
   assert.deepEqual(errors, []);
 });
