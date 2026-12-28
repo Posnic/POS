@@ -84826,3 +84826,25 @@ test('mixed quote estimates after-tax discount and reconciles the saved payment,
  assert.equal(await db.collection('stocklogs').countDocuments(scope),3);
  assert.match((await ask('Gross profit today')).answer,/41\.78/);
 });
+test('explicit discount and checkout after a quote still requires tender and review',async()=>{
+ const {quote}=await mixedProfitFixture();
+ for(const [question,total] of [['How much for 2 Coke and 3 Pepsi including tax?',152.46],['How much for 3 Coke including tax?',127.44]]){
+  const first=await ask(question);
+  const chat=q=>post('ask',{question:q,conversation_id:first.conversation_id});
+  const next=await chat('Apply a 10% discount and complete the sale.');
+  assert.match(next.answer,/How will the customer pay.*10% off.*Nothing has been charged/s,next.answer);
+  assert.ok(!next.action&&!next.cash_review&&!next.proposal);
+  const review=await chat('card');
+  assert.equal(review.receipt_summary?.total,total,review.answer);
+  assert.equal(review.receipt_summary.discount_percent,10);
+  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ }
+ const chat=await quote();
+ assert.match((await chat('Apply a 110% discount and complete the sale.')).answer,/100%/);
+ const fresh=await quote();
+ await fresh('what if i give a 10% discount?');
+ const review=await fresh('sell them for cash without the discount');
+ assert.equal(review.receipt_summary?.total,169.4,review.answer);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
