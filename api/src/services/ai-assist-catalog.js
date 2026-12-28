@@ -966,13 +966,19 @@ async function itemTax(db, req, choice, defaultId) {
     if (!ObjectId.isValid(String(defaultId))) return [];
     filter._id = new ObjectId(String(defaultId));
   }
-  return db
+  const cursor = db
     .collection('grouptax')
     .find(filter, { projection: { name: 1, rate: 1, tax_fields: 1 } })
     .collation({ locale: 'en', strength: 2 })
-    .sort({ name: 1 })
-    .limit(choice ? 2 : 6)
-    .toArray();
+    .sort({ name: 1 });
+  if (choice || defaultId) return cursor.limit(2).toArray();
+  // Invalid legacy rows must not hide a valid option later in the list.
+  const options = [];
+  for await (const rate of cursor) {
+    if (usableItemTax(rate)) options.push(rate);
+    if (options.length === 6) break;
+  }
+  return options;
 }
 // These values come from the same resolved operation as the saved proposal.
 // The text answer remains available to older clients and conversation history.
@@ -1645,31 +1651,40 @@ async function propose(req, question, op) {
         ? await itemTax(db, req, op.taxChoice, result.defaultTax)
         : [];
     if (rates.length !== 1 || !usableItemTax(rates[0])) {
-      const available = (await itemTax(db, req, null)).filter(usableItemTax);
+      const available = await itemTax(db, req, null);
       const options = available.map((row) => row.name + ' (' + row.rate + '%)');
+      const price =
+        op.name +
+        ' at ' +
+        currency +
+        ' ' +
+        op.amount +
+        (op.exclusive ? ' plus tax' : ' including tax');
       const data = {
         intent: 'catalog_review',
         catalog_kind: 'create',
         conversation_id,
         pendingItemTax: op,
-        ...(conversation_id
+        ...(conversation_id && options.length
           ? { suggestions: available.slice(0, 3).map((row) => 'Tax ' + row.name) }
           : {}),
-        answer:
-          'Create ' +
-          op.name +
-          ' at ' +
-          currency +
-          ' ' +
-          op.amount +
-          (op.exclusive ? ' plus tax. ' : ' including tax. ') +
-          (op.taxChoice ? 'That rate did not identify a single outlet tax. ' : '') +
-          'Which configured tax should I use?' +
-          (options.length
-            ? ' ' + options.join(', ') + '.'
-            : ' Set up a tax rate for this outlet first.'),
+        answer: options.length
+          ? 'Create ' +
+            price +
+            '. ' +
+            (op.taxChoice ? 'That rate did not identify a single outlet tax. ' : '') +
+            'Which configured tax should I use? ' +
+            options.join(', ') +
+            '.'
+          : 'Create ' +
+            price +
+            '.\n' +
+            (require('./assist-directory').canNavigate(req.user, 'settings/taxmodule')
+              ? 'Set a rate in Tax Defaults, then '
+              : 'Ask your admin to set a default tax, then ') +
+            (conversation_id ? 'reply “Use default tax”.' : 'repeat the item request.'),
       };
-      if (!conversation_id)
+      if (!conversation_id && options.length)
         data.answer +=
           ' Repeat the item request with the rate, for example “' +
           (op.exclusive ? 'plus' : 'including') +

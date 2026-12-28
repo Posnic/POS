@@ -106,7 +106,7 @@ const reportCapabilities = {
     intent: 'distinct_buyers',
     permission: 'visitReportAllowed',
     description:
-      'Count distinct identified customers with purchases at this outlet in one calendar period. Excludes foot traffic and new registrations.',
+      'Count distinct identified customers with purchases at this outlet in one calendar period. For a named product and explicit period, list or count its buyers by recorded item name. Excludes foot traffic and new registrations.',
   },
   customerBirthdays: {
     intent: 'customer_birthdays',

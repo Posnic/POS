@@ -190,6 +190,25 @@ test('label designer is discoverable from All and Inventory only with item read 
   w.PosnicPro.userACL.item.read=false;rows=search();assert.equal(rows.length,0);
   dom.window.close();
 });
+test('Inventory logs links to the permitted ledger without falling back to the Inventory report', () => {
+  const dom = new JSDOM('<nav class="vertical-menu"><a href="#/itemreport" data-module="report" data-access="read">Inventory</a></nav>', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
+  try {
+    const w = dom.window;
+    w.PosnicPro = {userACL:{report:{read:true},branch:{write:true}},authority:{installationOwner:()=>false},local:{get:()=>null}};
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
+    const answer=w.document.createElement('div');
+    const text='Open Inventory logs. Check Inventory Logs, then open Inventory.';
+    for (const write of [true,false]) {
+      w.PosnicPro.userACL.branch.write=write;
+      answer.textContent=text;
+      w.PosnicPro.palette.linkPageMentions(answer);
+      assert.equal(answer.textContent,text);
+      assert.deepEqual([...answer.querySelectorAll('a')].map(a=>a.hash),
+        write?['#/stocklogs','#/stocklogs','#/itemreport']:['#/itemreport']);
+    }
+  } finally { dom.window.close(); }
+});
+
 test('Assist links names to permitted POS pages while preserving the exact reply text', () => {
   const dom = new JSDOM('', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
   try {
