@@ -605,6 +605,7 @@
           return item.review === "approved" ? "Approved by Posnic" :
             item.review === "unreviewed" ? "Not reviewed by Posnic" : "Posnic approval unavailable";
         }
+        var pendingPackages = 0;
         var listingActions = new Map();
         var featuredPrimary;
         function openListingAction(controls, target) {
@@ -689,6 +690,7 @@
             if (category && category.value && category.value !== item.category) return false;
             return [item.displayName, item.id, item.category, item.description, item.publisher].join(" ").toLowerCase().includes(term);
           });
+          heading.textContent = "Explore extensions (" + filtered.length + ")";
           note.textContent = !entries.length ? "No marketplace releases have been published for this shop yet." :
             !filtered.length ? "No matching extensions." :
             !clearFilters.hidden ? filtered.length + (filtered.length === 1 ? " matching extension." : " matching extensions.") :
@@ -700,6 +702,7 @@
               return;
             }
             var card = element("article", "px-listing");
+            card.setAttribute("aria-label", item.displayName);
             var top = element("div", "px-top");
             var icon = element("span", "px-icon", Array.from(item.displayName)[0].toUpperCase());
             icon.setAttribute("aria-hidden", "true");
@@ -710,8 +713,6 @@
             var trust = element("p", item.review === "approved" ? "small text-success" : "small px-warning",
               reviewLabel(item) + (item.withdrawn ? "" : !item.compatible ? " · Incompatible with this version of Posnic" : item.installedVersion ? " · Installed version " + item.installedVersion : item.installed ? " · Already in your extensions" : ""));
             if (item.quarantined) trust.append(element("span", "d-block px-warning mt-2", rollbackNotice(item)));
-            var condition = element("p", "small");
-            condition.setAttribute("role", "status");
             var footer = element("div", "px-foot");
             footer.append(command("Details", function () {details(item);}, "btn btn-link"));
             var controls = {card:card};
@@ -725,7 +726,7 @@
               });
               footer.append(controls.manage);
             }
-            card.append(top, element("p", "my-2", item.description || item.id), trust, condition, footer);
+            card.append(top, element("p", "my-2", item.description || item.id), trust, footer);
             grid.append(card);
             if (choices) {
               var choice = choices.items.find(function (v) {return v.id === item.id;});
@@ -733,15 +734,23 @@
             }
             if (!item.compatible || item.blocked) return;
             function action(download) {
+              // A ZIP download must never replace the approval instructions.
+              var condition = element("p", "small");
+              condition.setAttribute("role", "status");
+              condition.tabIndex = -1;
+              card.insertBefore(condition, footer);
               var button = document.createElement("button");
               button.className = download ? "btn btn-light mb-2" : "btn btn-primary mr-2 mb-2";
               button.textContent = download ? "Download ZIP" : "Install";
               button.onclick = async function () {
+                pendingPackages++;
                 try {
                   current();
                   tools.inert = true;
-                  query.disabled = button.disabled = true;
+                  query.disabled = true;
                   condition.textContent = "Downloading and verifying…";
+                  condition.focus({ preventScroll: true });
+                  button.disabled = true;
                   var result = await request("/installation/marketplace", {id:item.id,version:item.version,sha256:item.sha256,review:item.review,action:download?"download":"stage"});
                   current();
                   if (download) {
@@ -756,14 +765,18 @@
                     condition.textContent = "Signed ZIP verified. Download requested.";
                     button.disabled = false;
                   } else {
-                    condition.textContent = "Package verified";
-                    controls.review = reviewAccess(result,footer,button);
+                    controls.review = reviewAccess(result,footer,button,condition);
                     if (item === spot && featuredPrimary) featuredPrimary.textContent = "Continue access review";
                     controls.review.tabIndex = -1;
-                    controls.review.focus();
+                    if (document.activeElement === condition) controls.review.focus();
                   }
                 } catch (error) { condition.textContent = error.message; button.disabled=false; }
-                finally { query.disabled=false; tools.inert=false; }
+                finally {
+                  pendingPackages--;
+                  if (pendingPackages === 0) { query.disabled = false; tools.inert = false; }
+                  if (document.activeElement === condition && (download || !controls.review) && !button.disabled)
+                    button.focus({ preventScroll: true });
+                }
               };
               footer.append(button);
               return button;
@@ -1292,7 +1305,8 @@
           "The shop changed. Reopen Extensions before installing.",
         );
     }
-    function reviewAccess(staged, panel, apply) {
+    function reviewAccess(staged, panel, apply, reviewNote) {
+      reviewNote = reviewNote || note;
       if (!staged.accessReview || !Array.isArray(staged.accessReview.permissions))
         throw new Error("This package needs an access declaration. Ask its publisher for an updated package.");
       var permissionPanel = document.createElement("fieldset");
@@ -1375,13 +1389,13 @@
         changes.removedOrigins.forEach(function (origin) { changeNote(permissionPanel, "Destination removed · " + origin); });
       }
       panel.insertBefore(permissionPanel, apply);
-      note.textContent =
+      reviewNote.textContent =
         (staged.archiveReview ? "Package signature verified for " : "Verified: ") +
         staged.id +
         " · " +
         staged.version +
         ". Apply this version to the current shop on the next restart?";
-      if (staged.recovery) note.textContent = "Restore " + staged.id + " " + staged.version + " on restart? The replaced version will be blocked. Disabled extensions stay disabled.";
+      if (staged.recovery) reviewNote.textContent = "Restore " + staged.id + " " + staged.version + " on restart? The replaced version will be blocked. Disabled extensions stay disabled.";
       apply.textContent = staged.recovery ? "Restore on next restart" : "Apply on next restart";
       var withdraw;
       var inventory;
@@ -1430,12 +1444,12 @@
               sharedPlan: staged.shared.plan, expectedRevision: revision
             });
             current();
-            note.textContent = "Branch approval withdrawn. Review the package again to approve it.";
+            reviewNote.textContent = "Branch approval withdrawn. Review the package again to approve it.";
             apply.disabled = true;
             renderImpact(false);
             withdraw.remove();
           } catch (error) {
-            note.textContent = error.message;
+            reviewNote.textContent = error.message;
             withdraw.disabled = false;
           }
         };
@@ -1443,12 +1457,12 @@
       }
       if (staged.shared) {
         renderImpact(staged.shared.approved);
-        note.textContent = staged.id + " " + staged.version + " runs on a shared host. " +
+        reviewNote.textContent = staged.id + " " + staged.version + " runs on a shared host. " +
           staged.shared.count + " branches must approve this exact release within 24 hours. " +
           "You are approving only " + staged.shared.branch + ". The last approval queues the update for restart.";
         apply.textContent = "Approve for this branch";
         if (staged.recovery) {
-          note.textContent = "Each branch must approve the rollback separately.";
+          reviewNote.textContent = "Each branch must approve the rollback separately.";
           var warning = document.createElement("div");
           warning.className = "alert alert-warning mt-3";
           var summary = document.createElement("strong");
@@ -1486,7 +1500,7 @@
           });
           if (activation && activation.waiting && staged.shared) {
             current();
-            note.textContent = "Approved for " + staged.shared.branch + ". Waiting for " + activation.waiting +
+            reviewNote.textContent = "Approved for " + staged.shared.branch + ". Waiting for " + activation.waiting +
               (activation.waiting === 1 ? " more branch approval." : " more branch approvals.") + " The installed version is unchanged.";
             renderImpact(true);
             offerWithdrawal(staged.accessRevision + 1);
@@ -1494,7 +1508,7 @@
           }
           if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
         } catch (error) {
-          note.textContent = error.message;
+          reviewNote.textContent = error.message;
           apply.disabled = false;
         }
       };
@@ -1621,6 +1635,7 @@
       } catch (_) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); /* No extension navigation when the authorised list is unavailable. */ }
     },
     showDataTablePage: async function (selectedTab, assignmentNotice, recoveryId) {
+      var focusView = document.activeElement?.matches('#extensions_content .nav-tabs button');
       var run = show("Extensions");
       var branch = String(PosnicPro.local.get("branch_id_set") || "");
       try {
@@ -1653,6 +1668,8 @@
         if (data.canManage) tab("Install or update", "installation", installing);
         if (data.canManage) tab("Recovery", "recovery", recovery);
         content.append(tabs);
+        if (focusView && document.activeElement === document.body)
+          tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
         if (data.safeReason) {
           var paused = document.createElement("div");
           paused.id = "extensions_safe_notice";

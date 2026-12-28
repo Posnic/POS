@@ -81,6 +81,15 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
             const input = JSON.parse(p.data);
             window.lastRequest = input;
             if (input.action === 'download') return done({ zip: btoa('synthetic') });
+            if (window.holdReviews) {
+              window.holdReviews[input.id] = () => done({
+                id: input.id,
+                version: input.version,
+                shared: { count: 2, branch: 'West Market', plan: 'shared' },
+                accessReview: { permissions: [] },
+              });
+              return;
+            }
             return done({
               id: input.id,
               version: input.version,
@@ -323,5 +332,39 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   await page.locator('fieldset:focus').waitFor();
   assert.equal(await page.evaluate(() => window.posts), before + 1);
   assert.ok(await optional.isChecked());
+  // Delayed results must stay with their own cards through keyboard navigation
+  // and filtering. Completing an earlier request must not steal the next review.
+  await button('Marketplace').press('Enter');
+  await picker.waitFor();
+  await page.evaluate(() => { window.holdReviews = {}; });
+  const stock = page.locator('article').filter({ hasText: 'Stock Alerts' });
+  await ledger.getByRole('button', { name: 'Install', exact: true }).press('Enter');
+  await stock.getByRole('button', { name: 'Install', exact: true }).press('Enter');
+  await page.evaluate(() => window.holdReviews['sample.0']());
+  await ledger.getByText(/2 branches must approve/).waitFor();
+  assert.equal(await search.isDisabled(), true);
+  assert.equal(await ledger.locator('fieldset:focus').count(), 0);
+  await page.evaluate(() => window.holdReviews['sample.1']());
+  await stock.locator('fieldset:focus').waitFor();
+  assert.equal(await search.isDisabled(), false);
+  await search.fill('stock alerts');
+  await stock.getByText(/sample.1 .*2 branches must approve/).waitFor();
+  await page.getByText('1 matching extension.', { exact: true }).waitFor();
+  await search.fill('daily');
+  await ledger.getByText(/sample.0 .*2 branches must approve/).waitFor();
+  assert.equal(await page.getByRole('article', { name: 'Daily Ledger' }).count(), 1);
+  await page.evaluate(() => { window.failure = true; });
+  await button('Download ZIP').press('Enter');
+  await ledger.locator('button:focus').waitFor();
+  assert.ok(await button('Download ZIP').evaluate((node) => node === document.activeElement));
+  await ledger.getByText(/sample.0 .*2 branches must approve/).waitFor();
+  await page.evaluate(() => { window.failure = false; });
+  await button('Clear filters').click();
+  await page.getByRole('heading', { name: 'Explore extensions (12)' }).waitFor();
+  await button('Marketplace').press('Enter');
+  await picker.waitFor();
+  assert.ok(await button('Marketplace').evaluate((node) => node === document.activeElement));
+  await page.keyboard.press('Tab');
+  assert.ok(await button('Your extensions (1)').evaluate((node) => node === document.activeElement));
   assert.deepEqual(errors, []);
 });
