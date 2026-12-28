@@ -124,9 +124,59 @@ function branchDirections(topic) {
     return 'branch address guide';
 }
 
+// General checkout instructions only. Keep identified bills, vendor payments
+// and commands in their own lookup, payment and printing workflows.
+function checkoutDirections(topic) {
+  if (
+    /\d/.test(topic) ||
+    !/^(?:how|where|can i|could i|is it possible|i received)\b/.test(topic) ||
+    /\b(?:purchase|supplier|vendor|number|named|reference|id|email|send|discount|tax|printer offline|refund|return|previous|last|yesterday|today|online|wallet|report|split|credit note)\b/.test(
+      topic
+    )
+  )
+    return null;
+  if (/\b(?:bill|invoice|receipt|sale)\b/.test(topic)) {
+    if (
+      /\b(?:paper size|size of (?:the )?(?:(?:invoice|receipt) )?paper|paper width)\b/.test(
+        topic
+      ) &&
+      /\b(?:change|set|adjust|choose|select|configure)\b/.test(topic)
+    )
+      return 'receipt paper format';
+    if (
+      /\b(?:printout|print|reprint|printed copy)\b/.test(topic) &&
+      !/\b(?:cannot|not|failed|unable|twice|blank|faded|issue|problem)\b/.test(topic)
+    ) {
+      if (/\b(?:parked|held|on hold)\b/.test(topic)) return 'parked receipt guidance';
+      if (/\b(?:settled|paid|completed)\b/.test(topic)) return 'paid receipt guidance';
+    }
+    if (
+      /\b(?:create|make|issue|save|complete)\b/.test(topic) &&
+      /\b(?:without (?:selecting |choosing |adding )?(?:a )?customer|no customer (?:is )?(?:chosen|selected))\b/.test(
+        topic
+      )
+    )
+      return 'walk in billing';
+  }
+  if (
+    /\b(?:where|how)\b/.test(topic) &&
+    /\bchange\b/.test(topic) &&
+    /\b(?:more cash|cash back|change due|cash change|overpaid in cash)\b/.test(topic)
+  )
+    return 'cash change directions';
+  if (
+    /^how (?:to|(?:do|can|should) (?:i|we)) (?:take|accept|process|record|enter) (?:a )?partial payments?(?: (?:on|for) (?:a |an )?(?:sale|bill|invoice))?$/.test(
+      topic
+    )
+  )
+    return 'partial sale payment';
+  return null;
+}
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
+  const checkout = checkoutDirections(topic);
+  if (checkout) return checkout;
   const task = topic.replace(
     /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can|should) (?:i|we))|(?:in )?which (?:section|page|screen) (?:do|can) (?:i|we)) /,
     ''
