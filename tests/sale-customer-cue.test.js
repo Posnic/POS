@@ -30,3 +30,12 @@ test('no misleading distinction for shared endings or short numbers', async () =
   }
   assert.equal(customerPhoneCue({ ...person, name: '' }), '\u2066•••• 0189\u2069');
 });
+
+test('page neighbours only affect the matching customer and never identify a shared phone', async () => {
+  const { customerPhoneCue, customerMatch } = await picker;
+  assert.equal(customerPhoneCue({ ...person, nameMatch: 'phone' }), '\u2066•••• 0189\u2069');
+  assert.equal(customerPhoneCue({ ...person, nameMatch: 'check' }), '');
+  assert.equal(customerMatch(person, [{ ...person, id: 'b' }]), 'check');
+  assert.equal(customerMatch(person, [{ ...person, id: 'b', name: 'Another' }]), '');
+  assert.equal(customerMatch({ ...person, phone: '' }, [{ ...person, id: 'b' }]), 'check');
+});

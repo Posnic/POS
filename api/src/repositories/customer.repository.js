@@ -146,13 +146,26 @@ class CustomerRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
 
     if (options.picker) {
+      // One extra row before and after the visible window identifies
+      // names split by pagination. Neither neighbour leaves the repository.
+      const before = page > 1 ? 1 : 0;
       const rows = await collection
         .find(query, { projection: { name: 1, phone: 1 } })
         .sort({ name: 1, _id: 1 })
-        .skip((page - 1) * limit)
-        .limit(limit + 1)
+        .skip((page - 1) * limit - before)
+        .limit(limit + before + 1)
         .toArray();
-      return { data: rows.slice(0, limit), more: rows.length > limit };
+      const visible = rows.slice(before, before + limit);
+      const name = row => String(row.name || '').trim().replace(/\s+/gu, ' ').normalize().toLowerCase();
+      const tail = row => Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, '')).slice(-4).join('');
+      const neighbours = [before && rows[0], rows[before + limit]].filter(Boolean);
+      const data = visible.map(row => {
+        const peers = neighbours.filter(other => name(row) && name(other) === name(row));
+        if (!peers.length) return row;
+        const ambiguous = peers.some(other => tail(other) === tail(row));
+        return { ...row, nameMatch: ambiguous ? 'check' : 'phone' };
+      });
+      return { data, more: rows.length > before + limit };
     }
 
     const [customers, total] = await Promise.all([

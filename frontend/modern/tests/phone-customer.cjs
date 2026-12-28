@@ -7,7 +7,7 @@ module.exports=async(page,db,snap,desktop=false,namesakes=process.argv.includes(
     const customers=db.collection('customers'),sales=db.collection('sales');
     const phone='2025550189';
     const scope={branch_id:branch._id,license:branch.license};
-    const name=namesakes?'Willow Lee':'';
+    const name=namesakes?'QA Willow Lee':'';
     const record={...scope,name,phone,demo_pack:'training',status:'active'};
     assert.equal(await customers.countDocuments({...scope,phone}),0);
     const initial=await page.$eval('.layout-choice',el=>el.value);
@@ -17,7 +17,8 @@ module.exports=async(page,db,snap,desktop=false,namesakes=process.argv.includes(
     const other={...record,phone:'2025550148'};
     if(namesakes)assert.equal(await customers.countDocuments({...scope,name}),0);
     const first=namesakes && await customers.insertOne(other);
-    const {insertedId}=await customers.insertOne(record);
+    const {insertedId}=await customers.insertOne({...record});
+    const extra=[];
     const linked={...scope,customer_id:{$in:[insertedId,String(insertedId)]}};
     let added=false,screen;
     try{
@@ -56,6 +57,45 @@ module.exports=async(page,db,snap,desktop=false,namesakes=process.argv.includes(
         const guest=await page.$eval(choose,el=>el.textContent);
         await page.click(choose);
         await wait(input);
+        if(namesakes){
+            // Split this pair across the 12th/13th positions and put two
+            // indistinguishable people under a separate household search.
+            const fixtures=Array.from({length:11},(_,i)=>({...record,name:'QA Willow '+i,phone:''}));
+            for(const key of ['a','b'])fixtures.push({...record,name:'QA Household',phone:'2025550171',
+                email:'qa-household-'+key+'@example.invalid'});
+            const created=await customers.insertMany(fixtures);
+            extra.push(...Object.values(created.insertedIds));
+            const query=async term=>{
+                await page.focus(input);
+                await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+                await page.keyboard.sendCharacter(term);
+            };
+            await query('QA Willow');
+            await page.waitForSelector('#customer-picker [aria-keyshortcuts=PageDown]',{visible:true,timeout:8000});
+            await press('PageDown');
+            await wait('#customer-picker .customer-result:focus');
+            assert.equal(await page.$eval('#customer-picker .customer-result:focus bdi:last-child',el=>el.textContent),phone);
+            await press('Enter');
+            await page.waitForSelector('#customer-picker',{hidden:true,timeout:5000});
+            await snap('park-code');
+            assert.ok((await page.$eval(choose,el=>el.textContent)).includes('0189'),'page boundary lost cue');
+            await page.click(choose);
+            await query('QA Household');
+            await page.waitForFunction(()=>document.querySelectorAll('#customer-picker .customer-result').length===2);
+            await snap('cash-diff');
+            assert.ok(await page.$('#customer-ambiguity:not([hidden])'));
+            await press('Enter');
+            assert.ok(await page.$eval('#customer-picker',el=>el.open));
+            await query('qa-household-b@example.invalid');
+            await page.waitForFunction(()=>document.querySelectorAll('#customer-picker .customer-result').length===1);
+            assert.ok(await page.$('#customer-ambiguity[hidden]'));
+            assert.ok(!await page.$eval('#customer-picker div',el=>el.textContent.includes('@example.invalid')));
+            await press('Enter');
+            await page.waitForSelector('#customer-picker',{hidden:true,timeout:5000});
+            assert.equal(await page.$eval(choose,el=>el.previousElementSibling.value),String(extra.at(-1)));
+            await page.click(choose);
+            await wait(input);
+        }
         await page.keyboard.sendCharacter(name || phone);
         await wait('#customer-picker .customer-result');
         if(namesakes){
@@ -147,6 +187,7 @@ module.exports=async(page,db,snap,desktop=false,namesakes=process.argv.includes(
                 assert.equal((await customers.deleteOne({...record,_id:insertedId})).deletedCount,1);
                 assert.equal(await customers.countDocuments({_id:insertedId}),0);
                 if(namesakes)assert.equal((await customers.deleteOne({...other,_id:first.insertedId})).deletedCount,1);
+                for(const id of extra)assert.equal((await customers.deleteOne({...scope,_id:id,demo_pack:'training'})).deletedCount,1);
                 console.log('Temporary customer fixture removed');
             }
         }

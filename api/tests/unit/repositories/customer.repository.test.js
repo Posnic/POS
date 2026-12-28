@@ -385,12 +385,41 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
   // ── search ────────────────────────────────────────────────────────────────
 
   describe('search', () => {
+    test('signals a page boundary match without returning the adjacent customer', async () => {
+      const rows = [
+        { name: 'Lee', phone: '11110189' },
+        { name: 'Lee', phone: '22220189' },
+        { name: 'Sam', phone: '33330148' },
+        { name: 'Sam', phone: '44440189' },
+      ];
+      const cursor = {
+        sort: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        toArray: jest.fn().mockResolvedValue(rows),
+      };
+      mockCollection.find.mockReturnValueOnce(cursor);
+      const result = await repository.search('', { picker: true, page: 2, limit: 2 });
+      expect(result).toEqual({
+        data: [{ ...rows[1], nameMatch: 'check' }, { ...rows[2], nameMatch: 'phone' }],
+        more: true,
+      });
+      expect(mockCollection.find).toHaveBeenCalledTimes(1);
+      expect(mockCollection.countDocuments).not.toHaveBeenCalled();
+      expect(rows[1]).not.toHaveProperty('nameMatch');
+      cursor.toArray.mockResolvedValueOnce(rows.slice(2));
+      mockCollection.find.mockReturnValueOnce(cursor);
+      expect(await repository.search('', { picker: true, page: 3, limit: 2 })).toEqual({
+        data: [{ ...rows[3], nameMatch: 'phone' }], more: false,
+      });
+    });
+
     test('picker uses stable pages without counting or fetching private fields', async () => {
       const cursor = {
         sort: jest.fn().mockReturnThis(),
         skip: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        toArray: jest.fn().mockResolvedValue([1, 2, 3]),
+        toArray: jest.fn().mockResolvedValue([0, 1, 2, 3]),
       };
       mockCollection.find.mockReturnValueOnce(cursor);
       const result = await repository.search('', { picker: true, page: 2, limit: 2 });
@@ -399,8 +428,8 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
         { projection: { name: 1, phone: 1 } }
       );
       expect(cursor.sort).toHaveBeenCalledWith({ name: 1, _id: 1 });
-      expect(cursor.skip).toHaveBeenCalledWith(2);
-      expect(cursor.limit).toHaveBeenCalledWith(3);
+      expect(cursor.skip).toHaveBeenCalledWith(1);
+      expect(cursor.limit).toHaveBeenCalledWith(4);
       expect(result).toEqual({ data: [1, 2], more: true });
       expect(mockCollection.countDocuments).not.toHaveBeenCalled();
       mockCollection.find.mockReturnValueOnce(cursor);

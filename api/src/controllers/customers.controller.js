@@ -589,8 +589,9 @@ class CustomerController extends BaseController {
       });
       if (!result.status) return this.sendError(res, result.message, 400, null);
       return res.json({
-        suggestions: result.data.data.map(({ _id, name, phone }) => ({
+        suggestions: result.data.data.map(({ _id, name, phone, nameMatch }) => ({
           id: String(_id), name: name || '', phone: phone || '',
+          ...(['check', 'phone'].includes(nameMatch) ? { nameMatch } : {}),
         })),
         more: result.data.more,
       });

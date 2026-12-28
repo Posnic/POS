@@ -68,10 +68,10 @@ exports.exercise=async(page,snap,desktop=false)=>{
             if(bulgarian)assert.equal(labels[0],'bg');
             if(labels[0]==='ar'||bulgarian){
                 const pack=bulgarian?require('../../../languages/bg.json'):require('../../../languages/ar.json');
-                assert.deepEqual(labels.slice(1),[pack.lang_search_customers,pack.lang_name_or_phone_number,'ltr']);
+                assert.deepEqual(labels.slice(1),[pack.lang_search_customers,[pack.lang_name_title,pack.lang_phone_title,pack.lang_email_title].join(' · '),'ltr']);
                 assert.equal(await page.$eval(results+' .customer-search-error',el=>el.textContent),
                     pack.lang_search_failed || pack.lang_failed_to_load_details);
-            }else assert.deepEqual(labels.slice(1),['Search customers','Name or phone number','ltr']);
+            }else assert.deepEqual(labels.slice(1),['Search customers','Name · Phone · Email','ltr']);
             await snap(layout+'-review');
             console.log('Picker recovery',layout,await page.$eval(results,el=>el.innerText));
             assert.equal(await page.$$eval(results+' button',buttons=>buttons.length),1);

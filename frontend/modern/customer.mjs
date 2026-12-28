@@ -1,21 +1,24 @@
 import { customerLabels } from './layout.labels.mjs';
 
-// Only distinguish people in the cashier's current result set. No extra
-// lookup, no phone stored on the customer or appended to a receipt name.
+const nameKey = row => String(row.name || '').trim().replace(/\s+/gu, ' ').normalize().toLowerCase();
+const digits = row => Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, ''));
+
+// The optional flag accounts for the previous and next page without
+// sending their customer data. Older servers still work within a page.
+export function customerMatch(person, matches = []) {
+    const name = nameKey(person);
+    const peers = matches.filter(row => row.id !== person.id && nameKey(row) === name);
+    if (!peers.length && !person.nameMatch) return '';
+    const phone = digits(person);
+    if (person.nameMatch === 'check' || phone.length <= 4 ||
+        peers.some(row => digits(row).slice(-4).join('') === phone.slice(-4).join(''))) return 'check';
+    return 'phone';
+}
+
 export function customerPhoneCue(person, matches = []) {
-    const key = row => String(row.name || '').trim().replace(/\s+/gu, ' ').normalize().toLowerCase();
-    const ending = row => {
-        const digits = Array.from(String(row.phone || '').replace(/[^\p{Decimal_Number}]/gu, ''));
-        return digits.length > 4 ? digits.slice(-4).join('') : '';
-    };
-    const suffix = ending(person);
-    if (!suffix) return '';
-    const name = key(person);
-    if (name) {
-        const peers = matches.filter(other => other.id !== person.id && key(other) === name);
-        if (!peers.length || peers.some(other => ending(other) === suffix)) return '';
-    }
-    return '\u2066•••• ' + suffix + '\u2069';
+    const phone = digits(person);
+    if (phone.length <= 4 || (nameKey(person) && customerMatch(person, matches) !== 'phone')) return '';
+    return '\u2066•••• ' + phone.slice(-4).join('') + '\u2069';
 }
 
 const optionalFields = ['phone','email','date_of_birth','address','city'];

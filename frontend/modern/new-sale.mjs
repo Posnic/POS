@@ -16,7 +16,7 @@ import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
 import { discountGuidance, lineDiscountText, lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
-import { customerPhoneCue, mountCustomer } from './customer.mjs';
+import { customerMatch, customerPhoneCue, mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
@@ -131,6 +131,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
       <dialog id="customer-picker" aria-labelledby="find-title">
         <h2 id="find-title"></h2>
         <label><span></span><input type="search" autocomplete="off" dir="auto"></label>
+        <p id="customer-ambiguity" role="status" hidden></p>
         <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
       </dialog>
       <dialog id="cash" aria-labelledby="cash-title">
@@ -177,7 +178,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     get('#barcode-title').textContent = t('lang_choose_product_for_this_barcode', 'Choose a product for this barcode');
     get('#barcode-code span').textContent = t('lang_barcode_title', 'Barcode');
     get('#find-title').textContent = t('lang_search_customers', 'Search customers');
-    get('#customer-picker label span').textContent = t('lang_name_or_phone_number', 'Name or phone number');
+    get('#customer-picker label span').textContent = [t('lang_name_title', 'Name'), t('lang_phone_title', 'Phone'), t('lang_email_title', 'Email')].join(' · ');
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
     get('.customer-label').textContent = t('lang_customer', 'Customer');
@@ -474,6 +475,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         customer.hidden = true;
         customer.after(trigger);
         const input = get('#customer-picker input'), results = get('#customer-picker div');
+        const help=get('#customer-ambiguity');
+        const hint=t('lang_customer_match_hint','Similar matches. Type an email address to narrow the list.');
         let timer, generation = 0, lookupNow, pendingCustomer, acceptCustomer;
         const edit=get('#edit-sale-customer');
         if (createCustomer && Array.isArray(customerFields)){
@@ -509,6 +512,9 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             clearTimeout(timer);
             lookupNow=undefined;
             pendingCustomer=acceptCustomer=false;
+            help.hidden=true;
+            help.textContent='';
+            input.removeAttribute('aria-describedby');
             generation++;
             results.replaceChildren();
         }
@@ -588,6 +594,11 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         !(String(person.name || '').trim() || String(person.phone || '').trim())
                     )) throw new Error('Invalid customer lookup response');
                     const rows=document.createDocumentFragment();
+                    if(matches.some(person=>customerMatch(person,matches)==='check')){
+                        help.hidden=false;
+                        help.textContent=hint;
+                        input.setAttribute('aria-describedby',help.id);
+                    }
                     function pageButton(label,destination) {
                         const control=button(label,label,()=>{
                             input.focus();
