@@ -59,6 +59,16 @@ function failed(s) {
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 0);
 }
+test('cash received on a prior shift bill does not become another sale', () => {
+  const s = screen();
+  s.registers.cashReportRegister('till');
+  respond(s, data({opening_float:100,billedTotal:0,paymentTally:{Cash:140}}));
+  loaded(s);
+  assert.equal(s.$('#register_total_sales').text(),'0.00');
+  assert.equal(s.$('#payment_receive').text(),'40.00');
+  s.dom.window.close();
+});
+
 test('invoice collections reconcile as receipts without counting another sale', () => {
   const s = screen();
   s.registers.cashReportRegister('till');

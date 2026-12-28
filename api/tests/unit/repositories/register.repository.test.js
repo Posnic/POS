@@ -590,6 +590,26 @@ describe('RegisterRepository', () => {
       expect(r.data.over_short).toBe(-10);
     });
 
+    test('a later partial payment carries the old bill once and counts only the price change', () => {
+      const { reconciliation, rangeSummary } = require('../../../src/helpers/register-tally');
+      const first = { opening_float: 0, register_sales: [
+        { sales_id: FAKE_ID, register_paymentmode: 'Pending', register_amount: 40 },
+      ] };
+      const next = { opening_float: 0, register_sales: [
+        { sales_id: String(FAKE_ID), register_paymentmode: 'Cash', register_amount: 15,
+          prior_register_total: 40, register_pending: 27 },
+      ] };
+      expect(reconciliation(next)).toMatchObject({ total: 2, received: 15, previouslyBilled: 40 });
+      for (const shifts of [[first, next], [next, first], [next]]) {
+        const report = rangeSummary(shifts);
+        expect(report.common_details.billedTotal).toBe(shifts.length === 2 ? 42 : 2);
+        expect(report.sale_details).toEqual(expect.arrayContaining([
+          { payment_mode: 'Cash', sale_total: 15 },
+          { payment_mode: 'Pending', sale_total: 27 },
+        ]));
+      }
+    });
+
     test('partial cash and unpaid bills retain the full sale value through close and reprint', async () => {
       const { reconciliation, rangeSummary } = require('../../../src/helpers/register-tally');
       const session = {

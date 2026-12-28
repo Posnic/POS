@@ -336,9 +336,10 @@ async function keyboardSale(req, res, next, operation) {
         refunds: summary.refunds,
         net: summary.net,
         collections: summary.collections || 0,
+        previouslyBilled: summary.previouslyBilled || 0,
         outstanding: fromMinor(
           toMinor(summary.total, money) - toMinor(summary.net, money) +
-            toMinor(summary.collections || 0, money),
+            toMinor(summary.collections || 0, money) + toMinor(summary.previouslyBilled || 0, money),
           money
         ),
         invoiceOnly: !summary.transactions && summary.collections > 0,

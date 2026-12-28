@@ -1210,6 +1210,17 @@ test('a delayed payment replaces pending once or posts to the next shift after c
       const original = await tills.findOne({ _id: source });
       assert.equal(original.closing_expected, 100);
       assert.deepEqual(original.register_sales, [pending]);
+      const { reconciliation, rangeSummary } = require('../src/helpers/register-tally');
+      assert.equal(reconciliation(original).total, 7);
+      assert.equal(reconciliation(saved).total, 0);
+      assert.equal(reconciliation(saved).received, 7);
+      const combined = rangeSummary([original, saved]);
+      assert.equal(combined.common_details.billedTotal, 7);
+      assert.equal(combined.sale_details.find(row => row.payment_mode === 'Pending').sale_total, 0);
+      assert.equal(combined.sale_details.find(row => row.payment_mode === 'Cash').sale_total, 7);
+    } else {
+      assert.equal(require('../src/helpers/register-tally').reconciliation(saved).total, 7);
+      assert.equal(saved.register_sales[0].prior_register_total, undefined);
     }
   }
 });

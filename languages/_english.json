@@ -6245,5 +6245,6 @@
   "lang_modern_partial": "Confirm partial payment",
   "lang_modern_record_unpaid": "Record unpaid sale",
   "lang_modern_credit_changed": "Customer credit changed. Review the payment again.",
-  "lang_retail_short": "Not enough stock. Reduce the quantity and check any cash received."
+  "lang_retail_short": "Not enough stock. Reduce the quantity and check any cash received.",
+  "lang_register_previously_billed": "Billed on an earlier shift"
 }

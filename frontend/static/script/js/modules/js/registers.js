@@ -636,7 +636,7 @@ PosnicPro.registers = {
                 var collections = (data.invoice_collections || []).reduce(function (sum, row) {
                     return sum + money(row.amount);
                 }, 0);
-                var total_saleAmount = total_amount + total_pending_sum - collections;
+                var total_saleAmount = data.billedTotal ?? (total_amount + total_pending_sum - collections);
                 $('#register_total_sales').html(total_saleAmount.toFixed(digits));
                 var payment_receive_sum = parseFloat(total_amount + return_sum);
                 $('#payment_receive').text(payment_receive_sum.toFixed(digits));

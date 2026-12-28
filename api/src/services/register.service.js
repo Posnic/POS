@@ -174,7 +174,7 @@ class RegisterService {
           pendingtotal,
           refund,
           count,
-          total,
+          total: commonDetails.billedTotal ?? total,
           register_report_cash,
           register_report_Cheque,
           register_report_CreditCard,

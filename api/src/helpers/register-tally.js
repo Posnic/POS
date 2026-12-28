@@ -110,6 +110,7 @@ function reconciliation(session) {
     0
   );
   const sales = session.register_sales || [];
+  const prior = sales.reduce((sum, sale) => sum + units(sale.prior_register_total ?? 0), 0);
   const refunds = sales.reduce((sum, sale) => sum + units(sale.registerItems_return_total ?? 0), 0);
   return {
     rows,
@@ -119,7 +120,8 @@ function reconciliation(session) {
     net: major(net),
     received: major(net + refunds),
     refunds: major(refunds),
-    total: major(net + pending - collections),
+    total: major(net + pending - collections - prior),
+    ...(prior ? { previouslyBilled: major(prior) } : {}),
     ...(collections ? { collections: major(collections) } : {}),
     transactions: sales.length,
   };
@@ -151,8 +153,18 @@ function rangeSummary(sessions) {
     cashIn = 0,
     cashOut = 0,
     collections = 0,
+    billed = 0,
     transactions = 0,
     refunds = 0;
+  // An earlier shift keeps its original pending line for reprints. In
+  // a range containing both shifts, count only the remaining balance.
+  const settled = new Set();
+  for (const session of sessions) {
+    for (const entry of session.register_sales || []) {
+      const id = entry.sales_id || entry.sale_id;
+      if (id && entry.prior_register_total != null) settled.add(String(id));
+    }
+  }
   const amounts = new Map();
   const add = (method, value) => amounts.set(method, (amounts.get(method) ?? 0) + value);
   for (const session of sessions) {
@@ -174,12 +186,22 @@ function rangeSummary(sessions) {
     transactions += summary.transactions;
     for (const row of summary.rows) add(row.method, units(row.expected));
     collections += units(summary.collections || 0);
-    add('pending', units(summary.total) - units(summary.net) + units(summary.collections || 0));
+    billed += units(summary.total);
+    let pending = units(summary.total) - units(summary.net) + units(summary.collections || 0) +
+      units(summary.previouslyBilled || 0);
+    if (settled.size) {
+      for (const row of session.register_sales || []) {
+        if (row.register_paymentmode === 'Pending' && settled.has(String(row.sales_id || row.sale_id)))
+          pending -= units(row.register_amount);
+      }
+    }
+    add('pending', pending);
   }
   add('cash', -opening - cashIn + cashOut);
   const labels = { cash: 'Cash', card: 'CreditCard', cheque: 'Cheque', pending: 'Pending' };
   return {
     common_details: {
+      billedTotal: major(billed),
       opening_float: major(opening),
       expected_cash: major(expected),
       counted_amount: counted === null ? null : major(counted),

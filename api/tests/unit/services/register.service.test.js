@@ -647,6 +647,15 @@ describe('RegisterService', () => {
       expect(result.data.calculated.total).toBe(2400);
     });
 
+    test('a payment on an earlier shift bill is received without billing twice', async () => {
+      const result = makeReportDetailsResult();
+      result.data.common_details[0].billedTotal = 0;
+      result.data.sale_details = [{ payment_mode: 'Cash', sale_total: 40 }];
+      repo.getRegisterReportDetailsPage.mockResolvedValue(result);
+      const report = await service.getRegisterReportPdfDetails(INPUT_DATA);
+      expect(report.data.calculated).toMatchObject({ total: 0, recive_payement: 40, netsale: 40 });
+    });
+
     test('sums refund (return_total) across all sale_details rows', async () => {
       // return_totals: 50+0+0+0 = 50
       repo.getRegisterReportDetailsPage.mockResolvedValue(makeReportDetailsResult());

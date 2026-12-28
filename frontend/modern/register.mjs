@@ -135,7 +135,7 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
             // A coincidental match in totals never establishes tender type.
             const invoices=data.invoiceOnly && data.collections===data.received && !data.refunds;
             const cashOnly=data.cashOnly && data.cashNet===data.received && !data.refunds;
-            const cashSales=cashOnly && !data.collections && data.total===data.received;
+            const cashSales=cashOnly && !data.previouslyBilled && !data.collections && data.total===data.received;
             if(!cashOnly && (data.cashNet || data.received || data.refunds))
                 row('cash',t('lang_netrecpt','Net Receipts')+' · '+t('lang_cash','Cash'),data.cashNet);
             if(data.cashIn)row('in',t('lang_cash_in_title','Cash In'),data.cashIn);
@@ -153,6 +153,8 @@ export function shiftSummary(root,{on,readShift,t,money,shop,registerName,signal
                 row('refunds',t('lang_refund','Refunds'),data.refunds);
                 row('net',t('lang_netrecpt','Net Receipts'),data.net);
             }
+            if(data.previouslyBilled>0)
+                row('earlier',t('lang_register_previously_billed','Billed on an earlier shift'),data.previouslyBilled);
             if(data.outstanding>0)row('pending',t('lang_balance_due_2','Balance due'),data.outstanding);
             row('sales',cashSales?t('lang_cash_sales','Cash sales'):t('lang_total_sales','Total sales'),data.total);
             rows.hidden=false;

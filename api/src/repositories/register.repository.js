@@ -1314,6 +1314,7 @@ class RegisterRepository {
 
       const simplifiedDoc = BaseModel.simplifyFields(document, { timeZone: this.model.timeZone });
       simplifiedDoc.paymentTally = paymentTally;
+      simplifiedDoc.billedTotal = reconciliation(document).total;
       if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
 
       // Add register_id to response for frontend use
@@ -1937,7 +1938,7 @@ class RegisterRepository {
           license: licenseId,
           register_status: replace ? REGISTER_STATUS.OPENED : REGISTER_STATUS.CLOSED,
         },
-        { projection: { register_sales: 1 } }
+        { projection: { register_sales: 1, currencyCode: 1, currencyDigits: 1 } }
       );
       const rows = origin?.register_sales?.filter(
         (row) => sale.equals(row.sales_id) || sale.equals(row.sale_id)
@@ -1947,6 +1948,25 @@ class RegisterRepository {
           new Error('Check the original register and pending order before collecting payment.'),
           { statusCode: 409 }
         );
+      if (!replace) {
+        // Keep the closed shift immutable. Carry the amount it already billed
+        // through the recovery lock, so the receiving shift posts only the
+        // change in sales value, even when a reply is lost after sale save.
+        const original = rows[0].register_amount;
+        const source = snapshot(origin);
+        const target = await collection.findOne(scope, {
+          projection: { currencyCode: 1, currencyDigits: 1 },
+        });
+        const money = snapshot(target || {});
+        if (
+          !target || money.currencyCode !== source.currencyCode ||
+          money.currencyDigits !== source.currencyDigits ||
+          !['number', 'string'].includes(typeof original) || toMinor(original, source) < 0
+        ) throw Object.assign(new Error('Check the original register amount and currency.'), {
+          statusCode: 409,
+        });
+        entry = { ...entry, prior_register_total: fromMinor(toMinor(original, source), source) };
+      }
     }
     const attempt = new ObjectId().toHexString();
     if (stock)
