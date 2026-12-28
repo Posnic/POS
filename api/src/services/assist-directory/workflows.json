@@ -500,6 +500,20 @@
     "guide": "Open Suppliers and choose Add Supplier. Enter the supplier details, complete the required fields shown on the form, and save."
   },
   {
+    "page": "quickreport",
+    "view": "modules/dailyReport.html",
+    "aliases": ["day end export"],
+    "helpTerms": [
+      ["day end", "dayend", "end of day", "daily sales"],
+      ["download", "export", "save", "get"],
+      ["pdf", "csv", "excel", "xlsx", "export"]
+    ],
+    "contextWords": ["report", "summary", "sales", "as", "to", "file", "in", "format", "my", "our", "copy", "of"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for report access to export the Day-End Summary.",
+    "guide": "Open Reports → Sales → Day-End. Choose the date and select Apply.\nSelect Export, then PDF, CSV or Excel."
+  },
+  {
     "page": "salereport",
     "directions": "Open Sales Report. Use Filter to choose the branch and date range.",
     "view": "modules/salesReport.html",

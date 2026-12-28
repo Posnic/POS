@@ -84662,3 +84662,21 @@ test('employee permission guides distinguish staff settings from sales and prese
   assert.doesNotMatch(directory.pageDirections(q)||'',/Custom/,q);
  }
 });
+
+test('Day-End export directions distinguish output formats from files to upload',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const pdf='How do I download the day end PDF?';
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const q of [pdf,'Where can we export the Day-End Summary as CSV?','How to save the daily sales report in Excel?']){
+   const r=await ask(q);
+   assert.match(r.answer,/Reports.*Sales.*Day-End.*Apply.*\n.*Export.*PDF.*CSV.*Excel/,q+' '+r.answer);
+   assert.ok(!r.proposal&&!r.tool&&!r.action&&!r.presentation);
+  }
+ }
+ assert.match(directory.pageDirections(pdf,{access:{report:{read:false}}}),/report access/);
+ for(const q of ['Read my day end PDF','How do I upload a day-end PDF?','How do I download a supplier invoice PDF?','Export daily sales to Excel','How to export sales tax as a PDF?']){
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Day-End/,q);
+ }
+});
