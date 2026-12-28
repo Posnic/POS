@@ -17,6 +17,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   );
   router.use(authenticate);
   const installer = express.Router();
+  const github = require('../services/extension-github').createSource();
   installer.use(async (req, res, next) => {
     try {
       if (req.isApiKey || !access.allowed(req.user, 'extensions', 'manage'))
@@ -27,6 +28,41 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       respondError(res, error);
     }
   });
+  installer.post(
+    '/github',
+    rateLimit({ windowMs: 60000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }),
+    async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      try {
+        const scope = req.installScope;
+        const actor = String(req.user._id || req.user.id);
+        if (!/^[a-f0-9]{24}$/i.test(actor)) access.fail('Manager identity required.', 403);
+        const key = JSON.stringify([
+          req.db.databaseName,
+          String(scope.license),
+          String(scope.branchId),
+          actor,
+        ]);
+        const result = await github.run(
+          key,
+          req.body,
+          require('../services/extension-install-queue').configuration()
+        );
+        if (result.source) {
+          const filter = extensionAccess.key(scope, result);
+          const installation = await req.db.collection('extension_installations').findOne(filter);
+          result.accessRevision = installation?.accessRevision || 0;
+          const pin = { ...filter, packageDigest: result.packageDigest };
+          await req.db
+            .collection('extension_release_pins')
+            .updateOne(pin, { $set: { source: result.source } }, { upsert: true });
+        }
+        res.json(result);
+      } catch (error) {
+        respondError(res, error);
+      }
+    }
+  );
   installer.get('/updates', async (req, res) => {
     try {
       const rows = await req.db
@@ -106,6 +142,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       res.json({
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
+        github: github.configured,
         pending: owned ? { id: pending.id, version: pending.version } : null,
         busy: !!pending,
       });
@@ -148,15 +185,23 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         id: req.body?.id,
         version: req.body?.version,
         scope: req.installScope,
-        beforeQueue: (descriptor) =>
-          extensionAccess.save(
+        beforeQueue: async (descriptor) => {
+          const reviewedSource = await queue.checkSource(
+            req.db,
+            req.installScope,
+            descriptor.id,
+            descriptor.packageDigest
+          );
+          await extensionAccess.save(
             req.db,
             req.installScope,
             descriptor,
             { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
             req.body?.approval,
             { pending: true }
-          ),
+          );
+          return { reviewedSource };
+        },
       });
       res.json({ id: pending.id, version: pending.version, restartRequired: true });
     } catch (error) {

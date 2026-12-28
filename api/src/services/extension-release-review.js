@@ -1,0 +1,101 @@
+'use strict';
+const crypto = require('node:crypto');
+const semver = require('semver');
+const path = require('node:path');
+const { readExtensionFile } = require('../../../src/extension-file');
+
+function repository(value) {
+  const match =
+    typeof value === 'string' &&
+    /^https:\/\/github\.com\/([a-z0-9-]{1,39})\/([a-z0-9_.-]{1,100})\/?$/i.exec(value);
+  if (!match || /^\.+$/.test(match[2]) || /\.git$/i.test(match[2]) || /\s/.test(value))
+    throw Error('Invalid repository');
+  return (match[1] + '/' + match[2]).toLowerCase();
+}
+function verifyReview(envelope, key, now) {
+  if (
+    typeof envelope?.payload !== 'string' ||
+    typeof envelope.signature !== 'string' ||
+    !crypto.verify(
+      null,
+      Buffer.from(envelope.payload),
+      key,
+      Buffer.from(envelope.signature, 'base64')
+    )
+  )
+    throw Error('Approval signature invalid');
+  const record = JSON.parse(envelope.payload);
+  if (
+    record.kind !== 'posnic-extension-reviews-v1' ||
+    !(Date.parse(record.expiresAt) > now) ||
+    !Array.isArray(record.releases)
+  )
+    throw Error('Approval list unavailable');
+  return record.releases;
+}
+function approvals() {
+  const file = process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+  if (!file || !path.isAbsolute(file)) return null;
+  try {
+    const key = readExtensionFile(
+      process.resourcesPath && process.versions.electron
+        ? path.join(process.resourcesPath, 'extension-signing-key.pub')
+        : path.resolve(__dirname, '../../../src/extension-signing-key.pub'),
+      8192
+    );
+    return verifyReview(JSON.parse(readExtensionFile(file, 512000)), key, Date.now());
+  } catch {
+    return null;
+  }
+}
+function verdict(entries, asset) {
+  if (!entries) return { status: 'unknown' };
+  const same = entries.filter(
+    (r) => r.repository === asset.repository && r.tag === asset.tag && r.asset === asset.asset
+  );
+  if (
+    same.some((r) => r.status === 'blocked') ||
+    entries.some((r) => r.status === 'blocked' && r.sha256 === asset.sha256)
+  )
+    return { status: 'blocked' };
+  if (!same.length) return { status: 'unreviewed' };
+  const entry = same[0];
+  if (
+    same.length !== 1 ||
+    entry.status !== 'approved' ||
+    !asset.sha256 ||
+    entry.sha256 !== asset.sha256 ||
+    !/^[a-z][a-z0-9.-]{2,99}$/.test(entry.id) ||
+    !semver.valid(entry.version)
+  )
+    return { status: 'blocked' };
+  return { status: 'approved', id: entry.id, version: entry.version };
+}
+function releases(repo, items, records) {
+  const assets = [];
+  for (const release of items) {
+    if (release.draft || release.prerelease || !release.tag_name || release.tag_name.length > 100)
+      continue;
+    for (const file of release.assets) {
+      if (
+        file.state !== 'uploaded' ||
+        !Number.isSafeInteger(file.id) ||
+        !/^[-a-z0-9_.]{1,140}\.zip$/i.test(file.name) ||
+        !(file.size > 0 && file.size <= 24 * 1024 * 1024)
+      )
+        continue;
+      const sha256 = /^sha256:[0-9a-f]{64}$/.test(file.digest) ? file.digest.slice(7) : null;
+      const asset = {
+        repository: repo,
+        tag: release.tag_name,
+        asset: file.name,
+        assetId: file.id,
+        sha256,
+      };
+      assets.push({ ...asset, ...verdict(records, asset) });
+      if (assets.length === 50) return assets;
+    }
+  }
+  return assets;
+}
+module.exports = { repository, verifyReview, approvals, verdict, releases };

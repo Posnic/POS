@@ -67,7 +67,10 @@ function queue({ root, publicKey, id, version, scope, beforeQueue }) {
   };
   if (beforeQueue) {
     const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
-    return Promise.resolve(beforeQueue(descriptor)).then(() => persist(root, request));
+    return Promise.resolve(beforeQueue(descriptor)).then((result) => {
+      if (result?.reviewedSource === true) request.reviewedSource = true;
+      return persist(root, request);
+    });
   }
   return persist(root, request);
 }
@@ -102,6 +105,26 @@ function cancel({ root, scope }) {
     throw Object.assign(new Error('extension_activation_recovery_required'), { status: 409 });
   fs.unlinkSync(file(root));
 }
+async function checkSource(db, scope, id, packageDigest, required = false) {
+  if (
+    !required &&
+    !process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID &&
+    !process.env.POSNIC_EXTENSION_REVIEWS_FILE
+  )
+    return;
+  const filter = require('./extension-access').key(scope, { id });
+  const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
+  if (!pin && !required) return;
+  if (!pin) throw Object.assign(new Error('Missing release approval.'), { status: 409 });
+  const review = require('./extension-release-review');
+  const current = review.verdict(review.approvals(), pin.source);
+  if (current.status !== 'approved' || current.id !== id || current.version !== pin.source.version)
+    throw Object.assign(
+      new Error('Release approval unavailable or withdrawn. Review the release again.'),
+      { status: 409 }
+    );
+  return true;
+}
 async function apply({ root, publicKey, db }) {
   const request = read(root);
   if (!request) return null;
@@ -112,6 +135,7 @@ async function apply({ root, publicKey, db }) {
   );
   if (verified.packageDigest !== request.packageDigest)
     throw new Error('extension_install_digest_changed');
+  await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
     root,
     publicKey,
@@ -124,4 +148,4 @@ async function apply({ root, publicKey, db }) {
   fs.unlinkSync(file(root));
   return result;
 }
-module.exports = { configuration, read, queue, cancel, apply };
+module.exports = { configuration, read, queue, cancel, apply, checkSource };

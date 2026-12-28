@@ -1,0 +1,99 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+test('private releases show warnings, scope changes stop staging and disconnect clears details', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3000);
+    await page.setContent(fs.readFileSync('frontend/modules/extensions.html', 'utf8'));
+    await page.evaluate(() => {
+      window.branch = 'shop';
+      window.calls = [];
+      window.$ = (selector) => ({
+        hide() {
+          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
+        },
+        show() {
+          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
+        },
+      });
+      window.PosnicPro = {
+        i18n: { t: (key, fallback) => fallback },
+        HideSideBarModal() {},
+        local: { get: () => window.branch },
+        request(p, done) {
+          if (p.url.endsWith('/status')) return done({ available: true, github: true });
+          if (p.url.endsWith('/updates')) return done({ updates: [] });
+          if (!p.url.endsWith('/github')) return done({ canManage: true, extensions: [] });
+          const input = JSON.parse(p.data);
+          calls.push(input.action);
+          if (input.action === 'start') return done({ ref: 'demo', code: 'DEMO-CODE' });
+          if (input.action === 'list')
+            return done({
+              assets: ['approved', 'unreviewed', 'blocked', 'unknown'].map((status, i) => ({
+                status,
+                tag: 'v1.' + i,
+                asset: 'sample.zip',
+                assetId: i + 1,
+                id: 'example.orders',
+                version: '1.0.0',
+                sha256: 'a'.repeat(64),
+              })),
+            });
+          if (input.action === 'stage')
+            return done({
+              id: 'example.orders',
+              version: '1.0.0',
+              packageDigest: 'digest',
+              accessRevision: 0,
+              accessReview: {
+                digest: 'policy',
+                permissions: [
+                  {
+                    id: 'orders.read',
+                    label: 'View orders',
+                    purpose: 'Review orders',
+                    required: true,
+                  },
+                ],
+              },
+            });
+          done({});
+        },
+      };
+    });
+    await page.addScriptTag({ path: 'frontend/static/script/js/modules/js/extensions.js' });
+    await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
+    await page.getByText('Connect a GitHub repository').click();
+    await page.getByLabel('GitHub repository URL').fill('https://github.com/example/orders');
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('Connect with GitHub').click();
+    await page.getByText(/DEMO-CODE/).waitFor();
+    await button('Check authorization').click();
+    for (const s of [
+      'Approved by Posnic',
+      'Not reviewed by Posnic',
+      'Blocked',
+      'Approval unavailable',
+    ])
+      await page.getByText(s, { exact: false }).first().waitFor();
+    assert.equal(await button('Verify and review access').count(), 1);
+    await button('Verify and review access').click();
+    await button('Apply on next restart').waitFor();
+    await button('Disconnect').click();
+    assert.equal(await button('Apply on next restart').count(), 0);
+    await page.evaluate(() => (window.branch = 'other'));
+    await button('Connect with GitHub').click();
+    assert.deepEqual(await page.evaluate(() => window.calls), [
+      'start',
+      'list',
+      'stage',
+      'disconnect',
+    ]);
+  } finally {
+    await browser.close();
+  }
+});

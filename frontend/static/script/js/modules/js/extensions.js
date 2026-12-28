@@ -252,6 +252,157 @@
     note.textContent =
       "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
     checkUpdates.onclick();
+    if (state.github) {
+      var sourcePanel = document.createElement("details");
+      sourcePanel.className = "border rounded p-3 my-3";
+      var summary = document.createElement("summary");
+      summary.textContent = "Connect a GitHub repository";
+      var instructions = document.createElement("p");
+      instructions.className = "small my-2";
+      instructions.textContent = "Choose a repository you can access. Authorize read-only access on GitHub. Never paste a key here. Only releases approved by Posnic can be imported.";
+      var repo = document.createElement("input");
+      repo.type = "url";
+      repo.setAttribute("aria-label", "GitHub repository URL");
+      repo.className = "form-control mb-2";
+      repo.placeholder = "https://github.com/owner/repository";
+      repo.autocomplete = "off";
+      var connect = document.createElement("button");
+      connect.className = "btn btn-primary";
+      connect.textContent = "Connect with GitHub";
+      var disconnect = document.createElement("button");
+      disconnect.className = "btn btn-light ml-2";
+      disconnect.textContent = "Disconnect";
+      disconnect.hidden = true;
+      var message = document.createElement("div");
+      message.className = "my-2";
+      message.setAttribute("role", "status");
+      var results = document.createElement("div");
+      var manifest = document.createElement("textarea");
+      manifest.className = "form-control mb-2";
+      manifest.rows = 3;
+      manifest.maxLength = 32000;
+      manifest.placeholder = "Optional extension manifest or lock JSON for this repository";
+      manifest.setAttribute("aria-label", manifest.placeholder);
+      sourcePanel.append(summary, instructions, repo, manifest, connect, disconnect, message, results);
+      body.append(sourcePanel);
+      var connection;
+      function githubCall(payload) {
+        current();
+        return request("/installation/github", payload).then(function (result) {
+          current();
+          return result;
+        });
+      }
+      function renderReleases(assets) {
+        results.textContent = "";
+        message.textContent = assets.length ? "Recent release packages" : "No eligible ZIP files in the latest 20 releases.";
+        assets.forEach(function (asset) {
+          var card = document.createElement("div");
+          card.className = "border rounded mb-2 p-3";
+          var name = document.createElement("strong");
+          name.textContent = asset.tag + " · " + asset.asset;
+          var badge = document.createElement("p");
+          var approved = asset.status === "approved";
+          badge.className = approved ? "text-success" : "alert alert-warning mt-2";
+          badge.textContent = approved ? "Approved by Posnic · " + asset.id + " " + asset.version :
+            asset.status === "blocked" ? "Blocked · This release was withdrawn or its file changed." :
+            asset.status === "unreviewed" ? "Not reviewed by Posnic. Installation is unavailable." :
+            "Approval unavailable. Check with your administrator before installing.";
+          card.append(name, badge);
+          results.append(card);
+          if (!approved) return;
+          var stage = document.createElement("button");
+          stage.textContent = "Verify and review access";
+          stage.className = "btn btn-primary";
+          card.append(stage);
+          stage.onclick = async function () {
+            stage.disabled = true;
+            connect.disabled = disconnect.disabled = true;
+            try {
+              var staged = await githubCall({action:"stage",ref:connection,assetId:asset.assetId,sha256:asset.sha256});
+              reviewAccess(staged, card, stage);
+              if (staged.lockfile) {
+                var saveLock = document.createElement("button");
+                saveLock.textContent = "Save version lock";
+                saveLock.className = "btn btn-light ml-2";
+                saveLock.onclick = function () {
+                  var link = document.createElement("a");
+                  link.href = URL.createObjectURL(new Blob([JSON.stringify(staged.lockfile, null, 2)], {type:"application/json"}));
+                  link.download = "posnic-extensions.lock.json";
+                  link.click();
+                  setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+                };
+                card.append(saveLock);
+              }
+              stage.focus();
+            } catch (error) {
+              message.textContent = error.message;
+              stage.disabled = false;
+            } finally { connect.disabled = disconnect.disabled = false; }
+          };
+        });
+      }
+      connect.onclick = async function () {
+        connect.disabled = disconnect.disabled = true;
+        try {
+          if (!connection) {
+            if (!/^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+\/?$/i.test(repo.value.trim())) {
+              message.textContent = "Enter a GitHub repository URL without a key or file path.";
+              return;
+            }
+            var input = {action:"start", repository:repo.value.trim()};
+            if (manifest.value.trim()) {
+              try {
+                var documentInput = JSON.parse(manifest.value);
+                var relevant = {};
+                Object.keys(documentInput.extensions).forEach(function (id) {
+                  var entry = documentInput.extensions[id];
+                  if (entry.repository.toLowerCase().replace(/\/$/, "") !== repo.value.trim().toLowerCase().replace(/\/$/, "")) return;
+                  if (!/^[a-z][a-z0-9.-]{2,99}$/.test(id) || Object.keys(entry).some(function (key) {
+                    return ["repository","version","asset","tag","assetId","sha256","packageDigest"].indexOf(key) === -1;
+                  })) throw Error();
+                  relevant[id] = entry;
+                });
+                if (!Object.keys(relevant).length || documentInput.schemaVersion !== 1) throw Error();
+                input.manifest = {schemaVersion:1,extensions:relevant};
+              } catch (invalid) {
+                message.textContent = "Check the JSON and matching repository. Do not include passwords or tokens.";
+                return;
+              }
+            }
+            repo.disabled = manifest.disabled = true;
+            var start = await githubCall(input);
+            connection = start.ref;
+            disconnect.hidden = false;
+            message.textContent = "Open https://github.com/login/device in your browser. Confirm the Posnic app and enter this one-time code only on GitHub: " + start.code;
+            connect.textContent = "Check authorization";
+          } else {
+            var response = await githubCall({action:"list",ref:connection});
+            if (response.retry) {
+              connect.textContent = "Try again in " + Math.ceil(response.retry/1000) + " seconds";
+              return;
+            }
+            connect.textContent = "Refresh releases";
+            renderReleases(response.assets);
+          }
+        } catch (error) {
+          message.textContent = error.message;
+          if (!connection) repo.disabled = manifest.disabled = false;
+        } finally {connect.disabled = disconnect.disabled = false;}
+      };
+      disconnect.onclick = async function () {
+        connect.disabled = disconnect.disabled = true;
+        results.textContent = message.textContent = "";
+        try {
+          await githubCall({action:"disconnect",ref:connection});
+          message.textContent = "Disconnected. Revoke app permissions separately in GitHub settings.";
+        } catch (error) { message.textContent = error.message; }
+        connection = null;
+        disconnect.hidden = true;
+        connect.disabled = repo.disabled = manifest.disabled = false;
+        connect.textContent = "Connect with GitHub";
+      };
+    }
     var manual = document.createElement('details');
     var manualTitle = document.createElement('summary');
     manualTitle.textContent = 'Advanced: install a package from a file';
