@@ -50,3 +50,11 @@ test('branch totals, legacy snapshots and mismatched balances skip the extra his
   expect(await walletMismatch(owner, tx, license)).toBe(true);
   expect(tx.find).not.toHaveBeenCalled();
 });
+
+test('incoming entries block spending even before an originating customer has a remote source', async () => {
+  const tx = ledger();
+  const local = { _id: customer, balance: 7, wallet_history: { entries: 2, highest: String(tx.rows[1]._id) } };
+  expect(await walletMismatch(local, tx, license)).toBe(true);
+  expect(await walletMismatch({ ...local, balance: 8, wallet_history: { entries: 0, highest: null } }, tx, license)).toBe(true);
+  expect(await walletMismatch({ _id: customer, balance: 7 }, tx, license)).toBe(false);
+});

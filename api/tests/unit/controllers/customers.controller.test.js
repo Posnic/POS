@@ -1744,6 +1744,30 @@ describe('CustomerController — transaction success path', () => {
     expect(customers.updateOne).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['in', '', BRANCH_ID, true],
+    ['out', '', BRANCH_ID, false],
+    ['in', VALID_ID, BRANCH_ID, false],
+    ['in', '', null, false],
+  ])('derives a parent only for a local manual deposit (%s, %s, %s)', async (type, sale_id, branch_id, eligible) => {
+    const deposit = { _id: VALID_ID, branch_id: BRANCH_ID, type: 'in', amount: 5 };
+    const digest = require('node:crypto').createHash('sha256')
+      .update(JSON.stringify([VALID_ID, BRANCH_ID, 'in', 5]) + '\n').digest('hex');
+    const customers = {
+      findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, branch_id, balance: 5, wallet_history: { entries: 1, highest: VALID_ID, manual_v1: digest } }),
+      updateOne: jest.fn(),
+    };
+    const ledger = { insertOne: jest.fn(), find: () => [deposit],
+      aggregate: () => ({ toArray: async () => [{ balance: 5, entries: 1, highest: VALID_ID }] }) };
+    mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(ledger);
+    const req = mockRequest({ body: { id: VALID_ID, amount: 2, type, sale_id, wallet_parent_v1: 'b'.repeat(64) } });
+    req.user = { ...adminUser, branch_id: BRANCH_ID, branch_name: 'Test' };
+    const res = mockResponse();
+    await ctrl.transaction(req, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(ledger.insertOne.mock.calls[0][0].wallet_parent_v1).toBe(eligible ? digest : undefined);
+  });
+
   it('inserts transaction and returns updated balance', async () => {
     const mockCustomerCol = {
       findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, name: 'Alice', phone: '123' }),
@@ -1966,7 +1990,7 @@ describe('CustomerController — transactionDetails', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  it('counts once and excludes private image bytes from the history query', async () => {
+  it('counts once and excludes attachment bytes and reconciliation metadata from the history query', async () => {
     const txnCol = makeTxnCollection({
       countDocuments: jest.fn().mockResolvedValue(1),
       findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, type: 'in', amount: 100 }),
@@ -1979,7 +2003,7 @@ describe('CustomerController — transactionDetails', () => {
     expect(txnCol.findOne).not.toHaveBeenCalled();
     expect(txnCol.countDocuments).toHaveBeenCalledTimes(1);
     expect(txnCol.find).toHaveBeenCalledWith(expect.any(Object), {
-      projection: { 'wallet_attachment.content': 0 },
+      projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 },
     });
     expect(res.status).toHaveBeenCalledWith(200);
   });

@@ -88,10 +88,15 @@ async function walletSnapshot(collection, customerId, license, branchId, options
   return snapshot;
 }
 
-// Customer snapshots travel between tills without the wallet history. Never
-// rebuild a synced balance from a local ledger that disagrees with it.
+// A deposit can reach the originating till before its customer snapshot.
+// The customer can still have no remote source at this point. Check any
+// wallet with a stored history reference, including a known empty history.
+function needsWalletCheck(customer) {
+  return customer._syncMeta?.src != null || customer.wallet_history !== undefined;
+}
+
 async function walletMismatch(customer, transactions, license) {
-  if (customer._syncMeta?.src == null) return false;
+  if (!needsWalletCheck(customer)) return false;
   const stored = Number(customer.balance ?? 0);
   const local = await walletTotals(transactions, customer._id, license);
   if (!Number.isFinite(stored) || stored !== local.balance) return true;
@@ -143,4 +148,4 @@ async function reverseSettlement(db, sale, entry) {
   });
 }
 
-module.exports = { walletSnapshot, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };
+module.exports = { walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

@@ -136,9 +136,16 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.evaluate(() => $('#transaction_date').val(moment().format('YYYY/MM/DD LT')));
 
   await page.waitForSelector('#transaction_amount', { visible: true });
+  const reachable = selector => page.waitForFunction(sel => {
+    const node = document.querySelector(sel);
+    const rect = node.getBoundingClientRect();
+    return node.closest('.sidebarshow') && !node.disabled && rect.left >= 0 && rect.right <= innerWidth &&
+      node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }, { timeout: 6000 }, selector);
+  await reachable('#transaction_amount');
   await page.click('#transaction_amount', { clickCount: 3 });
   await page.keyboard.type('2');
-  await new Promise((r) => setTimeout(r, 440));
+  assert.equal(await page.$eval('#transaction_amount', el => Number(el.value)), 2);
   // Exercise keyboard attachment without opening a native file dialog.
   async function attach() {
     await page.evaluate(() => {
@@ -196,6 +203,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
       });
     };
   });
+  await reachable('#transactionSubmitForm');
   const response = page.waitForResponse(
     (r) => new URL(r.url()).pathname.endsWith('/customers/transaction'),
     { timeout: 10000 },
@@ -281,12 +289,6 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   console.log('STATE wallet clock', clock, 'branch', branch.time_zone);
   // The drawer can still be sliding after the previous customer's close.
   // A click outside it dismisses the form, even if the input exists.
-  const reachable = selector => page.waitForFunction(sel => {
-    const node = document.querySelector(sel);
-    const rect = node.getBoundingClientRect();
-    return node.closest('.sidebarshow') && !node.disabled && rect.left >= 0 && rect.right <= innerWidth &&
-      node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-  }, { timeout: 6000 }, selector);
   await reachable('#transaction_amount');
   await page.click('#transaction_amount', { clickCount: 3 });
   await page.keyboard.type('7');
@@ -448,6 +450,39 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.ok(await page.$('#customer-transaction-tab:focus'));
   await customers.updateOne(peer, { $unset: { _syncMeta: '' } });
   console.log('STATE manual history mismatch withheld balance and export, original restored');
+  // Simulate the inbound ledger cursor getting ahead of the customer cursor
+  // on the till that opened this wallet. The local owner has no remote source.
+  const arrival = { ...scope, customer_id: next.insertedId, amount: 3, type: 'in', sale_id: '',
+    updated_date: new Date(), _syncMeta: { src: 'remote' } };
+  const incoming = db.collection('transaction');
+  const received = await incoming.insertOne(arrival);
+  try {
+    await refreshHistory();
+    await page.waitForSelector('#history-mismatch:not([hidden])', { visible: true, timeout: 5000 });
+    assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent), '—');
+    assert.ok(await page.$(csvButton + '[hidden]'));
+    assert.equal(await page.$(view), null);
+    const rows = [entries[0], { ...arrival, _id: received.insertedId }]
+      .sort((a, b) => String(a._id).localeCompare(String(b._id)));
+    const digest = require('node:crypto').createHash('sha256');
+    for (const row of rows) digest.update(JSON.stringify([row._id, row.branch_id, row.type, row.amount]) + '\n');
+    const matched = { entries: 2, highest: String(rows[1]._id), manual_v1: digest.digest('hex') };
+    assert.equal((await customers.updateOne({ ...peer, balance: 7 }, {
+      $set: { balance: 10, wallet_history: matched, _syncMeta: { src: 'remote' } },
+    })).matchedCount, 1);
+    await page.focus('#history-retry button');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(csvButton, { visible: true, timeout: 5000 });
+    assert.match(await page.$eval('.transaction_details_wallet', el => el.textContent), /10[.]00$/);
+    assert.equal(await page.$$eval('#view_transactiondetails tbody tr', list => list.length), 2);
+    assert.ok(await page.$('#customer-transaction-tab:focus'));
+    await capture('wallet-recovered');
+    console.log('STATE originating till blocked partial delivery, Retry showed 10 from two rows');
+  } finally {
+    assert.equal((await incoming.deleteOne({ ...arrival, _id: received.insertedId })).deletedCount, 1);
+    await customers.updateOne(peer, { $set: { balance: 7, wallet_history: savedCustomer.wallet_history },
+      $unset: { _syncMeta: '' } });
+  }
   // The issuer subsequently returned to zero. This peer still has no entries.
   await customers.updateOne({ _id: insertedId }, { $set: {
     balance: 0, wallet_history: { entries: 2, highest: String(insertedId) },

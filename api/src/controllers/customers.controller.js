@@ -1123,7 +1123,7 @@ class CustomerController extends BaseController {
       const skip = (page - 1) * limit;
 
       const transactions = await transactionCollection
-        .find(filters, { projection: { 'wallet_attachment.content': 0 } })
+        .find(filters, { projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 } })
         .sort({ _id: -1 })
         .skip(skip)
         .limit(limit)
@@ -1325,6 +1325,16 @@ class CustomerController extends BaseController {
         updated_date: new Date(),
         license: BaseModel.license,
       };
+
+      // Two offline tills can post different deposits from the same snapshot.
+      // The reference is derived from the stored customer, never the request.
+      // A missing or legacy history provides no evidence for reconciliation.
+      const parent = customer.wallet_history?.manual_v1;
+      if (!transactionDoc.sale_id && transactionDoc.type === 'in' && transactionDoc.amount > 0 &&
+          transactionDoc.branch_id && String(transactionDoc.branch_id) === String(customer.branch_id) &&
+          typeof parent === 'string' && /^[a-f0-9]{64}$/.test(parent)) {
+        transactionDoc.wallet_parent_v1 = parent;
+      }
 
       // Insert transaction
       await transactionCollection.insertOne(transactionDoc);
