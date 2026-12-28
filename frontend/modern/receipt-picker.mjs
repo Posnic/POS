@@ -43,7 +43,7 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
 }
 
 // Recheck access and tender on each opening. Do not fetch payments for a list.
-function paymentDetails(read,t,format,active){
+function paymentDetails(read,t,format,active,denied){
     const panel=document.createElement('details');
     panel.className='receipt-payment';
     const label=document.createElement('summary');
@@ -75,7 +75,10 @@ function paymentDetails(read,t,format,active){
                 show(t('lang_cash_received','Cash received'),result.received);
                 show(t('lang_captain_change_to_return','Change to return'),result.change);
             }
-        }catch{
+        }catch(reason){
+            // A revoked history permission invalidates the entire open list,
+            // even if the cashier collapsed this payment during the request.
+            if(active() && denied(reason))return;
             if(live())body.textContent=t('lang_unavailable','Unavailable');
         }
         if(live() && document.activeElement===label)panel.scrollIntoView({block:'nearest'});
@@ -299,7 +302,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             const read=!returned && paymentFor?.(record);
                             if(read){
                                 disclosure=paymentDetails(read,t,value=>amount(record,value),
-                                    ()=>seq===request && version===current && dialog.open);
+                                    ()=>seq===request && version===current && dialog.open,denied);
                                 detail.append(disclosure);
                             }
                             // A failed optional return check never hides a readable receipt.

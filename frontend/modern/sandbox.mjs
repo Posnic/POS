@@ -356,12 +356,14 @@ async function start(client) {
         check();
         return record?result.data:result;
     }
+    function verifyReceiptScope(){
+        try{check();}catch(error){throw Object.assign(error,{status:403});}
+    }
     async function readTender(id,bill,total){
-        check();
+        verifyReceiptScope();
         const result=await post('sales/keyboard-receipt',{
             saleId:id,...shift,expectedBranch:session.branch,expectedUser:session.user
-        });
-        check();
+        }).finally(verifyReceiptScope);
         const minor=n=>Math.round(n*10**session.digits);
         if(result.bill!==bill || !Array.isArray(result.payments) ||
             result.payments.reduce((sum,p)=>sum+minor(p.amount),0)!==minor(total))throw Error();
@@ -380,10 +382,7 @@ async function start(client) {
         quotationClient:documentClient(session.quoteAccess,false),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id,product,history})=>{
-            const verify=()=>{
-                try{check();}catch(error){throw Object.assign(error,{status:403});}
-            };
-            verify();
+            verifyReceiptScope();
             const result=await new Promise((resolve,reject)=>client.get({
                 url:'sales',timeout:20000,quietStatuses:[0,403,404,500,502,503,504],
                 data:{branch:session.branch,receipt_picker:'true',...(product?{receipt_item:product}:{}),
@@ -391,7 +390,7 @@ async function start(client) {
                         include_summary:'true',page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day
                     })}
             },resolve,xhr=>reject(Object.assign(Error(),{status:xhr?.status}))));
-            verify();
+            verifyReceiptScope();
             const data=result?.data;
             if(product && data?.receiptItemFiltered!==true)throw Error();
             if(!data?.receiptZone || !Array.isArray(data.list) || data.current_page!==(page||1) ||

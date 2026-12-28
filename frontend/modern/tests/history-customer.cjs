@@ -32,7 +32,10 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
     }
     assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
     for(let i=0;i<11;i++){
-        records.push({...records[1],items:records[0].items,_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1)});
+        records.push({...records[1],items:records[0].items,_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1),
+            ...(i===3?{payment_mode:'Split',multi_payment:{Cash:15,Card:15,Upi:10},change_due:85}:{}),
+            ...(i===2?{created_by_id:id()}:{}),
+        });
     }
     records.push({...records[1],_id:id(),sales_id:'QA3989-Full',sale_process:'FullReturn',
         date:new Date('2026-12-19T20:30:00Z'),created_date:new Date('2026-12-19T20:30:00Z'),
@@ -178,6 +181,30 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         console.log('Receipt event zone',zone,stamp[1]);
         assert.match(stamp[1],zone==='UTC'?/9:45:06|21:45:06/:/3:15:06|03:15:06|٣:١٥:٠٦/);
         await snap('slip-up');
+        assert.equal(await page.$(panel),null);
+        for(const index of [3,2]){
+            await page.click('#receipt-picker form button[type=button]');
+            await page.type(receipt,'QA3966-'+index);
+            await press('Enter');await wait(hit);
+            assert.ok(await page.$eval(hit,(el,i)=>el.firstElementChild.textContent.endsWith('QA3966-'+i),index));
+            await press('Enter');await wait(panel+' summary');
+            await page.focus(panel+' summary');
+            const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/sales/keyboard-receipt',
+                {timeout:15000});
+            await press('Enter');
+            assert.equal((await response).status(),index===3?200:409);
+            if(index===3){
+                await wait(panel+' bdi');
+                const values=await page.$$eval(panel+' bdi',els=>els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
+                assert.deepEqual(values.map(text=>text.match(/[0-9]+/)[0]),['15','15','10','100','85']);
+                await snap('payment-down');
+            }else{
+                await page.waitForFunction(sel=>document.querySelector(sel+' > div').textContent.length>0,{},panel);
+                assert.equal(await page.$(panel+' bdi'),null);
+                assert.ok(await page.$('#receipt-picker .receipt-line-amount'));
+                await snap('problem');
+            }
+        }
         await page.click('#receipt-picker form button[type=button]');
         await page.type(receipt,'QA3989-Full');
         await press('Enter');await wait(hit);await press('Enter');

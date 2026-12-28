@@ -498,6 +498,61 @@ module.exports=async function checkout(page,db,session){
     if(upi)assert.equal(Number(sales[1].multi_payment.Upi),10);
     assert.deepEqual([sales[1].cash_received,sales[1].change_due],[100,upi?85:75]);
     assert.equal(sales[1].cash_received-sales[1].change_due,Number(sales[1].multi_payment.Cash));
+    if(process.argv.includes('--review-split')){
+        let reads=0;
+        const track=req=>{if(new URL(req.url()).pathname==='/sales/keyboard-receipt')reads++;};
+        page.on('request',track);
+        try{
+            await page.click('.kb-extra summary');
+            await page.click('#browse-receipts');
+            await wait('#receipt-picker input[name=number]:focus');
+            await type(sales[1].sales_id);
+            await press('Enter');
+            await wait('#receipt-picker li:only-child > button:focus');
+            await press('Enter');
+            const panel='#receipt-picker .receipt-payment';
+            await wait(panel+' summary');
+            await tabTo(panel+' summary');
+            assert.equal(reads,0,'Opening the sale does not request payment details');
+            await press('Enter');await wait(panel+' bdi');
+            const history=await page.$$eval(panel+' .receipt-line',els=>els.map(el=>[
+                el.firstChild.textContent,Number(el.lastChild.textContent.replace(/[^0-9.]/g,''))]));
+            assert.deepEqual(history,rows);
+            assert.equal(reads,1);
+            await shot('review-split');
+            await press('Enter');
+            await page.waitForSelector(panel+' bdi',{hidden:true});
+            assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
+            const users=db.collection('users');
+            const owner=await users.findOne({username:'bakery'},{projection:{usertype:1,access:1}});
+            const restricted={_id:owner._id,usertype:'cashier','access.pos.reprint_receipt':false};
+            assert.equal((await users.updateOne({_id:owner._id},{$set:{
+                usertype:'cashier','access.pos.reprint_receipt':false
+            }})).modifiedCount,1);
+            try{
+                const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-receipt',{timeout:8000});
+                await press('Enter');
+                assert.equal((await denied).status(),403);
+                await wait('#receipt-picker [role=alert]:not(:empty)');
+                assert.equal(await page.$('#receipt-picker li'),null);
+                assert.equal(await page.$eval('#receipt-picker [role=status]',el=>el.textContent),'');
+                assert.ok(await page.$('#receipt-picker > div:first-child button:focus'));
+                await shot('payment-revoked');
+            }finally{
+                const restore={};
+                for(const key of ['usertype','access']){
+                    if(Object.hasOwn(owner,key))(restore.$set??={})[key]=owner[key];
+                    else (restore.$unset??={})[key]='';
+                }
+                assert.equal((await users.updateOne(restricted,restore)).matchedCount,1);
+            }
+            await press('Escape');
+            await wait('.kb-extra summary:focus');
+            await press('F2');await wait('#product-query:focus');
+            assert.deepEqual(await db.collection('sales').find().sort({_id:1}).toArray(),sales);
+            console.log('Recorded split matches checkout, one initial read, revocation cleared history, unchanged sales');
+        }finally{page.off('request',track);}
+    }
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     if(process.argv.includes('--correct-receipt')){
         assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
