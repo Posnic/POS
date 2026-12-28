@@ -362,7 +362,7 @@ async function savedAccess(req, prefs, chats) {
     for (const { role, payload } of chat.messages || []) {
       if (
         role !== 'assistant' ||
-        payload?.intent !== 'supplier_balances' ||
+        !['supplier_balances', 'purchase_totals'].includes(payload?.intent) ||
         payload.scope?.branch_id !== String(req.tenantContext.branchId)
       )
         continue;

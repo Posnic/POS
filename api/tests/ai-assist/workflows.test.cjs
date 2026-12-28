@@ -83100,3 +83100,57 @@ test('Product arrivals revalidate large item snapshots without mixing in another
   await logs.updateOne({_id:source.insertedIds[0]},{$set:{deleted:true}});
   assert.equal((await history()).intent,'restricted');
 });
+
+test('Received purchase totals isolate invoice dates, currencies and posted credits from payments',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const collection=db.collection('receivings');
+ const date=new Date(Date.now()-2000);
+ const row={...scope,date,receiving_status:'Received',items:[{item_quantity:2}],items_total:10.25,additional_charges_total:1.5,total_amount:11.75,currencyCode:'INR',currencyDigits:2,payment_status:'Unpaid',payment_mode:'On account'};
+ const yesterday=new Date(+date-86400000);
+ const inserted=await collection.insertMany([
+  row,{...row,payment_status:'Paid',payment_mode:'Cash',items_total:2.1,total_amount:3.6},
+  {...row,receiving_status:'PartialReturn',items_total:6.25,items_return_total:4,items_return:[{returnArray:{returnValue:[{total_amount:4}]}}]},
+  {...row,currencyCode:'KWD',currencyDigits:3,items_total:0.123,total_amount:1.623},
+  {...row,currencyCode:'JPY',currencyDigits:0,total_amount:125,items_total:125,additional_charges_total:0},
+  {...row,date:yesterday,updated_date:date,items_total:22,total_amount:23.5},
+  ...['Cancelled','Open','Draft','FullReturn','Void'].map(receiving_status=>({...row,receiving_status})),
+  {...row,training:true},{...row,deleted:true},{...row,license:new ObjectId()},{...row,branch_id:otherBranch},
+  {...row,items:[{item_quantity:0}]},{...row,date:new Date(+date+86400000)}]);
+ const snapshot=async()=>({invoices:await collection.find({}).sort({_id:1}).toArray(),payments:await db.collection('transaction').countDocuments({}),moves:await db.collection('stocklogs').countDocuments({})});
+ const before=await snapshot(),answers=[];
+ for(const question of ['How much did I spend on purchases today?','What is my total spend on purchases today?','Show total purchases today']){
+   const r=await ask(question);
+   assert.equal(r.intent,'purchase_totals',r.answer);
+   assert.match(r.answer,/INR 23\.10/);assert.match(r.answer,/KWD 1\.623/);assert.match(r.answer,/JPY 125/);
+   assert.match(r.answer,/5 received invoices/);
+   assert.equal(r.balance_refs,undefined);
+   answers.push({question,answer:r.answer});
+ }
+ const today=await ask('Total purchases today');
+ const previous=await post('ask',{question:'What about yesterday?',conversation_id:today.conversation_id});
+ assert.match(previous.answer,/INR 23\.50/);assert.doesNotMatch(previous.answer,/JPY|KWD/);
+ const history=async()=> (await call(assistant+'history/'+today.conversation_id)).messages.filter(x=>x.role==='assistant').map(x=>x.payload);
+ const visible=await history();
+ assert.equal(visible[0].intent,'purchase_totals');assert.equal(visible[0].balance_refs,undefined);
+ assert.deepEqual(await snapshot(),before);
+ await collection.updateOne({_id:inserted.insertedIds[0]},{$set:{branch_id:otherBranch}});
+ const changed=await history();
+ assert.equal(changed[0].intent,'restricted');assert.equal(changed[1].intent,'purchase_totals');
+ await post('ask',{question:'Total purchases today'},{bearer:staffToken,status:403});
+ if(process.env.TOTAL_PROOF)fs.writeFileSync(process.env.TOTAL_PROOF,JSON.stringify({answers,previous:previous.answer,invoices:before.invoices.length,payments:before.payments,moves:before.moves,unchanged:true,visibility:changed.map(x=>x.intent)},null,2));
+});
+
+test('Received purchase totals never show uncertain invoice values as a complete total',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const docs=db.collection('receivings');
+ const row={...scope,date:new Date(Date.now()-2000),receiving_status:'Received',items:[{item_quantity:1}],items_total:0.1,currencyCode:'USD',currencyDigits:2};
+ await docs.insertMany([row,{...row,items_total:0.2},{...row,total_amount:55},{...row,items_total:'bad'},{...row,stock_movement_pending:{token:'pending'}},{...row,invoice_total_mismatch:true},{...row,items_total:0.125},{...row,items:[{item_quantity:3,qty_received:1}],receiving_status:'Partial'},
+   {...row,receiving_status:'Partial'},{...row,receiving_status:'PartialReturn',total_amount:25,items_return_total:1},
+   {...row,currencyCode:'',currencySymbol:'$'},{...row,items:[{item_quantity:1,qty_received:2}]}]);
+ for(const question of ['What is my total spend on purchases this week?','How much did I spend on purchases this week?']){
+ const r=await ask(question);
+ assert.equal(r.period,'week',r.answer);assert.match(r.answer,/Verified subtotal.*USD 0\.30/);assert.match(r.answer,/10 excluded/);
+ }
+ const parse=require('../../src/services/ai-assist-purchase-totals').match;
+ for(const q of ['How much did I pay suppliers this week?','How much did Maya spend on purchases today?','Show total purchases for Acme this week','Find purchases made on credit this month','What is my total spend on purchases next week?'])assert.equal(parse(q),undefined,q);
+});
