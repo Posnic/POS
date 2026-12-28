@@ -1458,12 +1458,19 @@ test('an expired checkout before insert restores stock and fences a delayed writ
   assert.equal((await f.close()).statusCode, 409);
   assert.equal(await f.balance(), 8);
   await f.age();
+  // Inventory can be downloaded even though the drawer must be local.
+  await f.products.updateOne({ _id: f.item }, { $set: { '_syncMeta.src': 'remote' } });
   const before = await f.read();
   assert.equal((await f.close('wrong-device')).statusCode, 409);
   assert.deepEqual(await f.read(), before);
   await db.collection('items').updateOne({ _id:f.item }, { $inc:{ available_quantity: -1 } });
   assert.equal((await f.close()).statusCode, 409);
   assert.equal(await f.balance(), 9);
+  const restored = await f.products.findOne({ _id: f.item });
+  assert.deepEqual(restored.parked_stock, {});
+  assert.equal(restored.parked_stock_revision, 1);
+  assert.equal(restored._syncMeta.src, 'remote');
+  assert.deepEqual((await f.read()).parked_stock_cleanup, []);
   assert.equal(await f.writer.beginInsert(), false);
   assert.equal((await f.read()).checkout_locks.length, 0);
   assert.equal((await f.read()).register_sales.length, 0);

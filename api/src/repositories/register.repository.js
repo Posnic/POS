@@ -2069,14 +2069,14 @@ class RegisterRepository {
     const collection = await this.model.getCollection(
       session.register_status ? 'cashregister' : 'sales'
     );
+    // A local drawer can sell items downloaded from another device.
     const scope = {
-      ...(session.register_status ? localRegister : {}),
       license: session.license,
       branch_id: session.branch_id,
     };
     await require('../services/parked-sale-stock').retire(await BaseModel.getDb(), scope, marker);
     await collection.updateOne(
-      { ...scope, _id: session._id },
+      { ...scope, ...(session.register_status ? localRegister : {}), _id: session._id },
       {
         ...(session.register_status ? { $currentDate: { updated_date: true } } : {}),
         $pull: { parked_stock_cleanup: { attempt: marker.attempt } },
