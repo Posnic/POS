@@ -6101,6 +6101,8 @@
   "lang_wallet_balance_2": "Wallet Balance",
   "lang_wallet_balance_3": "Wallet balance",
   "lang_wallet_check_again": "Check wallet again",
+  "lang_wallet_earlier_shift": "This return belongs to a closed shift. Finish only the wallet update. Do not pay out cash.",
+  "lang_wallet_earlier_done": "Wallet update confirmed. Both drawers are unchanged. Do not pay out cash.",
   "lang_wallet_return_interrupted": "Return saved. Finish the wallet update before handing back cash. Do not repeat the return.",
   "lang_wallet_return_finish": "Finish wallet update",
   "lang_wallet_return_confirm": "Recording this refund credits the original customer wallet. Check the amounts before continuing.",

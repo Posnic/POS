@@ -125,20 +125,26 @@ module.exports = async function tillCashReturn(req, res, context) {
   }
   const pending = sale.refund_reconciliation_pending;
   const last = sale.return_refund_transactions?.at(-1);
-  const recoverable = wallet && pending?.wallet_ready === true &&
+  const originalActor = wallet && pending?.wallet_ready === true &&
     require('./credit-return').canResume(sale, sale.user_id) &&
     last?.return_id === pending.return_id && validId(last.till_request_id) &&
-    String(last.created_by) === input.expectedUser &&
-    String(last.cashregister_id || '') === String(register?._id || '');
+    String(last.created_by) === input.expectedUser;
+  const sameShift = row => String(row.cashregister_id || '') === String(register?._id || '');
+  const earlier = row => require('./credit-return').earlierShift(db, sale, row, register?._id, context.deviceId);
+  const priorShift = originalActor && !sameShift(last) && await earlier(last);
+  const recoverable = originalActor && (sameShift(last) || priorShift);
   if (input.finishWallet !== undefined) {
     if (operation !== 'record' || byNumber || !recoverable || input.finishWallet !== last.till_request_id ||
-        input.revision !== revision || input.lines !== undefined) return res.sendStatus(409);
+        input.revision !== revision || input.lines !== undefined ||
+        (input.earlierShift === true) !== priorShift ||
+        (priorShift && input.walletAmount !== last.refund_allocation.Wallet)) return res.sendStatus(409);
     try {
       await verifyWalletAccess();
       const data = await require('../helpers/customer-wallet').withWalletWrite(license, sale.customer_id, () =>
         require('./credit-return').finishReturn(db, {
           saleId: sale._id, license, branchId, requestId: input.finishWallet,
           actor: sale.user_id, registerId: register?._id,
+          ...(priorShift && { earlierDevice: context.deviceId }),
         }));
       await sales.auditRecoveredWalletReturn(req, info.id, data);
       return res.json({ data });
@@ -152,6 +158,7 @@ module.exports = async function tillCashReturn(req, res, context) {
       (input.checkRequest === undefined || input.checkRequest === last.till_request_id)) {
     return res.json({ ...info, unavailable: true, wallet: true, walletRecovery: {
       requestId: last.till_request_id, reference: last.return_id, amount: last.amount,
+      ...(priorShift && { earlierShift: true, walletAmount: last.refund_allocation.Wallet }),
     } });
   }
   const allocate = wallet && !sale.return_refund_lock && !sale.refund_reconciliation_pending &&
@@ -204,7 +211,7 @@ module.exports = async function tillCashReturn(req, res, context) {
       !sale.refund_reconciliation_pending &&
       !sale.return_refund_lock &&
       !sale.register_review_required &&
-      String(hit.cashregister_id || '') === String(register?._id || '') &&
+      (sameShift(hit) || (allocate && await earlier(hit))) &&
       sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
     // Allow a new selection only against the same unchanged receipt. A
     // late first attempt still races under the native version/count guard.
@@ -214,7 +221,8 @@ module.exports = async function tillCashReturn(req, res, context) {
       ...info,
       unavailable: true,
       ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount,
-        ...(allocate && { allocation: hit.refund_allocation }) } } : {}),
+        ...(allocate && { allocation: hit.refund_allocation }),
+        ...(!sameShift(hit) && { earlierShift: true }) } } : {}),
     });
   }
   if (operation === 'review' && input.lines === undefined) {

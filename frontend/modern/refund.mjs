@@ -256,6 +256,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             }
             if(checkRequest && review.recorded && review.recorded.return_amount===command.confirm){
                 const result=review.recorded;
+                if(result.earlierShift)return earlierDone(result.allocation.Wallet);
                 show('done',words.refundRecorded);
                 summary(result.return_id,result.return_amount);
                 breakdown(result.allocation);
@@ -278,8 +279,9 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             if(review.walletRecovery && client.finishWallet){
                 const pending=review.walletRecovery;
                 command={requestId:pending.requestId,confirm:pending.amount};
-                show('walletRecovery',words.walletInterrupted,words.walletFinish);
-                summary(pending.reference,pending.amount);
+                show('walletRecovery',pending.earlierShift?words.earlierWallet:words.walletInterrupted,words.walletFinish);
+                if(pending.earlierShift)summary(walletLabel,pending.walletAmount);
+                else summary(pending.reference,pending.amount);
                 return;
             }
             if(review.pointsRecovery && client.finishPoints){
@@ -455,15 +457,22 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 words.checkRefund);
         } finally { lock(false); back.focus(); }
     }
+    function earlierDone(amount){
+        show('done',words.earlierWalletDone);
+        summary(walletLabel,amount);
+        refresh();
+    }
     async function finishWallet(){
         attempted=true;
         lock(true);
         try{
             const result=await client.finishWallet({
-                id:saved._id,revision:review.revision,finishWallet:command.requestId
+                id:saved._id,revision:review.revision,finishWallet:command.requestId,
+                ...(review.walletRecovery.earlierShift && {earlierShift:true,walletAmount:review.walletRecovery.walletAmount})
             });
             if(result?.return_id!==review.walletRecovery.reference || result.return_amount!==command.confirm)
                 throw Error();
+            if(result.earlierShift)return earlierDone(result.refund_allocation.Wallet);
             show('done',words.refundRecorded);
             summary(result.return_id,result.return_amount);
             breakdown(result.refund_allocation);

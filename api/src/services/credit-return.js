@@ -125,11 +125,42 @@ function canResume(sale, actor) {
     String(lock.locked_by) === String(actor) && lock.signature === sale.return_refund_transactions?.at(-1)?.signature);
 }
 
+// For legacy closures only. The current shift authorizes the cashier and
+// device, but only the original closed shift can prove the cash posting.
+async function earlierShift(db, sale, record, registerId, deviceId) {
+  if (!record?.refund_allocation?.Wallet || !record.drawer_settlement?.id ||
+      !ObjectId.isValid(String(registerId)) || !ObjectId.isValid(String(record.cashregister_id)) ||
+      String(registerId) === String(record.cashregister_id) || !deviceId || deviceId === 'unknown' ||
+      !(record.created_at instanceof Date) || !ObjectId.isValid(String(sale.user_id)) ||
+      String(record.created_by) !== String(sale.user_id)) return false;
+  const { localRegister } = require('../utils/register-authority');
+  const actor = new ObjectId(String(sale.user_id));
+  const scope = {
+    ...localRegister, license: sale.license, branch_id: sale.branch_id,
+    current_user_id: actor, lock_device_id: deviceId,
+    currencyCode: sale.currencyCode || sale.currency_code, currencyDigits: sale.currencyDigits,
+  };
+  const registers = db.collection('cashregister');
+  const current = await registers.findOne({
+    ...scope, _id: new ObjectId(registerId), register_status: 'Opened',
+  }, { projection: { register_id: 1, register_opendate: 1 } });
+  if (!current?.register_id || !(current.register_opendate instanceof Date)) return false;
+  return Boolean(await registers.findOne({
+    ...scope, _id: new ObjectId(record.cashregister_id), register_id: current.register_id,
+    register_status: 'Closed', register_opendate: { $lte: record.created_at },
+    register_closedate: { $gte: record.created_at, $lte: current.register_opendate },
+    refund_postings: { $elemMatch: {
+      invoice_id: sale._id, refund_id: record.return_id, amount: record.amount,
+      settlement_id: record.drawer_settlement.id, actor,
+    } },
+  }, { projection: { _id: 1 } }));
+}
+
 // A standalone server cannot group the invoice, drawer and wallet in one
 // transaction. Only the final recorded return can be resumed. The stable
 // credit id survives a lost insert reply, and the balance is never incremented
 // from a retry. Read-only receipt lookups never call this function.
-async function finishReturn(db, { saleId, license, branchId, requestId, actor, registerId, token }) {
+async function finishReturn(db, { saleId, license, branchId, requestId, actor, registerId, token, earlierDevice }) {
   const sales = db.collection('sales');
   const filter = {
     _id: saleId, license, branch_id: branchId,
@@ -145,11 +176,18 @@ async function finishReturn(db, { saleId, license, branchId, requestId, actor, r
   check(record && row && requestId && actor && record.till_request_id === requestId &&
     record.return_id === sale.refund_reconciliation_pending.return_id &&
     String(record.created_by) === String(actor) &&
-    String(record.cashregister_id || '') === String(registerId || '') &&
-    String(row.cashregister_id || '') === String(registerId || ''));
-  if (registerId) {
+    String(row.cashregister_id || '') === String(record.cashregister_id || ''));
+  if (earlierDevice) {
+    check(!token && String(sale.user_id) === String(actor) &&
+      await earlierShift(db, sale, record, registerId, earlierDevice));
+  } else {
+    check(String(record.cashregister_id || '') === String(registerId || ''));
+  }
+  if (registerId && !earlierDevice) {
     check(record.drawer_settlement?.id && await db.collection('cashregister').findOne({
       _id: new ObjectId(registerId), license, branch_id: branchId,
+      ...require('../utils/register-authority').localRegister,
+      register_status: 'Opened', current_user_id: new ObjectId(String(actor)),
       refund_postings: { $elemMatch: {
         invoice_id: saleId, refund_id: record.return_id, amount: record.amount,
         settlement_id: record.drawer_settlement.id, actor: new ObjectId(String(actor)),
@@ -174,7 +212,8 @@ async function finishReturn(db, { saleId, license, branchId, requestId, actor, r
     ...require('../utils/refund-version').writeFilter(sale),
   }, { $unset: { refund_reconciliation_pending: '', return_refund_lock: '' }, $currentDate: { updated_date: true } });
   check(saved.matchedCount === 1);
-  return { return_id: record.return_id, return_amount: record.amount, refund_allocation: record.refund_allocation };
+  return { return_id: record.return_id, return_amount: record.amount, refund_allocation: record.refund_allocation,
+    ...(earlierDevice && { earlierShift: true }) };
 }
 
 function creditEntry(sale, row, amount, debit, scope) {
@@ -202,4 +241,4 @@ async function reviewReturn(db, sale) {
   }
 }
 
-module.exports = { creditReturn, reviewReturn, prepareReturn, finishReturn, canResume };
+module.exports = { creditReturn, reviewReturn, prepareReturn, finishReturn, canResume, earlierShift };

@@ -781,6 +781,7 @@ async function keyboardSale(req, res, next, operation) {
         license,
         branchId,
         register,
+        deviceId: scope.deviceId,
         operation,
         validId,
         canFind,

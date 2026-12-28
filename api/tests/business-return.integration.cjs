@@ -898,7 +898,7 @@ test('wallet return credits only the original share and rolls back an interrupte
   }
 });
 
-for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit', 'after-balance']) {
+for (const failure of ['none', 'before-drawer', 'before-credit', 'before-closed', 'after-credit', 'after-balance']) {
   test('standalone wallet and drawer recovery ' + failure, {
     skip: process.env.POSNIC_TEST_REPLICA === '1',
   }, async t => {
@@ -1000,6 +1000,42 @@ for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit',
             } } });
             await assert.rejects(recover(), { status: 409 });
             await sales.updateOne({ _id: sale_id }, { $set: { return_refund_lock: lock } });
+          }
+          if (failure === 'before-closed') {
+            // Legacy state: the previous version let the shift close even
+            // though its drawer had posted and the customer credit had not.
+            const registers = db.collection('cashregister');
+            const key = { _id: new ObjectId(params.registerId) };
+            const register_id = new ObjectId();
+            const common = { register_id, ...unit, current_user_id: params.actor, license, branch_id,
+              lock_device_id: 'refund-till' };
+            await db.collection('sales').updateOne({ _id: sale_id }, { $set: { user_id: params.actor } });
+            await registers.updateOne(key, { $set: { ...common, register_status: 'Closed',
+              register_closedate: new Date(), closing_expected: -37.5 } });
+            const previous = await registers.findOne(key);
+            const current = { ...common, _id: new ObjectId(), register_status: 'Opened',
+              register_opendate: new Date(), opening_float: 100 };
+            await registers.insertOne(current);
+            const fromNext = { registerId: current._id, earlierDevice: 'refund-till' };
+            await assert.rejects(recover(), { status: 409 });
+            await assert.rejects(recover({ ...fromNext, earlierDevice: 'other-device' }), { status: 409 });
+            for (const patch of [{ register_status: 'Opened' }, { register_id: new ObjectId() },
+              { currencyCode: 'USD' }, { current_user_id: new ObjectId() }, { _syncMeta: { src: 'remote' } },
+              { register_closedate: new Date(0) }, { refund_postings: [] }]) {
+              await registers.updateOne(key, { $set: patch });
+              await assert.rejects(recover(fromNext), { status: 409 });
+              await registers.replaceOne(key, previous);
+            }
+            assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), 0);
+            const finished = await recover(fromNext);
+            assert.equal(finished.earlierShift, true);
+            assert.deepEqual(finished.refund_allocation, share);
+            await assert.rejects(recover(fromNext), { status: 409 });
+            assert.deepEqual(await registers.findOne(key), previous);
+            assert.deepEqual(await registers.findOne({ _id: current._id }), current);
+            assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), 1);
+            assert.equal((await customers.findOne({ _id: customer_id })).balance, 62.5);
+            return result;
           }
           const recovered = await recover();
           assert.deepEqual(recovered.refund_allocation, share);

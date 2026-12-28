@@ -6726,6 +6726,7 @@ class SalesController extends BaseController {
     await writeSaleAudit(req, 'refund', id, 'Wallet refund recovered', {
       return_id: refund.return_id, amount: refund.return_amount,
       refund_allocation: refund.refund_allocation, recovered: true,
+      ...(refund.earlierShift && { earlier_shift: true }),
     });
   }
 

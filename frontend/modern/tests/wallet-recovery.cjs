@@ -256,6 +256,10 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                             assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
                             await press('Escape');
                             await wait('#find-return:focus');
+                            if (process.argv.includes('--wallet-previous-shift')) {
+                                return verifyClosedShift({ page, db, open, registerPost, wait, press, saved, path,
+                                    back, ledger, capture, writes, used, customers, customer, balance, sales, watch });
+                            }
                             await page.keyboard.down('Alt');
                             try { await press('g'); } finally { await page.keyboard.up('Alt'); }
                             await wait('#shift-wallet-return');
@@ -397,3 +401,96 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         console.log('STATE verified wallet debit', used, 'cash', 40 - used);
     }
 };
+
+async function verifyClosedShift({ page, db, open, registerPost, wait, press, saved, path, back, ledger,
+    capture, writes, used, customers, customer, balance, sales, watch }) {
+    // Recreate an older already-closed session only in this synthetic shop.
+    // Today's normal close was rejected above.
+    const registers = db.collection('cashregister');
+    const previous = { _id: open._id };
+    await registers.updateOne(previous, { $set: { register_status: 'Closed',
+        register_closedate: new Date(), closing_expected: 140, closing_counted: 140 } });
+    const original = await registers.findOne(previous);
+    const next = await registerPost('registerAdd', { register_name: open.register_name,
+        register_Id: String(open.register_id), opening_float: 50 });
+    assert.equal(next.status, 200, JSON.stringify(next));
+    await page.evaluate(id => localStorage.setItem('cash_register_id', id), next.data);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.layout-choice', { visible: true, timeout: 30000 });
+    await page.select('.layout-choice', 'keyboard');
+    await wait('#find-return');
+    const current = await registers.findOne({ register_status: 'Opened' });
+    assert.equal(String(current._id), next.data);
+    await page.focus('#find-return');
+    await press('Enter');
+    await wait('#refund-number:focus');
+    await page.keyboard.type(saved.sales_id);
+    const previousRead = page.waitForResponse(r => new URL(r.url()).pathname === path + '-review');
+    await press('Enter');
+    const prior = await (await previousRead).json();
+    assert.equal(prior.walletRecovery?.earlierShift, true, JSON.stringify(prior));
+    await wait(back);
+    const before = await page.$eval('#refund', el => el.innerText);
+    assert.match(before, /closed shift/i);
+    assert.match(before, /Do not pay out cash/i);
+    assert.ok(before.includes('₹25.00') && !before.includes('₹15.00'));
+    assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
+    if (process.env.BOARD) await capture('prior');
+    const badAmount = await page.evaluate(data => new Promise(resolve =>
+        window.PosnicPro.post({ url: 'sales/keyboard-return', data: JSON.stringify(data),
+            quietStatuses: [409] }, () => resolve(200), xhr => resolve(xhr.status))), {
+        id: prior.id, register_id: next.data, expectedBranch: String(saved.branch_id),
+        expectedUser: String(saved.user_id), currency: saved.currencyCode, digits: saved.currencyDigits,
+        revision: prior.revision, finishWallet: prior.walletRecovery.requestId,
+        earlierShift: true, walletAmount: 40,
+    });
+    assert.equal(badAmount, 409);
+    assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
+    const lost = process.argv.includes('--wallet-previous-lost');
+    if (lost) await page.evaluate(() => {
+        const post = window.PosnicPro.post;
+        window.PosnicPro.post = function(params, done, fail) {
+            if (params.url !== 'sales/keyboard-return') return post.call(this, params, done, fail);
+            window.PosnicPro.post = post;
+            return post.call(this, params, () => fail({ status: 0 }), fail);
+        };
+    });
+    await press('Tab');
+    await wait('#refund .primary:focus');
+    const credit = page.waitForResponse(r => new URL(r.url()).pathname === path);
+    await press('Enter');
+    const finished = await credit;
+    assert.equal(finished.status(), 200);
+    assert.equal((await finished.json()).data.earlierShift, true);
+    await wait(back);
+    if (lost) {
+        const beforeCheck = writes.length;
+        await press('Tab');
+        await wait('#refund .primary:focus');
+        const confirmed = page.waitForResponse(r => new URL(r.url()).pathname === path + '-review');
+        await press('Enter');
+        const checked = await (await confirmed).json();
+        assert.equal(checked.recorded.earlierShift, true);
+        assert.equal(checked.recorded.allocation.Wallet, used);
+        await wait(back);
+        assert.equal(writes.length, beforeCheck);
+        console.log('STATE recovered closed shift confirmation without replay');
+    }
+    const after = await page.$eval('#refund', el => el.innerText);
+    assert.match(after, /Both drawers are unchanged/);
+    assert.ok(after.includes('₹25.00') && !after.includes('₹15.00'));
+    if (process.env.BOARD) await capture('prior-done');
+    const retry = await page.evaluate(data => new Promise(resolve =>
+        window.PosnicPro.post({ url: 'sales/keyboard-return', data, quietStatuses: [409] },
+            () => resolve(200), xhr => resolve(xhr.status))), finished.request().postData());
+    assert.equal(retry, 409);
+    assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 1);
+    assert.equal((await customers.findOne({ _id: customer })).balance, balance);
+    assert.deepEqual(await registers.findOne(previous), original);
+    assert.deepEqual(await registers.findOne({ _id: current._id }), current);
+    assert.equal((await sales.findOne({ _id: saved._id })).items_return.length, 1);
+    await press('Escape');
+    await wait('#product-query:focus');
+    page.off('request', watch);
+    console.log('STATE closed shift wallet restored once, drawers 140 and 50 unchanged');
+}
