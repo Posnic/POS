@@ -192,33 +192,37 @@ async function answer(req, question, prefs, when) {
       continue;
     }
     const { currency, digits, amount } = value;
-    const key = JSON.stringify([currency, digits]);
-    const group = groups.get(key) || { currency, digits, amount: 0n };
-    group.amount += BigInt(amount);
-    groups.set(key, group);
+    const group = groups.get(currency) || { currency, digits, amount: 0n };
+    // Some older receipts used fewer decimal places. Rescale the integers
+    // to the higher precision before summing the same currency.
+    if (digits > group.digits) {
+      group.amount *= 10n ** BigInt(digits - group.digits);
+      group.digits = digits;
+    }
+    group.amount += BigInt(amount) * 10n ** BigInt(group.digits - digits);
+    groups.set(currency, group);
     count++;
   }
   const totals = Array.from(
     groups.values(),
     (g) => g.currency + ' ' + display(g.amount, g.digits)
   ).sort();
-  const summary = totals.length
-    ? (excluded ? 'Verified subtotal' : 'Purchase invoices') +
-      ' · ' +
-      range.label +
-      ': ' +
-      totals.join(' · ') +
-      '\n' +
-      count +
-      ' received invoice' +
-      (count === 1 ? '' : 's') +
-      '. Includes charges and recorded credits.'
-    : excluded
-      ? 'No reliable purchase total for ' + range.label + '.'
-      : 'No received purchase invoices for ' + range.label + '.';
+  const label =
+    { week: 'this week', month: 'this month', year: 'this year' }[range.label] || range.label;
+  const heading = excluded ? 'Verified subtotal' : 'Purchase invoices';
+  const value = totals.length
+    ? heading + ' · ' + label + '\n' + totals.join(' · ')
+    : (excluded ? 'No reliable purchase total for ' : 'No received purchase invoices for ') +
+      label +
+      '.';
   const answer =
-    summary +
-    (excluded ? '\n' + excluded + ' excluded. Check quantities, amounts and currency.' : '');
+    value +
+    (totals.length ? '\n' + count + ' received invoice' + (count === 1 ? '' : 's') : '') +
+    (excluded
+      ? (totals.length ? ' · ' : '\n') + excluded + ' excluded'
+      : totals.length
+        ? ' after credits.'
+        : '');
   return save(
     req,
     question,

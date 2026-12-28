@@ -83149,7 +83149,7 @@ test('Received purchase totals never show uncertain invoice values as a complete
    {...row,currencyCode:'',currencySymbol:'$'},{...row,items:[{item_quantity:1,qty_received:2}]}]);
  for(const question of ['What is my total spend on purchases this week?','How much did I spend on purchases this week?']){
  const r=await ask(question);
- assert.equal(r.period,'week',r.answer);assert.match(r.answer,/Verified subtotal.*USD 0\.30/);assert.match(r.answer,/10 excluded/);
+ assert.equal(r.period,'week',r.answer);assert.match(r.answer,/^Verified subtotal · this week\nUSD 0\.30\n2 received invoices · 10 excluded$/);assert.match(r.answer,/10 excluded/);
  }
  const parse=require('../../src/services/ai-assist-purchase-totals').match;
  for(const q of ['How much did I pay suppliers this week?','How much did Maya spend on purchases today?','Show total purchases for Acme this week','Find purchases made on credit this month','What is my total spend on purchases next week?'])assert.equal(parse(q),undefined,q);

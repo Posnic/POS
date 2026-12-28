@@ -260,6 +260,9 @@
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Ask your shop admin for access to purchase reports.": [
+    "src/services/ai-assist-purchase-totals.js"
+  ],
   "Assign suppliers to the products needing stock, then request a fresh review.": [
     "src/services/ask-posnic-inventory-drafts.service.js"
   ],
@@ -2345,6 +2348,9 @@
   ],
   "Open Low Stock for this branch and search for the item.\\nCompare the quantity on hand with its alert level.": [
     "src/services/ai-assist-price-estimate.js"
+  ],
+  "Open Purchase Reports and choose the branch and dates.\\nSelect Apply to check invoice totals.": [
+    "src/services/ai-assist-purchase-totals.js"
   ],
   "Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.": [
     "src/services/ai-assist-workflows.js"
