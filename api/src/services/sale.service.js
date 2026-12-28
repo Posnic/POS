@@ -2294,6 +2294,15 @@ const processSale = async (
             saleProcess === 'Hold'
           );
         } catch (error) {
+          // Roster validation precedes the sale write. Only an explicit selection
+          // refusal can release the parked cash journal, never a failed read.
+          if (context.exactParkedCash && error.status === 400) {
+            return {
+              status: false,
+              message: error.message,
+              data: { code: 'hold_changed', issue: 'seller', stillParked: true, submission_outcome: 'not_saved' },
+            };
+          }
           return {
             status: false,
             message: error.status ? error.message : 'Could not verify the salesperson.',
@@ -2305,7 +2314,7 @@ const processSale = async (
     if (context.exactParkedCash &&
         updateData.salesperson_credit?.id !== existingSale.salesperson_credit?.id)
       return { status: false, message: 'Review the salesperson in Classic.',
-        data: { code: 'hold_changed', stillParked: true } };
+        data: { code: 'hold_changed', issue: 'seller', stillParked: true, submission_outcome: 'not_saved' } };
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (
       id === '' &&

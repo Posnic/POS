@@ -481,6 +481,38 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             assert.equal(submissions,1);
             assert.deepEqual(await sales.findOne({_id:counter._id}),{...counter,...changedOrder});
             console.log('Refused 40 to 80 cash comparison, blank entry, 20 change, one request and unpaid');
+            // Simulate a rejected seller on a stale revision. If interception
+            // fails the real endpoint must still refuse the changed order.
+            if(routeHistory){
+                await page.click(row);
+                await wait('#held-given');
+                assert.equal((await sales.updateOne({_id:counter._id,updated_date:revised},
+                    {$set:{updated_date:date}})).modifiedCount,1);
+                let replies=0;
+                try{
+                    routeHistory(req=>{
+                        if(new URL(req.url()).pathname!==path)return req.continue();
+                        replies++;
+                        return req.respond({status:409,contentType:'application/json',body:JSON.stringify({
+                            type:'error',status:false,data:{code:'hold_changed',issue:'seller',stillParked:true,submission_outcome:'not_saved'}
+                        })});
+                    });
+                    await page.focus('#held-given');
+                    await page.keyboard.type('100');
+                    await press('Enter');await wait('#collect-held:focus');await press('Enter');
+                    await wait('#leave-hold:focus');
+                    assert.equal(replies,1);
+                    assert.ok(await page.$('#edit-held:not([hidden])'));
+                    assert.ok(await page.$('#collect-held[hidden]'));
+                    await snap('seller-refusal');
+                    await press('Escape');await wait(field+':focus');await wait(ready);
+                    console.log('Simulated seller refusal with Edit and no second tender');
+                }finally{
+                    routeHistory(null);
+                    assert.equal((await sales.updateOne({_id:counter._id,updated_date:date,payment_status:'Unpaid'},
+                        {$set:{updated_date:revised}})).modifiedCount,1);
+                }
+            }
         }finally{
             page.off('request',countCash);
             const restore=Object.fromEntries(Object.keys(changedOrder).map(key=>[key,counter[key]]));

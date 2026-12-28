@@ -179,6 +179,39 @@ module.exports=async(page,{db},reload=false)=>{
                 console.log('STATE cash',result.status(),(await result.json().catch(()=>({}))).message);
                 return result.status();
             };
+            if(process.argv.includes('--held-seller-rejected')){
+                const settings=db.collection('settings');
+                const team=await settings.findOne({kind:'sales_team',branch_id:held.branch_id});
+                const index=team.people.findIndex(person=>person.id===held.salesperson_credit.id && person.active);
+                assert.ok(index>=0);
+                const field='people.'+index+'.active';
+                const filter={_id:team._id,revision:team.revision,['people.'+index+'.id']:held.salesperson_credit.id};
+                assert.equal((await settings.updateOne({...filter,[field]:true},{$set:{[field]:false}})).modifiedCount,1);
+                try{
+                    const status=await submit();
+                    await wait('#leave-hold:focus');
+                    console.log('STATE seller rejection',await page.$eval('#held-alert',el=>el.textContent));
+                    await snap('seller-refusal');
+                    assert.equal(status,409);
+                    assert.match(await page.$eval('#held-alert',el=>el.textContent),/salesperson/i);
+                    assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('posnic.parked.cash.v1'))),false);
+                    await page.click('#leave-hold');
+                    await wait('#parked-list input:focus');
+                    await wait(inspect);
+                    await page.click(inspect);
+                    await wait('#edit-held:not([hidden])');
+                    assert.ok(await page.$('#collect-held[hidden]'));
+                    await snap('seller-edit');
+                    assert.equal(attempts,1);
+                    assert.deepEqual(await sales.findOne({}),held);
+                    assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+                    if(shift)assert.deepEqual(await registers.findOne({_id:shift._id}),shift);
+                }finally{
+                    assert.equal((await settings.updateOne({...filter,[field]:false},{$set:{[field]:true}})).modifiedCount,1);
+                }
+                console.log('Inactive seller kept order unpaid with Edit available and no payment replay');
+                return;
+            }
             await sales.updateOne({_id:held._id},{$set:{updated_date:new Date(),sales_description:'Collect Monday'}});
             assert.equal(await submit(),409);
             await wait('#leave-hold:focus');
