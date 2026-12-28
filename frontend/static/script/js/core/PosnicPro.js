@@ -1960,7 +1960,16 @@ PosnicPro = {
                 feed._badge();
             }
             var feed = PosnicPro.bellFeed;
-            // Piggyback on ordinary signed-in traffic. No timer to extend idle sessions.
+            // Share one throttle with signed-in traffic. A scanner or cashier may
+            // be working locally for minutes without triggering an API request.
+            // Never poll an idle till or send the key, barcode or input value.
+            function checkOnInput(event) {
+                if (!event.isTrusted || event.repeat || !PosnicPro.counterInboxEnabled ||
+                    $dd[0].contains(event.target)) return;
+                feed.checkCounters(false);
+            }
+            document.addEventListener('keydown', checkOnInput, true);
+            document.addEventListener('click', checkOnInput, true);
             feed.checkCounters = function (reset) {
                 if (reset) {
                     denyInbox();

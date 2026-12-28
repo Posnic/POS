@@ -27,12 +27,18 @@ function inbox(t) {
     get(args, ok, fail) { calls.push({ args, ok, fail }); },
     request(args, ok, fail) { calls.push({ args, ok, fail }); },
   };
+  const input = {};
+  const listen = w.document.addEventListener.bind(w.document);
+  w.document.addEventListener = (name, handler, options) => {
+    if (name === 'keydown' || name === 'click') input[name] = handler;
+    return listen(name, handler, options);
+  };
   w.Function('$dd', source.slice(start, end))($('#bell'));
   $('#bell').trigger('shown.bs.dropdown');
   const answer = (index, text, session = 'till-a', next = null) => calls[index].ok({
     data: { session, next, messages: [{ id: text, text, createdAt: Date.now() }] },
   });
-  return { $, calls, answer, feed };
+  return { $, calls, answer, feed, input, w };
 }
 
 test('retry an interrupted older page once without losing the current page', t => {
@@ -131,4 +137,38 @@ test('closing the menu before a recorded response still refreshes the badge', t 
   calls[2].ok({ data: { session: 'till-a', pending: 0 } });
   assert.equal(feed._counterCount, 0);
   assert.equal($('section').text(), '');
+});
+
+test('counter activity shares the request throttle and skips hidden or disabled tills', t => {
+  const { $, calls, input, w, answer, feed } = inbox(t);
+  answer(0, 'Current');
+  $('#bell').trigger('hidden.bs.dropdown');
+  const event = { isTrusted: true, target: w.document.body };
+  let now = 100000;
+  w.Date.now = () => now;
+  input.keydown({ ...event, repeat: true });
+  input.click({ ...event, isTrusted: false });
+  input.click({ ...event, target: $('#bell')[0] });
+  Object.defineProperty(w.document, 'hidden', { configurable: true, value: true });
+  input.keydown(event);
+  Object.defineProperty(w.document, 'hidden', { value: false });
+  w.PosnicPro.counterInboxEnabled = false;
+  input.click(event);
+  assert.equal(calls.length, 1);
+  w.PosnicPro.counterInboxEnabled = true;
+  input.keydown(event);
+  assert.equal(calls.length, 2);
+  assert.deepEqual({ ...calls[1].args.data }, { pending: '1' });
+  calls[1].ok({ data: { session: 'till-a', pending: 2 } });
+  assert.equal(feed._counterCount, 2);
+  now += 29999;
+  feed.checkCounters(false);
+  input.click(event);
+  assert.equal(calls.length, 2);
+  now++;
+  input.click(event);
+  assert.equal(calls.length, 3);
+  assert.deepEqual({ ...calls[2].args.data }, { pending: '1' });
+  calls[2].fail({ status: 403 });
+  assert.equal(feed._counterCount, 0);
 });
