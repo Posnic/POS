@@ -15,7 +15,7 @@ const {
   standaloneQuantity,
 } = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
-const { priceBasket, quoteBasis } = require('./ai-assist-cash-sales');
+const { priceBasket, quoteBasis, basketBasis } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
 const clarification = require('./ai-assist-quote-clarification');
 const taxComparison = require('./ai-assist-tax-comparison');
@@ -698,6 +698,21 @@ async function quotedCheckout(req, input) {
   });
   if (choice && !last?.awaiting_quote_method) return;
   const prior = last?.awaiting_quote_method ? last.quoted_price : last;
+  const basket = require('./ai-assist-product-context').quotedBasket(req, prior);
+  if (basket) {
+    requireQuoteRead(req);
+    if (counted || all || sale?.[3] || (sale && !/^(?:them|these|those)$/.test(target)))
+      return {
+        clarify:
+          'Give each item and quantity for a new quote, or say “Bill them” for the whole basket.',
+      };
+    if (prompt) return { prompt: true, prior };
+    return {
+      prior,
+      basket: true,
+      method: require('./payment-methods').canonical(choice?.[1] || sale[2]),
+    };
+  }
   if (
     prior?.intent !== 'price_estimate' ||
     prior.taxReviewId ||
@@ -997,6 +1012,7 @@ async function followUp(req, text, subject, local) {
     kind,
     shortagesOnly,
     ...(checkout && sale ? { method: checkout.method } : {}),
+    ...(checkout?.basket ? { discountQuote: { basis: prior.quote_basis, rate: 0 } } : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
     ...(quoted && revision && kind === 'price' && quoted.mode !== 'gross'
       ? { comparison: { mode: quoted.mode, rate: quoted.rate } }
@@ -1741,11 +1757,16 @@ async function fromChat(req, question, prefs, selected) {
       question,
     });
     const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
-    const { scope, basket_context } = follow.askMethod;
+    const { scope, basket_context, quote_basis } = follow.askMethod;
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
       awaiting_quote_method: true,
-      quoted_price: { intent: 'price_estimate', scope, basket_context },
+      quoted_price: {
+        intent: 'price_estimate',
+        scope,
+        basket_context,
+        ...(quote_basis ? { quote_basis } : {}),
+      },
     });
     return data;
   }
@@ -2014,8 +2035,11 @@ async function fromChat(req, question, prefs, selected) {
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
       const quote = priceBasket(branch, draft.lines);
       const { currency, header, tax, rows } = quote;
-      if (!comparison && draft.lines.length === 1)
-        basis = quoteBasis(branch, draft.lines[0], currency);
+      if (!comparison)
+        basis =
+          draft.lines.length === 1
+            ? quoteBasis(branch, draft.lines[0], currency)
+            : basketBasis(branch, draft.lines, currency);
       const label = currency.currencyCode || branch.currency || '';
       const money = require('../utils/currency');
       const format = (value) =>

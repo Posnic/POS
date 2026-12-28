@@ -532,6 +532,12 @@ function quoteBasis(branch, line, currency) {
   };
 }
 
+// A basket handoff must preserve every quoted quantity as well as the
+// item's pricing terms. A single-item quote still allows count revisions.
+function basketBasis(branch, lines, currency) {
+  return lines.map((line) => ({ ...quoteBasis(branch, line, currency), qty: line.qty }));
+}
+
 function pricedLines(currency, lines) {
   const { sumSaleLines } = require('./sale-header');
   const rows = [];
@@ -724,8 +730,10 @@ async function snapshot(
   } = priceBasket(branch, draft.lines, discountPercent);
   if (
     discountQuote &&
-    (draft.lines.length !== 1 ||
-      !isDeepStrictEqual(discountQuote.basis, quoteBasis(branch, draft.lines[0], currency)))
+    (Array.isArray(discountQuote.basis)
+      ? !isDeepStrictEqual(discountQuote.basis, basketBasis(branch, draft.lines, currency))
+      : draft.lines.length !== 1 ||
+        !isDeepStrictEqual(discountQuote.basis, quoteBasis(branch, draft.lines[0], currency)))
   )
     fail('The quoted item or its pricing changed. Ask for a fresh quote before checkout.', 409);
   if (pricing)
@@ -2768,6 +2776,7 @@ module.exports = {
   propose,
   reviewSelection,
   quoteBasis,
+  basketBasis,
   reviseFromChat,
   preview,
   calculate,

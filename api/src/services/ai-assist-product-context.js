@@ -71,3 +71,38 @@ async function productForEdit(req, db, last, kind) {
 }
 
 module.exports = { productForRead, productForEdit, savedProduct };
+
+// This never resolves an ambiguous singular product reference for an edit.
+module.exports.quotedBasket = function quotedBasket(req, last) {
+  const rows = last?.basket_context;
+  const basis = last?.quote_basis;
+  if (
+    last?.intent !== 'price_estimate' ||
+    last.taxReviewId ||
+    last.checkout_draft_active ||
+    req.body.checkout_draft ||
+    req.body.cart_review ||
+    last.scope?.branch_id !== String(req.tenantContext.branchId) ||
+    last.presentations?.length > 1 ||
+    !Array.isArray(rows) ||
+    rows.length < 2 ||
+    rows.length > 30 ||
+    !Array.isArray(basis) ||
+    basis.length !== rows.length ||
+    rows.some(
+      (row, i) =>
+        !row ||
+        row.quote ||
+        row.recommended ||
+        row.alternatives?.length ||
+        !/^[a-f0-9]{24}$/.test(row.id) ||
+        row.id !== basis[i]?.item ||
+        row.qty !== basis[i]?.qty ||
+        !Number.isFinite(row.qty) ||
+        row.qty <= 0 ||
+        row.qty > 100000
+    )
+  )
+    return null;
+  return rows;
+};

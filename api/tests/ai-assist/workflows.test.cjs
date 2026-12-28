@@ -84742,3 +84742,41 @@ test('Receiving correction directions distinguish mistakes from returns and new 
   assert.doesNotMatch(directory.purchaseDirections({user:{}},question)||'',/edit quantity|check stock|receiving access/,question);
  }
 });
+async function mixedProfitFixture(){
+ const {start,id,items}=await discountedQuoteFixture();
+ const second=await item('P44',{name:'Pepsi',selling_price:25,company_price:12,tax:0,available_quantity:8});
+ await items.updateOne({_id:id},{$set:{company_price:25}});
+ const quote=()=>start('How much for 2 Coke and 3 Pepsi including tax?');
+ return {quote,id,second,items};
+}
+
+test('mixed quote retains quantities and tax through profit and payment review',async()=>{
+ const {quote,id,second,items}=await mixedProfitFixture();
+ const chat=await quote();
+ const profit=await chat('what is the profit on that?');
+ assert.match(profit.answer,/2 lines.*gross profit INR 69\.00.*Margin 44\.52%.*155\.00.*86\.00/s,profit.answer);
+ assert.ok(!profit.action&&!profit.proposal&&!profit.cash_review&&!profit.quote_basis&&!profit.basket_context);
+ const askMethod=await chat('OK, bill it');
+ assert.match(askMethod.answer,/How will the customer pay/);
+ const review=await chat('card');
+ assert.equal(review.receipt_summary?.total,169.4,review.answer);
+ assert.deepEqual(review.receipt_summary.lines.map(x=>x.qty),[2,3]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
+ assert.equal((await items.findOne({_id:id})).available_quantity,10);
+ assert.equal((await items.findOne({_id:second})).available_quantity,8);
+});
+
+test('mixed quote checks every cost and rejects stale prices before checkout',async()=>{
+ const {quote,second,items}=await mixedProfitFixture();
+ const chat=await quote();
+ await items.updateOne({_id:second},{$set:{company_price:null}});
+ assert.match((await chat('what is my margin on it?')).answer,/recorded purchase cost/);
+ await items.updateOne({_id:second},{$set:{company_price:12}});
+ const stale=await quote(), bill=await quote();
+ await bill('bill them');
+ await items.updateOne({_id:second},{$set:{selling_price:27}});
+ assert.match((await stale('how much will I make on that?')).answer,/changed/);
+ await bill('cash',{status:409});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});

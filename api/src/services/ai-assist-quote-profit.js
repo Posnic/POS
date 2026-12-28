@@ -7,7 +7,7 @@ const { allowed } = require('./ai-assist-operator');
 const money = require('../utils/currency');
 const { decimal } = require('./ai-assist-stock-value');
 const { sellableCatalog } = require('./ask-posnic-catalog');
-const { priceBasket, quoteBasis } = require('./ai-assist-cash-sales');
+const { priceBasket, quoteBasis, basketBasis } = require('./ai-assist-cash-sales');
 const platform = require('./ask-posnic-platform.service');
 
 function requested(text) {
@@ -37,7 +37,9 @@ async function answer(req, question, prefs) {
     previous?.intent === 'price_estimate' &&
     !previous.taxReviewId &&
     require('./ai-assist-product-context').productForRead(req, previous);
-  const ref = quote && previous.basket_context[0];
+  const basket = require('./ai-assist-product-context').quotedBasket(req, previous);
+  const refs = basket || (quote && previous.basket_context);
+  const ref = refs?.[0];
   const basis = ref?.quote
     ? ref.quote.mode === 'discount' && ref.quote.basis
     : previous?.quote_basis;
@@ -67,8 +69,8 @@ async function answer(req, question, prefs) {
     return help(
       'That price used a hypothetical tax. Ask for the item price with its saved tax first.'
     );
-  if (!quote || !basis || !/^[a-f0-9]{24}$/.test(quote))
-    return help('Which item and quantity should I use? Ask for a single product price first.');
+  if (!refs || !basis || (!basket && !/^[a-f0-9]{24}$/.test(quote)))
+    return help('Which item and quantity should I use? Ask for a price quote first.');
   const model = await require('../controllers/dashboard.controller').ensureContext(req);
   const branch = await req.db.collection('branches').findOne(
     { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
@@ -83,37 +85,51 @@ async function answer(req, question, prefs) {
       },
     }
   );
-  const item = await req.db
+  const items = await req.db
     .collection('items')
-    .findOne(model.getContextMatch({ _id: new ObjectId(quote), ...sellableCatalog('pos') }), {
-      projection: { company_price: 1 },
-    });
+    .find(
+      model.getContextMatch({
+        _id: { $in: refs.map((row) => new ObjectId(row.id)) },
+        ...sellableCatalog('pos'),
+      }),
+      { projection: { company_price: 1 } }
+    )
+    .toArray();
+  const costs = new Map(items.map((item) => [String(item._id), decimal(item.company_price, 10)]));
   const retry = () =>
     help('The quoted item or price has changed. Ask for the current price before checking profit.');
-  if (!item || !branch) return retry();
-  const cost = decimal(item.company_price, 10);
-  if (!cost || cost.units < 0n)
-    return help(
-      'I need a recorded purchase cost to estimate gross profit. Check the item in Inventory.'
-    );
+  if (!branch || refs.some(({ id }) => !costs.has(id))) return retry();
   const { lines } = await require('./ask-posnic-sale-draft.service').prepare(
     model,
-    { lines_text: ref.qty + ' x @item:' + quote },
+    { lines_text: refs.map(({ qty, id }) => qty + ' x @item:' + id).join('\n') },
     true,
     'pos',
     { requireStock: false }
   );
   const { currency, header, tax } = priceBasket(branch, lines, ref.quote?.rate ?? 0);
-  if (lines.length !== 1 || !isDeepStrictEqual(basis, quoteBasis(branch, lines[0], currency)))
+  if (
+    lines.length !== refs.length ||
+    !isDeepStrictEqual(
+      basis,
+      basket ? basketBasis(branch, lines, currency) : quoteBasis(branch, lines[0], currency)
+    )
+  )
     return retry();
   const net = money.toMinor(header.salesTotalForDoc, currency) - money.toMinor(tax, currency);
-  // Round the extended cost once, including fractional quantities.
-  const count = decimal(ref.qty, 3);
-  if (!count || count.units <= 0n) return retry();
-  const divisor = cost.divisor * count.divisor;
-  const expense = Number(
-    (cost.units * count.units * BigInt(currency.factor) + divisor / 2n) / divisor
-  );
+  // Round each extended line cost once, including fractional quantities.
+  let totalCost = 0n;
+  for (const row of refs) {
+    const cost = costs.get(row.id);
+    if (!cost || cost.units < 0n)
+      return help(
+        'I need a recorded purchase cost for every item to estimate gross profit. Check Inventory.'
+      );
+    const count = decimal(row.qty, 3);
+    if (!count || count.units <= 0n) return retry();
+    const divisor = cost.divisor * count.divisor;
+    totalCost += (cost.units * count.units * BigInt(currency.factor) + divisor / 2n) / divisor;
+  }
+  const expense = Number(totalCost);
   const profit = net - expense;
   if (![net, expense, profit].every(Number.isSafeInteger))
     return help('Check the purchase cost and quantity before estimating profit.');
@@ -126,9 +142,7 @@ async function answer(req, question, prefs) {
     intent: 'price_estimate',
     scope: previous.scope,
     answer:
-      ref.qty +
-      ' × ' +
-      lines[0].item_name +
+      (basket ? lines.length + ' lines' : ref.qty + ' × ' + lines[0].item_name) +
       ' · Estimated gross profit ' +
       format(profit) +
       ' · Margin ' +
