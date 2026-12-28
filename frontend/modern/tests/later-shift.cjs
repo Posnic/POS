@@ -149,9 +149,69 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     await activate('#balance-action');
     await page.waitForSelector('#balance [role=alert]:not(:empty)',{timeout:6000});
     await capture('collect-recovery');
-    await activate('#balance-action');
-    await page.waitForSelector('#balance',{hidden:true,timeout:5000});
     assert.equal(await page.evaluate(()=>window.cashWrites),1);
+    if(process.argv.includes('--collect-reload')){
+        const writes=[],checks=[];
+        const record=request=>{
+            const url=new URL(request.url());
+            if(url.pathname.endsWith('/keyboard-credit-cash'))writes.push(request.method());
+            if(url.searchParams.get('kind')==='held-cash-status')checks.push(request.method());
+        };
+        page.on('request',record);
+        try{
+            await page.reload({waitUntil:'domcontentloaded'});
+            const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
+            await wait('#check-credit-cash');
+            if(!touch){
+                await page.keyboard.press('F2');
+                await wait('#product-query:focus');
+            }
+            assert.equal(await page.$eval('#check-credit-cash',el=>el.getBoundingClientRect().height>=44),true);
+            await capture('recover-on-open');
+            const openCheck=async()=>{
+                if(!pointer){
+                    await page.keyboard.down('Shift');
+                    try{
+                        for(let i=0;i<8 && !await page.$('#check-credit-cash:focus');i++)
+                            await page.keyboard.press('Tab');
+                    }finally{await page.keyboard.up('Shift');}
+                    assert.ok(await page.$('#check-credit-cash:focus'));
+                }
+                await activate('#check-credit-cash');
+                await wait('.cash-review[open]');
+            };
+            // A failed check cannot dismiss the marker or claim the payment failed.
+            await page.evaluate(()=>{
+                const client=window.PosnicPro,get=client.get.bind(client);
+                client.get=(options,ok,fail)=>{
+                    if(options.data?.kind!=='held-cash-status')return get(options,ok,fail);
+                    client.get=get;
+                    fail({status:0});
+                };
+            });
+            await openCheck();
+            await wait('.cash-review:not([aria-busy]) section button');
+            await page.keyboard.press('Escape');
+            await wait('#check-credit-cash:focus');
+            await openCheck();
+            await wait('.cash-review [role=status] strong');
+            assert.ok(await page.$eval('.cash-review [role=status]',(el,number)=>
+                el.textContent.includes(number) && el.textContent.includes('40'),bill.sales_id));
+            assert.equal(await page.$('#check-credit-cash:not([hidden])'),null);
+            await capture('recover-confirmed');
+            if(pointer)await activate('.cash-review footer button');
+            else await page.keyboard.press('Escape');
+            await page.waitForSelector('#check-credit-cash',{hidden:true,timeout:5000});
+            await wait('#product-query:focus');
+            assert.deepEqual(writes,[]);
+            assert.deepEqual(checks,['GET']);
+            console.log('STATE reload, failed check, receipt confirmed with one GET and no second cash request');
+        }finally{page.off('request',record);}
+    }else{
+        await activate('#balance-action');
+        await page.waitForSelector('#balance',{hidden:true,timeout:5000});
+        assert.equal(await page.evaluate(()=>window.cashWrites),1);
+    }
     console.log('STATE one payment after dropped reply',touch?'Touch':modern?'Modern':'Keyboard');
     if(pointer){
         await page.setViewport({width:1366,height:768});

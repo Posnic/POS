@@ -753,6 +753,13 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     checkCash.hidden=true;
     checkCash.textContent=t('lang_check_payment_status','Check payment status');
     if(cashRecovery)search.before(checkCash);
+    // An unpaid receipt is not a parked basket. Offer a direct check on
+    // restart, without moving scanner focus or repeating the cash request.
+    const interrupted=document.createElement('button');
+    interrupted.type='button';
+    interrupted.id='check-credit-cash';
+    interrupted.setAttribute('aria-haspopup','dialog');
+    interrupted.hidden=true;
     function readPendingCash(){
         if(!cashRecovery)return;
         try{
@@ -762,33 +769,54 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             recoveryUnavailable=false;
         }catch{recoveryUnavailable=true;}
         checkCash.hidden=!pendingCash.size && !recoveryUnavailable;
+        const credit=[...pendingCash.values()].some(info=>info.credit);
+        interrupted.hidden=!credit;
+        const query=get('#product-query');
+        if(credit)query.setAttribute('aria-describedby',interrupted.id);
+        else if(query?.getAttribute('aria-describedby')===interrupted.id)query.removeAttribute('aria-describedby');
+        if(credit){
+            interrupted.textContent=[t('lang_payment_unknown','Payment unknown'),checkCash.textContent].join(' · ');
+            if(!interrupted.isConnected)get('#products .search').before(interrupted);
+        }
     }
     readPendingCash();
     // The initial cart render clears old statuses. Speak after that render
     // without taking focus from the scan field.
-    if(!checkCash.hidden)queueMicrotask(()=>{
+    if(!checkCash.hidden && interrupted.hidden)queueMicrotask(()=>{
         if(checkCash.isConnected && !checkCash.hidden && !activeBasket)
             showPaymentStatus?.([t('lang_parked_title','Parked'),checkCash.textContent].join(' · '));
     });
-    on(checkCash,'click',()=>{
+    on(checkCash,'click',()=>checkPending(false));
+    on(interrupted,'click',()=>checkPending(true));
+    function checkPending(direct){
         readPendingCash();
-        if(checkCash.hidden){search.focus();return;}
+        const query=get('#product-query');
+        if(direct?interrupted.hidden:checkCash.hidden){
+            (direct?query:search).focus();
+            return;
+        }
         const panel=document.createElement('dialog');
         panel.className='parked-preview cash-review';
+        panel.classList.toggle('direct-review',direct);
         panel.setAttribute('aria-labelledby','cash-review-title');
         panel.innerHTML='<h2 id="cash-review-title"></h2><p role="status"></p><section></section><footer><button></button></footer>';
         panel.querySelector('h2').textContent=checkCash.textContent;
         const close=panel.querySelector('footer button'),notice=panel.querySelector('p');
-        close.textContent=back.textContent;
+        close.textContent=direct?t('lang_back_to_sale','Back to sale'):back.textContent;
         close.onclick=()=>panel.close();
         panel.onclose=()=>{
             panel.remove();
             readPendingCash();
             if(list.open && checkCash.hidden)search.focus();
+            if(direct && !root.querySelector('dialog[open]'))
+                (interrupted.hidden?query:interrupted).focus({preventScroll:true});
         };
-        const warning=[t('lang_payment_unknown','Payment unknown'),t('lang_sales_history','Sales history')].join(' · ');
+        const warning=direct?t('lang_modern_balance_unknown',
+            'Payment unconfirmed. Do not take cash again. Check this payment or reopen the till.'):
+            [t('lang_payment_unknown','Payment unknown'),t('lang_sales_history','Sales history')].join(' · ');
         if(recoveryUnavailable)notice.textContent=warning;
-        for(const info of pendingCash.values()){
+        const entries=[...pendingCash.values()].filter(info=>!direct || info.credit);
+        for(const info of entries){
             const action=document.createElement('button');
             const label=[info.number,money(info.total)].join(' · ');
             action.textContent=label;
@@ -801,6 +829,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                     const {change,items}=await cashRecovery.verify(info);
                     if(!panel.open || !panel.isConnected)return;
                     cashRecovery.clear(info);
+                    readPendingCash();
                     const paid=[t('lang_paid','Paid'),t('lang_cash_title','Cash'),
                         ...(change>0?[changeLabel,money(change)]:[])].join(' · ');
                     const result=[label,paid].join(' · ');
@@ -827,8 +856,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         }
         root.append(panel);
         panel.showModal();
-        if(pendingCash.size===1 && !recoveryUnavailable)panel.querySelector('section button').click();
-    });
+        if(entries.length===1 && !recoveryUnavailable)panel.querySelector('section button').click();
+    }
 
     // A lost reply can leave a paid ticket in the old list. Refresh on
     // either Back or Escape without replaying the payment or opening Classic.

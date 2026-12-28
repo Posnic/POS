@@ -1144,12 +1144,17 @@
 .modern-sale #held-comparison .held-codes { display:flex; flex-wrap:wrap; gap:3px 9px; }
 /* Preserve native focus restoration and the scroll anchor in the underlying list. */
 .modern-sale:has(.parked-preview[open]) #parked-list { opacity: 0; }
-.modern-sale .parked-preview::backdrop { background: transparent; }
+.modern-sale .parked-preview:not(.direct-review)::backdrop { background: transparent; }
 .modern-sale .parked-preview[open] { display: flex; flex-direction: column; max-height: 92dvh; }
 .modern-sale .parked-preview > * { flex-shrink: 0; }
 .modern-sale .parked-preview > ul { margin-block: 8px; overflow: auto; min-block-size: 3em; flex-shrink: 1; }
 .modern-sale .parked-preview > footer { flex-wrap: wrap; }
 .modern-sale .cash-review :is(button,p) { overflow-wrap: anywhere; max-inline-size: 100%; }
+.modern-sale #products #check-credit-cash:not([hidden]) {
+    display:block; min-height:44px; max-width:100%; margin-block-end:10px;
+    border:1px solid var(--accent); background:var(--soft); color:var(--ink);
+    white-space:normal; overflow-wrap:anywhere; text-align:start;
+}
 .modern-sale .cash-review section { display: grid; gap: 8px; overflow: auto; flex-shrink: 1; }
 .modern-sale .cash-review section:empty { display: none; }
 .modern-sale .cash-review section button { margin: 5px; min-block-size: 44px; }

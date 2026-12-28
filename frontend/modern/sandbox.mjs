@@ -204,11 +204,11 @@ async function start(client) {
             for(const key of Object.keys(localStorage)){
                 if(!key.startsWith(cashPrefix))continue;
                 const id=key.slice(cashPrefix.length);
-                const {number,total,received}=JSON.parse(localStorage.getItem(key));
+                const {number,total,received,source}=JSON.parse(localStorage.getItem(key));
                 if(!/^[a-f0-9]{24}$/.test(id) || typeof number!=='string' || !number ||
                     !Number.isFinite(total) || total<=0)throw Error();
                 if(received!==undefined && (!Number.isFinite(received) || received<total))throw Error();
-                entries.push({id,number,total,received});
+                entries.push({id,number,total,received,credit:source==='credit'});
             }
             return entries;
         },
@@ -501,7 +501,7 @@ async function start(client) {
                 check();
                 const key=cashPrefix+id;
                 const verifyOnly=checkingCredit.has(request) || localStorage.getItem(key)!==null;
-                if(!verifyOnly)localStorage.setItem(key,JSON.stringify({number,total}));
+                if(!verifyOnly)localStorage.setItem(key,JSON.stringify({number,total,source:'credit'}));
                 checkingCredit.add(request);
                 try{
                     if(!verifyOnly){
