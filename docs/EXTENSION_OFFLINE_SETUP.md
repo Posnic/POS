@@ -10,6 +10,15 @@ Use a kit for a standalone Windows till whose local database already has the int
 4. Start normally after setup review. Alternatively open Extensions → Install or update → Check offline setup kit on a configured standalone host. Check the product, version and access. A package with no matching permission grant waits for review. Choose Review required extension or Review assigned extension and apply only if the permissions are correct. Finish open sales before restarting from the tray.
 5. Reopen Extensions after restart and verify the installed version. One activation fits in the host queue at a time. Repeat for outstanding packages. Optional policy preserves existing data and recommended products remain suggestions. Kits can carry both required releases and eligible shop assignments.
 
+## Review or dismiss a recommendation
+
+Open **Extensions → Install or update** on the paired till. A recommendation is optional. Receiving, dismissing or restoring it does not download the package, create an installation or grant access.
+
+- **Review recommendation** fetches the current signed catalogue and checks the exact recommended release. A changed, withdrawn or incompatible release cannot be substituted. Inspect the requested permissions before choosing **Apply on next restart**.
+- **Dismiss this version** hides that release for this branch on this installation. Reconnecting or refreshing the same release keeps it hidden. A different release can appear separately. Open **Dismissed recommendations** and choose **Show again** to undo the dismissal.
+- Required and shop-assigned releases have their own review controls. Dismissing an earlier suggestion cannot suppress either. Already installed versions and newer installations are omitted from the signed recommendations list.
+- A standalone kit does not include a ZIP solely because it was recommended. It can carry the suggestion for later review. Use an authorized connected source or separately approved signed package to install it.
+
 ## Assign an optional release to linked tills
 
 In the hosted shop, switch to the intended branch and open **Extensions → Marketplace**. Select **Assign to branch tills** and check the exact version and branch before confirming. This targets every eligible linked till in that branch, including future registrations. Each till checks the assignment during setup or its next policy check. Assignment does not approve new permissions or sign in to a provider. Central Posnic requirements always take priority.

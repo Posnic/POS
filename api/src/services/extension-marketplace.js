@@ -46,12 +46,25 @@ async function browse(installed) {
     .map((e) => listing(e, installed, blocked));
 }
 async function acquire(input, asDownload = false) {
+  return acquireSigned(input, asDownload, false);
+}
+async function acquireRecommendation(input) {
+  return acquireSigned(input, false, true);
+}
+async function acquireSigned(input, asDownload, recommendation) {
   const config = queue.configuration();
   const source = feed.configuration();
   const { data } = await feed.read(source);
   const entry = data.extensions.find(
     (e) =>
-      e.marketplace === true &&
+      (recommendation
+        ? source.authorization &&
+          e.url ===
+            new URL(
+              '/v1/extension-releases/' + e.id + '/' + e.sha256 + '/bundle',
+              source.authorization.url
+            ).href
+        : e.marketplace === true) &&
       e.id === input?.id &&
       e.version === input.version &&
       e.sha256 === input.sha256
@@ -97,4 +110,4 @@ async function acquire(input, asDownload = false) {
     accessReview: staged.accessReview,
   };
 }
-module.exports = { browse, acquire };
+module.exports = { browse, acquire, acquireRecommendation };

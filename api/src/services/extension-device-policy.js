@@ -42,15 +42,9 @@ async function pending(db, scope) {
       branch_id: scope.branchId,
       $or: [{ mode: { $in: ['required', 'recommended'] } }, { ownerAssigned: true }],
     })
-    .limit(100)
+    .limit(500)
     .toArray();
-  return rows.map(({ extensionId: id, mode, state, version, ownerAssigned }) => ({
-    id,
-    mode,
-    state,
-    version,
-    ...(ownerAssigned ? { ownerAssigned } : {}),
-  }));
+  return require('./extension-recommendations').present(db, scope, rows);
 }
 async function review(db, scope, id) {
   if (!validId(id)) throw Error('invalid_assignment');
@@ -132,6 +126,16 @@ async function reconcile(db, row, source, config) {
     if (!result.matchedCount && !result.upsertedCount) throw Error('assignment_changed');
     return state;
   };
+  if (mode === 'recommended' && !row.ownerAssigned) {
+    let details;
+    try {
+      details = require('./extension-recommendations').describe(row, source);
+    } catch {
+      // Withdraw stale review controls even if the incoming catalogue is invalid.
+      return save('unavailable');
+    }
+    return save(mode, details);
+  }
   if (mode !== 'required' && !row.ownerAssigned) return save(mode);
   if (!row.catalogue) return save('unavailable');
   const catalogue = feed.verify(row.catalogue, source.publicKey);

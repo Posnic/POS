@@ -562,3 +562,199 @@ test('offline approval issuer binds ZIP, package, GitHub asset and expiry withou
     'blocked'
   );
 });
+test('recommendation choices survive reconnect and only a manager can opt in to the signed release', async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const express = require('express');
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const { createRouter } = require('../api/src/routes/extensions.routes');
+  const policy = require('../api/src/services/extension-device-policy');
+  const queue = require('../api/src/services/extension-install-queue');
+  const feed = require('../src/extension-update-feed');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'recommendation-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const mongo = await MongoMemoryServer.create();
+  const client = await MongoClient.connect(mongo.getUri());
+  t.after(async () => {
+    await client.close();
+    await mongo.stop();
+  });
+  const db = client.db('recommendations'),
+    branchId = new ObjectId(),
+    license = new ObjectId(),
+    actor = new ObjectId(),
+    second = new ObjectId();
+  await db.collection('branches').insertMany([branchId, second].map((_id) => ({ _id, license })));
+  const bytes = await zip(),
+    releaseId = AssetUpdater.hash(bytes),
+    origin = 'https://example.test/v1/extension-releases/';
+  const url = origin + id + '/' + releaseId + '/bundle';
+  const source = {
+    url: origin + 'catalogue',
+    publicKey,
+    authorization: { url: origin + 'catalogue', token: 'fixture' },
+  };
+  const envelope = (sha = releaseId) => {
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      extensions: [
+        { id, version, sha256: sha, posnicVersions: '*', url: origin + id + '/' + sha + '/bundle' },
+      ],
+      appReleases: [],
+      expiresAt: new Date(Date.now() + 600000),
+    });
+    return {
+      payload,
+      signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
+    };
+  };
+  const row = {
+    extensionId: id,
+    license: String(license),
+    branchId: String(branchId),
+    mode: 'recommended',
+    revision: 1,
+    releaseId,
+    catalogue: envelope(),
+  };
+  const cfg = { root, publicKey };
+  const reconcile = (values = {}) => policy.reconcile(db, { ...row, ...values }, source, cfg);
+  const previous = process.env.POSNIC_EXTENSION_POLICY_SYNC;
+  process.env.POSNIC_EXTENSION_POLICY_SYNC = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_EXTENSION_POLICY_SYNC;
+    else process.env.POSNIC_EXTENSION_POLICY_SYNC = previous;
+  });
+  t.mock.method(queue, 'configuration', () => cfg);
+  t.mock.method(feed, 'configuration', () => source);
+  let downloads = 0,
+    live = row.catalogue;
+  t.mock.method(global, 'fetch', async (target) => {
+    if (String(target) === source.url) return Response.json({ catalogues: [live] });
+    assert.equal(String(target), url);
+    downloads++;
+    return new Response(bytes);
+  });
+  assert.equal(await reconcile(), 'recommended');
+  const scope = { license, branchId };
+  const suggestion = (await policy.pending(db, scope))[0].suggestion;
+  assert.equal(suggestion.canReview, true);
+  assert.equal(downloads, 0);
+  let role = 'cashier';
+  const app = express();
+  app.use(express.json());
+  app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
+  app.use(
+    '/api/extensions/v1',
+    createRouter({
+      authenticate(req, res, next) {
+        req.db = db;
+        req.tenantContext = { licenseId: license, branchId };
+        req.user = { _id: actor, usertype: role };
+        next();
+      },
+    })
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => server.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
+  page.setDefaultTimeout(6000);
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const send = (payload) =>
+    page.request.post(base + '/api/extensions/v1/installation/recommendations', {
+      data: { id, ...suggestion, action: 'dismiss', ...payload },
+    });
+  assert.equal((await send({})).status(), 403);
+  role = 'owner';
+  assert.equal((await send({ branchId: String(second) })).status(), 409);
+  await page.goto(base);
+  await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
+  await page.evaluate(() => {
+    window.$ = (selector) => ({
+      hide() {
+        document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
+      },
+      show() {
+        document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
+      },
+    });
+    window.PosnicPro = {
+      i18n: { t: (k, s) => s },
+      HideSideBarModal() {},
+      local: { get: () => 'demo' },
+      request: async (o, yes, no) => {
+        const result = await fetch('/api/' + o.url, {
+          method: o.method,
+          headers: { 'Content-Type': 'application/json' },
+          body: o.data,
+        });
+        const data = await result.json();
+        if (result.ok) yes(data);
+        else no({ responseJSON: data });
+      },
+    };
+  });
+  await page.addScriptTag({
+    path: path.resolve('frontend/static/script/js/modules/js/extensions.js'),
+  });
+  const open = () => page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await open();
+  await button('Dismiss this version').click();
+  await page.getByText('Dismissed recommendations (1)').waitFor();
+  const replacement = 'd'.repeat(64);
+  await reconcile({ revision: 2, releaseId: replacement, catalogue: envelope(replacement) });
+  assert.equal((await policy.pending(db, scope))[0].suggestion.dismissed, false);
+  await reconcile({ revision: 3, releaseId, catalogue: row.catalogue });
+  assert.equal((await policy.pending(db, scope))[0].suggestion.dismissed, true);
+  await reconcile({ branchId: String(second) });
+  assert.equal(
+    (await policy.pending(db, { license, branchId: second }))[0].suggestion.dismissed,
+    false
+  );
+  assert.equal((await send({ action: 'restore' })).status(), 409);
+  await open();
+  await page.getByText('Dismissed recommendations (1)').click();
+  await button('Show again').click();
+  await button('Review recommendation').waitFor();
+  assert.equal(downloads, 0);
+  assert.equal(queue.read(root), null);
+  live = envelope('a'.repeat(64));
+  await button('Review recommendation').click();
+  await page.getByText(/Listing changed/).waitFor();
+  assert.equal(downloads, 0);
+  live = row.catalogue;
+  await button('Review recommendation').click();
+  await button('Apply on next restart').waitFor();
+  assert.equal(downloads, 1);
+  assert.equal(queue.read(root), null);
+  assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-recommendation.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
+  assert.equal((await send({ revision: 3 })).status(), 200);
+  await button('Apply on next restart').click();
+  await page.getByText(/recommendation changed/).waitFor();
+  assert.equal(queue.read(root), null);
+  assert.equal((await send({ action: 'restore', revision: 3 })).status(), 200);
+  await button('Apply on next restart').click();
+  await button('Cancel queued installation').waitFor();
+  await queue.apply({ ...cfg, db });
+  assert.equal(await policy.required(db, scope, id), false);
+  assert.equal(
+    (await db.collection('extension_installations').findOne({ branch_id: branchId })).enabled,
+    true
+  );
+  assert.deepEqual(await policy.pending(db, scope), []);
+  await reconcile({ revision: 4, mode: 'required' });
+  assert.equal((await send({ revision: 4 })).status(), 409);
+  assert.equal((await policy.pending(db, scope))[0].suggestion, undefined);
+  await reconcile({ branchId: String(second), revision: 2, ownerAssigned: true, ownerRevision: 1 });
+  assert.equal((await policy.pending(db, { license, branchId: second }))[0].suggestion, undefined);
+});

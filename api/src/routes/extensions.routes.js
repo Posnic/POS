@@ -102,6 +102,19 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       respondError(res, error);
     }
   });
+  installer.post('/recommendations', async (req, res) => {
+    try {
+      const result = await require('../services/extension-recommendations').respond(
+        req.db,
+        req.installScope,
+        String(req.user._id || req.user.id),
+        req.body
+      );
+      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result));
+    } catch (error) {
+      updateError(res, error);
+    }
+  });
   installer.post('/assignments', async (req, res) => {
     try {
       const staged = await require('../services/extension-device-policy').review(
@@ -408,6 +421,13 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               access.fail('The saved version changed.', 409);
             rollbackFrom = recovery.currentDigest;
           }
+          if (req.body?.recommendation !== undefined)
+            await require('../services/extension-recommendations').assertCurrent(
+              req.db,
+              req.installScope,
+              descriptor,
+              req.body.recommendation
+            );
           const impact = await sharedUpdate.inspect(
             req.db,
             req.installScope,

@@ -580,12 +580,64 @@
       body.append(assignments);
       request("/installation/assignments").then(function (result) {
         current();
+        var dismissed = document.createElement("details");
+        dismissed.className = "my-3";
+        var dismissedTitle = document.createElement("summary");
+        var hiddenCount = 0;
+        dismissed.append(dismissedTitle);
         result.items.forEach(function (item) {
           var row = document.createElement("div");
           row.className = "border rounded p-3 mb-2";
           var label = document.createElement("p");
           label.textContent = item.id + (item.version ? " " + item.version : "") + " · " + (item.mode === "required" ? "Required by Posnic" : item.ownerAssigned ? "Assigned by shop" : "Recommended") + " · " + item.state.replace(/-/g, " ");
           row.append(label);
+          if (item.suggestion) {
+            var suggestion = item.suggestion;
+            var title = document.createElement("strong");
+            title.textContent = item.id + (item.version ? " · " + item.version : "");
+            row.prepend(title);
+            label.className = "text-muted small mt-1 mb-2";
+            label.setAttribute("role","status");
+            label.textContent = suggestion.dismissed ? "Dismissed for this branch on this till." :
+              suggestion.canReview ? "Recommended by Posnic · Optional. Review the signed package before installing." :
+              "Optional recommendation · A compatible signed release is needed for review. Check the connected marketplace.";
+            function choiceButton(text, action) {
+              var button = document.createElement("button");
+              button.className = action === "review" ? "btn btn-primary mr-2 mb-1" : "btn btn-light mb-1";
+              button.textContent = text;
+              button.onclick = async function () {
+                try {
+                  current();
+                  row.querySelectorAll("button").forEach(function(b){ b.disabled = true; });
+                  var result = await request("/installation/recommendations", {
+                    id:item.id,action:action,revision:suggestion.revision,
+                    branchId:suggestion.branchId,releaseId:suggestion.releaseId
+                  });
+                  current();
+                  if (action === "review") {
+                    label.textContent = "Optional · Check permissions before applying.";
+                    reviewAccess(result,row,button);
+                    button.focus();
+                    row.querySelectorAll("button").forEach(function(b){ b.disabled = false; });
+                  } else {
+                    await PosnicPro.extensions.showDataTablePage("installation");
+                  }
+                } catch (error) {
+                  label.textContent = error.message;
+                  row.querySelectorAll("button").forEach(function(b){ b.disabled = false; });
+                }
+              };
+              row.append(button);
+            }
+            if (suggestion.dismissed) {
+              choiceButton("Show again","restore");
+              dismissed.append(row);
+              hiddenCount++;
+              return;
+            }
+            if (suggestion.canReview) choiceButton("Review recommendation","review");
+            choiceButton("Dismiss this version","dismiss");
+          }
           if (item.state === "needs-approval") {
             var consent = document.createElement("button");
             consent.className = "btn btn-primary";
@@ -603,6 +655,10 @@
           }
           assignments.append(row);
         });
+        if (hiddenCount) {
+          dismissedTitle.textContent = "Dismissed recommendations (" + hiddenCount + ")";
+          assignments.append(dismissed);
+        }
       }).catch(function () { assignments.textContent = "Assignments unavailable. Your installed versions are unchanged."; });
     }
     if (state.github) {
@@ -902,6 +958,7 @@
           apply.disabled = true;
           var activation = await request("/installation/activate", {
             sharedPlan: staged.shared && staged.shared.plan,
+            recommendation: staged.recommendation,
             id: staged.id,
             version: staged.version,
             recovery: staged.recovery || undefined,
