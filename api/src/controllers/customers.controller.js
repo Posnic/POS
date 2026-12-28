@@ -1080,7 +1080,8 @@ class CustomerController extends BaseController {
       // History is a report, separate from the one-row checkout balance lookup.
       // Recheck the snapshot on export in case another till has posted since opening it.
       const history = req.query.history;
-      let reportBranch, reviewScope;
+      const checkout = history === 'checkout';
+      let reportBranch, reviewScope, checkoutScope, checkoutBalance, checkoutUnit;
       const access = {};
       if (history) {
         const { canSeeFinancials, moduleAccessAllowed, isShopAdmin } = require('../utils/access-resolver');
@@ -1101,6 +1102,11 @@ class CustomerController extends BaseController {
           reviewScope = { license: { $in: [license, String(license)] }, branch_id, customer_id: new ObjectId(data.customer_id) };
         }
         if (history === 'review' && !reviewScope) return forbidden();
+        if (checkout) {
+          if (selected.length !== 1 || String(selected[0]) !== String(branch_id)) return forbidden();
+          checkoutScope = { license, branch_id, customer_id: new ObjectId(data.customer_id) };
+          res.set('Cache-Control', 'private, no-store');
+        }
         data.branchid = selected.length ? selected : allowed;
         if (allowed && !allowed.length) return forbidden();
         const CustomerRepository = require('../repositories/customer.repository');
@@ -1108,7 +1114,8 @@ class CustomerController extends BaseController {
         if (!customer) return forbidden();
         reportBranch = branch_id;
         access.wallet_mismatch = await walletMismatch(customer, transactionCollection, license);
-        if (['csv', 'review'].includes(history) && access.wallet_mismatch) return walletConflict(res);
+        if (checkout) checkoutBalance = customer.balance;
+        if (['csv', 'review', 'checkout'].includes(history) && access.wallet_mismatch) return walletConflict(res);
         access.can_export = report && !access.wallet_mismatch;
       }
 
@@ -1140,7 +1147,11 @@ class CustomerController extends BaseController {
         const outlet = await walletCurrency(await new BaseModel('branches').getCollection('branches'),
           reportBranch, BaseModel.license);
         const difference = await walletUnitDifference(transactionCollection, data.customer_id, BaseModel.license,
-          reportBranch, outlet, filters);
+          reportBranch, outlet, checkoutScope || filters);
+        if (checkout) {
+          if (difference || !(outlet?.currencyCode || outlet?.currencySymbol)) return currencyConflict(res);
+          checkoutUnit = outlet;
+        }
         if (history === 'review') {
           // Recheck on each page. Never fall through to the ordinary report,
           // including if the original conflict was resolved on another till.
@@ -1168,7 +1179,7 @@ class CustomerController extends BaseController {
       // Get paginated transactions
       const skip = (page - 1) * limit;
 
-      const transactions = await transactionCollection
+      const transactions = checkout ? [] : await transactionCollection
         .find(filters, { projection: { 'wallet_attachment.content': 0, wallet_parent_v1: 0 } })
         .sort({ _id: -1 })
         .skip(skip)
@@ -1200,12 +1211,12 @@ class CustomerController extends BaseController {
         };
       });
 
-      const total = await transactionCollection.countDocuments(filters);
+      const total = checkout ? 0 : await transactionCollection.countDocuments(filters);
 
       // Aggregate amounts
       const aggregateResult = await transactionCollection
         .aggregate([
-          { $match: filters },
+          { $match: checkoutScope || filters },
           {
             $group: {
               _id: null,
@@ -1235,6 +1246,22 @@ class CustomerController extends BaseController {
               totalAmountDue: 0,
               totalPendingAmount: 0,
             };
+
+      // A till needs the verified numbers only, never a history row or an attachment.
+      if (checkout) {
+        const wallet = totals.totalAmountDue;
+        const pending = totals.totalPendingAmount;
+        const money = require('../utils/currency');
+        if (!Number.isFinite(wallet) || !Number.isFinite(pending) ||
+            (wallet > 0 && (!Number.isFinite(checkoutBalance) ||
+              money.toMinor(wallet, checkoutUnit) !== money.toMinor(checkoutBalance, checkoutUnit)))) {
+          return walletConflict(res);
+        }
+        return res.status(200).json({ type: 'success', data: {
+          wallet, pending, currencyDigits: checkoutUnit.currencyDigits, currencyCode: checkoutUnit.currencyCode,
+          currencySymbol: checkoutUnit.currencySymbol,
+        } });
+      }
 
       const responseData = {
         ...access,

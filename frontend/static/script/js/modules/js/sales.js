@@ -13375,26 +13375,61 @@ PosnicPro.sales.refreshCustomerAccount = function () {
         catch (e) { return false; }
     };
     if (!creditEnabled()) return;
+    // The cached customer balance cannot authorize a new payment.
+    var useWallet = $('#wallet_balance').prop({ checked: false, disabled: true });
+    var field = $('#customer_current_balance').val(0);
+    var value = $('.walletbalance').text('—');
     var branch = PosnicPro.local.get('branch_id_set');
     if (!/^[a-f0-9]{24}$/i.test(id)) return;
     var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
     target.text(t('lang_loading', 'Loading…')).show();
     var current = function () { return creditEnabled() && branch === PosnicPro.local.get('branch_id_set') && request === PosnicPro.sales._accountRequest && String($('#sales_new_customer_id').val()) === id; };
-    var failed = function () {
-        if (current()) target.text(t('lang_account_balance_unavailable', 'Previous account balance unavailable. Check customer details.')).show();
+    var failed = function (xhr) {
+        if (!current()) return;
+        var message = xhr?.responseJSON?.code === 'WALLET_HISTORY_MISMATCH'
+            ? t('lang_wallet_mismatch', 'Wallet history differs between tills. Check the original till before trying again.')
+            : t('lang_account_balance_unavailable', 'Previous account balance unavailable. Check customer details.');
+        if (xhr?.responseJSON?.code === 'WALLET_UNIT_CONFLICT') {
+            message = t('lang_currency_title', 'Currency') + ' · ' + t('lang_needs_review', 'Needs review') + '. ' + message;
+        }
+        target.text(message).show();
+        if (xhr?.status === 403) return;
+        target.append($('<button type="button" class="btn btn-sm btn-outline-primary mx-1">')
+            .text(t('lang_retry', 'Retry')).on('click', function () {
+                if (!current()) return;
+                // Return focus before the temporary button disappears. A slow
+                // response must not pull focus away from the next scan.
+                var cash = $('#Partial_amount:visible:enabled');
+                (cash.length ? cash : $('#sales_new_customer_name:visible:enabled')).trigger('focus');
+                PosnicPro.sales.refreshCustomerAccount();
+            }));
     };
-    PosnicPro.get({ url: 'customers/transactionDetails', data: {
-        customer_id: id, branch: [PosnicPro.local.get('branch_id_set')], page: 1, limit: 1
+    PosnicPro.get({ url: 'customers/transactionDetails', quietStatuses: [403, 409], data: {
+        history: 'checkout', customer_id: id, branch: [branch]
     } }, function (response) {
         if (!current()) return;
         if (!response || response.type !== 'success' || !response.data) { failed(); return; }
-        var pending = Number(response.data.pending), wallet = Number(response.data.wallet);
-        if (!Number.isFinite(pending) || !Number.isFinite(wallet)) { failed(); return; }
+        var pending = response.data.pending, wallet = response.data.wallet;
+        var digits = PosnicPro.sales.currencyDigits ?? 2;
+        var sign = PosnicPro.local.get('currencySign') || '';
+        if (!Number.isFinite(pending) || !Number.isFinite(wallet) ||
+            (response.data.currencyDigits != null && response.data.currencyDigits !== digits) ||
+            (sign && response.data.currencySymbol && sign !== response.data.currencySymbol && sign !== response.data.currencyCode)) {
+            failed();
+            return;
+        }
+        if (wallet > 0) {
+            // Older servers return a cached balance without the verified outlet scale.
+            if (response.data.currencyDigits !== digits) { failed(); return; }
+            field.val(wallet);
+            value.text(wallet.toFixed(digits));
+            if (!(PosnicPro.sales.EditRecentSaleParams?.wallet_amount > 0)) useWallet.prop('disabled', false);
+        } else value.text((0).toFixed(digits));
         var balance = wallet < 0 && pending >= 0 ? pending + Math.abs(wallet) : pending;
-        if (Number(balance.toFixed(2)) === 0) { target.empty().hide(); return; }
+        if (Number(balance.toFixed(digits)) === 0) { target.empty().hide(); return; }
         target.empty().show().append($('<span>').text(
             t('lang_previous_account_balance', 'Previous account balance') + ': ' +
-            (PosnicPro.local.get('currencySign') || '') + ' ' + balance.toFixed(2) + ' '
+            sign + ' ' + balance.toFixed(digits) + ' '
         ));
         target.append($('<a>').attr('href', '#/customers/' + id).text(t('lang_view_details', 'View details')));
     }, failed);

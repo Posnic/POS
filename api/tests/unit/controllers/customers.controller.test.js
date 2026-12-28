@@ -1933,6 +1933,40 @@ describe('CustomerController — transactionDetails', () => {
     expect(res.json.mock.calls[0][0].data).toMatchObject({ wallet_mismatch: mismatch, can_export: !mismatch });
   });
 
+  it('checks the active outlet before offering checkout credit without reading history rows', async () => {
+    const repo = require('../../../src/repositories/customer.repository');
+    const customer = { _id: VALID_ID, balance: 5.125 };
+    jest.spyOn(repo.prototype, 'findById').mockResolvedValue(customer);
+    const tx = makeTxnCollection();
+    const totals = [{ totalAmountDue: 5.125, totalPendingAmount: 1.005 }];
+    tx.aggregate.mockReturnValue({ toArray: async () => totals });
+    mockGetCollection.mockImplementation(async name => name === 'branches'
+      ? { findOne: async () => ({ currencyCode: 'KWD', currencyDigits: 3 }) } : tx);
+    const read = async branch => {
+      const res = mockResponse();
+      res.set = jest.fn();
+      await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, branch, history: 'checkout' } }), res);
+      return res;
+    };
+    for (const invalid of [undefined, REFERRER_ID, [BRANCH_ID, REFERRER_ID]]) {
+      expect((await read(invalid)).status).toHaveBeenCalledWith(403);
+    }
+    const valid = await read([BRANCH_ID]);
+    expect(valid.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(valid.json).toHaveBeenCalledWith({ type: 'success', data: {
+      wallet: 5.125, pending: 1.005, currencyCode: 'KWD', currencyDigits: 3, currencySymbol: expect.any(String),
+    } });
+    const match = tx.aggregate.mock.calls[0][0][0].$match;
+    expect(Object.keys(match).sort()).toEqual(['branch_id', 'customer_id', 'license']);
+    expect(String(match.branch_id)).toBe(BRANCH_ID);
+    customer.balance = 6;
+    expect((await read(BRANCH_ID)).json.mock.calls[0][0].code).toBe('WALLET_HISTORY_MISMATCH');
+    tx.findOne.mockResolvedValue({ wallet_unit_v1: true, currencyCode: 'USD', currencyDigits: 2 });
+    expect((await read(BRANCH_ID)).json.mock.calls[0][0]).toMatchObject({ code: 'WALLET_UNIT_CONFLICT', data: null });
+    expect(tx.find).not.toHaveBeenCalled();
+    expect(tx.countDocuments).not.toHaveBeenCalled();
+  });
+
   it('limits unverified amounts to a read-only active outlet page and rechecks the hold', async () => {
     const repo = require('../../../src/repositories/customer.repository');
     jest.spyOn(repo.prototype, 'findById').mockResolvedValue({ _id: VALID_ID });

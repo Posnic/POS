@@ -158,3 +158,64 @@ test('zero customer balance stays hidden even with credit enabled',()=>{
   assert.equal($('.sale-customer-account').css('display'),'none');
  } finally {dom.window.close();}
 });
+
+test('wallet tender waits for a matching outlet balance and keeps cash independent', () => {
+ const {dom,w,$}=env('<input id="sales_new_customer_id"><input id="Partial_amount" value="17.400">'+
+  '<input id="customer_current_balance" value="30"><input id="wallet_balance" type="checkbox" checked>'+
+  '<span class="walletbalance">30</span><div class="sale-customer-account"></div>');
+ try {
+  const a=sales.indexOf('PosnicPro.sales.refreshCustomerAccount =');
+  w.eval(sales.slice(a,sales.indexOf('PosnicPro.sales.applyCustomerPick =',a)));
+  const calls=[];
+  let outlet='first';
+  w.PosnicPro.local.get=k=>k==='general_settings'?'{"module_credit_enable":true}':k==='branch_id_set'?outlet:'KWD';
+  w.PosnicPro.sales.currencyDigits=3;
+  w.PosnicPro.get=(params,ok,fail)=>calls.push({params,ok,fail});
+  const refresh=w.PosnicPro.sales.refreshCustomerAccount;
+  const verified={type:'success',data:{wallet:3.125,pending:0.001,currencyDigits:3,currencyCode:'KWD'}};
+  const locked=()=>{
+   assert.equal($('#wallet_balance').prop('disabled'),true);
+   assert.equal($('#wallet_balance').prop('checked'),false);
+   assert.equal($('#customer_current_balance').val(),'0');
+   assert.equal($('#Partial_amount').val(),'17.400');
+  };
+  $('#sales_new_customer_id').val('a'.repeat(24));
+  refresh();
+  locked();
+  assert.equal(calls[0].params.data.history,'checkout');
+  outlet='second';
+  calls.shift().ok(verified);
+  locked();
+  refresh();
+  calls.shift().fail({responseJSON:{code:'WALLET_HISTORY_MISMATCH'}});
+  locked();
+  assert.match($('.sale-customer-account').text(),/original till/);
+  for(const invalid of [{currencyDigits:2},{currencySymbol:'$',currencyCode:'USD'},{wallet:null},{currencyDigits:undefined}]) {
+   refresh();
+   calls.shift().ok({type:'success',data:{...verified.data,...invalid}});
+   locked();
+  }
+  refresh();
+  calls.shift().ok(verified);
+  assert.equal($('#wallet_balance').prop('disabled'),false);
+  assert.equal($('#wallet_balance').prop('checked'),false);
+  assert.equal($('#customer_current_balance').val(),'3.125');
+  assert.equal($('.walletbalance').text(),'3.125');
+  assert.match($('.sale-customer-account').text(),/KWD 0.001/);
+  $('#wallet_balance').prop('checked',true);
+  $('#sales_new_customer_id').val('b'.repeat(24));
+  refresh();
+  calls.shift().fail({responseJSON:{code:'WALLET_UNIT_CONFLICT'}});
+  locked();
+  assert.equal($('.walletbalance').text(),'—');
+  assert.match($('.sale-customer-account').text(), /Currency.*Needs review/);
+  const retry=$('.sale-customer-account button');
+  assert.equal(retry.attr('type'),'button');
+  retry.trigger('click');
+  retry.trigger('click');
+  assert.equal(calls.length,1);
+  calls.shift().fail({status:403});
+  assert.equal($('.sale-customer-account button').length,0);
+  locked();
+ } finally {dom.window.close();}
+});
