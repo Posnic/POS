@@ -1578,7 +1578,7 @@
   "Import interrupted. Resume this approval to check saved rows and finish the remaining products.": [
     "src/services/ai-assist-files.js"
   ],
-  "In an empty New Sale, add the item and check the total with tax.\\nRemove it when you’re done checking the price.": [
+  "In an empty New Sale, enter each quantity and check the total with tax.\\nRemove items after checking prices.": [
     "src/services/ai-assist-price-estimate.js"
   ],
   "Include the displayed conversation with your request.": [
