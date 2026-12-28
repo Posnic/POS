@@ -722,6 +722,15 @@ class BackupManager {
     return restored;
   }
 
+  // Standalone tills can produce outbox markers without ever syncing.
+  // A queued record may already have reached the cloud before an interruption.
+  static _queuedForReview(collections) {
+    const count = name => collections.find(row => row?.name === name)?.documents;
+    const queued = count('sync_outbox');
+    const state = count('_posnic_sync');
+    return Number.isSafeInteger(state) && state > 0 && Number.isSafeInteger(queued) && queued > 0 ? queued : 0;
+  }
+
   static _restoreSyncState(docs) {
     // Never transfer the previous terminal's approvals, readiness or inbox.
     // Keep unsent replies bound to the original tenant, register and device.
@@ -905,6 +914,7 @@ class BackupManager {
           ...(failures.length ? { error: 'Restore incomplete: ' + failures.map(r => r.name).join(', ') } : {}),
           source: backupFolder,
           collections: completed,
+          ...(!failures.length && { queuedForReview: BackupManager._queuedForReview(restored) }),
           totalDocuments: totalDocuments,
           size: backupSize,
           durationMs: durationMs,
@@ -972,6 +982,7 @@ class BackupManager {
           timestamp: manifest.timestamp,
           size: size,
           collections: manifest.collections.length,
+          queuedForReview: BackupManager._queuedForReview(manifest.collections),
           totalDocuments: manifest.totalDocuments,
           manifest: manifest
         });

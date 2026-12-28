@@ -642,9 +642,10 @@
 
     <!-- Modal: Restore Confirmation -->
     <div class="modal-backdrop" id="restoreModal">
-        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="restoreTitle" aria-describedby="restoreModalText">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="restoreTitle" aria-describedby="restoreModalText restoreQueue">
             <h2 id="restoreTitle">Restore a backup</h2>
             <p id="restoreModalText"></p>
+            <div class="alert alert-warning" id="restoreQueue" hidden></div>
             <fieldset class="restore-options">
                 <legend>How should Posnic handle existing records?</legend>
                 <label><input type="radio" name="restoreMode" id="restoreKeepExisting">
@@ -1050,7 +1051,7 @@
                     const action = btn.dataset.action;
                     const path = decodeURIComponent(btn.dataset.path);
                     const ts = btn.dataset.ts;
-                    if (action === 'restore') openRestoreModal(path, ts);
+                    if (action === 'restore') openRestoreModal(path, ts, _allBackups.find(b => b.path === path)?.queuedForReview);
                     else if (action === 'delete') openDeleteModal(path, ts);
                 });
             });
@@ -1101,9 +1102,18 @@
         }
         for (const option of [replaceRecords, keepRecords]) option.addEventListener('change', updateRestoreChoice);
 
-        function openRestoreModal(path, timestamp) {
+        function queueNote(count) {
+            if (!Number.isSafeInteger(count) || count <= 0) return '';
+            return count.toLocaleString() + (count === 1 ? ' record was' : ' records were') +
+                ' queued for sync at backup. Keep the original copy and compare with cloud records before reconnecting.';
+        }
+
+        function openRestoreModal(path, timestamp, queuedForReview) {
             if (replaceRecords.disabled) return;
             currentRestorePath = path;
+            const warning = document.getElementById('restoreQueue');
+            warning.textContent = queueNote(queuedForReview);
+            warning.hidden = !warning.textContent;
             keepRecords.checked = replaceRecords.checked = false;
             updateRestoreChoice();
             document.getElementById('restoreError').hidden = true;
@@ -1385,7 +1395,8 @@
                 <tr>
                     <td>${formatDate(h.timestamp)}</td>
                     <td>${statusHtml}</td>
-                    <td>${details}</td>
+                    <td>${details}${h.status === 'restored' && queueNote(h.queuedForReview)
+                        ? '<div class="alert alert-warning">' + queueNote(h.queuedForReview) + '</div>' : ''}</td>
                     <td>${h.size ? formatBytes(h.size) : ', '}</td>
                     <td>${h.duration ? (h.duration / 1000).toFixed(1) + 's' : ', '}</td>
                 </tr>
