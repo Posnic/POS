@@ -989,8 +989,25 @@ class CustomerController extends BaseController {
       return this.sendError(res, 'Customer ID is required', 400);
     }
 
-    // Get payment details from service
-    const result = await this.service.getPaymentDetails(customer_id);
+    let result;
+    if (req.query.browse === '1') {
+      const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
+      const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
+      const { branch_id } = require('../utils/record-scope').requestScope(req);
+      const allowed = assignedBranches(req.user, { validated: true, branchId: branch_id });
+      if (!canSeeFinancials(req.user) || !moduleAccessAllowed(req.user, 'customer', 'read') ||
+          !includesBranch(allowed, branch_id)) return this.sendError(res, 'History unavailable', 403);
+      const { search = '', after = '' } = req.query;
+      if (!ObjectId.isValid(customer_id) || typeof search !== 'string' || search.length > 128 ||
+          typeof after !== 'string' || (after && !ObjectId.isValid(after))) {
+        return this.sendError(res, 'Invalid bill search', 400);
+      }
+      result = await this.service.getPaymentDetails(customer_id, {
+        browse: true, search: search.trim(), after, branchId: branch_id,
+      });
+    } else {
+      result = await this.service.getPaymentDetails(customer_id);
+    }
 
     if (result.status) {
       return this.sendResponse(res, result.data, result.message, 200);

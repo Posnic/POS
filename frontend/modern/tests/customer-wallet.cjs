@@ -545,6 +545,68 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await capture('wallet-settlement');
   console.log('STATE stale settlement 409, balance 5, no debit, unavailable on reopening');
   console.log('STATE zero-net missing history warned, stale rows removed, balance and export withheld');
+  // Multiple pages must never silently extend a payment selection.
+  const customerId = next.insertedId;
+  await customers.updateOne({ _id: customerId }, { $set: { partial_balance: true } });
+  const prefix = 'QA-' + String(customerId).slice(-6) + '-';
+  await db.collection('sales').insertMany(Array.from({ length: 56 }, (_, i) => ({
+    ...sale, customer_id: customerId, customer_name: 'QA Other',
+    sales_id: prefix + String(i + 1).padStart(3, '0') + (i === 55 ? '[A.1]' : ''),
+    payment_status: 'Partialy Paid', payment_pending: 1, partial_balance: 79,
+  })));
+  await page.evaluate(id => hasher.setHash('customerreport/' + id), String(customerId));
+  await page.waitForFunction(id => String(PosnicPro.record_id) === id, {timeout: 8000}, String(customerId));
+  const activate = async selector => {
+    await page.focus(selector);
+    await page.keyboard.press('Enter');
+  };
+  const loaded = count => page.waitForFunction(n =>
+    document.querySelectorAll('#listpayment input').length === n &&
+    document.querySelector('#listpayment').getAttribute('aria-busy') === 'false', {timeout: 8000}, count);
+  await activate('#customer-closed-tab');
+  await fullyShown();
+  await loaded(25);
+  assert.equal(await page.$(billBox + ':checked'), null);
+  await page.focus(billBox);
+  await page.keyboard.press('Space');
+  await activate('#wallet-more');
+  await loaded(50);
+  assert.equal(await page.$$eval('#listpayment input:checked', rows => rows.length), 1);
+  assert.ok(await page.evaluate(() => ['wallet-more', 'walletsubmitbutton'].every(id => {
+    const button = document.getElementById(id);
+    const rect = button.getBoundingClientRect();
+    return rect.bottom < innerHeight && [0.1, 0.9].every(fraction =>
+      button.contains(document.elementFromPoint(rect.x + rect.width * fraction, rect.bottom - 5)));
+  })), 'Load more and Pay must stay above the footer and floating actions');
+  await capture('wallet-page');
+  await page.focus('#wallet-query');
+  await page.keyboard.type('[a.1]');
+  await page.keyboard.press('Enter');
+  await loaded(1);
+  await page.waitForSelector(billBox + ':focus', {timeout: 4000});
+  assert.ok((await page.$eval('#listpayment', el => el.textContent)).includes(prefix + '056[A.1]'));
+  await page.keyboard.press('Space');
+  assert.equal(await page.$$eval('#wallet-choices button', buttons => buttons.length), 2);
+  assert.match(await page.$eval('#wallet-selected', el => el.textContent), /2[.]00$/);
+  assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /5[.]00$/);
+  await capture('wallet-search');
+  await activate('#wallet-choices button');
+  assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /6[.]00$/);
+  await page.keyboard.press('Escape');
+  await loaded(25);
+  await fullyShown();
+  for (const count of [50, 56]) {
+    await activate('#wallet-more');
+    await loaded(count);
+  }
+  assert.ok(await page.$('#wallet-more[hidden]'));
+  assert.equal(await page.$$eval(billBox, rows => new Set(rows.map(row => row.value)).size), 56);
+  assert.deepEqual(await page.$$eval('#listpayment input:checked', rows => rows.map(row =>
+    row.closest('label').querySelector('bdi').textContent)), [prefix + '056[A.1]']);
+  assert.equal(await db.collection('sales').countDocuments({
+    customer_id: customerId, payment_status: 'Partialy Paid',
+  }), 56);
+  console.log('STATE 56 bills, literal match, 2 selected, removed first, Escape, 25/50/56, no payment');
   console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
   assert.deepEqual(
     await db

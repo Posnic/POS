@@ -580,11 +580,11 @@ class CustomerRepository extends BaseModel {
   /**
    * Get customer payment details (wallet balance and sales)
    */
-  async getPaymentDetails(customerId) {
+  async getPaymentDetails(customerId, options = {}) {
     const collection = await this.getCollection(this.collectionName);
 
     // Get customer details to verify existence
-    const customer = await collection.findOne({
+    const customer = options.browse ? await this.findById(customerId) : await collection.findOne({
       _id: new ObjectId(customerId),
       license: BaseModel.license,
       is_deleted: { $ne: true },
@@ -608,14 +608,27 @@ class CustomerRepository extends BaseModel {
     // Get partially paid sales for this customer
     const salesCollection = await this.getCollection('sales');
 
+    const branchId = options.branchId || BaseModel.currentBranch;
     const salesQuery = {
       customer_id: new ObjectId(customerId),
       payment_status: 'Partialy Paid',
-      ...(BaseModel.currentBranch ? { branch_id: new ObjectId(BaseModel.currentBranch) } : {}),
+      ...(branchId ? { branch_id: new ObjectId(branchId) } : {}),
       license: BaseModel.license,
     };
-
-    const sales = await salesCollection.find(salesQuery).sort({ _id: 1 }).limit(50).toArray();
+    // Apply the literal bill match before pagination. Keep the old response
+    // shape for existing clients and use the last returned ID as the cursor.
+    const limit = options.browse ? 25 : 50;
+    if (options.browse && options.after) salesQuery._id = { $gt: new ObjectId(options.after) };
+    if (options.browse && options.search) {
+      const literal = options.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      salesQuery.sales_id = new RegExp(literal, 'i');
+    }
+    const sales = await salesCollection.find(salesQuery, {
+      projection: { sales_id: 1, date: 1, sale_date: 1, created_date: 1, updated_date: 1,
+        payment_pending: 1, partial_balance: 1 },
+    }).sort({ _id: 1 }).limit(options.browse ? limit + 1 : limit).toArray();
+    const more = sales.length > limit;
+    if (more) sales.length = limit;
 
     // Format sales data
     const salesData = sales.map((sale) => {
@@ -646,6 +659,7 @@ class CustomerRepository extends BaseModel {
     return {
       wallet: walletBalance,
       sales: salesData,
+      ...(options.browse ? { next: more ? salesData[limit - 1]._id : null } : {}),
     };
   }
 

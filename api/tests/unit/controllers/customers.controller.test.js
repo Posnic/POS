@@ -1178,6 +1178,37 @@ describe('CustomerController — customerPaymentDetails', () => {
     );
   });
 
+  it('limits bill browsing to the assigned branch', async () => {
+    service.getPaymentDetails.mockResolvedValue({ status: true, data: { sales: [] } });
+    const req = mockRequest({ query: { customer_id: VALID_ID, browse: '1', search: ' XY ', after: CATEGORY_ID } });
+    await ctrl.customerPaymentDetails(req, mockResponse());
+    expect(service.getPaymentDetails).toHaveBeenCalledWith(VALID_ID, {
+      branchId: expect.any(Object), browse: true, search: 'XY', after: CATEGORY_ID,
+    });
+    expect(String(service.getPaymentDetails.mock.calls[0][1].branchId)).toBe(BRANCH_ID);
+  });
+
+  it('withholds bill browsing without financial access', async () => {
+    const req = mockRequest({
+      user: { ...adminUser, role: 'staff', access: { customer: { read: true }, report: { read: false } } },
+      query: { customer_id: VALID_ID, browse: '1' },
+    });
+    const res = mockResponse();
+    await ctrl.customerPaymentDetails(req, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(service.getPaymentDetails).not.toHaveBeenCalled();
+  });
+
+  it.each([{ after: 'bad' }, { search: 'a'.repeat(129) }, { search: [] }])(
+    'rejects invalid bill search %j', async params => {
+      const req = mockRequest({ query: { customer_id: VALID_ID, browse: '1', ...params } });
+      const res = mockResponse();
+      await ctrl.customerPaymentDetails(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(service.getPaymentDetails).not.toHaveBeenCalled();
+    }
+  );
+
   it('returns 200 with payment data on success', async () => {
     service.getPaymentDetails.mockResolvedValue({
       status: true,

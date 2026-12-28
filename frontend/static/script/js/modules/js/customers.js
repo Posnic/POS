@@ -1591,6 +1591,12 @@ PosnicPro.closesalesdetails = {
     fixedwalletbalance: 0,
     resetSettlement: function (mismatch) {
         const state = PosnicPro.closesalesdetails;
+        clearTimeout(state.searchDelay);
+        $('#wallet-find,#wallet-more').prop('hidden', true);
+        $('#wallet-more').off('.wallet');
+        $('#wallet-query').off('.wallet').val('').prop('disabled', false);
+        $('#wallet-choices,#wallet-matches').empty();
+        $('#listpayment').removeAttr('aria-busy');
         state.partialy_checkbox = [];
         state.fixedwalletbalance = state.walletbalance = 0;
         $('#walletsubmitbutton').prop('disabled', true).prop('hidden', true);
@@ -1609,46 +1615,151 @@ PosnicPro.closesalesdetails = {
         state.resetSettlement(false);
         const current = () => request === state.request && currentHash === request.route &&
             PosnicPro.local.get('branch_id_set') === request.branch;
-        const failed = () => {
-            if (current()) state.warn(PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
-        };
-        const params = { url: 'customers/customerPaymentDetails', data: { customer_id: currentHash.split('/')[1] } };
-        PosnicPro.get(params, function (response) {
-            if (!current()) return;
-            if (response.type !== 'success') return failed();
-            const { wallet, sales, wallet_mismatch } = response.data;
-            if (wallet_mismatch) return state.resetSettlement(true);
+        const list = $('#listpayment');
+        const field = $('#wallet-query');
+        const choices = $('#wallet-choices');
+        const more = $('#wallet-more');
+        const chosen = new Map();
+        let rows = [];
+        let revision = 0;
+        let next = null;
+        let browsing = false;
+        let startingBalance;
+        function load({ append = false, focus = false, wait = 0 } = {}) {
+            if (!current() || request.saving) return;
+            clearTimeout(state.searchDelay);
+            const token = ++revision;
+            const live = () => current() && token === revision;
+            const search = field.val().trim();
+            const after = append ? next : '';
+            const previouslyShown = append ? rows.length : 0;
+            list.attr('aria-busy', 'true');
+            list.find('input').prop('disabled', true);
+            $('#walletsubmitbutton,#wallet-more,#wallet-choices button').prop('disabled', true);
+            const failed = () => {
+                if (!live()) return;
+                list.attr('aria-busy', 'false');
+                state.warn(PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
+                more.prop('disabled', !append);
+            };
+            const params = { url: 'customers/customerPaymentDetails', data: {
+                customer_id: request.route.split('/')[1], browse: 1, search, after,
+            } };
+            const send = () => {
+                if (!live()) return;
+                PosnicPro.get(params, function (response) {
+                    if (!live()) return;
+                    if (response.type !== 'success') return failed();
+                    const data = response.data;
+                    if (data.wallet_mismatch) return state.resetSettlement(true);
+                    if (startingBalance !== undefined && startingBalance !== Number(data.wallet)) {
+                        state.resetSettlement(false);
+                        state.warn(PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance'));
+                        $('#wallet-refresh').trigger('focus');
+                        return;
+                    }
+                    startingBalance = Number(data.wallet);
+                    next = data.next;
+                    rows = append ? rows.concat(data.sales) : data.sales;
+                    const initial = !browsing;
+                    browsing = browsing || rows.length > 10 || Boolean(next);
+                    $('#wallet-find').prop('hidden', !browsing);
+                    $('#walletamount').prop('hidden', true);
+                    $('#wallet-matches').text(PosnicPro.i18n.t('lang_showing', 'Showing') + ' ')
+                        .append($('<bdi>').text(rows.length));
+                    more.prop('hidden', !next).prop('disabled', false);
+                    list.attr('aria-busy', 'false').empty();
+                    render(rows, initial && !manual && !browsing);
+                    if ((focus || (manual && initial)) && $('#sale_closed').hasClass('active')) {
+                        const input = list.find('input').slice(previouslyShown).filter(':enabled').first();
+                        if (input.length) {
+                            input.trigger('focus');
+                            const top = input.closest('li')[0].getBoundingClientRect().top;
+                            list[0].scrollTop += top - list[0].getBoundingClientRect().top;
+                        } else if (browsing) field.trigger('focus');
+                    } else if (!append) list.scrollTop(0);
+                }, failed);
+            };
+            if (wait) state.searchDelay = setTimeout(send, wait);
+            else send();
+        }
+        field.on('input.wallet', event => {
+            if (!event.originalEvent?.isComposing) load({ wait: 170 });
+        }).on('keydown.wallet', event => {
+            if (event.originalEvent?.isComposing) return;
+            if (event.key === 'Escape' && field.val()) {
+                event.preventDefault();
+                event.stopPropagation();
+                field.val('');
+                load();
+            } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+                event.preventDefault();
+                if (list.attr('aria-busy') === 'true') load({ focus: true });
+                else list.find('input:enabled').first().trigger('focus');
+            }
+        });
+        more.off('.wallet').on('click.wallet', () => load({ append: true, focus: true }));
+        load();
+
+        function render(sales, autoSelect) {
+            const wallet = startingBalance;
             const digits = PosnicPro.sales?.currencyDigits ?? 2;
             const factor = 10 ** digits;
             const sign = PosnicPro.local.get('currencySign') || '';
             const format = minor => (sign + ' ' + (minor / factor).toFixed(digits)).trim();
             const minor = value => Math.round(Number(value) * factor);
             const balance = minor(wallet);
-            if (!Number.isSafeInteger(balance)) return failed();
+            if (!Number.isSafeInteger(balance)) {
+                state.resetSettlement(false);
+                return state.warn(PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
+            }
             state.fixedwalletbalance = Number(wallet);
             $('.closedsale_details_wallet').text(format(balance));
             $('#wallet-empty').prop('hidden', sales.length > 0);
-            const list = $('#listpayment');
             const options = [];
             let available = balance;
             function update() {
-                const selected = options.filter(item => item.input.checked);
+                const selected = Array.from(chosen.values());
+                choices.empty();
+                if (browsing) {
+                    for (const item of selected) {
+                        const remove = $('<button type="button" class="btn border text-body mx-1 my-1">')
+                            .attr('aria-label', PosnicPro.i18n.t('lang_remove', 'Remove') + ' ' + item.name)
+                            .append($('<bdi>').text(item.name), ' ×');
+                        remove.on('click', () => {
+                            chosen.delete(item.payment.id);
+                            const visible = options.find(option => option.input.value === item.payment.id);
+                            if (visible) visible.input.checked = false;
+                            update();
+                            field.trigger('focus');
+                        });
+                        choices.append(remove);
+                    }
+                }
                 const total = selected.reduce((sum, item) => sum + item.due, 0);
                 state.partialy_checkbox = selected.map(item => item.payment);
                 state.walletbalance = (balance - total) / factor;
                 $('#wallet-remaining').text(format(balance - total));
                 $('#wallet-selected').text(total > 0 ? format(total) : '');
-                $('#walletsubmitbutton').prop('hidden', !sales.length).prop('disabled', total <= 0 || total > balance);
+                $('#walletsubmitbutton').prop('hidden', !sales.length && !selected.length).prop('disabled', total <= 0 || total > balance);
             }
             for (const row of sales) {
                 const due = minor(row.payment_pending);
                 const eligible = Number.isSafeInteger(due) && due > 0;
-                const selected = !manual && eligible && due <= available;
+                const item = { name: row.sales_id || row._id, due,
+                    payment: { id: row._id, amount: row.payment_pending, paidamount: row.partial_balance } };
+                if (chosen.has(row._id) && (!eligible || chosen.get(row._id).due !== due ||
+                    chosen.get(row._id).payment.paidamount !== row.partial_balance)) {
+                    chosen.delete(row._id);
+                    state.warn(PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance'));
+                }
+                const selected = chosen.has(row._id) || (autoSelect && eligible && due <= available);
+                if (selected) chosen.set(row._id, item);
                 if (selected) available -= due;
                 const label = $('<label class="d-flex align-items-center flex-wrap py-3 mb-0 border-bottom">');
                 const input = $('<input type="checkbox" class="mx-2">').val(row._id)
                     .prop('checked', selected).prop('disabled', !eligible)[0];
-                options.push({ input, due, payment: { id: row._id, amount: row.payment_pending, paidamount: row.partial_balance } });
+                options.push({ input, due });
                 const bill = $('<span class="flex-grow-1 mx-2">');
                 bill.append($('<strong>').append($('<bdi>').text(row.sales_id || row._id)),
                     $('<bdi class="d-block">').text(PosnicPro.customers.walletDate({date: row.issued_at, string_date: row.date})));
@@ -1661,10 +1772,12 @@ PosnicPro.closesalesdetails = {
                         .append($('<strong class="d-block">').append($('<bdi dir="ltr">').text(Number.isSafeInteger(value) ? format(value) : '—'))));
                 }
                 input.addEventListener('change', () => {
-                    if (input.checked && options.reduce((sum, item) => sum + (item.input.checked ? item.due : 0), 0) > balance) {
+                    if (input.checked && due > Math.round(state.walletbalance * factor)) {
                         input.checked = false;
                         state.warn(PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.'));
                     } else {
+                        if (input.checked) chosen.set(row._id, item);
+                        else chosen.delete(row._id);
                         $('#walletamount').prop('hidden', true);
                     }
                     update();
@@ -1675,8 +1788,7 @@ PosnicPro.closesalesdetails = {
             if (sales.length && !options.some(item => item.due > 0 && item.due <= balance)) {
                 state.warn(PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.'));
             }
-            if (manual && $('#sale_closed').hasClass('active')) list.find('input:enabled').first().trigger('focus');
-        }, failed);
+        }
     },
     paymentClose: function () {
 
@@ -1697,9 +1809,9 @@ PosnicPro.closesalesdetails = {
                 "id": customer_id[1]
             })
         };
-        if (request.saving) return false;
+        if (request.saving || $('#listpayment').attr('aria-busy') === 'true') return false;
         request.saving = true;
-        $('#walletsubmitbutton,#wallet-refresh,#listpayment input').prop('disabled', true);
+        $('#walletsubmitbutton,#wallet-refresh,#listpayment input,#wallet-query,#wallet-more,#wallet-choices button').prop('disabled', true);
         const unlock = () => {
             request.saving = false;
             $('#wallet-refresh').prop('disabled', false);

@@ -1414,7 +1414,14 @@ describe('CustomerService', () => {
     test('calls repository.getPaymentDetails with id', async () => {
       repo.getPaymentDetails.mockResolvedValue({});
       await service.getPaymentDetails(CUSTOMER_ID);
-      expect(repo.getPaymentDetails).toHaveBeenCalledWith(CUSTOMER_ID);
+      expect(repo.getPaymentDetails).toHaveBeenCalledWith(CUSTOMER_ID, undefined);
+    });
+
+    test('forwards the scoped bill filter and cursor to the repository', async () => {
+      const options = { browse: true, branchId: 'outlet', search: 'Bill', after: 'cursor' };
+      repo.getPaymentDetails.mockResolvedValue({ sales: [], next: null });
+      await service.getPaymentDetails(CUSTOMER_ID, options);
+      expect(repo.getPaymentDetails).toHaveBeenCalledWith(CUSTOMER_ID, options);
     });
 
     test('returns {status:true, data:details} on success', async () => {

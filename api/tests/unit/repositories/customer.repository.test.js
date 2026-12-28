@@ -1112,8 +1112,31 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
           customer_id: expect.any(Object),
           payment_status: 'Partialy Paid',
           license: BaseModel.license,
-        })
+        }),
+        expect.objectContaining({ projection: expect.objectContaining({ sales_id: 1 }) })
       );
+    });
+
+    test('filters literal bill numbers before paging and resumes after the last visible row', async () => {
+      jest.spyOn(repository, 'findById').mockResolvedValueOnce(FAKE_CUSTOMER);
+      const cursor = {
+        sort: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        toArray: jest.fn().mockResolvedValue(Array.from({ length: 26 }, (_, i) => ({
+          _id: String(i + 1).padStart(24, '0'), sales_id: 'ABC[1.]',
+        }))),
+      };
+      mockSalesCollection.find.mockReturnValue(cursor);
+      const result = await repository.getPaymentDetails(FAKE_ID, {
+        browse: true, after: FAKE_ID, search: 'bc[1.]',
+      });
+      const query = mockSalesCollection.find.mock.calls[0][0];
+      expect(query.sales_id.test('ABC[1.]')).toBe(true);
+      expect(query.sales_id.test('ABC1')).toBe(false);
+      expect(String(query._id.$gt)).toBe(FAKE_ID);
+      expect(cursor.limit).toHaveBeenCalledWith(26);
+      expect(result.sales).toHaveLength(25);
+      expect(result.next).toBe(result.sales[24]._id);
     });
 
     test('returns wallet balance and formatted sales', async () => {

@@ -792,9 +792,9 @@ class CustomerService {
   /**
    * Get customer payment details
    */
-  async getPaymentDetails(id) {
+  async getPaymentDetails(id, options) {
     try {
-      const details = await this.repository.getPaymentDetails(id);
+      const details = await this.repository.getPaymentDetails(id, options);
 
       return {
         status: true,

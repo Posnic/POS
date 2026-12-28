@@ -675,10 +675,22 @@
                                     <lang class="lang_refresh_balance">Refresh balance</lang>
                                 </button>
                             </div>
+                            <div id="wallet-find" hidden>
+                                <div class="d-flex align-items-center flex-wrap py-2">
+                                    <label for="wallet-query" class="my-1"><lang class="lang_bill_no">Bill no</lang></label>
+                                    <input type="search" id="wallet-query" dir="auto" class="form-control mx-2 my-1 flex-grow-1"
+                                           style="width:12rem;max-width:25rem" autocomplete="off" maxlength="128" aria-controls="listpayment">
+                                    <span role="status" id="wallet-matches" class="mx-2"></span>
+                                </div>
+                                <div id="wallet-choices" class="mb-1" style="max-height:12vh;overflow:auto"></div>
+                            </div>
                             <div role="alert" id="walletamount" class="alert alert-warning text-body mt-3" hidden></div>
                             <div class="py-3" id="wallet-empty" role="status" hidden><lang class="lang_no_records">No Records</lang></div>
-                            <ul class="list-unstyled mb-2" id="listpayment" style="max-height:45vh;overflow-y:auto"></ul>
+                            <ul class="list-unstyled mb-2" id="listpayment" style="max-height:clamp(9rem,100vh - 34rem,45vh);overflow-y:auto;scroll-padding-block:1rem"></ul>
                             <div class="d-flex flex-wrap align-items-center justify-content-end">
+                                <button type="button" class="btn border text-body mx-2 my-1" id="wallet-more" hidden>
+                                    <lang class="lang_load_more">Load more</lang>
+                                </button>
                                 <button type="button" class="btn btn-primary px-4 py-2" id="walletsubmitbutton"
                                         onclick="return PosnicPro.closesalesdetails.paymentClose();" disabled>
                                     <lang class="lang_pay_2">Pay</lang> <bdi dir="ltr" id="wallet-selected"></bdi>
