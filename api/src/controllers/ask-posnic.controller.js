@@ -3174,7 +3174,9 @@ class AskPosnicController {
             ? 'loyalty_points'
             : selectedReport?.intent || assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
-      const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
+      const manualSplit =
+        !req.assistAccess.cloud &&
+        (cashSales.requestsSplit(question) || cashSales.spokenParts(question));
       const manualCustomerPrice =
         req.assistAccess.state === 'community' &&
         cashSales.customerPriceRequest(question).customerPrice;
@@ -3382,6 +3384,10 @@ class AskPosnicController {
         if (cashLines?.reviewOnly && ['community', 'unknown'].includes(state))
           answer =
             'Open New Sale and add the requested items.\nReview the quantities and total before payment. No bill was saved.';
+        else if (manualSplit && ['community', 'unknown'].includes(state))
+          answer =
+            'In New Sale, open Pay and split the total across the enabled payment methods.\n' +
+            'Check the balance is zero before confirming. Nothing was charged.';
         else if (state === 'unknown' && manualDiscount)
           answer =
             'Cloud access is unverified. Nothing was charged.\n' +
@@ -3413,10 +3419,6 @@ class AskPosnicController {
           else if (manualCustomerPrice)
             answer =
               'In New Sale, select the customer before adding items.\nRe-add existing items to apply saved prices, then check the total.';
-          else if (manualSplit)
-            answer =
-              'In New Sale, open Pay and split the total across the enabled payment methods.\n' +
-              'Check the balance is zero before confirming. Nothing was charged.';
           else if (questionIntent === 'sale_checkout_action')
             answer =
               'Open New Sale and add the items and quantities.\nCheck the total, then select Pay. No sale was saved.';
