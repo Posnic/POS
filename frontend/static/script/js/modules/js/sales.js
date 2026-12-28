@@ -4683,7 +4683,7 @@ PosnicPro.sales.addSale = {
                     customer_gst_type: $('#sales_new_customer_gst_type').val(),
                     customer_gst_number: $('#sales_new_customer_gst_number').val(),
                     sales_total_company_price: TotalCompanyPrice,
-                    date: $('#time-format').val(),
+                    date: PosnicPro.sales.checkoutDate(),
                     tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                     payment_descriptiondiscount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                     payment_mode: payment_mode_val,
@@ -5134,7 +5134,7 @@ PosnicPro.sales.editSale = {
             var data = {
                 sale_process: process_status,
                 return_register_id: PosnicPro.sales.saleRegisterId(),
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 sales_id: SalesDocumentId,
                 alternative_id: PosnicPro.sales.salesId,
                 addInventory: false,
@@ -5330,7 +5330,7 @@ PosnicPro.sales.editSale = {
             var dataEdit = {
                 salesperson_code: PosnicPro.sales.seller?.value(),
                 sale_process: sale_process,
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 sales_sub_total: editSalesSubTotal,
                 sales_total: $("#grand_total").val(),
                 customer_id: $('#sales_new_customer_id').val(),
@@ -5695,7 +5695,7 @@ PosnicPro.sales.holdSale = {
                 customer_gst_type: $('#sales_new_customer_gst_type').val(),
                 customer_gst_number: $('#sales_new_customer_gst_number').val(),
                 sales_total_company_price: TotalCompanyPrice,
-                date: $('#time-format').val(),
+                date: PosnicPro.sales.checkoutDate(),
                 tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                 discount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                 payment_mode: '',
@@ -7376,8 +7376,16 @@ $(document).on('click', '#sale_add_discount', function () {
     var open = function () {
         $('.addDisc-hide-show').show();
         setTimeout(function () {
-            try { $('#extraDisc').editable('show'); } catch (e) { $('#extraDisc').trigger('click'); }
-            setTimeout(function () { $('.editable-input input').focus().select(); }, 120);
+            var discount = $('#extraDisc');
+            // X-editable moves the caret to the end after emitting shown.
+            // Select before the first keystroke, without a timer stealing focus.
+            discount.off('shown.billDiscount').one('shown.billDiscount', function () {
+                queueMicrotask(function () {
+                    var input = document.activeElement;
+                    if (input && input.matches('.editable-input input#extraDisc')) input.select();
+                });
+            });
+            try { discount.editable('show'); } catch (e) { discount.trigger('click'); }
         }, 60);
     };
     // New sales request approval once the manager can see the actual amount.
@@ -13173,6 +13181,27 @@ PosnicPro.sales.updateCustomerChip = function () {
         var t = name || PosnicPro.i18n.t('lang_customer_details', 'Customer details');
         $btn.attr('data-original-title', t).attr('title', t).attr('aria-label', 'Customer: ' + t);
     }
+};
+// The Classic picker shows outlet wall time. Send the corresponding instant
+// so a server or desktop in another zone cannot move a sale outside its shift.
+PosnicPro.sales.checkoutDate = function () {
+    var field = $('#time-format');
+    var value = field.val();
+    // commonEditDate displays the original document in terminal time.
+    if (!value || field.hasClass('commonEditDate')) return value;
+    var zone = PosnicPro.timeZone();
+    if (!moment.tz.zone(zone)) return value;
+    var selected = moment.tz(value, ['YYYY/MM/DD hh:mm A', 'YYYY/MM/DD h:mm A'], 'en', true, zone);
+    if (!selected.isValid()) return value;
+    // The picker has no offset. During the repeated hour, prefer the current
+    // occurrence for a live checkout instead of always choosing the first.
+    var current = moment().tz(zone);
+    var minute = 'YYYY-MM-DD HH:mm';
+    // A locked field is frozen at cart creation. Keep live seconds so the
+    // first payment of a shift cannot round back before its opening.
+    if (PosnicPro.local.get('allow_sale_date_edit') === 'false' ||
+        selected.format(minute) === current.format(minute)) return current.toISOString();
+    return selected.toISOString();
 };
 // Super-admin "lock sale date": when the setting is off, the New Sale date is
 // pinned to the current date/time and the picker is disabled, so cashiers can't

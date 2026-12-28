@@ -199,3 +199,23 @@ test.each([
   if (visible)
     expect(text).toEqual(expect.arrayContaining(['INR 1000.00', 'INR 900.00', 'INR 200.00']));
 });
+test.each([
+  ['Asia/Kolkata', 'dd/mm/yyyy', '2026-12-27T16:33:54Z', '27/12/2026 10:03 pm', '12_27_2026'],
+  ['Asia/Kolkata', 'dd/mm/yyyy', '2026-12-26T19:00:00Z', '27/12/2026 12:30 am', '12_27_2026'],
+  ['America/New_York', 'mm/dd/yyyy', '2026-12-27T01:00:00Z', '12/26/2026 08:00 pm', '12_26_2026'],
+  ['Asia/Kathmandu', 'yyyy/mm/dd', '2026-12-27T18:15:00Z', '2026/12/28 12:00 am', '12_28_2026'],
+])('sale PDF uses the outlet date and time in %s for %s at %s', (zone, order, date, stamp, day) => {
+  const res = { setHeader: jest.fn() };
+  generateInvoicePDF({
+    data: { sales_id: 'CLOCK', date, items: [], sales_total: 100 },
+    branch: { time_zone: zone, client_dateformat: order },
+    res,
+  });
+  expect(PDFDocument.mock.results.at(-1).value.text.mock.calls.map((call) => call[0])).toContain(
+    stamp
+  );
+  expect(res.setHeader).toHaveBeenCalledWith(
+    'Content-Disposition',
+    expect.stringContaining('CLOCK_' + day + '.pdf')
+  );
+});
