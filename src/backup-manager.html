@@ -1148,7 +1148,7 @@
             } catch (err) {
                 error.textContent = /^(Backup (collection set checksum mismatch|checksum mismatch:|document total mismatch)|Invalid backup|Duplicate backup collection:|Incomplete backup:)/.test(err.message)
                     ? 'This backup is incomplete or has changed. No data was replaced. Choose another backup or recover the original files.'
-                    : 'Restore failed. ' + err.message;
+                    : /^Restore incomplete\./.test(err.message) ? err.message : 'Restore failed. ' + err.message;
                 error.hidden = false;
             } finally {
                 keepRecords.disabled = replaceRecords.disabled = cancelBtn.disabled = false;
