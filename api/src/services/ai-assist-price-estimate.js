@@ -1620,6 +1620,16 @@ function shortProductRead(text) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:and|so) /, '')
     .replace(/ (?:right now|now|please|pls)$/, '');
+  // Verification uses the saved unit price. A number supplied in a question
+  // must never become a new rate, price, or quantity.
+  if (
+    /^(?:is (?:it |the |its )?(?:(?:tax|gst) \d+(?:\.\d+)?\s*(?:%|percent)|\d+(?:\.\d+)?\s*(?:%|percent) (?:tax|gst)|(?:the )?price (?:tax )?(?:inclusive|exclusive)|(?:₹|rs\.? )?\d+(?:\.\d+)?(?:rs)? (?:including|plus|incl\.?) (?:gst|tax))|(?:tax|gst) included or extra|what is (?:the |its )?(?:tax|gst) rate)$/.test(
+      phrase
+    )
+  )
+    return { query: 'How much for 1 of them including tax', unit: true, qty: 1 };
+  if (/^(?:price|rate) without (?:gst|tax)$/.test(phrase))
+    return { query: 'What is its price before tax', unit: true, qty: 1 };
   // Let the existing unit-price path reset a previous multi-unit quote.
   if (priceReference(phrase).unit) return;
   const amount = /^(?:total for|how much if (?:i|we) (?:take|buy)) (.+)$/.exec(phrase);

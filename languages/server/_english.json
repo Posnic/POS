@@ -600,6 +600,9 @@
   "Check the credit sale and customer.": [
     "src/services/invoice-sync.js"
   ],
+  "Check the current tax before changing the tax type.": [
+    "src/repositories/item.repository.js"
+  ],
   "Check the customer assigned to this sale.": [
     "src/services/invoice-sync.js"
   ],

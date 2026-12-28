@@ -2056,14 +2056,16 @@ async function reviewStatus(req, question, prefs) {
   if (row?.state === 'cancelled') answer = 'Review cancelled. Nothing was saved by this review.';
   else if (row?.state === 'pending') {
     answer =
-      row.op.kind === 'item_tax'
-        ? row.before.name +
-          ' tax change from ' +
-          row.before.tax +
-          '% to ' +
-          row.after.tax +
-          '% is awaiting approval.'
-        : 'This change is awaiting approval.';
+      row.op.mode && row.op.kind === 'item_tax'
+        ? row.before.name + ' change to ' + row.after.tax_type + ' tax is awaiting approval.'
+        : row.op.kind === 'item_tax'
+          ? row.before.name +
+            ' tax change from ' +
+            row.before.tax +
+            '% to ' +
+            row.after.tax +
+            '% is awaiting approval.'
+          : 'This change is awaiting approval.';
     answer += '\nNothing has been saved by this review.';
   } else if (
     row?.state === 'done' &&
@@ -2071,7 +2073,7 @@ async function reviewStatus(req, question, prefs) {
     row.result.catalog_kind === last.catalog_kind
   ) {
     answer =
-      row.op.kind === 'item_tax'
+      row.op.kind === 'item_tax' && !row.op.mode
         ? row.before.name + ' tax changed from ' + row.before.tax + '% to ' + row.after.tax + '%.'
         : row.result.answer;
     if (discard) answer += '\nReview a new change to reverse it.';

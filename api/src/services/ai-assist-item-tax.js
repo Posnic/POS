@@ -6,14 +6,61 @@ const access = require('./ai-assist-access');
 const { activeCatalog } = require('./ask-posnic-catalog');
 const ItemService = require('./item.service');
 
+// Price inclusion changes the amount customers pay. Keep the configured
+// rate and the saved shelf price fixed and require a separate approval.
+function inclusion(text) {
+  const mode =
+    /^(?:make (?:it|this item) tax|change (?:it|this item) to|(?:set|change) (?:its |the )?tax type to) (inclusive|exclusive)(?: tax)?$/.exec(
+      text
+    );
+  if (mode) return { kind: 'item_tax', mode: mode[1] };
+  text = text.replace(
+    /^keep (\d{1,10}(?:\.\d{1,2})?) as (?:the )?selling price (including|plus) (gst|tax)$/,
+    'make it $1 $2 $3'
+  );
+  const price =
+    /^(?:no,? )?(?:(?:make it|keep it at|(?:the )?price is|(?:set|change) (?:(.{1,80}?) )?price to) )?(₹|rs\.? |inr )?(\d{1,10}(?:\.\d{1,2})?)\s*(rs\.?|inr)? (?:is )?(including|incl\.?|inclusive of|plus|excluding|exclusive of) (?:(\d+(?:\.\d+)?)% )?(?:gst|tax)$/.exec(
+      text
+    ) ||
+    /^(?:no,? )?(?:(?:set|change) (?:(.{1,80}?) )?price to )?(₹|rs\.? |inr )?(\d{1,10}(?:\.\d{1,2})?)\s*(rs\.?|inr)? (?:is )?(?:gst|tax) (included|inclusive|exclusive|extra)$/.exec(
+      text
+    );
+  if (!price) return;
+  const [, name, prefix, amount, unit, kind, percent] = price;
+  if (
+    (prefix && unit) ||
+    (name &&
+      /[%₹$]|\b(?:all|every|not|except|discount|purchase|cost|mrp|if|and|or|unless|default|outlet|branch)\b/.test(
+        name
+      ))
+  )
+    return;
+  return {
+    kind: 'item_tax',
+    mode: /^(?:plus|ex)/.test(kind) ? 'exclusive' : 'inclusive',
+    target: name && !/^(?:its|the|this item|this product)$/.test(name) ? name : null,
+    amount: Number(amount),
+    ...(prefix || unit ? { currency: 'INR' } : {}),
+    ...(percent ? { expectedRate: Number(percent) } : {}),
+  };
+}
+
 function parse(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|would|could) you (?:please )?/, '')
     .replace(/ please$/, '')
     .replace(/^no,? (?=make it \d)/, '');
+  const type = !question.includes('?') && inclusion(text);
+  if (type) return type;
+  const unclear =
+    /^(?:(\d{1,10}(?:\.\d{1,2})?) is (?:the )?final price|(?:change|set) (?:its |the )?price to (\d{1,10}(?:\.\d{1,2})?) with (?:tax|gst))$/.exec(
+      text
+    );
+  if (unclear && !question.includes('?'))
+    return { kind: 'item_tax', clarifyAmount: unclear[1] || unclear[2] };
   if (
-    /^(?:make (?:it|this item) tax (?:inclusive|exclusive|free)|remove (?:tax|gst)|change (?:it|this item) to (?:inclusive|exclusive) tax|remove tax (?:for|from) (?:it|this item))$/.test(
+    /^(?:make (?:it|this item) tax free|remove (?:tax|gst)|remove tax (?:for|from) (?:it|this item))$/.test(
       text
     )
   )
@@ -69,6 +116,15 @@ function parse(question) {
 
 function guide(op) {
   const start = 'Nothing changed. Open Inventory → Items.\n';
+  if (op.clarifyAmount)
+    return start + 'Edit the product and check whether the price includes tax before saving.';
+  if (op.mode)
+    return (
+      start +
+      'Edit the product, select ' +
+      op.mode +
+      ' tax and check the final price before saving.'
+    );
   if (op.manual)
     return start + 'Edit the product and check its tax settings and selling price before saving.';
   if (op.useDefaultTax) return start + 'Edit the product, choose the branch default tax and save.';
@@ -126,12 +182,26 @@ async function resume(req, question) {
     const id = require('./ai-assist-product-context').productForRead(req, last);
     return id ? { kind: 'item_tax', rate: change[1], taxSubject: id } : null;
   }
+  if (pending.inclusionChoice) return null;
   const name = pending.names.find((n) => 'tax ' + n.toLowerCase() === text);
   if (!rate && !name) return null;
   return { kind: 'item_tax', rate: rate?.[1] ?? name, retryItem: pending.itemId };
 }
 
 async function configuredRates(db, req, op, itemTax) {
+  if (op.mode) {
+    if (!op.configuredId) return [];
+    if (op.currency) {
+      const branch = await db
+        .collection('branches')
+        .findOne(
+          { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+          { projection: { currency: 1 } }
+        );
+      if (branch?.currency !== op.currency) return [];
+    }
+    return itemTax(db, req, null, op.configuredId);
+  }
   if (!op.useDefaultTax) return itemTax(db, req, op.rate);
   const branch = await db
     .collection('branches')
@@ -162,7 +232,7 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
   let id;
   const pending = pendingRate(req, last);
   if (op.retryItem) id = pending?.itemId === op.retryItem ? pending.itemId : null;
-  else if (pending) id = pending.itemId;
+  else if (pending && (!pending.inclusionChoice || op.mode)) id = pending.itemId;
   else if (
     op.useDefaultTax &&
     last?.defaultTaxRead &&
@@ -211,6 +281,18 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     );
     return data;
   }
+  if (op.clarifyAmount && items.length === 1)
+    return reply(
+      'Should ' +
+        op.clarifyAmount +
+        ' include tax or have tax added on top?\nNothing changed. Reply “' +
+        op.clarifyAmount +
+        ' including tax” or “' +
+        op.clarifyAmount +
+        ' plus tax”.',
+      undefined,
+      { itemId: String(items[0]._id), inclusionChoice: true, until: Date.now() + 600000 }
+    );
   if (op.manual)
     return reply('Open Items, select the product and edit its tax settings. No tax was changed.');
   if (items.length !== 1)
@@ -224,7 +306,34 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     !Number.isFinite(item.tax)
   )
     return reply('Open this product in Items to review its tax settings. Nothing changed.');
+  if (op.mode) {
+    if (op.amount !== undefined && op.amount !== item.selling_price)
+      return reply(
+        'The saved price is ' +
+          item.selling_price +
+          '. Change the price separately before changing how tax is applied.'
+      );
+    if (op.expectedRate !== undefined && op.expectedRate !== item.tax)
+      return reply(
+        'This product uses ' + item.tax + '% tax. Review the tax rate separately first.'
+      );
+    op = { ...op, configuredId: item.tax_id };
+  }
   const rates = await configuredRates(db, req, op, itemTax);
+  if (op.mode) {
+    const current = rates[0];
+    if (
+      rates.length !== 1 ||
+      !usableItemTax(current) ||
+      !Array.isArray(current.tax_fields ?? []) ||
+      Number(current.rate) !== item.tax ||
+      current.name !== item.tax_name ||
+      !isDeepStrictEqual(current.tax_fields ?? [], item.tax_fields ?? [])
+    )
+      return reply('Check the configured tax and outlet currency in Items. Nothing changed.');
+    if (item.tax_type === op.mode)
+      return reply(item.name + ' already uses ' + op.mode + ' tax at ' + item.tax + '%.');
+  }
   if (rates.length !== 1 || !usableItemTax(rates[0]) || !Array.isArray(rates[0].tax_fields ?? [])) {
     if (op.useDefaultTax)
       return reply('No usable default tax is configured for this branch. Nothing changed.');
@@ -252,7 +361,7 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     );
   }
   const rate = rates[0];
-  if (String(rate._id) === String(item.tax_id) && item.tax === Number(rate.rate))
+  if (!op.mode && String(rate._id) === String(item.tax_id) && item.tax === Number(rate.rate))
     return reply(item.name + ' already uses ' + item.tax + '% tax.');
   const before = Object.fromEntries(
     [
@@ -271,6 +380,7 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     ].map((k) => [k, item[k] ?? null])
   );
   const after = {
+    ...(op.mode ? { tax_type: op.mode } : {}),
     tax: Number(rate.rate),
     tax_id: rate._id,
     tax_name: rate.name,
@@ -288,6 +398,23 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     conversation_id,
     expires: new Date(Date.now() + 600000),
   });
+  if (op.mode)
+    return reply(
+      'Change ' +
+        item.name +
+        ' (SKU ' +
+        item.itemid +
+        ') from ' +
+        item.tax_type +
+        ' to ' +
+        op.mode +
+        ' tax?\n' +
+        item.selling_price +
+        (op.mode === 'inclusive' ? ' including ' : ' plus ') +
+        item.tax +
+        '% tax.',
+      insertedId
+    );
   return reply(
     'Change ' +
       item.name +
@@ -324,7 +451,12 @@ async function confirm(
     _id: itemId,
   };
   const saved = () =>
-    items.findOne({ ...match, ...after, tax_revision: _id, tax_type: before.tax_type });
+    items.findOne({
+      ...match,
+      ...after,
+      tax_revision: _id,
+      tax_type: after.tax_type ?? before.tax_type,
+    });
   if (row.state === 'pending') {
     const rates = await configuredRates(db, req, op, itemTax);
     if (
@@ -369,19 +501,29 @@ async function confirm(
     catalog_branch: String(scope.branch_id),
     itemId: String(itemId),
     confirmed_review: String(_id),
-    answer: before.name + ' now uses ' + after.tax + '% tax (' + before.tax_type + ').',
+    answer:
+      before.name +
+      ' now uses ' +
+      after.tax +
+      '% tax (' +
+      (after.tax_type ?? before.tax_type) +
+      ').',
   };
   try {
     await new ItemService().repository.logItemChanges(
       { _id: itemId, name: before.name, branch_id: scope.branch_id },
-      { tax: before.tax, tax_name: before.tax_name },
-      { tax: after.tax, tax_name: after.tax_name },
+      { tax: before.tax, tax_name: before.tax_name, tax_type: before.tax_type },
+      { tax: after.tax, tax_name: after.tax_name, tax_type: after.tax_type },
       { userName: req.user.username, userId: req.user._id },
       'Edit',
       undefined,
-      // Tax name and rate have separate history rows. Reuse the repository's
+      // Tax type, name and rate have separate history rows. Reuse the repository's
       // per-field retry keys so recovery cannot duplicate either entry.
-      { importStamp: 'item-tax-' + _id, at: row.appliedAt ?? verified.updated_date }
+      {
+        trackTaxType: !!op.mode,
+        importStamp: 'item-tax-' + _id,
+        at: row.appliedAt ?? verified.updated_date,
+      }
     );
   } catch {
     data.answer += ' The item history entry could not be recorded.';
@@ -390,6 +532,7 @@ async function confirm(
     kind: op.kind,
     proposal: String(_id),
     itemId: String(itemId),
+    ...(op.mode ? { previous_tax_type: before.tax_type, tax_type: after.tax_type } : {}),
     previous_tax: before.tax,
     tax: after.tax,
     automatic: false,
