@@ -2005,6 +2005,19 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
 
+      // A parked seller is a display snapshot, never a roster lookup. Apply
+      // the same branch restrictions as Sales Team in addition to sales ACLs.
+      const sellerLicense = req.user.license || req.user.license_id || req.tenantContext?.licenseId;
+      const sellerBranch = req.tenantContext?.branchId || req.session?.selectedBranchId ||
+        req.session?.branch_id || req.user.branch_id;
+      const showSeller = preview && req.query.seller === '1' && !req.isApiKey &&
+        sellerBranch && String(sellerBranch) === String(branchId) &&
+        sellerLicense && String(sellerLicense) === String(BaseModel.license) &&
+        (!req.user.branch_access?.length || req.user.branch_access.some(
+          (entry) => String(entry.branch_id || entry) === String(branchId)
+        ));
+      if (showSeller) res.set('Cache-Control', 'no-store');
+
       const latestSales = await salesService.getLatestSales(
         {
           branchId,
@@ -2013,6 +2026,7 @@ class SalesController extends BaseController {
           holdOnly: req.query?.type === 'hold',
           holdSearch: req.query?.type === 'hold' ? req.query.search : undefined,
           ...(preview ? { holdId: req.query.holdId } : {}),
+          ...(showSeller ? { showSeller: true } : {}),
           ...(paged ? { holdBefore: req.query.before } : {}),
         },
         { SaleModel }

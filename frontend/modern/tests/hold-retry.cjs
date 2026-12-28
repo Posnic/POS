@@ -146,8 +146,14 @@ module.exports=async(page,{db},reload=false)=>{
         console.log('Held retry passed');
         if(process.argv.includes('--hold-cash')){
             const inspect='#parked-list div button[aria-haspopup]';
+            const preview=page.waitForResponse(r=>new URL(r.url()).searchParams.get('holdId')===String(held._id));
             await page.click(inspect);
+            const [snapshot]=JSON.parse((await (await preview).json()).data);
+            assert.equal(snapshot.seller_name,held.salesperson_credit.name);
+            assert.deepEqual(Object.keys(snapshot).filter(k=>/seller|salesperson|badge|commission/.test(k)),['seller_name']);
             await wait('#leave-hold:focus');
+            assert.ok(await page.$eval('#held-customer',(el,name)=>el.textContent.includes(name),held.salesperson_credit.name));
+            console.log('Parked seller name visible without roster details');
             await snap('review');
             assert.ok(await page.$('#collect-held:not([hidden])'),JSON.stringify([held.currencyCode,held.currencyDigits,held.idempotency_key?.length]));
             const registers=db.collection('cashregister');
@@ -184,6 +190,10 @@ module.exports=async(page,{db},reload=false)=>{
                 if(correct)restoreRoster=await require('./large-roster.cjs').expand(db);
                 const settings=db.collection('settings');
                 const team=await settings.findOne({kind:'sales_team',branch_id:held.branch_id});
+                if(correct){
+                    await module.exports.checkReassignment(page,sales,held,team,snap);
+                    assert.equal(attempts,0);
+                }
                 const index=team.people.findIndex(person=>person.id===held.salesperson_credit.id && person.active);
                 assert.ok(index>=0);
                 const field='people.'+index+'.active';
@@ -642,4 +652,42 @@ module.exports.checkTenderContrast=async page=>{
     assert.notEqual(backgrounds.dark,backgrounds.default);
     assert.equal(backgrounds.custom,'rgb(255, 249, 237)');
     assert.ok(results.length>1 && results.every(([,ratio])=>ratio>=4.5));
+};
+
+// Isolated Test Bakery data. Simulate a second counter assigning a different
+// seller while the cashier reads the hold. Payment and lines stay untouched.
+module.exports.checkReassignment=async(page,sales,held,team,snap)=>{
+    assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
+    assert.equal(held.salesperson_credit.code,'S014');
+    const other=team.people.find(person=>person.code==='QA0592' && person.active);
+    const scope={_id:held._id,branch_id:team.branch_id,sale_process:'Hold',payment_status:'Unpaid'};
+    const before={updated_date:held.updated_date,salesperson_credit:held.salesperson_credit};
+    const after={updated_date:new Date(+held.updated_date+1000),salesperson_credit:{
+        ...held.salesperson_credit,name:other.name,id:other.id,code:other.code,via:'code'
+    }};
+    const assign=async(from,to)=>assert.equal((await sales.updateOne({...scope,...from},{$set:to})).modifiedCount,1);
+    const openComparison=async(name)=>{
+        await page.focus('#edit-held');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>document.querySelector('#held-customer')?.textContent.includes(n) &&
+            document.querySelector('#compare-held:not([hidden])'),{timeout:15000},name);
+        await page.focus('#compare-held');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#held-comparison[open] button:focus',{timeout:10000});
+    };
+    await assign(before,after);
+    try{
+        await openComparison(other.name);
+        const columns=await page.$$eval('#held-comparison section',nodes=>nodes.map(n=>n.innerText));
+        assert.equal(columns.length,2);
+        assert.ok(columns[0].includes(before.salesperson_credit.name) && columns[1].includes(other.name));
+        assert.ok(columns.every(col=>!col.includes('QA0592') && !col.includes('S014')));
+        await snap('seller-comparison');
+        await page.keyboard.press('Escape');
+    }finally{await assign(after,before);}
+    await openComparison(before.salesperson_credit.name);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#collect-held:not([hidden])',{visible:true,timeout:10000});
+    assert.deepEqual(await sales.findOne(scope),held);
+    console.log('Seller-only change compared in both directions with original hold restored');
 };

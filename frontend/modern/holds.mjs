@@ -552,6 +552,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 append('strong',t('lang_customer','Customer'));
                 append('bdi',sale.customer||'—');
             }
+            if(previous.salesperson!==info.salesperson){
+                append('strong',t('lang_salesperson','Salesperson'));
+                append('bdi',sale.salesperson||'—');
+            }
             if(previous.note!==info.note){
                 append('strong',t('lang_saledescription_title','Sale note'));
                 append('bdi',sale.note||'—');
@@ -835,7 +839,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     });
     function changedPreview(fresh,info){
         return fresh.parkedAt!==info.parkedAt || fresh.total!==info.total || fresh.note!==info.note ||
-            fresh.customer!==info.customer || fresh.currencyCode!==info.currencyCode ||
+            fresh.customer!==info.customer || fresh.salesperson!==info.salesperson || fresh.currencyCode!==info.currencyCode ||
             fresh.currencyDigits!==info.currencyDigits || JSON.stringify(fresh.items)!==JSON.stringify(info.items);
     }
     function showPreview(info,previous,itemQuery='',recheckCash=false){

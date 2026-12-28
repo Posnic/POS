@@ -3192,6 +3192,37 @@ describe('SalesService', () => {
       expect(recent).not.toHaveProperty('currencyDigits');
     });
 
+    test('seller attribution is name only on an enabled exact hold preview', async () => {
+      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true, showSeller: true };
+      const preview = { ...options, holdId: BRANCH_ID };
+      const sale = {
+        _id: BRANCH_ID, sellerBranch: [{ _id: BRANCH_ID }],
+        salesperson_credit: { id: 'private-id', code: 'private-code', name: '  Mei 林  ', cashier: 'private-cashier' },
+      };
+      salesRepository.aggregate.mockResolvedValue([sale]);
+      const [result] = await salesService.getLatestSales(preview);
+      expect(result.seller_name).toBe('Mei 林');
+      expect(JSON.stringify(result)).not.toMatch(/private-|sellerBranch|salesperson_credit/);
+      const stages = () => salesRepository.aggregate.mock.calls.at(-1)[0];
+      const lookup = stages().at(-1).$lookup;
+      expect(lookup.from).toBe('branches');
+      expect(lookup.pipeline[0].$match).toEqual({
+        _id: expect.anything(), license: LICENSE_ID, sales_team_enable: true,
+      });
+      expect(String(lookup.pipeline[0].$match._id)).toBe(BRANCH_ID);
+      for (const request of [options, { ...options, holdBefore: '' }, { ...preview, showSeller: false }]) {
+        const [row] = await salesService.getLatestSales(request);
+        expect(row).not.toHaveProperty('seller_name');
+        expect(stages().some(stage => stage.$lookup?.from === 'branches')).toBe(false);
+      }
+      await salesService.getLatestSales(preview, { forCash: true });
+      expect(stages().some(stage => stage.$lookup?.from === 'branches')).toBe(false);
+      for (const change of [{ sellerBranch: [] }, { salesperson_credit: { id: '', name: 'Unassigned' } }]) {
+        salesRepository.aggregate.mockResolvedValue([{ ...sale, ...change }]);
+        expect((await salesService.getLatestSales(preview))[0]).not.toHaveProperty('seller_name');
+      }
+    });
+
     test('only a scoped exact hold preview includes display fields for each line', async () => {
       const item = { item_name: 'Tea', item_unit: 'Pc', item_quantity: '2', total_amount: 18, cost: 3 };
       salesRepository.aggregate.mockResolvedValue([

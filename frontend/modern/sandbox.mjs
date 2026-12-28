@@ -488,7 +488,8 @@ async function start(client) {
             async previewHold(id){
                 check();
                 const response=await new Promise((resolve,reject)=>client.get({
-                    url:'sales/getLatestSales',data:{type:'hold',holdId:id,expectedBranch:session.branch},timeout:15000
+                    url:'sales/getLatestSales',data:{type:'hold',holdId:id,expectedBranch:session.branch,
+                        ...(session.salesTeamEnabled===true?{seller:'1'}:{})},timeout:15000
                 },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
                 check();
                 const [sale]=response?.data===0?[]:JSON.parse(response.data);
@@ -497,6 +498,7 @@ async function start(client) {
                     throw Error('Invalid parked sale');
                 }
                 return {id,number:sale.sales_id,customer:historyCustomer(sale,t),
+                    salesperson:session.salesTeamEnabled===true && typeof sale.seller_name==='string'?sale.seller_name.trim():'',
                     cashRevision:sale.items.length>0 && sale.cashReview?.currency===session.currency &&
                         sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
                     currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits,

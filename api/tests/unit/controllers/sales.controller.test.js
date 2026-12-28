@@ -1409,6 +1409,29 @@ describe('SalesController', () => {
     });
   });
   describe('getLatestSales', () => {
+    test('seller preview requires an eligible session and the current branch', async () => {
+      BaseModel.license = VALID_LICENSE;
+      const query = { type: 'hold', expectedBranch: VALID_BRANCH, holdId: VALID_ID, seller: '1' };
+      salesService.getLatestSales.mockResolvedValue([]);
+      for (const [overrides, allowed] of [
+        [{}, true],
+        [{ isApiKey: true }, false],
+        [{ user: adminUser({ branch_access: [{ branch_id: VALID_ID }] }) }, false],
+        [{ tenantContext: { branchId: VALID_ID } }, false],
+        [{ tenantContext: { licenseId: VALID_ID } }, false],
+        [{ query: { ...query, seller: undefined } }, false],
+      ]) {
+        const res = { ...mockRes(), set: jest.fn() };
+        await ctrl.getLatestSales(mockReq({ query, ...overrides }), res);
+        expect(salesService.getLatestSales.mock.calls.at(-1)[0].showSeller === true).toBe(allowed);
+        if (allowed) expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      }
+      const denied = mockRes();
+      await ctrl.getLatestSales(mockReq({ query, user: restrictedUser() }), denied);
+      expect(denied.status).toHaveBeenCalledWith(403);
+      expect(salesService.getLatestSales).toHaveBeenCalledTimes(6);
+    });
+
     test('a hold preview cannot omit or change the expected branch', async () => {
       BaseModel.license = VALID_ID;
       for (const expectedBranch of [undefined, 'another branch']) {

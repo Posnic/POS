@@ -3952,7 +3952,7 @@ function plainCashBasket(sale) {
  * @returns {Promise<Array>} list of simplified latest sale rows
  */
 const getLatestSales = async (
-  { branchId, licenseId, holdOnly, holdSearch, holdBefore, holdId },
+  { branchId, licenseId, holdOnly, holdSearch, holdBefore, holdId, showSeller },
   { SaleModel, forCash = false } = {}
 ) => {
   const Model = getModel(SaleModel);
@@ -4034,6 +4034,21 @@ const getLatestSales = async (
     ...require('./parked-sales').visibilityStages(),
     { $limit: paged ? 21 : holdOnly ? 20 : 6 },
   ];
+  const sellerPreview = preview && !forCash && showSeller === true;
+  if (sellerPreview) {
+    // Only the one requested hold reaches this branch flag check. Never
+    // join staff data or change the product, list or settlement queries.
+    pipeline.push({
+      $lookup: {
+        from: 'branches',
+        pipeline: [
+          { $match: { _id: branchMatch[0].branch_id, license: licenseId, sales_team_enable: true } },
+          { $project: { _id: 1 } },
+        ],
+        as: 'sellerBranch',
+      },
+    });
+  }
 
   const sales = await salesRepository.aggregate(pipeline, { SaleModel: Model });
 
@@ -4082,6 +4097,10 @@ const getLatestSales = async (
                 digits: sale.currencyDigits,
               },
             } : {}),
+            ...(sellerPreview && sale.sellerBranch?.length && sale.salesperson_credit?.id &&
+              typeof sale.salesperson_credit.name === 'string' && sale.salesperson_credit.name.trim()
+              ? { seller_name: sale.salesperson_credit.name.trim() }
+              : {}),
             // Only the scoped item preview needs the cashier's sale note.
             // Keep payment references and free text out of the list response.
             sale_note: typeof sale.sales_description === 'string' ? sale.sales_description.trim() : '',
