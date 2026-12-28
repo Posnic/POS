@@ -149,4 +149,17 @@ module.exports=async function findReturn(page,{db}){
     assert.equal(Number(sales[0].items_return_total),65);
     await press('Escape');await wait('#receipt-picker li > button:focus .return-state');
     console.log('STATE twelve items, one partial refund, stock and receipt focus verified');
+    const product='#receipt-picker input[name=product]';
+    await press('ArrowUp');await wait(product+':focus');
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+    await page.keyboard.sendCharacter('Orange juice');await press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('#receipt-picker ol').hasAttribute('aria-busy'));
+    await shot('returned-search');
+    assert.ok(await page.$('#receipt-picker li:only-child > button:focus .return-state'),'returned product still finds its receipt');
+    await press('Enter');
+    await wait('#receipt-picker .receipt-returned [data-match]');
+    assert.match(await page.$eval('#receipt-picker .receipt-returned',el=>el.innerText),/1 × Orange juice/);
+    assert.equal(await page.$('#receipt-picker .receipt-lines > [data-match]'),null);
+    await shot('returned-detail');
+    assert.deepEqual(await stock(),after);
 };

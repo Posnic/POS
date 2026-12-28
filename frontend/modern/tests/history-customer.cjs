@@ -33,6 +33,12 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
     for(let i=0;i<11;i++){
         records.push({...records[1],items:records[0].items,_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1)});
     }
+    records.push({...records[1],_id:id(),sales_id:'QA3989-Full',sale_process:'FullReturn',
+        items:[],number_of_items:0,sales_total:0,items_total:0,items_return_total:40,
+        items_return:[{returnArray:{returnValue:[
+            {item_name:'Lime + Mint · نعناع',item_quantity:1.5},
+            {item_name:'Separate product',item_quantity:1}
+        ]}}]});
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
     const press=key=>page.keyboard.press(key);
@@ -131,6 +137,17 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         assert.match(await page.$eval('#refund input:focus',el=>el.getAttribute('aria-label')),/Pear tart/);
         await snap('quote-up');
         await press('Escape');await wait(action+':focus');
+        await page.focus(product);
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await page.keyboard.sendCharacter('e + min');
+        await press('Enter');await wait(hit);
+        await press('Enter');
+        await wait('#receipt-picker .receipt-returned [data-match]');
+        assert.equal(await page.$(action),null);
+        const historical=await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText);
+        assert.match(historical,/Lime [+] Mint/);
+        assert.doesNotMatch(historical,/Separate product/);
+        await snap('slip-up');
         await page.click('#receipt-picker form button[type=button]');
         assert.equal(await page.$eval(product,el=>el.value),'');
         await page.click('#receipt-picker summary');

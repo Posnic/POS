@@ -372,10 +372,10 @@ async function start(client) {
             verify();
             const result=await new Promise((resolve,reject)=>client.get({
                 url:'sales',timeout:20000,quietStatuses:[0,403,404,500,502,503,504],
-                data:{branch:session.branch,receipt_picker:'true',...(id?{receipt_id:id,limit:1}:{
-                    include_summary:'true',page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day,
-                    ...(product?{receipt_item:product}:{})
-                })}
+                data:{branch:session.branch,receipt_picker:'true',...(product?{receipt_item:product}:{}),
+                    ...(id?{receipt_id:id,limit:1}:{
+                        include_summary:'true',page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day
+                    })}
             },resolve,xhr=>reject(Object.assign(Error(),{status:xhr?.status}))));
             verify();
             const data=result?.data;

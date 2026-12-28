@@ -1703,14 +1703,17 @@ class SalesController extends BaseController {
       };
 
       if (picker) {
-        const { row, lines } = require('../helpers/receipt-picker');
+        const { row, lines, returnedMatches } = require('../helpers/receipt-picker');
         payload.list = list.map(row);
         if (
           req.query.receipt_id &&
           payload.list.length === 1 &&
           payload.list[0]._id === req.query.receipt_id
-        )
+        ) {
           payload.list[0].lines = lines(docs[0]);
+          const matches = returnedMatches(docs[0], req.query.receipt_item);
+          if (matches.length) payload.list[0].returned_matches = matches;
+        }
         payload.receiptZone = receiptZone;
         if (req.query.receipt_item !== undefined) payload.receiptItemFiltered = true;
       }

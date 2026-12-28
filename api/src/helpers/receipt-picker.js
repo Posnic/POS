@@ -2,6 +2,8 @@
 
 const moment = require('moment-timezone');
 
+const literalText = (text) => text.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
+
 // Intersect receipt eligibility with the same session and branch constraints
 // as Sales history. Dates refer to the shop's day, even across DST changes.
 function criteria(query, branch, zone) {
@@ -22,18 +24,24 @@ function criteria(query, branch, zone) {
     if (!value) continue;
     if (typeof value !== 'string' || value.length > 128) return null;
     clauses.push({
-      [field]: { $regex: value.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&'), $options: 'i' },
+      [field]: { $regex: literalText(value), $options: 'i' },
     });
   }
   if (query.receipt_item !== undefined) {
     const value = query.receipt_item;
     if (typeof value !== 'string' || !value.trim() || value.length > 128) return null;
     // Match the supported receipt line snapshots before counting or paginating.
-    const literal = value.trim().replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
+    const literal = literalText(value);
     clauses.push({
-      $or: ['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
-        [field]: { $regex: literal, $options: 'i' },
-      })),
+      $or: [
+        ...['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
+          [field]: { $regex: literal, $options: 'i' },
+        })),
+        {
+          sale_process: { $in: ['PartialReturn', 'FullReturn'] },
+          'items_return.returnArray.returnValue.item_name': { $regex: literal, $options: 'i' },
+        },
+      ],
     });
   }
   if (query.business_day) {
@@ -94,4 +102,18 @@ function lines(sale) {
   }));
 }
 
-module.exports = { criteria, row, lines, customerLink };
+// Historical lines explain an explicit product lookup. Never offer them as
+// remaining quantities or expose return references, cost or payment records.
+function returnedMatches(sale, term) {
+  if (!term || !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
+      !Array.isArray(sale.items_return)) return [];
+  const match = new RegExp(literalText(term), 'iu');
+  return sale.items_return.flatMap((block) => {
+    const rows = block?.returnArray?.returnValue;
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((line) => typeof line?.item_name === 'string' && match.test(line.item_name))
+      .map((line) => ({ name: line.item_name, quantity: line.item_quantity ?? null }));
+  });
+}
+
+module.exports = { criteria, row, lines, returnedMatches, customerLink };

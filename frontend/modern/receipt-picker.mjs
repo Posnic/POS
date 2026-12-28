@@ -137,7 +137,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                         button.setAttribute('aria-expanded','true');
                         detail.textContent=t('lang_loading','Loading…');
                         try{
-                            const fresh=await browseReceipts({id:sale._id});
+                            const fresh=await browseReceipts({id:sale._id,product:returned?term:''});
                             if(seq!==request || version!==current || !dialog.open)return;
                             const record=fresh.list[0];
                             // A changed or withdrawn sale needs a fresh list and totals.
@@ -162,7 +162,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 info.append(t('lang_return_amount','Return amount')+' · ',value);
                                 detail.append(info);
                             }
-                            if(!full)detail.append(...record.lines.map(line=>{
+                            const renderLine=line=>{
                                 const row=document.createElement('div');
                                 const product=document.createElement('bdi');
                                 product.textContent=line.name || '—';
@@ -170,7 +170,21 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                     row.dataset.match='';
                                 row.append(line.quantity==null?'':qty.format(line.quantity)+' × ',product);
                                 return row;
-                            }));
+                            };
+                            if(returned && record.returned_matches?.length){
+                                const past=document.createElement('div');
+                                past.className='receipt-returned';
+                                const heading=document.createElement('strong');
+                                heading.textContent=t('lang_refunded','Refunded');
+                                past.append(heading,...record.returned_matches.map(renderLine));
+                                detail.append(past);
+                                if(!full){
+                                    const currentLabel=document.createElement('strong');
+                                    currentLabel.textContent=t('lang_current','Current');
+                                    detail.append(currentLabel);
+                                }
+                            }
+                            if(!full)detail.append(...record.lines.map(renderLine));
                             // Reveal the start of the receipt, even on the last row. A slow
                             // response must not pull the cashier back to a previous receipt.
                             if(document.activeElement===button)

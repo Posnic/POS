@@ -937,9 +937,15 @@ describe('SalesController', () => {
       expect(data.receiptZone).toBe('America/New_York');
       expect(data.receiptItemFiltered).toBe(true);
       expect(filter.$and).toContainEqual({
-        $or: ['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
-          [field]: { $regex: 'a\\+b\\.', $options: 'i' },
-        })),
+        $or: [
+          ...['items.name', 'items.item_name', 'items.product_name'].map((field) => ({
+            [field]: { $regex: 'a\\+b\\.', $options: 'i' },
+          })),
+          {
+            sale_process: { $in: ['PartialReturn', 'FullReturn'] },
+            'items_return.returnArray.returnValue.item_name': { $regex: 'a\\+b\\.', $options: 'i' },
+          },
+        ],
       });
       expect(data.list[0]).toMatchObject({ sales_id: 'A.10', customer_name: 'Ali' });
       expect(new Date(data.list[0].order_revision).toISOString()).toBe('2026-03-08T14:00:00.345Z');
@@ -1024,6 +1030,32 @@ describe('SalesController', () => {
         expect(salesService.listSales).not.toHaveBeenCalled();
       }
     );
+
+    test('only a filtered receipt detail discloses matching returned quantities', async () => {
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      salesService.listSales.mockResolvedValue({
+        results: [{
+          _id: VALID_ID, sale_process: 'FullReturn', items: [],
+          items_return: [null, { returnArray: { returnId: 'private', returnValue: [
+            { item_name: 'Tea + cake', item_quantity: 1.25, cost_price: 45 },
+            { item_name: 'Tea cake', item_quantity: 1 },
+          ] } }],
+        }],
+      });
+      const read = async (filters) => {
+        const res = mockRes();
+        await ctrl.getAll(mockReq({ query: { ...pickerQuery, ...filters } }), res, mockNext());
+        return res.json.mock.calls[0][0].data.list[0];
+      };
+      const item = { receipt_item: 'A + C' };
+      const detail = { receipt_id: VALID_ID };
+      expect(await read(item)).not.toHaveProperty('returned_matches');
+      expect(await read(detail)).not.toHaveProperty('returned_matches');
+      const hit = await read({ ...item, ...detail });
+      expect(hit.lines).toEqual([]);
+      expect(hit.returned_matches).toEqual([{ name: 'Tea + cake', quantity: 1.25 }]);
+      expect(hit).not.toHaveProperty('items_return');
+    });
 
     test('receipt picker requires reprint access and a valid date before listing', async () => {
       const user = {
