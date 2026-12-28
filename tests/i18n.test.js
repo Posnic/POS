@@ -997,3 +997,18 @@ test('each pack explains fractional input on a whole-unit item', async () => {
     assert.equal(quantity('2'), 2, code);
   }
 });
+
+test('quantity input accepts keyboard digits independently of the outlet and keeps stock and precision limits', async () => {
+  const { readQuantity } = await import('../frontend/modern/quantity.mjs');
+  const { decimalValue } = await import('../frontend/modern/weight.mjs');
+  for (const [locale,input] of [['ta-IN','௨.௫'],['hi-IN','२.५'],['ar-EG','٢٫٥'],['en-US','۲٫۵'],
+    ['de-DE','２,５'],['th-TH','๒.๕'],['bn-BD','২.৫'],['fr-FR','𝟚,𝟝'],['en-US','2.5']]) {
+    assert.equal(readQuantity(input,locale,{},3),2.5,input);
+    assert.throws(()=>readQuantity(input,locale,{whole:true},3),/whole number/);
+    assert.throws(()=>readQuantity(input,locale,{},2),/stock/);
+    assert.throws(()=>readQuantity(input,locale,{},Infinity,99998),/limit/);
+  }
+  for(const input of ['௦','२.५५५५','٢٫٥.٦','٢٬٥','２ ５','2e5','-२','²','½','⑵','10000१'])
+    assert.throws(()=>readQuantity(input,'en',{},Infinity),/positive quantity/,input);
+  assert.ok(Number.isNaN(decimalValue('۲٫۵','en-US',2)));
+});

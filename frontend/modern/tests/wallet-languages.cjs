@@ -2,38 +2,8 @@
 // signed-in sandbox with --wallet-previous-shift --wallet-rtl for real posting.
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const chrome = require('node:module').createRequire(path.resolve('api/package.json'))('puppeteer');
-
-async function run() {
-    const packs = fs.readdirSync('languages').filter(file => /^[a-z]{2}(-[A-Z]{2})?\.json$/.test(file))
-        .map(file => file.slice(0, -5));
-    assert.ok(packs.includes('ar') && packs.includes('ta') && packs.includes('de'));
-    const browser = await chrome.launch({ headless:true, args:['--disable-background-networking','--disable-sync'] });
-    try {
-        const page = await browser.newPage();
-        const errors = [];
-        page.on('pageerror', error => errors.push(error.message));
-        await page.setRequestInterception(true);
-        page.on('request', req => {
-            const url = new URL(req.url());
-            if (url.hostname !== 'till.invalid') return req.abort();
-            const name = url.pathname.slice(1);
-            if (!name) return req.respond({contentType:'text/html',body:
-                '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="sale.css"><main class="modern-sale"></main>'});
-            if (name === 'languages/index.json') return req.respond({contentType:'application/json',
-                body: JSON.stringify(packs.map(code => ({code})))});
-            if (packs.some(code => name === 'languages/' + code + '.json'))
-                return req.respond({contentType:'application/json',body:fs.readFileSync(name)});
-            if (name === 'theme.css') return req.respond({contentType:'text/css',
-                body:fs.readFileSync('frontend/static/style/css/theme-variables.css')});
-            if (/^[\w.-]+\.(css|mjs)$/.test(name) && fs.existsSync('frontend/modern/' + name))
-                return req.respond({contentType:name.endsWith('.css')?'text/css':'text/javascript',
-                    body:fs.readFileSync('frontend/modern/' + name)});
-            return req.abort();
-        });
-        await page.goto('https://till.invalid/');
+const run = require('./language-page.cjs');
+run(async (page,packs,errors) => {
         for (const width of [360,1024]) {
             await page.setViewport({ width, height:width===360?640:768 });
             for (const locale of packs) {
@@ -96,6 +66,4 @@ async function run() {
         }
         console.log('Language packs',packs.length,'states',packs.length*8,'failures',errors.length);
         assert.deepEqual(errors,[]);
-    } finally { await browser.close(); }
-}
-run().catch(error=>{console.error(error);process.exitCode=1;});
+}).catch(error=>{console.error(error);process.exitCode=1;});

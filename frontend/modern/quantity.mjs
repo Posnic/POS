@@ -4,14 +4,32 @@ import { decimalValue } from './weight.mjs';
 
 const invalidQuantity = 'Enter a positive quantity with up to three decimal places. The line limit is 100,000.';
 
+// Match keyboard.mjs even when the keyboard's digits differ from the
+// outlet's default numbering system. Unicode decimal sets run from 0 to 9
+// in order, with some sets adjacent. Leave barcode and money input alone.
+const decimalDigit = /\p{Nd}/u;
+function quantityValue(text, locale) {
+    const normalized = text.replace(/\p{Nd}/gu, digit => {
+        if (digit <= '9') return digit;
+        const point = digit.codePointAt(0);
+        let start = point;
+        while (decimalDigit.test(String.fromCodePoint(start - 1))) start--;
+        return String((point - start) % 10);
+    });
+    return decimalValue(normalized.replace('٫', '.'), locale, 3);
+}
+
+function wholeError(t, locale) {
+    if (!t) return 'This unit needs a whole number.';
+    const number = new Intl.NumberFormat(locale).format;
+    return wholeUnitMessage(t)+' '+number(1)+' / '+number(2)+' / …';
+}
+
 export function readQuantity(text, locale, item, balance, current = 0, t) {
-    const value = decimalValue(text, locale, 3);
+    const value = quantityValue(text, locale);
     if (!(value > 0) || value > 100000 || value + current > 100000)
         throw Error(t?.('lang_restock_quantity_invalid',invalidQuantity) ?? invalidQuantity);
-    if (item.whole && !Number.isInteger(value)) {
-        if (!t) throw Error('This unit needs a whole number.');
-        throw Error(wholeUnitMessage(t)+' '+new Intl.NumberFormat(locale).format(1)+' / '+new Intl.NumberFormat(locale).format(2)+' / …');
-    }
+    if (item.whole && !Number.isInteger(value)) throw Error(wholeError(t,locale));
     if (!fitsStock(value,item.factor??1,balance))
         throw Error(t ? t('lang_stock','Stock')+' · '+t('lang_insufficient','Insufficient') : 'Not enough stock. Enter a smaller quantity.');
     return value;
@@ -72,9 +90,13 @@ export function mountQuantity(root, {on, signal, locale, money, remaining, t = (
     }
     function step(delta) {
         if (!active || !dialog.open) return;
-        const value = decimalValue(input.value,locale,3);
-        if (!(value > 0) || value > 100000 || (active.item.whole && !Number.isInteger(value))) {
+        const value = quantityValue(input.value,locale);
+        if (!(value > 0) || value > 100000) {
             showError(t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
+            return;
+        }
+        if (active.item.whole && !Number.isInteger(value)) {
+            showError(wholeError(t,locale));
             return;
         }
         const next = number(value + delta);

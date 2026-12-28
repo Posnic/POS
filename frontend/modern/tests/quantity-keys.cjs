@@ -27,6 +27,15 @@ module.exports=async function exercise(page,names){
  assert.deepEqual(await last(),[names[0],'2 → 1']);
  await press('NumpadAdd');assert.deepEqual(await counts(),[2,1]);
  await press('NumpadSubtract');assert.deepEqual(await counts(),[1,1]);
+ // A keyboard may use native digits even when the outlet uses Latin ones.
+ await press('Enter');
+ await page.waitForSelector('#ask-quantity[open]');
+ await page.keyboard.sendCharacter('௧௨');
+ await press('NumpadAdd');
+ assert.equal(await page.$eval('#quantity-value',el=>el.value),'13');
+ await press('Escape');
+ await page.waitForFunction(()=>document.activeElement.matches('.lines [role=spinbutton]'),{timeout:3000});
+ assert.deepEqual(await counts(),[1,1]);
  await press('1');await press('2');await page.waitForSelector('#ask-quantity[open]');
  const draft=()=>page.$eval('#quantity-value',el=>el.value);
  assert.equal(await draft(),'12');

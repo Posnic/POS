@@ -795,7 +795,7 @@ async function run(){
                 await page.keyboard.sendCharacter('1.5');
                 await page.keyboard.press('Enter');
                 await page.waitForSelector('#quantity-value[aria-invalid=true]',{timeout:3000});
-                await page.keyboard.sendCharacter('1');
+                await page.keyboard.sendCharacter(['१','๑','１'][i]);
                 await page.click('#quantity-more');
                 assert.equal(await page.$eval('#quantity-value',e=>e.value),'2');
                 if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
