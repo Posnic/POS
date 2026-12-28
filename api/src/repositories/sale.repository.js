@@ -1814,6 +1814,7 @@ class SalesRepository {
   async deleteSales(ids, { SaleModel, requireRecycleBackup = false, strictCleanup = false } = {}) {
     const scopedId = (value) => (strictCleanup ? { $in: [value, String(value)] } : value);
     const captainEdits = [];
+    const walletDebits = new Map();
     let deletionStarted = false;
     let deletionCompleted = false;
     try {
@@ -1913,9 +1914,20 @@ class SalesRepository {
       };
 
       const salesDocs = await salesCollection.find(salesFilter).toArray();
-      if (requireRecycleBackup || strictCleanup) {
+      // Validate every wallet in a mixed selection before the first backup
+      // or register, stock or ledger mutation.
+      for (const doc of salesDocs) {
+        if (!doc.wallet_settlement) continue;
+        const entry = await require('../helpers/customer-wallet').settlementForRemoval(db, doc);
+        walletDebits.set(doc, entry);
+      }
+      if (requireRecycleBackup || strictCleanup || walletDebits.size) {
         for (const doc of salesDocs) {
+          if (!requireRecycleBackup && !strictCleanup && !walletDebits.has(doc)) continue;
           const retained = { ...doc };
+          delete retained.wallet_reversal;
+          delete retained.wallet_debit_backup;
+          if (walletDebits.has(doc)) retained.wallet_debit_backup = walletDebits.get(doc);
           delete retained.captain_edit_token;
           delete retained.captain_edit_until;
           const backup = await BaseModel.deletedDocumentBackup('sales', retained, {
@@ -2011,7 +2023,9 @@ class SalesRepository {
         // Handle partial customer transactions (wallet) when partial_check is true
         const partialCheck = doc.partial_check === 'true' || doc.partial_check === true;
 
-        if (partialCheck && customerId) {
+        if (walletDebits.has(doc)) {
+          await require('../helpers/customer-wallet').reverseSettlement(db, doc, walletDebits.get(doc));
+        } else if (partialCheck && customerId) {
           try {
             const txFilter = {
               sale_id: strictCleanup ? { $in: [saleId, String(saleId)] } : saleId,
@@ -2104,7 +2118,7 @@ class SalesRepository {
 
         // Backup sales document to recycle_bin
         try {
-          if (!requireRecycleBackup && !strictCleanup)
+          if (!requireRecycleBackup && !strictCleanup && !walletDebits.has(doc))
             await BaseModel.deletedDocumentBackup('sales', doc);
         } catch (e) {
           console.error('Error backing up deleted sale document:', e);
@@ -2232,6 +2246,17 @@ class SalesRepository {
       const deleted = await salesCollection.deleteMany(salesFilter);
       if (typeof deleted?.deletedCount === 'number' && deleted.deletedCount !== salesDocs.length)
         throw new Error('Sale deletion was interrupted and needs review.');
+      // A retained backup alone is not proof of a successful reversal.
+      for (const [sale, entry] of walletDebits) {
+        const marked = await db.collection('recycle_bin').updateOne(
+          { _id: sale._id, document_name: 'sales', license: sale.license, branch_id: sale.branch_id },
+          [{ $set: {
+            wallet_reversal: { entry_id: entry._id, customer_id: entry.customer_id, debit_at: entry.updated_date },
+            updated_date: { $max: ['$$NOW', { $add: ['$updated_date', 1] }] },
+          } }]
+        );
+        if (!marked.matchedCount) throw Error('Wallet reversal needs review.');
+      }
       deletionCompleted = true;
 
       return {
@@ -2242,7 +2267,7 @@ class SalesRepository {
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
       const needsReview =
-        deletionStarted && (strictCleanup || captainEdits.some((entry) => entry.filter));
+        deletionStarted && (walletDebits.size || strictCleanup || captainEdits.some((entry) => entry.filter));
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,

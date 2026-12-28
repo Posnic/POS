@@ -34444,6 +34444,52 @@ test('a conversational bill discount revises only the current open cash sale', a
   assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,17);
 });
 
+test('wallet reversal rejects a changed debit and restores credit once with the original sale backup',async t=>{
+  const customer=new ObjectId(),sale=new ObjectId(),ledger=db.collection('transaction');
+  const accounts=db.collection('customers'),sales=db.collection('sales'),bin=db.collection('recycle_bin');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});
+  const original=await db.collection('branches').findOne({_id:branch});
+  t.after(async()=>{
+    await db.collection('branches').replaceOne({_id:branch},original);
+    await bin.deleteOne({_id:sale});
+  });
+  await db.collection('branches').updateOne({_id:branch},{$set:{
+    allow_sale_hard_delete:true,module_recyclebin_enable:true
+  }});
+  await accounts.insertOne({...scope,_id:customer,balance:5});
+  await ledger.insertOne({...scope,customer_id:customer,type:'in',amount:5});
+  await sales.insertOne({...scope,_id:sale,customer_id:customer,customer_name:'Wallet customer',
+    items:[],sale_process:'Add',sales_total:3,payment_status:'Unpaid',payment_pending:3});
+  const pay=()=>call('/api/sales/salesPaymentClose',{method:'POST',body:{
+    id:String(customer),sales:[{id:String(sale),amount:3,paidamount:0}]
+  }});
+  const remove=status=>call('/api/sales/delete',{method:'DELETE',body:{data:[String(sale)]},status});
+  await pay();
+  await pay();
+  assert.equal((await accounts.findOne({_id:customer})).balance,2);
+  await remove(403);
+  const debit=await ledger.findOne({sale_id:sale});
+  assert.equal(String(debit._id),String(sale));
+  await db.collection('users').updateOne({_id:owner},{$set:{usertype:'super_admin'}});
+  await ledger.updateOne({_id:debit._id},{$set:{amount:4}});
+  await remove(409);
+  assert.equal(await bin.countDocuments({_id:sale}),0);
+  assert.equal(await sales.countDocuments({_id:sale}),1);
+  assert.equal((await accounts.findOne({_id:customer})).balance,2);
+  await ledger.replaceOne({_id:debit._id},debit);
+  await remove(200);
+  assert.equal(await sales.countDocuments({_id:sale}),0);
+  assert.equal(await ledger.countDocuments({sale_id:sale}),0);
+  const account=await accounts.findOne({_id:customer});
+  assert.equal(account.balance,5);
+  assert.equal(account.wallet_history.entries,1);
+  const retained=await bin.findOne({_id:sale});
+  assert.equal(retained.document_name,'sales');
+  assert.deepEqual(retained.wallet_debit_backup,debit);
+  assert.equal(String(retained.wallet_reversal.entry_id),String(debit._id));
+  assert.equal(+retained.wallet_reversal.debit_at,+debit.updated_date);
+});
+
 test('concurrent wallet settlement creates one missing sale debit and consumes the outstanding balance once',async()=>{
   const customer=new ObjectId(),sale=new ObjectId(),transactions=db.collection('transaction');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});

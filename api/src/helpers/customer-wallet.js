@@ -73,4 +73,42 @@ async function walletMismatch(customer, transactions, license) {
     expected?.highest !== local.wallet_history.highest);
 }
 
-module.exports = { walletSnapshot, walletMismatch, withWalletWrite };
+// Settlement debits may share the sale's _id. Retain the original entry
+// inside the sale backup, never as a competing recycle_bin document.
+async function settlementForRemoval(db, sale) {
+  const { license, branch_id, customer_id, wallet_settlement } = sale;
+  const conflict = () => Object.assign(new Error('Check the original wallet before deleting this sale.'), { statusCode: 409 });
+  if (!license || !branch_id || !customer_id || !(wallet_settlement?.amount > 0)) throw conflict();
+  const ledger = db.collection('transaction');
+  const scope = { license, branch_id, customer_id, sale_id: sale._id };
+  const entries = await ledger.find(scope).limit(2).toArray();
+  const entry = entries[0];
+  if (entries.length !== 1 || entry.type !== 'out' || entry.amount !== wallet_settlement.amount ||
+      !(entry.updated_date instanceof Date) || +entry.updated_date !== +wallet_settlement.at) throw conflict();
+  const owner = await db.collection('customers').findOne({ _id: customer_id, license, is_deleted: { $ne: true } });
+  if (!owner || await walletMismatch(owner, ledger, license)) throw conflict();
+  return entry;
+}
+
+async function reverseSettlement(db, sale, entry) {
+  const { license, branch_id, customer_id } = sale;
+  return withWalletWrite(license, customer_id, async () => {
+    const ledger = db.collection('transaction');
+    const writeTogether = require('../utils/write-stock-movement');
+    await writeTogether(async options => {
+      const result = await ledger.deleteOne({
+        _id: entry._id, license, branch_id, customer_id, sale_id: sale._id,
+        type: 'out', amount: entry.amount, updated_date: entry.updated_date,
+      }, options);
+      if (result.deletedCount !== 1) throw Error('order_changed');
+      const balance = await walletSnapshot(ledger, customer_id, license, null, options);
+      const saved = await db.collection('customers').updateOne(
+        { _id: customer_id, license, is_deleted: { $ne: true } },
+        { $set: { ...balance, updated_date: new Date() } }, options
+      );
+      if (!saved.matchedCount) throw Error('order_changed');
+    });
+  });
+}
+
+module.exports = { walletSnapshot, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

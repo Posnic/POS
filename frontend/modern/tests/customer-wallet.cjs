@@ -644,6 +644,50 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     'document_name', 'license', 'updated_date',
   ]);
   console.log('STATE keyboard cancel retained deposit, confirmed removal 7 to 0, scoped marker without attachment');
+  // A wallet settlement without the legacy partial_check flag must still
+  // produce one sale-linked debit. A shop owner cannot hard delete the bill.
+  const walletId = (await customers.insertOne({
+    ...scope, name: 'QA Reversal ' + Date.now(), balance: 5, partial_balance: true,
+  })).insertedId;
+  const ledger = db.collection('transaction');
+  await ledger.insertOne({
+    ...scope, customer_id: walletId, sale_id: '', type: 'in', amount: 5, updated_date: new Date(), date: new Date(),
+  });
+  const sales = db.collection('sales');
+  const billId = (await sales.insertOne({
+    ...sale, customer_id: walletId, customer_name: 'QA Reversal', sales_id: prefix + 'R',
+    sales_total: 3, payment_status: 'Partialy Paid', payment_pending: 3, partial_balance: 0,
+  })).insertedId;
+  await page.evaluate(id => hasher.setHash('customerreport/' + id), String(walletId));
+  await page.waitForFunction(id => String(PosnicPro.record_id) === id, {timeout: 8000}, String(walletId));
+  await activate('#customer-closed-tab');
+  await fullyShown();
+  await loaded(1);
+  await page.waitForSelector('#walletsubmitbutton:enabled', {visible: true, timeout: 8000});
+  assert.equal(await page.$eval('#listpayment input:checked', el => el.value), String(billId));
+  assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /2[.]00$/);
+  await capture('wallet-reversal');
+  const payment = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sales/salesPaymentClose'),
+    {timeout: 12000});
+  await activate('#walletsubmitbutton');
+  assert.equal((await payment).status(), 200);
+  await loaded(0);
+  const paid = await sales.findOne({ _id: billId });
+  assert.equal(paid.payment_status, 'Paid');
+  assert.equal(paid.wallet_settlement.amount, 3);
+  const debit = await ledger.findOne({ sale_id: billId });
+  assert.equal(String(debit._id), String(billId));
+  assert.equal(debit.amount, 3);
+  const refusedDelete = await page.evaluate(id => new Promise(resolve => {
+    PosnicPro.delete({url: 'sales/delete', quietStatuses: [403], data: JSON.stringify({data: [id]})},
+      () => resolve(200), xhr => resolve(xhr.status));
+  }), String(billId));
+  assert.equal(refusedDelete, 403);
+  assert.deepEqual(await sales.findOne({ _id: billId }), paid);
+  assert.equal(await ledger.countDocuments({ sale_id: billId }), 1);
+  assert.equal((await customers.findOne({ _id: walletId })).balance, 2);
+  assert.equal(await db.collection('recycle_bin').countDocuments({ _id: billId }), 0);
+  console.log('STATE keyboard paid 3, balance 2, owner deletion refused, original debit and sale retained');
   assert.deepEqual(
     await db
       .collection('sales')
