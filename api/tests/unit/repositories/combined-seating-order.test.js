@@ -670,3 +670,27 @@ test('a refused guest count can be corrected with the same request key without d
   expect(replay.status).toBe(true);
   expect(await db.collection('sales').countDocuments()).toBe(1);
 });
+test('two captains can submit simultaneous orders at different empty tables', async () => {
+  await seating.cancel(db, { branchId: branch, license }, claim.id, actor);
+  const orders = await Promise.all(
+    tables.map((table, index) =>
+      submit(
+        {
+          seating_request_id: undefined,
+          kiosk_table_no: 'T' + (index + 1),
+          kiosk_table_id: String(table),
+          person_count: 2,
+          idempotencyKey: 'captain-distinct-' + index,
+        },
+        index ? String(new ObjectId()) : actor,
+        true,
+        true
+      )
+    )
+  );
+  expect(orders.map((order) => order.status || order.message)).toEqual([true, true]);
+  expect(new Set(orders.map((order) => order.data.sale_id)).size).toBe(2);
+  const saved = await db.collection('sales').find({}).sort({ table_number: 1 }).toArray();
+  expect(saved.map((sale) => sale.table_number)).toEqual(['T1', 'T2']);
+  expect(saved.map((sale) => sale.table_id)).toEqual(tables.map(String));
+});
