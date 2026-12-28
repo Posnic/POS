@@ -9,7 +9,7 @@ const { key } = require('../utils/order-line');
 // A wallet receipt cannot be refunded by the cash-only command. Explain the
 // original allocation only when it agrees with the stored debit and total.
 // Never expose references, customer data, or a present-day wallet balance.
-function walletReview(sale, digits) {
+async function walletReview(db, sale, digits) {
   const { toMinor, fromMinor } = require('../utils/currency');
   const policy = { currencyDigits: digits };
   const split = sale.multi_payment;
@@ -28,12 +28,25 @@ function walletReview(sale, digits) {
     if (mixed !== (sale.payment_mode !== 'Wallet') || (mixed && !exact(split.Cash))) return;
     if (toMinor(split.Wallet, policy) + toMinor(mixed ? split.Cash : 0, policy) !== toMinor(sale.sales_total, policy))
       return;
-    const methods = [{ method: 'Wallet', amount: split.Wallet }];
-    if (mixed) methods.push({ method: 'Cash', amount: split.Cash });
-    return { total: sale.sales_total, due: 0, methods };
   } catch {
     return;
   }
+  // Never infer the original unit from the current branch or count a second
+  // sale-linked entry as independent credit. A missing stamp needs review.
+  const entries = await db.collection('transaction').find(
+    { license: sale.license, branch_id: sale.branch_id, sale_id: sale._id },
+    { projection: { customer_id: 1, type: 1, amount: 1, pending: 1, sale_total: 1,
+      wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1 } }
+  ).limit(2).toArray();
+  const [debit] = entries;
+  if (entries.length !== 1 || debit.type !== 'out' || debit.amount !== split.Wallet ||
+      String(debit.customer_id) !== String(sale.customer_id) || debit.pending !== 0 ||
+      debit.sale_total !== sale.sales_total || debit.wallet_unit_v1 !== true ||
+      debit.currencyCode !== (sale.currencyCode || sale.currency_code) ||
+      debit.currencyDigits !== digits) return;
+  const methods = [{ method: 'Wallet', amount: split.Wallet }];
+  if (split.Cash) methods.push({ method: 'Cash', amount: split.Cash });
+  return { total: sale.sales_total, due: 0, methods };
 }
 
 // Exact lookup only. Return a small cashier view, never the customer or payment record.
@@ -154,7 +167,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     if (!eligible) {
       const wallet = !points && sale.customer_id && sale.wallet_amount > 0 &&
         sales.canReviewCounterWallet(req.user, context.branch);
-      const payment = wallet && walletReview(sale, sale.currencyDigits);
+      const payment = wallet && await walletReview(db, sale, sale.currencyDigits);
       return res.json({
         ...(wallet && { walletRestricted: true }),
         ...(payment && { payment }),

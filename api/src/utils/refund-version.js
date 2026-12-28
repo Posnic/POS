@@ -8,6 +8,9 @@ const monetaryFields = ['currencyCode', 'currencyDigits', 'currency_code', 'curr
 const projection = Object.freeze({
   items: 1,
   payment_status: 1,
+  payment_pending: 1,
+  wallet_amount: 1,
+  wallet_settlement: 1,
   customer_id: 1,
   sales_total: 1,
   multi_payment: 1,

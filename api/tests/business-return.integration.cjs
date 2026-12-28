@@ -162,6 +162,38 @@ async function returned({
   };
 }
 
+test('reviewed refund stops if the wallet debit changes after the return lock', async () => {
+  let checks = 0;
+  const { stored, item, result } = await returned({
+    expectFailure: true,
+    storedExtra: { wallet_amount: 0, payment_pending: 0, multi_payment: { Cash: 200 } },
+    async submit(payload, options) {
+      const review = await repository.returnSalesOrder(payload, { ...options, preview: true });
+      assert.equal(review.status, true);
+      return repository.returnSalesOrder(payload, {
+        ...options,
+        expectedVersion: review.data.receipt_version,
+        expectedRefund: review.data.return_amount,
+        async beforeRefund() {
+          if (++checks !== 2) return;
+          const changed = await db.collection('sales').updateOne(
+            { _id: new ObjectId(payload.sales_id), return_refund_lock: { $exists: true } },
+            { $set: { wallet_amount: 25 } }
+          );
+          assert.equal(changed.modifiedCount, 1);
+        },
+      });
+    },
+  });
+  assert.equal(checks, 2);
+  assert.equal(result.statusCode, 409);
+  assert.equal(stored.wallet_amount, 25);
+  assert.deepEqual(stored.items_return, []);
+  assert.equal(stored.return_refund_transactions, undefined);
+  assert.equal(stored.return_refund_lock, undefined);
+  assert.equal(item.available_quantity, 10);
+});
+
 test('returning the only sold unit records one return and one matching register refund', async () => {
   const { stored, registerId } = await returned({ amount: 125, quantity: 1, registerMode: 'valid' });
   assert.equal(stored.items.length, 0);

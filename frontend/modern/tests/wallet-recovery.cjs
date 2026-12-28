@@ -173,6 +173,29 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             } finally {
                 await sales.updateOne(filter, { $set: { wallet_amount: saved.wallet_amount } });
             }
+            const debit = await ledger.findOne({ sale_id: saved._id, customer_id: customer, type: 'out' });
+            assert.equal(debit.amount, used);
+            for (const patch of [{ currencyCode: 'USD' }, { currencyDigits: 3 }, { wallet_unit_v1: false },
+                { amount: used - 1 }, { customer_id: null }, { pending: 1 }, { sale_total: 41 }]) {
+                try {
+                    await ledger.updateOne({ _id: debit._id }, { $set: patch });
+                    const held = await request('-review', scope);
+                    assert.equal(held.walletRestricted, true);
+                    assert.equal(held.payment, undefined, 'Unverified ledger field ' + Object.keys(patch)[0]);
+                } finally {
+                    await ledger.replaceOne({ _id: debit._id }, debit);
+                }
+            }
+            const { _id, ...duplicate } = debit;
+            const extra = await ledger.insertOne(duplicate);
+            try {
+                const ambiguous = await request('-review', scope);
+                assert.equal(ambiguous.walletRestricted, true);
+                assert.equal(ambiguous.payment, undefined);
+            } finally {
+                await ledger.deleteOne({ _id: extra.insertedId });
+            }
+            assert.deepEqual((await request('-review', scope)).payment, result.payment);
             const users = db.collection('users');
             const cashier = await users.findOne({ _id: saved.user_id });
             try {
