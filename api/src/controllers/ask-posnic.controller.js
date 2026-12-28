@@ -2730,7 +2730,7 @@ class AskPosnicController {
       const invoice = require('../services/ai-assist-quote-invoice');
       const lookupForm =
         /^(?:(?:please|can you|could you) )*(?:find|look up|search(?: for)?|locate)(?: me)? (?:(?:the|an?|my) )?(?:invoices?|receipts?|bills?)(?: (?:by|using|with|for) (.+?))?[.!?]*$/i.exec(
-          question.trim().replace(/\s+/g, ' ')
+          routing.invoiceWording(question)
         );
       if (lookupForm) {
         const fields = (lookupForm[1] || '').split(

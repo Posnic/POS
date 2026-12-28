@@ -511,11 +511,21 @@ function customerReceiptReply(question) {
     question.trim()
   );
 }
-function customerInvoices(question) {
-  const text = question
+// Normalize the request and selector separately so names, product labels
+// and invoice identifiers keep their literal values.
+function invoiceWording(question) {
+  return question
     .trim()
-    .replace(/[?.!]+$/, '')
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:locate|find|look up|search(?: for)?) /i, 'find ')
+    .replace(
+      /^((?:find|show|list|get)(?: me)? (?:(?:the|all|an?|my) )?(?:invoices?|bills?|receipts?) )by using (?:the )?/i,
+      '$1by '
+    );
+}
+
+function customerInvoices(question) {
+  const text = invoiceWording(question).replace(/[.!?]+$/, '');
   const result = (name, period) =>
     name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? { name, period } : null;
   const romance =
@@ -603,7 +613,7 @@ function customerInvoices(question) {
   const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
   if (owner) return result(owner[1], day);
   const target = new RegExp(
-    '^' + document + ' (?:(?:from |for )?(' + period + ') )?(?:for|from) (?:customer )?(.+)$',
+    '^' + document + ' (?:(?:from |for )?(' + period + ') )?(?:for|from) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
     'iu'
   ).exec(rest);
   if (!target || (day && target[1])) return null;
@@ -673,10 +683,7 @@ function invoiceCorrection(question, previous, branch) {
 }
 
 function invoiceSearch(question) {
-  const text = question
-    .trim()
-    .replace(/[.!?]+$/, '')
-    .replace(/\s+/g, ' ');
+  const text = invoiceWording(question).replace(/[.!?]+$/, '');
   const time = /\s+(?:for\s+)?(today|yesterday|(?:this|last) (?:week|month|year)|all time)$/i.exec(
     text
   );
@@ -715,7 +722,7 @@ function invoiceSearch(question) {
       return { field: 'phone', value: digits, period: period?.[1] };
   }
   const product =
-    /^(?:containing|with (?:the )?(?:item|product)|for (?:the )?(?:item|product)|by product)\s+(.{1,100})$/iu.exec(
+    /^(?:containing|with (?:the )?(?:item|product)|for (?:the )?(?:item|product)|(?:by|using) (?:item|product))\s+(.{1,100})$/iu.exec(
       selector
     );
   if (product) return { field: 'product', value: product[1].trim(), period: period?.[1] };
@@ -3252,6 +3259,7 @@ module.exports = {
   namedRevenue,
   lifetimeSpend,
   customerInvoices,
+  invoiceWording,
   customerReceiptReply,
   invoiceSearch,
   invoiceCorrection,

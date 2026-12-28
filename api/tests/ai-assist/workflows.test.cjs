@@ -39215,6 +39215,7 @@ test('community invoice references give manual steps without booking a sale or p
   cloud = false;
   for (const [question, expected] of [
     ["Find yesterday's invoice for customer Kumar.", /customer and date/],
+    ['Locate the invoice from yesterday for the customer named Kumar.', /customer and date/],
     ['Create a credit sale for this customer.', /No sale was saved/],
     ['Find unpaid sales invoices.', /partially paid/],
     ['Record payment against an outstanding invoice.', /Nothing was recorded/],
@@ -40629,7 +40630,11 @@ test('invoice page navigation keeps the cancellation window and refreshes totals
       if([2,4,6].includes(proof.length))await widget.panel.screenshot({path:path.join(dir,'Pages-'+width+'-'+proof.length+'.png')});
     }
   }
-  await turn('Show cancelled invoices yesterday',1,21);
+  if(!width){
+    await turn('List every invoice that has been cancelled yesterday.',1,21);
+    await turn('Which invoices were canceled yesterday?',1,21);
+  }
+  await turn(width===320?'List every invoice that has been cancelled yesterday.':'Show cancelled invoices yesterday',1,21);
   await turn('Next page',2,21);
   await turn('Go back one page',1,21);
   await docs.insertMany(items.slice(21));
@@ -40664,6 +40669,7 @@ test('community order and cancellation guidance leaves sales and invoices unchan
   for (const [question, expected] of [
     ['Convert a sales order into an invoice.', /Do not enter the sale again/],
     ['Show all cancelled invoices.', /select Cancelled/],
+    ['List every invoice that has been cancelled.', /select Cancelled/],
   ]) {
     const r = await ask(question);
     assert.equal(r.intent, 'help');
@@ -40832,7 +40838,7 @@ test('unpaid sales invoice lookup reconciles outstanding balances after settleme
 
 test('community invoice search offers directions without asking for a phone number', async () => {
   cloud = false;
-  for (const question of ['Find an invoice', 'Find invoice by phone number', 'Find invoice number INV-72']) {
+  for (const question of ['Find an invoice', 'Find invoice by phone number', 'Find invoice number INV-72', 'Locate an invoice by using the phone number']) {
     const reply = await ask(question);
     assert.equal(reply.intent, 'help');
     assert.match(reply.answer, /^Open Invoices/);
@@ -40912,11 +40918,13 @@ test('invoice search resolves phone, customer, receipt number and purchased prod
     {...sale,sales_id:'OTHER',branch_id:otherBranch},{...sale,sales_id:'KOT',sale_process:'KOT'}]);
   for(const [question,field] of [
     ['Find an invoice using a phone number, customer name, invoice number or product.','phone'],
+    ['Locate an invoice by using the phone number, customer name, invoice number, or product.','phone'],
+    ['Could you locate the bill by using the product name?', 'product'],
     ['Look up a receipt by product','product'],['Search bills by customer name','customer'],['Find invoice','number']
   ]) assert.equal((await ask(question)).field,field,question);
   const dir=process.env.ASSIST_INVOICE_INTAKE;
   if(dir)for(const width of [390,1280]){
-    const {page,panel}=await openReviewWidget(t,width,dir,'Find an invoice',false);
+    const {page,panel}=await openReviewWidget(t,width,dir,width===390?'Locate an invoice by using the phone number, customer name, invoice number, or product.':'Find an invoice',false);
     const form='.assist-invoice-search';
     await page.waitForSelector(form,{visible:true});
     await page.select(form+' select','product');
@@ -40928,7 +40936,10 @@ test('invoice search resolves phone, customer, receipt number and purchased prod
     await page.browser().close();
   }
   const prompts=['Find invoices by phone +919876543210','Find invoices for customer Devika',
-    'Find invoice number 0087','Find invoices containing Gift Card'];
+    'Find invoice number 0087','Find invoices containing Gift Card',
+    'Locate the invoice by using the invoice number 0087',
+    'Could you locate receipts by using the phone number +919876543210?',
+    'Locate receipts containing Gift Card','Could you find bills by using the product Gift Card?'];
   const records=[];
   for(const question of prompts){
     const result=await ask(question);
@@ -41110,6 +41121,9 @@ test('customer invoice lookup lists receipts for the named customer and period',
     "Kumar's receipts yesterday",
     "pull up yesterday’s bills for customer Kumar",
     "Show invoices for Kumar from yesterday",
+    "Locate the invoice from yesterday for the customer named Kumar.",
+    "Could you locate yesterday’s receipts for the customer called Kumar?",
+    "Find bills for customer named Kumar from yesterday",
     "Show yesterday's receipts for Kumar",
     "Can you find Kumar's bills for yesterday?",
     "Show me invoices from yesterday for Kumar",
