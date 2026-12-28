@@ -1277,13 +1277,29 @@ function getMachineId() {
 }
 
 let cloudConnectionBusy = false;
+
+// A first assignment is not a live connection until both files exist. Only
+// an explicit retry may use this private, fully written configuration.
+const pendingConnection = CLOUD_CONFIG_FILE + '.pending';
+function interruptedConnection() {
+  if (fs.existsSync(CLOUD_CONFIG_FILE) || !fs.existsSync(pendingConnection)) return null;
+  const file = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  const stat = fs.lstatSync(pendingConnection);
+  if (!stat.isFile() || stat.size > 131072 || !fs.existsSync(file)) return null;
+  const config = JSON.parse(fs.readFileSync(pendingConnection, 'utf8'));
+  if (!config?.devicePolicy || config.localDb !== 'PosnicPro' ||
+      Object.keys(config).some(key => !['gatewayUrl','deviceToken','deviceId','devicePolicy','localDb','statusPort'].includes(key))) return null;
+  validateActivation(config, config.gatewayUrl);
+  require('./replica-enrolment').verifySyncProfile(file, config);
+  return config;
+}
 const { cloudLocalMongoUri } = require('./cloud-local-mongo');
 
-async function connectCloudDevice(activation, base) {
+async function connectCloudDevice(activation, base, recovering = false) {
   if (cloudConnectionBusy) return { ok: false, error: 'A cloud connection is already in progress.' };
   cloudConnectionBusy = true;
 
-  try { return await connectVerifiedCloudDevice(activation, base); }
+  try { return await connectVerifiedCloudDevice(activation, base, recovering); }
   catch (error) {
     if (error.code === 'LOCAL_SHOP_CONFLICT') return { ok: false, code: error.code, error: error.message };
     throw error;
@@ -1291,7 +1307,7 @@ async function connectCloudDevice(activation, base) {
   finally { cloudConnectionBusy = false; }
 }
 
-async function connectVerifiedCloudDevice(activation, base) {
+async function connectVerifiedCloudDevice(activation, base, recovering) {
   const { deviceToken, deviceId, gatewayUrl } = validateActivation(activation, base);
 
   // Local installs enable MongoDB auth during setup; the agent must use
@@ -1327,7 +1343,12 @@ async function connectVerifiedCloudDevice(activation, base) {
       businessDataCount: businessCounts.reduce((sum, count) => sum + count, 0),
     });
     if (devicePolicy) {
-      if (savedTenant) {
+      if (recovering) {
+        if (!savedTenant || !await emptyReplica(db)) {
+          throw Object.assign(new Error('This profile is no longer empty. Contact the shop owner before continuing.'), {code:'LOCAL_SHOP_CONFLICT'});
+        }
+        require('./replica-enrolment').verifyResume(interruptedConnection(), deviceId, devicePolicy);
+      } else if (savedTenant) {
         const old = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
         require('./replica-enrolment').verifyResume(old, deviceId, devicePolicy);
       } else if (!await emptyReplica(db)) {
@@ -1350,25 +1371,46 @@ async function connectVerifiedCloudDevice(activation, base) {
   }, null, 2);
   // Finish the private config write before claiming an empty profile. Leave
   // the prior connection intact until the shop binding has been verified.
-  const staged = CLOUD_CONFIG_FILE + '.' + require('node:crypto').randomUUID() + '.tmp';
-  const fd = fs.openSync(staged, 'wx', 0o600);
-  let published = false;
-  try {
-    try {
-      fs.writeFileSync(fd, nextConfig);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
+  const firstAssignment = devicePolicy && !savedTenant;
+  let staged = pendingConnection;
+  if (recovering) {
+    if (fs.readFileSync(pendingConnection,'utf8') !== JSON.stringify(activation, null, 2)) {
+      throw Object.assign(new Error('Setup changed. Restart setup.'), {code:'LOCAL_SHOP_CONFLICT'});
     }
+  } else {
+    staged = CLOUD_CONFIG_FILE + '.' + require('node:crypto').randomUUID() + '.tmp';
+    const fd = fs.openSync(staged, 'wx', 0o600);
+    try {
+      try {
+        fs.writeFileSync(fd, nextConfig);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (firstAssignment) {
+        fs.renameSync(staged, pendingConnection);
+        staged = pendingConnection;
+      }
+    } catch (error) {
+      fs.rmSync(staged, { force: true });
+      throw error;
+    }
+  }
+  let bound = false;
+  try {
     require('./replica-enrolment').persistBinding(
       fs, identityFile, verifiedIdentity.tenantDb, deviceId, devicePolicy
     );
+    bound = true;
+    if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
     fs.renameSync(staged, CLOUD_CONFIG_FILE);
-    published = true;
-  } finally {
-    if (!published) fs.rmSync(staged, { force: true });
+  } catch (error) {
+    if (bound && staged === pendingConnection) {
+      return {ok:false,canResume:true,error:'Could not finish saving this connection. Close other copies of Posnic and retry.'};
+    }
+    if (!recovering) fs.rmSync(staged, { force: true });
+    throw error;
   }
-  if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
 
   if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
   syncAgentManager.stop();
@@ -1394,10 +1436,12 @@ async function connectVerifiedCloudDevice(activation, base) {
 
 ipcMain.handle('cloud:resume', async () => {
   try {
+    const pending = interruptedConnection();
+    if (pending) return await connectCloudDevice(pending, pending.gatewayUrl, true);
     const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
     return await connectCloudDevice(config, config.gatewayUrl);
   } catch (error) {
-    return { ok: false, error: 'Could not resume cloud setup. Please sign in again.' };
+    return { ok: false, error: 'Could not resume cloud setup. Check your connection and retry. If this continues, contact the shop owner.' };
   }
 });
 
@@ -1648,7 +1692,11 @@ ipcMain.handle('theme:palette', async () => {
   return null;
 });
 
-ipcMain.handle('cloud:status', async () => {
+ipcMain.handle('cloud:status', async (_event, setupOnly) => {
+  if (setupOnly === true) {
+    try { return { interrupted: !!interruptedConnection() }; }
+    catch { return { interrupted: false }; }
+  }
   const connected = fs.existsSync(CLOUD_CONFIG_FILE);
   let sync = null;
   try {

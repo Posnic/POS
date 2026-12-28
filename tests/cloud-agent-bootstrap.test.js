@@ -86,10 +86,10 @@ test('a public installer upgrade retains the downloaded agent when it has no bun
 // Exercise the real main-process connection helper with an asynchronous manager.
 function connection(start, refreshCaptainDiscovery = async () => {}, prepare = () => {}) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-  const helper = main.slice(main.indexOf('let cloudConnectionBusy ='), main.indexOf("ipcMain.handle('cloud:resume'"));
+  const helper = main.slice(main.indexOf('let cloudConnectionBusy ='), main.indexOf("ipcMain.handle('cloud:activate'"));
   const manager = { stop() {}, start };
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pair-'));
-  const sandbox = { fs, validateActivation, path, app: { getPath: () => profile },
+  const sandbox = { fs, JSON, validateActivation, path, app: { getPath: () => profile },
     __dirname: path.join(__dirname, '../src'), process: { env: {} }, console: { log() {}, warn() {} }, CLOUD_CONFIG_FILE: path.join(profile,'posnic-cloud.json'), syncAgentManager: manager,
     WEBSITE_API: 'https://www.posnic.com', AbortSignal, profiles: { findConnection: () => null },
     fetch: async () => ({ ok: true, json: async () => ({ tenantDb: 'shop', branchIds: [] }) }),
@@ -98,14 +98,58 @@ function connection(start, refreshCaptainDiscovery = async () => {}, prepare = (
       db() { return { collection: () => ({ find: () => ({ toArray: async () => [] }), countDocuments: async () => 0 }) }; }
     } } : require(['./cloud-shop-identity', './replica-enrolment'].includes(name) ? '../src/' + name.slice(2) : name),
     createMenu() {}, tray: null, refreshBrand: async () => {}, refreshLimits: async () => {}, refreshCaptainDiscovery };
-  const inspect = prepare(sandbox, profile);
+  const handlers = {};
+  sandbox.ipcMain = { handle: (key, fn) => { handlers[key] = fn; } };
+  const activation = { deviceToken: 'a'.repeat(64), deviceId: 'device' };
+  const inspect = prepare(sandbox, profile, activation, handlers);
   vm.runInNewContext(helper, sandbox);
-  return sandbox.connectCloudDevice({ deviceToken: 'a'.repeat(64), deviceId: 'device' }, 'https://cloud.example')
-    .finally(() => {
-      try { inspect?.(); }
+  return sandbox.connectCloudDevice(activation, 'https://cloud.example')
+    .finally(async () => {
+      try { await inspect?.(); }
       finally { fs.rmSync(profile, {recursive:true,force:true}); }
     });
 }
+
+test('a managed first download resumes after interruption between binding and config publication', async () => {
+  let handlers, profile, occupied = false, revision = 1, starts = 0;
+  const branch = 'a'.repeat(24);
+  const policy = {version:1,revision,deviceType:'connected_desktop',mode:'selected',operating:[branch],offline:[branch],registers:[]};
+  const result = await connection(async () => { starts++; return false; }, undefined, (sandbox, dir, activation, ipc) => {
+    handlers = ipc;
+    profile = dir;
+    activation.devicePolicy = policy;
+    sandbox.emptyReplica = async () => !occupied;
+    sandbox.fetch = async () => ({ok:true,json:async () => ({tenantDb:'shop',branchIds:[branch],devicePolicy:{...policy,revision}})});
+    sandbox.fs = Object.create(fs);
+    sandbox.fs.renameSync = (source, target) => {
+      if (target === sandbox.CLOUD_CONFIG_FILE) {
+        delete sandbox.fs.renameSync;
+        throw Object.assign(new Error('file busy'), {code:'EBUSY'});
+      }
+      fs.renameSync(source, target);
+    };
+    return async () => {
+      assert.equal(starts, 0);
+      assert.equal(fs.existsSync(sandbox.CLOUD_CONFIG_FILE), false);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'cloud-shop-identity.json'))).managed, true);
+      const resume = handlers['cloud:resume'];
+      occupied = true;
+      assert.equal((await resume()).code, 'LOCAL_SHOP_CONFLICT');
+      occupied = false;
+      revision++;
+      assert.equal((await resume()).code, 'LOCAL_SHOP_CONFLICT');
+      assert.equal(starts, 0);
+      assert.equal(fs.existsSync(sandbox.CLOUD_CONFIG_FILE), false);
+      revision--;
+      assert.equal((await resume()).canResume, true);
+      assert.equal(starts, 1);
+      assert.deepEqual(JSON.parse(fs.readFileSync(sandbox.CLOUD_CONFIG_FILE)).devicePolicy, policy);
+      assert.deepEqual(fs.readdirSync(profile).sort(), ['cloud-shop-identity.json','posnic-cloud.json']);
+    };
+  });
+  assert.equal(result.canResume, true);
+  assert.equal(result.ok, false);
+});
 
 for (const reconnect of [false, true]) {
   test(`interrupted config write preserves ${reconnect ? 'the last working connection' : 'an empty first-download profile'}`, async () => {
