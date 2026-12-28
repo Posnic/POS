@@ -3218,7 +3218,7 @@
 
                             <div class="card m-b-30">
                                 <div class="card-header d-flex align-items-center justify-content-between">
-                                    <h5 class="card-title mb-0"><lang class="lang_outstanding_customers">Outstanding customers -</lang>
+                                    <h5 id="credit-list-title" class="card-title mb-0"><lang class="lang_outstanding_customers">Outstanding customers -</lang>
                                         <span id="credit_outstanding_total">0</span></h5>
                                     <div>
                                         <button type="button" class="btn btn-outline-secondary btn-sm mr-1"
@@ -3229,14 +3229,14 @@
                                     </div>
                                 </div>
                                 <div class="card-body">
-                                    <div class="table-responsive">
+                                    <div class="table-responsive credit-balances" role="region" aria-labelledby="credit-list-title" tabindex="0">
                                         <table class="table table-borderless">
                                             <thead>
                                                 <tr>
-                                                    <td class="font-weight-normal"><lang class="lang_newcustomer_title">Customer</lang></td>
-                                                    <td class="font-weight-normal"><lang class="lang_phone_title">Phone</lang></td>
-                                                    <td class="font-weight-normal text-right"><lang class="lang_due">Due</lang></td>
-                                                    <td class="font-weight-normal text-center"><lang class="lang_action">Action</lang></td>
+                                                    <th scope="col" class="font-weight-normal"><lang class="lang_newcustomer_title">Customer</lang></th>
+                                                    <th scope="col" class="font-weight-normal"><lang class="lang_phone_title">Phone</lang></th>
+                                                    <th scope="col" class="font-weight-normal text-right"><lang class="lang_due">Due</lang></th>
+                                                    <th scope="col" class="font-weight-normal text-center"><lang class="lang_action">Action</lang></th>
                                                 </tr>
                                             </thead>
                                             <tbody id="credit_outstanding_body"></tbody>

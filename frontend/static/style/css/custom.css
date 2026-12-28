@@ -9496,3 +9496,21 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
 #quick_sale_record { min-height: 48px; font-size: 1.1rem; }
 #quick_sale_added strong { overflow-wrap: anywhere; }
 #quick_sale_added button { margin-inline-start: .5rem; }
+
+/* Keep customer, phone, due and action aligned during long credit reviews. */
+#v-pills-credit .credit-balances {
+    max-height: 56vh;
+    overflow: auto;
+    scroll-padding-block-start: 4rem;
+}
+#v-pills-credit .credit-balances:focus-visible {
+    outline: 2px solid var(--theme-primary-color);
+    outline-offset: 2px;
+}
+#v-pills-credit .credit-balances th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background-color: var(--theme-table-header-bg);
+    box-shadow: inset 0 -1px var(--theme-border-color);
+}

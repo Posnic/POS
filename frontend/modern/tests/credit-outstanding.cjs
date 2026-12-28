@@ -87,6 +87,25 @@ module.exports = async function creditList(page, db, capture) {
         return panel?.classList.contains('active') && getComputedStyle(panel).opacity==='1';
     });
     await page.evaluate(async()=>{await document.fonts.ready;});
+    const listSelector='#v-pills-credit .credit-balances';
+    await page.focus(listSelector);
+    await page.keyboard.press('End');
+    await page.waitForFunction(selector=>{
+        const el=document.querySelector(selector);
+        return el.scrollTop+el.clientHeight>=el.scrollHeight-1;
+    },{},listSelector);
+    const geometry=await page.$eval(listSelector,el=>{
+        el.scrollIntoView({block:'center'});
+        const head=el.querySelector('th'),last=el.querySelector('tbody tr:last-child');
+        const a=el.getBoundingClientRect(),b=head.getBoundingClientRect(),c=last.getBoundingClientRect();
+        return {headers:el.querySelectorAll('th[scope="col"]').length,focused:el===document.activeElement,
+            named:!!document.getElementById(el.getAttribute('aria-labelledby')),
+            visible:b.top>=0 && Math.abs(b.top-a.top)<3 && c.top>=b.bottom && c.bottom<=innerHeight+1,
+            scroll:el.scrollTop};
+    });
+    console.log('STATE credit headings',JSON.stringify(geometry));
+    assert.ok(geometry.focused && geometry.named && geometry.visible && geometry.headers===4);
+    if(scale)assert.ok(geometry.scroll>0);
     await capture('credit-readonly');
     await sales.updateOne({_id:id},{$set:{payment_status:'Paid',payment_pending:0,partial_balance:80}});
     assert.equal(await read(),undefined);
