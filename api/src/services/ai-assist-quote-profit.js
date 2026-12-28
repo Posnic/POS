@@ -49,10 +49,15 @@ async function answer(req, question, prefs) {
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
   }
-  if (!req.assistAccess.cloud)
+  if (!req.assistAccess.cloud) {
+    if (/\bmargin\b/i.test(question))
+      return help(
+        'Net sales = discounted total minus tax.\nIf positive, margin = (net sales − purchase cost) ÷ net sales × 100.'
+      );
     return help(
       'In New Sale, check the discounted total and tax.\nSubtract the tax and purchase cost to estimate gross profit.'
     );
+  }
   if (!permitted(req, prefs))
     throw Object.assign(
       new Error('Item, sales and financial access are required for estimated profit.'),

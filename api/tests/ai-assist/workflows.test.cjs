@@ -83156,6 +83156,12 @@ test('quoted profit explains the calculation without shop figures in '+state,asy
  assert.match(answer.answer,/New Sale.*tax\.\nSubtract.*purchase cost/);
  assert.doesNotMatch(answer.answer,/\d|today/);
  assert.ok(!answer.cash_review&&!answer.proposal&&!answer.action&&!answer.presentation);
+ for(const question of ['whats my margin on it?', 'What is the profit margin on that?']){
+  const margin=await post('ask',{question,conversation_id:price.conversation_id});
+  assert.equal(margin.conversation_id,price.conversation_id);
+  assert.match(margin.answer,/discounted total minus tax\.\nIf positive, margin = \(net sales − purchase cost\) ÷ net sales × 100/);
+  assert.ok(!margin.cash_review&&!margin.proposal&&!margin.action&&!margin.presentation);
+ }
 });
 
 test('quoted profit requires financial access on every read and when reopening history',async t=>{
