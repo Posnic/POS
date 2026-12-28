@@ -1560,6 +1560,9 @@ describe('SalesController', () => {
         'Hold',
         expect.any(Object)
       );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Sale placed on hold' })
+      );
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
