@@ -82953,3 +82953,37 @@ test('Checkout guidance keeps payment and print instructions separate from actio
   assert.match(directory.pageDirections('How do I accept a partial payment?',{usertype:'staff',access:{sales:{write:false}}}),/admin/);
   for(const name of ['sales','transaction','stocklogs'])assert.equal(await db.collection(name).countDocuments({}),0);
 });
+
+test('Catalog guide concepts resolve paraphrases without starting an edit or sale',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await setMode('ask');
+  const directory=require('../../src/services/assist-directory');
+  const questions=[
+    ['Can I use a scanner to add a product to the cart?',/Scan the barcode/],
+    ['Can I scan a product to put it in my cart?',/New Sale/],
+    ['How do I fix a barcode assigned to two different products?',/Codes & variants/],
+    ['How can I correct a barcode that’s linked to two separate products?',/labels/],
+    ['Is there a way to charge by weight?',/Weighing scale/],
+    ['Can we switch to charging customers based on the weight of their items?',/Stock & pricing/],
+    ['Where do I change a product photo?',/Photos & details/],
+    ['How can I update a product image?',/Photos & details/],
+    ['How do I export the list of products with prices?',/Everything matching the filter/],
+    ['Can I get the product list along with their prices exported?',/selling prices/],
+  ];
+  for(const [question,expected] of questions){
+    const data=await ask(question);
+    assert.equal(data.intent,'help',question);
+    assert.match(data.answer,expected);
+    assert.equal(data.answer.split('\n').length,2);
+    assert.ok(!data.proposal&&!data.action&&!data.cash_review&&!data.item_review);
+  }
+  const viewer={usertype:'staff',access:{item:{read:true,write:false},sales:{write:false}}};
+  for(const i of [2,4,6])assert.match(directory.pageDirections(questions[i][0],viewer),/item edit access/);
+  assert.match(directory.pageDirections(questions[0][0],viewer),/admin/);
+  for(const q of ['How do I charge by shipping weight?', 'Export products with prices',
+    'How do I export products with cost prices?', 'How do I update item photos and export prices?',
+    'How do I fix a broken scanner for cart items?', 'Change the image of item A125']){
+    assert.doesNotMatch(directory.pageDirections(q)||'',/Weighing scale|CSV includes|Photos & details|Scan the barcode/);
+  }
+  for(const name of ['items','sales','stocklogs','transaction'])assert.equal(await db.collection(name).countDocuments({}),0);
+});

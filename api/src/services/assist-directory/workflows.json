@@ -1,6 +1,61 @@
 [
   {
     "page": "sales/new",
+    "aliases": ["scan into cart"],
+    "helpTerms": [
+      ["scan", "scanner", "scanning"],
+      ["cart", "basket", "new sale", "bill"],
+      ["item", "items", "product", "products", "barcode"]
+    ],
+    "guide": "Open New Sale and click Find item name, SKU or barcode.\nScan the barcode, then check the item and quantity in the cart."
+  },
+  {
+    "page": "items",
+    "aliases": ["barcode conflict"],
+    "helpTerms": [
+      ["barcode", "barcodes"],
+      ["duplicate", "duplicates", "two", "multiple", "same", "shared"],
+      ["fix", "correct", "resolve", "remove", "change"]
+    ],
+    "guide": "In Items, compare both products with their labels before editing.\nOpen Codes & variants on the incorrect item, correct Barcode and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Check both products in Items against their labels.\nAsk someone with item edit access to correct the barcode."
+  },
+  {
+    "page": "items",
+    "aliases": ["weighed products"],
+    "helpTerms": [
+      ["weight", "weighing scale", "weighed", "weigh"],
+      ["charge", "charging", "sell", "selling", "price", "pricing", "set up", "enable"]
+    ],
+    "guide": "In Items, open Stock & pricing for the goods and set the unit and price.\nSelect Weighing scale and save. If hidden, ask your admin to enable it.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item edit access to set up weight pricing.\nConfirm the unit and selling price with them."
+  },
+  {
+    "page": "items",
+    "aliases": ["item photo editing"],
+    "helpTerms": [
+      ["product", "products", "item", "items"],
+      ["photo", "photos", "image", "images", "picture", "pictures"],
+      ["change", "update", "replace", "upload", "edit", "add"]
+    ],
+    "guide": "In Items, edit the product and open Photos & details.\nChoose the new image, check the preview and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "You can view products in Items.\nAsk someone with item edit access to update the photo."
+  },
+  {
+    "page": "items",
+    "aliases": ["catalog price export"],
+    "helpTerms": [
+      ["product", "products", "item", "items", "catalog"],
+      ["price", "prices", "pricing"],
+      ["export", "exported", "download", "csv"]
+    ],
+    "guide": "Open Items and check the filters. Select Export → Everything matching the filter.\nThe CSV includes selling prices. Choose This page for just the visible rows."
+  },
+  {
+    "page": "sales/new",
     "aliases": ["parked receipt guidance"],
     "guide": "A parked bill has no paid receipt yet. Find it under New Sale → Parked.\nFor a paid receipt, resume the sale and print after payment."
   },
