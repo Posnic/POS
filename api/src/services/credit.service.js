@@ -76,6 +76,9 @@ class CreditService {
     const Customer = require('../repositories/customer.repository');
     if (!(await sales.findOne(eligible, { projection: { _id: 1 } })) ||
         !(await new Customer().findById(bill.customer_id))) return null;
+    const Register = require('../repositories/register.repository');
+    const postingGuard = await Register.creditPosting(db, bill, registerId, paid, due);
+    if (!postingGuard) return null;
     const ledger = db.collection('transaction');
     const ref = { license, sale_id: { $in: [bill._id, id] } };
     if (partial) {
@@ -99,9 +102,9 @@ class CreditService {
     };
     if (confirmation.id !== id || confirmation.revision !== revision || confirmation.total !== total)
       return null;
-    const Register = require('../repositories/register.repository');
     const now = new Date();
     const claim = await new Register().beginParkedCheckout({
+      postingGuard,
       registerId, branchId, licenseId: license, userId, deviceId, saleId: id,
       sourceProcess: 'Add', sourceRegisterId: bill.cashregister_id, previous: bill.parked_checkout_attempt,
       entry: {

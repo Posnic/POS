@@ -1895,6 +1895,45 @@ class RegisterRepository {
     }
   }
 
+  // Match just this receipt even on long shifts. A partial sale records
+  // received cash and pending separately, an unpaid sale only Pending.
+  static async creditPosting(db, bill, registerId, paid, due) {
+    if (!ObjectId.isValid(bill.cashregister_id) || !ObjectId.isValid(registerId)) return null;
+    const sameShift = String(bill.cashregister_id) === String(registerId);
+    const ids = [bill._id, String(bill._id)];
+    const matching = {
+      $filter: {
+        input: { $ifNull: ['$register_sales', []] },
+        as: 'row',
+        cond: { $or: [{ $in: ['$$row.sales_id', ids] }, { $in: ['$$row.sale_id', ids] }] },
+      },
+    };
+    const money = { currencyCode: bill.currencyCode, currencyDigits: bill.currencyDigits };
+    const origin = await db.collection('cashregister').findOne(
+      {
+        _id: new ObjectId(bill.cashregister_id), license: bill.license, branch_id: bill.branch_id,
+        ...localRegister, ...money,
+        register_status: sameShift ? REGISTER_STATUS.OPENED : REGISTER_STATUS.CLOSED,
+        'parked_checkout_locks.sale': { $nin: ids },
+      },
+      { projection: { rows: { $slice: [matching, 2] } } }
+    );
+    if (origin?.rows?.length !== 1) return null;
+    const [row] = origin.rows;
+    if ((row.sale_no != null && row.sale_no !== bill.sales_id) ||
+        row.register_paymentmode !== (paid ? 'Cash' : 'Pending')) return null;
+    try {
+      const totals = tally({ register_sales: [row] }, money);
+      if (totals.size !== 2 || totals.get('cash') !== toMinor(paid, money) ||
+          totals.get('pending') !== toMinor(due, money)) return null;
+    } catch {
+      return null;
+    }
+    // A closed shift is immutable. For an active drawer, check the exact
+    // posting again atomically when taking the payment lock.
+    return sameShift ? { ...money, $expr: { $eq: [matching, { $literal: [row] }] } } : {};
+  }
+
   // Keep a close from reading a half-finished settlement. There is no
   // register income until the cashier actually collects the payment.
   async beginParkedCheckout({
@@ -1910,6 +1949,7 @@ class RegisterRepository {
     editToken,
     sourceProcess,
     sourceRegisterId,
+    postingGuard,
     partial,
   }) {
     const sale = new ObjectId(saleId);
@@ -1984,6 +2024,7 @@ class RegisterRepository {
     const claimed = await collection.updateOne(
       {
         ...scope,
+        ...postingGuard,
         'parked_checkout_locks.sale': { $ne: sale },
         ...(replace
           ? { register_sales: { $elemMatch: pending } }

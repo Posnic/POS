@@ -102,7 +102,28 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         await wait('#take-payment:enabled');await page.focus('#take-payment');await press('Enter');
         await wait('#bill-number:focus');
         await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
-        await type(first.sales_id);await press('Enter');
+        await type(first.sales_id);
+        // Simulate a stale pending figure in this isolated shift. Refuse to
+        // display a balance and allow retry without retyping the receipt.
+        const registers=db.collection('cashregister');
+        const original=await registers.findOne({register_status:'Opened'});
+        assert.equal(original.register_sales.length,1);
+        assert.equal(original.register_sales[0].register_pending,5);
+        const setDue=async(from,to)=>assert.equal((await registers.updateOne(
+            {_id:original._id,'register_sales.0.register_pending':from},
+            {$set:{'register_sales.0.register_pending':to}})).modifiedCount,1);
+        await setDue(5,6);
+        try{
+            const refused=page.waitForResponse(r=>r.url().endsWith('/keyboard-credit-review'));
+            await press('Enter');
+            assert.equal((await refused).status(),409);
+            await wait('#balance [role=alert]');
+            await wait('#bill-number:focus');
+            assert.equal(await page.$eval('#bill-number',el=>el.value),first.sales_id);
+            assert.equal(await page.$eval('#balance h3',el=>el.checkVisibility()),false);
+            await capture('partial-conflict');
+        }finally{await setDue(6,5);}
+        await press('Enter');
         await wait('#balance h3:focus');
         assert.deepEqual(await page.$$eval('#balance dd',els=>els.map(el=>Number(el.textContent.replace(/[^0-9.]/g,'')))),[80,75,5]);
         assert.ok(await page.$('#balance-action[hidden]'));

@@ -1380,9 +1380,28 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
       _id: new ObjectId(), license, branch_id, sale_id: String(partlyPaid._id), customer_id: buyer,
       type: 'out', amount: 0, sale_total: 40, pending: 5,
     };
-    const original = await registers.findOne(shift);
+    const unpaid = await registers.findOne(shift);
+    const row = {
+      sales_id: partlyPaid._id, sale_no: 'C-13', register_paymentmode: 'Cash',
+      register_amount: 35, multi_payment: { Cash: 35 }, register_pending: 5,
+    };
+    const postRows = (...extra) => registers.updateOne(shift, {
+      $set: { register_sales: [...unpaid.register_sales, ...extra] },
+    });
+    await postRows(row);
     assert.equal(await review(), null);
     await ledger.insertOne(entry);
+    await postRows();
+    assert.equal(await review(), null, 'a receipt without its cash posting is ambiguous');
+    for (const change of [{ register_pending: 6 }, { register_amount: 36 }, { multi_payment: { Card: 35 } },
+      { sale_no: 'C-14' }, { currencyCode: 'EUR' }, { register_paymentmode: 'Pending' }]) {
+      await postRows({ ...row, ...change });
+      assert.equal(await review(), null);
+    }
+    await postRows(row, { ...row, sales_id: String(partlyPaid._id) });
+    assert.equal(await review(), null);
+    await postRows(row);
+    const original = await registers.findOne(shift);
     const details = await review();
     assert.equal(details.readOnly, true);
     assert.deepEqual([details.total, details.paid, details.due], [40, 35, 5]);
@@ -1398,8 +1417,22 @@ test('cash collection rejects stale and ambiguous receipts and replaces one pend
     assert.equal(await review(), null);
     assert.deepEqual(await registers.findOne(shift), original);
     assert.deepEqual(await sales.findOne({ _id: partlyPaid._id }), partlyPaid);
+    await postRows();
     const confirmation = await read();
     assert.equal(confirmation.due, 40);
+    const guard = await RegisterRepository.creditPosting(db, receipt, String(sessionId), 0, 40);
+    assert.ok(guard);
+    await registers.updateOne(shift, { $set: { 'register_sales.0.register_amount': 41 } });
+    await assert.rejects(new RegisterRepository().beginParkedCheckout({
+      registerId: String(sessionId), branchId: branch_id, licenseId: license, userId: user._id,
+      deviceId: 'till-a', saleId: String(sale), sourceRegisterId: String(sessionId), postingGuard: guard,
+      entry: { sales_id: sale, register_amount: 40, register_paymentmode: 'Cash' },
+    }), /Check the open register/);
+    assert.equal(await read(), null);
+    assert.equal(await read({ confirmation }), null);
+    assert.deepEqual((await registers.findOne(shift)).parked_checkout_locks || [], []);
+    assert.equal((await sales.findOne({ _id: sale })).payment_status, 'Unpaid');
+    await registers.updateOne(shift, { $set: { 'register_sales.0.register_amount': 40 } });
     for (const args of [{ userId: new ObjectId() }, { branchId: new ObjectId() },
       { session: { _id: new ObjectId() } }, { currency: 'EUR' },
       { confirmation: { ...confirmation, total: 41 } }]) assert.equal(await read(args), null);
