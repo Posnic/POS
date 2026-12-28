@@ -716,6 +716,15 @@ function deliveryRequest(question) {
     .replace(/\bforward\s+me\b/gi, 'send me');
 }
 
+function recurringReview(question) {
+  return (
+    /\b(?:check|compare|review)\b/i.test(question) &&
+    /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
+      deliveryRequest(question)
+    )
+  );
+}
+
 // A weekday alone is not permission to collapse a longer interval to weekly.
 const unsupportedInterval =
   /\b(?:bi[ -]?(?:weekly|monthly)|fortnightly|quarterly|twice|alternate|alternating|(?:every|each|once (?:a|per))\s+(?:other|second|third|fourth|fifth|[0-9]+(?:st|nd|rd|th)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|couple of)\s+(?:days?|weeks?|months?|years?|sundays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?))\b/i;
@@ -841,11 +850,7 @@ function setupFromQuestion(question) {
   const recommendations =
     (reversals && /\b(?:daily|weekly|monthly|every|each)\b/i.test(question)) ||
     staff ||
-    (topics.some(([, topic]) => topic.assignedOutlets) &&
-      /\b(?:check|compare)\b/i.test(question) &&
-      /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
-        question
-      )) ||
+    (topics.some(([, topic]) => topic.assignedOutlets) && recurringReview(question)) ||
     review ||
     replenishment ||
     (topics.some(([, topic]) => topic.inventory || topic.assignedOutlets) &&
@@ -2039,6 +2044,7 @@ module.exports = {
   managementRequest,
   managementSummary,
   setupFromQuestion,
+  recurringReview,
   reviseClock,
   clockReply,
   save,
