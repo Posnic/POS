@@ -54738,6 +54738,53 @@ const demandQuestions=[
   ['Recommend purchasing quantities based on expected demand','reorder_suggestions'],
 ];
 
+test('stock cover switches products only for a current, permitted forecast',async t=>{
+  await demandFixture(t);
+  const follow=(base,question)=>post('ask',{question,conversation_id:base.conversation_id});
+  const start=()=>ask('How long will Tea last?');
+  const first=await start();
+  const coffee=await follow(first,'What about Coffee for the last 14 days?');
+  assert.equal(coffee.intent,'stock_cover',coffee.answer);
+  assert.equal(coffee.scope.lookback_days,14);
+  assert.notEqual(coffee.scope.planning_item,first.scope.planning_item);
+  assert.deepEqual(coffee.presentation.rows.map(r=>[r[0],r[2],r[3],r[5]]),[['Coffee',3,30,1.4]]);
+  const next=await follow(coffee,'And Jam instead?');
+  assert.equal(next.scope.lookback_days,14);
+  assert.match(next.answer,/Jam.*\nNo sales in the last 14/);
+  const all=await follow(next,'What about all items?');
+  assert.equal(all.scope.planning_item,undefined);
+  assert.ok(all.presentation.rows.length>1);
+  for(const q of ['And Moved?', 'How about Hidden?', 'Same for Retired?']){
+    const denied=await follow(await start(),q);
+    assert.equal(denied.intent,'clarification',denied.answer);
+    assert.ok(!denied.presentation&&!denied.action);
+  }
+  assert.match((await follow(await start(),'And Coffee using the last 3 days?')).answer,/7 to 90/);
+  const expired=await start();
+  await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},
+    {$set:{'messages.$[].at':new Date(0)}});
+  assert.notEqual((await follow(expired,'What about Coffee?')).intent,'stock_cover');
+  const users=db.collection('users'),auth={bearer:staffToken};
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false}});
+  const live=await post('ask',{question:'How long will Coffee last?'},auth);
+  assert.equal(live.intent,'stock_cover');
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'What about Tea?',conversation_id:live.conversation_id},{...auth,status:403});
+});
+
+test('stock cover manual steps follow one product and a revised sales period',async()=>{
+  cloud=false;subscriptionState='community';
+  const base=await ask('How long will Tea last?');
+  const follow=question=>post('ask',{question,conversation_id:base.conversation_id});
+  for(const [question,name] of [['What about Coffee for the last 14 days?','Coffee'],['And Jam?','Jam']]){
+    const result=await follow(question);
+    assert.ok(result.answer.includes(name),result.answer);
+    assert.match(result.answer,/14 full days/);
+    assert.equal(result.answer.split('\n').length,2);
+    assert.ok(!result.action&&!result.proposal&&!result.presentation);
+  }
+});
+
 test('stock cover manual steps use unit sales without inventing a forecast',async()=>{
   cloud=false;subscriptionState='community';
   const question='How many days of stock are left for Tea?';
