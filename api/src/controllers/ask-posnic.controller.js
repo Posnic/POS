@@ -1731,7 +1731,9 @@ class AskPosnicController {
       const inventoryChat = require('../services/ai-assist-inventory-chat');
       const drafts = require('../services/ask-posnic-inventory-drafts.service');
       const reorderRequest = drafts.reference(question);
-      const budgetRequest = require('../services/ai-assist-purchase-budget').matches(question);
+      const purchasing = require('../services/ai-assist-purchase-budget');
+      const budgetRequest = purchasing.matches(question);
+      const budgetMeasure = purchasing.budgetMeasure(question);
       const buyOffer =
         /^(?:(?:please|can you|could you|would you)\s+)*buy\s+.+?\bget\s+\w+ free\b/i.test(
           question.trim()
@@ -2284,6 +2286,7 @@ class AskPosnicController {
         ? priorReport ||
           (await platform.previousAnswer(req, req.body?.conversation_id, {
             requireLastMessage:
+              !!budgetMeasure ||
               customerReceipts ||
               weekdayReply ||
               compareFollowup ||
@@ -2766,11 +2769,13 @@ class AskPosnicController {
         preferences
       );
       if (defaultTax) return res.json({ type: 'success', data: defaultTax });
-      const estimate = await require('../services/ai-assist-price-estimate').fromChat(
-        req,
-        question,
-        preferences
-      );
+      const estimate =
+        !(budgetMeasure && followup.intent === 'purchase_budget') &&
+        (await require('../services/ai-assist-price-estimate').fromChat(
+          req,
+          question,
+          preferences
+        ));
       if (estimate) return res.json({ type: 'success', data: estimate });
       const invoicePayments = require('../services/ai-assist-invoice-payment');
       const collection = await invoicePayments.proposal(req, question);
@@ -4009,11 +4014,15 @@ class AskPosnicController {
           data.answer =
             'Open Low Stock to see items at or below their alert level.\nCheck that the correct branch is selected.';
         }
-        if (data.cloud_offer === 'signup' && intent === 'purchase_budget') {
+        if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'purchase_budget') {
           data.report_guide = 'purchase_budget';
-          data.answer = require('../services/ai-assist-purchase-budget').shortfallRequest(question)
-            ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
-            : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
+          data.answer = budgetMeasure
+            ? budgetMeasure === 'left'
+              ? 'Subtract planned spending from your budget.\nCheck quantities and purchase costs in Low Stock.'
+              : 'In Low Stock, total the required quantities at purchase cost.\nCompare that total with your budget before tax and shipping.'
+            : purchasing.shortfallRequest(question)
+              ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
+              : 'Open Low Stock and start with sold-out items.\nCheck quantities and costs against your budget.';
         }
         if (
           (intent === 'cost_of_goods_sold' ||

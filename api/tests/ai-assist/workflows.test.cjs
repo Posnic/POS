@@ -38153,6 +38153,60 @@ test('basket references preserve the operation, current outlet and role during c
   await setMode('ask');
 });
 
+test('Short product reads follow the current item, refresh stock and never create a sale',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const id=await item('CL-12',{name:'Coke',selling_price:40,available_quantity:12,reorder_point:5,tax:18,tax_type:'exclusive'});
+  await item('LE-01',{name:'Lemon soda',selling_price:30,available_quantity:4});
+  const snapshot=()=>Promise.all(['sales','transaction','stocklogs','purchase_orders','assist_proposals'].map(
+    name=>db.collection(name).find({license}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const first=await ask('we have coke already ?');
+  const follow=async(question,expected)=>{
+    const r=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.match(r.answer,expected,question+' '+r.answer);
+    assert.ok(!r.action&&!r.proposal&&!r.cash_review&&!r.checkout_draft);
+    return r;
+  };
+  await follow('What about 2?',/Coke.*12 on hand.*2 requested/);
+  await follow('How many can I sell?',/Coke.*12 on hand/);
+  await follow('And how much for 3 of those?',/141\.60/);
+  await follow('How much each?',/47\.20/);
+  await db.collection('items').updateOne({_id:id},{$set:{available_quantity:3,selling_price:50}});
+  for(const q of ['how many in hand','how many do we have right now','do we have any left?',
+    'how many of these do we have','what about its stock?']){
+    await follow(q,/Coke.*3 on hand/);
+  }
+  await follow('how many more do we need to order?',/3 whole units.*above the alert/);
+  await follow('and the price?',/59\.00/);
+  await follow('What about Lemon soda?',/Lemon soda/);
+  await follow('How much each?',/30\.00/);
+  await follow('How many can we sell?',/Lemon soda.*4 on hand/);
+  assert.deepEqual(await snapshot(),before);
+});
+test('Short product reads respect the current speaker, access and topic',async()=>{
+  await item('T-10',{name:'Tea',selling_price:37,available_quantity:15});
+  const start=await ask('Stock for Tea');
+  const read=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const sales=await read('How many sales did we make today?');
+  assert.notEqual(sales.intent,'item_availability');
+  const unrelated=await read('How much each?');
+  assert.doesNotMatch(unrelated.answer,/Tea|37[.]00/);
+  const staff=await post('ask',{question:'Stock for Tea'},{bearer:staffToken});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'How many can we sell?',conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    for(const [q,expected] of [['How many in hand?',/Inventory.*Items/],['And the price?',/New Sale.*quantity to 1/],
+      ['And how much for 3 of those?',/New Sale.*quantity to 3/],['How much each?',/New Sale.*quantity to 1/]]){
+      const r=await read(q);
+      assert.match(r.answer,expected);
+      assert.equal(r.answer.split('\n').length,2);
+      assert.doesNotMatch(r.answer,/Tea|37[.]00|15 on hand/);
+      assert.ok(!r.action&&!r.cash_review&&!r.proposal&&!r.presentation);
+    }
+  }
+});
 test('basket follow-up rechecks permissions and never replaces an unavailable or ambiguous selection',async()=>{
   await setMode('read');
   const pending=await db.collection('assist_cash_reviews').countDocuments();
@@ -64232,6 +64286,69 @@ test('restocking from low stock keeps the budget, shows gaps and requires a fres
   assert.deepEqual(await snapshot(),before);
 });
 
+test('purchase funding questions reconcile the full cost against the limit, not the proposed spend',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+  const supplier_id=new ObjectId();
+  await db.collection('suppliers').insertOne({...scope,_id:supplier_id,name:'East',company_name:'East'});
+  const create=(name,cost,extra={})=>item(name,{name,supplier_id,supplier_name:'East',available_quantity:0,reorder_point:3,company_price:cost,...extra});
+  await create('Tea',42.25);
+  const id=await create('Rice',null);
+  await create('Remote',200,{branch_id:otherBranch});
+  const first=await ask('What can we restock with ₹100?');
+  const follow=async question=>{
+    const r=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.equal(r.intent,'purchase_budget',r.answer);
+    assert.ok(!r.budget_review&&!r.proposal&&!r.action);
+    assert.equal(r.scope.budget.limit,10000);
+    assert.ok(r.answer.split('\n').length<=3);
+    return r.answer;
+  };
+  assert.match(await follow('How much more do I need?'),/26\.75 more.*126\.75 for priced items.*\n.*1 missing cost/);
+  assert.match(await follow('How much is left in my budget?'),/15\.50 unallocated.*\n.*84\.50 planned/);
+  await db.collection('items').updateOne({_id:id},{$set:{company_price:5.15}});
+  assert.match(await follow('What is the total restocking cost?'),/142\.20 to cover the plan.*42\.20 more/);
+  assert.match(await follow('How much extra money do we need?'),/42\.20 more/);
+  const pack=await ask('What can we restock with ₹100 in packs of 4?');
+  const gap=await post('ask',{question:'How much more do I need to spend?',conversation_id:pack.conversation_id});
+  assert.match(gap.answer,/89\.60 more.*189\.60/);
+  const enough=await ask('What can we restock with ₹150?');
+  const ok=await post('ask',{question:'How much are we short by?',conversation_id:enough.conversation_id});
+  assert.match(ok.answer,/Within budget.*142\.20/);
+  const topic=await ask('Show sales today');
+  const unrelated=await post('ask',{question:'How much more do I need?',conversation_id:topic.conversation_id});
+  assert.notEqual(unrelated.intent,'purchase_budget');
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('purchase funding rechecks permissions and never expands a restricted plan to the whole outlet',async t=>{
+  const {question}=await budgetFixture(t);
+  const base=await ask(question);
+  const q={conversation_id:base.conversation_id,question:'What is the total restocking cost?'};
+  const total=await post('ask',q);
+  assert.equal(total.scope.budget.fast,true);
+  assert.deepEqual(total.presentation.rows.map(row=>row[0]).sort(),base.presentation.rows.map(row=>row[0]).sort());
+  assert.equal(total.budget_review,undefined);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{insights_enabled:false}});
+  const denied=await post('ask',q,{status:403,envelope:true});
+  assert.ok(!denied.data);
+  assert.doesNotMatch(JSON.stringify(denied),/Coffee|Milk|Tea|INR/);
+});
+
+test('purchase funding guidance gives manual arithmetic without exposing amounts',async()=>{
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    const plan=await ask('What can I restock with ₹350?');
+    assert.match(plan.answer,/Low Stock/);
+    for(const [question,expected] of [['How much more do I need?',/total.*purchase cost/],['How much is left in my budget?',/Subtract planned spending/]]){
+      const r=await post('ask',{question,conversation_id:plan.conversation_id});
+      assert.equal(r.intent,'help');
+      assert.match(r.answer,expected);
+      assert.ok(!r.action&&!r.budget_review&&!r.presentation&&!r.proposal&&!r.answer.includes('350'));
+    }
+  }
+});
+
 test('spoken replenishment limits reject stale costs, qualified lists and unrelated amounts',async t=>{
   await setMode('ask');
   const {products}=await budgetFixture(t);
@@ -83107,6 +83224,20 @@ test('manual checkout after a price check explains payment without pretending to
    assert.ok(!reply.cloud_offer&&!reply.action&&!reply.cash_review&&!reply.proposal);
  }
  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('Short product reads preserve the quoted discount until the operator asks for a catalog price',async()=>{
+  const {start,id,items}=await discountedQuoteFixture();
+  const chat=await start('How much for 3 Coke with 10% discount?');
+  const each=await chat('How much each?');
+  assert.match(each.answer,/1 × Coke.*10% off.*42\.48/,each.answer);
+  const pair=await chat('And how much for two of those?');
+  assert.match(pair.answer,/2 × Coke.*10% off.*84\.96/,pair.answer);
+  const original=await chat('What is its selling price?');
+  assert.match(original.answer,/40\.00 plus 18% tax/,original.answer);
+  assert.doesNotMatch(original.answer,/10% off/);
+  for(const r of [each,pair,original])assert.ok(!r.cash_review&&!r.action&&!r.proposal);
+  assert.equal((await items.findOne({_id:id})).selling_price,40);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 test('quoted profit uses the discounted tax-exclusive proceeds and keeps checkout in review',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
