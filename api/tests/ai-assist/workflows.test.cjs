@@ -83162,6 +83162,20 @@ test('manual checkout after a price check explains payment without pretending to
  }
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('Short product reads preserve the quoted discount until the operator asks for a catalog price',async()=>{
+  const {start,id,items}=await discountedQuoteFixture();
+  const chat=await start('How much for 3 Coke with 10% discount?');
+  const each=await chat('How much each?');
+  assert.match(each.answer,/1 × Coke.*10% off.*42\.48/,each.answer);
+  const pair=await chat('And how much for two of those?');
+  assert.match(pair.answer,/2 × Coke.*10% off.*84\.96/,pair.answer);
+  const original=await chat('What is its selling price?');
+  assert.match(original.answer,/40\.00 plus 18% tax/,original.answer);
+  assert.doesNotMatch(original.answer,/10% off/);
+  for(const r of [each,pair,original])assert.ok(!r.cash_review&&!r.action&&!r.proposal);
+  assert.equal((await items.findOne({_id:id})).selling_price,40);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('quoted profit uses the discounted tax-exclusive proceeds and keeps checkout in review',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
  const chat=await start('How much for 3 Coke with 10% discount?');

@@ -758,7 +758,7 @@ async function quotedCheckout(req, input) {
   };
 }
 
-async function followUp(req, text, subject, local) {
+async function followUp(req, text, subject, local, fragment) {
   if (req.body.cart_review) return null;
   const input = text
     .toLowerCase()
@@ -1039,7 +1039,10 @@ async function followUp(req, text, subject, local) {
       ? { discountQuote: { basis: prior.quote_basis.lines, rate: checkout.rate } }
       : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
-    ...(quoted && revision && kind === 'price' && quoted.mode !== 'gross'
+    ...(quoted &&
+    (revision || (discount && fragment?.keepDiscount)) &&
+    kind === 'price' &&
+    quoted.mode !== 'gross'
       ? { comparison: { mode: quoted.mode, rate: quoted.rate } }
       : {}),
     chooseQuantity: choose ? (counted?.quantity ?? 1) : undefined,
@@ -1527,11 +1530,16 @@ function shortProductRead(text) {
       phrase
     )
   )
-    return { query: 'How much for 1 of them including tax', qty: 1, unit: true };
+    return {
+      query: 'How much for 1 of them including tax',
+      qty: 1,
+      unit: true,
+      keepDiscount: !phrase.includes('selling'),
+    };
   const count = /^(?:how much|(?:the )?price) for (.+?) of (?:those|these|them)$/.exec(phrase);
   const qty = count && standaloneQuantity(count[1]);
   if (qty && validQuantity(qty))
-    return { query: 'How much for ' + qty + ' of them including tax', qty };
+    return { query: 'How much for ' + qty + ' of them including tax', qty, keepDiscount: true };
 }
 
 async function fromChat(req, question, prefs, selected) {
@@ -1714,7 +1722,8 @@ async function fromChat(req, question, prefs, selected) {
         ? check.name
           ? { ...check, lines: '1 x ' + check.name }
           : await stockReference(req, prefs, check)
-        : (await followUp(req, text, subject, local)) || (await switchProduct(req, prefs, text)));
+        : (await followUp(req, text, subject, local, fragment)) ||
+          (await switchProduct(req, prefs, text)));
   comparison ||= follow?.comparison;
   if (local?.position !== undefined && (!follow || follow.clarify)) {
     requireItems(req, prefs);
