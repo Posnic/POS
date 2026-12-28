@@ -569,10 +569,7 @@ async function switchProduct(req, prefs, text) {
   const line = last.basket_context?.[0];
   // A discount or tax simulation belongs to the original product only.
   if (pricing && (line?.quote || last.taxReviewId || !validQuantity(line?.qty))) return;
-  if (pricing && !allowed(req.user, 'sales', 'read'))
-    throw Object.assign(new Error('Your role needs sales read access to check checkout prices.'), {
-      statusCode: 403,
-    });
+  if (pricing) requireQuoteRead(req);
   requireItems(req, prefs);
   const model = await dashboard.ensureContext(req);
   try {
@@ -659,6 +656,71 @@ function remainingStock(text) {
   );
 }
 
+function requireQuoteRead(req) {
+  if (!allowed(req.user, 'sales', 'read'))
+    throw Object.assign(new Error('Your role needs sales read access to check checkout prices.'), {
+      statusCode: 403,
+    });
+}
+
+// A tender is a request for a review, never confirmation of a payment.
+// Only use a bare method after we explicitly asked how to pay.
+async function quotedCheckout(req, input) {
+  if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
+  const text = input
+    .replace(/^(?:yes|ok|okay)[, ]+/, '')
+    .replace(/^ring (it|them|these|those) up /, 'ring up $1 ');
+  const choice = /^(?:by |in )?(cash|card|upi)$/.exec(text);
+  const prompt =
+    /^(?:complete (?:the |this )?sale|bill (?:it|them|these|this)|make (?:a |the )?bill for (?:it|them|these|this))$/.test(
+      text
+    );
+  const sale =
+    /^(?:sell|bill|ring up) (.+?) (cash|card|upi)(?: (with (?:that|this|the) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
+      text
+    );
+  // Bare numbers can be product codes. Require a pronoun or an explicit "all".
+  const target = sale?.[1].replace(/ (?:by|for|in)$/, '');
+  const counted =
+    target &&
+    /^(all )?(\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)(?: of)? (?:them|these|those)$/.exec(
+      target
+    );
+  const all = target && /^all (\d{1,5})$/.exec(target);
+  if (sale && !counted && !all && !/^(?:it|this|them|these|those|for)$/.test(target)) return;
+  if (!prompt && !sale && !choice) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (choice && !last?.awaiting_quote_method) return;
+  const prior = last?.awaiting_quote_method ? last.quoted_price : last;
+  if (
+    prior?.intent !== 'price_estimate' ||
+    prior.taxReviewId ||
+    !require('./ai-assist-product-context').productForRead(req, prior)
+  )
+    return;
+  const line = prior.basket_context[0];
+  if (!validQuantity(line.qty)) return;
+  requireQuoteRead(req);
+  if (prompt) return { prompt: true, prior };
+  const count = counted?.[2] || all?.[1];
+  const qty = count ? standaloneQuantity(count) : line.qty;
+  if (!validQuantity(qty) || ((counted?.[1] || all) && qty !== line.qty))
+    return {
+      clarify:
+        'The quote is for ' +
+        line.qty +
+        '. Give the exact quantity and payment method to review a different sale.',
+    };
+  return {
+    prior,
+    qty,
+    method: require('./payment-methods').canonical(choice?.[1] || sale[2]),
+    option: sale?.[3],
+  };
+}
+
 async function followUp(req, text, subject, local) {
   if (req.body.cart_review) return null;
   const input = text
@@ -706,10 +768,20 @@ async function followUp(req, text, subject, local) {
   if (pair) return replacement(req, { kind: pair[1], text: pair[2] });
   const named = /^(?:use|take|try|choose|check|pick|go with) (.+ instead(?: of .+)?)$/.exec(input);
   if (named) return replacement(req, { kind: 'named', text: named[1] });
-  const sale =
-    /^(?:sell|ring up) (.+?) (?:for |in )?cash(?: (with (?:that|the|this) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
-      input
-    );
+  const checkout = await quotedCheckout(req, input);
+  if (checkout?.clarify) return { kind: 'sale', clarify: checkout.clarify };
+  if (checkout?.prompt)
+    return {
+      kind: 'sale',
+      askMethod: checkout.prior,
+      clarify:
+        'How will the customer pay? Enter the payment method to review the bill. Nothing has been charged.',
+    };
+  const sale = checkout
+    ? [input, 'them', checkout.option]
+    : /^(?:sell|ring up) (.+?) (?:for |in )?cash(?: (with (?:that|the|this) discount|without (?:that |the |a )?discount|at (?:the )?catalog price))?$/.exec(
+        input
+      );
   const quantityReply =
     !sale && req.body.conversation_id && !req.body.checkout_draft && !req.body.cart_review
       ? standaloneQuantity(input)
@@ -741,9 +813,11 @@ async function followUp(req, text, subject, local) {
       ? { kind: 'price', clarify: 'Which item do you mean? Give the item name or SKU.' }
       : null;
   if (!req.body.conversation_id) return missingItem;
-  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
-    requireLastMessage: true,
-  });
+  const prior =
+    checkout?.prior ||
+    (await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    }));
   const branchId = String(req.tenantContext.branchId);
   const pendingCash =
     prior?.intent === 'price_estimate_help' &&
@@ -903,7 +977,11 @@ async function followUp(req, text, subject, local) {
   }
   const lines = selected.map((row) => [
     row.id,
-    quantityReply ?? local?.quantity ?? counted?.quantity ?? (unit || stock ? 1 : (row.qty ?? 1)),
+    checkout?.qty ??
+      quantityReply ??
+      local?.quantity ??
+      counted?.quantity ??
+      (unit || stock ? 1 : (row.qty ?? 1)),
   ]);
   if (lines.some(([, qty]) => !validQuantity(qty)))
     return {
@@ -914,6 +992,7 @@ async function followUp(req, text, subject, local) {
     lines: lines.map(([id, qty]) => qty + ' x @item:' + id).join('\n'),
     kind,
     shortagesOnly,
+    ...(checkout && sale ? { method: checkout.method } : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
     ...(quoted && revision && kind === 'price' && quoted.mode !== 'gross'
       ? { comparison: { mode: quoted.mode, rate: quoted.rate } }
@@ -1634,6 +1713,19 @@ async function fromChat(req, question, prefs, selected) {
   const standalone =
     comparison?.mode === 'gross' &&
     (comparison.rate !== undefined || follow?.clarify || follow?.chooseQuantity);
+  if (follow?.askMethod) {
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = { intent: 'price_estimate_help', answer: follow.clarify, conversation_id };
+    const { scope, basket_context } = follow.askMethod;
+    await platform.saveMessage(req, conversation_id, 'assistant', {
+      ...data,
+      awaiting_quote_method: true,
+      quoted_price: { intent: 'price_estimate', scope, basket_context },
+    });
+    return data;
+  }
   if (follow?.clarify && !standalone)
     return {
       intent: 'price_estimate_help',
@@ -1700,7 +1792,8 @@ async function fromChat(req, question, prefs, selected) {
         req,
         question,
         lines,
-        follow.discountQuote
+        follow.discountQuote,
+        follow.method
       );
     if (follow?.chooseQuantity) {
       // Rehydrate names and codes only after checking the current operator.
