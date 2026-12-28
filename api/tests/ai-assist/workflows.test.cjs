@@ -83660,3 +83660,20 @@ test('Received purchase totals never show uncertain invoice values as a complete
  const parse=require('../../src/services/ai-assist-purchase-totals').match;
  for(const q of ['How much did I pay suppliers this week?','How much did Maya spend on purchases today?','Show total purchases for Acme this week','Find purchases made on credit this month','What is my total spend on purchases next week?'])assert.equal(parse(q),undefined,q);
 });
+
+test('Alternate supplier guidance distinguishes an item from a delivery',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const q='Where do I add another supplier for Tea?';
+ for(const state of [true,false]){
+  cloud=state;
+  for(const question of [q,'How can we link a second vendor to an item?', 'Can I use multiple suppliers for the same product?']){
+   const r=await ask(question);
+   assert.match(r.answer,/one supplier.*Receive stock\.\nChoose the supplier/);
+   assert.ok(!r.action&&!r.proposal&&!r.metrics);
+  }
+  const restricted=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(restricted.answer,/Ask (your shop admin|someone with receiving access)/);
+ }
+ for(const question of ['Add another supplier for Tea','How can I compare supplier prices for Tea?', 'Where do I add another supplier for an invoice?', 'Can I add another supplier for Tea and send an order?'])
+   assert.doesNotMatch(directory.pageDirections(question)||'',/one supplier/,question);
+});

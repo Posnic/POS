@@ -1,5 +1,12 @@
 [
   {
+    "page": "purchaseorders",
+    "aliases": ["alternate item supplier"],
+    "guide": "An item saves one supplier. For another supplier, open Purchases → Receive stock.\nChoose the supplier for this delivery, then add the item.",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "An item saves one supplier.\nAsk someone with receiving access to select the other supplier for this delivery."
+  },
+  {
     "page": "items",
     "aliases": ["item purchase log"],
     "guide": "Open Items and select the product.\nCheck Recent stock movements for purchase entries."

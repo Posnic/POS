@@ -194,6 +194,16 @@ function matchedGuide(topic, purchases) {
   );
   return matches.length === 1 ? matches[0].aliases[0] : null;
 }
+function alternateSupplier(topic) {
+  return (
+    /^(?:(?:where|how) (?:do|can|should) (?:i|we)|how to|can (?:i|we)) (?:add|use|link|assign|select|choose) (?:another|a second|a different|an alternate|an alternative|multiple|two) (?:supplier|vendor)s? (?:for|to|on) [a-z0-9 ]+$/.test(
+      topic
+    ) &&
+    !/\b(?:and|then|invoice|bill|return|order|payment|price|cost|compare|contact|email|send|delete|customer|report)\b/.test(
+      topic
+    )
+  );
+}
 // Handle general supplier instructions before sales returns or customer names
 // can absorb the words "return" and "purchase history".
 function purchaseDirections(req, question) {
@@ -206,7 +216,9 @@ function purchaseDirections(req, question) {
     )
   )
     return null;
-  const destination = matchedGuide(topic, true);
+  const destination = alternateSupplier(topic)
+    ? 'alternate item supplier'
+    : matchedGuide(topic, true);
   return destination
     ? pageDirections(question, req.user, req.assistFeatureValues, destination)
     : null;
@@ -214,6 +226,7 @@ function purchaseDirections(req, question) {
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
+  if (alternateSupplier(topic)) return 'alternate item supplier';
   const guideTopic = checkoutDirections(topic) || workflowDirections(topic);
   if (guideTopic) return guideTopic;
   const task = topic.replace(
