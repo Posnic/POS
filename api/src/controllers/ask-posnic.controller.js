@@ -4066,15 +4066,16 @@ class AskPosnicController {
         ) {
           const available =
             customerPurchases.allowed(req.user) &&
-            require('../services/assist-directory').canNavigate(req.user, 'sales') &&
-            (profile.mode !== 'statement' || receivableReport.canRead(req));
+            require('../services/assist-directory').canNavigate(req.user, 'sales');
           delete data.cloud_offer;
           if (available) {
             data.link = '#/sales';
             data.answer =
               'Open Sales History and filter by phone and date.\n' +
               (profile.mode === 'statement'
-                ? 'Check each bill for returns, payments and the amount due.'
+                ? receivableReport.canRead(req)
+                  ? 'Check each bill for returns, payments and the amount due.'
+                  : 'Statements require invoice and financial report access.'
                 : profile.mode === 'recommend'
                   ? 'Look for repeat purchases and check stock before suggesting items.'
                   : 'Open a bill to see the items and quantities.');

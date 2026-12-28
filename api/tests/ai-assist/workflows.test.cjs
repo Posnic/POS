@@ -64284,6 +64284,11 @@ test('customer report dates guide Community users to bills without claiming live
     assert.equal(reply.answer.split('\n').length,2);
     assert(!reply.presentation&&!reply.proposal&&!reply.action&&!reply.cloud_offer);
   }
+  await db.collection('branch_features').updateOne(scope,{$set:{invoices_enable:false}});
+  const limited=await ask('Show customer statement for last month');
+  assert.equal(limited.link,'#/sales');
+  assert.match(limited.answer,/Statements require invoice and financial report access/);
+  assert(!limited.presentation&&!limited.action);
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
   const denied=await ask('Show customer purchase history for last month');
   assert(!denied.link&&!denied.presentation);
