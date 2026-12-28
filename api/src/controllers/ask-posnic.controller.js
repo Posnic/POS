@@ -4275,6 +4275,21 @@ class AskPosnicController {
               ? '\nRenew Posnic Cloud for live reports in chat.'
               : '\nLive reports in chat require Posnic Cloud.');
         }
+        if (
+          intent === 'weekday_sales' &&
+          (unverifiedCloud || data.cloud_offer === 'signup') &&
+          platform.capabilityAllowed(preferences, 'help', req.user)
+        ) {
+          const available =
+            dashboardController.canSeeFinancials(req.user) &&
+            require('../services/assist-directory').canNavigate(req.user, 'sales');
+          if (available) {
+            data.link = '#/sales';
+            data.answer =
+              'Open Sales History and choose the date range.\nAdd up sales for each weekday and compare the totals.';
+          } else
+            data.answer = 'Ask your manager for access to Sales History and financial reports.';
+        }
         if (byWeekday && (unverifiedCloud || data.cloud_offer === 'signup'))
           data.answer = weekdayReports.guide(followup.weekday, intent);
         if (
