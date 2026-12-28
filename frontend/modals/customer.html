@@ -227,7 +227,7 @@
 <div id="infobar-settings-sidebar-customer-details" class="infobar-settings-sidebar">
     <div class="infobar-settings-sidebar-head d-flex w-100 justify-content-between">
         <h4 id="exampleModalCenterTitle">
-            <lang class="lang_pending_customer_detail">Customer Details</lang>
+            <lang class="lang_pending_customer_detail">Customer Details</lang> <bdi id="history-customer-name" dir="auto" class="mx-2 font-weight-bold"></bdi>
         </h4>
         <a href="javascript:void(0)" class="infobar-settings-close" data-id="customer">
             <img src="static/images/svg-icon/close.svg" class="img-fluid menu-hamburger-close" alt="close" loading="lazy" decoding="async">
@@ -578,159 +578,82 @@
                             </div>
                         </div>
                     </div>
-                    <div class="tab-pane fade" id="customer_transaction" role="tabpanel"
-                         aria-labelledby="customer-transaction-tab">
-                        <div class="row">
-                            <div class="col-xs-12 col-sm-3 col-lg-3 col-md-12">
-                                <div class="portlet light slider-portlet-vh">
-                                    <div class="portlet-body">
-                                        <div class="row">
-                                            <div class="col-lg-12 col-xl-12">
-                                                <div class="card bg-secondary-rgba m-b-30">
-                                                    <div class="card-body">
-                                                        <div class="row align-items-center">
-                                                            <div class="col-12 text-center">
-                                                                <h5 class="card-title mb-1 font-16"> <lang class="lang_overall_due">Overall Due</lang> </h5>
-                                                            </div>
-                                                            <div class="col-12 text-center">
-                                                                <span class="transaction_details_due text-dark  font-18">0</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <div class="card bg-warning-rgba m-b-30">
-                                                    <div class="card-body">
-                                                        <div class="row align-items-center">
-                                                            <div class="col-12 text-center">
-                                                                <h5 class="card-title mb-1 font-16"> <lang class="lang_sales_pending">Sales Pending</lang> </h5>
-                                                            </div>
-                                                            <div class="col-12 text-center">
-                                                                <span class="transaction_details_pending text-dark  font-18">0</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <div class="card bg-info-rgba m-b-30">
-                                                    <div class="card-body">
-                                                        <div class="row align-items-center">
-                                                            <div class="col-12 text-center">
-                                                                <h5 class="card-title mb-1 font-16"> <lang class="lang_wallet_balance_2">Wallet Balance</lang> </h5>
-                                                            </div>
-                                                            <div class="col-12 text-center">
-                                                                <span class="transaction_details_wallet text-dark  font-18">0</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <div class="card bg-success-rgba m-b-30">
-                                                    <div class="card-body">
-                                                        <div class="row align-items-center">
-                                                            <div class="col-12 text-center">
-                                                                <h5 class="card-title mb-1 font-16"> <lang class="lang_credit_title">Credit</lang> </h5>
-                                                            </div>
-                                                            <div class="col-12 text-center">
-                                                                <span class="transaction_details_in text-dark  font-18">0</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <div class="card bg-danger-rgba m-b-30">
-                                                    <div class="card-body">
-                                                        <div class="row align-items-center">
-                                                            <div class="col-12 text-center">
-                                                                <h5 class="card-title mb-1 font-16"> <lang class="lang_debit_title">Debit</lang> </h5>
-                                                            </div>
-                                                            <div class="col-12 text-center">
-                                                                <span class="transaction_details_out text-dark  font-18">0</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div> 
+                    <div class="tab-pane fade" id="customer_transaction" role="tabpanel" aria-labelledby="customer-transaction-tab">
+                        <div id="history-mismatch" role="alert" class="alert alert-warning mt-3 mx-3" hidden>
+                            <lang class="lang_wallet_mismatch">Wallet history does not match the synced balance. Check the original till before trying again.</lang>
+                        </div>
+                        <dl class="mx-0 mt-3 mb-2 border-bottom" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))">
+                            <div class="col px-3 py-2">
+                                <dt><lang class="lang_wallet_balance_2">Wallet Balance</lang></dt>
+                                <dd class="mb-0 font-18"><bdi dir="ltr" class="transaction_details_wallet">—</bdi></dd>
+                            </div>
+                            <div class="col px-3 py-2">
+                                <dt><lang class="lang_credit_title">Credit</lang></dt>
+                                <dd class="mb-0 font-18"><bdi dir="ltr" class="transaction_details_in">—</bdi></dd>
+                            </div>
+                            <div class="col px-3 py-2">
+                                <dt><lang class="lang_debit_title">Debit</lang></dt>
+                                <dd class="mb-0 font-18"><bdi dir="ltr" class="transaction_details_out">—</bdi></dd>
+                            </div>
+                            <div class="col px-3 py-2">
+                                <dt><lang class="lang_sales_pending">Sales Pending</lang></dt>
+                                <dd class="mb-0 font-18"><bdi dir="ltr" class="transaction_details_pending">—</bdi></dd>
+                            </div>
+                            <div class="col px-3 py-2">
+                                <dt><lang class="lang_overall_due">Overall Due</lang></dt>
+                                <dd class="mb-0 font-18"><bdi dir="ltr" class="transaction_details_due">—</bdi></dd>
+                            </div>
+                        </dl>
+                        <section class="loader-transactionactivity px-3 pb-3" aria-labelledby="history-title">
+                            <div class="d-flex align-items-center flex-wrap py-2">
+                                <h5 id="history-title" class="flex-grow-1 my-2"><lang class="lang_transaction_history">Transaction History</lang></h5>
+                                <label class="transactionactivity_content mx-2 my-1" for="view_transactiondetails_per_page">
+                                    <lang class="lang_entries">Entries</lang>
+                                </label>
+                                <select class="transactionactivity_content form-control w-auto select_page my-1" id="view_transactiondetails_per_page"
+                                        data-id="transactiondetails" onchange="PosnicPro.transactiondetails.firstPage();">
+                                    <option selected>5</option>
+                                    <option>10</option>
+                                    <option>25</option>
+                                    <option>50</option>
+                                    <option>100</option>
+                                </select>
+                                <div class="transactionactivity_content mx-2">
+                                    <button type="button" hidden data-module="customer" data-access="read" data-id="transactionreportexport"
+                                            onclick="PosnicPro.transactiondetails.transactiondetailsreportexport(this);"
+                                            class="btn btn-primary-rgba"><lang class="lang_exportcsv_title">Export All To CSV</lang></button>
+                                </div>
+                            </div>
+                            <div class="text-center" id="history-retry" hidden>
+                                <button type="button" class="btn btn-outline-primary" onclick="PosnicPro.transactiondetails.firstPage();"><lang class="lang_retry">Retry</lang></button>
+                            </div>
+                            <div id="transactionactivity_img_hide" role="status" class="text-center py-4" style="display:none">
+                                <lang class="lang_no_records">No Records</lang>
+                            </div>
+                            <div class="table-responsive transactionactivity_content">
+                                <table id="view_transactiondetails" class="table table-borderless" aria-labelledby="history-title">
+                                    <thead class="report-thead-tfoot table-header"></thead>
+                                    <tbody class="report-thead-tfoot table-body"></tbody>
+                                </table>
+                            </div>
+                            <div class="transactionactivity_content">
+                                <div class="d-flex align-items-center flex-wrap border-top py-2">
+                                    <div class="flex-grow-1" role="status">
+                                        <lang class="lang_showing">Showing</lang>
+                                        <b id="view_transactiondetails_page_total"></b>
+                                        <lang class="lang_to">to</lang>
+                                        <b id="view_transactiondetails_page_perpage_total"></b>
+                                        <lang class="lang_of">of</lang>
+                                        <b id="view_transactiondetails_total"></b>
+                                        <lang class="lang_entries">entries</lang>
+                                    </div>
+                                    <div class="pagination mb-0">
+                                        <button type="button" class="btn previous page-item" data-id="transactiondetails" onclick="PosnicPro.previousPage(this, 'Table')"><lang class="lang_previous">Previous</lang></button>
+                                        <button type="button" class="btn next page-item" data-id="transactiondetails" onclick="PosnicPro.nextPage(this, 'Table')"><lang class="lang_next">Next</lang></button>
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-xs-12 col-sm-9 col-md-12 col-lg-9">
-                                <div class="portlet light slider-portlet-vh">
-                                    <div class="portlet-title margin-bottom-0">
-                                        <div class="caption caption-basic font-green-meadow">
-                                            <span class="caption-subject bold uppercase"><lang class="lang_transaction_history">Transaction History</lang></span>
-                                        </div>
-                                        <div class="actions">
-                                            <div class="inline-block text-left">
-                                                <div class="form-md-line-input form-md-floating-label custom-select2-ui">
-
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="portlet-body padding-top-0 loader-transactionactivity">
-                                        <div class="row transactionactivity_content">
-                                            <div class="col-lg-2 col-md-2 form-group mb-0 amount-spent-select selecct-align">
-                                                <select class="form-control select_page" id="view_transactiondetails_per_page" data-id="transactiondetails" onChange="PosnicPro.setPerPage(this, 'Table');">
-                                                    <option value="5" selected>5</option>
-                                                    <option value="10">10</option>
-                                                    <option value="25">25</option>
-                                                    <option value="50">50</option>
-                                                    <option value="100">100</option>
-                                                </select>
-                                            </div>
-                                            <div class="col-lg-10 col-md-10">                                                                                       
-                                                <button data-module="category" data-access="write" data-id="transactionreportexport" 
-                                                        onclick="PosnicPro.transactiondetails.transactiondetailsreportexport(this);"
-                                                        class="btn btn-primary-rgba pull-right"><lang class="lang_exportcsv_title">Export All To CSV</lang>
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <div class="card-body card-box no-padding loader-item-report">
-                                            <!-- Start table -->
-                                            <div class="table-responsive">
-                                                <table id="view_transactiondetails" class="table table-borderless" cellspacing="0"
-                                                       width="100%">
-                                                    <div class="col-sm-6 col-md-12 col-lg-12" id="transactionactivity_img_hide" style="display:none;"> 
-                                                        <img src="static/images/general/nodata.svg" class="img-fluid" style="opacity: 0.6;width: 100%;height: 250px;" alt="" loading="lazy" decoding="async">
-                                                        <div class="text-center text-dark"> <p><lang class="lang_no_records">No Records</lang> </p></div>
-                                                    </div>
-                                                    <thead class="report-thead-tfoot table-header transactionactivity_content"></thead>
-                                                    <tbody class="report-thead-tfoot table-body transactionactivity_content"></tbody>
-                                                </table>
-                                            </div>
-                                            <!-- End table -->
-                                        </div>
-                                        <div class="card m-b-30 transactionactivity_content">
-                                            <div class="card-body ecommerce-pagination">
-                                                <div class="row align-items-center">
-                                                    <div class="col-8">
-                                                        <div class="hint-text">
-                                                            <lang class="lang_showing">Showing</lang> 
-                                                            <b><span id="view_transactiondetails_page_total"></span></b> 
-                                                            <lang class="lang_to">to</lang> 
-                                                            <b><span id="view_transactiondetails_page_perpage_total"></span></b> 
-                                                            <lang class="lang_of">of</lang> 
-                                                            <b><span id="view_transactiondetails_total"></span></b>
-                                                            <lang class="lang_entries">entries</lang> 
-                                                            <span class="showing-hide-show-transactiondetails" style="display:none;"> &nbsp;&nbsp;&nbsp;&nbsp; 
-                                                                <span class="showing-value-transactiondetails text-dark"> 0 </span><lang class="lang_rows_selected">&nbsp;
-                                                                rows selected</lang>  
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-4">
-                                                        <nav aria-label="Page navigation example" data-t-aria-label="lang_page_navigation_example">
-                                                            <ul class="pagination mb-0">
-                                                                <button class="btn previous page-item text-dark-gradient f-w-7" data-id="transactiondetails" onclick="PosnicPro.previousPage(this, 'Table')"> <i class="fa fa-angle-left font-20"></i> </button>
-                                                                <button class="btn next page-item text-dark-gradient f-w-7" data-id="transactiondetails" onclick="PosnicPro.nextPage(this, 'Table')"> <i class="fa fa-angle-right font-20"></i> </button>
-                                                            </ul>
-                                                        </nav>
-                                                    </div>
-                                                </div>                                
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>                        
+                        </section>
                     </div>
                     <div class="tab-pane fade" id="sale_closed" role="tabpanel"
                          aria-labelledby="customer-closed-tab">

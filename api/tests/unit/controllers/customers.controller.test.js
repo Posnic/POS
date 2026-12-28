@@ -1831,6 +1831,42 @@ describe('CustomerController — transactionDetails', () => {
     ...overrides,
   });
 
+  it.each([
+    ['hidden financials', 'view', { dashboard: { financials: false } }, BRANCH_ID],
+    ['no customer read', 'view', { customer: { read: false } }, BRANCH_ID],
+    ['no report read', 'csv', { report: { read: false } }, BRANCH_ID],
+    ['unassigned outlet', 'csv', {}, REFERRER_ID],
+  ])('withholds customer history for %s', async (_, history, override, branch) => {
+    const tx = makeTxnCollection();
+    mockGetCollection.mockResolvedValue(tx);
+    const access = { dashboard: { financials: true }, customer: { read: true }, report: { read: true }, ...override };
+    const res = mockResponse();
+    await ctrl.transactionDetails(mockRequest({
+      user: { ...adminUser, role: 'staff', access },
+      query: { customer_id: VALID_ID, history, branch },
+    }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(tx.find).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the synced wallet before exporting, even after a successful view', async () => {
+    const repo = require('../../../src/repositories/customer.repository');
+    const customer = { _id: VALID_ID, balance: 0, _syncMeta: { src: 'peer' } };
+    jest.spyOn(repo.prototype, 'findById').mockResolvedValue(customer);
+    const tx = makeTxnCollection();
+    mockGetCollection.mockResolvedValue(tx);
+    const read = async history => {
+      const res = mockResponse();
+      await ctrl.transactionDetails(mockRequest({ query: { customer_id: VALID_ID, history } }), res);
+      return res.json.mock.calls[0][0];
+    };
+    expect((await read('view')).data).toMatchObject({ can_export: true, wallet_mismatch: false });
+    customer.balance = -5;
+    expect((await read('csv')).code).toBe('WALLET_HISTORY_MISMATCH');
+    expect((await read('view')).data).toMatchObject({ can_export: false, wallet_mismatch: true });
+    expect(tx.find).toHaveBeenCalledTimes(2);
+  });
+
   it('returns 200 when customer_id is undefined (ObjectId generates new id)', async () => {
     mockGetCollection.mockResolvedValue(makeTxnCollection());
     const req = mockRequest({ query: {} }); // no customer_id — ObjectId(undefined) generates new id

@@ -636,19 +636,26 @@ PosnicPro.customers = {
     },
     /*To display the customer details form in customer view page*/
     viewCustomer: function (id) {
-        var loader = $(".loader-view-customer");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
+        const request = {};
+        const route = currentHash;
+        const branch = PosnicPro.local.get('branch_id_set');
+        PosnicPro.customers.detailRequest = request;
+        const spinner = $("<div class='loadingSpinner'></div>").appendTo($(".loader-view-customer"));
+        const current = () => {
+            spinner.remove();
+            return request === PosnicPro.customers.detailRequest && route === currentHash &&
+                branch === PosnicPro.local.get('branch_id_set');
+        };
         PosnicPro.get('customers/' + id, function (response) {
+            if (!current()) return;
             if (response.type === 'success') {
                 PosnicPro.record_id = id;
                 PosnicPro.customers.viewCustomerData(response);
-                loader.find(".loadingSpinner:first").remove();
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            if (current()) PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_error', 'Error'));
         });
     },
     viewCustomerData: function (response) {
@@ -657,24 +664,19 @@ PosnicPro.customers = {
         $("#infobar-settings-sidebar-customer-details").addClass("sidebarview");
 
         let url = currentHash.split('/');
-        if (url[0] === 'customerreport') {
-            $("#customer-transaction-tab").addClass("active");
-            $("#customer_transaction").addClass("active show");
-            $('#customer-sale-tab,#customer-detail-tab,#customer-closed-tab').removeClass('active');
-            $("#customer_detail,#customer_sale,#sale_closed").removeClass("active show");
-            PosnicPro.transactiondetails.transactiondetailsTable();
-        } else {
-            $("#customer-detail-tab").addClass("active");
-            $("#customer_detail").addClass("active show");
-            $("#customer-sale-tab,#customer-transaction-tab,#customer-closed-tab").removeClass("active");
-            $("#customer_transaction,#customer_sale,#sale_closed").removeClass("active show");
-        }
-
-        if (response.data.partial_balance === true) {
-            $("#customer-transaction-tab,#customer-closed-tab").show();
-        } else {
-            $("#customer-transaction-tab,#customer-closed-tab").hide();
-        }
+        const report = url[0] === 'customerreport';
+        const credit = response.data.partial_balance === true;
+        $('#history-customer-name').text(response.data.name || '');
+        $('#customer-transaction-tab').toggle(report || credit);
+        $('#customer-closed-tab').toggle(credit);
+        const activeTab = report ? 'customer-transaction-tab' : 'customer-detail-tab';
+        $('#customer-detail-tab,#customer-sale-tab,#customer-transaction-tab,#customer-closed-tab').each(function () {
+            const active = this.id === activeTab;
+            $(this).toggleClass('active', active).attr('aria-selected', String(active));
+            $('#' + this.getAttribute('aria-controls')).toggleClass('active show', active);
+        });
+        $('#view_transactiondetails').data('current_page', 1);
+        if (report) PosnicPro.transactiondetails.transactiondetailsTable();
 
         var data = response.data;
         let customer_view_partialBalance = data.partial_balance === true ? '<span class="text-success">true</span>' : '<span class="text-danger">false</span>';
@@ -1372,11 +1374,36 @@ PosnicPro.transactiondetails = {
         });
         return trigger;
     },
+    firstPage: function () {
+        $('#view_transactiondetails').data('current_page', 1);
+        PosnicPro.transactiondetails.transactiondetailsTable();
+    },
     transactiondetailsTable: function (type) {
-        PosnicPro.appendReportTableBody('customertransactiondetails', '#view_transactiondetails');
-        var loader = $(".loader-transactionactivity");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
-        var table = $('#view_transactiondetails');
+        const exporting = type === 'transactionreportexport';
+        const panel = $('#customer_transaction');
+        const table = $('#view_transactiondetails');
+        const route = currentHash;
+        const outlet = PosnicPro.local.get('branch_id_set');
+        const request = {};
+        panel.data('historyRequest', request);
+        const spinner = $("<div class='loadingSpinner'></div>").appendTo(panel.find('.loader-transactionactivity'));
+        const current = () => {
+            spinner.remove();
+            return panel.data('historyRequest') === request && currentHash === route &&
+                outlet === PosnicPro.local.get('branch_id_set');
+        };
+        panel.find('#history-retry').prop('hidden', true);
+        // The server checks report read, financials, outlets and wallet consistency
+        // on both requests. A missing client report flag is common for owners.
+        const exportButton = panel.find('[data-id="transactionreportexport"]');
+        if (!exporting) {
+            exportButton.prop('hidden', true);
+            panel.find('#history-mismatch').prop('hidden', true);
+            PosnicPro.appendReportTableBody('customertransactiondetails', '#view_transactiondetails');
+            table.children('tbody').empty();
+            panel.find('dd bdi').text('—');
+            panel.find('#transactionactivity_img_hide,.transactionactivity_content').hide();
+        }
         const headings = [null, 'lang_date_title', 'lang_description_title', 'lang_type_title',
             'lang_wallet_amount', 'lang_paid', 'lang_balance_due_2', 'lang_total_title', 'lang_image', 'lang_action'];
         table.find('thead th').each(function (index) {
@@ -1396,6 +1423,7 @@ PosnicPro.transactiondetails = {
         }
         let customer_id = currentHash.split('/');
         var data = {
+            history: exporting ? 'csv' : 'view',
             page: current_page,
             limit: per_page,
             customer_id: customer_id[1],
@@ -1406,13 +1434,15 @@ PosnicPro.transactiondetails = {
             data: data
         };
         PosnicPro.get(params, function (response) {
+            if (!current()) return;
             if (response.type === 'success') {
                 if (type !== 'transactionreportexport') {
                     table.data('total', response.data.table.data.total);
                     table.data('total_pages', response.data.table.data.total_pages);
                     table.data('current_page', response.data.table.data.current_page);
                     table.data('per_page', response.data.table.data.per_page);
-                    PosnicPro.paging(response.data.table.data.total_pages, response.data.table.data.current_page);
+                    panel.find('.previous').prop('disabled', table.data('current_page') <= 1);
+                    panel.find('.next').prop('disabled', table.data('current_page') >= table.data('total_pages'));
                     table.children('tbody').text('');
                     $('#view_transactiondetails_total,.item_details_noofsale').text(response.data.table.data.total);
                     var row_total = (table.data('current_page') - 1) * table.data('per_page') + 1;
@@ -1471,41 +1501,17 @@ PosnicPro.transactiondetails = {
 
                     }
 
-                    let pendingAmount = 0;
-                    $('.transaction_details_pending').html(currency + " " + '0.00');
-                    if (response.data.pending !== 0) {
-                        pendingAmount = response.data.pending;
-                        $('.transaction_details_pending').html(currency + " " + pendingAmount.toFixed(2));
+                    const { pending, wallet, wallet_mismatch, can_export } = response.data;
+                    panel.find('#history-mismatch').prop('hidden', !wallet_mismatch);
+                    exportButton.prop('hidden', can_export !== true);
+                    if (wallet_mismatch) {
+                        panel.find('#transactionactivity_img_hide').hide();
+                        return;
                     }
-
-                    let walletAmount = 0;
-                    $('.transaction_details_wallet').html(currency + " " + '0.00');
-                    if (response.data.wallet !== 0) {
-                        walletAmount = response.data.wallet;
-                        $('.transaction_details_wallet').html(currency + " " + walletAmount.toFixed(2));
+                    const due = wallet < 0 && pending >= 0 ? pending - wallet : pending;
+                    for (const key of ['wallet', 'in', 'out', 'pending', 'due']) {
+                        panel.find('.transaction_details_' + key).text(amount(key === 'due' ? due : response.data[key]));
                     }
-
-                    $('.transaction_details_due').html(currency + " " + '0.00');
-                    if (walletAmount < 0 && pendingAmount >= 0) {
-                        $('.transaction_details_due').html(currency + " " + (pendingAmount + Math.abs(walletAmount)).toFixed(2));
-                    } else {
-                        $('.transaction_details_due').html(currency + " " + pendingAmount.toFixed(2));
-                    }
-
-                    let inAmount = 0;
-                    $('.transaction_details_in').html(currency + " " + '0.00');
-                    if (response.data.in !== 0) {
-                        inAmount = response.data.in;
-                        $('.transaction_details_in').html(currency + " " + inAmount.toFixed(2));
-                    }
-
-                    let outAmount = 0;
-                    $('.transaction_details_out').html(currency + " " + '0.00');
-                    if (response.data.out !== 0) {
-                        outAmount = response.data.out;
-                        $('.transaction_details_out').html(currency + " " + outAmount.toFixed(2));
-                    }
-
                 } else {
                     const transactioncustomerreport = response.data.table.data.list.map(row => {
                         const { standalone, description, label } = PosnicPro.transactiondetails.entryDetails(row);
@@ -1522,14 +1528,21 @@ PosnicPro.transactiondetails = {
                         };
                     });
                     PosnicPro.JSONToCSVConvertor(transactioncustomerreport, 'transaction-customer-reports', true);
-                    PosnicPro.transactiondetails.transactiondetailsTable();
                 }
-
+            } else {
+                panel.find('#history-retry').prop('hidden', false);
+                PosnicPro.alert(response.type, response.message);
             }
-            loader.find(".loadingSpinner:first").remove();
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            if (!current()) return;
+            panel.find('#history-retry').prop('hidden', false);
+            if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') {
+                panel.find('dd bdi').text('—');
+                panel.find('#history-mismatch').prop('hidden', false);
+                exportButton.prop('hidden', true);
+                return;
+            }
+            PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
         });
     },
     transactiondetailsreportexport: function (index) {

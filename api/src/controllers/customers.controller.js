@@ -1081,6 +1081,32 @@ class CustomerController extends BaseController {
         return res.json({ type: 'success', data: record.wallet_attachment });
       }
 
+      // History is a report, separate from the one-row checkout balance lookup.
+      // Recheck the snapshot on export in case another till has posted since opening it.
+      const history = req.query.history;
+      const access = {};
+      if (history) {
+        const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
+        const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
+        const { requestScope } = require('../utils/record-scope');
+        const forbidden = () => res.status(403).json({ type: 'error', message: 'History unavailable' });
+        if (!moduleAccessAllowed(req.user, 'customer', 'read') || !canSeeFinancials(req.user)) return forbidden();
+        const report = moduleAccessAllowed(req.user, 'report', 'read');
+        if (history === 'csv' && !report) return forbidden();
+        const { branch_id, license } = requestScope(req);
+        const allowed = assignedBranches(req.user, { validated: true, branchId: branch_id });
+        const selected = [branchid].flat().filter(Boolean);
+        if (selected.some(id => !ObjectId.isValid(id) || !includesBranch(allowed, id))) return forbidden();
+        data.branchid = selected.length ? selected : allowed;
+        if (allowed && !allowed.length) return forbidden();
+        const CustomerRepository = require('../repositories/customer.repository');
+        const customer = await new CustomerRepository().findById(data.customer_id);
+        if (!customer) return forbidden();
+        access.wallet_mismatch = await walletMismatch(customer, transactionCollection, license);
+        if (history === 'csv' && access.wallet_mismatch) return walletConflict(res);
+        access.can_export = report && !access.wallet_mismatch;
+      }
+
       // Build filter
       const filters = {
         customer_id: new ObjectId(data.customer_id),
@@ -1177,6 +1203,7 @@ class CustomerController extends BaseController {
             };
 
       const responseData = {
+        ...access,
         pending: totals.totalPendingAmount || 0,
         wallet: totals.totalAmountDue || 0,
         in: totals.totalInAmount || 0,

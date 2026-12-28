@@ -325,6 +325,25 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await page.evaluate(id => hasher.setHash('customerreport/' + id), String(next.insertedId));
   const view = '#view_transactiondetails tbody .wallet-image button';
   await page.waitForSelector(view, { visible: true, timeout: 12000 });
+  assert.match(await page.$eval('#history-customer-name', el => el.textContent), /^QA Other /);
+  await page.focus('#customer-detail-tab');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#customer_detail.active.show', {visible: true, timeout: 4000});
+  await page.waitForSelector('#customer-transaction-tab', {visible: true, timeout: 4000});
+  await page.focus('#customer-transaction-tab');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(view, {visible: true, timeout: 5000});
+  assert.equal(await page.$eval('#customer-transaction-tab', el => el.getAttribute('aria-selected')), 'true');
+  assert.ok(await page.$eval('.transaction_details_wallet', el => el.textContent.endsWith('7.00')));
+  console.log('STATE history export control', await page.evaluate(() => {
+    const el = document.querySelector('#customer_transaction [data-id="transactionreportexport"]');
+    return [!!el, el?.hidden, el && getComputedStyle(el).display, el?.offsetWidth, PosnicPro.userACL?.report?.read];
+  }));
+  await page.focus('#view_transactiondetails_per_page');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => $('#view_transactiondetails').data('per_page') === 10, {timeout: 5000});
+  await page.waitForSelector(view, {visible: true, timeout: 5000});
   await page.focus(view);
   await page.waitForFunction(() =>
     !document.querySelector('.jq-toast-single')?.offsetHeight, { timeout: 8500 });
@@ -350,25 +369,27 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await new Promise(resolve => setTimeout(resolve, 450));
   assert.ok(await page.$eval(view, el => !!el.closest('.sidebarview') && el === document.activeElement),
     'Escape closed the report under the image');
-  const exported = await page.evaluate(async () => {
+  const csvButton = '#customer_transaction [data-id="transactionreportexport"]';
+  await page.waitForSelector(csvButton, { visible: true, timeout: 4000 });
+  await page.evaluate(() => {
     const output = PosnicPro.reportExport;
     const download = output._download;
-    const date = document.querySelector('#view_transactiondetails .entry-date').textContent;
-    const label = document.querySelector('#view_transactiondetails tbody .badge').textContent;
-    try {
-      const csv = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Wallet CSV timeout')), 8000);
-        output._download = blob => {
-          clearTimeout(timer);
-          resolve(blob.text());
-        };
-        PosnicPro.transactiondetails.transactiondetailsTable('transactionreportexport');
-      });
-      return { csv, date, label };
-    } finally {
-      output._download = download;
-    }
+    window.walletCSV = new Promise(resolve => {
+      output._download = blob => {
+        output._download = download;
+        resolve(blob.text());
+      };
+    });
   });
+  await page.focus(csvButton);
+  await page.keyboard.press('Enter');
+  const exported = await page.evaluate(async () => ({
+    csv: await Promise.race([window.walletCSV, new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Wallet CSV timeout')), 8000))]),
+    date: document.querySelector('#view_transactiondetails .entry-date').textContent,
+    label: document.querySelector('#view_transactiondetails tbody .badge').textContent,
+  }));
+  assert.ok(await page.$(csvButton + ':focus'));
   assert.ok(exported.date.includes('\u00a0'), 'keep day period with the time');
   assert.ok(exported.csv.includes(exported.label));
   assert.ok(!exported.csv.includes('transactionreportexport'));
@@ -377,6 +398,13 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   if (clock.zone === 'Asia/Kathmandu') assert.ok(exported.csv.includes('+05:45'));
   if (clock.language === 'ar') assert.doesNotMatch(exported.date, /Jan|Thu|AM/);
   console.log('STATE wallet display and CSV', exported.date, exported.csv.split('\n').at(-1));
+  await page.evaluate(id => hasher.setHash('customerreport/' + id), String(insertedId));
+  await page.waitForSelector('#history-mismatch:not([hidden])', {visible: true, timeout: 7500});
+  assert.equal(await page.$eval('#history-customer-name', el => el.textContent), name);
+  assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent), '—');
+  assert.ok(await page.$(csvButton + '[hidden]'));
+  assert.equal(await page.$(view), null);
+  console.log('STATE missing history warned, stale rows removed, balance and export withheld');
   console.log('STATE single linked deposit, private image retrieved on demand, no bytes in list');
   assert.deepEqual(
     await db
