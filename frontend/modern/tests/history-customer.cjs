@@ -197,6 +197,10 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await press('Enter');await wait(hit);
         await press('Enter');
         await wait('#receipt-picker .receipt-returned [data-match]');
+        assert.equal(await page.$('#receipt-picker li > button[aria-keyshortcuts]'),null);
+        await page.focus('#receipt-picker li > button');
+        await page.keyboard.down('Control');await press('p');await page.keyboard.up('Control');
+        assert.equal(await page.$('#saved-receipt[open]'),null);
         assert.equal(await page.$(action),null);
         const historical=await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText);
         assert.match(historical,/Lime [+] Mint/);
@@ -214,6 +218,16 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             await page.type(receipt,'QA3966-'+index);
             await press('Enter');await wait(hit);
             assert.ok(await page.$eval(hit,(el,i)=>el.firstElementChild.textContent.endsWith('QA3966-'+i),index));
+            if(index===3){
+                assert.match(await page.$eval(hit,el=>el.getAttribute('aria-keyshortcuts')),/Control\+p/);
+                await page.keyboard.down('Control');await press('p');await page.keyboard.up('Control');
+                await wait('#saved-receipt iframe');
+                await wait('#saved-receipt .receipt-output .primary');
+                assert.match(await page.$eval('#saved-receipt iframe',el=>el.srcdoc),/QA3966-3/);
+                await press('Escape');await wait(hit);
+                assert.equal(await page.$eval(hit,el=>el.getAttribute('aria-expanded')),'false');
+                console.log('Direct preview restored filtered row, returned receipt shortcut excluded');
+            }
             await press('Enter');await wait(panel+' summary');
             await page.focus(panel+' summary');
             const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/sales/keyboard-receipt',

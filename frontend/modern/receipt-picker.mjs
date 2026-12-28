@@ -1,3 +1,4 @@
+import { receiptPrintKey } from './receipt-output.mjs';
 import { tenderLabel } from './tender.mjs';
 import { lineDiscountText } from './line-discount.mjs';
 import { historyCustomer } from './customer.mjs';
@@ -170,6 +171,19 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
         button.title=button.textContent+' · '+key;
     }
     let version=0,page=1,retryPage,requestedRow=0,searchField=fields.number;
+    const copies=new WeakMap();
+    const shortcut=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘P':'Ctrl+P';
+    const copyHint=t('lang_receipt_preview','Receipt preview')+' · '+shortcut;
+    if(previewCopy){
+        const hint=document.createElement('span');
+        hint.className='receipt-preview-key';
+        hint.setAttribute('aria-hidden','true');
+        const key=document.createElement('kbd');
+        key.dir='ltr';
+        key.textContent=shortcut;
+        hint.append(t('lang_receipt_preview','Receipt preview')+' ',key);
+        get('h2').after(hint);
+    }
     const rowAt=index=>rows.children[index]?.firstElementChild;
     const textFields=[fields.number,fields.customer,fields.product];
     for(const field of textFields){
@@ -230,6 +244,14 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                 if(restore===sale._id)button.dataset.restore='true';
                 if(open)button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id},sale.order_revision);
                 else{
+                    // A shortcut on the focused row only opens a checked preview.
+                    // Eligibility and the document itself are read on demand.
+                    if(previewCopy && !returned && paymentFor?.(sale)){
+                        copies.set(button,sale);
+                        button.setAttribute('aria-keyshortcuts','Control+p Meta+p');
+                        button.title=copyHint;
+                        button.setAttribute('aria-description',copyHint);
+                    }
                     const detail=document.createElement('div');
                     detail.className='receipt-lines';
                     detail.hidden=true;
@@ -462,6 +484,14 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
     on(prev,'click',()=>searchRows(page-1));
     on(next,'click',()=>searchRows(page+1));
     on(dialog,'keydown',event=>{
+        if(previewCopy && receiptPrintKey(event)){
+            // Keep the whole list out of the browser's print dialog. A held key
+            // must never carry over into dispatch in the newly opened preview.
+            event.preventDefault();
+            const sale=copies.get(event.target);
+            if(sale && !event.repeat && !form.hidden && rows.contains(event.target))previewCopy(sale,denied);
+            return;
+        }
         if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
             event.metaKey || event.shiftKey || form.hidden)return;
         const field=textFields.includes(event.target);

@@ -28,6 +28,11 @@ export async function destinations(format,printer,kot,settings) {
     return choices;
 }
 
+export function receiptPrintKey(event){
+    return !event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey &&
+        (event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='p';
+}
+
 export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked}) {
     const controls=document.createElement('div');
     controls.className='receipt-output';
@@ -45,6 +50,7 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
     controls.append(save);
     const loadError=t('lang_print_load_failed','Could not read printers. Refresh to try again.');
     let version=0,busy=false,choices=[],current;
+    send.setAttribute('aria-keyshortcuts','Control+p Meta+p');
     route.setAttribute('aria-label',t('lang_printer','Printer'));
     function label(){
         const choice=choices[route.selectedIndex];
@@ -92,7 +98,7 @@ export function mountOutput(dialog,{on,t,readReceipt,documentFor,refresh,revoked
     on(route,'change',label);
     on(dialog,'cancel',event=>{if(busy)event.preventDefault();});
     on(dialog,'keydown',event=>{
-        if((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='p'){
+        if(receiptPrintKey(event)){
             event.preventDefault();
             if(!event.repeat && !controls.hidden && !busy && !send.disabled)send.click();
         }else if((event.target===send || event.target===save) && event.repeat && event.key==='Enter')event.preventDefault();

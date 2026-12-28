@@ -1227,6 +1227,12 @@
 .modern-sale #receipt-picker { width:min(46rem,96vw); max-height:94dvh; padding:clamp(12px,3vw,22px); }
 .modern-sale #receipt-picker > :is(div:first-child,footer:not([hidden])) { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
 .modern-sale #receipt-picker h2 { font-size:1.15em; margin:0; }
+.modern-sale #receipt-picker .receipt-preview-key { display:none; }
+@media(min-width:760px) {
+    .modern-sale #receipt-picker:has(li > button[aria-keyshortcuts]:focus-visible) .receipt-preview-key {
+        display:inline; font-size:.9em; overflow-wrap:anywhere;
+    }
+}
 @media (min-height:480px) {
     .modern-sale #receipt-picker { scroll-padding-block-start:5rem; }
     .modern-sale #receipt-picker > div:first-child {

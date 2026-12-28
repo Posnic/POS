@@ -124,8 +124,12 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     await page.click('.kb-extra summary');
     await page.click('#browse-receipts');
+    const focusedRow='#receipt-picker li:only-child > button:focus';
     await wait('#receipt-picker li:only-child > button');
-    await press('ArrowDown');await press('Enter');
+    await press('ArrowDown');await wait(focusedRow);
+    await wait('#receipt-picker .receipt-preview-key');
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/receipt-shortcut.png'});
+    await press('Enter');
     await wait('#receipt-picker .receipt-line-amount');
     const totals=await page.$$eval('#receipt-picker .receipt-line-amount',els=>els.map(el=>el.textContent));
     assert.equal(totals.length,2);
@@ -184,6 +188,26 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     console.log('One checked historical print dialog, customer copy INR 96');
     await press('Escape');
     await wait(payment+' .preview-copy:focus');
+    await page.focus('#receipt-picker li:only-child > button');
+    await press('Enter');
+    assert.equal(await page.$eval(focusedRow,el=>el.getAttribute('aria-expanded')),'false');
+    let reads=0;
+    const countRead=req=>{if(new URL(req.url()).pathname==='/sales/keyboard-receipt')reads++;};
+    page.on('request',countRead);
+    try{
+        await page.keyboard.down('Control');
+        await page.keyboard.down('p');
+        await wait('#saved-receipt iframe');
+        await wait('#saved-receipt .receipt-output button');
+        await page.keyboard.down('p');
+        await page.keyboard.up('p');
+        await page.keyboard.up('Control');
+        await press('Escape');await wait(focusedRow);
+        assert.equal(reads,1,'One copy read, no extra tender lookup or dispatch');
+        assert.equal(await page.evaluate(()=>window.printedCopies.length),1);
+        assert.equal(await page.$eval(focusedRow,el=>el.getAttribute('aria-expanded')),'false');
+        console.log('Focused receipt shortcut, held key ignored, no dispatch, collapsed row restored');
+    }finally{page.off('request',countRead);}
     await press('Escape');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
