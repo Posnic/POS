@@ -5907,6 +5907,69 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('single product follow-ups keep the quantity and reload the new product price and tax',async()=>{
+  const {read,items}=await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  const pepsi=await item('P44',{name:'Pepsi',selling_price:25,available_quantity:8});
+  const before=await read();
+  const start=await ask('whats the price of coke after tax?');
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  for(const [q,expected] of [['and for 3?',/141\.60/],['what about Pepsi?',/Pepsi.*75\.00/s],
+    ['and Coke?',/coke.*141\.60/is],['how about P44 instead?',/Pepsi.*75\.00/s]]){
+    const a=await chat(q);
+    assert.equal(a.intent,'price_estimate',q+' '+a.answer);
+    assert.match(a.answer,expected);
+    assert.ok(!a.action&&!a.proposal&&!a.cash_review);
+  }
+  await items.updateOne({_id:pepsi},{$set:{selling_price:30}});
+  await chat('what about coke?');
+  assert.match((await chat('and Pepsi?')).answer,/Pepsi.*90\.00/s);
+  const lookup=await ask('do we stock coke?');
+  const stock=await post('ask',{conversation_id:lookup.conversation_id,question:'and Pepsi?'});
+  assert.equal(stock.intent,'item_availability');
+  assert.match(stock.answer,/Pepsi.*8 on hand/);
+  await chat('how to find low stock?');
+  assert.notEqual((await chat('and Pepsi?')).intent,'price_estimate');
+  assert.deepEqual(await read(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('switching quoted items respects access, ambiguity, simulations and multi-item baskets',async()=>{
+  await taxCorrectionFixture();
+  await ask('add coke to the items price 40rs plus tax');
+  await item('P44',{name:'Pepsi',selling_price:25});
+  await item('T1',{name:'Tea',selling_price:12});
+  await item('T2',{name:'Tea',selling_price:20});
+  const quote=()=>ask('How much for 3 Coke including tax?');
+  const next=({conversation_id},question)=>post('ask',{conversation_id,question});
+  const ambiguous=await next(await quote(),'What about Tea?');
+  assert.match(ambiguous.answer,/exact SKU.*price/);
+  assert.ok(!ambiguous.presentation&&!ambiguous.proposal&&!ambiguous.action);
+  for(const question of ['What if tax is 5% instead?', 'What if I give a 10% discount?']){
+    const simulation=await next(await quote(),question);
+    assert.equal(simulation.intent,'price_estimate',question+' '+simulation.answer);
+    assert.ok(!simulation.action&&!simulation.proposal&&!simulation.cash_review);
+    if(question.includes('discount')){
+      assert.match(simulation.answer,/10% off would total INR 127\.44\.\nDiscount INR 14\.16\. Nothing changed/);
+      assert.equal(simulation.presentation.rows[0].at(-1),'INR 141.60');
+    }
+    const result=await next(simulation,'What about Pepsi?');
+    assert.notEqual(result.intent,'price_estimate');
+    assert.ok(!result.action&&!result.proposal);
+  }
+  const mixed=await ask('How much for 2 Coke and 3 Pepsi including tax?');
+  assert.equal(mixed.intent,'price_estimate',mixed.answer);
+  assert.notEqual((await next(mixed,'and T1?')).intent,'price_estimate');
+  const users=db.collection('users');
+  for(const key of ['access.sales.read','access.item.read']){
+    const {conversation_id}=await quote();
+    const prior=await users.findOneAndUpdate({_id:owner},{$set:{[key]:false}});
+    try{await post('ask',{conversation_id,question:'What about Pepsi?'},{status:403});}
+    finally{await users.replaceOne({_id:owner},prior);}
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog follow-ups quote the current item without shadowing numeric codes', async () => {
   const { read } = await taxCorrectionFixture();
   const made = await ask('add coke to the items price 40rs plus tax');
@@ -6627,6 +6690,27 @@ test('product tax questions respect item and sales access, local prices and sele
     await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':read,'access.sales.read':sales}});
     await post('ask',{question},{bearer:staffToken,status:403});
   }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+for(const state of ['community','unknown'])
+test('manual price follow-ups stay read-only and stop after a topic change in '+state,async()=>{
+  cloud=false;
+  subscriptionState=state;
+  const {conversation_id}=await ask('whats the price of coke after tax?');
+  const chat=question=>post('ask',{conversation_id,question});
+  for(const [question,expected] of [['and for 3?',/quantity to 3/],['what about Pepsi?',/other item/],
+    ['what if i give a 10% discount?',/discount reduces the total after item tax/]]){
+    const reply=await chat(question);
+    assert.match(reply.answer,expected,question+' '+reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.doesNotMatch(reply.answer,/INR|USD|already exists|was saved/);
+    assert.ok(!reply.action&&!reply.proposal&&!reply.presentation&&!reply.cash_review);
+  }
+  await chat('whats the price of coke after tax?');
+  assert.doesNotMatch((await chat('what about sales yesterday?')).answer,/other item/);
+  await chat('how to find low stock?');
+  assert.doesNotMatch((await chat('and for 3?')).answer,/quantity to 3/);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 

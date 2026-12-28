@@ -10,7 +10,11 @@ function parse(input, allowChoice = false) {
   const text = input
     .replace(/\s+/g, ' ')
     .replace(/^please /i, '')
-    .replace(/ instead$/i, '');
+    .replace(/ instead$/i, '')
+    .replace(
+      /^(?:what|how much) if (?:i|we) (?:give|apply|offer) (?:a )?(\d{1,3}(?:\.\d{1,2})?\s*(?:%|percent) (?:discount|off))$/i,
+      'How much with $1'
+    );
   if (
     /\b(?:sales?|bills?|orders?|receipts?|invoices?|purchases?|revenue|profit|collected|refunds?|yesterday|today|week|month|year|branch(?:es)?|outlets?|customers?|payments?|supplier|expenses?|transactions?)\b/i.test(
       text
