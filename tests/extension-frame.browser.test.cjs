@@ -44,6 +44,35 @@ test('desktop labels require an explicit device and paper and remember them sepa
     await page.getByLabel('Shipping label printer').locator('option').filter({hasText:'EPSON A4'}).waitFor({state:'attached'});
     await print.click();
     assert.equal(await page.evaluate(()=>jobs.length),1,'missing saved printer must not fall back to A4');
+    const close = page.getByRole('button', {name:'Close preview'});
+    await close.click();
+    await page.evaluate(() => {
+      window.submissions = [];
+      window.PosnicPro = {printSettings:{
+        resolveDocument: () => 'sample:shipping-label',
+        printDocument: async (_, html, pdf) => {
+          if (pdf) return {success:true, saved:true};
+          submissions.push(html);
+          return new Promise(resolve => { window.completePrint = resolve; });
+        }
+      }};
+      window.label = () => PosnicExtensionFrame.showDocument({
+        printPurpose:'shipping-label', orderId:'demo', trackingId:'001', html:'<div>Demo</div>'
+      });
+      label();
+    });
+    await print.click();
+    await close.click();
+    await page.evaluate(() => label());
+    await page.getByRole('button', {name:'Save PDF'}).click();
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /already in progress/);
+    assert.equal(await page.evaluate(() => submissions.length), 1);
+    await page.evaluate(() => completePrint({success:false, error:'Printer offline'}));
+    await print.click();
+    assert.equal(await page.evaluate(() => submissions.length), 2);
+    await page.evaluate(() => completePrint({success:true}));
+    assert.match(await page.getByRole('status').innerText(), /Submitted/);
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
 
