@@ -20,6 +20,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 date,created_date:date,updated_date:date,currencyCode:'INR',currencyDigits:2,
                 sale_process:process,payment_status:process==='Hold'?'Unpaid':'Paid',
                 ...(suffix!=='A' && process==='Add'?{
+                    created_by_id:cashier._id,paid_amount:40,cash_received:100,change_due:60,
                     user_id:cashier._id,customer_id:null,customer_phone:'',payment_mode:'Cash',multi_payment:{Cash:40}
                 }:{}),
                 items:Array.from({length:count},(_,i)=>({
@@ -127,7 +128,15 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         console.log('Ten recorded receipt amounts',amounts[0]);
         const action='#receipt-picker .return-items';
         await wait(action);
-        await press('Tab');await wait(action+':focus');await press('Enter');
+        await press('Tab');await wait(action+':focus');
+        const panel='#receipt-picker .receipt-payment';
+        await press('Tab');await wait(panel+' summary:focus');await press('Enter');
+        await wait(panel+' bdi');
+        const tender=await page.$$eval(panel+' bdi',els=>els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
+        assert.deepEqual(tender.map(text=>text.match(/[0-9]+/)[0]),['40','100','60']);
+        await snap('payment-up');
+        await press('Enter');await page.keyboard.down('Shift');await press('Tab');await page.keyboard.up('Shift');
+        await wait(action+':focus');await press('Enter');
         await wait('#refund-find:focus');
         assert.equal(await page.$eval('#refund-find',el=>el.value),'uM + f');
         await wait('#refund .refund-line[data-match]');

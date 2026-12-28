@@ -132,6 +132,16 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     assert.match(totals[0],/INR\s*36[.]00/);
     assert.match(totals[1],/INR\s*60[.]00/);
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount-history.png'});
+    const payment='#receipt-picker .receipt-payment';
+    assert.equal(await page.$(payment+' bdi'),null);
+    for(let i=0;i<3 && !await page.$(payment+' summary:focus');i++)await press('Tab');
+    assert.ok(await page.$(payment+' summary:focus'));
+    await press('Enter');
+    await wait(payment+' bdi');
+    assert.match(await page.$eval(payment,el=>el.innerText),/Cash\s*INR\s*96[.]00/);
+    assert.ok(await page.$eval(payment,el=>Math.abs(el.querySelector('bdi').getBoundingClientRect().right-
+        el.parentElement.querySelector('.receipt-line-amount').getBoundingClientRect().right)<=1));
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/payment-history.png'});
     await press('Escape');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);

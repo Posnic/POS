@@ -1239,7 +1239,7 @@
 .modern-sale #receipt-picker form[hidden], .modern-sale #receipt-picker footer[hidden] { display:none; }
 .modern-sale #receipt-picker details { grid-column:1/-1; min-width:0; }
 .modern-sale #receipt-picker summary { overflow-wrap:anywhere; cursor:pointer; min-height:44px; padding-block:10px; font-weight:600; }
-.modern-sale #receipt-picker details>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.modern-sale #receipt-picker form details>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
 .modern-sale #receipt-picker [role=status] { margin-block:10px 4px; font-variant-numeric:tabular-nums; }
 .modern-sale #receipt-picker small:empty { display:none; }
 .modern-sale #receipt-picker small { color:var(--ink); }
@@ -1271,7 +1271,7 @@
     .modern-sale #receipt-picker li > button { gap:4px 8px; padding:8px 10px; min-height:48px; }
     .modern-sale #receipt-picker li time { text-wrap:balance; }
     .modern-sale #receipt-picker .receipt-lines button { scroll-margin-block:12px; }
-    .modern-sale #receipt-picker details>div { grid-template-columns:minmax(0,1fr); }
+    .modern-sale #receipt-picker form details>div { grid-template-columns:minmax(0,1fr); }
     .modern-sale #receipt-picker form button { padding-inline:6px; overflow-wrap:anywhere; }
 }
 @media (min-width:320px) and (max-width:540px) {

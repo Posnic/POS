@@ -356,7 +356,21 @@ async function start(client) {
         check();
         return record?result.data:result;
     }
+    async function readTender(id,bill,total){
+        check();
+        const result=await post('sales/keyboard-receipt',{
+            saleId:id,...shift,expectedBranch:session.branch,expectedUser:session.user
+        });
+        check();
+        const minor=n=>Math.round(n*10**session.digits);
+        if(result.bill!==bill || !Array.isArray(result.payments) ||
+            result.payments.reduce((sum,p)=>sum+minor(p.amount),0)!==minor(total))throw Error();
+        const cash=result.payments.find(p=>p.method==='Cash')?.amount;
+        if(result.change>0 && (!cash || minor(result.received)-minor(result.change)!==minor(cash)))throw Error();
+        return result;
+    }
     mountSale(root,{
+        readTender:session.canPreview?readTender:undefined,
         ...(session.canReturn?{refundClient:{
             cashOnly:true,
             review:input=>refundRequest(input),
@@ -410,17 +424,7 @@ async function start(client) {
                 }
             },
             async readPayment(){
-                check();
-                const result=await post('sales/keyboard-receipt',{
-                    saleId:options.saved._id,...shift,expectedBranch:session.branch,expectedUser:session.user
-                });
-                check();
-                const minor=n=>Math.round(n*10**session.digits);
-                if(result.bill!==options.saved.sale_number || !Array.isArray(result.payments) ||
-                    result.payments.reduce((sum,p)=>sum+minor(p.amount),0)!==minor(options.total))throw Error();
-                const cash=result.payments.find(p=>p.method==='Cash')?.amount;
-                if(result.change>0 && (!cash || minor(result.received)-minor(result.change)!==minor(cash)))throw Error();
-                return result;
+                return readTender(options.saved._id,options.saved.sale_number,options.total);
             }
         }):undefined,
         pendingPoints:session.pointsReview ? async ()=>{

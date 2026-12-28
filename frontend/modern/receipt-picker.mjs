@@ -1,3 +1,4 @@
+import { tenderLabel } from './tender.mjs';
 import { historyCustomer } from './customer.mjs';
 export function receiptAmount(locale,policy,value,digits=2){
     const places=policy.currencyDigits??digits;
@@ -41,8 +42,49 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
     return groups;
 }
 
+// Recheck access and tender on each opening. Do not fetch payments for a list.
+function paymentDetails(read,t,format,active){
+    const panel=document.createElement('details');
+    panel.className='receipt-payment';
+    const label=document.createElement('summary');
+    label.textContent=t('lang_payment_details_2','Payment details');
+    const body=document.createElement('div');
+    panel.append(label,body);
+    let attempt=0;
+    panel.ontoggle=async()=>{
+        const token=++attempt;
+        const live=()=>token===attempt && panel.open && active() && panel.isConnected;
+        body.replaceChildren();
+        if(!live())return;
+        body.textContent=t('lang_loading','Loading…');
+        try{
+            const result=await read();
+            if(!live())return;
+            body.replaceChildren();
+            const show=(name,value)=>{
+                const row=document.createElement('div');
+                row.className='receipt-line';
+                const title=document.createElement('span'),price=document.createElement('bdi');
+                title.textContent=name;
+                price.textContent=format(value);
+                row.append(title,price);
+                body.append(row);
+            };
+            for(const payment of result.payments)show(tenderLabel(t,payment.method),payment.amount);
+            if(result.change>0){
+                show(t('lang_cash_received','Cash received'),result.received);
+                show(t('lang_captain_change_to_return','Change to return'),result.change);
+            }
+        }catch{
+            if(live())body.textContent=t('lang_unavailable','Unavailable');
+        }
+        if(live() && document.activeElement===label)panel.scrollIntoView({block:'nearest'});
+    };
+    return panel;
+}
+
 // Keep the dialog underneath the receipt so Escape restores the row and filters.
-export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction}){
+export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction,paymentFor}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='browse-receipts';
@@ -227,9 +269,10 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 }
                             }
                             if(!full)detail.append(...record.lines.map(renderLine));
-                            let history=null;
+                            let disclosure=null;
                             if(returned && !term && record.return_history?.length){
-                                history=document.createElement('details');
+                                const history=document.createElement('details');
+                                disclosure=history;
                                 history.className='receipt-history';
                                 const label=document.createElement('summary');
                                 const events=new Set(record.return_history.map(line=>line.event));
@@ -253,6 +296,12 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             if(document.activeElement===button)
                                 (detail.querySelector('[data-match]') || detail.firstElementChild)?.scrollIntoView({block:'nearest'});
                             if(full)return;
+                            const read=!returned && paymentFor?.(record);
+                            if(read){
+                                disclosure=paymentDetails(read,t,value=>amount(record,value),
+                                    ()=>seq===request && version===current && dialog.open);
+                                detail.append(disclosure);
+                            }
                             // A failed optional return check never hides a readable receipt.
                             if(returnAction){
                                 const start=await returnAction(record,term).catch(()=>null);
@@ -263,7 +312,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 action.setAttribute('aria-haspopup','dialog');
                                 action.textContent=t('lang_modern_return_items','Return items');
                                 action.onclick=start;
-                                detail.insertBefore(action,history);
+                                detail.insertBefore(action,disclosure);
                             }
                         }catch(reason){
                             if(!dialog.open || version!==current || denied(reason) || seq!==request)return;
