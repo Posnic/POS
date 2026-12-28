@@ -7,12 +7,15 @@ const { owner } = require('../src/services/owner');
 
 test('recovery checks the authorized receipt, drawer and movement independently without replay', async (t) => {
   const mongo = await MongoMemoryServer.create();
+  const client = new MongoClient(mongo.getUri());
   t.after(async () => {
-    await client?.close();
-    await mongo.stop();
+    try {
+      await client.close();
+    } finally {
+      await mongo.stop();
+    }
   });
-  let client;
-  client = await MongoClient.connect(mongo.getUri());
+  await client.connect();
 
   const db = client.db('training');
   const license = new ObjectId(),

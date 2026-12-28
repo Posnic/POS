@@ -4253,13 +4253,50 @@ ipcMain.handle('backup:run-now', async (event, force) => {
 ipcMain.handle('backup:list', (event) => {
   requireBackupWindow(event);
   try {
-    return { success: true, backups: getBackupManager().listBackups() };
+    return { success: true, backups: getBackupManager().listBackups(), receiptComparison: process.env.POSNIC_OWNER_RECOVERY_COMPARE === '1' };
   } catch (err) {
     return { success: false, error: err.message };
   }
 });
 
-// Restore from backup
+// Paths come only from native dialogs. Do not grant restore or deletion access.
+let exportingReceipt = false;
+ipcMain.handle('backup:compare-receipt', async (event, number) => {
+  requireBackupWindow(event, true);
+  if (exportingReceipt || process.env.POSNIC_OWNER_RECOVERY_COMPARE !== '1' ||
+      typeof number !== 'string' || !/^[A-Za-z0-9_./-]{1,128}$/.test(number)) return 'unavailable';
+  exportingReceipt = true;
+  try {
+    const pick = await dialog.showOpenDialog(backupWindow, {
+      title: 'Choose the dated Posnic backup folder', properties: ['openDirectory'],
+      buttonLabel: 'Check receipt'
+    });
+    if (pick.canceled || pick.filePaths.length !== 1) return 'cancelled';
+    requireBackupWindow(event, true);
+    const folder = pick.filePaths[0];
+    const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+    const manager = getBackupManager();
+    const facts = await manager.comparisonFile(folder, number, path.join(hostRoot, 'api/src/services'));
+    if (!facts) return 'unsupported';
+    requireBackupWindow(event, true);
+    const save = await dialog.showSaveDialog(backupWindow, {
+      title: 'Save a new receipt comparison file',
+      defaultPath: 'posnic-receipt-' + facts.saleId.slice(-8) + '.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (save.canceled || !save.filePath) return 'cancelled';
+    requireBackupWindow(event, true);
+    if (path.extname(save.filePath).toLowerCase() !== '.json' ||
+        manager._isInside(folder, path.dirname(save.filePath))) return 'location';
+    fs.writeFileSync(save.filePath, JSON.stringify(facts), { flag: 'wx', mode: 0o600 });
+    return 'saved';
+  } catch (error) {
+    return error.code === 'EEXIST' ? 'location' : 'unavailable';
+  } finally {
+    exportingReceipt = false;
+  }
+});
+
 ipcMain.handle('backup:restore', async (event, folderPath, options) => {
   requireBackupWindow(event, true);
   try {
