@@ -1721,8 +1721,17 @@ PosnicPro = {
             try {
                 var es = new EventSource(((typeof API_URL === 'string' && API_URL) || '/').replace(/\/?$/, '/') + 'events');
                 PosnicPro.realtime._source = es;
-                es.onopen = function () { PosnicPro.realtime.connected = true; };
-                es.onerror = function () { PosnicPro.realtime.connected = false; };
+                let interrupted = false;
+                es.onopen = function () {
+                    PosnicPro.realtime.connected = true;
+                    if (!interrupted) return;
+                    interrupted = false;
+                    document.dispatchEvent(new Event('posnic:realtime-restored'));
+                };
+                es.onerror = function () {
+                    interrupted = true;
+                    PosnicPro.realtime.connected = false;
+                };
                 es.onmessage = function (msg) {
                     var event;
                     try { event = JSON.parse(msg.data); } catch (e) { return; }

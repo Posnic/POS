@@ -198,3 +198,48 @@ test('only a successful current history query enables export',()=>{
   assert.ok(exportButton.prop('disabled'));
  } finally {x.close();}
 });
+
+test('background refresh keeps a working list until a current response and ignores outdated corrections', () => {
+ const x=setup(false), requests=[];
+ try {
+  const P=x.w.PosnicPro, s=P.sales;
+  let outlet='A';
+  P.local.get=k=>k==='branch_id_set'?outlet:'';
+  P.userACL={sales:{read:true,write:false}};
+  x.w.location.hash='#/sales';
+  P.listFilter.request=(_,params,done,fail)=>requests.push({done,fail,page:params.data.page});
+  const data=id=>({data:{list:[{_id:id,sales_id:id,sales_total:12}],summary:{count:1,currencies:[]}}});
+  s.loadHistory(2);
+  requests.shift().done(data('original'));
+  const refresh=()=>{
+   s.loadHistory(undefined,undefined,true);
+   const req=requests.shift();
+   assert.equal(req.page,2);
+   return req;
+  };
+  const old=refresh();
+  const latest=refresh();
+  assert.ok(!x.$('#sales_history_summary').text().includes('Loading'));
+  assert.equal(x.$('#sales_list_rows .sl-bill').text(),'original');
+  latest.done(data('current'));
+  old.done(data('obsolete'));
+  const other=refresh();
+  outlet='B';
+  other.fail();
+  assert.equal(x.$('#sales_list_rows .sl-bill').text(),'current');
+  outlet='A';
+  const late=refresh();
+  s._openDocId='different';
+  late.done(data('stale'));
+  s._openDocId=null;
+  const revoked=refresh();
+  P.userACL.sales.read=false;
+  revoked.done(data('no access'));
+  assert.equal(x.$('#sales_list_rows .sl-bill').text(),'current');
+  P.userACL.sales.read=true;
+  refresh().fail();
+  assert.equal(s._histRows.length,0);
+  assert.ok(x.$('#sales_export_filtered').prop('disabled'));
+  assert.match(x.$('#sales_list_rows').text(),/try again/i);
+ } finally {x.close();}
+});

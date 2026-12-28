@@ -5,7 +5,7 @@ const { JSDOM } = require('jsdom');
 const { blockAt } = require('./helpers/source-lookup');
 const source = fs.readFileSync('frontend/static/script/js/modules/js/sales.js', 'utf8');
 function setup(role, enabled) {
-    const dom = new JSDOM('<div id="sales_doc"></div><div class="removeText"></div>', {runScripts:'outside-only'});
+    const dom = new JSDOM('<div id="sales_doc"></div><div class="removeText"></div>', {url:'https://test.invalid/dashboard.html',runScripts:'outside-only'});
     const w = dom.window, $ = w.$ = w.jQuery = require('jquery')(w);
     const calls = [];
     w.PosnicPro = { authority: require('./helpers/ui-authority'),i18n:{t:(_k,v)=>v},local:{get:k=>k==='usertype'?role:k==='allow_sale_hard_delete'?enabled:''},
@@ -83,48 +83,79 @@ test('confirmation belongs to one branch and selection, including delayed approv
     } finally { dom.window.close(); }
 });
 
-test('history refresh handles first and last sales, late responses and branch changes without legacy filters', () => {
+test('live changes, fallback and reconnect refresh only visible history with read permission', () => {
     const script = fs.readFileSync('frontend/static/script/js/modules/js/sales_view.js','utf8');
     const {dom,w} = setup('super_admin','true');
     try {
-        let branch = 'A', refreshes = 0;
-        const requests = [];
         const P = w.PosnicPro;
+        const timers = [];
+        let hidden = false, pushes, refreshes = 0;
         w.location.hash = '#/sales';
-        Object.defineProperty(w.document, 'hidden', {value:false});
-        P.local.get = () => branch;
-        P.userACL = {sales:{write:true}};
-        P.get = (_, cb) => requests.push(id => cb({type:'success',data:{sales_document_id:id}}));
-        P.sales.loadHistory = () => refreshes++;
-        w.eval(script.slice(script.indexOf('let lastSalesId;'),script.indexOf('// Auto-refresh for KOT'))+
-            ';window.checkHistory = checkNewSaleAndRefresh;');
-        const read = () => { w.checkHistory(); return requests.shift(); };
-        const push = () => w.checkHistory({type:'change', entity:'sales'});
-        push(); // the first change before any poll
-        push(); // same-ID correction, no newest-ID request needed
+        Object.defineProperty(w.document, 'hidden', {get:() => hidden});
+        P.userACL = {sales:{read:true,write:false}};
+        P.realtime = {connected:true, on:(name, fn) => {assert.equal(name,'sales'); pushes=fn;}};
+        P.sales.loadHistory = (page, resume, background) => {
+            assert.equal(page,undefined);
+            assert.equal(background,true);
+            refreshes++;
+        };
+        w.setInterval = (fn, ms) => {assert.equal(ms,30000); timers.push(fn);};
+        w.eval(script.slice(script.indexOf('function refreshVisibleSalesHistory()'),
+            script.indexOf('// Auto-refresh toggle init (KOT History)')));
+        const poll = () => timers.forEach(fn => fn());
+        const restored = () => w.document.dispatchEvent(new w.Event('posnic:realtime-restored'));
+        pushes();
+        pushes();
+        poll();
         assert.equal(refreshes,2);
-        assert.equal(requests.length,0);
-        read()(null);
-        read()('first');
-        read()('first');
+        P.realtime.connected = false;
+        poll();
+        poll();
         assert.equal(refreshes,4);
-        const late = read();
-        read()(null);
-        late('stale');
+        P.realtime.connected = true;
+        restored();
         assert.equal(refreshes,5);
-        const oldBranch = read();
-        branch = 'B';
-        oldBranch('wrong');
-        read()('second');
-        w.location.hash = '#/sales/second';
-        read()('third');
+        hidden = true;
+        restored();
+        pushes();
+        assert.equal(refreshes,5);
+        hidden = false;
+        w.document.dispatchEvent(new w.Event('visibilitychange'));
         assert.equal(refreshes,6);
+        P.sales._openDocId = 'first';
+        restored();
+        P.sales._openDocId = null;
+        w.location.hash = '#/sales/new';
+        restored();
         w.location.hash = '#/sales';
-        read()('third');
-        assert.equal(refreshes,7);
-        const superseded = read();
-        push();
-        superseded('stale');
-        assert.equal(refreshes,8);
-    } finally { dom.window.close(); }
+        P.userACL.sales = {read:false,write:true};
+        P.realtime.connected = false;
+        poll();
+        pushes();
+        restored();
+        assert.equal(refreshes,6);
+    } finally {dom.window.close();}
+});
+
+test('the shared stream signals recovery once per gap and never on first connection', () => {
+    const {dom,w} = setup('super_admin','true');
+    try {
+        const core=fs.readFileSync('frontend/static/script/js/core/PosnicPro.js','utf8');
+        const stream=blockAt(core,'    realtime: {');
+        w.EventSource=class extends w.EventTarget {};
+        w.eval('PosnicPro.realtime = '+stream.slice(stream.indexOf('{')));
+        let count=0;
+        w.document.addEventListener('posnic:realtime-restored',()=>count++);
+        w.PosnicPro.realtime.start();
+        const source=w.PosnicPro.realtime._source;
+        source.onopen();
+        assert.equal(count,0);
+        source.onerror();
+        source.onerror();
+        assert.equal(w.PosnicPro.realtime.connected,false);
+        source.onopen();
+        source.onopen();
+        assert.equal(count,1);
+        assert.equal(w.PosnicPro.realtime.connected,true);
+    } finally {dom.window.close();}
 });

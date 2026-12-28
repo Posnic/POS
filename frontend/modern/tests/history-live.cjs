@@ -71,6 +71,22 @@ exports.receive = async (page, sales, bill) => {
         {timeout:8500},button);
     assert.ok(await page.evaluate(sel => document.activeElement.matches(sel), button));
     await page.screenshot({path:require('node:path').join(process.env.BOARD,'sale-corrected.png')});
+    // Simulate a transport gap without disconnecting the synthetic shop API.
+    await page.waitForFunction(() => PosnicPro.realtime.connected);
+    await page.evaluate(() => PosnicPro.realtime._source.dispatchEvent(new Event('error')));
+    assert.equal(await page.evaluate(() => PosnicPro.realtime.connected), false);
+    await sales.updateOne({_id:bill}, {$set:{sales_id:'QA-WALLET-05'}});
+    await page.waitForFunction(sel => document.querySelector(sel)?.textContent.includes('QA-WALLET-05'),
+        {timeout:40000},button);
+    assert.ok(await page.evaluate(sel => document.activeElement.matches(sel), button));
+    console.log('STATE missed correction recovered by fallback timer');
+    await sales.updateOne({_id:bill}, {$set:{sales_id:'QA-WALLET-06'}});
+    await page.evaluate(() => PosnicPro.realtime._source.dispatchEvent(new Event('open')));
+    await page.waitForFunction(sel => document.querySelector(sel)?.textContent.includes('QA-WALLET-06'),
+        {timeout:8500},button);
+    assert.ok(await page.evaluate(sel => document.activeElement.matches(sel), button));
+    assert.equal(await page.$eval(input, el => el.value), 'WALLET');
+    console.log('STATE missed correction recovered on simulated stream reconnect');
     await sales.updateOne({_id:bill}, {$set:{sales_id:row.sales_id}});
     await signal(page);
     await page.waitForFunction(sel => document.querySelector(sel)?.textContent.includes('QA-WALLET-03'),

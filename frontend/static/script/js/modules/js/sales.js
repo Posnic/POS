@@ -1097,16 +1097,22 @@ PosnicPro.sales = {
     },
     loadHistory: function (page, resume, background) {
         const outlet = PosnicPro.local.get('branch_id_set');
-        clearTimeout(PosnicPro.sales._orderFilterTimer);
-        PosnicPro.sales.mountHistoryFilters();
-        PosnicPro.sales.mountProvenanceHistory();
-        PosnicPro.sales.paintHistoryFilters();
         var self = PosnicPro.sales;
+        if (!background) {
+            clearTimeout(self._orderFilterTimer);
+            self.mountHistoryFilters();
+            self.mountProvenanceHistory();
+            self.paintHistoryFilters();
+            self._lastHistoryQuery = null;
+            $('#sales_export_filtered').prop('disabled', true);
+            $('#sales_history_summary').text(PosnicPro.i18n.t('lang_loading_2', 'Loading...'));
+        }
         var requestId = self._historyRequestId = (self._historyRequestId || 0) + 1;
+        const current = () => requestId === self._historyRequestId &&
+            outlet === PosnicPro.local.get('branch_id_set') &&
+            (!background || (window.location.hash === '#/sales' && !self._openDocId &&
+                PosnicPro.userACL?.sales?.read === true));
         var requested;
-        self._lastHistoryQuery = null;
-        $('#sales_export_filtered').prop('disabled', true);
-        $('#sales_history_summary').text(PosnicPro.i18n.t('lang_loading_2', 'Loading...'));
         if (page) { self._histPage = page; }
         var filters = PosnicPro.listFilter.legacyFilters('sales', { dateKey: 'date' });
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
@@ -1136,9 +1142,9 @@ PosnicPro.sales = {
         }, function (response) {
             var data = (response && response.data) || {};
             var list = data.list || [];
-            if (requestId !== self._historyRequestId) return;
-            if (background && (outlet !== PosnicPro.local.get('branch_id_set') ||
-                window.location.hash !== '#/sales' || self._openDocId)) return;
+            if (!current()) return;
+            self._lastHistoryQuery = null;
+            $('#sales_export_filtered').prop('disabled', true);
             // The cashier can move focus while the response is in flight.
             const focused = background && document.activeElement?.closest('#sales_list_rows tr.sales-row');
             if (focused) resume = {outlet, id: focused.dataset.id};
@@ -1218,7 +1224,11 @@ PosnicPro.sales = {
                 }
             }
         }, function () {
-            if (requestId !== self._historyRequestId) return;
+            if (!current()) return;
+            self._lastHistoryQuery = null;
+            $('#sales_export_filtered').prop('disabled', true);
+            $('#sales_list_paging').empty();
+            self._histRows = [];
             self.paintHistorySummary(null);
             $('#sales_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20"><lang class="lang_could_not_load_sales_try_again">Could not load sales - try again.</lang></div>');
         });

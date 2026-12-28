@@ -2660,32 +2660,16 @@ $('.sales_id_print').click(function () {
     hasher.setHash('#' + currentHash);
 });
 
-// An empty branch has a real latest ID of null. Only undefined means no baseline yet.
-let lastSalesId;
-let lastSalesBranch;
-let saleCheckSequence = 0;
-function checkNewSaleAndRefresh(event) {
-    const branch = PosnicPro.local.get('branch_id_set');
-    const check = ++saleCheckSequence;
-    // A debounced change can be an edit, refund or removal of an older bill.
-    // The newest ID alone cannot tell whether the visible rows or totals changed.
-    if (event?.type === 'change' && event.entity === 'sales') {
-        PosnicPro.sales.loadHistory(undefined, undefined, true);
-        return;
-    }
-    PosnicPro.get('sales/getNewSale', function (response) {
-        if (check !== saleCheckSequence || branch !== PosnicPro.local.get('branch_id_set') ||
-            document.hidden || window.location.hash !== '#/sales' || !PosnicPro.userACL?.sales?.write ||
-            response.type !== 'success' || !response.data) return;
-        const currentId = response.data.sales_document_id;
-        if (currentId === undefined) return;
-        const changed = branch !== lastSalesBranch || currentId !== lastSalesId;
-        lastSalesBranch = branch;
-        lastSalesId = currentId;
-        // Sales History owns the list and its filters. The old DataTable no longer exists.
-        if (changed) PosnicPro.sales.loadHistory(undefined, undefined, true);
-    });
+// An older bill can change or disappear without changing the newest sale ID.
+// Read the same filtered page after an interruption as on a live change.
+function refreshVisibleSalesHistory() {
+    if (document.hidden || window.location.hash !== '#/sales' ||
+        PosnicPro.userACL?.sales?.read !== true || PosnicPro.sales._openDocId) return;
+    PosnicPro.sales.loadHistory(undefined, undefined, true);
 }
+
+document.addEventListener('posnic:realtime-restored', refreshVisibleSalesHistory);
+document.addEventListener('visibilitychange', refreshVisibleSalesHistory);
 
 // Auto-refresh for KOT History. Poll is the FALLBACK: when the realtime
 // stream is up, pushes drive the refresh and this interval stands down.
@@ -2700,23 +2684,11 @@ setInterval(function () {
     }
 }, 30000); // 30 seconds
 
-/*
- * Multi-till: a sale completed on another till appears on this one's sales
- * list without anyone pressing refresh. checkNewSaleAndRefresh() above was
- * written for exactly this and then never called from anywhere - the sales
- * page just showed yesterday until someone navigated away and back.
- *
- * Only while the sales list is actually on screen in a visible tab, and only
- * for users who can pass getNewSale's sales.write gate - anyone else would
- * collect an Unauthorized toast every interval.
- */
-function refreshSalesScreensIfWatching(event) {
+function refreshSalesScreensIfWatching() {
     if (document.hidden) return;
     var hash = window.location.hash.slice(1);
     if (hash === '/sales') {
-        var acl = PosnicPro.userACL;
-        if (!acl || !acl.sales || acl.sales.write !== true) return;
-        checkNewSaleAndRefresh(event);
+        refreshVisibleSalesHistory();
     } else if (hash === '/kothistory'
         && PosnicPro.local.get('table_options') === 'enable'
         && localStorage.getItem('kot_auto_refresh') === 'enable') {
