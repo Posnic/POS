@@ -132,7 +132,7 @@ async function start(client) {
     function post(url,data,key){
         return new Promise((resolve,reject)=>{
             client.post({url,data:JSON.stringify(data),idempotencyKey:key,timeout:20000,
-                quietStatuses:url==='sales/keyboard-receipt' || url.startsWith('sales/keyboard-credit-')
+                quietStatuses:url==='sales/keyboard-receipt' || url==='sales/keyboard-return-review' || url.startsWith('sales/keyboard-credit-')
                     ? [0,400,403,404,408,409,410,422,500,502,503,504]
                     : [400,403,404,409,410,422,500]},result=>{
                 if(result?.type==='error'||result?.status===false)reject(Error(result.message));

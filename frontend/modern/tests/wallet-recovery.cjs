@@ -195,9 +195,67 @@ module.exports = async function walletRecovery(page, { db, origin, walletTranspo
             if (peer) process.env.POSNIC_SYNC_PAIRED = '1';
             let result;
             try {
-                const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
-                await press('Enter');
-                result = await (await lookup).json();
+                const check = async () => {
+                    const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
+                    await press('Enter');
+                    return (await lookup).json();
+                };
+                if (delayed && peer) {
+                    const original = await ledger.findOne({ sale_id: saved._id, type: 'out' });
+                    const retry = '#refund .primary:focus:enabled';
+                    try {
+                        // A paired till can receive the receipt before the matching ledger entry.
+                        await ledger.updateOne({ _id: original._id }, { $unset: { sale_id: '' } });
+                        const missing = await check();
+                        assert.equal(missing.walletCheck, 'missing');
+                        assert.equal(missing.payment, undefined);
+                        await wait(retry);
+                        assert.match(await page.$eval('#refund p', el => el.textContent), /history differs/);
+                        assert.match(await page.$eval(retry, el => el.textContent), /Check wallet again/);
+                        assert.equal(await page.$('#refund section bdi'), null);
+                        const originalViewport = page.viewport();
+                        await page.setViewport({ width: 320, height: 568 });
+                        const visible = await page.$eval(retry, el => {
+                            const box = el.getBoundingClientRect();
+                            const dialog = el.closest('dialog');
+                            return dialog.scrollWidth <= dialog.clientWidth + 1 &&
+                                el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                        });
+                        assert.ok(visible, 'Wallet retry is reachable on the narrow till');
+                        if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/waiting-debit.png' });
+                        await page.setViewport(originalViewport);
+                        await page.evaluate(() => {
+                            const post = window.PosnicPro.post;
+                            window.PosnicPro.post = function(params, ok, fail) {
+                                if (params.url !== 'sales/keyboard-return-review') return post.call(this, params, ok, fail);
+                                window.PosnicPro.post = post;
+                                fail({ status: 0 });
+                            };
+                        });
+                        await page.keyboard.down('Enter');
+                        try {
+                            await page.waitForFunction(() => /connection/.test(document.querySelector('#refund p').textContent),
+                                { timeout: 5000 });
+                            await wait(retry);
+                            await page.keyboard.down('Enter');
+                            assert.match(await page.$eval('#refund p', el => el.textContent), /connection/);
+                            assert.ok((await page.$eval('#refund-title', el => el.textContent)).includes(saved.sales_id));
+                        } finally {
+                            await page.keyboard.up('Enter');
+                        }
+                        console.log('STATE interrupted wallet check retained receipt and ignored held Enter');
+                        await ledger.replaceOne({ _id: original._id }, { ...original, pending: 1 });
+                        const pending = await check();
+                        assert.equal(pending.walletCheck, 'pending');
+                        assert.equal(pending.payment, undefined);
+                        await wait(retry);
+                        assert.match(await page.$eval('#refund p', el => el.textContent), /pending/);
+                    } finally {
+                        await ledger.replaceOne({ _id: original._id }, original);
+                    }
+                    console.log('STATE delayed and pending peer debit allow recheck only');
+                }
+                result = await check();
                 if (delayed && peer) {
                     assert.equal(result.walletReadOnly, true);
                     assert.equal(result.unavailable, true);
@@ -224,8 +282,22 @@ module.exports = async function walletRecovery(page, { db, origin, walletTranspo
                         assert.equal(incomplete.walletRestricted, true);
                         assert.equal(incomplete.payment, undefined);
                         assert.equal(incomplete.walletReadOnly, undefined);
+                        await ledger.updateOne({ _id: debit._id }, { $set: { pending: 0, currencyCode: 'USD' } });
+                        const wrongUnit = await request('-review', proof);
+                        assert.equal(wrongUnit.payment, undefined);
+                        assert.equal(wrongUnit.walletCheck, undefined);
                     } finally {
                         await ledger.replaceOne({ _id: debit._id }, debit);
+                    }
+                    const copy = { ...debit };
+                    delete copy._id;
+                    const duplicate = await ledger.insertOne(copy);
+                    try {
+                        const ambiguous = await request('-review', proof);
+                        assert.equal(ambiguous.payment, undefined);
+                        assert.equal(ambiguous.walletCheck, undefined);
+                    } finally {
+                        await ledger.deleteOne({ _id: duplicate.insertedId });
                     }
                     const users = db.collection('users');
                     const cashier = await users.findOne({ _id: saved.user_id });
@@ -235,7 +307,7 @@ module.exports = async function walletRecovery(page, { db, origin, walletTranspo
                         } });
                         const limited = await request('-review', proof);
                         assert.equal(limited.unavailable, true);
-                        for (const field of ['payment', 'walletReadOnly', 'walletRestricted', 'lines'])
+                        for (const field of ['payment', 'walletReadOnly', 'walletRestricted', 'walletCheck', 'lines'])
                             assert.equal(limited[field], undefined);
                     } finally {
                         await users.updateOne({ _id: cashier._id }, { $set: { usertype: cashier.usertype, access: cashier.access } });

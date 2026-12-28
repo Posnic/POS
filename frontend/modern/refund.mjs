@@ -254,7 +254,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         return review?.manualCard||command?.cardRefundConfirmed?words.manualCardUnknown:
             words.refundUnknown;
     }
-    async function load({checkOnly=false,number,pointsOnly=false,itemQuery=''}={}) {
+    async function load({checkOnly=false,number,pointsOnly=false,itemQuery='',recheckingWallet=false}={}) {
         show('load',t('lang_loading_3','Loading…'));
         lock(true);
         try {
@@ -313,21 +313,24 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             }
             if(checkOnly || review.unavailable) {
                 if(uncertainWallet)review.wallet=true;
-                const pending=!checkOnly&&review.walletPending;
+                const walletCheck=!checkOnly && !review.complete &&
+                    (review.walletCheck==='missing' || review.walletCheck==='pending');
                 if(checkRequest){
                     show('unknown',unknownMessage(),words.checkRefund);
                     history(review);
                     return;
                 }
-                show('history',checkOnly?unknownMessage():
-                    pending?words.walletReturnPending:
+                show(walletCheck?'checkWallet':'history',checkOnly?unknownMessage():
+                    walletCheck && review.walletCheck==='missing'?t('lang_wallet_mismatch',
+                        'Wallet history differs between tills. Check the original till before trying again.'):
+                    walletCheck?words.walletReturnPending:
                     review.complete?t('lang_refunded','Refunded'):
                     review.loyaltyRestricted?words.returnPointsIssuer:
                     review.walletReadOnly?words.walletReadOnly:
                     review.walletRestricted?words.walletReturnUnavailable:
                     review.payment?.due?words.returnDue:
                     words.cashOnlyReturn,
-                    pending?words.walletCheckAgain:undefined);
+                    walletCheck?words.walletCheckAgain:undefined);
                 if(!checkOnly && review.payment){
                     const {total,due,methods}=review.payment;
                     const labels={Cash:t('lang_cash','Cash'),Card:t('lang_card','Card'),UPI:t('lang_upi','UPI'),
@@ -353,10 +356,15 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 show('unknown',unknownMessage(),words.checkRefund);
                 return;
             }
+            if(recheckingWallet && (error.status===0 || error.status===408 || error.status>=500)){
+                show('checkWallet',t('lang_pm_connection_error','Could not connect. Check your connection and try again.'),
+                    words.walletCheckAgain);
+                return;
+            }
             show('error',words.returnLoad);
         } finally {
             lock(false);
-            (get('input')||(review?.walletPending&&!submit.hidden?submit:back)).focus();
+            (get('input')||(state==='checkWallet'?submit:back)).focus();
             get('input')?.select();
         }
     }
@@ -593,7 +601,11 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 ' · '+(review.wallet?walletLabel:t('lang_card','Card'))+' '+money(review.allocation.Wallet??review.allocation.Card):'';
             if(review.approval)approve('\u2066#'+saved.sale_number+'\u2069 · '+money(review.amount)+detail,record);
             else record();
-        } else load({checkOnly:state==='unknown'});
+        } else load({checkOnly:state==='unknown',recheckingWallet:state==='checkWallet'});
+    });
+    // A held Enter must not trigger a second lookup or dismiss the returned split.
+    on(dialog,'keydown',event=>{
+        if(event.key==='Enter' && event.repeat)event.preventDefault();
     });
     on(dialog,'cancel',event=>{ if(busy)event.preventDefault(); });
     on(back,'click',()=>{

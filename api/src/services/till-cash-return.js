@@ -38,15 +38,18 @@ async function walletReview(db, sale, digits) {
     { projection: { customer_id: 1, type: 1, amount: 1, pending: 1, sale_total: 1,
       wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1 } }
   ).limit(2).toArray();
+  if (!entries.length) return { walletCheck: 'missing' };
   const [debit] = entries;
   if (entries.length !== 1 || debit.type !== 'out' || debit.amount !== split.Wallet ||
-      String(debit.customer_id) !== String(sale.customer_id) || debit.pending !== 0 ||
+      String(debit.customer_id) !== String(sale.customer_id) ||
       debit.sale_total !== sale.sales_total || debit.wallet_unit_v1 !== true ||
       debit.currencyCode !== (sale.currencyCode || sale.currency_code) ||
       debit.currencyDigits !== digits) return;
+  if (debit.pending === 1) return { walletCheck: 'pending' };
+  if (debit.pending !== 0) return;
   const methods = [{ method: 'Wallet', amount: split.Wallet }];
   if (split.Cash) methods.push({ method: 'Cash', amount: split.Cash });
-  return { total: sale.sales_total, due: 0, methods };
+  return { payment: { total: sale.sales_total, due: 0, methods } };
 }
 
 // Exact lookup only. Return a small cashier view, never the customer or payment record.
@@ -245,10 +248,13 @@ module.exports = async function tillCashReturn(req, res, context) {
       // Paired tills may inspect a verified receipt without gaining write authority.
       const pairedReceipt = !wallet && !points && sale.customer_id && sale.wallet_amount > 0 &&
         process.env.POSNIC_SYNC_PAIRED === '1' && sales.canReadCounterWalletReceipt(req.user, context.branch);
-      const payment = (wallet || pairedReceipt) && await walletReview(db, sale, sale.currencyDigits);
+      const readOnly = syncedCustomer || sale._syncMeta?.src || pairedReceipt;
+      const { payment, walletCheck } = (wallet || pairedReceipt)
+        ? await walletReview(db, sale, sale.currencyDigits) || {} : {};
       return res.json({
         ...((wallet || pairedReceipt) && { walletRestricted: true }),
-        ...(payment && (syncedCustomer || sale._syncMeta?.src || pairedReceipt) && { walletReadOnly: true }),
+        ...(payment && readOnly && { walletReadOnly: true }),
+        ...(walletCheck && readOnly && { walletCheck }),
         ...(payment && { payment }),
         ...info,
         unavailable: true,
