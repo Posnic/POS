@@ -381,7 +381,8 @@ function directionDestination(question) {
   if (stock?.below) return 'items below minimum stock';
   if (stock?.exact) return 'items at minimum stock';
   if (
-    (destination && /^stock alerts?$/.test(subject)) ||
+    (destination &&
+      /^(?:stock alerts?|(?:all (?:the )?)?low stock (?:products|items|skus))$/.test(subject)) ||
     /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||
     /^(?:what(?: ?s| is)|(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
       subject

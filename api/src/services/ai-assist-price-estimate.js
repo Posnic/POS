@@ -31,6 +31,28 @@ function priceSubject(value) {
   );
 }
 
+// Normalize tax-first and product-first counter questions into the same
+// price read. Do not turn a price change or a tax instruction into a quote.
+function taxPriceQuestion(text) {
+  const before = /^how much (?:including|with|after) (?:tax|gst) for (.+)$/i.exec(text);
+  const after =
+    /^(?:please )?(?:check|show(?: me)?|tell me) (?:the )?(.+?) (?:selling )?price (?:including|with|after) (?:tax|gst)$/i.exec(
+      text
+    );
+  const name = (before || after)?.[1];
+  if (
+    !name ||
+    /^(?:set|change|update|add|increase|reduce|compare|discount|purchase|cost|the|what|which|how|why)\b/i.test(
+      name
+    ) ||
+    /\b(?:sales?|reports?|profit|margin|purchase|supplier|discount|yesterday|today|last week|this month)\b/i.test(
+      name
+    )
+  )
+    return;
+  return 'How much for ' + name + ' including tax';
+}
+
 function basket(question) {
   const text = question.trim().replace(/[?.!]$/, '');
   const priced =
@@ -1126,14 +1148,48 @@ async function selection(req, res, prefs, question) {
   return res.json({ type: 'success', data });
 }
 
+// Catalog questions can describe an existing listing in the past tense.
+// Keep historical, outlet-specific and multi-step requests out of this read.
+function listingSubject(input, question) {
+  const checked = /^(?:check|confirm|tell me|find out) (?:if|whether) /i.test(input);
+  const text = input.replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '');
+  const match =
+    /^(?:did (?:we|i|you) (?:already )?(?:add|create|list)|have (?:we|i|you) (?:already )?(?:added|created|listed)) (.+?)(?: already| before| yet)?$/i.exec(
+      text
+    ) ||
+    /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
+      text
+    ) ||
+    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|system)$/i.exec(
+      text
+    ) ||
+    /^does (?:this|our|the) (?:store|shop|outlet) (?:sell|carry|stock) (.+)$/i.exec(text) ||
+    /^(?:is )?(.+?) (?:already there|there already|(?:is )?there or not)$/i.exec(text) ||
+    ((checked || /\?\s*$/.test(question)) &&
+      /^(?:already have|(?:we )?got) (.+?)(?: or not| already)?$/i.exec(text)) ||
+    (checked && /^(.+?) (?:already )?exists?$/i.exec(text)) ||
+    /^(?:check|confirm) (.+?) (?:already )?exists$/i.exec(text);
+  if (
+    !match ||
+    /^(?:there|an? (?:item|product) (?:called|named))\b/i.test(match[1]) ||
+    /\b(?:yesterday|last|today|tomorrow|when|who|before|after|since|on|at|from|by|into|to|then|and|cart|basket|bill|order|invoice|receipt|history)\b/i.test(
+      match[1]
+    )
+  )
+    return;
+  return match;
+}
+
 // Counter questions often omit the auxiliary verb. Keep catalog membership
 // separate from availability so zero stock never implies a missing product.
 function productQuestion(text, question) {
-  const input = text
+  const request = text
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(?:please |(?:can|could) you )+/i, '')
-    .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '');
+    .replace(/^(?:please |(?:can|could) you )+/i, '');
+  const input = request
+    .replace(/^(?:check|confirm|tell me|find out) (?:if|whether) /i, '')
+    .replace(/ (available|in stock) or not$/i, ' $1');
   // Preserve complete on-hand requests, including "Loose Rice stock on hand".
   if (onHandItem(input)) return null;
   const namedItem =
@@ -1143,6 +1199,7 @@ function productQuestion(text, question) {
   const got = /^have (?:we|you) got (.+)$/i.exec(input);
   const catalog =
     namedItem ||
+    listingSubject(request, question) ||
     /^(?:do (?:we|you|i) (?:already )?have|have (?:we|you|i) got) (.+?) in (?:my|our|the) (?:shop|store|catalog(?:ue)?|items|item list)$/i.exec(
       input
     ) ||
@@ -1550,6 +1607,8 @@ async function fromChat(req, question, prefs, selected) {
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const taxQuestion = readPrice && taxPriceQuestion(text);
+  if (taxQuestion) text = taxQuestion;
   const fragment = readPrice && req.body.conversation_id && shortProductRead(text);
   if (fragment) text = fragment.query;
   const quoteProfit = require('./ai-assist-quote-profit');
@@ -1792,7 +1851,7 @@ async function fromChat(req, question, prefs, selected) {
       : onHand ||
         (availability || alternatives)?.[1].replace(/\s+in stock$/i, '') ||
         estimate ||
-        basket(detail || question);
+        basket(detail || taxQuestion || question);
   if (!query && !follow) return null;
   const explicitBasket =
     /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
