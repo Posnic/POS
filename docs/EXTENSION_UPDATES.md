@@ -106,3 +106,23 @@ duplicate queued updates, unchanged current pointers, per-shop UI changes,
 compatibility rechecks, backup ordering and existing update preferences.
 No production feed, customer restart or platform installer is exercised by these
 tests. Do not describe the client rollout as complete before testing those.
+
+## When the dashboard cannot load
+
+Choose **Extension recovery** in the slow-start panel or open
+`/api/extensions/v1/recovery` on the shop's own host. The page uses the
+existing browser session. It needs a working API and database and loads no
+dashboard scripts or extension files in the browser.
+
+Check the host and branch on screen. If they differ from the affected shop
+or branch, cancel and sign in to the correct branch. A user with extension
+management rights can choose **Disable**, verify the extension ID and branch,
+then choose **Confirm disable**. Refresh to check for **Disabled** before
+returning to the dashboard. Settings, data and the lifecycle audit are retained.
+A central requirement remains assigned.
+
+A changed branch, user or package invalidates the confirmation. If an operation
+is pending, resolve it first. Do not repeat a payment to clear a pending state.
+Emergency recovery can stop a saved installation even if its package or host
+configuration is missing. To restore service, use the regular Extensions page
+and review a signed repair or an eligible previously approved version.

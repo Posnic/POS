@@ -19,7 +19,24 @@ function read(config, id, which) {
     fail('The saved version could not be verified.');
   return { ...result.descriptor, packageDigest: result.packageDigest };
 }
-async function list(db, scope) {
+function confirmation(scope, actor, row, lifecycle) {
+  return require('node:crypto')
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        scope.license,
+        scope.branchId,
+        scope.branch.branch_name,
+        actor,
+        row.extensionId,
+        row.version,
+        row.packageDigest,
+        lifecycle?.generation || 0,
+      ])
+    )
+    .digest('hex');
+}
+async function list(db, scope, actor) {
   const rows = await db
     .collection('extension_installations')
     .find({ license: scope.license, branch_id: scope.branchId, enabled: true })
@@ -32,11 +49,17 @@ async function list(db, scope) {
   return rows.flatMap((row) => {
     const lifecycle = states.find((entry) => entry.extensionId === row.extensionId)?.lifecycle;
     if (lifecycle?.installed === false) return [];
-    return [{ id: row.extensionId, version: row.version, enabled: lifecycle?.enabled !== false }];
+    return [
+      {
+        id: row.extensionId,
+        version: row.version,
+        enabled: lifecycle?.enabled !== false,
+        ...(actor ? { confirmation: confirmation(scope, actor, row, lifecycle) } : {}),
+      },
+    ];
   });
 }
-async function recover(db, scope, userId, input) {
-  const config = queue.configuration();
+async function recover(db, scope, userId, input, emergency = false) {
   const id = input?.id;
   if (typeof id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(id)) fail('Invalid extension.');
   const filter = key(scope, { id });
@@ -47,10 +70,16 @@ async function recover(db, scope, userId, input) {
     .findOne(filter, { projection: { lifecycle: 1, pending: 1 } });
   if (state?.lifecycle?.installed === false || state?.pending)
     fail('Resolve pending work or restore the removed extension first.');
+  if (
+    emergency &&
+    (input.action !== 'disable' ||
+      input.confirmation !== confirmation(scope, userId, row, state?.lifecycle))
+  )
+    fail('The branch or installation changed. Reload Recovery.');
   if (input.action === 'disable') {
     let current;
     try {
-      current = read(config, id, 'current');
+      current = read(queue.configuration(), id, 'current');
     } catch {
       // A damaged worker cannot supply trusted initial state. An emergency
       // stop only needs the existing branch installation and its audit identity.
@@ -63,7 +92,7 @@ async function recover(db, scope, userId, input) {
     return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'] }, false);
   }
   if (input.action !== 'previous') fail('Unknown recovery action.');
-  const previous = read(config, id, 'previous');
+  const previous = read(queue.configuration(), id, 'previous');
   if (
     previous.packageDigest === row.packageDigest ||
     row.quarantinedDigests?.includes(previous.packageDigest) ||

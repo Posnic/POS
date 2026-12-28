@@ -15,6 +15,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   router.use(
     rateLimit({ windowMs: 60000, limit: 600, standardHeaders: 'draft-8', legacyHeaders: false })
   );
+  router.get('/recovery', require('../services/extension-recovery-page'));
   router.use(authenticate);
   const installer = express.Router();
   const github = require('../services/extension-github').createSource();
@@ -114,6 +115,39 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           message: 'No pending assignment for this shop.',
         },
       });
+    }
+  });
+  installer.get('/emergency', async (req, res) => {
+    try {
+      const actor = String(req.user._id || req.user.id);
+      const items = await require('../services/extension-recovery').list(
+        req.db,
+        req.installScope,
+        actor
+      );
+      res
+        .set('Cache-Control', 'no-store')
+        .json({
+          branch: req.installScope.branch.branch_name || String(req.installScope.branchId),
+          items,
+        });
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  installer.post('/emergency', async (req, res) => {
+    try {
+      const actor = String(req.user._id || req.user.id);
+      const result = await require('../services/extension-recovery').recover(
+        req.db,
+        req.installScope,
+        actor,
+        req.body,
+        true
+      );
+      res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {
+      respondError(res, error);
     }
   });
   installer.get('/recovery', async (req, res) => {
