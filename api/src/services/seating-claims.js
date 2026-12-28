@@ -147,7 +147,8 @@ async function reserveClaim(
   moving = null,
   operationLock = null,
   mergeTarget = null,
-  adopting = null
+  adopting = null,
+  retriesLeft = 5
 ) {
   await releaseSettled(db, scope);
   await reconcileExpiredEditCapacity(db, scope);
@@ -368,6 +369,12 @@ async function reserveClaim(
   if (!result.matchedCount) {
     const saved = (await read(db, scope)).find((row) => row.id === id);
     if (saved && !terminal(saved) && sameRequest(saved, claim)) return saved;
+    // The revision covers the whole branch. A different table may have changed
+    // between validation and this write. Recheck capacity, ownership and history
+    // from scratch, only for new reservations and only after a definite miss.
+    if (!saved && !moving && !adopting && !operationLock && !mergeTarget && retriesLeft > 0) {
+      return reserveClaim(db, scope, input, null, null, null, null, retriesLeft - 1);
+    }
     fail('Table changed. Refresh and try again.', 409);
   }
   return claim;
