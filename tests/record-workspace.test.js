@@ -218,11 +218,17 @@ test('adding a second register before the first save installs validation and sup
     const src=read('frontend/static/script/js/modules/js/branches.js');
     w.eval(src.slice(0,src.indexOf("$('#branch_country').on('change.branchTax'")));
     const form=$('#branch_add_form');
+    form.validate().settings.ignore=''; // jsdom has no layout for :visible.
     form.find('.register_list').val('East Drawer');
     form.find('.add-field').first().trigger('click');
     assert.equal(form.find('.register_list').length,2);
     const second=form.find('.register_list').last();
+    assert.equal(form.find('label.error_branch').length,0,'Adding an empty row must not move Save with an early error');
     assert.equal(second.rules().required,true);
+    assert.equal(second.valid(),false,'empty additional register is rejected');
+    second.val('West Drawer').trigger('input');
+    assert.equal(form.find('label.error_branch').css('display'),'none','clear the error before the Save pointer goes down');
+    assert.equal(second.valid(),true);
     assert.equal(second.rules().minlength,3);
     form.find('.remove-field').last().trigger('click');
     assert.equal(form.find('.register_list').length,1);

@@ -591,6 +591,7 @@ PosnicPro.settings = {
         }
         $('#previewing,#store_image').each(function () {
             const image = this;
+            if (image.id === 'previewing' && $('#branchedit_new').is(':visible')) return;
             clearTimeout(image.logoRetry);
             image.logoRequest = null;
             image.onerror = null;
@@ -980,7 +981,9 @@ PosnicPro.settings = {
                 var data = response.data;
                 let country_id = data.country_id;
                 PosnicPro.local.set('countryid', country_id);
-                PosnicPro.settings.loadSelectSettingState(country_id);
+                // The till settings response may arrive after a different outlet has opened.
+                const editingBranch = $('#branchedit_new').is(':visible');
+                if (!editingBranch) PosnicPro.settings.loadSelectSettingState(country_id);
                 PosnicPro.record_id = id;
                 PosnicPro.roundoff = data.roundOff;
                 // Hidden when the module is off OR nothing is configured.
@@ -991,20 +994,26 @@ PosnicPro.settings = {
                 $('#razor_key').text(data.razorKey);
                 $('#razor_url').text(data.razorUrl);
                 PosnicPro.settings.applyCountryFields(data.country, '#settings');
-                $('#store_name').val(data.branch_name);
-                $('#branch_upi_id').val(data.branch_upi_id || '');
-                $('#branch_upi_name').val(data.branch_upi_name || '');
-                $('#store_address').val(data.store_address);
+                if (!editingBranch) {
+                    $('#store_name').val(data.branch_name);
+                    $('#branch_upi_id').val(data.branch_upi_id || '');
+                    $('#branch_upi_name').val(data.branch_upi_name || '');
+                    $('#store_address').val(data.store_address);
+                }
                 $('#address').val(data.address);
-                $('#store_email').val(data.store_email);
-                PosnicPro.settings.store_telephone.setNumber(data.store_telephone || '');
-                $('#store_alternativephone').val(data.store_alternativephone);
+                if (!editingBranch) {
+                    $('#store_email').val(data.store_email);
+                    PosnicPro.settings.store_telephone.setNumber(data.store_telephone || '');
+                    $('#store_alternativephone').val(data.store_alternativephone);
+                }
                 $('#place').val(data.place);
-                $('#city').val(data.city);
-                $('#pincode').val(data.pincode);
-                $('#website').val(data.website);
+                if (!editingBranch) {
+                    $('#city').val(data.city);
+                    $('#pincode').val(data.pincode);
+                    $('#website').val(data.website);
+                }
                 $('#languge').val(data.languge);
-                $('#printing_address').val(data.printing_address);
+                if (!editingBranch) $('#printing_address').val(data.printing_address);
                 $('#smtp_username').val(data.smtp_username);
                 $('#smtp_hostname').val(data.smtp_hostname);
                 $('#smtp_password').val(data.smtp_password);
@@ -1014,8 +1023,10 @@ PosnicPro.settings = {
                 $('#sms_type').val(data.smstype);
                 $('#notification_value').val(data.notification_range);
                 localStorage.setItem("notificationrange", data.notification_range);
-                $('#serverdate').val(data.server_dateformat);
-                $('#dateText').val(data.dateformat_text);
+                if (!editingBranch) {
+                    $('#serverdate').val(data.server_dateformat);
+                    $('#dateText').val(data.dateformat_text);
+                }
                 // Credentials no longer come back from the server (S4), so these
                 // load empty by design; markSavedSecrets below says which are set.
                 $('#way2sms_api').val(data.way2sms_api || '');
@@ -1227,7 +1238,7 @@ PosnicPro.settings = {
                 PosnicPro.local.set('setting-discount-percentage', data.discount_percentage);
                 (data.discount_amount === '0') ? data.discount_percentage : data.discount_amount;
                 PosnicPro.settings.showShopLogo(data.logo);
-                $('#setting_logo_value').val(data.logo);
+                if (!editingBranch) $('#setting_logo_value').val(data.logo);
 /*
  * READ WHAT THE SERVER ACTUALLY STORES.
  *
@@ -1349,7 +1360,7 @@ if ($wrapper.length) {
                 deferPreview('#preview_advertisement', advertisement || defaultAdvertisement);
 
                 $('#indian_gst option[value="' + data.indian_gst + '"]').attr("selected", true);
-                $('#branch_gstin_number').val(data.branch_gstin_number);
+                if (!editingBranch) $('#branch_gstin_number').val(data.branch_gstin_number);
                 (data.sales_sms === true) ? $('#sales_sms').prop("checked", true).attr('checked', 'checked') : $('#sales_sms').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.auto_sms === true) ? $('#auto_sms').prop("checked", true).attr('checked', 'checked') : $('#auto_sms').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.roundOff === true) ? $('#decimal_Round').prop("checked", true).attr('checked', 'checked') : $('#decimal_Round').prop("checked", false).attr('unchecked', 'unchecked');
@@ -1497,21 +1508,25 @@ if ($wrapper.length) {
                     $('.hide_indian_gst').hide();
                     PosnicPro.local.set('gst_action', 'disable');
                 }
-                PosnicPro.settings.applyTaxProfile(data.country);
+                if (!editingBranch) PosnicPro.settings.applyTaxProfile(data.country);
 
-                $('#setting_country,#customer_country,#supplier_country,#branch_country').val(data.country);
+                $('#customer_country,#supplier_country').val(data.country);
+                if (!editingBranch) $('#setting_country').val(data.country);
+                if (!$('#infobar-settings-sidebar-branch').hasClass('sidebarshow')) $('#branch_country').val(data.country);
                 $('#client_dateformat').val(data.client_dateformat);
                 $('#dateformat_text').val(data.dateformat_text);
                 $('#server_dateformat').val(data.server_dateformat);
                 PosnicPro.local.set("dateformatset", data.client_dateformat);
                 var settingStateOPtion = '<option id="' + data.state + '" value="' + data.state + '" selected>' + data.state + '</option>';
-                $('#setting_state,#customer_state,#supplier_state,#branch_state').html(settingStateOPtion);
-                $('#storedate').val(data.client_dateformat).trigger('change.select2');
+                $('#customer_state,#supplier_state').html(settingStateOPtion);
+                if (!editingBranch) $('#setting_state').html(settingStateOPtion);
+                if (!$('#infobar-settings-sidebar-branch').hasClass('sidebarshow')) $('#branch_state').html(settingStateOPtion);
+                if (!editingBranch) $('#storedate').val(data.client_dateformat).trigger('change.select2');
                 $('#storetime').val(data.time_format).trigger('change.select2');
                 PosnicPro.local.set('timeformat', data.time_format);
                 $('#currency').val(data.currency_text);
                 PosnicPro.local.set('timezone', data.time_zone);
-                $("#time_zone").val(data.time_zone).trigger("change");
+                if (!editingBranch) $("#time_zone").val(data.time_zone).trigger("change");
                 localStorage.setItem("payment_gateway", 'false');
                 $('.qr_btn').hide();
                 $('#payment_gateway').prop("checked", false).attr('unchecked', 'unchecked');
@@ -1532,23 +1547,25 @@ if ($wrapper.length) {
                     $('#phonepe_salt_key').val('');
                 }
 
-                var viewcurrencyOPtion = "";
-                $.each(data.currency_value, function (key, value) {
-                    $('#currencyText').val(value.currency_sign);
-                    $('#currencyTextname').val(value.currency_text);
-                    $("#currency_type option:selected").remove();
-                    $('#currency_type').find('option').remove();
-                    if (data.currency_type === value.currency_text) {
-                        viewcurrencyOPtion += "<option id=" + data.currency_type + '" value="' + data.currency_type + '">Text( ' + data.currency_type + ' )</option>' +
-                            " <option id=" + value.currency_sign + '" value="' + value.currency_sign + '">Symbol( ' + value.currency_sign + ' )</option>';
-                    } else {
-                        viewcurrencyOPtion += "<option id=" + value.currency_text + '" value="' + value.currency_text + '">Text( ' + value.currency_text + ' )</option>' +
-                            " <option id=" + data.currency_type + '" value="' + data.currency_type + '">Symbol( ' + data.currency_type + ' )</option>';
-                    }
+                if (!editingBranch) {
+                    var viewcurrencyOPtion = "";
+                    $.each(data.currency_value, function (key, value) {
+                        $('#currencyText').val(value.currency_sign);
+                        $('#currencyTextname').val(value.currency_text);
+                        $("#currency_type option:selected").remove();
+                        $('#currency_type').find('option').remove();
+                        if (data.currency_type === value.currency_text) {
+                            viewcurrencyOPtion += "<option id=" + data.currency_type + '" value="' + data.currency_type + '">Text( ' + data.currency_type + ' )</option>' +
+                                " <option id=" + value.currency_sign + '" value="' + value.currency_sign + '">Symbol( ' + value.currency_sign + ' )</option>';
+                        } else {
+                            viewcurrencyOPtion += "<option id=" + value.currency_text + '" value="' + value.currency_text + '">Text( ' + value.currency_text + ' )</option>' +
+                                " <option id=" + data.currency_type + '" value="' + data.currency_type + '">Symbol( ' + data.currency_type + ' )</option>';
+                        }
 
-                });
-                $('#currency_type').append(viewcurrencyOPtion);
-                $('#currency_type').val(data.currency_type).trigger('change.select2');
+                    });
+                    $('#currency_type').append(viewcurrencyOPtion);
+                    $('#currency_type').val(data.currency_type).trigger('change.select2');
+                }
                 $('.display-currency').html(data.currency_type);
                 $('#setting_status').val("Yes");
                 if (data.country !== 'India') {
@@ -1577,7 +1594,7 @@ if ($wrapper.length) {
                 } else {
                     $('.gst_hide_show').hide();
                 }
-                $('#setting_image_value').val('');
+                if (!editingBranch) $('#setting_image_value').val('');
 
                 $('.import-print').html('');
                 if (data.regular_body_print != null) {
@@ -1675,10 +1692,10 @@ if ($wrapper.length) {
                 if (PosnicPro.items && PosnicPro.items.applyTaxGate) PosnicPro.items.applyTaxGate();
                 PosnicPro.local.set("state_setting", data.state);
                 PosnicPro.local.set("city_setting", data.city || "");
-                $('#setting_country').val(data.country).trigger('change.select2');
-                let stateId = $("#setting_country option[value='" + data.country + "']").data("setting-id");
+                if (!editingBranch) $('#setting_country').val(data.country).trigger('change.select2');
+
                 PosnicPro.local.set("currency_setting", data.currency);
-                $('#currency_setting').val(data.currency_text).trigger('change.select2');
+                if (!editingBranch) $('#currency_setting').val(data.currency_text).trigger('change.select2');
                 let $test = $('.email-input:parent');
                 $('.add-email-field', $test).hide();
                 $.each(data.email_fields, function (key, value) {

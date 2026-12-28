@@ -843,9 +843,13 @@ function validate(input) {
 }
 
 // Dynamic register rows call rules() before the first click on Save.
-PosnicPro.branches.validForm();
+if ($('#branch_add_form').length) PosnicPro.branches.validForm();
 $('#branch_add_form .register-wrapper').each(function () {
     var $wrapper = $('.register-fields', this);
+    // Clear a corrected error while typing, before blur can move Save under the pointer.
+    $wrapper.on('input', '.register_list', function () {
+        if ($(this).siblings('label.error_branch').length) $(this).valid();
+    });
     var i = 0;
     $(".add-field", $(this)).click(function (e) {
         i++;
@@ -857,8 +861,8 @@ $('#branch_add_form .register-wrapper').each(function () {
             $('.add-field', $parent).hide();
 
             // Remove previous error message and validation for the new field
-            $('.error_branch', $registerField).remove();
-            $('input', $registerField).removeClass('error').removeData('previousValue');
+            $('label.error_branch', $registerField).remove();
+            $('input', $registerField).removeClass('error error_branch valid').removeAttr('aria-invalid aria-describedby').removeData('previousValue');
 
             // Set validation rules for the new field
             $registerField.find('input').rules('add', {
@@ -871,9 +875,6 @@ $('#branch_add_form .register-wrapper').each(function () {
                     maxlength: "Too long!"
                 }
             });
-
-            // Trigger validation for the new field
-            $registerField.find('input').valid();
         }
     });
 

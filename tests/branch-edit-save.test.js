@@ -177,3 +177,26 @@ test('large reference lists refresh once per picker and never simulate user chan
   assert.equal($('#time_zone option:selected').attr('data-timezone-name'), 'Asia/Calcutta');
   dom.window.close();
 });
+
+test('a late active-till response cannot replace another branch identity in the open editor', () => {
+  const {dom,w,$}=fixture();
+  try {
+    const app=w.PosnicPro;
+    let receive;
+    app.get=(_,done)=>{receive=done;};
+    app.local.set=()=>{};
+    app.settings.applyCountryFields=()=>{};
+    app.settings.loadSelectSettingState=()=>assert.fail('must not reset editor state');
+    method(w,settings,'viewSettings','resetEditButton')('session-branch');
+    Object.defineProperty($('#branchedit_new')[0],'offsetWidth',{value:800});
+    const initial=$('#setting_add').serialize();
+    // Stop at the first unrelated mail setting after the identity fields.
+    const boundary=new Error('mail settings');
+    const data={register:[],branch_name:'Active shop',store_email:'active@example.invalid',
+      store_telephone:'1111111111',store_address:'Active street',get smtp_username(){throw boundary;}};
+    assert.throws(()=>receive({type:'success',data}),err=>err===boundary);
+    assert.equal($('#setting_add').serialize(),initial);
+  } finally {
+    dom.window.close();
+  }
+});
