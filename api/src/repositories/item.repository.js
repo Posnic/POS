@@ -578,7 +578,12 @@ class ItemRepository extends BaseModel {
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
     const changes = [];
-    for (const { field, label, type } of TRACKED_FIELDS) {
+    // Imports replay a fixed field list. Only a reviewed tax-type change
+    // opts into the extra history entry and its retry key.
+    const fields = review?.trackTaxType
+      ? [...TRACKED_FIELDS, { field: 'tax_type', label: 'Tax type', type: 'text' }]
+      : TRACKED_FIELDS;
+    for (const { field, label, type } of fields) {
       if (newDoc[field] === undefined) continue; // not being set - not a change
       if (type === 'text') {
         const oldV = textVal(oldDoc[field]);
@@ -6488,6 +6493,19 @@ class ItemRepository extends BaseModel {
         set.tax_id = fields.tax_id;
         set.tax_name = fields.tax_name;
         set.tax_fields = fields.tax_fields;
+        if (fields.tax_type !== undefined) {
+          if (
+            !['inclusive', 'exclusive'].includes(fields.tax_type) ||
+            !['inclusive', 'exclusive'].includes(conditions.tax_type) ||
+            conditions.tax !== fields.tax ||
+            String(conditions.tax_id) !== String(fields.tax_id)
+          )
+            return {
+              status: false,
+              message: 'Check the current tax before changing the tax type.',
+            };
+          set.tax_type = fields.tax_type;
+        }
         set.tax_revision = revision;
       }
       if (fields.tax !== undefined) {
