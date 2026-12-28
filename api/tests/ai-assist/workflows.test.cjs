@@ -15570,7 +15570,19 @@ test('calendar receipt views and returns use outlet dates across midnight withou
   assert.deepEqual(await effects(),originalEffects);
 });
 
-test('timed receipt views keep the read-only operation after a day reply',async()=>{
+// These fixtures use +05:30 business days on a legacy outlet with no saved zone.
+// Configure the reporting fallback only, leaving the host clock and write rules alone.
+function useKolkataReportingDay(t){
+  const previous=process.env.DEFAULT_TIMEZONE;
+  t.after(()=>{
+    if(previous===undefined)delete process.env.DEFAULT_TIMEZONE;
+    else process.env.DEFAULT_TIMEZONE=previous;
+  });
+  process.env.DEFAULT_TIMEZONE='Asia/Kolkata';
+}
+
+test('timed receipt views keep the read-only operation after a day reply',async t=>{
+  useKolkataReportingDay(t);
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
   await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:zone}});
@@ -24309,7 +24321,8 @@ async function checkSavedBreakdown(report){
   }
 }
 
-test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async()=>{
+test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async t=>{
+  useKolkataReportingDay(t);
   await setMode('read');
   const sales=db.collection('sales');
   const bill=(iso,fields)=>({...scope,date:new Date(iso+'+05:30'),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,...fields});
@@ -24385,7 +24398,8 @@ test('discount trend reads checkout snapshots after partial return and full retu
   if(process.env.ASSIST_DISCOUNT_DAILY)fs.writeFileSync(process.env.ASSIST_DISCOUNT_DAILY.replace('.json','-native.json'),JSON.stringify({prompt,stages},null,2));
 });
 
-test('daily refunds use return dates, separate partial events and reject inconsistent ledgers',async()=>{
+test('daily refunds use return dates, separate partial events and reject inconsistent ledgers',async t=>{
+  useKolkataReportingDay(t);
   await setMode('read');
   const sales=db.collection('sales');
   const stamp=iso=>new Date(iso+'+05:30');
@@ -34453,7 +34467,8 @@ if(process.env.ASSIST_METRIC_WEB)for(const width of [320,768,1440])test('daily s
   fs.writeFileSync(path.join(dir,'Metric-source-'+width+'.json'),JSON.stringify({width,scope,before,after,prompt,reply,values,selected},null,2));
 });
 
-test('daily and hourly charts preserve recorded currency and reconcile with partial returns',async()=>{
+test('daily and hourly charts preserve recorded currency and reconcile with partial returns',async t=>{
+  useKolkataReportingDay(t);
   const sales=db.collection('sales');
   const rows=[
     ['2026-11-15T05:00Z','KWD',3,2.468],['2026-11-16T06:00Z','KWD',3,3.702,1.234],
