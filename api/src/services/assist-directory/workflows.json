@@ -23,7 +23,7 @@
     "excludeTerms": ["how many", "how much", "delete", "checkout", "last", "cancel"],
     "actionAccess": [["item", "write"]],
     "readOnlyGuide": "Ask someone with item write access to open the stock audit and check the SKU.",
-    "guide": "In Start stock audit, scan into Search product / SKU if the code matches the SKU.\nEnter the count in New stock. Scanning doesn’t increase it automatically."
+    "guide": "Scan a matching SKU in the audit search box.\nEnter New stock manually. Scans don’t add units."
   },
   {
     "page": "stocklogs",

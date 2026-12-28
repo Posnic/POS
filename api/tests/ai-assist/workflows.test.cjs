@@ -83687,7 +83687,7 @@ test('Stock audit directions separate counting, scanning and history from stock 
   for(const [question,match] of [
     [start,/Start stock audit.*\n.*New stock.*Review changes/],
     ['Where can we begin a stocktake?',/Start stock audit/],
-    [scan,/SKU.*\n.*New stock.*automatically/],
+    [scan,/SKU.*\n.*New stock.*don’t add units/],
     ['How do I use a barcode scanner during an inventory audit?',/SKU.*\n.*New stock/],
     [history,/Inventory logs.*\n.*item.*reference/],
     ['How do I find stock adjustment history?',/Inventory logs/]
