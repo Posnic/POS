@@ -8,8 +8,8 @@ const { allowed } = require('./ai-assist-operator');
 
 function parse(question) {
   const match =
-    /^(?:(?:please )?(?:find|show|list|get)(?: me)?\s+)?(?:all\s+)?(?:cancelled (?:sales? )?invoices?|canceled (?:sales? )?invoices?|(?:sales? )?invoices? (?:that were )?cancell?ed)(?:\s+(today|yesterday|(?:last|this) (?:week|month|year)))?(?:\s+page\s+([1-9]\d{0,5}))?[.!?]?$/i.exec(
-      question.trim()
+    /^(?:(?:please )?(?:(?:find|show|list|get)(?: me)?|which) )?(?:(?:all|every|the) )?(?:cancell?ed (?:sales? )?invoices?|(?:sales? )?invoices? (?:(?:that|which) )?(?:(?:were|was|have been|has been) )?cancell?ed)(?:\s+(today|yesterday|(?:last|this) (?:week|month|year)))?(?:\s+page\s+([1-9]\d{0,5}))?[.!?]?$/i.exec(
+      question.trim().replace(/\s+/g, ' ')
     );
   return match && { window: match[1]?.toLowerCase() || '', page: Number(match[2] || 1) };
 }

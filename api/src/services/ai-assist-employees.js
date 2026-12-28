@@ -318,7 +318,16 @@ async function currentDirectoryForHistory(req, preferences, rows) {
   }
 }
 
-async function salesPerformance(req, model, range, period, intent, question, selection) {
+async function salesPerformance(
+  req,
+  model,
+  range,
+  period,
+  intent,
+  question,
+  selection,
+  inheritedMetric
+) {
   const { licenseId, branchId } = req.tenantContext;
   const review = require('./ai-assist-reversal-review');
   if (review.supports(intent))
@@ -352,6 +361,7 @@ async function salesPerformance(req, model, range, period, intent, question, sel
       branch,
       home,
       selection,
+      inheritedMetric,
     });
   }
   const totals = await req.db

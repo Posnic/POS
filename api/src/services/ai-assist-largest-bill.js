@@ -1052,6 +1052,7 @@ async function read(
       (recent?.customerInvoices || phone) && hits.length !== 1 && !savedCustomer
         ? {
             invoice_retry: {
+              ...(recent?.profile && { profile: recent.profile }),
               ...(recent?.customerLimit && { customerLimit: recent.customerLimit }),
               branch: String(branchId),
               from: start?.toISOString() ?? null,

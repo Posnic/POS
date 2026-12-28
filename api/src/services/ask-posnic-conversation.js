@@ -465,6 +465,16 @@ function resolve(question, previous, { community = false } = {}) {
         period: allTimeOnly.test(phrase) ? 'all_time' : assistant.periodFrom(phrase),
       };
   }
+  if (
+    previous?.intent === 'distinct_buyers' &&
+    previous.scope?.buyerProduct &&
+    periodOnly.test(question.trim())
+  )
+    return {
+      intent: previous.intent,
+      period: assistant.periodFrom(question),
+      buyerScope: previous.scope,
+    };
   const visits = require('./ai-assist-customer-visits');
   if (
     previous?.scope?.from &&
