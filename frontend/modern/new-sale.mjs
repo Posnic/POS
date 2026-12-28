@@ -728,7 +728,14 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         const amounts=document.createElement('bdi');
         amounts.dir='ltr';
         amounts.className='reviewed-price-change';
-        amounts.textContent=money(previous)+' → '+money(current);
+        // A currency formatter may add RTL marks inside each value.
+        // Isolate them separately so the arrow always leads to the new total.
+        const amount=value=>{
+            const node=document.createElement('bdi');
+            node.textContent=money(value);
+            return node;
+        };
+        amounts.append(amount(previous),' → ',amount(current));
         status.replaceChildren(t('lang_hold_unpaid','No payment taken')+' · '+
             t('lang_total_title','Total')+' ',amounts,' · '+t('lang_ask_review_sale','Review sale'));
     }

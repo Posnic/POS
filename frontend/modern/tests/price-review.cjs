@@ -86,6 +86,10 @@ module.exports=async function priceReview(page,{db,origin}){
             await page.focus(payment);
         }finally{await session.detach();}
     }
+    assert.equal(await page.$eval('.reviewed-price-change',group=>{
+        const [before,after]=group.children;
+        return before.getBoundingClientRect().right < after.getBoundingClientRect().left;
+    }),true,'show the original amount to the left of the revised amount');
     await snap('changed-price');
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
