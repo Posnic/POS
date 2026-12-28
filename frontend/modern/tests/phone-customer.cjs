@@ -1,18 +1,22 @@
 const assert=require('node:assert/strict');
 
-module.exports=async(page,db,snap,desktop=false)=>{
+module.exports=async(page,db,snap,desktop=false,namesakes=process.argv.includes('--namesakes'))=>{
     assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
     assert.ok(branch?.license);
     const customers=db.collection('customers'),sales=db.collection('sales');
     const phone='2025550189';
     const scope={branch_id:branch._id,license:branch.license};
-    const record={...scope,name:'',phone,demo_pack:'training',status:'active'};
+    const name=namesakes?'Willow Lee':'';
+    const record={...scope,name,phone,demo_pack:'training',status:'active'};
     assert.equal(await customers.countDocuments({...scope,phone}),0);
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:12000});
     const press=key=>page.keyboard.press(key);
     const before=await sales.countDocuments(scope);
+    const other={...record,phone:'2025550148'};
+    if(namesakes)assert.equal(await customers.countDocuments({...scope,name}),0);
+    const first=namesakes && await customers.insertOne(other);
     const {insertedId}=await customers.insertOne(record);
     const linked={...scope,customer_id:{$in:[insertedId,String(insertedId)]}};
     let added=false,screen;
@@ -52,15 +56,26 @@ module.exports=async(page,db,snap,desktop=false)=>{
         const guest=await page.$eval(choose,el=>el.textContent);
         await page.click(choose);
         await wait(input);
-        await page.keyboard.sendCharacter(phone);
+        await page.keyboard.sendCharacter(name || phone);
         await wait('#customer-picker .customer-result');
-        assert.equal(await page.$eval('#customer-picker .customer-result',el=>el.innerText.trim()),phone);
+        if(namesakes){
+            const rows='#customer-picker .customer-result';
+            await page.waitForFunction(sel=>document.querySelectorAll(sel).length===2,{timeout:8000},rows);
+            await press('Enter');
+            assert.equal(await page.$eval('#customer-picker',el=>el.open),true);
+            await press('ArrowDown');
+            await press('ArrowDown');
+            assert.equal(await page.$eval(rows+':focus bdi:last-child',el=>el.textContent),phone);
+            await snap('cash-reopen');
+        }else assert.equal(await page.$eval('#customer-picker .customer-result',el=>el.innerText.trim()),phone);
         await press('Enter');
         await page.waitForSelector('#customer-picker',{hidden:true,timeout:5000});
         const selected=()=>page.$eval('#choose-customer',el=>[el.textContent,el.getAttribute('aria-label')]);
         const label=await selected();
-        console.log('Phone-only selection',JSON.stringify(label));
-        assert.equal(label[0],'\u2066•••• 0189\u2069');
+        if(namesakes){
+            await snap('cash-only');
+            assert.ok(label[0].includes(name));
+        }else assert.equal(label[0],'\u2066•••• 0189\u2069');
         await snap('keyboard-list');
         assert.equal(await page.$eval('#choose-customer',el=>el.previousElementSibling.value),String(insertedId));
         for(const text of label){
@@ -73,13 +88,17 @@ module.exports=async(page,db,snap,desktop=false)=>{
         await snap('review');
         const identity=await page.$eval('#cash p',el=>el.textContent);
         assert.ok(identity.includes('0189')&&!identity.includes('202555'));
-        assert.ok(identity.includes(await page.$eval('.customer-label',el=>el.textContent.trim())));
+        assert.ok(identity.includes(namesakes?name:await page.$eval('.customer-label',el=>el.textContent.trim())));
         if(screen){
             await screen.waitForFunction(()=>document.querySelector('footer').innerText.includes('40.00'),{polling:100,timeout:12000});
             const display=await screen.$eval('body',el=>el.innerText);
             assert.match(display,/Croissant/);
             assert.ok(!display.includes('0189')&&!display.includes('202555')&&!display.includes(String(insertedId)));
-            if(process.env.BOARD)await screen.screenshot({path:process.env.BOARD+'/buyer.png'});
+            if(process.env.BOARD){
+                // Chromium can suspend capture of an inactive headless tab.
+                await screen.bringToFront();
+                await screen.screenshot({path:process.env.BOARD+'/buyer.png'});
+            }
             await page.bringToFront();
             console.log('Separate browser display contains product and total without phone, suffix or ID');
         }
@@ -100,12 +119,12 @@ module.exports=async(page,db,snap,desktop=false)=>{
             assert.equal(await sales.countDocuments(scope),before+1);
             assert.equal(await sales.countDocuments(linked),1);
             const sale=await sales.findOne(linked);
-            assert.equal(sale.customer_name || '','');
+            assert.equal(sale.customer_name || '',name);
             assert.equal(sale.customer_phone || '','');
             assert.equal(sale.sales_total,40);
             assert.equal(sale.items.length,1);
-            assert.equal((await customers.findOne({_id:insertedId})).name,'');
-            console.log('Single synthetic sale linked by ID, original blank name retained, till reset');
+            assert.equal((await customers.findOne({_id:insertedId})).name,name);
+            console.log('Single synthetic sale linked by ID, original name retained, till reset');
         }
     }finally{
         if(screen && !screen.isClosed())await screen.close();
@@ -127,6 +146,7 @@ module.exports=async(page,db,snap,desktop=false)=>{
                 assert.equal(await sales.countDocuments(linked),0);
                 assert.equal((await customers.deleteOne({...record,_id:insertedId})).deletedCount,1);
                 assert.equal(await customers.countDocuments({_id:insertedId}),0);
+                if(namesakes)assert.equal((await customers.deleteOne({...other,_id:first.insertedId})).deletedCount,1);
                 console.log('Temporary customer fixture removed');
             }
         }

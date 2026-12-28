@@ -16,7 +16,7 @@ import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
 import { discountGuidance, lineDiscountText, lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
-import { mountCustomer } from './customer.mjs';
+import { customerPhoneCue, mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
@@ -274,17 +274,17 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         return picker.open;
     }}));
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
-    // The option text is the original name sent to checkout. Keep a
-    // phone-only customer's cashier label separate from the sale payload.
-    function customerOption(person) {
+    // Only the label is for the cashier. Option text remains the original
+    // customer name for checkout, holds and printed documents.
+    function customerOption(person, matches) {
         const option=new Option(person.name || '',person.id);
-        if (person.id && !option.text.trim()) {
-            const digits=Array.from(String(person.phone || '').replace(/[^\p{Decimal_Number}]/gu,''));
-            option.label=t('lang_customer','Customer');
-            if (digits.length>4) {
-                option.dataset.shortLabel='\u2066•••• '+digits.slice(-4).join('')+'\u2069';
-                option.label+=' · '+option.dataset.shortLabel;
+        if (person.id) {
+            const cue=customerPhoneCue(person,matches);
+            if (!option.text.trim()) {
+                option.label=t('lang_customer','Customer');
+                if (cue) option.dataset.shortLabel=cue;
             }
+            if (cue) option.label+=' · '+cue;
         }
         return option;
     }
@@ -481,13 +481,13 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             customerEntry=mountCustomer(root,{fields:customerFields,allowDeferred,create:createCustomer,on,picker,select,search:input,
                 current:()=>deferred,issue:()=>customerIssue,edit,t});
         }
-        function select(person) {
+        function select(person, matches) {
             if (customer.value!==person.id) points=undefined;
             customerIssue=undefined;
             deferred=person.draft;
             receiptPhone=person.receiptPhone;
             edit.hidden=!deferred;
-            const option=customerOption(person);
+            const option=customerOption(person,matches);
             customer.replaceChildren(option);
             trigger.textContent = option.dataset.shortLabel || customerLabel();
             trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + trigger.textContent);
@@ -600,7 +600,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                     if(page>1)rows.append(pageButton(t('lang_previous_page','Previous page'),page-1));
                     for(const c of matches){
                         const label=[c.name,c.phone].filter(Boolean).join(' · ');
-                        const row=button(label,'',()=>select(c));
+                        const row=button(label,'',()=>select(c,matches));
                         row.className='customer-result';
                         const name=document.createElement('bdi');
                         name.textContent=c.name;
