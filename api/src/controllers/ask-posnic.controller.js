@@ -479,7 +479,9 @@ async function reportChoices(req, preferences, payload, session) {
     const report = conversation.fallbackReport(label);
     if (!report) return true;
     if (!insights) return false;
-    if (report === 'low_stock') return allowed(req.user, 'item', 'read');
+    if (report === 'low_stock' || report === 'negative_stock')
+      return allowed(req.user, 'item', 'read');
+    if (report === 'cash_balance') return open && registers.allowed(req);
     if (!open) return false;
     if (report === 'sales') return financials;
     if (report === 'profit') return earnings.permitted(req.user, 'profit');
@@ -2604,7 +2606,9 @@ class AskPosnicController {
               ? directory.pageDirections(question, req.user, req.assistFeatureValues, approval)
               : product?.answer || (await directory.answer(req, question));
         const guide =
-          !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
+          !answer &&
+          req.assistAccess.cloud === false &&
+          (req.assistAccess.state === 'community' || unverifiedCloud)
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
                 question,
                 preferences.response_language,
@@ -2635,7 +2639,7 @@ class AskPosnicController {
               mobileReport?.guide || answer
             ));
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
-          if (guide) data.cloud_offer = 'signup';
+          if (guide && req.assistAccess.state === 'community') data.cloud_offer = 'signup';
           if (product?.tool) data.tool = product.tool;
           if (answer === directory.supportGuide) data.tool = 'support';
           await platform.saveMessage(
@@ -2935,7 +2939,7 @@ class AskPosnicController {
       const cashSales = require('../services/ai-assist-cash-sales');
       const creditSale = await cashSales.creditRequest(req, question);
       if (creditSale) return res.json({ type: 'success', data: creditSale });
-      if (req.assistAccess.cloud) {
+      if (req.assistAccess.cloud && !purchasing.budgetQuestion(question)) {
         const revised = await cashSales.reviseFromChat(req, question);
         if (revised) return res.json({ type: 'success', data: revised });
       }

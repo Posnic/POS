@@ -49797,6 +49797,67 @@ test('receipt lines preserve older field names, fractional quantities and saved 
   if(process.env.RECEIPT_LINES_PROOF)fs.writeFileSync(process.env.RECEIPT_LINES_PROOF,JSON.stringify({latest:lines,exported:page.rows[0].items,receiptTotal:page.rows[0].amount},null,2));
 });
 
+test('stock ambiguities offer relevant reports without claiming a movement or a cash adjustment',async t=>{
+  const users=db.collection('users');
+  const original=await users.findOneAndUpdate({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+  t.after(()=>users.updateOne({_id:owner},{$set:{access:original.access}}));
+  const restricted=await post('ask',{question:'What needs topping up?'},{bearer:staffToken});
+  assert.ok(!restricted.suggestions?.includes("Show today's cash balance"));
+  await item('SHORT',{available_quantity:-2});
+  const top=await ask('What do I need to top up?');
+  assert.match(top.answer,/stock.*cash/i);
+  assert.deepEqual(top.suggestions,['Show low stock',"Show today's cash balance"]);
+  const trend=await ask('Which items have gone negative?');
+  assert.match(trend.answer,/Inventory logs/);
+  assert.deepEqual(trend.suggestions,['Find products with negative inventory']);
+  for(const [r,n,intent] of [[top,0,'low_stock'],[top,1,'cash_balance'],[trend,0,'negative_stock']]){
+    const report=await post('ask',{question:r.suggestions[n],conversation_id:r.conversation_id});
+    assert.equal(report.intent,intent,report.answer);
+    assert.ok(!report.action&&!report.proposal);
+  }
+});
+
+test('unverified inventory access explains each balance without a signup offer or reported figures',async()=>{
+  cloud=false;subscriptionState='unknown';
+  await item('PRIVATE-ITEM',{available_quantity:-123});
+  for(const [question,expected] of [
+    ['Anything sold out?',/at 0 or below/],
+    ['Items with zero balance in stock',/exactly 0/],
+    ['Any stock in minus?',/below 0/],
+    ['Anything getting low?',/alert levels/],
+    ['How much is sitting on the shelves at cost?',/positive quantities.*purchase cost/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.match(r.answer,expected);
+    assert.doesNotMatch(r.answer,/PRIVATE-ITEM|123/);
+    assert.ok(!r.cloud_offer&&!r.presentation&&!r.proposal&&!r.action);
+  }
+});
+
+test('catalog balance wording distinguishes zero, negative, sold out and below minimum',async()=>{
+  for(const [sku,qty,extra] of [['DEBT',-0.5],['NONE',0],['LOW',1],['AT',2],['READY',5],['REMOTE',0,{branch_id:otherBranch}],['SERVICE',0,{track_inventory:false}]])
+    await item(sku,{available_quantity:qty,reorder_point:2,...extra});
+  const negative=['DEBT'],zero=['NONE'],empty=['DEBT','NONE'],below=[...empty,'LOW'];
+  for(const [intent,expected,questions] of [
+    ['zero_stock',zero,['items with zero balance in stock','do we have anything at zero stock?']],
+    ['negative_stock',negative,['anything showing minus stock?','which stock is below zero?','products with negative quantities','show products with stock less than 0','do we have any negative inventory?','any stock in minus?']],
+    ['out_of_stock',empty,['anything sold out?','what have we run out of?','what items have no stock left?','what is out of stock right now?',"show me products we don't have in stock",'what is completely sold out?']],
+    ['low_stock',below,['any items below minimum stock?']],
+    ['low_stock',[...below,'AT'],['anything getting low?','stock low list pls',"what's running out in my store?"]]
+  ])for(const question of questions){
+    const r=await ask(question);
+    assert.equal(r.intent,intent,question+' · '+r.answer);
+    assert.deepEqual(r.presentation.rows.map(row=>row[0]).sort(),expected.map(key=>'Drink '+key).sort(),question);
+    assert.ok(!r.proposal&&!r.action);
+  }
+  const snapshot=require('../../src/services/ai-assist-stock-snapshot');
+  for(const q of ['anything sold out last week','any items below minimum stock at North','products with negative quantities except Tea','which items have gone negative since yesterday','is Coke sold out','show products with stock less than 0.25','anything getting low in drinks']){
+    assert.equal(snapshot.quantityReport(q),undefined,q);
+    assert.equal(snapshot.snapshot(q),undefined,q);
+  }
+});
+
 test('negative inventory excludes sold-out items and preserves fractional stock in exports',async()=>{
   const auth={bearer:staffToken}, question='Find products with negative inventory.';
   const rice=await item('RICE',{available_quantity:'-0.375',track_inventory:'true'});
@@ -55753,6 +55814,7 @@ test('ranked customers reconcile currencies, lifetime spend, ties and outlet gra
 });
 
 test('customer spending changes reconcile calendar boundaries, segments and retention suggestions',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales'),customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   const end=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
@@ -61488,6 +61550,7 @@ test('inventory valuation reconciles exact decimal extensions and scoped exports
   assert.equal(filtered.pageHash,followup.pageHashes[0]);
   for(const capital of ['How much capital is tied up in current inventory?',
     'How much money do we have invested in our stock right now?',
+    'How much is sitting on the shelves at cost?',
     'How much is tied up in merchandise?']){
     const capitalReport=await ask(capital);
     assert.equal(capitalReport.intent,'stock_valuation',capital);
@@ -64284,6 +64347,28 @@ test('restocking from low stock keeps the budget, shows gaps and requires a fres
   assert.equal(saved[0].grand_total,240);
   assert.deepEqual(saved[0].items.map(x=>[x.item_name,x.qty_ordered]),[['Tea',4],['Milk',4]]);
   assert.deepEqual(await snapshot(),before);
+});
+
+test('spoken purchase planning keeps rupee suffixes, strict limits and supplier constraints distinct',async t=>{
+  await budgetFixture(t);
+  for (const [question,limit] of [
+    ['I only have 500rs for restocking what can I buy?',50000],
+    ['Can we replenish stock for under 500 rupees?',49999],
+    ['Make a restocking plan for INR 500',50000],
+    ['Which items can I reorder for 500rs?',50000],
+    ['What should I buy if I have 500 rupees?',50000],
+    ['What can we purchase for less than 130.40 Rs?',13039]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'purchase_budget',question+' '+r.answer);
+    assert.equal(r.scope.budget.limit,limit,question);
+    assert.ok(!r.action&&!r.proposal);
+  }
+  const budget=require('../../src/services/ai-assist-purchase-budget');
+  for (const q of ['Which items can I reorder for 500rs each?', 'What should I buy if I have 500 rupees for Tea?', 'What can I buy for 500rs and 40rs?', 'What can I buy for 500 packets?']){
+    assert.equal(budget.matches(q),false,q);
+  }
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
 test('purchase funding questions reconcile the full cost against the limit, not the proposed spend',async()=>{
