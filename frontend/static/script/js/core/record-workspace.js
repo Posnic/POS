@@ -59,7 +59,7 @@
         nav.className = 'record-tabs'; nav.setAttribute('role', 'tablist');
         var panels = names.map(function (name, index) {
             var panel = document.createElement('div');
-            panel.className = 'record-form-panel'; panel.id = form.id + '-section-' + index;
+            panel.className = 'record-form-panel'; panel.id = form.getAttribute('id') + '-section-' + index;
             panel.setAttribute('role', 'tabpanel');
             var button = document.createElement('button'); button.type = 'button';
             button.id = panel.id + '-tab'; button.setAttribute('role', 'tab');
