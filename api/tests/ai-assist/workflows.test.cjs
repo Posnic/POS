@@ -21385,6 +21385,7 @@ for (const scenario of [
 }
 
 test('sales calendar preserves leap day, long periods, currency groups and scope without filling gaps',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=Date.parse('2024-01-30T18:30:00Z');
   const bill=(offset,sales_total,extra={})=>({...scope,date:new Date(start+offset*86400000),
     sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',currencyCode:'INR',sales_total,...extra});
@@ -53866,6 +53867,17 @@ if (process.env.SUPPLIER_BROWSER_DIR || process.env.SETTLEMENT_PROOF) for(const 
   fs.writeFileSync(path.join(dir,prefix+'chat-browser.json'),JSON.stringify({events,csv,before,after,reply,refreshed,width,operator:String(owner)},null,2));
 });
 
+test('weekday sales manual steps explain the calculation without claiming a winner',async()=>{
+  cloud=false;subscriptionState='community';
+  const questions=["Which day of the week generates the highest sales?","Show sales by weekday","Which weekday has the highest revenue this month?","Compare weekday sales last month","What are sales by day of week?","Weekday sales this week"];
+  for(const question of questions){
+    const r=await ask(question);
+    assert.match(r.answer,/Open Sales History.*\nAdd up sales for each weekday/,question+' '+r.answer);
+    assert.equal(r.link,'#/sales');
+    assert.ok(!r.action&&!r.proposal&&!r.presentation);
+  }
+});
+
 test('weekday revenue and busy checkout hours distinguish recurring peaks from individual dates and receipt size',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
@@ -53877,13 +53889,19 @@ test('weekday revenue and busy checkout hours distinguish recurring peaks from i
     ...scope,date:new Date(date),sales_total,sale_process,items_total,payment_status,currencyCode:'INR',currencyDigits:2
   }));
   await sales.insertMany([...receipts,{...receipts[0],branch_id:new ObjectId()},{...receipts[1],license:new ObjectId()}]);
+  const {salesRequest}=require('../../src/services/ai-assist-employees');
+  assert.equal(salesRequest('Show sales by weekday'),null);
+  assert.equal(salesRequest('Show sales by cashier Weekday').name,'Weekday');
+  assert.equal((await ask('Show sales by weekday')).intent,'weekday_sales');
   const range=' from 2026-11-01 to 2026-11-30';
   const questions=['Which day of the week generates the highest sales?','What are my busiest business hours?'];
   const requests=questions.map(q=>q.slice(0,-1)+range+'?');
   const weekday=await ask(requests[0]);
   assert.equal(weekday.intent,'weekday_sales');
   assert.deepEqual(weekday.presentation.rows,[['Monday',80,2],['Tuesday',75,1],['Thursday',80,1],['Sunday',8,1]]);
-  assert.match(weekday.answer,/Monday, Thursday/);
+  assert.equal(weekday.answer,'Highest sales · Monday, Thursday (INR 80.00 each).\n1 to 30 Nov 2026');
+  assert.match(weekday.presentation.note,/Fully returned sales are excluded/);
+  assert.match(weekday.presentation.note,/Days without sales are omitted/);
   const hours=await ask(requests[1]);
   assert.equal(hours.intent,'busy_hours');
   assert.deepEqual(hours.presentation.rows,[['00:00',2],['08:00',2],['23:00',1]]);
@@ -53903,6 +53921,10 @@ test('weekday revenue and busy checkout hours distinguish recurring peaks from i
   const mixed=await ask(requests[0]),traffic=await ask(requests[1]);
   assert.equal(mixed.presentations.length,2);
   assert.equal(mixed.presentations[1].stats[0][1],'10.123');
+  assert.equal(mixed.answer.split('\n').length,2);
+  assert.match(mixed.answer,/INR 80\.00 each/);
+  assert.match(mixed.answer,/KWD 10\.123/);
+  assert.ok(mixed.presentations.every(p=>p.note.includes('1 to 30 Nov 2026')));
   assert.equal(traffic.presentation.stats[0][1],6);
   assert.equal(traffic.presentation.weekdayCounts[2][6],2);
   if(process.env.TRAFFIC_PROOF)fs.writeFileSync(process.env.TRAFFIC_PROOF,JSON.stringify({receipts,requests,weekday,hours,mixed,traffic},null,2));

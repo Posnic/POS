@@ -238,12 +238,37 @@ function answer(rows, interval, period, timezone, range, question) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
-  if (groups.size <= 1) return seriesAnswer(rows, interval, period, timezone, calendar);
-  const reports = [...groups.values()].map((series) =>
+  const single = groups.size <= 1;
+  const reports = (single ? [rows] : [...groups.values()]).map((series) =>
     seriesAnswer(series, interval, period, timezone, calendar)
   );
+  if (interval === 'weekday') {
+    const start = range?.start_date != null && moment.tz(range.start_date, timezone).locale('en');
+    const end = range?.end_date != null && moment.tz(range.end_date, timezone).locale('en');
+    const window =
+      !start || !end || !start.isValid() || !end.isValid()
+        ? String(period).replace(/_/g, ' ')
+        : start.isSame(end, 'day')
+          ? start.format('D MMM YYYY')
+          : start.format(
+              start.isSame(end, 'month') ? 'D' : start.isSame(end, 'year') ? 'D MMM' : 'D MMM YYYY'
+            ) +
+            ' to ' +
+            end.format('D MMM YYYY');
+    for (const report of reports)
+      report.presentation.note = window + ' (' + timezone + '). ' + report.presentation.note;
+    if (single) {
+      reports[0].answer = rows.length
+        ? reports[0].answer + '\n' + window
+        : 'No sales recorded · ' + window + '.';
+    }
+  }
+  if (single) return reports[0];
   return {
-    answer: reports.map((report) => report.presentation.title + ': ' + report.answer).join('\n'),
+    answer:
+      interval === 'weekday'
+        ? reports.map((report) => report.answer).join('\n')
+        : reports.map((report) => report.presentation.title + ': ' + report.answer).join('\n'),
     metrics: reports.flatMap((report) =>
       report.metrics.map((metric) => ({
         label: report.presentation.title + ' · ' + metric.label,
@@ -282,21 +307,22 @@ function seriesAnswer(rows, interval, period, timezone, calendar) {
     null
   );
   const notes =
-    high !== null
-      ? 'Highest sales · ' +
-        winners.join(', ') +
-        ' (' +
-        high.toFixed(digits) +
-        (currency ? ' ' + currency : '') +
-        (winners.length > 1 ? ' each' : '') +
-        '). Totals combine all occurrences of each weekday. Days without sales are omitted.'
-      : interval === 'hour'
-        ? 'Hours combine the same local hour across the selected period.'
-        : periods + ' without sales are omitted from the table.';
+    interval === 'hour'
+      ? 'Hours combine the same local hour across the selected period.'
+      : periods + ' without sales are omitted from the table.';
   return {
-    answer: rows.length
-      ? `${label} sales for ${String(period).replace(/_/g, ' ')} (${timezone}). ${interval === 'hour' ? `Busiest hour by transaction count: ${peak.label} (${peak.transactions}). ` : ''}${notes} Recorded totals follow the sales dashboard: completed and partially returned sales are included; fully returned sales are excluded.`
-      : `No sales were recorded for ${String(period).replace(/_/g, ' ')}.`,
+    answer:
+      high !== null
+        ? 'Highest sales · ' +
+          winners.join(', ') +
+          ' (' +
+          (currency ? currency + ' ' : '') +
+          high.toFixed(digits) +
+          (winners.length > 1 ? ' each' : '') +
+          ').'
+        : rows.length
+          ? `${label} sales for ${String(period).replace(/_/g, ' ')} (${timezone}). ${interval === 'hour' ? `Busiest hour by transaction count: ${peak.label} (${peak.transactions}). ` : ''}${notes} Recorded totals follow the sales dashboard: completed and partially returned sales are included; fully returned sales are excluded.`
+          : `No sales were recorded for ${String(period).replace(/_/g, ' ')}.`,
     metrics: [
       { label: 'Sales', value: total.toFixed(digits) },
       { label: 'Transactions', value: transactions },
@@ -308,6 +334,11 @@ function seriesAnswer(rows, interval, period, timezone, calendar) {
     presentation: {
       version: 1,
       title: label + ' sales' + (currency ? ' · ' + currency : ''),
+      ...(interval === 'weekday'
+        ? {
+            note: 'Totals combine each weekday across the period. Days without sales are omitted. Completed and partially returned sales are included. Fully returned sales are excluded.',
+          }
+        : {}),
       columns: [axis, amountLabel, 'Transactions'],
       rows: rows.map((row) => [row.label, row.amount, row.transactions]),
       ...(rows.length > 31 ? { paginate: true } : {}),

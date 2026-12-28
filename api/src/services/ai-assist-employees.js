@@ -83,6 +83,12 @@ function salesRequest(question) {
     )
     .replace(/\s+/g, ' ')
     .trim();
+  if (
+    /\bsales by (?:weekdays?|days?[ -]of[ -](?:the[ -])?week)(?:$| (?:from|between|on) \d{4}-)/i.test(
+      text
+    )
+  )
+    return null;
   const sales = String.raw`(?:(?:cash|(?:credit[ -]|debit[ -])?card|upi)\s+)?sales`;
   const pattern = new RegExp(
     `^(?:(?:how much (?:in ${sales} )?did |how much ${sales} did )(.+?) (?:make|sell|record)(?: (?:in )?${sales})?|(.+?) (?:made|mades|makes|recorded) ${sales}(?: how much)?|(?:show (?:me )?)?(?:total )?${sales} (?:by|made by|recorded by|for (?:employee|cashier)) (.+?)|(.+?)[’']s ${sales})$`,
