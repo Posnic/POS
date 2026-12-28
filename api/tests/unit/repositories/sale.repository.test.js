@@ -164,6 +164,30 @@ describe('wallet settlement', () => {
     expect(customers.updateOne).not.toHaveBeenCalled();
   });
 
+  test.each(['missing', 'duplicate', 'wrong amount', 'different customer'])(
+    'refuses settlement if the previous wallet debit is %s', async problem => {
+      const customers = { findOne: async () => ({ _id: FAKE_CUSTOMER, balance: 3 }), updateOne: jest.fn() };
+      const branches = { findOne: async () => ({ currency: 'INR' }) };
+      const sales = { findOne: async () => ({
+        _id: FAKE_ID, customer_id: FAKE_CUSTOMER, payment_status: 'Partialy Paid', sale_process: 'Add',
+        currencyCode: 'INR', currencyDigits: 2, partial_balance: 2, wallet_amount: 2, payment_pending: 3,
+      }), updateOne: jest.fn() };
+      const entry = { _id: FAKE_ITEM, type: 'out', amount: problem === 'wrong amount' ? 1 : 2,
+        customer_id: problem === 'different customer' ? FAKE_ITEM : FAKE_CUSTOMER };
+      const entries = problem === 'missing' ? [] : problem === 'duplicate' ? [entry, entry] : [entry];
+      const transaction = { find: () => ({ limit: () => ({ toArray: async () => entries }) }), updateOne: jest.fn() };
+      BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers, branches })[name] });
+      const result = await salesRepository.salesPaymentCloseModel({
+        id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
+        sales: [{ id: FAKE_ID, amount: 3, paidamount: 2 }],
+      });
+      expect(result.message).toBe('order_changed');
+      expect(sales.updateOne).not.toHaveBeenCalled();
+      expect(transaction.updateOne).not.toHaveBeenCalled();
+      expect(customers.updateOne).not.toHaveBeenCalled();
+    }
+  );
+
   test('a failed writer releases its wallet without delaying another customer', async () => {
     const { withWalletWrite } = require('../../../src/helpers/customer-wallet');
     const events = [];

@@ -204,7 +204,13 @@ const enrichSaleContext = async (context = {}) => {
  * @param {String} process - 'Add' | 'Edit' | 'Hold' | 'KOT'
  * @param {Object} context - { branchId, licenseId, userId, userName, ... }
  */
-const processSale = async (
+const processSale = (data, id, process, context, options) => {
+  const submit = () => processSaleWithWalletAccess(data, id, process, context, options);
+  if (String(data?.wallet_check) !== 'true' || options?.preview) return submit();
+  return require('../helpers/customer-wallet').withWalletWrite(context?.licenseId, data.customer_id, submit);
+};
+
+const processSaleWithWalletAccess = async (
   data,
   id = '',
   process = 'Add',
@@ -1919,6 +1925,20 @@ const processSale = async (
       saleProcess = 'KOT';
     }
 
+    let walletPlan;
+    if (String(data.wallet_check) === 'true' && process !== 'Hold') {
+      if (partialCheck && paymentStatus !== 'Unpaid' && (!id || existingSale)) {
+        walletPlan = await require('../helpers/customer-wallet').checkoutWallet(await BaseModel.getDb(), {
+          license: licenseId, branchId, customerId: data.customer_id, displayed: data.customer_current_balance,
+          currency: currencyPolicy, sale: existingSale, total: finalSaleTotAmount, paid: partialBalance,
+        });
+      }
+      if (!walletPlan) return {
+        status: false, data: missingItemOutcome, code: 'WALLET_REVIEW_REQUIRED',
+        message: 'Check the wallet balance and currency before continuing.',
+      };
+    }
+
     if (quickDocument && (paymentStatus !== 'Paid' || paidAmount !== submittedPayload.sales_total))
       return { status: false, data: missingItemOutcome, message: 'Review payment in checkout.' };
 
@@ -2046,7 +2066,7 @@ const processSale = async (
       printing_address: context.printingAddress || '',
       sales_id: prefixId,
       billing_transaction_id: data.billing_transaction_id || undefined,
-      wallet_amount: 0.0,
+      wallet_amount: walletPlan?.amount ?? 0,
       created_date: mongo_date,
       // PHP stores username/email in created_by; mirror that while
       // keeping the ObjectId in created_by_id for internal usage.
@@ -2102,6 +2122,7 @@ const processSale = async (
     // Update block: mirror PHP $updateData field order and contents as much as possible.
     const updateData = {
       // Core PHP ordering
+      ...(id && walletPlan ? { wallet_amount: walletPlan.amount } : {}),
       date: mongo_date,
       sale_process: saleProcess,
       ...restaurantTime,
@@ -3138,148 +3159,49 @@ const processSale = async (
       });
     }
 
-    // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
-    // Create/Update transaction collection record for partial payment customers
-    if (partialCheck && String(partialCheck) === 'true') {
+    // A parked order has no tender. For a committed partial payment use
+    // only the debit verified before posting, including on bill edits.
+    if (process !== 'Hold' && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
-      const transactionCollection = db.collection('transaction');
-
-      // Common transaction data (PHP $commonTransactionData)
-      const commonTransactionData = {
-        updated_date: mongo_date,
-        customer_id: new ObjectId(data.customer_id),
-        customer_name: (data.customer_name || '').trim(),
-        transaction_image: 'category.svg',
-        license: licenseId,
-        branch_id: branchId,
+      const transactions = db.collection('transaction');
+      const key = {
+        sale_id: saleId, customer_id: new ObjectId(data.customer_id),
+        license: licenseId, branch_id: branchId,
       };
-
-      if (id === '') {
-        // ADD: Insert new transaction record (PHP lines 822-876)
-        let transactionInsertData = {};
-        const walletCheck = data.wallet_check === 'true' || data.wallet_check === true;
-        const customerCurrentBalance = parseFloat(data.customer_current_balance || 0);
-
-        if (walletCheck && customerCurrentBalance >= finalSaleTotAmount) {
-          // Customer wallet covers full sale amount
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: finalSaleTotAmount,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale wallet',
-          };
-
-          // Update sale wallet_amount
-          await salesRepository.updateWalletAmount(saleId, finalSaleTotAmount);
-        } else if (walletCheck && customerCurrentBalance < finalSaleTotAmount) {
-          // Customer wallet partially covers sale amount
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: customerCurrentBalance,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale',
-          };
-
-          // Update sale wallet_amount
-          await salesRepository.updateWalletAmount(saleId, customerCurrentBalance);
+      const debit = {
+        ...(walletPlan ? { ...walletPlan.outlet, wallet_unit_v1: true } : {}),
+        amount: walletPlan?.amount ?? 0,
+        type: 'out', updated_date: mongo_date,
+        pending: finalSaleTotAmount - partialBalance,
+        sale_total: finalSaleTotAmount,
+        description: id ? 'Edit sale' :
+          walletPlan?.amount === finalSaleTotAmount ? 'Add sale wallet' : 'Add sale',
+      };
+      const review = {
+        status: false, stockUncertain: true, savedNumber: salePrefixedId,
+        message: 'Sale saved. Check wallet history before continuing. Do not take payment again.',
+      };
+      try {
+        if (!id) {
+          await transactions.insertOne({
+            ...key, ...debit, customer_name: (data.customer_name || '').trim(), transaction_image: 'category.svg',
+          });
         } else {
-          // No wallet usage
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: 0.0,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale',
-          };
+          const updated = await transactions.updateOne(
+            walletPlan ? { ...key, _id: walletPlan.entryId, amount: walletPlan.previous } : key,
+            { $set: debit }
+          );
+          if (walletPlan && updated.matchedCount !== 1) return review;
         }
-
-        const transactionCollectionData = { ...commonTransactionData, ...transactionInsertData };
-        await transactionCollection.insertOne(transactionCollectionData);
-
-        console.log('[SALES TRANSACTION] Created transaction record for partial payment:', {
-          sale_id: saleId,
-          customer_id: data.customer_id,
-          amount: transactionInsertData.amount,
-          pending: transactionInsertData.pending,
-        });
-      } else {
-        // EDIT: Update existing transaction record (PHP lines 877-934)
-        const existingTransaction = await transactionCollection.findOne({
-          sale_id: saleId,
-        });
-
-        const walletCheck = data.wallet_check === 'true' || data.wallet_check === true;
-        const customerCurrentBalance = parseFloat(data.customer_current_balance || 0);
-
-        if (walletCheck && customerCurrentBalance >= finalSaleTotAmount) {
-          // Customer wallet covers full sale amount
-          await transactionCollection.updateOne(
-            {
-              sale_id: saleId,
-              customer_id: new ObjectId(data.customer_id),
-            },
-            {
-              $set: {
-                amount: finalSaleTotAmount,
-                type: 'out',
-                updated_date: mongo_date,
-                pending: finalSaleTotAmount - partialBalance,
-                sale_total: finalSaleTotAmount,
-                description: 'Edit sale',
-              },
-            }
-          );
-
-          await salesRepository.updateWalletAmount(saleId, finalSaleTotAmount);
-        } else if (walletCheck && customerCurrentBalance < finalSaleTotAmount) {
-          // Customer wallet partially covers sale amount
-          await transactionCollection.updateOne(
-            {
-              sale_id: saleId,
-              customer_id: new ObjectId(data.customer_id),
-            },
-            {
-              $set: {
-                amount: customerCurrentBalance,
-                type: 'out',
-                updated_date: mongo_date,
-                pending: finalSaleTotAmount - partialBalance,
-                sale_total: finalSaleTotAmount,
-                description: 'Edit sale',
-              },
-            }
-          );
-
-          await salesRepository.updateWalletAmount(saleId, customerCurrentBalance);
-        } else {
-          // No wallet usage
-          await transactionCollection.updateOne(
-            {
-              sale_id: saleId,
-              customer_id: new ObjectId(data.customer_id),
-            },
-            {
-              $set: {
-                amount: 0.0,
-                type: 'out',
-                updated_date: mongo_date,
-                pending: finalSaleTotAmount - partialBalance,
-                sale_total: finalSaleTotAmount,
-                description: 'Edit sale',
-              },
-            }
-          );
+        if (walletPlan) {
+          const posted = await db.collection('customers').updateOne(walletPlan.filter,
+            { $set: { balance: walletPlan.remaining, updated_date: new Date() } });
+          if (posted.matchedCount !== 1) return review;
+          customer.balance = walletPlan.remaining;
         }
-
-        console.log('[SALES TRANSACTION] Updated transaction record for partial payment:', {
-          sale_id: saleId,
-          customer_id: data.customer_id,
-        });
+      } catch (error) {
+        if (walletPlan) return review;
+        throw error;
       }
     }
 

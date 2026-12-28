@@ -1,7 +1,7 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
-const { walletBillCurrency, walletMismatch, walletSnapshot } = require('../../../src/helpers/customer-wallet');
+const { walletBillCurrency, walletMismatch, walletSnapshot, settlementForRemoval } = require('../../../src/helpers/customer-wallet');
 
 const customer = new ObjectId();
 const license = new ObjectId();
@@ -71,4 +71,19 @@ test.each([
   const outlet = { currencyCode: 'INR', currencySymbol: '₹', currencyDigits: 2 };
   expect(walletBillCurrency(bill, outlet).currencyChanged).toBe(changed);
   expect(walletBillCurrency(bill, null).currencyChanged).toBe(true);
+});
+
+test('a two-step wallet reversal requires the exact cumulative debit and identity', async () => {
+  const at = new Date();
+  const entry = { _id: new ObjectId(), type: 'out', amount: 5, updated_date: at };
+  const sale = { _id: new ObjectId(), customer_id: customer, branch_id: branch, license,
+    wallet_amount: 5, wallet_settlement: { at, amount: 3, total_debit: 5, debit_id: entry._id } };
+  const tx = { find: () => ({ limit: () => ({ toArray: async () => [entry] }) }) };
+  const db = { collection: name => name === 'transaction' ? tx : { findOne: async () => ({ balance: 0 }) } };
+  expect(await settlementForRemoval(db, sale)).toBe(entry);
+  entry.amount = 3;
+  await expect(settlementForRemoval(db, sale)).rejects.toMatchObject({ statusCode: 409 });
+  entry.amount = 5;
+  entry._id = new ObjectId();
+  await expect(settlementForRemoval(db, sale)).rejects.toMatchObject({ statusCode: 409 });
 });

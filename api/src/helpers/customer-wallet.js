@@ -157,6 +157,45 @@ function walletBillCurrency(bill, outlet) {
     currencySymbol: symbol, currencyChanged };
 }
 
+// Direct checkout and later bill settlement use the same branch ledger.
+// The amount displayed by the till is a freshness check, never a grant.
+async function checkoutWallet(db, { license, branchId, customerId, displayed, currency, sale, total, paid }) {
+  if (!ObjectId.isValid(String(customerId)) || !Number.isFinite(total) || total <= 0 ||
+      !Number.isFinite(paid) || paid <= 0) return null;
+  const outlet = await walletCurrency(db.collection('branches'), branchId, license);
+  if (!outlet || !(outlet.currencyCode || outlet.currencySymbol) ||
+      walletBillCurrency(currency, outlet).currencyChanged ||
+      (sale && walletBillCurrency(sale, outlet).currencyChanged)) return null;
+  const key = { _id: new ObjectId(customerId), license, is_deleted: { $ne: true } };
+  const customer = await db.collection('customers').findOne(key, {
+    projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 },
+  });
+  const ledger = db.collection('transaction');
+  if (!customer || await walletMismatch(customer, ledger, license) ||
+      await walletUnitConflict(ledger, customerId, license, branchId, outlet)) return null;
+  const money = require('../utils/currency');
+  const available = (await walletSnapshot(ledger, customerId, license, branchId)).balance;
+  const units = money.toMinor(available, outlet);
+  if (!Number.isFinite(customer.balance) || units <= 0 ||
+      money.fromMinor(units, outlet) !== Number(displayed) ||
+      money.toMinor(customer.balance, outlet) !== units) return null;
+  const amount = Math.min(units, money.toMinor(total, outlet));
+  if (amount <= 0 || amount > money.toMinor(paid, outlet)) return null;
+  // An edit replaces a pre-existing debit. Do not create a second one or
+  // silently transfer it to another customer.
+  let previous = 0, entryId;
+  if (sale) {
+    const entry = await ledger.findOne({ sale_id: sale._id, license, branch_id: branchId,
+      customer_id: key._id, type: 'out' });
+    if (!entry || entry.amount !== (sale.wallet_amount ?? 0) || entry.amount < 0) return null;
+    entryId = entry._id;
+    previous = money.toMinor(entry.amount, outlet);
+  }
+  return { outlet, entryId, previous: money.fromMinor(previous, outlet), amount: money.fromMinor(amount, outlet),
+    filter: { ...key, balance: customer.balance },
+    remaining: money.fromMinor(units + previous - amount, outlet) };
+}
+
 // Settlement debits may share the sale's _id. Retain the original entry
 // inside the sale backup, never as a competing recycle_bin document.
 async function settlementForRemoval(db, sale) {
@@ -167,7 +206,10 @@ async function settlementForRemoval(db, sale) {
   const scope = { license, branch_id, customer_id, sale_id: sale._id };
   const entries = await ledger.find(scope).limit(2).toArray();
   const entry = entries[0];
-  if (entries.length !== 1 || entry.type !== 'out' || entry.amount !== wallet_settlement.amount ||
+  const total = wallet_settlement.total_debit ?? wallet_settlement.amount;
+  if (wallet_settlement.total_debit != null && (total !== sale.wallet_amount ||
+      total < wallet_settlement.amount || String(entry?._id) !== String(wallet_settlement.debit_id))) throw conflict();
+  if (entries.length !== 1 || entry.type !== 'out' || entry.amount !== total ||
       !(entry.updated_date instanceof Date) || +entry.updated_date !== +wallet_settlement.at) throw conflict();
   const owner = await db.collection('customers').findOne({ _id: customer_id, license, is_deleted: { $ne: true } });
   if (!owner || await walletMismatch(owner, ledger, license)) throw conflict();
@@ -195,4 +237,4 @@ async function reverseSettlement(db, sale, entry) {
   });
 }
 
-module.exports = { walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };
+module.exports = { checkoutWallet, walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

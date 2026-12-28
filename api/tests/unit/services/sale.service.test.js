@@ -2988,7 +2988,73 @@ describe('SalesService', () => {
       expect(BaseModel.getDb).toHaveBeenCalled();
     });
 
+    function walletFixture({ balance = 300, conflict = false, currency = 'INR' } = {}) {
+      const customers = {
+        findOne: jest.fn().mockResolvedValue({ balance }),
+        updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      };
+      const transaction = {
+        findOne: jest.fn().mockResolvedValue(conflict ? { _id: BRANCH_ID } : null),
+        aggregate: () => ({ toArray: async () => [{ balance }] }),
+        insertOne: jest.fn().mockResolvedValue({}),
+      };
+      const branches = { findOne: async () => ({ currency }) };
+      BaseModel.getDb.mockResolvedValue({ collection: name => ({ customers, transaction, branches })[name] });
+      return { transaction, customers };
+    }
+
+    test.each([
+      ['incompatible deposit', { conflict: true }],
+      ['changed outlet', { currency: 'USD' }],
+      ['stale balance', { balance: 100 }],
+      ['empty wallet', { balance: 0 }],
+    ])('refuses %s before posting the sale, stock or debit', async (_, fixture) => {
+      const { transaction, customers } = walletFixture(fixture);
+      const result = await salesService.processSale(makeSaleData({
+        partial_check: 'true', partial_balance: '200', wallet_check: 'true', customer_current_balance: '300',
+      }), '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
+      expect(result.status).toBe(false);
+      expect(salesRepository.createSaleUnique).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(transaction.insertOne).not.toHaveBeenCalled();
+      expect(customers.updateOne).not.toHaveBeenCalled();
+    });
+
+    test('a partial wallet debit preserves the remaining amount due', async () => {
+      const { transaction } = walletFixture({ balance: 70 });
+      const result = await salesService.processSale(makeSaleData({
+        partial_check: 'true', partial_balance: '70', wallet_check: true, customer_current_balance: '70',
+      }), '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
+      expect(result.data.customer_balance).toBe(0);
+      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({ wallet_amount: 70, payment_pending: 130 });
+      expect(transaction.insertOne).toHaveBeenCalledWith(expect.objectContaining({ amount: 70, pending: 130 }));
+    });
+
+    test.each(['entry', 'balance'])('a failed %s posting after save warns against repeating payment', async failure => {
+      const { transaction, customers } = walletFixture();
+      if (failure === 'entry') transaction.insertOne.mockRejectedValueOnce(new Error('offline'));
+      else customers.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+      const result = await salesService.processSale(makeSaleData({
+        partial_check: 'true', partial_balance: '200', wallet_check: 'true', customer_current_balance: '300',
+      }), '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
+      expect(result).toMatchObject({ status: false, stockUncertain: true, message: expect.stringContaining('Do not take payment again') });
+      expect(salesRepository.create).toHaveBeenCalledTimes(1);
+      expect(transaction.insertOne).toHaveBeenCalledTimes(1);
+      if (failure === 'entry') expect(customers.updateOne).not.toHaveBeenCalled();
+    });
+
+    test('holding a basket never spends a selected wallet', async () => {
+      const { transaction, customers } = walletFixture();
+      const result = await salesService.processSale(makeSaleData({
+        partial_check: 'true', partial_balance: '200', wallet_check: 'true', customer_current_balance: '300',
+      }), '', 'Hold', makeContext({ branchSettings: { currency: 'INR' } }));
+      expect(result.status).toBe(true);
+      expect(transaction.insertOne).not.toHaveBeenCalled();
+      expect(customers.updateOne).not.toHaveBeenCalled();
+    });
+
     test('uses wallet when wallet_check=true and balance covers full amount', async () => {
+      const { transaction, customers } = walletFixture();
       const data = makeSaleData({
         partial_check: 'true',
         partial_balance: '200',
@@ -2996,9 +3062,15 @@ describe('SalesService', () => {
         wallet_check: 'true',
         customer_current_balance: '300',
       });
-      const result = await salesService.processSale(data, '', 'Add', makeContext());
+      const result = await salesService.processSale(data, '', 'Add', makeContext({ branchSettings: { currency: 'INR' } }));
       expect(result.status).toBe(true);
-      expect(salesRepository.updateWalletAmount).toHaveBeenCalled();
+      expect(salesRepository.create.mock.calls[0][0].wallet_amount).toBe(200);
+      expect(result.data.customer_balance).toBe(100);
+      expect(transaction.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+        currencyCode: 'INR', currencyDigits: 2, amount: 200, type: 'out',
+      }));
+      expect(customers.updateOne).toHaveBeenCalledWith(expect.objectContaining({ balance: 300 }),
+        expect.objectContaining({ $set: expect.objectContaining({ balance: 100 }) }));
     });
   });
 

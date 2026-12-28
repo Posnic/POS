@@ -8010,7 +8010,19 @@ class SalesRepository {
           required += due;
           if (!Number.isSafeInteger(required)) throw new Error('order_changed');
           const wallet = money.toMinor(saleDetails.wallet_amount ?? 0, currency);
-          plans.push({ saleDetails, saleQuery, currency, amount, paid, due, wallet });
+          if (wallet < 0 || wallet > paid || !Number.isSafeInteger(wallet + due)) throw new Error('order_changed');
+          let priorDebit;
+          if (wallet > 0) {
+            const entries = await transactionCollection.find({
+              sale_id: saleDetails._id, license, branch_id: saleDetails.branch_id,
+            }, { projection: { customer_id: 1, amount: 1, type: 1 } }).limit(2).toArray();
+            const [entry] = entries;
+            if (entries.length !== 1 || entry.type !== 'out' ||
+                String(entry.customer_id) !== String(saleDetails.customer_id) ||
+                entry.amount !== money.fromMinor(wallet, currency)) throw new Error('order_changed');
+            priorDebit = entry._id;
+          }
+          plans.push({ saleDetails, saleQuery, currency, amount, paid, due, wallet, priorDebit });
         } else if (settlement) {
           if (settlement.amount !== amount) throw new Error('order_changed');
           plans.push({ saleDetails, saleQuery, currency, amount, settlement });
@@ -8031,7 +8043,11 @@ class SalesRepository {
         const { saleDetails, saleQuery, currency, amount, paid, due, wallet } = plan;
         let settlement = plan.settlement;
         if (!settlement) {
-          settlement = { amount, at: new Date() };
+          // The submitted amount identifies this retry. The linked ledger
+          // row represents the entire bill, including any earlier wallet use.
+          settlement = { amount, at: new Date(), ...(plan.priorDebit ? {
+            debit_id: plan.priorDebit, total_debit: money.fromMinor(wallet + due, currency),
+          } : {}) };
           const changed = await saleCollection.updateOne(
             {
               ...saleQuery,
@@ -8105,10 +8121,12 @@ class SalesRepository {
         const own = await transactionCollection.findOne(transactionFilter, {
           projection: { _id: 1 },
         });
-        const debitKey = { ...transactionFilter, _id: own?._id ?? saleDetails._id };
+        if (settlement.debit_id && own && String(own._id) !== String(settlement.debit_id))
+          throw new Error('order_changed');
+        const debitKey = { ...transactionFilter, _id: settlement.debit_id ?? own?._id ?? saleDetails._id };
         const debit = {
           description: 'Edit sale',
-          amount: settlement.amount,
+          amount: settlement.total_debit ?? settlement.amount,
           type: 'out',
           pending: 0,
           updated_date: settlement.at,

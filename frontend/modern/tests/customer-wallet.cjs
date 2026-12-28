@@ -446,6 +446,23 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.ok(await page.$(csvButton + '[hidden]'));
     assert.equal(await page.$(view), null);
     await captureHistory('wallet-unit');
+    const sku = await db.collection('items').findOne({ ...scope, name: 'Croissant' });
+    assert.ok(sku);
+    const buyer = { ...scope, customer_id: next.insertedId };
+    const before = await db.collection('sales').countDocuments(buyer);
+    const response = await page.evaluate(payload => new Promise(resolve => {
+      PosnicPro.request({ method: 'POST', url: 'sales', quietStatuses: [400, 409], data: JSON.stringify(payload) },
+        result => resolve({ message: result.message }), xhr => resolve({ status: xhr.status, message: xhr.responseJSON?.message }));
+    }), {
+      customer_id: String(next.insertedId), customer_current_balance: '7', partial_check: 'true',
+      wallet_check: 'true', partial_balance: '7', payment_mode: 'Cash', sales_total: sku.selling_price,
+      items: [{ item_id: String(sku._id), item_quantity: '1', item_price_total: String(sku.selling_price) }],
+    });
+    assert.match(response.message || '', /check the wallet balance and currency/i);
+    assert.equal(await db.collection('sales').countDocuments(buyer), before);
+    assert.equal(await deposits.countDocuments(buyer), 1);
+    assert.equal((await db.collection('items').findOne({ _id: sku._id })).available_quantity, sku.available_quantity);
+    console.log('STATE direct checkout refused incompatible wallet, no bill, debit or stock change');
   } finally {
     await deposits.updateOne(originalEntry, { $set: { currencyCode: 'INR' } });
   }
@@ -826,4 +843,60 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   console.log(
     'STATE close by keyboard, reopen unlocked Save, same wallet retained 2, different wallet cleared',
   );
+  // Only the disposable browser fixture allows a stock-changing sale.
+  if (process.argv.includes('--wallet-checkout')) {
+    const item = await db.collection('items').findOne({ ...scope, name: 'Croissant' });
+    assert.ok(item.selling_price > 2);
+    const team = branch.sales_team_enable && await db.collection('settings').findOne({ ...scope, kind: 'sales_team' });
+    const seller = team?.people?.find(person => person.active);
+    if (team?.mode === 'required') assert.ok(seller?.code);
+    const payload = {
+      ...(seller && { salesperson_code: seller.code }),
+      idempotencyKey: require('node:crypto').randomUUID(),
+      customer_id: String(walletId), customer_current_balance: '2', partial_check: 'true',
+      wallet_check: 'true', partial_balance: '2', payment_mode: 'Cash', sales_total: item.selling_price,
+      items: [{ item_id: String(item._id), item_quantity: '1', item_price_total: String(item.selling_price) }],
+    };
+    const submit = () => page.evaluate(data => new Promise(resolve => {
+      PosnicPro.request({ method: 'POST', url: 'sales', data: JSON.stringify(data) },
+        result => resolve({ ok: result.type === 'success', message: result.message }),
+        xhr => resolve({ ok: false, message: xhr.responseJSON?.message }));
+    }), payload);
+    const accepted = await submit();
+    assert.ok(accepted.ok, accepted.message);
+    const replay = await submit();
+    assert.ok(replay.ok, replay.message);
+    const bills = await sales.find({ ...scope, customer_id: walletId, _id: { $ne: billId } }).toArray();
+    assert.equal(bills.length, 1);
+    if (seller) assert.equal(bills[0].salesperson_credit.code, seller.code);
+    assert.equal(bills[0].wallet_amount, 2);
+    assert.equal(bills[0].payment_pending, item.selling_price - 2);
+    assert.equal((await customers.findOne({ _id: walletId })).balance, 0);
+    const withdrawals = await ledger.find({ ...scope, sale_id: bills[0]._id }).toArray();
+    assert.equal(withdrawals.length, 1);
+    assert.equal(withdrawals[0].amount, 2);
+    assert.equal(withdrawals[0].currencyCode, 'INR');
+    assert.equal((await db.collection('items').findOne({ _id: item._id })).available_quantity, item.available_quantity - 1);
+    console.log('STATE wallet checkout replay, one bill, one debit, balance zero and one stock movement');
+    const post = (url, data) => page.evaluate((url, data) => new Promise(resolve => {
+      PosnicPro.request({ method: 'POST', url, data: JSON.stringify(data) },
+        response => resolve(response.type), xhr => resolve(xhr.status));
+    }), url, data);
+    const rest = bills[0].payment_pending;
+    assert.equal(await post('customers/transaction', { id: String(walletId), amount: rest, type: 'in' }), 'success');
+    for (const attempt of ['settlement', 'retry']) {
+      assert.equal(await post('sales/salesPaymentClose', {
+        id: String(walletId), sales: [{ id: String(bills[0]._id), amount: rest, paidamount: 2 }],
+      }), 'success');
+      const settled = await sales.findOne({ _id: bills[0]._id });
+      const linked = await ledger.find({ ...scope, sale_id: settled._id }).toArray();
+      assert.equal(settled.wallet_amount, item.selling_price);
+      assert.equal(settled.payment_status, 'Paid');
+      assert.equal(linked.length, 1);
+      assert.equal(String(linked[0]._id), String(withdrawals[0]._id));
+      assert.equal(linked[0].amount, item.selling_price);
+      assert.equal((await customers.findOne({ _id: walletId })).balance, 0);
+      console.log('STATE wallet', attempt, 'one cumulative debit', linked[0].amount, 'balance zero');
+    }
+  }
 };
