@@ -5657,5 +5657,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "पहिल्या थ्रेशोल्डपर्यंत शून्य",
   "lang_automatically_send_whatsapp_receipts_after": "पेमेंटनंतर WhatsApp वर पावत्या आपोआप पाठवा",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp पावती सेटिंग्ज जतन करता आल्या नाहीत.",
-  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट व्यवस्थापित करा"
+  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट व्यवस्थापित करा",
+  "lang_po_converted_copy": "जास्तीत जास्त 20 पानांची PDF. फक्त रूपांतरित प्रत जतन केली जाते. मूळ फाइल स्वतःकडे ठेवा."
 }

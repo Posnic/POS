@@ -5735,5 +5735,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "ค่าคอมมิชชั่นเป็นศูนย์จนถึงเกณฑ์แรก",
   "lang_automatically_send_whatsapp_receipts_after": "ส่งใบเสร็จผ่าน WhatsApp โดยอัตโนมัติหลังชำระเงิน",
   "lang_could_not_save_whatsapp_receipt_settings": "บันทึกการตั้งค่าใบเสร็จ WhatsApp ไม่ได้",
-  "lang_manage_whatsapp_templates": "จัดการเทมเพลต WhatsApp"
+  "lang_manage_whatsapp_templates": "จัดการเทมเพลต WhatsApp",
+  "lang_po_converted_copy": "ไฟล์ PDF ไม่เกิน 20 หน้า ระบบจะเก็บเฉพาะสำเนาที่แปลงแล้ว โปรดเก็บไฟล์ต้นฉบับไว้"
 }

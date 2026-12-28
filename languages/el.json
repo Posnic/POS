@@ -5654,5 +5654,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Μηδενική προμήθεια μέχρι το πρώτο όριο.",
   "lang_automatically_send_whatsapp_receipts_after": "Αυτόματη αποστολή αποδείξεων μέσω WhatsApp μετά την πληρωμή",
   "lang_could_not_save_whatsapp_receipt_settings": "Δεν ήταν δυνατή η αποθήκευση ρυθμίσεων αποδείξεων WhatsApp.",
-  "lang_manage_whatsapp_templates": "Διαχείριση προτύπων WhatsApp"
+  "lang_manage_whatsapp_templates": "Διαχείριση προτύπων WhatsApp",
+  "lang_po_converted_copy": "Αρχεία PDF έως 20 σελίδες. Αποθηκεύεται μόνο ένα αντίγραφο μετά τη μετατροπή. Κρατήστε το πρωτότυπο."
 }

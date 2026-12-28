@@ -5654,5 +5654,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Nulová provize až do první prahové hodnoty.",
   "lang_automatically_send_whatsapp_receipts_after": "Automaticky odesílat účtenky přes WhatsApp po zaplacení",
   "lang_could_not_save_whatsapp_receipt_settings": "Nastavení účtenek pro WhatsApp se nepodařilo uložit.",
-  "lang_manage_whatsapp_templates": "Spravovat šablony WhatsApp"
+  "lang_manage_whatsapp_templates": "Spravovat šablony WhatsApp",
+  "lang_po_converted_copy": "Soubory PDF do 20 stran. Ukládá se pouze převedená kopie. Originál si ponechte."
 }

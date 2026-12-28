@@ -9,6 +9,8 @@ const { protect } = require('../middleware/auth');
 const { handleValidationErrors } = require('../middleware/validation');
 const authController = require('../controllers/auth.controller');
 const upload = require('../middleware/upload');
+const media = require('../middleware/media');
+const logoWrite = media.permission('branch', 'write');
 
 // Import settings validation middleware
 const {
@@ -270,7 +272,9 @@ router.post(
 // PHP: Image routes
 router.post(
   '/updateBranchLogo',
-  upload.single('file'),
+  logoWrite,
+  media.singleFile(5 * 1024 * 1024),
+  media.prepareLogo,
   bindController(settingController.updateBranchLogo)
 );
 // PHP expects multiple files: kiosk_logo, kiosk_banner, kiosk_homebanner, kiosk_advertisement
@@ -284,9 +288,19 @@ router.post(
   ]),
   bindController(settingController.updateKioskImages)
 );
-router.post('/storedImageData', bindController(settingController.storedImageData));
-router.put('/storedImageData', bindController(settingController.storedImageData));
-router.delete('/branchImageDelete', bindController(settingController.branchImageDelete));
+router.post(
+  '/storedImageData',
+  logoWrite,
+  media.confirmLogo,
+  bindController(settingController.storedImageData)
+);
+router.put(
+  '/storedImageData',
+  logoWrite,
+  media.confirmLogo,
+  bindController(settingController.storedImageData)
+);
+router.delete('/branchImageDelete', logoWrite, bindController(settingController.branchImageDelete));
 
 // PHP: Customer/Supplier Settings routes
 router.get('/updateCustomerSettings', bindController(settingController.updateCustomerSettings));

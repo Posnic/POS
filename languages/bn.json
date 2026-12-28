@@ -5657,5 +5657,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "প্রথম থ্রেশহোল্ড পর্যন্ত জিরো কমিশন।",
   "lang_automatically_send_whatsapp_receipts_after": "পেমেন্টের পর স্বয়ংক্রিয়ভাবে WhatsApp-এ রসিদ পাঠান",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp রসিদের সেটিংস সংরক্ষণ করা যায়নি।",
-  "lang_manage_whatsapp_templates": "WhatsApp টেমপ্লেট পরিচালনা করুন"
+  "lang_manage_whatsapp_templates": "WhatsApp টেমপ্লেট পরিচালনা করুন",
+  "lang_po_converted_copy": "সর্বোচ্চ ২০ পৃষ্ঠার PDF। শুধু রূপান্তরিত কপি সংরক্ষণ করা হয়। মূল ফাইলটি রেখে দিন।"
 }

@@ -5657,5 +5657,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "첫 번째 기준까지는 수수료가 없습니다.",
   "lang_automatically_send_whatsapp_receipts_after": "결제 후 WhatsApp으로 영수증 자동 전송",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp 영수증 설정을 저장할 수 없습니다.",
-  "lang_manage_whatsapp_templates": "WhatsApp 템플릿 관리"
+  "lang_manage_whatsapp_templates": "WhatsApp 템플릿 관리",
+  "lang_po_converted_copy": "PDF는 최대 20페이지까지 가능합니다. 변환된 사본만 저장됩니다. 원본을 보관하세요."
 }
