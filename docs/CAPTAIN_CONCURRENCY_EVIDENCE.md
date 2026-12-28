@@ -161,16 +161,22 @@ Authenticated BrowserStack Android verification is still required. The
 existing pilot `captain-1.3.78-test.1` is built from Captain `8959c27` and has
 APK SHA256 `a4b393394147c4cf3ecc51c3d010b6e0948bea3196ce6d2a6adb0d4e8929d503`.
 No duplicate APK build is needed. Native sign-in/ordering has not been
-verified: using a synthetic pairing code on the remote device awaits the
-owner's exception to the no-Posnic-credentials-in-BrowserStack rule. No
-BrowserStack session was started by this task. Five physical phones and
+verified. On 28 December the owner instructed BrowserStack verification and
+main integration after the synthetic-pairing requirement was explained. Only
+short-lived synthetic staff codes and grants are authorized for the test; shared
+QA passwords and customer data remain excluded. Native verification is pending
+a free App Live slot. No other test session may be interrupted. Five physical phones and
 Wi-Fi/carrier switching have not been tested.
 
-The optional private-host preview remains blocked by its disk threshold and
-later SSH timeout. No repeated upload, threshold bypass or shared-cache
-cleanup was performed. A successful isolated full-stack build, real local
-API checks and the deployed sandbox checks above provide the available
-coverage; they do not substitute for native-device execution.
+The earlier private-host preview was blocked by disk capacity and later SSH
+timeout. After the host upgrade, exact main candidate `70e2a379e` passed an
+isolated Server preview on 27 December: sign-in, five distinct staff/device
+sessions, 2/3/5 concurrent batches, exact sale-ID replays, bills, independent
+999/998/999/997 read counters, visible SC20 order and total, sign-out and
+shutdown (`started=true`, `stopped=true`, `rc=0`). QA1 was released. This
+success supersedes the earlier capacity blocker, without a threshold bypass
+or shared-cache deletion. A separate sample-data setup warning is retained
+in the evidence. These results do not substitute for native-device execution.
 
 ## Synchronization and rollout
 
