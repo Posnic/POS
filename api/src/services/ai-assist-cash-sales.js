@@ -992,7 +992,7 @@ async function prepareReview(
   discountPercent = 0,
   tender,
   edit = req.body,
-  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote } = {}
+  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote, pieces } = {}
 ) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
@@ -1097,6 +1097,18 @@ async function prepareReview(
     throw error;
   });
   if (calculateOnly || quotedRupees !== undefined || discountQuote) await verifyPricing();
+  if (
+    pieces &&
+    (bill.lines.length !== 1 ||
+      (bill.lines[0].unit &&
+        !/^qty$/i.test(bill.lines[0].unit) &&
+        drafts.sellingUnit(bill.lines[0].unit)?.[0] !== 'piece'))
+  ) {
+    await verifyPricing();
+    fail(
+      'Check the selling unit. Enter the quantity in the item’s own unit before reviewing the sale.'
+    );
+  }
   // Freeze actual amounts for approval and subsequent cart edits. Never
   // redistribute an existing split when the basket or a catalogue price changes.
   if (tender?.even || tender?.split?.some((part) => part.remainder)) {
@@ -1442,7 +1454,7 @@ async function propose(
 }
 
 // Resolved references must never be reparsed as product names or bundle offers.
-async function reviewSelection(req, question, linesText, discountQuote, method) {
+async function reviewSelection(req, question, linesText, discountQuote, method, pieces) {
   const tender = method && method !== 'Cash' ? { method } : undefined;
   const preferences = await authorize(req);
   const review = await prepareReview(
@@ -1454,7 +1466,7 @@ async function reviewSelection(req, question, linesText, discountQuote, method) 
     discountQuote?.rate,
     tender,
     req.body,
-    { discountQuote }
+    { discountQuote, pieces }
   );
   return saveReview(req, question, review, tender);
 }

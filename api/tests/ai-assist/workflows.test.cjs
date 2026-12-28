@@ -84029,6 +84029,106 @@ test('catalog cash handoff asks for a count and accepts the next quantity withou
   assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,7);
 });
 
+for(const state of ['community','unknown'])test('counter shorthand manual price and payment steps never imply a checkout in '+state,async()=>{
+  cloud=false;subscriptionState=state;
+  const prompts=["How much for 2 Coke incl tax?","what is the MRP of Coke?","one coke how much?","sell two for cash","sell 2 pcs for cash","2 coke with gst?","total for 2 pls","what is the tax amount?"];
+  const first=await ask(prompts[0]);
+  for(const [i,question] of prompts.entries()){
+    const result=i===0?first:await post('ask',{question,conversation_id:first.conversation_id});
+    assert.equal(result.intent,'help',question);
+    assert.equal(result.answer.split('\n').length,2);
+    assert.match(result.answer,i===1?/MRP field/:i===3||i===4?/quantity to 2.*\n.*Cash after receiving payment/:/total with tax/);
+    assert.ok(!result.cash_review&&!result.action&&!result.presentation&&!result.proposal);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('counter shorthand uses the current assignment for MRP and product lookup',async()=>{
+  await taxCorrectionFixture();
+  const items=db.collection('items');
+  const product=await item('C-1',{name:'Coke',mrp_price:55,selling_price:40});
+  const first=await ask('we have coke already ?');
+  assert.match(first.answer,/already exists/);
+  await items.updateOne({_id:product},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  for(const result of [await post('ask',{question:'what is its mrp?',conversation_id:first.conversation_id}),
+    await ask('MRP of Coke'),await ask('we have coke already ?')]){
+    assert.doesNotMatch(result.answer,/55|already exists/);
+    assert.ok(!result.catalogTargetId);
+  }
+  await items.updateOne({_id:product},{$set:{branch_id:otherBranch,branch_access:[{branch_id:branch}]}});
+  assert.match((await ask('MRP of C-1')).answer,/MRP.*55/);
+  assert.match((await ask('we have coke already ?')).answer,/already exists/);
+  await items.updateOne({_id:product},{$set:{is_active:false}});
+  assert.doesNotMatch((await ask('MRP of C-1')).answer,/55/);
+});
+
+test('counter shorthand checks GST and MRP separately and posts a cash receipt once',async()=>{
+  const {read,items,standard}=await taxCorrectionFixture();
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const start=await ask('what is the sales today ?');
+  const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const saved=await chat('add coke to the items price 40rs plus tax');
+  assert.equal(saved.intent,'catalog_created');
+  const initial=await read();
+  assert.deepEqual([initial.selling_price,initial.tax,initial.tax_type,String(initial.tax_id)],[40,18,'exclusive',String(standard)]);
+  assert.match((await chat('we have coke already ?')).answer,/already exists/);
+  assert.match((await chat('what is the mrp?')).answer,/No MRP is recorded/);
+  const cases=['how much for 2 coke incl tax?','2 coke with gst?','total for 2 pls','how much if i take two?','one coke how much?','what will be final price?','show me tax breakup','what is the tax amount?','how much tax is included?','whats the price after tax','rate with tax?','what is its selling price with gst?'];
+  for(const [i,q] of cases.entries()){
+    const r=await chat(q);
+    assert.equal(r.intent,'price_estimate',q+' '+r.answer);
+    assert.match(r.answer,i<4?/94\.40/:/47\.20/,q);
+    assert.ok(!r.proposal&&!r.cash_review&&!r.action);
+  }
+  assert.match((await chat('total for 2 pls')).answer,/94\.40/);
+  assert.match((await chat('what is its selling price with gst?')).answer,/47\.20/);
+  assert.match((await chat('how much if i take two?')).answer,/94\.40/);
+  assert.match((await chat('rate with tax?')).answer,/47\.20/);
+  assert.deepEqual(await read(),initial);
+  await items.updateOne({_id:initial._id},{$set:{mrp_price:55}});
+  const mrp=await chat('What is the MRP of Coke?');
+  assert.match(mrp.answer,/MRP.*55/);
+  const review=await chat('sell two for cash');
+  assert.equal(review.receipt_summary.total,94.4);
+  assert.equal(review.receipt_summary.lines[0].item_id,saved.itemId);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const route='cash-sales/'+review.cash_review+'/confirm',payment={revision:0,cash_received:'100'};
+  const paid=await post(route,payment);
+  assert.equal((await post(route,payment)).sales_id,paid.sales_id);
+  const bills=await db.collection('sales').find(scope).toArray();
+  assert.deepEqual(bills.map(b=>[b.sales_total,b.cash_received,b.change_due,b.payment_status]),[[94.4,100,5.6,'Paid']]);
+  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+});
+
+test('counter shorthand respects selling units and requires the current outlet item',async()=>{
+  await taxCorrectionFixture();
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  await ask('add coke to the items price 40rs plus tax');
+  const base=()=>ask('we have coke already ?');
+  for(const question of ['sell 2 pcs for cash','bill two for cash']){
+    const r=await post('ask',{question,conversation_id:(await base()).conversation_id});
+    assert.equal(r.receipt_summary.total,94.4);
+    assert.ok(r.cash_review);
+  }
+  const reviews=db.collection('assist_cash_reviews'),before=await reviews.countDocuments();
+  await db.collection('items').updateOne({...scope,name:/^coke$/i},{$set:{unit:'kg'}});
+  await post('ask',{question:'sell 2 pcs for cash',conversation_id:(await base()).conversation_id},{status:400});
+  const stale=await base();
+  await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(stale.conversation_id)},{$set:{'messages.$[].at':new Date(0)}});
+  const unresolved=await post('ask',{question:'sell two for cash',conversation_id:stale.conversation_id});
+  assert.ok(!unresolved.cash_review);
+  await db.collection('items').insertOne({...scope,branch_id:otherBranch,name:'Elsewhere',mrp_price:777});
+  const missing=await ask('What is the MRP of Elsewhere?');
+  assert.equal(missing.intent,'clarification');
+  assert.doesNotMatch(missing.answer,/777/);
+  assert.equal(await reviews.countDocuments(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog cash handoff keeps default tax on a new product and still requires payment confirmation',async()=>{
   await taxCorrectionFixture();
   const customer=new ObjectId();
