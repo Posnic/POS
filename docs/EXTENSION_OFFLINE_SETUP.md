@@ -88,3 +88,15 @@ For a linked Windows till with policy sync enabled, an installed extension with 
 - **Setup required**, **disabled** or **unknown** indicate missing setup, a disabled connector or an unavailable observation. Verify branch selection, access and provisioning. Reporting cannot enable a connector or change permissions.
 
 The added field carries a fixed state label. No credentials, endpoints, connector settings or process logs are attached. Earlier clients and packages without a desktop connector continue to show only installation status.
+
+## Selling while extensions are paused
+
+If startup fails, choose **Restart without extensions**. After two interrupted launches with pending extension work, the Windows startup guard also pauses extensions automatically. Check the pause notice before using the core till. Extension pages and their background jobs remain unavailable. A pending package stays queued. The recovery launch skips package and signing key reads in the loader.
+
+For an interrupted sale, look up the bill and check payment status before trying again. A retry of the same cash sale must keep the original billing transaction ID. Starting a fresh sale creates a different ID. Confirm any uncertain terminal payment separately.
+
+Before enabling extensions again, resolve any missing signing key through a trusted Posnic installation and review the pending update. Keep the original sales database. A missing key never authorizes an unsigned package.
+
+### Local regression check
+
+Run `node --test tests/extension-startup-safety.test.cjs api/tests/extension-safe-sale.integration.cjs` from the POS root with API dependencies and an isolated MongoDB test binary. The test checks a paused loader, an unchanged interrupted request, a signed-in cashier, one paid sale after a duplicate submission and a single stock deduction. Repeat on an installed Windows till before rollout.

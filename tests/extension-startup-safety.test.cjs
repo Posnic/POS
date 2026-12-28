@@ -206,8 +206,27 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   };
   const options = { root, db, publicKey };
   queue.queue({ ...options, id, version: '1.1.0', scope });
-  const safe = await loader.initializeInstalledExtensions({ ...options, safeMode: true });
-  assert.equal(safe.safeMode, true);
+  // Safe mode must clear a previously loaded worker even when the key file is unavailable.
+  const prior = await loader.initializeInstalledExtensions({ root, publicKey });
+  try {
+    assert.equal(runtime.get(id).version, '1.0.0');
+  } finally {
+    await prior.release();
+  }
+  const env = process.env;
+  const savedKey = env.POSNIC_EXTENSIONS_PUBLIC_KEY;
+  const savedFile = env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE;
+  try {
+    delete env.POSNIC_EXTENSIONS_PUBLIC_KEY;
+    env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE = path.join(root, 'missing.pub');
+    const safe = await loader.initializeInstalledExtensions({ root, db, safeMode: true });
+    assert.equal(safe.safeMode, true);
+    await assert.rejects(loader.initializeInstalledExtensions({ root, db }), { code: 'ENOENT' });
+  } finally {
+    if (savedKey !== undefined) env.POSNIC_EXTENSIONS_PUBLIC_KEY = savedKey;
+    if (savedFile === undefined) delete env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE;
+    else env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE = savedFile;
+  }
   assert.deepEqual(runtime.list(), []);
   assert.equal(queue.read(root).version, '1.1.0');
   for (const enabled of [true, false]) {

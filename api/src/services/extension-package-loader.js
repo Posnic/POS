@@ -195,15 +195,20 @@ async function initializeInstalledExtensions({
   safeMode = false,
   desktopPolicy,
   root = process.env.POSNIC_EXTENSIONS_ROOT,
-  publicKey = process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
-    (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&
-      fs.readFileSync(process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE, 'utf8')),
+  publicKey,
 } = {}) {
   if (safeMode) {
     runtime.clear();
     return { loaded: [], failures: [], safeMode: true };
   }
   if (!root) return { loaded: [], failures: [] };
+  // Recovery must not depend on a readable signing key or package directory.
+  if (publicKey === undefined) {
+    publicKey =
+      process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
+      (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&
+        fs.readFileSync(process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE, 'utf8'));
+  }
   if (!publicKey) return { loaded: [], failures: [{ code: 'extension_trust_key_missing' }] };
   const queueFailures = [];
   if (db) {
