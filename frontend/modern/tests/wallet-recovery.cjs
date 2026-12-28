@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { ObjectId } = require('node:module').createRequire(require.resolve('../../../api/package.json'))('mongodb');
 
 // Run sandbox.cjs --wallet-recovery against the isolated shop only.
 module.exports = async function walletRecovery(page, { db, origin }) {
@@ -34,7 +35,14 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         const customer = (await customers.insertOne({ ...scope, name, balance, is_deleted: false })).insertedId;
         const entry = { ...scope, customer_id: customer, amount: balance, type: 'in', created_date: new Date() };
         if (verified) Object.assign(entry, { wallet_unit_v1: true, currencyCode: 'INR', currencyDigits: 2 });
-        await ledger.insertOne(entry);
+        const delayed = verified && balance === 25 && process.argv.includes('--wallet-delayed');
+        if (delayed) {
+            // The customer snapshot arrived before the matching deposit on this till.
+            entry._id = new ObjectId();
+            await customers.updateOne({ _id: customer }, { $set: {
+                wallet_history: { entries: 1, highest: String(entry._id) },
+            } });
+        } else await ledger.insertOne(entry);
         await page.select('.layout-choice', 'keyboard');
         await press('F2');
         await page.keyboard.type('Croissant');
@@ -53,6 +61,34 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         assert.equal(reviews.length, before);
         await press('F9');
         const used = verified ? Math.min(40, balance) : 0;
+        if (delayed) {
+            await wait('#wallet-hold');
+            assert.match(await page.$eval('#wallet-hold', el => el.innerText), /history differs/i);
+            await wait('#cash-given:focus');
+            await page.keyboard.type('50');
+            assert.equal(await page.$eval('#use-wallet', el => el.hidden), false, 'Offer retry after delayed sync');
+            for (let i = 0; i < 20 && !await page.$('#use-wallet:focus'); i++) await press('Tab');
+            await wait('#use-wallet:focus');
+            await press('Enter');
+            await page.waitForFunction(() => !document.querySelector('#use-wallet').hasAttribute('aria-busy'));
+            await wait('#wallet-hold');
+            assert.equal(reviews.length, before + 2);
+            if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/waiting.png' });
+            await ledger.insertOne(entry);
+            await page.keyboard.down('Enter');
+            try {
+                await wait('#use-wallet:focus:not([aria-busy])');
+                await page.keyboard.down('Enter');
+                assert.equal(await page.$eval('#wallet-hold', el => el.hidden), true);
+                assert.equal(await page.$eval('#use-wallet', el => el.getAttribute('aria-pressed')), 'false');
+                assert.equal(await page.$eval('#cash-given', el => el.value), '50');
+                assert.equal(await sales.countDocuments(), initial);
+            } finally {
+                await page.keyboard.up('Enter');
+            }
+            if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/ready.png' });
+            console.log('STATE delayed wallet retry kept cash and required explicit selection');
+        }
         if (verified) {
             await wait('#use-wallet:enabled:not([aria-busy])');
             for (let i = 0; i < 20 && !await page.$('#use-wallet:focus'); i++) await press('Tab');
@@ -72,7 +108,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             assert.match(await page.$eval('#wallet-hold', el => el.innerText), /wallet currency/i);
             assert.ok(await page.$eval('#use-wallet', el => el.hidden));
         }
-        assert.equal(reviews.length, before + 1);
+        assert.equal(reviews.length, before + (delayed ? 3 : 1));
         if (used < 40) {
             await wait('#cash-given:focus');
             await page.keyboard.type('50');
@@ -176,7 +212,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                 const attempt = allocation => page.evaluate(data => new Promise(resolve =>
                     window.PosnicPro.post({ url: 'sales/keyboard-return', data: JSON.stringify(data),
                         quietStatuses: [403, 409] }, () => resolve(200), xhr => resolve(xhr.status))), {
-                    id: result.id, requestId: review.requestId, revision: result.revision, count: 0,
+                    register_id: saved.cashregister_id, id: result.id, requestId: review.requestId, revision: result.revision, count: 0,
                     confirm: review.confirm, lines: [{ key: result.lines[0].key, quantity: 1 }], allocation,
                     expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
                     currency: saved.currencyCode, digits: saved.currencyDigits,
@@ -341,7 +377,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             const request = (path, data) => page.evaluate(({ path, data }) => new Promise(resolve =>
                 window.PosnicPro.post({ url: 'sales/keyboard-return' + path, data: JSON.stringify(data),
                     quietStatuses: [403, 409] }, resolve, xhr => resolve(xhr.status))), { path, data });
-            const scope = { expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
+            const scope = { register_id: saved.cashregister_id, expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
                 currency: saved.currencyCode, digits: saved.currencyDigits, id: String(saved._id) };
             assert.equal(await request('', { ...scope, revision: result.revision, count: 0, lines: [] }), 400);
             const filter = { _id: saved._id };

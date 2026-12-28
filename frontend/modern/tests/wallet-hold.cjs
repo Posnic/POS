@@ -126,11 +126,26 @@ const fs = require('fs'),
       await openPayment();
       await wait('#wallet-hold');
       assert.match(await page.$eval('#wallet-hold', (e) => e.textContent), /history differs/);
+      const retry = '#use-wallet:enabled:not([aria-busy])';
+      await wait(retry);
+      assert.equal(await page.$eval(retry, el => el.textContent), 'Check wallet again');
+      const count = await page.evaluate(() => calls.filter(Boolean).length);
+      await page.click(retry);
+      await wait(retry);
+      assert.equal(await page.evaluate(() => calls.filter(Boolean).length), count + 1);
+      assert.match(await page.$eval('#wallet-hold', el => el.textContent), /history differs/);
       assert.equal(await page.evaluate(() => posts.length), 0);
       await page.click('#split-toggle');
       assert.ok(await page.$eval('#wallet-hold', (e) => e.hidden));
       await page.click('#split-toggle');
       await wait('#wallet-hold');
+      // A delayed sync may uncover a genuinely unknown deposit currency.
+      await page.evaluate(() => { window.issue = 'currency'; });
+      await page.focus(retry);
+      await page.keyboard.press('Enter');
+      await wait('#cash-given:focus');
+      assert.ok(await page.$eval('#use-wallet', el => el.hidden));
+      assert.match(await page.$eval('#wallet-hold', el => el.textContent), /wallet currency/);
       await page.click('#confirm');
       await page.waitForFunction(() => posts.length === 1, { timeout: 4000 });
       assert.deepEqual(await page.evaluate(() => posts), [{ wallet: false, total: 200 }]);

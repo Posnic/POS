@@ -1743,6 +1743,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             const fresh=await preview({...current.draft,review_wallet:true});
             if(!active())return;
             current.walletWarning=walletWarning(fresh.walletIssue);
+            current.walletRetry=fresh.walletIssue==='history';
             if(!current.walletWarning && fresh.wallet && fresh.header.salesTotalForDoc===current.total &&
                 walletPayment(current.draft,current.total,fresh.wallet,currency,precision)){
                 current.pricing.wallet=fresh.wallet;
@@ -1759,7 +1760,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         const hidden=!creditPanel.hidden || !get('#split-panel').hidden;
         walletHold.hidden=hidden || !quote.walletWarning;
         walletHold.textContent=walletHold.hidden?'':quote.walletWarning;
-        walletButton.hidden=hidden || !!quote.walletWarning || (!wallet && !quote.pricing.walletReview);
+        walletButton.hidden=hidden || (!!quote.walletWarning && !quote.walletRetry) || (!wallet && !quote.pricing.walletReview);
         walletButton.setAttribute('aria-pressed',String(selected));
         if(walletButton.hidden)return;
         if(walletButton.hasAttribute('aria-busy')){
@@ -1861,9 +1862,14 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         if(!creditPanel.hidden) received.focus();
     });
     on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
+    // Rechecking a delayed ledger never authorizes a debit. Require a fresh
+    // key press even when the same button now offers the verified balance.
+    on(walletButton,'keydown',event=>{
+        if(event.key==='Enter' && event.repeat)event.preventDefault();
+    });
     on(walletButton,'click',event=>{
         if (!quote || pending || uncertain || !creditPanel.hidden || !get('#split-panel').hidden) return;
-        if (walletButton.hasAttribute('aria-busy') || quote.walletWarning) return;
+        if (walletButton.hasAttribute('aria-busy') || (quote.walletWarning && !quote.walletRetry)) return;
         if (!quote.pricing.wallet) return checkWallet();
         showTender(!quote.wallet);
         // Keyboard activation should lead to the next amount or confirmation.
@@ -2038,6 +2044,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         given.disabled=later.disabled=received.disabled=false;
         stopWalletCheck();
         quote.walletWarning='';
+        quote.walletRetry=false;
         if(quote.pricing.walletReview) delete quote.pricing.wallet;
         saleTime?.open(!quote.fromQuotation);
         showTender(false);
