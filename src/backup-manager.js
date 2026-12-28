@@ -22,6 +22,10 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
+// A stopped process can leave an unpublished copy behind. Never export it
+// as shop data or accept the internal name from an archive.
+const restoreStage = /^_posnic_restore_[a-f0-9]{32}$/;
+
 class BackupManager {
   constructor(options = {}) {
     this.userDataPath = options.userDataPath || process.cwd();
@@ -354,7 +358,7 @@ class BackupManager {
   }
 
   _includedCollection(c) {
-    return !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection';
+    return !restoreStage.test(c.name) && !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection';
   }
 
   /**
@@ -573,6 +577,87 @@ class BackupManager {
 
   // ============== RESTORE OPERATIONS ==============
 
+  async _checkPendingWork(db) {
+    // A detached replica can still contain the only copy of a sale.
+    // Standalone tills also record markers, but have no sync history.
+    const projection = { projection: { _id: 1 } };
+    const sync = db.collection('_posnic_sync');
+    if (await sync.findOne({ type: 'counter-v1', 'responses.0': { $exists: true } }, projection) ||
+        (await sync.findOne({}, projection) && await db.collection('sync_outbox').findOne({}, projection))) {
+      throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
+    }
+  }
+
+  async _writeRestore(db, collections, readDocuments, replace) {
+    const staged = [];
+    const restored = [];
+    let current;
+    try {
+      for (const info of collections) {
+        if (info.name === 'branch_admin_grants') continue;
+        current = info.name;
+        const docs = readDocuments(info);
+        let collection = db.collection(current);
+        if (replace) {
+          const previous = await db.listCollections({ name: current }).next();
+          if (previous && (previous.type !== 'collection' || previous.options?.capped ||
+              previous.options?.timeseries || previous.options?.clusteredIndex)) {
+            throw new Error('Cannot replace a special collection');
+          }
+          const indexes = previous ? await collection.listIndexes().toArray() : [];
+          const name = '_posnic_restore_' + crypto.randomBytes(16).toString('hex');
+          collection = await db.createCollection(name, previous?.options || {});
+          staged.push({ collection, target: current, documents: docs.length });
+          for (const spec of indexes) {
+            if (spec.name === '_id_') continue;
+            const { key, v, ns, ...settings } = spec;
+            // MongoDB returns a text index using internal keys. Restore its
+            // declared fields in the same position within any compound key.
+            const fields = [];
+            for (const [field, direction] of Object.entries(key)) {
+              if (field === '_fts' && direction === 'text' && settings.weights) {
+                for (const term of Object.keys(settings.weights)) fields.push([term, 'text']);
+              } else if (field !== '_ftsx' || key._fts !== 'text') {
+                fields.push([field, direction]);
+              }
+            }
+            await collection.createIndex(fields, settings);
+          }
+        }
+        for (let i = 0; i < docs.length; i += 500) {
+          await collection.insertMany(docs.slice(i, i + 500), { ordered: false });
+        }
+        if (!replace) restored.push({ name: current, documents: docs.length });
+      }
+
+      // A standalone server cannot switch several namespaces atomically.
+      // Finish every insert and index build before switching any collection.
+      // An interrupted switch can be retried from the same verified archive.
+      // The copy can take minutes. A new offline sale or counter reply
+      // during staging must prevent the switch.
+      if (replace) await this._checkPendingWork(db);
+      for (const stage of staged) {
+        current = stage.target;
+        await stage.collection.rename(current, { dropTarget: true });
+        stage.published = true;
+        restored.push({ name: current, documents: stage.documents });
+      }
+    } catch (error) {
+      console.error('[BackupManager] Restore failed for', current, error.message);
+      restored.push({ name: current, error: error.message });
+    } finally {
+      for (const stage of staged) {
+        if (stage.published) continue;
+        try {
+          await stage.collection.drop();
+        } catch (error) {
+          if (error.code !== 26) console.warn('[BackupManager] Could not remove temporary restore collection');
+        }
+      }
+    }
+    return restored;
+  }
+
   static _restoreSyncState(docs) {
     // Never transfer the previous terminal's approvals, readiness or inbox.
     // Keep unsent replies bound to the original tenant, register and device.
@@ -634,7 +719,7 @@ class BackupManager {
       
       const manifest = JSON.parse(this._readBackupFile(backupFolder, 'manifest.json').toString('utf8'));
       if (!Array.isArray(manifest.collections) || manifest.collections.some(c =>
-        !c || typeof c.name !== 'string' || !c.name || /[\\/\0]/.test(c.name) || c.name === '..')) {
+        !c || typeof c.name !== 'string' || !c.name || restoreStage.test(c.name) || c.name.startsWith('system.') || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
       }
       const checked = new Map();
@@ -687,14 +772,7 @@ class BackupManager {
       
       try {
         const db = client.db(this.dbName);
-        // A detached replica can still contain the only copy of a sale.
-        // Standalone tills also record markers, but have no sync history.
-        const projection = { projection: { _id: 1 } };
-        const sync = db.collection('_posnic_sync');
-        if (await sync.findOne({ type: 'counter-v1', 'responses.0': { $exists: true } }, projection) ||
-            (await sync.findOne({}, projection) && await db.collection('sync_outbox').findOne({}, projection))) {
-          throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
-        }
+        await this._checkPendingWork(db);
         const readDocuments = collInfo => {
           // A removable volume may have changed while connecting to Mongo.
           // Compare the exact input used for insertion, including legacy copies.
@@ -740,49 +818,7 @@ class BackupManager {
           }
         }
 
-        const restored = [];
-        
-        for (const collInfo of manifest.collections) {
-          if (collInfo.name === 'branch_admin_grants') continue;
-          try {
-            const docs = readDocuments(collInfo);
-            const collection = db.collection(collInfo.name);
-            
-            // Drop existing if requested
-            if (options.dropExisting) {
-              try {
-                await collection.drop();
-              } catch (dropErr) {
-                if (dropErr.code !== 26 && dropErr.codeName !== 'NamespaceNotFound') throw dropErr;
-              }
-            }
-            
-            // Insert documents
-            if (docs.length > 0) {
-              // Insert in batches to avoid memory issues
-              const batchSize = 500;
-              for (let i = 0; i < docs.length; i += batchSize) {
-                const batch = docs.slice(i, i + batchSize);
-                await collection.insertMany(batch, { ordered: false });
-              }
-            }
-            
-            restored.push({
-              name: collInfo.name,
-              documents: docs.length
-            });
-            
-            console.log(`[BackupManager]   ✓ ${collInfo.name}: ${docs.length} docs restored`);
-          } catch (err) {
-            console.error(`[BackupManager]   ✗ Failed to restore ${collInfo.name}:`, err.message);
-            restored.push({
-              name: collInfo.name,
-              error: err.message
-            });
-            break; // Leave later collections untouched after a failed restore.
-          }
-        }
-        
+        const restored = await this._writeRestore(db, manifest.collections, readDocuments, options.dropExisting);
         const durationMs = Date.now() - startTime;
         const totalDocuments = restored.reduce((sum, r) => sum + (r.documents || 0), 0);
         const failures = restored.filter(r => r.error);
@@ -803,7 +839,9 @@ class BackupManager {
         
         return { 
           success: failures.length === 0,
-          ...(failures.length ? { error: 'Restore incomplete; some collections failed. Keep the backup and review before using this shop.' } : {}),
+          ...(failures.length ? { error: options.dropExisting && restored.length === 1
+            ? 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.'
+            : 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.' } : {}),
           restored, 
           manifest,
           size: backupSize,

@@ -242,3 +242,44 @@ test('keep checks every collection for existing IDs before inserting any batch',
   assert.deepEqual(batches, [['sales', 1], ['items', 500], ['items', 1]]);
   assert.deepEqual(writes, []);
 });
+
+for (const fault of ['last batch', 'pending reply', 'none']) {
+  test('replace prepares every collection before switching: ' + fault, async t => {
+    const { manager } = setup(t);
+    const events = [];
+    let batches = 0;
+    const db = {
+      collection: name => ({
+        findOne: async () => fault === 'pending reply' && name === '_posnic_sync' ? { _id: 1 } : null
+      }),
+      listCollections: () => ({ next: async () => null }),
+      createCollection: async name => {
+        assert.equal(manager._includedCollection({ name, type: 'collection' }), false);
+        return {
+          insertMany: async rows => {
+            batches++;
+            events.push('insert ' + rows.length);
+            if (fault === 'last batch' && batches === 4) throw Error('copy interrupted');
+          },
+          rename: async (target, options) => {
+            assert.equal(options.dropTarget, true);
+            events.push('switch ' + target);
+          },
+          drop: async () => events.push('discard')
+        };
+      }
+    };
+    const results = await manager._writeRestore(db,
+      [{ name: 'sales' }, { name: 'branch_admin_grants' }, { name: 'items' }],
+      () => Array.from({ length: 501 }, (_, _id) => ({ _id })), true);
+    assert.deepEqual(events.slice(0, 4), ['insert 500', 'insert 1', 'insert 500', 'insert 1']);
+    if (fault === 'none') {
+      assert.deepEqual(events.slice(4), ['switch sales', 'switch items']);
+      assert.equal(results.reduce((sum, row) => sum + row.documents, 0), 1002);
+    } else {
+      assert.deepEqual(events.slice(4), ['discard', 'discard']);
+      assert.equal(results.length, 1);
+      assert.ok(results[0].error);
+    }
+  });
+}
