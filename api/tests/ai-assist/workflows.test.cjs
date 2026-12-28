@@ -84152,3 +84152,31 @@ async function verifyFilteredProductChart(t,output,question,label,verify){
    await page.close();
   }
  }
+
+test('Register lookup guidance matches sale IDs to sessions without opening or changing a till',async()=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
+ await users.updateOne({_id:cashier},{$set:{'access.report.read':false}});
+ const q='How can I see the register a sale was made on?';
+ const directory=require('../../src/services/assist-directory');
+ for(const question of ['Which register was sale 312 made on?','Open a new register','How do I register a sale?','How do I close the register after a sale?','How do I find the last sale on till 3?']){
+   const r=await directory.answer({body:{},user:{}},question);
+   assert.doesNotMatch(r||'',/match the sale ID/i,question);
+ }
+ const snapshot=()=>Promise.all(['cashregister','sales','assist_proposals'].map(name=>db.collection(name).find({}).toArray()));
+ const before=await snapshot();
+ for(const edition of [true,false]){
+   cloud=edition;if(!edition)subscriptionState='community';
+   for(const question of [q,'Where can I find which till a bill was issued on?','How do we check what register was used for a receipt?','How to tell which cash register processed a transaction?']){
+     const r=await ask(question);
+     assert.match(r.answer,/Register Report.*closing date.*opening date.*\n.*match the sale ID/i,question+' '+r.answer);
+     assert.equal(r.answer.split('\n').length,2);
+     assert.ok(!r.action&&!r.proposal&&!r.presentation&&!r.metrics&&!r.tool);
+   }
+   const staff=await post('ask',{question:q},{bearer:staffToken});
+   assert.match(staff.answer,/shop admin.*Register Report/i);
+   const mobile=await post('ask',{question:q,client:{surface:'mobile'}});
+   assert.match(mobile.answer,/web POS/i);
+ }
+ assert.deepEqual(await snapshot(),before);
+});
