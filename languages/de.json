@@ -3123,6 +3123,8 @@
   "lang_walk_in_customer": "Laufkunde",
   "lang_walk_in_customer_click_to_choose_or_add": "Laufkunde. Klicken, um zu wählen oder hinzuzufügen",
   "lang_customer_match_hint": "Ähnliche Treffer. Geben Sie eine E-Mail-Adresse ein, um die Suche einzugrenzen.",
+  "lang_ecb_reference": "EZB-Referenzkurs prüfen",
+  "lang_ecb_notice": "Nur zum Vergleich aus kostenlosen EZB-Kursen berechnet. Es wird kein Geld umgerechnet.",
   "lang_wallet_entry": "Wallet-Buchung",
   "lang_wallet_time_check": "Datum und Uhrzeit der Filiale prüfen. Wählen Sie eine eindeutige Uhrzeit.",
   "lang_wallet_mismatch": "Der Buchungsverlauf der Geldbörse weicht zwischen den Kassen ab. Prüfen Sie zuerst die ursprüngliche Kasse.",

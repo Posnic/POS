@@ -1101,7 +1101,7 @@ class CustomerController extends BaseController {
             String(selected[0]) === String(branch_id)) {
           reviewScope = { license: { $in: [license, String(license)] }, branch_id, customer_id: new ObjectId(data.customer_id) };
         }
-        if (history === 'review' && !reviewScope) return forbidden();
+        if (['review', 'reference'].includes(history) && !reviewScope) return forbidden();
         if (checkout) {
           if (selected.length !== 1 || String(selected[0]) !== String(branch_id)) return forbidden();
           checkoutScope = { license, branch_id, customer_id: new ObjectId(data.customer_id) };
@@ -1115,7 +1115,7 @@ class CustomerController extends BaseController {
         reportBranch = branch_id;
         access.wallet_mismatch = await walletMismatch(customer, transactionCollection, license);
         if (checkout) checkoutBalance = customer.balance;
-        if (['csv', 'review', 'checkout'].includes(history) && access.wallet_mismatch) return walletConflict(res);
+        if (['csv', 'review', 'checkout', 'reference'].includes(history) && access.wallet_mismatch) return walletConflict(res);
         access.can_export = report && !access.wallet_mismatch;
       }
 
@@ -1152,6 +1152,16 @@ class CustomerController extends BaseController {
           if (difference || !(outlet?.currencyCode || outlet?.currencySymbol)) return currencyConflict(res);
           checkoutUnit = outlet;
         }
+        const from = difference?.entry?.code;
+        const to = difference?.outlet?.code;
+        const compare = reviewScope && from && to && from !== to && !difference.unverified;
+        if (history === 'reference') {
+          res.set('Cache-Control', 'private, no-store');
+          if (!compare || req.query.from !== from || req.query.to !== to) return currencyConflict(res);
+          const reference = await require('../helpers/currency-reference').compare(from, to);
+          return res.status(200).json({ type: 'success', data: { reference } });
+        }
+        if (history === 'view' && compare) difference.canCompare = true;
         if (history === 'review') {
           // Recheck on each page. Never fall through to the ordinary report,
           // including if the original conflict was resolved on another till.

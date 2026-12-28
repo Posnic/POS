@@ -1432,6 +1432,8 @@ PosnicPro.transactiondetails = {
                     describe(t('lang_outlet', 'Outlet'), currentUnit);
                     if (difference.canReview) {
                         PosnicPro.transactiondetails.openWalletReview(panel, current, route, outlet, t);
+                    } else if (difference.canCompare) {
+                        PosnicPro.transactiondetails.compareWalletUnits(panel, current, route, outlet, t, entry.code, currentUnit.code);
                     }
                 } else warning.text(PosnicPro.closesalesdetails.unitWarning());
             }
@@ -1592,6 +1594,57 @@ PosnicPro.transactiondetails = {
             if (xhr.responseJSON?.code === 'WALLET_UNIT_CONFLICT') return showConflict(true, xhr.responseJSON?.data?.walletCurrencyConflict);
             if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
+        });
+    },
+    compareWalletUnits: function (panel, current, route, outlet, t, from, to) {
+        const retry = panel.find('#history-retry');
+        const label = t('lang_ecb_reference', 'Check ECB reference rate');
+        const open = $('<button type="button" class="wallet-review btn mx-1 my-1">')
+            .text(label).attr({ 'aria-controls': 'wallet-review-rows', 'aria-expanded': 'false' }).prependTo(retry);
+        const body = $('<div class="wallet-review my-2" id="wallet-review-rows" hidden>').insertAfter(retry);
+        let sequence = 0;
+        const close = () => {
+            sequence++;
+            body.empty().prop('hidden', true);
+            open.text(label).attr('aria-expanded', 'false').trigger('focus');
+        };
+        open.on('click', () => {
+            if (!body.prop('hidden')) return close();
+            if (!current()) return;
+            const token = ++sequence;
+            const active = () => token === sequence && body[0].isConnected && current();
+            open.text(t('lang_close', 'Close')).attr('aria-expanded', 'true');
+            const status = $('<div role="status" tabindex="-1" class="p-2">')
+                .text(t('lang_loading_3', 'Loading…')).appendTo(body.empty().prop('hidden', false));
+            status.trigger('focus');
+            const failed = () => {
+                if (active()) status.text(label + ' · ' + t('lang_about_unavailable', 'Unavailable'));
+            };
+            PosnicPro.get({
+                url: 'customers/transactionDetails', quietStatuses: [403, 409],
+                data: { history: 'reference', branch: [outlet], customer_id: route.split('/')[1], from, to },
+            }, response => {
+                if (!active()) return;
+                const ref = response.data?.reference;
+                if (!ref || ref.from !== from || ref.to !== to || !Number.isFinite(ref.rate) || ref.rate <= 0 ||
+                    !/^\d{4}-\d\d-\d\d$/.test(ref.date)) return failed();
+                let rate = String(ref.rate);
+                try {
+                    rate = new Intl.NumberFormat(PosnicPro.i18n.code().replace('_', '-'),
+                        { maximumSignificantDigits: 7 }).format(ref.rate);
+                } catch { /* Fall back to the original decimal representation. */ }
+                status.empty();
+                $('<bdi class="d-block font-weight-bold" dir="ltr">').text('1 ' + from + ' ≈ ' + rate + ' ' + to).appendTo(status);
+                const source = $('<bdi class="d-block" dir="ltr">').text('European Central Bank ').appendTo(status);
+                $('<time class="text-nowrap">').attr('datetime', ref.date).text(ref.date).appendTo(source);
+                $('<span>').text(t('lang_ecb_notice', 'Calculated from free ECB rates for comparison only. No money is converted.')).appendTo(status);
+            }, failed);
+        });
+        body.on('keydown', event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
         });
     },
     openWalletReview: function (panel, current, route, outlet, t) {

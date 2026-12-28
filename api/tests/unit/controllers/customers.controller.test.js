@@ -1967,6 +1967,40 @@ describe('CustomerController — transactionDetails', () => {
     expect(tx.countDocuments).not.toHaveBeenCalled();
   });
 
+  it('only compares a current, known currency pair on explicit owner request', async () => {
+    const repo = require('../../../src/repositories/customer.repository');
+    jest.spyOn(repo.prototype, 'findById').mockResolvedValue({ _id: VALID_ID });
+    const tx = makeTxnCollection();
+    tx.findOne.mockResolvedValue({ wallet_unit_v1: true, currencyCode: 'USD', currencyDigits: 2 });
+    mockGetCollection.mockImplementation(async name => name === 'branches' ? { findOne: async () => ({ currency: 'INR' }) } : tx);
+    const reference = { from: 'USD', to: 'INR', date: '2026-01-01', rate: 90 };
+    const provider = jest.spyOn(require('../../../src/helpers/currency-reference'), 'compare').mockResolvedValue(reference);
+    const read = async (query, user = adminUser) => {
+      const res = mockResponse();
+      res.set = jest.fn();
+      await ctrl.transactionDetails(mockRequest({
+        user, query: { customer_id: VALID_ID, history: 'reference', branch: BRANCH_ID, from: 'USD', to: 'INR', ...query },
+      }), res);
+      return res;
+    };
+    try {
+      const view = await read({ history: 'view' });
+      expect(view.json.mock.calls[0][0].data.walletCurrencyConflict.canCompare).toBe(true);
+      expect((await read({ branch: [] })).status).toHaveBeenCalledWith(403);
+      expect((await read({}, { ...adminUser, access: { report: { read: false } } })).status).toHaveBeenCalledWith(403);
+      expect((await read({ from: 'EUR' })).status).toHaveBeenCalledWith(409);
+      expect(provider).not.toHaveBeenCalled();
+      const result = await read({});
+      expect(result.json).toHaveBeenCalledWith({ type: 'success', data: { reference } });
+      expect(provider).toHaveBeenCalledWith('USD', 'INR');
+      tx.findOne.mockResolvedValue(null);
+      expect((await read({})).status).toHaveBeenCalledWith(409);
+      expect(provider).toHaveBeenCalledTimes(1);
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
   it('limits unverified amounts to a read-only active outlet page and rechecks the hold', async () => {
     const repo = require('../../../src/repositories/customer.repository');
     jest.spyOn(repo.prototype, 'findById').mockResolvedValue({ _id: VALID_ID });
@@ -1996,6 +2030,7 @@ describe('CustomerController — transactionDetails', () => {
       .toHaveBeenCalledWith(403);
     const view = await read('view');
     expect(view.json.mock.calls[0][0].data.walletCurrencyConflict.canReview).toBe(true);
+    expect((await read('reference')).status).toHaveBeenCalledWith(409);
     expect(tx.find).not.toHaveBeenCalled();
     const review = await read('review');
     expect(review.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');

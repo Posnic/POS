@@ -3128,6 +3128,8 @@
   "lang_walk_in_customer": "Client de passage",
   "lang_walk_in_customer_click_to_choose_or_add": "Client de passage. Cliquez pour choisir ou ajouter",
   "lang_customer_match_hint": "Résultats similaires. Saisissez une adresse e-mail pour affiner la recherche.",
+  "lang_ecb_reference": "Consulter le taux de référence de la BCE",
+  "lang_ecb_notice": "Calculé à partir des taux gratuits de la BCE à titre comparatif. Aucune conversion de fonds.",
   "lang_wallet_entry": "Opération sur le portefeuille",
   "lang_wallet_time_check": "Vérifiez la date et l’heure du magasin. Choisissez une heure qui ne se répète pas.",
   "lang_wallet_mismatch": "L’historique du portefeuille diffère entre les caisses. Vérifiez la caisse d’origine avant de réessayer.",

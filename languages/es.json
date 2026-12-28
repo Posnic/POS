@@ -3117,6 +3117,8 @@
   "lang_walk_in_customer": "Cliente ocasional",
   "lang_walk_in_customer_click_to_choose_or_add": "Cliente ocasional. Haga clic para elegir o añadir",
   "lang_customer_match_hint": "Clientes similares. Escriba un correo electrónico para filtrar la lista.",
+  "lang_ecb_reference": "Consultar tipo de referencia del BCE",
+  "lang_ecb_notice": "Calculado con los tipos gratuitos del BCE solo para comparar. No se convierte dinero.",
   "lang_wallet_entry": "Movimiento de monedero",
   "lang_wallet_time_check": "Revise la fecha y la hora de la sucursal. Elija una hora que no se repita.",
   "lang_wallet_mismatch": "El historial del monedero difiere entre cajas. Revise la caja original antes de volver a intentarlo.",
