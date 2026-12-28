@@ -128,8 +128,13 @@ async function walletCurrency(branches, branchId, license) {
 // A deposit in another currency cannot fund a sale in this outlet.
 // Restrict this check to server-stamped entries. Never backfill old rows
 // from the outlet's current currency or take currency data from a form.
-async function walletUnitConflict(collection, customerId, license, branchId, outlet, filters) {
-  if (!outlet) return true;
+async function walletUnitConflict(...args) {
+  return Boolean(await walletUnitDifference(...args));
+}
+
+// Return only display-safe units from one conflicting entry, never ledger data.
+async function walletUnitDifference(collection, customerId, license, branchId, outlet, filters) {
+  if (!outlet) return {};
   const conflict = await collection.findOne({
     $and: [filters || { customer_id: new ObjectId(customerId), license, branch_id: new ObjectId(branchId) }],
     wallet_unit_v1: true, $or: [
@@ -137,8 +142,13 @@ async function walletUnitConflict(collection, customerId, license, branchId, out
       { currencyDigits: { $ne: outlet.currencyDigits } },
       ...(!outlet.currencyCode ? [{ currencySymbol: { $ne: outlet.currencySymbol } }] : []),
     ],
-  }, { projection: { _id: 1 } });
-  return Boolean(conflict);
+  }, { projection: { currencyCode: 1, currencyDigits: 1, _id: 0 } });
+  if (!conflict) return null;
+  const unit = ({ currencyCode, currencyDigits }) => ({
+    code: typeof currencyCode === 'string' && /^[A-Z]{3}$/.test(currencyCode) ? currencyCode : null,
+    digits: Number.isInteger(currencyDigits) && currencyDigits >= 0 && currencyDigits <= 4 ? currencyDigits : null,
+  });
+  return { entry: unit(conflict), outlet: unit(outlet) };
 }
 
 // Historical amounts without a recorded precision use the existing bill
@@ -261,4 +271,4 @@ async function reverseSettlement(db, sale, entry) {
   });
 }
 
-module.exports = { checkoutWallet, walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };
+module.exports = { checkoutWallet, walletUnitDifference, walletUnitConflict, walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

@@ -445,6 +445,10 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.equal(await page.$eval('.transaction_details_wallet', el => el.textContent), '—');
     assert.ok(await page.$(csvButton + '[hidden]'));
     assert.equal(await page.$(view), null);
+    const units = '#history-mismatch .wallet-unit-warning bdi[dir="ltr"]';
+    const visibleUnits = () => page.$$eval(units, nodes => nodes.map(node => node.textContent));
+    assert.deepEqual(await visibleUnits(), ['USD', 'INR']);
+    assert.ok(await page.$('#customer_transaction dl.d-none'));
     await captureHistory('wallet-unit');
     const sku = await db.collection('items').findOne({ ...scope, name: 'Croissant' });
     assert.ok(sku);
@@ -463,12 +467,20 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.equal(await deposits.countDocuments(buyer), 1);
     assert.equal((await db.collection('items').findOne({ _id: sku._id })).available_quantity, sku.available_quantity);
     console.log('STATE direct checkout refused incompatible wallet, no bill, debit or stock change');
+    await deposits.updateOne(originalEntry, { $set: { currencyCode: 'INR', currencyDigits: 3 } });
+    await page.focus('#history-retry button');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'INR #.000',
+      { timeout: 7000 }, units);
+    assert.deepEqual(await visibleUnits(), ['INR #.000', 'INR #.00']);
+    console.log('STATE wallet review shows saved and current codes, then precision masks');
   } finally {
-    await deposits.updateOne(originalEntry, { $set: { currencyCode: 'INR' } });
+    await deposits.updateOne(originalEntry, { $set: { currencyCode: 'INR', currencyDigits: 2 } });
   }
   await page.focus('#history-retry button');
   await page.keyboard.press('Enter');
   await page.waitForSelector(view, {visible: true, timeout: 7000});
+  assert.equal(await page.$('#customer_transaction dl.d-none, #history-mismatch .wallet-unit-warning'), null);
   console.log('STATE deposit saved in INR, incompatible balance and export withheld, keyboard recovery');
   const peer = { _id: next.insertedId, ...scope };
   try {

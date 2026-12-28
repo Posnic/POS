@@ -14,7 +14,7 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 
 const BaseModel = require('../models/base.model');
 
-const { walletSnapshot, walletMismatch, walletCurrency, walletUnitConflict, withWalletWrite } = require('../helpers/customer-wallet');
+const { walletSnapshot, walletMismatch, walletCurrency, walletUnitDifference, walletUnitConflict, withWalletWrite } = require('../helpers/customer-wallet');
 
 function walletHandler(customerField, write) {
   return asyncHandler((req, res) => withWalletWrite(
@@ -40,10 +40,11 @@ async function withDues(req, rows) {
   return rows.map(row => ({ ...row, credit_due: due.get(String(row._id)) ?? 0 }));
 }
 
-function currencyConflict(res) {
+function currencyConflict(res, difference) {
   return res.status(409).json({
     type: 'error', code: 'WALLET_UNIT_CONFLICT',
-    message: 'Check the currency of the wallet and the outlet before continuing.', data: null,
+    message: 'Check the currency of the wallet and the outlet before continuing.',
+    data: difference?.entry ? { walletCurrencyConflict: difference } : null,
   });
 }
 
@@ -1131,8 +1132,9 @@ class CustomerController extends BaseController {
       if (history && !access.wallet_mismatch && reportBranch) {
         const outlet = await walletCurrency(await new BaseModel('branches').getCollection('branches'),
           reportBranch, BaseModel.license);
-        if (await walletUnitConflict(transactionCollection, data.customer_id, BaseModel.license,
-          reportBranch, outlet, filters)) return currencyConflict(res);
+        const difference = await walletUnitDifference(transactionCollection, data.customer_id, BaseModel.license,
+          reportBranch, outlet, filters);
+        if (difference) return currencyConflict(res, difference);
       }
 
       // Get paginated transactions

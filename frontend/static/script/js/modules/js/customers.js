@@ -1400,11 +1400,36 @@ PosnicPro.transactiondetails = {
         const exportButton = panel.find('[data-id="transactionreportexport"]');
         // A partial ledger may contain plausible rows and attachments. Do not
         // offer them as the current report, even if the conflict arrived on export.
-        const showConflict = (unit = false) => {
+        const showConflict = (unit = false, difference) => {
             const conflict = panel.find('#history-mismatch');
             conflict.find('lang').prop('hidden', unit);
             conflict.find('.wallet-unit-warning').remove();
-            if (unit) conflict.append($('<span class="wallet-unit-warning">').text(PosnicPro.closesalesdetails.unitWarning()));
+            panel.find('dl,#history-title').toggleClass('d-none', unit);
+            if (unit) {
+                const warning = $('<div class="wallet-unit-warning">').appendTo(conflict);
+                const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+                const entry = difference?.entry;
+                const currentUnit = difference?.outlet;
+                if (entry && currentUnit) {
+                    $('<strong>').text(t('lang_currency_title', 'Currency') + ' · ' +
+                        t('lang_needs_review', 'Needs review')).appendTo(warning);
+                    const pair = $('<div class="d-flex flex-wrap">').appendTo(warning);
+                    const precision = entry.digits !== currentUnit.digits;
+                    const describe = (label, value) => {
+                        const group = $('<div class="mt-2">').appendTo(pair);
+                        $('<span>').text(label).appendTo(group);
+                        const code = /^[A-Z]{3}$/.test(value.code) ? value.code : '';
+                        const places = Number.isInteger(value.digits) && value.digits >= 0 && value.digits <= 4;
+                        // Show a format mask, never an example that could be mistaken for a balance.
+                        const mask = precision && places ? ' #' + (value.digits ? '.' + '0'.repeat(value.digits) : '') : '';
+                        $('<bdi dir="ltr" class="mx-3 font-weight-bold">').text(
+                            code && (!precision || places) ? code + mask : t('lang_about_unavailable', 'Unavailable')
+                        ).appendTo(group);
+                    };
+                    describe(t('lang_wallet_entry', 'Wallet entry'), entry);
+                    describe(t('lang_outlet', 'Outlet'), currentUnit);
+                } else warning.text(PosnicPro.closesalesdetails.unitWarning());
+            }
             const restoreFocus = exportButton.is(':focus');
             table.children('tbody').empty();
             table.data('total', 0);
@@ -1416,7 +1441,8 @@ PosnicPro.transactiondetails = {
         };
         if (!exporting) {
             exportButton.prop('hidden', true);
-            panel.find('#history-mismatch').prop('hidden', true);
+            panel.find('dl,#history-title').removeClass('d-none');
+            panel.find('#history-mismatch').prop('hidden', true).find('.wallet-unit-warning').remove();
             PosnicPro.appendReportTableBody('customertransactiondetails', '#view_transactiondetails');
             table.children('tbody').empty();
             panel.find('dd bdi').text('—');
@@ -1454,7 +1480,7 @@ PosnicPro.transactiondetails = {
         };
         PosnicPro.get(params, function (response) {
             if (!current()) return;
-            if (response.code === 'WALLET_UNIT_CONFLICT') return showConflict(true);
+            if (response.code === 'WALLET_UNIT_CONFLICT') return showConflict(true, response.data?.walletCurrencyConflict);
             if (response.data?.wallet_mismatch || response.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             if (response.type === 'success') {
                 if (type !== 'transactionreportexport') {
@@ -1558,7 +1584,7 @@ PosnicPro.transactiondetails = {
         }, function (xhr) {
             if (!current()) return;
             panel.find('#history-retry').prop('hidden', false);
-            if (xhr.responseJSON?.code === 'WALLET_UNIT_CONFLICT') return showConflict(true);
+            if (xhr.responseJSON?.code === 'WALLET_UNIT_CONFLICT') return showConflict(true, xhr.responseJSON?.data?.walletCurrencyConflict);
             if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return showConflict();
             PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
         });
