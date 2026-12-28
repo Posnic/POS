@@ -35,7 +35,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
     check(
       require('../utils/account-authority').installationOwnerType(user.usertype) &&
         read.expiresAt > new Date() &&
-        ['summary', 'stock', 'movements', 'report', 'statement'].includes(action)
+        ['summary', 'stock', 'movements', 'report', 'statement', 'compareRecovery'].includes(action)
     );
     check(read.branchIds.every((id) => context.branches.some((b) => b.id === id)));
     context = {
@@ -74,6 +74,28 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   );
   const financial = context.capabilities.includes('overview.read');
   const tenders = context.capabilities.includes('tenders.read');
+  if (action === 'compareRecovery') {
+    const id = body.branchId;
+    check(
+      read &&
+        financial &&
+        tenders &&
+        context.capabilities.includes('stock.read') &&
+        grant(id, 'report') &&
+        grant(id, 'stock') &&
+        grant(id, 'cash') &&
+        String(license) === context.businessId
+    );
+    const result = await require('./recovered-sale').compareRecoveredSale(
+      db,
+      context.businessId,
+      branch(id),
+      body.copy
+    );
+    await verify();
+    check(read.expiresAt > new Date());
+    return result;
+  }
   if (action === 'report') {
     const id = body.branchId,
       b = branch(id);
