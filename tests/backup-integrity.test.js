@@ -15,6 +15,57 @@ function setup(t) {
   return { manager, root };
 }
 
+test('new secondary shops have separate default folders and saved custom paths still win', t => {
+  const { root } = setup(t);
+  const original = new BackupManager({ userDataPath: root });
+  const shops = ['one', 'two'].map(id => {
+    const userDataPath = path.join(root, 'shop-profiles', id);
+    fs.mkdirSync(userDataPath, { recursive: true });
+    return new BackupManager({ userDataPath });
+  });
+  for (const shop of shops) {
+    assert.equal(shop.loadConfig().path,
+      path.join(original.defaultConfig.path, 'shops', path.basename(shop.userDataPath)));
+  }
+  shops[0].grantBackupPath(root);
+  shops[0].saveConfig({ path: root });
+  assert.equal(new BackupManager({ userDataPath: shops[0].userDataPath }).loadConfig().path, root);
+});
+
+test('automatic retention leaves other shops, older imports and changed folders intact', async t => {
+  const { manager, root } = setup(t);
+  const otherRoot = path.join(root, 'other');
+  fs.mkdirSync(otherRoot);
+  const other = new BackupManager({ userDataPath: otherRoot });
+  other.grantBackupPath(root);
+  other.saveConfig({ path: root });
+  let sequence = 0;
+  manager._dumpDatabase = other._dumpDatabase = async () => ({
+    collections: [], totalDocs: 0, totalSize: 0, dataHash: String(++sequence)
+  });
+  const own = await manager.runBackup();
+  const foreign = await other.runBackup();
+  const changed = await manager.runBackup();
+  const mixed = await manager.runBackup();
+  const imported = path.join(root, 'posnic-backup-imported');
+  fs.mkdirSync(imported);
+  fs.copyFileSync(path.join(own.path, 'manifest.json'), path.join(imported, 'manifest.json'));
+  fs.appendFileSync(path.join(changed.path, 'manifest.json'), '\n');
+  fs.writeFileSync(path.join(mixed.path, 'keep.txt'), 'unrelated');
+  const folders = [own.path, foreign.path, changed.path, mixed.path, imported];
+  const old = new Date(Date.now() - 10 * 86400000);
+  for (const folder of folders) fs.utimesSync(folder, old, old);
+  // History rotates after 200 entries. A restart must not forget ownership.
+  fs.writeFileSync(manager.historyPath, '[]');
+  const restart = new BackupManager({ userDataPath: root });
+  restart._cleanupOldBackups(root, 2);
+  assert.deepEqual(folders.map(folder => fs.existsSync(folder)), [false, true, true, true, true]);
+  assert.ok(restart.listBackups().some(copy => copy.path === imported));
+  assert.equal(fs.readdirSync(path.join(root, 'backup-retention')).length, 2);
+  other._cleanupOldBackups(root, 2);
+  assert.equal(fs.existsSync(foreign.path), false);
+});
+
 test('same-timestamp dedup cannot remove the earlier successful backup', async t => {
   const { manager, root } = setup(t);
   manager._formatTimestamp = () => 'same-second';
