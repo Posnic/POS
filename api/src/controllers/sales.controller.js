@@ -1711,8 +1711,13 @@ class SalesController extends BaseController {
           payload.list[0]._id === req.query.receipt_id
         ) {
           payload.list[0].lines = lines(docs[0]);
-          const matches = returnedMatches(docs[0], req.query.receipt_item);
-          if (matches.length) payload.list[0].returned_matches = matches;
+          const matches = returnedMatches(
+            docs[0], req.query.receipt_item, req.query.receipt_history === 'true'
+          );
+          if (matches.length) {
+            const key = req.query.receipt_item ? 'returned_matches' : 'return_history';
+            payload.list[0][key] = matches;
+          }
         }
         payload.receiptZone = receiptZone;
         if (req.query.receipt_item !== undefined) payload.receiptItemFiltered = true;

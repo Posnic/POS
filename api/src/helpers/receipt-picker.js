@@ -102,17 +102,28 @@ function lines(sale) {
   }));
 }
 
-// Historical lines explain an explicit product lookup. Never offer them as
-// remaining quantities or expose return references, cost or payment records.
-function returnedMatches(sale, term) {
-  if (!term || !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
+// Preserve the receipt's append order even when a filter skips a refund.
+// No internal references, cost, operator identity or payment details.
+function returnedMatches(sale, term, history = false) {
+  if ((!term && !history) || !['PartialReturn', 'FullReturn'].includes(sale.sale_process) ||
       !Array.isArray(sale.items_return)) return [];
-  const match = new RegExp(literalText(term), 'iu');
-  return sale.items_return.flatMap((block) => {
+  const match = term && new RegExp(literalText(term), 'iu');
+  return sale.items_return.flatMap((block, index) => {
     const rows = block?.returnArray?.returnValue;
     if (!Array.isArray(rows)) return [];
-    return rows.filter((line) => typeof line?.item_name === 'string' && match.test(line.item_name))
-      .map((line) => ({ name: line.item_name, quantity: line.item_quantity ?? null }));
+    const raw = block.returnArray.returnDate;
+    const date = raw instanceof Date || (typeof raw === 'string' && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(raw))
+      ? new Date(raw) : null;
+    const at = date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+    return rows
+      .filter((line) => typeof line?.item_name === 'string' && line.item_name.trim() &&
+        (!match || match.test(line.item_name)))
+      .map((line) => ({
+        name: line.item_name,
+        quantity: line.item_quantity ?? null,
+        event: index + 1,
+        ...(at ? { returned_at: at } : {}),
+      }));
   });
 }
 

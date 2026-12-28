@@ -381,6 +381,8 @@ module.exports=async function cashReturn(page,{db},session){
                 assert.deepEqual(await page.$$eval(row+' .receipt-returned [data-match]',els=>els.map(el=>el.innerText)),
                     Array(3).fill(digits(1)+' × Croissant'));
                 assert.equal(await page.$(row+' .receipt-lines button'),null);
+                assert.equal(await page.$$eval(row+' .receipt-event time',els=>els.length),3);
+                assert.equal(await page.$$eval(row+' .receipt-event-label bdi',els=>new Set(els.map(el=>el.innerText)).size),3);
                 await capture('returned-history');
             }
             await key('Escape');

@@ -1031,12 +1031,14 @@ describe('SalesController', () => {
       }
     );
 
-    test('only a filtered receipt detail discloses matching returned quantities', async () => {
+    test('receipt detail scopes returned lines to a filter or explicit history request', async () => {
       salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
       salesService.listSales.mockResolvedValue({
         results: [{
           _id: VALID_ID, sale_process: 'FullReturn', items: [],
-          items_return: [null, { returnArray: { returnId: 'private', returnValue: [
+          items_return: [
+            { returnArray: { returnDate: '2026-05-11', returnValue: [{ item_name: 'Rice', item_quantity: 2 }] } },
+            { returnArray: { returnId: 'private', returnDate: new Date('2026-05-12T00:15:06Z'), returnValue: [
             { item_name: 'Tea + cake', item_quantity: 1.25, cost_price: 45 },
             { item_name: 'Tea cake', item_quantity: 1 },
           ] } }],
@@ -1053,7 +1055,15 @@ describe('SalesController', () => {
       expect(await read(detail)).not.toHaveProperty('returned_matches');
       const hit = await read({ ...item, ...detail });
       expect(hit.lines).toEqual([]);
-      expect(hit.returned_matches).toEqual([{ name: 'Tea + cake', quantity: 1.25 }]);
+      const event = { event: 2, returned_at: '2026-05-12T00:15:06.000Z' };
+      const tea = { name: 'Tea + cake', quantity: 1.25, ...event };
+      expect(hit.returned_matches).toEqual([tea]);
+      const history = { receipt_history: 'true' };
+      expect(await read(history)).not.toHaveProperty('return_history');
+      expect(await read({ ...history, ...detail, ...item })).not.toHaveProperty('return_history');
+      expect((await read({ ...history, ...detail })).return_history).toEqual([
+        { name: 'Rice', quantity: 2, event: 1 }, tea, { name: 'Tea cake', quantity: 1, ...event },
+      ]);
       expect(hit).not.toHaveProperty('items_return');
     });
 

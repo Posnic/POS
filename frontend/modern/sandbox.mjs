@@ -365,7 +365,7 @@ async function start(client) {
         invoiceClient:documentClient(session.invoiceAccess,true),
         quotationClient:documentClient(session.quoteAccess,false),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
-        browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id,product})=>{
+        browseReceipts:session.canPreview?async ({page,sort,number,customer,day,id,product,history})=>{
             const verify=()=>{
                 try{check();}catch(error){throw Object.assign(error,{status:403});}
             };
@@ -373,7 +373,7 @@ async function start(client) {
             const result=await new Promise((resolve,reject)=>client.get({
                 url:'sales',timeout:20000,quietStatuses:[0,403,404,500,502,503,504],
                 data:{branch:session.branch,receipt_picker:'true',...(product?{receipt_item:product}:{}),
-                    ...(id?{receipt_id:id,limit:1}:{
+                    ...(id?{receipt_id:id,limit:1,...(history?{receipt_history:'true'}:{})}:{
                         include_summary:'true',page,limit:10,sort,sales_id:number,customer_name:customer,business_day:day
                     })}
             },resolve,xhr=>reject(Object.assign(Error(),{status:xhr?.status}))));

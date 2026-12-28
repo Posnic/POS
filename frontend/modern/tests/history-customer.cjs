@@ -34,11 +34,15 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         records.push({...records[1],items:records[0].items,_id:id(),sales_id:'QA3966-'+i,date:new Date(date.getTime()+i+1)});
     }
     records.push({...records[1],_id:id(),sales_id:'QA3989-Full',sale_process:'FullReturn',
+        date:new Date('2026-12-19T20:30:00Z'),created_date:new Date('2026-12-19T20:30:00Z'),
         items:[],number_of_items:0,sales_total:0,items_total:0,items_return_total:40,
-        items_return:[{returnArray:{returnValue:[
-            {item_name:'Lime + Mint · نعناع',item_quantity:1.5},
-            {item_name:'Separate product',item_quantity:1}
-        ]}}]});
+        items_return:[
+            {returnArray:{returnValue:[{item_name:'Separate product',item_quantity:1}]}},
+            {returnArray:{returnDate:new Date('2026-12-20T21:45:06Z'),returnValue:[
+                {item_name:'Lime + Mint · نعناع',item_quantity:1.5},
+                {item_name:'Separate product',item_quantity:1}
+            ]}}
+        ]});
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
     const press=key=>page.keyboard.press(key);
@@ -147,7 +151,33 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         const historical=await page.$eval('#receipt-picker .receipt-lines',el=>el.innerText);
         assert.match(historical,/Lime [+] Mint/);
         assert.doesNotMatch(historical,/Separate product/);
+        assert.equal(await page.$$eval('#receipt-picker .receipt-event',els=>els.length),1);
+        const zone=await page.$eval('#receipt-picker [role=status] bdi:last-child',el=>el.textContent);
+        const stamp=await page.$eval('#receipt-picker .receipt-event time',el=>[el.dateTime,el.textContent]);
+        assert.equal(stamp[0],'2026-12-20T21:45:06.000Z');
+        console.log('Receipt event zone',zone,stamp[1]);
+        assert.match(stamp[1],zone==='UTC'?/9:45:06|21:45:06/:/3:15:06|03:15:06|٣:١٥:٠٦/);
         await snap('slip-up');
+        await page.click('#receipt-picker form button[type=button]');
+        await page.type(receipt,'QA3989-Full');
+        await press('Enter');await wait(hit);await press('Enter');
+        const history='#receipt-picker .receipt-history';
+        await wait(history+' summary');
+        assert.equal(await page.$(history+'[open]'),null);
+        await press('Tab');await wait(history+' summary:focus');
+        await press('Enter');await wait(history+' .receipt-event');
+        assert.deepEqual(await page.$$eval(history+' .receipt-event',els=>els.map(el=>[
+            el.querySelectorAll('time').length,el.children.length-1
+        ])),[[0,1],[1,2]]);
+        assert.equal(await page.$(action),null);
+        assert.match(await page.$eval(history+' summary',el=>el.textContent),/[2٢]$/);
+        assert.ok(await page.$$eval(history+' .receipt-event',els=>els.every(el=>{
+            const r=el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        })),'both refunds are visible after opening the history');
+        await snap('quote-down');
+        await press('Enter');
+        assert.equal(await page.$(history+'[open]'),null);
         await page.click('#receipt-picker form button[type=button]');
         assert.equal(await page.$eval(product,el=>el.value),'');
         await page.click('#receipt-picker summary');

@@ -8,8 +8,40 @@ export function receiptAmount(locale,policy,value,digits=2){
         minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
 }
 
-// Read-only picker. Keep the dialog underneath the receipt so Escape restores
-// the selected row, scroll position and filters without another list request.
+// A single receipt can have several identical returns. Keep each event
+// together and use the shop clock, even on a till in another time zone.
+function refundGroups(lines,renderLine,t,count,locale,zone){
+    const clock=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'medium',timeZone:zone});
+    const groups=document.createElement('div');
+    groups.className='receipt-events';
+    let group,last;
+    for(const line of lines){
+        if(!group || last!==line.event){
+            group=document.createElement('div');
+            group.className='receipt-event';
+            groups.append(group);
+            last=line.event;
+            if(Number.isSafeInteger(last)){
+                const title=document.createElement('div');
+                title.className='receipt-event-label';
+                const label=document.createElement('bdi');
+                label.textContent=t('lang_action_return_sale','Return')+' '+count.format(last);
+                title.append(label);
+                if(line.returned_at && Number.isFinite(Date.parse(line.returned_at))){
+                    const time=document.createElement('time');
+                    time.dateTime=line.returned_at;
+                    time.textContent=clock.format(new Date(line.returned_at));
+                    title.append(time);
+                }
+                group.append(title);
+            }
+        }
+        group.append(renderLine(line));
+    }
+    return groups;
+}
+
+// Keep the dialog underneath the receipt so Escape restores the row and filters.
 export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction}){
     const trigger=document.createElement('button');
     trigger.type='button';
@@ -137,7 +169,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                         button.setAttribute('aria-expanded','true');
                         detail.textContent=t('lang_loading','Loading…');
                         try{
-                            const fresh=await browseReceipts({id:sale._id,product:returned?term:''});
+                            const fresh=await browseReceipts({id:sale._id,product:returned?term:'',history:returned && !term});
                             if(seq!==request || version!==current || !dialog.open)return;
                             const record=fresh.list[0];
                             // A changed or withdrawn sale needs a fresh list and totals.
@@ -176,7 +208,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 past.className='receipt-returned';
                                 const heading=document.createElement('strong');
                                 heading.textContent=t('lang_refunded','Refunded');
-                                past.append(heading,...record.returned_matches.map(renderLine));
+                                past.append(heading,refundGroups(record.returned_matches,renderLine,t,count,locale,fresh.receiptZone));
                                 detail.append(past);
                                 if(!full){
                                     const currentLabel=document.createElement('strong');
@@ -185,6 +217,27 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 }
                             }
                             if(!full)detail.append(...record.lines.map(renderLine));
+                            let history=null;
+                            if(returned && !term && record.return_history?.length){
+                                history=document.createElement('details');
+                                history.className='receipt-history';
+                                const label=document.createElement('summary');
+                                const events=new Set(record.return_history.map(line=>line.event));
+                                label.textContent=t('lang_modern_prior_returns','Previous refunds')+' · '+count.format(events.size);
+                                history.append(label);
+                                history.ontoggle=()=>{
+                                    if(!history.open || !history.isConnected || !dialog.open || detail.hidden)return;
+                                    if(!history.querySelector('.receipt-events'))
+                                        history.append(refundGroups(record.return_history,renderLine,t,count,locale,fresh.receiptZone));
+                                    if(document.activeElement!==label)return;
+                                    // Keep the control in view with short histories. Long ones start at the first event.
+                                    const available=Math.min(dialog.clientHeight-get('h2').parentElement.offsetHeight-32,
+                                        rows.clientHeight);
+                                    const target=history.offsetHeight<=available?history:history.querySelector('.receipt-event');
+                                    target?.scrollIntoView({block:'nearest'});
+                                };
+                                detail.append(history);
+                            }
                             // Reveal the start of the receipt, even on the last row. A slow
                             // response must not pull the cashier back to a previous receipt.
                             if(document.activeElement===button)
@@ -200,7 +253,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 action.setAttribute('aria-haspopup','dialog');
                                 action.textContent=t('lang_modern_return_items','Return items');
                                 action.onclick=start;
-                                detail.append(action);
+                                detail.insertBefore(action,history);
                             }
                         }catch(reason){
                             if(!dialog.open || version!==current || denied(reason) || seq!==request)return;

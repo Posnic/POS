@@ -1519,6 +1519,16 @@
 .modern-sale :is(#refund,#resume-hold,#quote-browser,#invoice-browser) .line-finder button { padding-inline: 0; min-height: 44px; }
 .modern-sale :is(#refund,#resume-hold,#quote-browser,#invoice-browser) .line-finder output { max-width: 12em; font-variant-numeric: tabular-nums; }
 .modern-sale #refund:has(.refund-find) .refund-line { padding-inline: 8px; }
+.modern-sale #receipt-picker .receipt-history > .receipt-events { display:block; }
+.modern-sale #receipt-picker .receipt-event { padding-block:5px; }
+.modern-sale #receipt-picker .receipt-event-label {
+    display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
+    gap:2px 12px; font-size:.9em; font-weight:600;
+}
+.modern-sale #receipt-picker .receipt-event-label time { font-size:inherit; font-weight:400; }
+.modern-sale #receipt-picker .receipt-lines .receipt-event [data-match] {
+    box-shadow:none; border-inline-start:3px solid var(--theme-primary-color); border-radius:0;
+}
 .modern-sale #receipt-picker .receipt-returned { margin-block:6px 10px; }
 .modern-sale #receipt-picker .receipt-lines strong { font-size:inherit; }
 .modern-sale #receipt-picker .receipt-lines [data-match] { padding:4px 8px; scroll-margin-block:60px; }
