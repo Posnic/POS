@@ -27,6 +27,10 @@ test('new secondary shops have separate default folders and saved custom paths s
     assert.equal(shop.loadConfig().path,
       path.join(original.defaultConfig.path, 'shops', path.basename(shop.userDataPath)));
   }
+  const redirected = new BackupManager({ userDataPath: shops[1].userDataPath, getDocumentsPath: () => root });
+  const expected = path.join(root, 'Posnic-Backups', 'shops', 'two');
+  assert.equal(redirected.defaultConfig.path, expected);
+  assert.equal(redirected.saveConfig({ path: expected }).path, expected);
   shops[0].grantBackupPath(root);
   shops[0].saveConfig({ path: root });
   assert.equal(new BackupManager({ userDataPath: shops[0].userDataPath }).loadConfig().path, root);
