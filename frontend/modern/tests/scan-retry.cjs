@@ -14,6 +14,29 @@ module.exports=async function scanRetry(page,db,{direct=false,preview=false,capt
     await key('F2');
     await scan(product);
     await page.waitForSelector('#kb-save:enabled');
+    if(direct){
+        // Simulate a synchronous pricing update while the modal takes focus.
+        // The cashier has only confirmed the previous quote.
+        await page.evaluate(()=>document.querySelector('#cash').addEventListener('focusin',()=>{
+            const field=document.querySelector('.discount input');
+            field.value='10%';
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+        },{once:true}));
+        await save();
+        await page.waitForFunction(()=>!document.querySelector('#cash').open &&
+            document.querySelector('#kb-save:enabled') &&
+            document.querySelector('#sale-cart .total output').textContent.includes('36.00'),{timeout:8000});
+        assert.deepEqual(await counts(),baseline);
+        await capture('repriced');
+        await page.evaluate(()=>{
+            const field=document.querySelector('.discount input');
+            field.value='';
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+        });
+        await page.waitForFunction(()=>document.querySelector('#kb-save:enabled') &&
+            document.querySelector('#sale-cart .total output').textContent.includes('40.00'),{timeout:8000});
+        await key('F2');
+    }
     if(!direct){
         await key('F9');
         await page.waitForSelector('#cash-given',{visible:true});

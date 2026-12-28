@@ -1739,7 +1739,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         dialog.removeAttribute('data-direct');
         dialog.setAttribute('aria-labelledby','cash-title');
     }
-    function openReview(byKey=false,print=false,direct=false) {
+    function openReview(byKey=false,print=false,directQuote) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
@@ -1847,7 +1847,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         get('#cash [role=alert]').textContent = '';
         // Keep native modal input protection for one-key saves. While the
         // request is in flight show progress over the chosen action only.
-        if(direct && !confirm.disabled && !changePanel.hidden && quote.cashDue>0 &&
+        if(directQuote===quote && !confirm.disabled && !changePanel.hidden && quote.cashDue>0 &&
             amounts.change(given.value,quote.cashDue)===0){
             const action=get(print?'#kb-print':'#kb-save');
             const bounds=action?.getBoundingClientRect();
@@ -1859,6 +1859,14 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 saving.hidden=false;
             }
             dialog.showModal();
+            // Opening a modal can synchronously move focus and reprice a
+            // basket. Never confirm anything except the original quote.
+            if(!dialog.open || quote!==directQuote || confirm.disabled || changePanel.hidden ||
+                !quote.cashDue || amounts.change(given.value,quote.cashDue)!==0){
+                restoreTender();
+                if(dialog.open && quote!==directQuote)dialog.close();
+                return;
+            }
             quote.printRequested=print;
             confirm.click();
             return;
@@ -2242,7 +2250,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
                 get('dialog[open]') || quote.fromQuotation || unfinishedSearch())return;
-            openReview(true,print,true);
+            openReview(true,print,quote);
         }
     });
     const displayButton=get('#open-customer-display');
