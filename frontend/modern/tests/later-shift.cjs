@@ -2,13 +2,13 @@ const assert=require('node:assert/strict');
 
 // Use the authenticated register and sale endpoints with a synthetic unpaid
 // receipt. The summary itself is read via the cashier's Alt+G shortcut.
-module.exports=async function laterShift(page,db,register,bill,capture,onShift,product){
+module.exports=async function laterShift(page,db,register,bill,capture,onShift,product,restart){
     const post=(url,data,method='POST')=>page.evaluate(({url,data,method})=>new Promise((resolve,reject)=>{
         window.PosnicPro.request({method,url,data:JSON.stringify(data),timeout:15000},
             result=>result.type==='success'?resolve(result.data):reject(Error(url+' refused')),
             xhr=>reject(Error(url+' '+xhr.status+' '+(xhr.responseJSON?.message||''))));
     }),{url,data,method});
-    const registers=db.collection('cashregister');
+    let registers=db.collection('cashregister');
     const stock=await db.collection('stocklogs').countDocuments();
     const count=await db.collection('sales').countDocuments();
     const close=async(id,cash)=>{
@@ -150,16 +150,27 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     await page.waitForSelector('#balance [role=alert]:not(:empty)',{timeout:6000});
     await capture('collect-recovery');
     assert.equal(await page.evaluate(()=>window.cashWrites),1);
-    if(process.argv.includes('--collect-reload')){
+    if(restart || process.argv.includes('--collect-reload')){
         const writes=[],checks=[];
         const record=request=>{
             const url=new URL(request.url());
             if(url.pathname.endsWith('/keyboard-credit-cash'))writes.push(request.method());
             if(url.searchParams.get('kind')==='held-cash-status')checks.push(request.method());
         };
-        page.on('request',record);
+        // A desktop fixture may relaunch the isolated process and reconnect
+        // to its persisted store. It must attach the observer before navigation.
         try{
-            await page.reload({waitUntil:'domcontentloaded'});
+            if(restart){
+                const previous=page;
+                ({page,db}=await restart(record));
+                assert.ok(previous.isClosed());
+                assert.notEqual(previous,page);
+                registers=db.collection('cashregister');
+                assert.equal(await page.evaluate(()=>localStorage.getItem('cash_register_id')),next);
+            }else{
+                page.on('request',record);
+                await page.reload({waitUntil:'domcontentloaded'});
+            }
             const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
             await wait('#check-credit-cash');
             if(!touch){
@@ -205,7 +216,7 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
             await wait('#product-query:focus');
             assert.deepEqual(writes,[]);
             assert.deepEqual(checks,['GET']);
-            console.log('STATE reload, failed check, receipt confirmed with one GET and no second cash request');
+            console.log('STATE',restart?'restart':'reload','failed check, receipt confirmed with one GET and no second cash request');
         }finally{page.off('request',record);}
     }else{
         await activate('#balance-action');
@@ -226,6 +237,12 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     assert.equal(await db.collection('sales').countDocuments(),count);
     assert.equal(await db.collection('stocklogs').countDocuments(),stock);
     assert.deepEqual(await registers.findOne({_id:register._id}),prior);
+    const receiving=await registers.findOne({register_name:register.register_name,register_status:'Opened'});
+    assert.equal(String(receiving._id),next);
+    const matching=receiving.register_sales.filter(row=>String(row.sales_id)===String(bill._id));
+    assert.equal(matching.length,1);
+    assert.equal(matching[0].register_paymentmode,'Cash');
+    assert.equal(matching[0].register_amount,40);
     await page.keyboard.down('Alt');
     try{await page.keyboard.press('g');}finally{await page.keyboard.up('Alt');}
     await page.waitForSelector('#shift-details',{visible:true,timeout:10000});

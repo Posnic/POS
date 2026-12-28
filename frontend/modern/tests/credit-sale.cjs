@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 
-module.exports=async function creditSale(page,db,{product='Cro',name='Willow Books',snapshot,shiftId,onShift}={}){
+module.exports=async function creditSale(page,db,{product='Cro',name='Willow Books',snapshot,shiftId,onShift,restart}={}){
     const initial=await db.collection('sales').countDocuments();
     const press=k=>page.keyboard.press(k);
     const type=text=>page.keyboard.type(text,{delay:26});
@@ -147,7 +147,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         assert.equal(figures.sales,120);
         await press('Escape');await wait('#product-query:focus');
         if(onShift || process.argv.includes('--late-payment')){
-            return require('./later-shift.cjs')(page,db,register,second,capture,onShift,product);
+            return require('./later-shift.cjs')(page,db,register,second,capture,onShift,product,restart);
         }
     }
     await nextSale();
