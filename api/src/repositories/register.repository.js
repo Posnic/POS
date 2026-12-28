@@ -45,12 +45,17 @@ class RegisterRepository {
       branch_id: new ObjectId(String(branch)),
       license: new ObjectId(String(license)),
     };
-    const document = await collection.findOne({
-      ...scope,
-      _id: new ObjectId(registerId),
-      ...localRegister,
-      register_status: REGISTER_STATUS.OPENED,
-    });
+    // Every price preview and checkout validates the session. Leave the
+    // growing receipt history in MongoDB until a register report needs it.
+    const document = await collection.findOne(
+      {
+        ...scope,
+        _id: new ObjectId(registerId),
+        ...localRegister,
+        register_status: REGISTER_STATUS.OPENED,
+      },
+      { projection: { _id: 1, current_user_id: 1, current_user: 1, lock_device_id: 1 } }
+    );
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
     const ownerId = document.current_user_id ? String(document.current_user_id) : '';

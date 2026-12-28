@@ -69,6 +69,32 @@ async function fixture() {
   assert.equal(opened.status, true);
   return { repository, context, branchId, sessionId: opened.data, user };
 }
+test('checkout ownership reads stay bounded through a busy shift', async () => {
+  const { repository, sessionId, user } = await fixture();
+  const shifts = db.collection('cashregister');
+  const key = { _id: new ObjectId(sessionId) };
+  const check = (operator = user._id, device = 'till-a', acquire = false) =>
+    repository.validateSessionOwner(sessionId, operator, device, { acquire });
+  const before = await check();
+  assert.equal(before.status, true);
+  const rows = Array.from({ length: 2000 }, (_, i) => ({
+    sales_id: new ObjectId(), sale_no: 'B-' + i, date: new Date(), register_amount: 50,
+    register_paymentmode: 'Cash', multi_payment: { Cash: 50 },
+  }));
+  await shifts.updateOne(key, { $set: { register_sales: rows } });
+  const full = await shifts.findOne(key);
+  const { BSON } = require('mongodb');
+  const after = await check();
+  const bytes = BSON.calculateObjectSize(after.data);
+  console.log('Register BSON bytes', BSON.calculateObjectSize(full), 'ownership bytes', bytes);
+  assert.deepEqual(Object.keys(after.data).sort(), ['_id', 'current_user', 'current_user_id', 'lock_device_id']);
+  assert.deepEqual(after, before);
+  assert.deepEqual(await check(user._id, 'till-a', true), before);
+  assert.equal((await check(new ObjectId())).status, false);
+  assert.equal((await check(user._id, 'till-b')).status, false);
+  assert.deepEqual(await shifts.findOne(key), full);
+});
+
 for (const source of ['remote', 'synthetic-device']) {
   test('an imported open register is not a local checkout session: ' + source, async () => {
     const f = await fixture();
