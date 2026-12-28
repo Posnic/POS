@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "શાખા સેટિંગ્સ ઉપલબ્ધ નથી. સ્ટોક પરત કરતા પહેલા તાજું કરો.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ડેમો પ્રોડક્ટ્સ અને સંબંધિત વેચાણને દૂર કરવામાં આવ્યા છે, જેમાં મિશ્ર વેચાણનો સમાવેશ થાય છે. તમે તમારા પોતાના ઉત્પાદનોથી પ્રારંભ કરી શકો છો.",
   "Enter a valid non-negative purchase rate.": "માન્ય બિન-નકારાત્મક ખરીદી દર દાખલ કરો.",
-  "Purchase not found in this branch.": "આ શાખામાં ખરીદી મળી નથી."
+  "Purchase not found in this branch.": "આ શાખામાં ખરીદી મળી નથી.",
+  "Selling unit changed. Remove the item and scan it again.": "વેચાણનું એકમ બદલાયું છે. ટોપલીમાંથી વસ્તુ દૂર કરીને ફરીથી સ્કૅન કરો."
 }

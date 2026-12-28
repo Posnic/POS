@@ -518,6 +518,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     layout();
     return {
         active,actions,defaults,quantity,sync,syncPreview,previewTarget,paymentKey,unfinishedSearch,
+        markChangedLine(row){
+            if(active())selectRow(row);
+            for(const amount of lines.querySelectorAll('.kb-amount'))amount.textContent='—';
+        },
         lockLayout(value){toggle.disabled=value;},
         openMore(summary){
             const panel=summary.parentElement;

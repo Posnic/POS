@@ -602,6 +602,12 @@
 }
 .modern-sale #products .missed-scans button { max-inline-size:45%; min-height:44px; white-space:normal; overflow-wrap:anywhere; }
 .modern-sale #scan-notice:not(:empty) { padding-block-start: 8px; }
+.modern-sale .measurement-review {
+    display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px;
+    padding:8px 12px; background:var(--paper); border-inline-start:4px solid var(--accent);
+}
+.modern-sale .measurement-review span { flex:0 1 auto; min-width:0; }
+.modern-sale .measurement-review:focus { outline:2px solid var(--accent); outline-offset:-2px; }
 .modern-sale :is(#scan-notice,#stock-notice) { font-weight: 600; }
 .modern-sale :is(#scan-notice,#stock-notice):empty { display: none; }
 .modern-sale #barcode-picker .badge-error:not(:empty) {

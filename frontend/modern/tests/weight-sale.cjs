@@ -18,6 +18,7 @@ exports.simulate=page=>page.evaluateOnNewDocument(()=>{
 });
 
 exports.exercise=async(page,{db},session)=>{
+    const tamil=process.argv.includes('--weight-tamil')?require('../../../languages/ta.json'):null;
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:7000});
     const press=key=>page.keyboard.press(key);
     const shot=async name=>{
@@ -107,11 +108,89 @@ exports.exercise=async(page,{db},session)=>{
         if(process.argv.includes('--scale-sim'))assert.equal(await page.evaluate(()=>window.scaleTest.listeners.size),0);
         await shot('basket');
         assert.equal(await count(),0);
+        if(process.argv.includes('--weight-change')){
+            const products=db.collection('items');
+            const change=async(name,values)=>{
+                const result=await products.updateOne({name},{$set:values});
+                assert.equal(result.matchedCount,1);
+            };
+            const addCounted=async()=>{
+                await press('F2');
+                await page.keyboard.sendCharacter('Cinnamon Roll');
+                await press('Enter');
+                await wait('#kb-save:enabled');
+                await page.waitForFunction(()=>document.querySelector('.total').innerText.includes('182.00'),{timeout:6000});
+            };
+            let attempt=0;
+            const refuse=async(name)=>{
+                const park=process.argv.includes('--weight-hold');
+                const path=park?'/sales/hold':'/sales';
+                const response=page.waitForResponse(r=>new URL(r.url()).pathname===path &&
+                    r.request().method()==='POST',{timeout:8000});
+                if(park){
+                    await press('F4');
+                    await wait('#park-confirm:focus');
+                    await press('Enter');
+                }else await press('F7');
+                const result=await response;
+                const body=await result.json();
+                console.log('STATE change refusal',result.status(),body.data?.code,await count());
+                assert.equal(await count(),0);
+                assert.equal(await db.collection('stocklogs').countDocuments(),0);
+                assert.equal(body.data?.submission_outcome,'not_saved');
+                assert.equal(body.data.code,'measurement_review');
+                await wait('#stock-notice .measurement-review:focus');
+                await press('Enter');
+                await press('Tab');
+                await wait('#stock-notice .remove-stale:focus');
+                const notice=await page.$eval('#stock-notice',el=>({
+                    message:el.innerText,overflow:el.scrollWidth>el.clientWidth+1
+                }));
+                assert.ok(notice.message.includes(name));
+                if(tamil)assert.ok(notice.message.includes(tamil.lang_till_measurement_changed));
+                assert.equal(notice.overflow,false);
+                assert.equal(await page.$$eval('.lines>div',els=>els.length),2);
+                assert.ok(await page.$('#kb-save:disabled'));
+                assert.equal(await page.$eval('.lines [data-current] b',el=>el.textContent),name);
+                assert.ok(await page.$$eval('.kb-amount',els=>els.length===2 && els.every(e=>e.textContent==='—')));
+                await shot('changed-'+name.split(' ')[0]+'-'+(++attempt));
+                await press('Enter');
+                await wait('#product-query:focus');
+                await wait('#kb-save:enabled');
+                assert.equal(await page.$$eval('.lines>div',els=>els.length),1);
+            };
+            await addCounted();
+            await change('Croissant',{item_weight_machine_based:false});
+            await refuse('Croissant');
+            await change('Croissant',{item_weight_machine_based:true});
+            await scan();
+            await wait('#measured:focus');
+            await page.keyboard.sendCharacter('0.305');
+            await wait('#set-weight:enabled');
+            await press('Enter');
+            await wait('#kb-save:enabled');
+            // A former base unit remains a valid alternate in the catalogue.
+            // This old basket does not carry a reviewed conversion.
+            await change('Croissant',{unit:'g',selling_units:[{unit:'kg',factor:1000,price:400}]});
+            await refuse('Croissant');
+            await change('Croissant',{unit:'kg',selling_units:[]});
+            await scan();
+            await wait('#measured:focus');
+            await page.keyboard.sendCharacter('0.305');
+            await wait('#set-weight:enabled');
+            await press('Enter');
+            await wait('#kb-save:enabled');
+            await change('Cinnamon Roll',{item_weight_machine_based:true,unit:'kg'});
+            await refuse('Cinnamon Roll');
+            assert.equal(await page.$eval('.edit-weight',el=>el.innerText),'0.305 kg');
+            console.log('STATE stale measurements refused, unaffected line retained');
+        }
         await press('F7');
         await wait('.sandbox-receipt[open] section:not([hidden])');
         const receipt=await page.$eval('.sandbox-receipt',el=>el.innerText);
         assert.match(receipt,/0\.305 kg/);
-        assert.match(receipt,/Cash\s*₹122\.00/);
+        if(tamil)assert.ok(receipt.includes(tamil.lang_cash) && receipt.includes('₹122.00'));
+        else assert.match(receipt,/Cash\s*₹122\.00/);
         await shot('receipt');
         assert.equal(await count(),1);
         const sale=await db.collection('sales').findOne();

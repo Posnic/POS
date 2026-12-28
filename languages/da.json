@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Kontrollér kvitteringens valuta og antal decimaler i salgshistorikken.",
   "lang_invoice_pending_payment": "Afventer bekræftelse af betalingen. Opkræv ikke beløbet igen.",
   "lang_ecb_source": "Den Europæiske Centralbank",
-  "lang_quantity_whole_unit": "Angiv et helt tal for denne enhed."
+  "lang_quantity_whole_unit": "Angiv et helt tal for denne enhed.",
+  "lang_till_measurement_changed": "Salgsenheden er ændret. Fjern varen fra kurven, og scan den igen."
 }

@@ -339,6 +339,7 @@ async function run(){
         }
         if(rtlCatalogue || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
         if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due') || process.argv.includes('--scan-draft'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
+        if(weightSale && process.argv.includes('--weight-tamil'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         if(weightSale && process.argv.includes('--scale-sim'))await weightSale.simulate(page);
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);

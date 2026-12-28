@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Podešavanja ogranka nisu dostupna. Osvežite pre vraćanja zaliha.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo proizvodi i srodna prodaja su uklonjeni, uključujući mešovitu prodaju. Možete početi sa sopstvenim proizvodima.",
   "Enter a valid non-negative purchase rate.": "Unesite važeću ne-negativnu stopu kupovine.",
-  "Purchase not found in this branch.": "Kupovina nije pronađena u ovoj filijali."
+  "Purchase not found in this branch.": "Kupovina nije pronađena u ovoj filijali.",
+  "Selling unit changed. Remove the item and scan it again.": "Продајна јединица је промењена. Уклоните артикал из корпе и поново га скенирајте."
 }

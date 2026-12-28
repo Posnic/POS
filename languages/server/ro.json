@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Setările sucursalei nu sunt disponibile. Reîmprospătați înainte de a returna stocul.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produsele demo și vânzările aferente au fost eliminate, inclusiv vânzările mixte. Puteți începe cu propriile produse.",
   "Enter a valid non-negative purchase rate.": "Introduceți o rată de cumpărare validă non-negativă.",
-  "Purchase not found in this branch.": "Achiziția nu a fost găsită în această sucursală."
+  "Purchase not found in this branch.": "Achiziția nu a fost găsită în această sucursală.",
+  "Selling unit changed. Remove the item and scan it again.": "Unitatea de vânzare s-a schimbat. Scoateți produsul din coș și scanați-l din nou."
 }

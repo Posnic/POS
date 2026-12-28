@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "బ్రాంచ్ సెట్టింగులు అందుబాటులో లేవు. స్టాక్ను తిరిగి ఇవ్వడానికి ముందు రిఫ్రెష్ చేయండి.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "మిశ్రమ అమ్మకాలతో సహా డెమో ఉత్పత్తులు మరియు సంబంధిత అమ్మకాలు తొలగించబడ్డాయి. మీరు మీ స్వంత ఉత్పత్తులతో ప్రారంభించవచ్చు.",
   "Enter a valid non-negative purchase rate.": "చెల్లుబాటు అయ్యే కాని ప్రతికూల కొనుగోలు రేటును నమోదు చేయండి.",
-  "Purchase not found in this branch.": "ఈ శాఖలో కొనుగోలు కనుగొనబడలేదు."
+  "Purchase not found in this branch.": "ఈ శాఖలో కొనుగోలు కనుగొనబడలేదు.",
+  "Selling unit changed. Remove the item and scan it again.": "అమ్మకం యూనిట్ మారింది. వస్తువును కార్ట్ నుండి తీసివేసి మళ్లీ స్కాన్ చేయండి."
 }

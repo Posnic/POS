@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Nastavení větve není k dispozici. Obnovte před vrácením zásob.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo produkty a související prodeje byly odstraněny, včetně smíšeného prodeje. Můžete začít s vlastními produkty.",
   "Enter a valid non-negative purchase rate.": "Zadejte platnou nezápornou nákupní sazbu.",
-  "Purchase not found in this branch.": "Nákup nebyl nalezen v této pobočce."
+  "Purchase not found in this branch.": "Nákup nebyl nalezen v této pobočce.",
+  "Selling unit changed. Remove the item and scan it again.": "Prodejní jednotka se změnila. Odeberte položku z košíku a znovu ji naskenujte."
 }

@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Настройките на клона не са налични. Освежете преди връщане на наличността.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо продуктите и свързаните с тях продажби са премахнати, включително смесени продажби. Можете да започнете със собствените си продукти.",
   "Enter a valid non-negative purchase rate.": "Въведете валиден неотрицателен процент на покупка.",
-  "Purchase not found in this branch.": "Покупката не е намерена в този клон."
+  "Purchase not found in this branch.": "Покупката не е намерена в този клон.",
+  "Selling unit changed. Remove the item and scan it again.": "Продажната единица е променена. Премахнете артикула от кошницата и го сканирайте отново."
 }

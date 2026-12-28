@@ -6513,5 +6513,6 @@
   "lang_refund_currency_check": "Confira a moeda e o número de casas decimais do recibo no histórico de vendas.",
   "lang_invoice_pending_payment": "A aguardar confirmação do pagamento. Não cobre novamente.",
   "lang_ecb_source": "Banco Central Europeu",
-  "lang_quantity_whole_unit": "Esta unidade requer um número inteiro."
+  "lang_quantity_whole_unit": "Esta unidade requer um número inteiro.",
+  "lang_till_measurement_changed": "A unidade de venda mudou. Remova o item do carrinho e leia o código novamente."
 }

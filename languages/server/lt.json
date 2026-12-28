@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Filialo nustatymai nepasiekiami. Atnaujinkite prieš grąžindami atsargas.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demonstraciniai produktai ir susiję pardavimai buvo pašalinti, įskaitant mišrius pardavimus. Galite pradėti nuo savo produktų.",
   "Enter a valid non-negative purchase rate.": "Įveskite galiojantį neneigiamą pirkimo tarifą.",
-  "Purchase not found in this branch.": "Pirkinys šiame filiale nerastas."
+  "Purchase not found in this branch.": "Pirkinys šiame filiale nerastas.",
+  "Selling unit changed. Remove the item and scan it again.": "Pasikeitė pardavimo vienetas. Pašalinkite prekę iš krepšelio ir nuskaitykite ją iš naujo."
 }

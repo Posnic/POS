@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Прилагодувањата на гранката недостапни. Освежете пред да ги вратите залихите.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо производите и поврзаната продажба се отстранети, вклучувајќи мешана продажба. Можете да започнете со вашите сопствени производи.",
   "Enter a valid non-negative purchase rate.": "Внесете валидна ненегативна стапка на купување.",
-  "Purchase not found in this branch.": "Купувањето не е пронајдено во оваа гранка."
+  "Purchase not found in this branch.": "Купувањето не е пронајдено во оваа гранка.",
+  "Selling unit changed. Remove the item and scan it again.": "Продажната единица е променета. Отстранете го артиклот од кошничката и скенирајте го повторно."
 }

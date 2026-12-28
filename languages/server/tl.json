@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Hindi magagamit ang mga setting ng sangay. I-refresh bago ibalik ang stock.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Ang mga produktong demo at mga kaugnay na benta ay tinanggal, kabilang ang mga halo-halong benta. Maaari kang magsimula sa iyong sariling mga produkto.",
   "Enter a valid non-negative purchase rate.": "Magpasok ng isang wastong hindi negatibong rate ng pagbili.",
-  "Purchase not found in this branch.": "Hindi matatagpuan ang pagbili sa sangay na ito."
+  "Purchase not found in this branch.": "Hindi matatagpuan ang pagbili sa sangay na ito.",
+  "Selling unit changed. Remove the item and scan it again.": "Nagbago ang yunit ng pagbebenta. Alisin ang produkto sa cart at i-scan itong muli."
 }

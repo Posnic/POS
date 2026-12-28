@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Socruithe brainse ar fáil. Athnuachan sula dtugann tú stoc ar ais.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Tá táirgí taispeána agus díolacháin ghaolmhara bainte, lena n-áirítear díolacháin mhe Is féidir leat tosú le do tháirgí féin.",
   "Enter a valid non-negative purchase rate.": "Cuir isteach ráta ceannaigh bailí neamh-dhiúltach.",
-  "Purchase not found in this branch.": "Níl ceannach le fáil sa bhrainse seo."
+  "Purchase not found in this branch.": "Níl ceannach le fáil sa bhrainse seo.",
+  "Selling unit changed. Remove the item and scan it again.": "Tá an t-aonad díola athraithe. Bain an t-earra den chiseán agus scan arís é."
 }

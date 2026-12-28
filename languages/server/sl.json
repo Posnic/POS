@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Nastavitve podružnice niso na voljo. Osvežite pred vrnitvijo zaloge.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo izdelki in sorodna prodaja so bili odstranjeni, vključno z mešano prodajo. Začnete lahko z lastnimi izdelki.",
   "Enter a valid non-negative purchase rate.": "Vnesite veljavno nenegativno nakupno stopnjo.",
-  "Purchase not found in this branch.": "Nakupa v tej podružnici ni mogoče najti."
+  "Purchase not found in this branch.": "Nakupa v tej podružnici ni mogoče najti.",
+  "Selling unit changed. Remove the item and scan it again.": "Prodajna enota se je spremenila. Odstranite izdelek iz košarice in ga znova skenirajte."
 }

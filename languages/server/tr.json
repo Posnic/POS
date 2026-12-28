@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Şube ayarları kullanılamıyor. Stok iade etmeden önce yenileyin.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo ürünleri ve ilgili satışlar, karışık satışlar da dahil olmak üzere kaldırıldı. Kendi ürünlerinizle başlayabilirsiniz.",
   "Enter a valid non-negative purchase rate.": "Negatif olmayan geçerli bir satın alma oranı girin.",
-  "Purchase not found in this branch.": "Satın alma bu şubede bulunamadı."
+  "Purchase not found in this branch.": "Satın alma bu şubede bulunamadı.",
+  "Selling unit changed. Remove the item and scan it again.": "Satış birimi değişti. Ürünü sepetten çıkarıp yeniden tarayın."
 }

@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Tarkista kuitin valuutta ja desimaalien määrä myyntihistoriasta.",
   "lang_invoice_pending_payment": "Odotetaan maksun vahvistusta. Älä veloita uudelleen.",
   "lang_ecb_source": "Euroopan keskuspankki",
-  "lang_quantity_whole_unit": "Anna tälle yksikölle kokonaisluku."
+  "lang_quantity_whole_unit": "Anna tälle yksikölle kokonaisluku.",
+  "lang_till_measurement_changed": "Myyntiyksikkö on muuttunut. Poista tuote ostoskorista ja skannaa se uudelleen."
 }

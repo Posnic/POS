@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "ブランチ設定は利用できません。在庫を返品する前に更新してください。",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "デモ商品とそれに関連する売上 (混合販売を含む) は削除されました。独自の製品から始めることができます。",
   "Enter a valid non-negative purchase rate.": "マイナスではない有効な購入率を入力してください。",
-  "Purchase not found in this branch.": "この支店では購入品が見つかりません。"
+  "Purchase not found in this branch.": "この支店では購入品が見つかりません。",
+  "Selling unit changed. Remove the item and scan it again.": "販売単位が変更されました。商品をカートから削除し、もう一度スキャンしてください。"
 }

@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "شاخ کی ترتیبات دستیاب نہیں ہیں۔ اسٹاک واپس کرنے سے پہلے تازہ کریں۔",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ڈیمو مصنوعات اور متعلقہ فروخت کو ہٹا دیا گیا ہے، جس میں مخلوط فروخت بھی شامل ہے۔ آپ اپنی مصنوعات سے شروع کرسکتے ہیں۔",
   "Enter a valid non-negative purchase rate.": "ایک درست غیر منفی خریداری کی شرح درج کریں۔",
-  "Purchase not found in this branch.": "خریداری اس برانچ میں نہیں ملتی ہے۔"
+  "Purchase not found in this branch.": "خریداری اس برانچ میں نہیں ملتی ہے۔",
+  "Selling unit changed. Remove the item and scan it again.": "فروخت کی اکائی بدل گئی ہے۔ چیز کو کارٹ سے ہٹا کر دوبارہ اسکین کریں۔"
 }

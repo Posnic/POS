@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "分支設定無法使用。在退回庫存之前刷新。",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "已移除示範產品和相關銷售，包括混合銷售。您可以從自己的產品開始。",
   "Enter a valid non-negative purchase rate.": "輸入有效的非負購買率。",
-  "Purchase not found in this branch.": "在此分行中找不到購買項目。"
+  "Purchase not found in this branch.": "在此分行中找不到購買項目。",
+  "Selling unit changed. Remove the item and scan it again.": "銷售單位已變更。請從購物車移除該商品並重新掃描。"
 }

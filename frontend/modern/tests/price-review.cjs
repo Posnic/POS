@@ -120,7 +120,11 @@ module.exports=async function priceReview(page,{db,origin}){
         await wait('#cash[data-retrying] #confirm:enabled:focus');
         assert.equal(await db.collection('sales').countDocuments(),1);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
-        await items.updateOne({_id:item._id},{$set:{selling_price:52,price:52}});
+        // Even a change from counted stock to kg must not invalidate a
+        // previously committed payment when this same request is retried.
+        await items.updateOne({_id:item._id},{$set:{
+            selling_price:52,price:52,item_weight_machine_based:true,unit:'kg'
+        }});
         assert.equal(await page.$eval('#sale-cart > [role=status]',el=>el.innerText.trim()),'');
         await snap('uncertain-retry');
         await press('Enter');

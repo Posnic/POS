@@ -6513,5 +6513,6 @@
   "lang_refund_currency_check": "Angalia sarafu na idadi ya nafasi za desimali za risiti katika historia ya mauzo.",
   "lang_invoice_pending_payment": "Inasubiri uthibitisho wa malipo. Usipokee malipo tena.",
   "lang_ecb_source": "Benki Kuu ya Ulaya",
-  "lang_quantity_whole_unit": "Weka nambari kamili kwa kipimo hiki."
+  "lang_quantity_whole_unit": "Weka nambari kamili kwa kipimo hiki.",
+  "lang_till_measurement_changed": "Kipimo cha mauzo kimebadilika. Ondoa bidhaa kwenye kikapu na uichanganue tena."
 }

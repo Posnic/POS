@@ -6513,5 +6513,6 @@
   "lang_refund_currency_check": "Periksa mata uang dan jumlah angka desimal pada struk di riwayat penjualan.",
   "lang_invoice_pending_payment": "Menunggu konfirmasi pembayaran. Jangan menagih lagi.",
   "lang_ecb_source": "Bank Sentral Eropa",
-  "lang_quantity_whole_unit": "Masukkan bilangan bulat untuk satuan ini."
+  "lang_quantity_whole_unit": "Masukkan bilangan bulat untuk satuan ini.",
+  "lang_till_measurement_changed": "Satuan penjualan berubah. Hapus barang dari keranjang lalu pindai lagi."
 }

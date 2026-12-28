@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Seiceáil airgeadra agus líon na n-ionad deachúlach ar an admháil i stair na ndíolachán.",
   "lang_invoice_pending_payment": "Ag fanacht le deimhniú íocaíochta. Ná bailigh an íocaíocht arís.",
   "lang_ecb_source": "An Banc Ceannais Eorpach",
-  "lang_quantity_whole_unit": "Teastaíonn slánuimhir don aonad seo."
+  "lang_quantity_whole_unit": "Teastaíonn slánuimhir don aonad seo.",
+  "lang_till_measurement_changed": "Tá an t-aonad díola athraithe. Bain an t-earra den chiseán agus scan arís é."
 }

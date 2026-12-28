@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Ellenőrizze a nyugta pénznemét és a tizedesjegyek számát az értékesítési előzményekben.",
   "lang_invoice_pending_payment": "A fizetés megerősítésre vár. Ne kérje el újra az összeget.",
   "lang_ecb_source": "Európai Központi Bank",
-  "lang_quantity_whole_unit": "Ehhez az egységhez egész számot adjon meg."
+  "lang_quantity_whole_unit": "Ehhez az egységhez egész számot adjon meg.",
+  "lang_till_measurement_changed": "Megváltozott az értékesítési egység. Távolítsa el a terméket a kosárból, majd olvassa be újra."
 }

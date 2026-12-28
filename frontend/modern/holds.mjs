@@ -9,7 +9,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt,cashRecovery,amounts,scaleMoney,cashCount,loadDenominations,signal,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,previewHold,resumeClassic,parkedZone,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,current,busy,refresh,saved,stopChangedMeasurement}){
     const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
@@ -379,6 +379,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                 error.textContent=cause.message;
                 if(cause.response?.data?.submission_outcome==='not_saved'){
                     help.hidden=confirm.hidden=true;
+                    if(cause.response.data.code==='measurement_review' && stopChangedMeasurement){
+                        attempt=null;
+                        panel.close();
+                        stopChangedMeasurement(cause.response.data);
+                        return;
+                    }
                     if(cause.response.data.code==='hold_stock_short')
                         error.textContent=t('lang_hold_stock_short','Stock changed. Go back and check the quantities. No sale was held.');
                     await refresh();

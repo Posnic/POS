@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Настройки филиала недоступны. Обновите товар перед возвратом товара.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо-продукты и сопутствующие продажи удалены, в том числе смешанные продажи. Вы можете начать со своих собственных продуктов.",
   "Enter a valid non-negative purchase rate.": "Введите действующую неотрицательную ставку покупки.",
-  "Purchase not found in this branch.": "Покупка в этом филиале не найдена."
+  "Purchase not found in this branch.": "Покупка в этом филиале не найдена.",
+  "Selling unit changed. Remove the item and scan it again.": "Единица продажи изменилась. Удалите товар из корзины и отсканируйте его снова."
 }

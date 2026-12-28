@@ -6237,6 +6237,7 @@
   "lang_tile_shape": "Shape",
   "lang_till_authority": "Till authority",
   "lang_till_currency_review": "Outlet currency changed. Payment paused.",
+  "lang_till_measurement_changed": "Selling unit changed. Remove the item and scan it again.",
   "lang_till_pos_actions": "Till / POS Actions",
   "lang_till_pos_actions_2": "Till / POS actions",
   "lang_till_sessions_floats_and_register_reports": "Till sessions, floats and register reports. Off: sales work without any register ceremony.",

@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Kontrolloni monedhën dhe numrin e shifrave dhjetore të faturës te historiku i shitjeve.",
   "lang_invoice_pending_payment": "Në pritje të konfirmimit të pagesës. Mos e merrni pagesën përsëri.",
   "lang_ecb_source": "Banka Qendrore Evropiane",
-  "lang_quantity_whole_unit": "Për këtë njësi vendosni një numër të plotë."
+  "lang_quantity_whole_unit": "Për këtë njësi vendosni një numër të plotë.",
+  "lang_till_measurement_changed": "Njësia e shitjes ka ndryshuar. Hiqeni artikullin nga shporta dhe skanojeni përsëri."
 }

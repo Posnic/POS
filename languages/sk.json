@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "V histórii predaja skontrolujte menu a počet desatinných miest na účtenke.",
   "lang_invoice_pending_payment": "Čaká sa na potvrdenie platby. Nevyberajte platbu znova.",
   "lang_ecb_source": "Európska centrálna banka",
-  "lang_quantity_whole_unit": "Pre túto jednotku zadajte celé číslo."
+  "lang_quantity_whole_unit": "Pre túto jednotku zadajte celé číslo.",
+  "lang_till_measurement_changed": "Predajná jednotka sa zmenila. Odstráňte položku z košíka a znova ju naskenujte."
 }

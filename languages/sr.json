@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "U istoriji prodaje proverite valutu i broj decimalnih mesta na računu.",
   "lang_invoice_pending_payment": "Чека се потврда плаћања. Немојте поново наплатити.",
   "lang_ecb_source": "Европска централна банка",
-  "lang_quantity_whole_unit": "За ову јединицу унесите цео број."
+  "lang_quantity_whole_unit": "За ову јединицу унесите цео број.",
+  "lang_till_measurement_changed": "Продајна јединица је промењена. Уклоните артикал из корпе и поново га скенирајте."
 }

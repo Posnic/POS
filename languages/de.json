@@ -6559,5 +6559,6 @@
   "lang_retail_short": "Bestand reicht nicht aus. Menge reduzieren und bereits erhaltenes Bargeld prüfen.",
   "lang_register_previously_billed": "In früherer Schicht berechnet",
   "lang_ecb_source": "Europäische Zentralbank",
-  "lang_quantity_whole_unit": "Geben Sie für diese Einheit eine ganze Zahl ein."
+  "lang_quantity_whole_unit": "Geben Sie für diese Einheit eine ganze Zahl ein.",
+  "lang_till_measurement_changed": "Die Verkaufseinheit hat sich geändert. Entfernen Sie den Artikel aus dem Warenkorb und scannen Sie ihn erneut."
 }

@@ -6539,5 +6539,6 @@
   "lang_refund_currency_check": "Vérifiez la devise et le nombre de décimales du reçu dans l’historique des ventes.",
   "lang_invoice_pending_payment": "En attente de confirmation du paiement. N’encaissez pas à nouveau.",
   "lang_ecb_source": "Banque centrale européenne",
-  "lang_quantity_whole_unit": "Cette unité nécessite un nombre entier."
+  "lang_quantity_whole_unit": "Cette unité nécessite un nombre entier.",
+  "lang_till_measurement_changed": "L’unité de vente a changé. Retirez l’article du panier et scannez-le à nouveau."
 }

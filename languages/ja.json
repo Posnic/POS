@@ -6435,5 +6435,6 @@
   "lang_refund_currency_check": "販売履歴でレシートの通貨と小数点以下の桁数を確認してください。",
   "lang_invoice_pending_payment": "支払いの確認待ちです。再度代金を受け取らないでください。",
   "lang_ecb_source": "欧州中央銀行",
-  "lang_quantity_whole_unit": "この単位では整数を入力してください。"
+  "lang_quantity_whole_unit": "この単位では整数を入力してください。",
+  "lang_till_measurement_changed": "販売単位が変更されました。商品をカートから削除し、もう一度スキャンしてください。"
 }

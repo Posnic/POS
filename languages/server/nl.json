@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Filiaalinstellingen zijn niet beschikbaar. Ververs voordat je de voorraad retourneert.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demoproducten en gerelateerde verkopen zijn verwijderd, inclusief gemengde verkopen. Je kunt beginnen met je eigen producten.",
   "Enter a valid non-negative purchase rate.": "Voer een geldig niet-negatief aankooptarief in.",
-  "Purchase not found in this branch.": "Aankoop niet gevonden in deze branche."
+  "Purchase not found in this branch.": "Aankoop niet gevonden in deze branche.",
+  "Selling unit changed. Remove the item and scan it again.": "De verkoopeenheid is gewijzigd. Verwijder het artikel uit de winkelwagen en scan het opnieuw."
 }

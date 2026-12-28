@@ -6435,5 +6435,6 @@
   "lang_refund_currency_check": "Kiểm tra loại tiền và số chữ số thập phân của biên lai trong lịch sử bán hàng.",
   "lang_invoice_pending_payment": "Đang chờ xác nhận thanh toán. Không thu tiền lần nữa.",
   "lang_ecb_source": "Ngân hàng Trung ương châu Âu",
-  "lang_quantity_whole_unit": "Nhập số nguyên cho đơn vị này."
+  "lang_quantity_whole_unit": "Nhập số nguyên cho đơn vị này.",
+  "lang_till_measurement_changed": "Đơn vị bán đã thay đổi. Xóa mặt hàng khỏi giỏ rồi quét lại."
 }

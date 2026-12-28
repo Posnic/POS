@@ -6435,5 +6435,6 @@
   "lang_refund_currency_check": "فروخت کی تاریخ میں رسید کی کرنسی اور اعشاریے کے بعد ہندسوں کی تعداد چیک کریں۔",
   "lang_invoice_pending_payment": "ادائیگی کی تصدیق باقی ہے۔ دوبارہ رقم وصول نہ کریں۔",
   "lang_ecb_source": "یورپی مرکزی بینک",
-  "lang_quantity_whole_unit": "اس اکائی کے لیے مکمل عدد درج کریں۔"
+  "lang_quantity_whole_unit": "اس اکائی کے لیے مکمل عدد درج کریں۔",
+  "lang_till_measurement_changed": "فروخت کی اکائی بدل گئی ہے۔ چیز کو کارٹ سے ہٹا کر دوبارہ اسکین کریں۔"
 }

@@ -1,3 +1,4 @@
+const { matchesMeasurement, measurementReview } = require('../helpers/counter-measurement');
 const { stockBalance } = require('../helpers/selling-units');
 const { parkedDenomination, parkedCurrencyConflict } = require('../helpers/parked-currency');
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
@@ -808,6 +809,15 @@ const processSaleWithWalletAccess = async (
           message: ERROR_MESSAGES.INVALID_ITEM_ID,
         };
       }
+
+      // Use the exact catalogue document that prices this line. Confirmed
+      // idempotent replays already returned above. Classic, quoted prices
+      // and historical edits have their own unit and conversion contracts.
+      if (
+        (context.checkMeasurement ||
+          ((counter || counterHold) && data.counter_money !== undefined && !reviewedQuote)) &&
+        !matchesMeasurement(item, document)
+      ) return measurementReview(itemId, missingItemOutcome);
 
       // Determine Values (Logic from PHP)
       // Prefer numeric overrides from payload, then per-item discount fields,

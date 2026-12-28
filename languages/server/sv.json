@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Filialinställningar är inte tillgängliga. Uppdatera innan du returnerar lager.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo-produkter och relaterad försäljning har tagits bort, inklusive blandad försäljning. Du kan börja med dina egna produkter.",
   "Enter a valid non-negative purchase rate.": "Ange en giltig icke-negativ köpkurs.",
-  "Purchase not found in this branch.": "Köpet hittades inte i den här filialen."
+  "Purchase not found in this branch.": "Köpet hittades inte i den här filialen.",
+  "Selling unit changed. Remove the item and scan it again.": "Försäljningsenheten har ändrats. Ta bort varan från korgen och skanna den igen."
 }

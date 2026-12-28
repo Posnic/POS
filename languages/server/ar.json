@@ -1250,5 +1250,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "إعدادات الفرع غير متوفرة. قم بالتحديث قبل إرجاع المخزون.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "تمت إزالة المنتجات التجريبية والمبيعات ذات الصلة، بما في ذلك المبيعات المختلطة. يمكنك البدء بمنتجاتك الخاصة.",
   "Enter a valid non-negative purchase rate.": "أدخل سعر شراء صالح غير سلبي.",
-  "Purchase not found in this branch.": "لم يتم العثور على الشراء في هذا الفرع."
+  "Purchase not found in this branch.": "لم يتم العثور على الشراء في هذا الفرع.",
+  "Selling unit changed. Remove the item and scan it again.": "تغيّرت وحدة البيع. أزل الصنف من السلة وامسحه ضوئيًا مرة أخرى."
 }

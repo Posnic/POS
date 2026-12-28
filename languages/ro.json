@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Verifică moneda și numărul de zecimale de pe bon în istoricul vânzărilor.",
   "lang_invoice_pending_payment": "Se așteaptă confirmarea plății. Nu încasați din nou.",
   "lang_ecb_source": "Banca Centrală Europeană",
-  "lang_quantity_whole_unit": "Introduceți un număr întreg pentru această unitate."
+  "lang_quantity_whole_unit": "Introduceți un număr întreg pentru această unitate.",
+  "lang_till_measurement_changed": "Unitatea de vânzare s-a schimbat. Scoateți produsul din coș și scanați-l din nou."
 }

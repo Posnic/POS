@@ -6435,5 +6435,6 @@
   "lang_refund_currency_check": "请在销售历史记录中核对收据的币种和小数位数。",
   "lang_invoice_pending_payment": "正在等待付款确认。请勿重复收款。",
   "lang_ecb_source": "欧洲中央银行",
-  "lang_quantity_whole_unit": "此单位需输入整数。"
+  "lang_quantity_whole_unit": "此单位需输入整数。",
+  "lang_till_measurement_changed": "销售单位已更改。请从购物车中移除该商品并重新扫描。"
 }

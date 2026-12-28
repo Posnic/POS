@@ -3204,6 +3204,9 @@
   "Selected collections processed": [
     "src/models/setting.model.js"
   ],
+  "Selling unit changed. Remove the item and scan it again.": [
+    "src/helpers/counter-measurement.js"
+  ],
   "Semantic search is temporarily unavailable.": [
     "src/services/ask-posnic-embedding.service.js"
   ],

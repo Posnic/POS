@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Pārdošanas vēsturē pārbaudiet čeka valūtu un zīmju skaitu aiz komata.",
   "lang_invoice_pending_payment": "Tiek gaidīts maksājuma apstiprinājums. Neiekasējiet maksu vēlreiz.",
   "lang_ecb_source": "Eiropas Centrālā banka",
-  "lang_quantity_whole_unit": "Šai mērvienībai ievadiet veselu skaitli."
+  "lang_quantity_whole_unit": "Šai mērvienībai ievadiet veselu skaitli.",
+  "lang_till_measurement_changed": "Pārdošanas vienība ir mainīta. Izņemiet preci no groza un skenējiet to vēlreiz."
 }

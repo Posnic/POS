@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "تنظیمات شعبه در دسترس نیست قبل از بازگرداندن سهام، تازه کنید.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "محصولات آزمایشی و فروش مرتبط از جمله فروش مختلط حذف شده است. شما می توانید با محصولات خود شروع کنید.",
   "Enter a valid non-negative purchase rate.": "نرخ خرید غیر منفی معتبر را وارد کنید.",
-  "Purchase not found in this branch.": "خرید در این شعبه یافت نشد."
+  "Purchase not found in this branch.": "خرید در این شعبه یافت نشد.",
+  "Selling unit changed. Remove the item and scan it again.": "واحد فروش تغییر کرده است. کالا را از سبد حذف و دوباره اسکن کنید."
 }

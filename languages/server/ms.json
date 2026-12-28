@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Tetapan cawangan tidak tersedia. Segarkan semula sebelum mengembalikan stok.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produk demo dan penjualan berkaitan telah dikeluarkan, termasuk penjualan campuran. Anda boleh bermula dengan produk anda sendiri.",
   "Enter a valid non-negative purchase rate.": "Masukkan kadar pembelian bukan negatif yang sah.",
-  "Purchase not found in this branch.": "Pembelian tidak dijumpai di cawangan ini."
+  "Purchase not found in this branch.": "Pembelian tidak dijumpai di cawangan ini.",
+  "Selling unit changed. Remove the item and scan it again.": "Unit jualan berubah. Keluarkan barang daripada troli dan imbas semula."
 }

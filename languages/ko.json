@@ -6435,5 +6435,6 @@
   "lang_refund_currency_check": "판매 내역에서 영수증의 통화와 소수 자릿수를 확인하세요.",
   "lang_invoice_pending_payment": "결제 확인을 기다리는 중입니다. 대금을 다시 받지 마세요.",
   "lang_ecb_source": "유럽중앙은행",
-  "lang_quantity_whole_unit": "이 단위에는 정수를 입력하세요."
+  "lang_quantity_whole_unit": "이 단위에는 정수를 입력하세요.",
+  "lang_till_measurement_changed": "판매 단위가 변경되었습니다. 장바구니에서 상품을 삭제한 후 다시 스캔하세요."
 }

@@ -147,6 +147,8 @@ async function start(client) {
                     error.message=t('lang_credit_policy_review','Credit paused. Ask the owner to review the outlet currency in Credit rules.');
                 if(error.response?.data?.credit_currency_review)
                     error.message=t('lang_credit_currency_review','Credit paused. Ask the owner to check the currency of outstanding bills.');
+                if(error.response?.data?.code==='measurement_review')
+                    error.message=t('lang_till_measurement_changed','Selling unit changed. Remove the item and scan it again.');
                 if(error.response?.data?.code==='currency_review')
                     error.message=t('lang_till_currency_review','Outlet currency changed. Payment paused.');
                 if(xhr.status===403 && url==='sales/keyboard-preview'){
@@ -344,7 +346,7 @@ async function start(client) {
                 error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows,...(!payments?{code:'hold_stock_short'}:{})}};
                 error.stockRefused=true;
             }
-            if(['discount_review','credit_review','currency_review'].includes(rows?.code) && !firstAttempt)throw error;
+            if(['discount_review','credit_review','currency_review','measurement_review'].includes(rows?.code) && !firstAttempt)throw error;
             if(error.response && journal.reject(entry,error.response)){
                 error.uncertain=false;
                 pendingKey=undefined;

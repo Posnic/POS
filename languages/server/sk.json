@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Nastavenia pobočky nie sú k dispozícii. Obnovte pred vrátením zásob.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo produkty a súvisiace predaje boli odstránené vrátane zmiešaného predaja. Môžete začať s vlastnými výrobkami.",
   "Enter a valid non-negative purchase rate.": "Zadajte platnú negatívnu nákupnú sadzbu.",
-  "Purchase not found in this branch.": "Nákup sa nenašiel v tejto pobočke."
+  "Purchase not found in this branch.": "Nákup sa nenašiel v tejto pobočke.",
+  "Selling unit changed. Remove the item and scan it again.": "Predajná jednotka sa zmenila. Odstráňte položku z košíka a znova ju naskenujte."
 }

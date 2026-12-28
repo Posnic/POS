@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Kontrolli müügiajaloost kviitungi valuutat ja komakohtade arvu.",
   "lang_invoice_pending_payment": "Ootame makse kinnitust. Ärge võtke makset uuesti.",
   "lang_ecb_source": "Euroopa Keskpank",
-  "lang_quantity_whole_unit": "Sisestage selle ühiku jaoks täisarv."
+  "lang_quantity_whole_unit": "Sisestage selle ühiku jaoks täisarv.",
+  "lang_till_measurement_changed": "Müügiühik on muutunud. Eemaldage toode ostukorvist ja skannige see uuesti."
 }

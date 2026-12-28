@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Athugaðu gjaldmiðil og fjölda aukastafa á kvittuninni í sölusögunni.",
   "lang_invoice_pending_payment": "Beðið er eftir staðfestingu á greiðslu. Ekki innheimta aftur.",
   "lang_ecb_source": "Seðlabanki Evrópu",
-  "lang_quantity_whole_unit": "Sláðu inn heiltölu fyrir þessa einingu."
+  "lang_quantity_whole_unit": "Sláðu inn heiltölu fyrir þessa einingu.",
+  "lang_till_measurement_changed": "Sölueiningin hefur breyst. Fjarlægðu vöruna úr körfunni og skannaðu hana aftur."
 }

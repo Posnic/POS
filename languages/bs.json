@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "U historiji prodaje provjerite valutu i broj decimala na računu.",
   "lang_invoice_pending_payment": "Čeka se potvrda plaćanja. Nemojte ponovo naplatiti.",
   "lang_ecb_source": "Evropska centralna banka",
-  "lang_quantity_whole_unit": "Za ovu jedinicu unesite cijeli broj."
+  "lang_quantity_whole_unit": "Za ovu jedinicu unesite cijeli broj.",
+  "lang_till_measurement_changed": "Jedinica prodaje je promijenjena. Uklonite artikal iz korpe i ponovo ga skenirajte."
 }

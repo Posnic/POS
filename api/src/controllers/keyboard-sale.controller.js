@@ -21,15 +21,9 @@ const {
 const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
-const weighed = (item) => [true, 'true', 1, '1'].includes(item.item_weight_machine_based);
-const measured = (line) => line.item_unit !== undefined;
-function validQuantity(line) {
-  const value = line.item_quantity;
-  if (!measured(line)) return Number.isSafeInteger(value) && value > 0;
-  return typeof line.item_unit === 'string' &&
-    /^(kg|kgs|kilograms?|g|gm|grams?|tonnes?)$/i.test(line.item_unit) &&
-    Number.isFinite(value) && value > 0 && value <= 100000 && Number(value.toFixed(3)) === value;
-}
+const {
+  weighed, measured, validQuantity, matchesMeasurement, measurementReview,
+} = require('../helpers/counter-measurement');
 
 // Read only the identifiers needed to open an existing kitchen ticket.
 async function tableOrders(req, res, scope) {
@@ -857,7 +851,7 @@ async function keyboardSale(req, res, next, operation) {
       // Preview the same catalogue-relative limits as save, without accepting
       // proofs here. Saving independently enforces approval on the final basket.
       let discountPolicy;
-      const context = { ...scope };
+      const context = { ...scope, checkMeasurement: !reviewedQuote };
       if (customer_id && operation === 'sale' && !reviewedQuote && !tip && !req.body.redeem_points &&
           !req.body.sales_id && sales.canReviewCounterWallet(req.user, branch)) {
         context.counterWalletPreview = req.body.review_wallet === true ? 'review' : 'available';
@@ -1114,11 +1108,10 @@ async function keyboardSale(req, res, next, operation) {
       { projection: { item_weight_machine_based: 1, unit: 1 } }
     ).toArray();
     const byId = new Map(products.map((item) => [String(item._id), item]));
-    if (products.length !== ids.length || items.some((line) => {
-      const product = byId.get(line.item_id);
-      return !product || weighed(product) !== measured(line) ||
-        (measured(line) && line.item_unit !== product.unit);
-    })) return res.status(422).json({ message: 'Check item availability.' });
+    if (products.length !== ids.length || items.some((line) => !byId.has(line.item_id)))
+      return res.status(422).json({ message: 'Check item availability.' });
+    const stale = items.find((line) => !matchesMeasurement(line, byId.get(line.item_id)));
+    if (stale) return res.status(422).json(measurementReview(stale.item_id));
     const { coupon_code } = req.body;
     // Only identify an adjustment already submitted by this cashier.
     if (coupon_code && !couponsEnabled)
@@ -1169,6 +1162,7 @@ async function keyboardSale(req, res, next, operation) {
     if (!result.status)
       return res.status(422).json({
         message: result.message,
+        ...(result.data?.code === 'measurement_review' && { data: result.data }),
         ...(result.unavailableAdjustment === 'points' && {
           unavailableAdjustment: 'points',
           pointsAvailable: result.pointsAvailable,

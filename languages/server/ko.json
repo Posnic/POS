@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "브랜치 설정을 사용할 수 없습니다.재고를 반품하기 전에 새로 고침하세요.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "혼합 판매를 포함한 데모 제품 및 관련 판매가 삭제되었습니다.자체 제품으로 시작할 수 있습니다.",
   "Enter a valid non-negative purchase rate.": "마이너스가 아닌 유효한 구매율을 입력하십시오.",
-  "Purchase not found in this branch.": "이 지점에서는 구매한 제품을 찾을 수 없습니다."
+  "Purchase not found in this branch.": "이 지점에서는 구매한 제품을 찾을 수 없습니다.",
+  "Selling unit changed. Remove the item and scan it again.": "판매 단위가 변경되었습니다. 장바구니에서 상품을 삭제한 후 다시 스캔하세요."
 }

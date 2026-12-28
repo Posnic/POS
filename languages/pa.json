@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "ਵਿਕਰੀ ਦੇ ਇਤਿਹਾਸ ਵਿੱਚ ਰਸੀਦ ਦੀ ਮੁਦਰਾ ਅਤੇ ਦਸ਼ਮਲਵ ਤੋਂ ਬਾਅਦ ਅੰਕਾਂ ਦੀ ਗਿਣਤੀ ਜਾਂਚੋ।",
   "lang_invoice_pending_payment": "ਭੁਗਤਾਨ ਦੀ ਪੁਸ਼ਟੀ ਬਾਕੀ ਹੈ। ਦੁਬਾਰਾ ਪੈਸੇ ਨਾ ਲਓ।",
   "lang_ecb_source": "ਯੂਰਪੀ ਕੇਂਦਰੀ ਬੈਂਕ",
-  "lang_quantity_whole_unit": "ਇਸ ਇਕਾਈ ਲਈ ਪੂਰੀ ਸੰਖਿਆ ਦਰਜ ਕਰੋ।"
+  "lang_quantity_whole_unit": "ਇਸ ਇਕਾਈ ਲਈ ਪੂਰੀ ਸੰਖਿਆ ਦਰਜ ਕਰੋ।",
+  "lang_till_measurement_changed": "ਵਿਕਰੀ ਦੀ ਇਕਾਈ ਬਦਲ ਗਈ ਹੈ। ਚੀਜ਼ ਨੂੰ ਕਾਰਟ ਵਿੱਚੋਂ ਹਟਾ ਕੇ ਦੁਬਾਰਾ ਸਕੈਨ ਕਰੋ।"
 }

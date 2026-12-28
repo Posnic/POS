@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Tingnan ang pera at bilang ng decimal na lugar ng resibo sa kasaysayan ng mga benta.",
   "lang_invoice_pending_payment": "Hinihintay ang kumpirmasyon ng bayad. Huwag maningil muli.",
   "lang_ecb_source": "Bangko Sentral ng Europa",
-  "lang_quantity_whole_unit": "Maglagay ng buong bilang para sa yunit na ito."
+  "lang_quantity_whole_unit": "Maglagay ng buong bilang para sa yunit na ito.",
+  "lang_till_measurement_changed": "Nagbago ang yunit ng pagbebenta. Alisin ang produkto sa cart at i-scan itong muli."
 }

@@ -766,6 +766,52 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         code.textContent=unit(currency,precision)+(valid?' → '+unit(current.currency,current.digits):'');
         status.replaceChildren(code,' · ',t('lang_till_currency_review','Outlet currency changed. Payment paused.'),' ',retry);
     }
+    function measurementReview(refusal,focus=false){
+        const line=Array.from(cart.values()).find(entry=>entry.item.id===refusal.item_id);
+        if(!line)return;
+        const notice=get('#stock-notice');
+        const group=document.createElement('div');
+        group.className='measurement-review';
+        group.tabIndex=-1;
+        group.setAttribute('role','group');
+        group.setAttribute('aria-labelledby','measurement-message');
+        const name=document.createElement('bdi');
+        name.textContent=line.item.name;
+        const message=t('lang_till_measurement_changed','Selling unit changed. Remove the item and scan it again.');
+        const label=t('lang_remove','Remove');
+        const remove=button(label+' · '+line.item.name,label,()=>{
+            if(!group.isConnected || pending || uncertain || scanning ||
+                cart.get(lineKey(line.item))!==line)return;
+            if(change(line.item,-line.count)){
+                if(compact.matches)showCart(false);
+                ready();
+            }
+        });
+        remove.className='remove-stale';
+        remove.type='button';
+        const summary=document.createElement('span');
+        summary.id='measurement-message';
+        summary.append(name,' · ',message);
+        group.append(summary,remove);
+        notice.replaceChildren(group);
+        keyboard.markChangedLine(line.row);
+        refreshPrices();
+        if(focus){
+            if(compact.matches)showCart(true);
+            revealLine(line.row);
+            // Focus the explanation first. Held Enter must not discard a line.
+            group.focus();
+        }
+    }
+    function stopChangedMeasurement(refusal){
+        dialog.close();
+        quote=null;
+        keyboard.clear();
+        display?.publish();
+        controls();
+        amountDue('—');
+        measurementReview(refusal,true);
+    }
     async function stopChangedCurrency(){
         dialog.close();
         const expected=revision+1;
@@ -1219,7 +1265,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     // Holding a sale or saving a document resets the same basket as payment.
     // Resolve partial input and missed scans before starting any of them.
     const unfinishedSearch=()=>keyboard.unfinishedSearch();
-    const holdControls=(hold || parked) && mountHolds(root,{t,notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt:previewPaidHold,cashRecovery,
+    const holdControls=(hold || parked) && mountHolds(root,{t,stopChangedMeasurement,notes,unfinishedSearch,showPaymentStatus,offerCollection,recoveredReceipt:previewPaidHold,cashRecovery,
         amounts,scaleMoney,cashCount,loadDenominations,signal:life.signal,previewHold,resumeClassic,parkedZone,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,currency,digits,customerLabel,refreshPrices,
@@ -1376,6 +1422,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     async function update(typing=false,firstPrice) {
         clearTimeout(discountTimer);
         const version = ++revision;
+        get('#stock-notice .measurement-review')?.remove();
         keyboard.clear();
         quote = null;
         refreshBasketDetails?.();
@@ -1504,6 +1551,11 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
                 keyboard.clear();
+                if(error.response?.data?.code==='measurement_review'){
+                    amountDue('—');
+                    measurementReview(error.response.data);
+                    return;
+                }
                 status.textContent = couponCode && error.response?.couponIssue==='expired'
                     ? coupon.markExpired() : error.message;
                 if (points && error.response?.unavailableAdjustment==='points') {
@@ -2087,6 +2139,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         fresh.header.salesTotalForDoc!==total))
                         throw Error(t('lang_invoice_price_changed','An item changed. Review the current prices again.'));
                 } catch (cause) {
+                    if(!quote.fromQuotation && cause.response?.data?.code==='measurement_review'){
+                        stopChangedMeasurement(cause.response.data);
+                        return;
+                    }
                     if(!quote.fromQuotation && cause.response?.data?.code==='currency_review'){
                         await stopChangedCurrency();
                         return;
@@ -2244,6 +2300,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 uncertain=false;
                 quote.key=crypto.randomUUID();
                 confirm.textContent=cashText.confirm;
+            }
+            if(declined && refusal.code==='measurement_review' && !quote.fromQuotation){
+                stopChangedMeasurement(refusal);
+                return;
             }
             if(declined && refusal.code==='currency_review' && !quote.fromQuotation){
                 await stopChangedCurrency();

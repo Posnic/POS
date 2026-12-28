@@ -6432,5 +6432,6 @@
   "lang_refund_currency_check": "Kontrollera kvittots valuta och antal decimaler i försäljningshistoriken.",
   "lang_invoice_pending_payment": "Väntar på att betalningen ska bekräftas. Ta inte betalt igen.",
   "lang_ecb_source": "Europeiska centralbanken",
-  "lang_quantity_whole_unit": "Ange ett heltal för den här enheten."
+  "lang_quantity_whole_unit": "Ange ett heltal för den här enheten.",
+  "lang_till_measurement_changed": "Försäljningsenheten har ändrats. Ta bort varan från korgen och skanna den igen."
 }

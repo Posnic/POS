@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Cài đặt chi nhánh không khả dụng. Làm mới trước khi trả lại cổ phiếu.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Các sản phẩm demo và doanh số bán hàng liên quan đã bị loại bỏ, bao gồm cả bán hàng hỗn hợp. Bạn có thể bắt đầu với sản phẩm của riêng bạn.",
   "Enter a valid non-negative purchase rate.": "Nhập tỷ lệ mua không âm hợp lệ.",
-  "Purchase not found in this branch.": "Mua hàng không tìm thấy trong chi nhánh này."
+  "Purchase not found in this branch.": "Mua hàng không tìm thấy trong chi nhánh này.",
+  "Selling unit changed. Remove the item and scan it again.": "Đơn vị bán đã thay đổi. Xóa mặt hàng khỏi giỏ rồi quét lại."
 }

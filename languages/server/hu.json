@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "A fiókbeállítások nem érhetők el. A készlet visszaküldése előtt frissítse.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "A demo termékeket és a kapcsolódó értékesítéseket eltávolították, beleértve a vegyes értékesítést is. Kezdheti saját termékeivel.",
   "Enter a valid non-negative purchase rate.": "Adjon meg egy érvényes, nem negatív vásárlási arányt.",
-  "Purchase not found in this branch.": "A vásárlás nem található ebben a bankfiókban."
+  "Purchase not found in this branch.": "A vásárlás nem található ebben a bankfiókban.",
+  "Selling unit changed. Remove the item and scan it again.": "Megváltozott az értékesítési egység. Távolítsa el a terméket a kosárból, majd olvassa be újra."
 }

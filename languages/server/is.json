@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "Útibú stillingar ekki aðgengilegar. Hressið áður en birgðir skilar.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Kynningarvörur og tengd sala hefur verið fjarlægð, þar á meðal blönduð sala. Þú getur byrjað á eigin vörum.",
   "Enter a valid non-negative purchase rate.": "Sláðu inn gilt kaupverð sem ekki er neikvætt.",
-  "Purchase not found in this branch.": "Kaup finnast ekki í þessu útibú."
+  "Purchase not found in this branch.": "Kaup finnast ekki í þessu útibú.",
+  "Selling unit changed. Remove the item and scan it again.": "Sölueiningin hefur breyst. Fjarlægðu vöruna úr körfunni og skannaðu hana aftur."
 }

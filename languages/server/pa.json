@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "ਸ਼ਾਖਾ ਸੈਟਿੰਗਾਂ ਉਪਲਬਧ ਨਹੀਂ ਹਨ ਸਟਾਕ ਵਾਪਸ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਤਾਜ਼ਾ ਕਰੋ।",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ਡੈਮੋ ਉਤਪਾਦਾਂ ਅਤੇ ਸੰਬੰਧਿਤ ਵਿਕਰੀ ਨੂੰ ਹਟਾ ਦਿੱਤਾ ਗਿਆ ਹੈ, ਜਿਸ ਵਿੱਚ ਮਿਸ਼ਰਤ ਵਿਕਰੀ ਸ਼ਾਮਲ ਹੈ. ਤੁਸੀਂ ਆਪਣੇ ਖੁਦ ਦੇ ਉਤਪਾਦਾਂ ਨਾਲ ਸ਼ੁਰੂਆਤ ਕਰ ਸਕਦੇ ਹੋ.",
   "Enter a valid non-negative purchase rate.": "ਇੱਕ ਵੈਧ ਗੈਰ-ਨਕਾਰਾਤਮਕ ਖਰੀਦ ਦਰ ਦਰਜ ਕਰੋ।",
-  "Purchase not found in this branch.": "ਖਰੀਦ ਇਸ ਸ਼ਾਖਾ ਵਿੱਚ ਨਹੀਂ ਮਿਲੀ।"
+  "Purchase not found in this branch.": "ਖਰੀਦ ਇਸ ਸ਼ਾਖਾ ਵਿੱਚ ਨਹੀਂ ਮਿਲੀ।",
+  "Selling unit changed. Remove the item and scan it again.": "ਵਿਕਰੀ ਦੀ ਇਕਾਈ ਬਦਲ ਗਈ ਹੈ। ਚੀਜ਼ ਨੂੰ ਕਾਰਟ ਵਿੱਚੋਂ ਹਟਾ ਕੇ ਦੁਬਾਰਾ ਸਕੈਨ ਕਰੋ।"
 }

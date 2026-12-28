@@ -1241,5 +1241,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "ශාඛා සැකසුම් නොමැත. තොගය ආපසු ලබා දීමට පෙර නැවුම් කරන්න.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "මිශ්ර අලෙවිය ඇතුළුව ආදර්ශන නිෂ්පාදන සහ ඒ ආශ්රිත අලෙවියන් ඉවත් කර ඇත. ඔබට ඔබේම නිෂ්පාදන වලින් ආරම්භ කළ හැකිය.",
   "Enter a valid non-negative purchase rate.": "වලංගු සෘණ නොවන මිලදී ගැනීමේ අනුපාතයක් ඇතුළත් කරන්න.",
-  "Purchase not found in this branch.": "මෙම ශාඛාවේ මිලදී ගැනීම සොයාගත නොමැත."
+  "Purchase not found in this branch.": "මෙම ශාඛාවේ මිලදී ගැනීම සොයාගත නොමැත.",
+  "Selling unit changed. Remove the item and scan it again.": "විකුණුම් ඒකකය වෙනස් වී ඇත. භාණ්ඩය කරත්තයෙන් ඉවත් කර නැවත ස්කෑන් කරන්න."
 }

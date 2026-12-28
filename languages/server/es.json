@@ -1249,5 +1249,6 @@
   "Branch settings unavailable. Refresh before returning stock.": "La configuración de sucursal no está disponible. Actualiza antes de devolver el stock.",
   "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Se han eliminado los productos de demostración y las ventas relacionadas, incluidas las ventas mixtas. Puedes empezar con tus propios productos.",
   "Enter a valid non-negative purchase rate.": "Introduce una tarifa de compra válida que no sea negativa.",
-  "Purchase not found in this branch.": "No se encontró la compra en esta sucursal."
+  "Purchase not found in this branch.": "No se encontró la compra en esta sucursal.",
+  "Selling unit changed. Remove the item and scan it again.": "Cambió la unidad de venta. Quita el artículo del carrito y vuelve a escanearlo."
 }
