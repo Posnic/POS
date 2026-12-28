@@ -1489,7 +1489,7 @@ PosnicPro.kot = {
         const invalid = root.find('.qty-input[aria-invalid=true]').first();
         if (invalid.length) {
             invalid.trigger('focus');
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_enter_a_valid_quantity','Enter a valid quantity'));
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_enter_a_valid_quantity','Enter a valid quantity.'));
             return;
         }
         var loader = $(".loader-table-kot-detail");

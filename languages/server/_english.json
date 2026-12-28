@@ -139,6 +139,9 @@
   "Added, and the rest requested": [
     "src/services/customer-order.service.js"
   ],
+  "Additional charges are disabled for this branch.": [
+    "src/services/sale.service.js"
+  ],
   "All categories are already imported": [
     "src/models/category.model.js",
     "src/services/category.service.js"
@@ -543,9 +546,6 @@
   "Check cash movements before trying again.": [
     "src/repositories/register.repository.js"
   ],
-  "Check customer availability.": [
-    "src/controllers/keyboard-sale.controller.js"
-  ],
   "Check financial, inventory and account access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -582,8 +582,22 @@
   "Check the cash received amount.": [
     "src/services/sale.service.js"
   ],
+  "Check the cash received for this split payment.": [
+    "src/services/sale.service.js"
+  ],
   "Check the configured tax before saving.": [
     "src/repositories/item.repository.js"
+  ],
+  "Check the currency of outstanding bills before sending a reminder.": [
+    "src/services/credit.service.js"
+  ],
+  "Check the currency of the wallet and the outlet before continuing.": [
+    "src/controllers/customers.controller.js",
+    "src/controllers/sales.controller.js"
+  ],
+  "Check the customer balance and points before continuing.": [
+    "src/controllers/sales.controller.js",
+    "src/services/sale.service.js"
   ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
@@ -597,6 +611,15 @@
   "Check the linked purchase order, supplier and items.": [
     "src/models/receiving.model.js"
   ],
+  "Check the original credit ledger before sending a reminder.": [
+    "src/services/credit.service.js"
+  ],
+  "Check the original draft.": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "Check the original quotation.": [
+    "src/repositories/quote.repository.js"
+  ],
   "Check the parked payment and refresh the register totals before closing.": [
     "src/repositories/register.repository.js"
   ],
@@ -605,6 +628,9 @@
   ],
   "Check the product search.": [
     "src/controllers/keyboard-sale.controller.js"
+  ],
+  "Check the receipt currency and decimal places in Sales history.": [
+    "src/controllers/sales.controller.js"
   ],
   "Check the recorded payment before collecting again.": [
     "src/services/invoice-register.js"
@@ -624,8 +650,14 @@
   "Check the selected support attachment.": [
     "src/services/ai-assist-beta.js"
   ],
+  "Check the staff tip or remove it to continue.": [
+    "src/services/sale.service.js"
+  ],
   "Check the stock log before retrying this transfer.": [
     "src/services/ai-assist-transfer.js"
+  ],
+  "Check the wallet balance and currency before continuing.": [
+    "src/services/sale.service.js"
   ],
   "Check your account permissions at the original outlet.": [
     "src/services/ai-assist-open-accounts.js"
@@ -638,6 +670,12 @@
   ],
   "Checkout could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
+  ],
+  "Choose a JPEG or PNG image.": [
+    "src/controllers/customers.controller.js"
+  ],
+  "Choose a JPEG or PNG under 5 MB.": [
+    "src/routes/customers.routes.js"
   ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
@@ -1407,6 +1445,9 @@
   "Finish the pending payment correction first.": [
     "src/services/sale.service.js"
   ],
+  "Finish the wallet update in Returns on the original till before closing this register.": [
+    "src/repositories/register.repository.js"
+  ],
   "Frequent items fetched": [
     "src/repositories/sale.repository.js"
   ],
@@ -1498,6 +1539,9 @@
   ],
   "Highest hourly sales": [
     "src/services/ai-assist-largest-bill.js"
+  ],
+  "History unavailable": [
+    "src/controllers/customers.controller.js"
   ],
   "Hourly rate must be a non-negative number": [
     "src/services/shift.service.js"
@@ -2003,6 +2047,9 @@
   "No changes made or item not found": [
     "src/repositories/item.repository.js"
   ],
+  "No confirmed sale found. Reload the invoice.": [
+    "src/services/invoice-booking.js"
+  ],
   "No customer matches that phone number in this outlet.": [
     "src/services/ai-assist-largest-bill.js"
   ],
@@ -2207,6 +2254,9 @@
   "Not connected to MongoDB": [
     "src/utils/db.js"
   ],
+  "Not enough wallet balance.": [
+    "src/controllers/sales.controller.js"
+  ],
   "Not found": [
     "app.js",
     "src/models/setting.model.js"
@@ -2369,6 +2419,10 @@
   ],
   "Outlet access changed. Request the comparison again.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Outlet currency changed. Payment paused.": [
+    "src/controllers/keyboard-sale.controller.js",
+    "src/services/sale.service.js"
   ],
   "Outlet currency changed. Review the sale again.": [
     "src/controllers/sales.controller.js"
@@ -2724,6 +2778,9 @@
   "Referrals off": [
     "src/services/loyalty.service.js"
   ],
+  "Refresh balance": [
+    "src/controllers/customers.controller.js"
+  ],
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
   ],
@@ -2856,8 +2913,15 @@
   "Review invalid tax totals on sales and purchases before running this report.": [
     "src/repositories/sale.repository.js"
   ],
+  "Review invoice rounding.": [
+    "src/repositories/invoice.repository.js",
+    "src/services/invoice-booking.js"
+  ],
   "Review payment in checkout.": [
     "src/services/sale.service.js"
+  ],
+  "Review quotation rounding.": [
+    "src/repositories/quote.repository.js"
   ],
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2874,6 +2938,12 @@
   "Review the inventory change. Stock has not changed.": [
     "src/services/ai-assist-physical-stock.js"
   ],
+  "Review the invoice currency.": [
+    "src/services/invoice-booking.js"
+  ],
+  "Review the invoice total.": [
+    "src/services/sale.service.js"
+  ],
   "Review the item identities in Sales History.": [
     "src/services/ai-assist-receipts.js"
   ],
@@ -2883,10 +2953,19 @@
   "Review the original changes. Resume to verify saved rows and finish the import.": [
     "src/services/ai-assist-files.js"
   ],
+  "Review the original payment before continuing.": [
+    "src/services/invoice-sync.js"
+  ],
   "Review the original purchase in AI Assist first.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Review the paid bill correction before saving.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the parked sale in Classic.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the parked sale total before collecting payment.": [
     "src/services/sale.service.js"
   ],
   "Review the payment before cancelling this order.": [
@@ -2896,6 +2975,18 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Review the rounded bill total in checkout.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the rounded invoice total.": [
+    "src/services/invoice-booking.js"
+  ],
+  "Review the sale total again.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the salesperson in Classic.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the wallet and cash amounts again.": [
     "src/services/sale.service.js"
   ],
   "Review this draft before confirming.": [
@@ -2984,6 +3075,9 @@
     "src/services/sale.service.js"
   ],
   "Sale saved. Check inventory and Sales History before continuing. Do not take payment again.": [
+    "src/services/sale.service.js"
+  ],
+  "Sale saved. Check wallet history before continuing. Do not take payment again.": [
     "src/services/sale.service.js"
   ],
   "Sales Details Not Found": [
@@ -3494,6 +3588,9 @@
   "The invoice changed. Refresh to see its current status.": [
     "src/repositories/invoice.repository.js"
   ],
+  "The invoice changed. Review it again.": [
+    "src/services/invoice-booking.js"
+  ],
   "The item changed. Reopen it and review the current name before saving.": [
     "src/repositories/item.repository.js"
   ],
@@ -3515,6 +3612,9 @@
   "The outstanding balance changed. Review the payment again.": [
     "src/services/invoice-sync.js"
   ],
+  "The parked currency differs from this outlet. Check the currency settings before editing.": [
+    "src/services/sale.service.js"
+  ],
   "The pending payment needs reconciliation": [
     "src/services/invoice-sync.js"
   ],
@@ -3528,7 +3628,8 @@
     "src/repositories/invoice.repository.js"
   ],
   "The quotation changed. Review it before continuing.": [
-    "src/repositories/quote.repository.js"
+    "src/repositories/quote.repository.js",
+    "src/services/sale.service.js"
   ],
   "The quotation changed. Review it before converting.": [
     "src/repositories/quote.repository.js"
@@ -3717,6 +3818,9 @@
     "src/services/whatsapp.service.js"
   ],
   "This order changed while payment was being saved. Reopen the order and check its payment status before retrying.": [
+    "src/services/sale.service.js"
+  ],
+  "This parked sale changed. Reopen it and check any payment before continuing.": [
     "src/services/sale.service.js"
   ],
   "This password already exist. Please choose another": [
@@ -3989,6 +4093,9 @@
   "Unauthorized access": [
     "src/controllers/inventory-counts.controller.js"
   ],
+  "Unavailable": [
+    "src/controllers/customers.controller.js"
+  ],
   "Unfinished AI Assist actions in this outlet": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -4166,6 +4273,10 @@
   ],
   "Voice ordering is not set up for this shop": [
     "src/services/transcribe.service.js"
+  ],
+  "Wallet history differs between tills. Check the original till before trying again.": [
+    "src/controllers/customers.controller.js",
+    "src/controllers/sales.controller.js"
   ],
   "Webhook registered. Store the secret now - it is not shown again.": [
     "app.js"

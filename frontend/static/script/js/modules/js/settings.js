@@ -4245,7 +4245,7 @@ PosnicPro.kiosk = {
                 }
             } else {
                 $("#" + inputId).val(''); // Clear the input
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_file_size_should_be_less_than_5mb', 'File size should be less than 5MB!'));
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_file_size_should_be_less_than_5mb', 'File size should be less than 5 MB.'));
             }
         });
     },

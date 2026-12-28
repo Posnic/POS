@@ -6430,5 +6430,7 @@
   "lang_wallet_return_unavailable": "Povratak novčanika nedostupan. Provjerite izvornu knjigu plaćanja i novčanika na datoru za izdavanje.",
   "lang_wallet_return_unknown": "Provjerite povijest povrata novca i novčanik kupca prije poduzimanja bilo kakvih daljnjih radnji. Nemojte dvaput kreditirati.",
   "lang_refund_currency_check": "U povijesti prodaje provjerite valutu i broj decimalnih mjesta na računu.",
-  "lang_invoice_pending_payment": "Čeka se potvrda plaćanja. Nemojte ponovno naplatiti."
+  "lang_invoice_pending_payment": "Čeka se potvrda plaćanja. Nemojte ponovno naplatiti.",
+  "lang_ecb_source": "Europska središnja banka",
+  "lang_quantity_whole_unit": "Za ovu jedinicu unesite cijeli broj."
 }

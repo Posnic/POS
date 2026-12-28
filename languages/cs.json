@@ -6430,5 +6430,7 @@
   "lang_wallet_return_unavailable": "Návrat peněženky není k dispozici. Zkontrolujte původní účetní knihu plateb a peněženky na vydávajícím pokladně.",
   "lang_wallet_return_unknown": "Před provedením jakékoli další akce zkontrolujte historii vrácení peněz a peněženku zákazníka. Nepoužívejte úvěr dvakrát.",
   "lang_refund_currency_check": "V historii prodeje zkontrolujte měnu a počet desetinných míst na účtence.",
-  "lang_invoice_pending_payment": "Čeká se na potvrzení platby. Nevybírejte platbu znovu."
+  "lang_invoice_pending_payment": "Čeká se na potvrzení platby. Nevybírejte platbu znovu.",
+  "lang_ecb_source": "Evropská centrální banka",
+  "lang_quantity_whole_unit": "Pro tuto jednotku zadejte celé číslo."
 }

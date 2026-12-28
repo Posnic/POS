@@ -60,6 +60,8 @@ const FORMS = [
 const isWords = (s) => /[A-Za-z]{3,}/.test(s)
   && s.trim().length > 3
   && !/^[a-z_]+([.-][a-z_]+)+$/.test(s.trim())
+  // The controller maps internal status codes to cashier-facing messages.
+  && !/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(s.trim())
   && !/^https?:/.test(s.trim());
 
 function files(dir, out = []) {

@@ -6433,5 +6433,7 @@
   "lang_wallet_return_unavailable": "无法退回钱包。查看发卡收银台上的原始付款和钱包账本。",
   "lang_wallet_return_unknown": "在采取任何进一步行动之前，请检查退款历史记录和客户钱包。不要重复存款。",
   "lang_refund_currency_check": "请在销售历史记录中核对收据的币种和小数位数。",
-  "lang_invoice_pending_payment": "正在等待付款确认。请勿重复收款。"
+  "lang_invoice_pending_payment": "正在等待付款确认。请勿重复收款。",
+  "lang_ecb_source": "欧洲中央银行",
+  "lang_quantity_whole_unit": "此单位需输入整数。"
 }

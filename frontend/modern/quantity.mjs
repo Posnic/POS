@@ -1,3 +1,4 @@
+import { wholeUnitMessage } from './quantity.labels.mjs';
 import { fitsStock } from './units.mjs';
 import { decimalValue } from './weight.mjs';
 
@@ -9,7 +10,7 @@ export function readQuantity(text, locale, item, balance, current = 0, t) {
         throw Error(t?.('lang_restock_quantity_invalid',invalidQuantity) ?? invalidQuantity);
     if (item.whole && !Number.isInteger(value)) {
         if (!t) throw Error('This unit needs a whole number.');
-        throw Error(t('lang_enter_a_valid_quantity','This unit needs a whole number.')+' '+new Intl.NumberFormat(locale).format(1)+' / '+new Intl.NumberFormat(locale).format(2)+' / …');
+        throw Error(wholeUnitMessage(t)+' '+new Intl.NumberFormat(locale).format(1)+' / '+new Intl.NumberFormat(locale).format(2)+' / …');
     }
     if (!fitsStock(value,item.factor??1,balance))
         throw Error(t ? t('lang_stock','Stock')+' · '+t('lang_insufficient','Insufficient') : 'Not enough stock. Enter a smaller quantity.');

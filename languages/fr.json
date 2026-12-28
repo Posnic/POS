@@ -6537,5 +6537,7 @@
   "lang_wallet_return_unavailable": "Le retour du portefeuille n'est pas disponible. Vérifiez le paiement original et le registre du portefeuille sur la caisse émettrice.",
   "lang_wallet_return_unknown": "Vérifiez l'historique des remboursements et le portefeuille du client avant de prendre d'autres mesures. Ne créditez pas deux fois.",
   "lang_refund_currency_check": "Vérifiez la devise et le nombre de décimales du reçu dans l’historique des ventes.",
-  "lang_invoice_pending_payment": "En attente de confirmation du paiement. N’encaissez pas à nouveau."
+  "lang_invoice_pending_payment": "En attente de confirmation du paiement. N’encaissez pas à nouveau.",
+  "lang_ecb_source": "Banque centrale européenne",
+  "lang_quantity_whole_unit": "Cette unité nécessite un nombre entier."
 }

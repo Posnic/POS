@@ -6430,5 +6430,7 @@
   "lang_wallet_return_unavailable": "Lompakon palautus ei ole käytettävissä. Tarkista liikkeeseenlaskun alkuperäinen maksu- ja lompakon kirjanpito.",
   "lang_wallet_return_unknown": "Tarkista hyvityshistoria ja asiakkaan lompakko ennen lisätoimenpiteiden aloittamista. Älä hyvitä kahdesti.",
   "lang_refund_currency_check": "Tarkista kuitin valuutta ja desimaalien määrä myyntihistoriasta.",
-  "lang_invoice_pending_payment": "Odotetaan maksun vahvistusta. Älä veloita uudelleen."
+  "lang_invoice_pending_payment": "Odotetaan maksun vahvistusta. Älä veloita uudelleen.",
+  "lang_ecb_source": "Euroopan keskuspankki",
+  "lang_quantity_whole_unit": "Anna tälle yksikölle kokonaisluku."
 }

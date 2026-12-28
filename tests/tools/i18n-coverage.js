@@ -139,12 +139,12 @@ function keysUsed() {
     }
   }
   let calls = 0;
-  // Modern label modules share the translator catalogue. Keep existing
+  // Modern pages and label modules share the translator catalogue. Keep existing
   // fallback wording authoritative for keys already used by Classic.
   const sources = jsFiles(path.join(ROOT, 'static', 'script'));
   const modern = path.join(ROOT, 'modern');
   for (const entry of entries(modern)) {
-    if (entry.isFile() && entry.name.endsWith('.labels.mjs')) sources.push(path.join(modern, entry.name));
+    if (entry.isFile() && entry.name.endsWith('.mjs')) sources.push(path.join(modern, entry.name));
   }
   for (const file of sources) {
     /* Block comments only, and only for the markup patterns below: a doc
@@ -174,6 +174,10 @@ function keysUsed() {
     for (const m of js.matchAll(/title: '((?:[^'\\]|\\.)*)',\s*titleKey: '([^']+)'/g)) {
       remember(m[2], m[1], file);
     }
+    // Customer wallet rows carry [badge tone, translation key, fallback].
+    for (const m of js.matchAll(/\['(?:success|warning|info|danger)',\s*'(lang_\w+)',\s*'([^']+)'\]/g)) {
+      remember(m[1], m[2], file);
+    }
     /* JavaScript renders markup too - table headers, pills, receipt labels -
        and the observer translates it, so its keys are keys the UI uses. */
     /* A key is a word. Anything else between those quotes is JavaScript
@@ -191,7 +195,7 @@ function keysUsed() {
        Anchor on the key and read the plain attribute from the text around
        it, which is where an author writes it. */
     for (const m of js.matchAll(/data-t-(placeholder|title|aria-label)="([A-Za-z0-9_-]+)"/g)) {
-      const attr = new RegExp('\\s' + m[1] + '="([^"]*)"');
+      const attr = new RegExp('(?:^|[\\s\'\"])' + m[1] + '="([^"]*)"');
       const before = js.slice(Math.max(0, m.index - 400), m.index);
       const opened = before.lastIndexOf('<');
       let en = attr.exec(opened >= 0 ? before.slice(opened) : before);
@@ -228,7 +232,8 @@ function report() {
     /* A key present but empty is not translated. Falling for that would report
        a language as finished because somebody generated the skeleton. */
     const answered = [...used].filter((k) => have.has(k) && String(dict[k]).trim() !== '');
-    const missing = [...used].filter((k) => !answered.includes(k)).sort();
+    const translated = new Set(answered);
+    const missing = [...used].filter((k) => !translated.has(k)).sort();
     const unused = [...have].filter((k) => !used.has(k)).sort();
     rows.push({
       lang,

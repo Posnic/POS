@@ -973,3 +973,27 @@ test('submission recovery translator callbacks stay in the English inventory', (
   assert.equal(context.get('lang_pending_submissions').english, 'Pending submissions');
   assert.equal(context.get('lang_submission_unreadable').english, 'The saved order could not be read.');
 });
+
+test('Modern checkout and wallet labels stay discoverable without internal status codes', () => {
+  const { context } = require('./tools/i18n-coverage').keysUsed();
+  assert.equal(context.get('lang_modern_collect_bill').english, 'Collect unpaid bill');
+  assert.equal(context.get('lang_sale_debit').english, 'Sale - Debit');
+  assert.equal(context.get('lang_connected_with_sale').english, 'Connected with sale');
+  assert.equal(context.get('lang_ecb_source').english, 'European Central Bank');
+  const { isWords } = require('./tools/i18n-server-text');
+  assert.equal(isWords('WALLET_CURRENCY_CHANGED'), false);
+  assert.equal(isWords('Outlet currency changed. Payment paused.'), true);
+});
+
+test('each pack explains fractional input on a whole-unit item', async () => {
+  const { readQuantity } = await import('../frontend/modern/quantity.mjs');
+  for (const code of require('./tools/i18n-coverage').languages()) {
+    const pack = JSON.parse(fs.readFileSync(path.join(LANGUAGES_DIR, code + '.json'), 'utf8'));
+    assert.ok(pack.lang_ecb_source?.trim(), code);
+    assert.ok(pack.lang_quantity_whole_unit?.trim(), code);
+    const t = (key, fallback) => pack[key] || fallback;
+    const quantity = input => readQuantity(input, 'en', {whole:true}, 10, 0, t);
+    assert.throws(() => quantity('1.5'), e => e.message.startsWith(pack.lang_quantity_whole_unit), code);
+    assert.equal(quantity('2'), 2, code);
+  }
+});

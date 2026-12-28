@@ -6430,5 +6430,7 @@
   "lang_wallet_return_unavailable": "Vračilo denarnice ni na voljo. Preverite originalno knjigo plačil in denarnice na izdajatelju.",
   "lang_wallet_return_unknown": "Pred nadaljnjim ukrepanjem preverite zgodovino vračila in denarnico strank. Ne kreditujte dvakrat.",
   "lang_refund_currency_check": "V zgodovini prodaje preverite valuto in število decimalnih mest na računu.",
-  "lang_invoice_pending_payment": "Čakamo na potrditev plačila. Ne zaračunajte znova."
+  "lang_invoice_pending_payment": "Čakamo na potrditev plačila. Ne zaračunajte znova.",
+  "lang_ecb_source": "Evropska centralna banka",
+  "lang_quantity_whole_unit": "Za to enoto vnesite celo število."
 }

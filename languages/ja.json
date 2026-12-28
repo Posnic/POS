@@ -6433,5 +6433,7 @@
   "lang_wallet_return_unavailable": "ウォレットの返品はできません。発行レジに記載されている元の支払い元帳とウォレット台帳を確認してください。",
   "lang_wallet_return_unknown": "次のアクションを実行する前に、返金履歴とお客様のウォレットを確認してください。クレジットを 2 回行わないでください。",
   "lang_refund_currency_check": "販売履歴でレシートの通貨と小数点以下の桁数を確認してください。",
-  "lang_invoice_pending_payment": "支払いの確認待ちです。再度代金を受け取らないでください。"
+  "lang_invoice_pending_payment": "支払いの確認待ちです。再度代金を受け取らないでください。",
+  "lang_ecb_source": "欧州中央銀行",
+  "lang_quantity_whole_unit": "この単位では整数を入力してください。"
 }

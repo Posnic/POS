@@ -6644,5 +6644,7 @@
   "lang_modern_record_unpaid": "Onbetaalde verkoop vastleggen",
   "lang_modern_credit_changed": "Het klantkrediet is gewijzigd. Controleer de betaling opnieuw.",
   "lang_retail_short": "Onvoldoende voorraad. Verlaag het aantal en controleer het ontvangen contante bedrag.",
-  "lang_register_previously_billed": "Gefactureerd in een eerdere dienst"
+  "lang_register_previously_billed": "Gefactureerd in een eerdere dienst",
+  "lang_ecb_source": "Europese Centrale Bank",
+  "lang_quantity_whole_unit": "Voer voor deze eenheid een geheel getal in."
 }

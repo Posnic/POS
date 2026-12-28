@@ -1686,8 +1686,8 @@ PosnicPro.transactiondetails = {
                 } catch { /* Fall back to the original decimal representation. */ }
                 status.empty();
                 $('<bdi class="d-block font-weight-bold" dir="ltr">').text('1 ' + from + ' ≈ ' + rate + ' ' + to).appendTo(status);
-                const source = $('<bdi class="d-block" dir="ltr">').text('European Central Bank ').appendTo(status);
-                $('<time class="text-nowrap">').attr('datetime', ref.date).text(ref.date).appendTo(source);
+                const source = $('<bdi class="d-block" dir="auto">').text(t('lang_ecb_source', 'European Central Bank') + ' ').appendTo(status);
+                $('<time class="text-nowrap" dir="ltr">').attr('datetime', ref.date).text(ref.date).appendTo(source);
                 $('<span>').text(t('lang_ecb_notice', 'Calculated from free ECB rates for comparison only. No money is converted.')).appendTo(status);
             }, failed);
         });
