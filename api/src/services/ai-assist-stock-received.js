@@ -5,7 +5,7 @@ const BaseModel = require('../models/base.model');
 const receivings = require('../controllers/receivings.controller');
 const { moduleAccessAllowed } = require('../utils/access-resolver');
 const platform = require('./ask-posnic-platform.service');
-const { periodFrom } = require('./ask-posnic.service');
+const { periodFrom, isTenderCollection } = require('./ask-posnic.service');
 const { reportWindow } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
 const { purchaseScope, purchaseProductScope } = require('./purchase-visibility');
@@ -88,7 +88,7 @@ function productRequest(question) {
     /^(?:show|list|check)(?: me)? (?:stock received|incoming stock|purchase arrivals|received quantities|deliveries) (?:for|of) (.+)$/i.exec(
       body
     );
-  if (!match) return;
+  if (!match || isTenderCollection(body)) return;
   const item = match[1].trim();
   if (
     /^(?:(?:the|our) )?(?:new )?(?:items?|products?|stock|goods|inventory|shipments?|deliveries|orders?|purchases?|payments?|cash|money|units?|pieces?|skus?)$/i.test(

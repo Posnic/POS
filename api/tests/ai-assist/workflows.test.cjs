@@ -83100,3 +83100,16 @@ test('Product arrivals revalidate large item snapshots without mixing in another
   await logs.updateOne({_id:source.insertedIds[0]},{$set:{deleted:true}});
   assert.equal((await history()).intent,'restricted');
 });
+
+test('Product arrivals leave payment tenders with collections and preserve named card products',async()=>{
+  const arrivals=require('../../src/services/ai-assist-stock-received');
+  for(const tender of ['cash','card','credit card','debit card','UPI']){
+    for(const phrase of ['was received','did we receive']){
+      const question='How much '+tender+' '+phrase+' today?';
+      assert.equal(arrivals.matches(question),false,question);
+      assert.equal((await ask(question)).intent,'tender_collections',question);
+    }
+  }
+  assert.equal(arrivals.productRequest('How many Greeting Card arrived today?').item,'Greeting Card');
+  assert.equal(arrivals.productRequest('How much SKU CARD was received today?').item,'CARD');
+});
