@@ -695,33 +695,57 @@ class BackupManager {
             (await sync.findOne({}, projection) && await db.collection('sync_outbox').findOne({}, projection))) {
           throw new Error('This device has pending sync work. Reconcile it first or restore to an empty installation.');
         }
+        const readDocuments = collInfo => {
+          // A removable volume may have changed while connecting to Mongo.
+          // Compare the exact input used for insertion, including legacy copies.
+          const compressed = this._readBackupFile(backupFolder, collInfo.name + '.json.gz');
+          const json = zlib.gunzipSync(compressed).toString('utf8');
+          if (crypto.createHash('sha256').update(json).digest('hex') !== checked.get(collInfo.name)) {
+            throw new Error('Backup changed after validation');
+          }
+
+          // Always use EJSON to parse - it handles both:
+          //   - New EJSON backups ({"$oid": "...", "$date": "..."}): direct parse
+          //   - Legacy string backups (plain hex strings, ISO dates): parse + repair
+          const { EJSON } = require('bson');
+          let docs = EJSON.parse(json, { relaxed: false });
+
+          // For legacy v1 backups where ObjectIds were stored as plain strings
+          // and dates as ISO strings, repair them to proper BSON types.
+          // This ensures exact type preservation: ObjectId stays ObjectId, Date stays Date.
+          if (isLegacyBackup && Array.isArray(docs)) {
+            docs = docs.map(d => BackupManager._repairLegacyDoc(d));
+          }
+
+          if (collInfo.name === '_posnic_sync') docs = BackupManager._restoreSyncState(docs);
+          return docs;
+        };
+
+        // An unordered insert can commit the non-conflicting part of a batch
+        // before reporting a duplicate. Check all collections before writing.
+        // Re-read and verify each file again at insertion. This does not replace
+        // MongoDB's unique constraints or lock out concurrent writers.
+        if (!options.dropExisting) {
+          for (const info of manifest.collections) {
+            if (info.name === 'branch_admin_grants') continue;
+            const docs = readDocuments(info);
+            for (let i = 0; i < docs.length; i += 500) {
+              const ids = docs.slice(i, i + 500).filter(d => Object.hasOwn(d, '_id')).map(d => d._id);
+              if (ids.length && await db.collection(info.name).findOne(
+                { _id: { $in: ids } }, { projection: { _id: 1 } }
+              )) {
+                throw new Error('Some backup records already exist on this device. No records were added. Restore to an empty installation to keep both copies.');
+              }
+            }
+          }
+        }
+
         const restored = [];
         
         for (const collInfo of manifest.collections) {
           if (collInfo.name === 'branch_admin_grants') continue;
           try {
-            // A removable volume may have changed while connecting to Mongo.
-            // Compare the exact input used for insertion, including legacy copies.
-            const compressed = this._readBackupFile(backupFolder, collInfo.name + '.json.gz');
-            const json = zlib.gunzipSync(compressed).toString('utf8');
-            if (crypto.createHash('sha256').update(json).digest('hex') !== checked.get(collInfo.name)) {
-              throw new Error('Backup changed after validation');
-            }
-
-            // Always use EJSON to parse - it handles both:
-            //   - New EJSON backups ({"$oid": "...", "$date": "..."}): direct parse
-            //   - Legacy string backups (plain hex strings, ISO dates): parse + repair
-            const { EJSON } = require('bson');
-            let docs = EJSON.parse(json, { relaxed: false });
-            
-            // For legacy v1 backups where ObjectIds were stored as plain strings
-            // and dates as ISO strings, repair them to proper BSON types.
-            // This ensures exact type preservation: ObjectId stays ObjectId, Date stays Date.
-            if (isLegacyBackup && Array.isArray(docs)) {
-              docs = docs.map(d => BackupManager._repairLegacyDoc(d));
-            }
-            
-            if (collInfo.name === '_posnic_sync') docs = BackupManager._restoreSyncState(docs);
+            const docs = readDocuments(collInfo);
             const collection = db.collection(collInfo.name);
             
             // Drop existing if requested
@@ -775,7 +799,7 @@ class BackupManager {
           dropExisting: !!options.dropExisting
         });
         
-        console.log(`[BackupManager] Restore complete: ${restored.length} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
+        console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${restored.length} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);
         
         return { 
           success: failures.length === 0,

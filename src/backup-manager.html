@@ -648,7 +648,7 @@
             <fieldset class="restore-options">
                 <legend>How should Posnic handle existing records?</legend>
                 <label><input type="radio" name="restoreMode" id="restoreKeepExisting">
-                    <span><strong>Keep existing records</strong> Add records from the backup. Duplicate records can interrupt the restore.</span>
+                    <span><strong>Keep existing records</strong> Add records from the backup. If a record ID already exists, the restore stops before adding records.</span>
                 </label>
                 <label><input type="radio" name="restoreMode" id="restoreDropExisting">
                     <span><strong>Replace existing records</strong> Erase current records in each collection included in the backup, including newer sales.</span>
