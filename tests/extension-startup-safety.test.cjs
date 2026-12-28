@@ -112,73 +112,206 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   assert.equal(fs.readFileSync(path.join(root, id, 'previous'), 'utf8').trim(), '1.0.0');
 });
 
-test(
-  'restoring a previous signed version keeps the branch disabled and blocks the replaced digest',
-  { skip: !process.env.MONGOMS_SYSTEM_BINARY },
-  async (t) => {
-    const { MongoMemoryServer } = require('mongodb-memory-server');
-    const { MongoClient, ObjectId } = require('mongodb');
-    const recovery = require('../api/src/services/extension-recovery');
-    const access = require('../api/src/services/extension-access');
-    const policy = require('../src/extension-access-policy');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-recovery-'));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const mongo = await MongoMemoryServer.create({
-      binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
-    });
-    const client = new MongoClient(mongo.getUri());
-    t.after(async () => {
-      await client.close();
-      await mongo.stop();
-    });
-    const db = client.db('synthetic');
-    const config = { db, root, publicKey };
-    t.mock.method(queue, 'configuration', () => config);
-    const shop = { license: new ObjectId(scope.license), branchId: new ObjectId(scope.branchId) };
-    const actor = { userId: '3'.repeat(24), permissions: ['manage'] };
-    await db.collection('branches').insertOne({ _id: shop.branchId, license: shop.license });
-    const original = signed(root, '1.0.0', true),
-      bad = signed(root, '1.1.0', true);
-    let revision = 0;
-    async function apply(version, rollbackFrom) {
-      await queue.queue({
-        ...config,
-        id,
-        version,
-        scope: shop,
-        beforeQueue: async (descriptor) => {
-          await access.save(
-            db,
-            shop,
-            descriptor,
-            actor,
-            {
-              packageDigest: descriptor.packageDigest,
-              policyDigest: policy.digest(descriptor.accessPolicy),
-              expectedRevision: revision++,
-              permissions: ['orders.read'],
-            },
-            { pending: true }
-          );
-          return { rollbackFrom };
-        },
+for (const damage of ['none', 'before-first-use', 'with-data'])
+  test(
+    'restoring a previous signed version keeps the branch disabled and blocks the replaced digest / ' +
+      damage,
+    { skip: !process.env.MONGOMS_SYSTEM_BINARY },
+    async (t) => {
+      const { MongoMemoryServer } = require('mongodb-memory-server');
+      const { MongoClient, ObjectId } = require('mongodb');
+      const recovery = require('../api/src/services/extension-recovery');
+      const access = require('../api/src/services/extension-access');
+      const policy = require('../src/extension-access-policy');
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-recovery-'));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const mongo = await MongoMemoryServer.create({
+        binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
       });
-      return queue.apply(config);
+      const client = new MongoClient(mongo.getUri());
+      t.after(async () => {
+        await client.close();
+        await mongo.stop();
+      });
+      const db = client.db('synthetic');
+      const config = { db, root, publicKey };
+      t.mock.method(queue, 'configuration', () => config);
+      const shop = { license: new ObjectId(scope.license), branchId: new ObjectId(scope.branchId) };
+      const actor = { userId: '3'.repeat(24), permissions: ['manage'] };
+      await db.collection('branches').insertOne({ _id: shop.branchId, license: shop.license });
+      const original = signed(root, '1.0.0', true),
+        bad = signed(root, '1.1.0', true);
+      let revision = 0;
+      async function apply(version, rollbackFrom) {
+        await queue.queue({
+          ...config,
+          id,
+          version,
+          scope: shop,
+          beforeQueue: async (descriptor) => {
+            await access.save(
+              db,
+              shop,
+              descriptor,
+              actor,
+              {
+                packageDigest: descriptor.packageDigest,
+                policyDigest: policy.digest(descriptor.accessPolicy),
+                expectedRevision: revision++,
+                permissions: ['orders.read'],
+              },
+              { pending: true }
+            );
+            return { rollbackFrom };
+          },
+        });
+        return queue.apply(config);
+      }
+      await apply('1.0.0');
+      await apply('1.1.0');
+      const namespace = require('../api/src/services/extension-namespace');
+      const verified = loader.loadVerifiedDirectory(
+        path.join(root, id, 'versions', '1.0.0'),
+        publicKey
+      ).descriptor;
+      if (damage === 'with-data') {
+        await namespace.setEnabled(db, shop, verified, actor, true);
+        await db
+          .collection('extension_namespaces')
+          .updateOne({ extensionId: id }, { $set: { data: { records: ['saved'] } } });
+      }
+      if (damage !== 'none')
+        fs.writeFileSync(path.join(root, id, 'versions', '1.1.0', 'worker.js'), 'damaged');
+      await recovery.recover(db, shop, actor.userId, { id, action: 'disable' });
+      const before = await db.collection('extension_namespaces').findOne({ extensionId: id });
+      const prior = await recovery.recover(db, shop, actor.userId, { id, action: 'previous' });
+      assert.equal(prior.packageDigest, original);
+      assert.equal(prior.currentDigest, bad);
+      await apply(prior.version, prior.currentDigest);
+      assert.equal((await recovery.list(db, shop))[0].enabled, false);
+      assert.deepEqual(
+        (await db.collection('extension_namespaces').findOne({ extensionId: id })).data,
+        before.data
+      );
+      if (damage === 'none') await assert.rejects(apply('1.1.0'), /extension_version_quarantined/);
+      else {
+        const restored = await db
+          .collection('extension_installations')
+          .findOne({ extensionId: id });
+        assert.ok(restored.quarantinedDigests.includes(bad));
+        assert.equal(before.lifecycle.enabled, false);
+        if (damage === 'before-first-use') assert.equal(before.data, undefined);
+        await namespace.setEnabled(db, shop, verified, actor, true);
+        const after = await db.collection('extension_namespaces').findOne({ extensionId: id });
+        assert.deepEqual(
+          after.data,
+          damage === 'with-data' ? { records: ['saved'] } : verified.initialState
+        );
+      }
+      assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), '1.0.0');
     }
-    await apply('1.0.0');
-    await apply('1.1.0');
-    await recovery.recover(db, shop, actor.userId, { id, action: 'disable' });
-    const before = await db.collection('extension_namespaces').findOne({ extensionId: id });
-    const prior = await recovery.recover(db, shop, actor.userId, { id, action: 'previous' });
-    assert.equal(prior.packageDigest, original);
-    assert.equal(prior.currentDigest, bad);
-    await apply(prior.version, prior.currentDigest);
-    assert.equal((await recovery.list(db, shop))[0].enabled, false);
-    assert.deepEqual(
-      (await db.collection('extension_namespaces').findOne({ extensionId: id })).data,
-      before.data
+  );
+const { createStartupGuard } = require('../src/extension-startup');
+test('two interrupted desktop launches pause before activation until an explicit recovery restart', async (t) => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-profile-'));
+  t.after(() => {
+    runtime.clear();
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+  const root = path.join(profile, 'extensions');
+  signed(root, '1.0.0');
+  signed(root, '1.1.0');
+  const pointer = path.join(root, id, 'current');
+  fs.writeFileSync(pointer, '1.0.0');
+  queue.queue({ root, publicKey, id, version: '1.1.0', scope });
+  for (let i = 0; i < 2; i++) {
+    const child = require('node:child_process').spawnSync(
+      process.execPath,
+      [
+        '-e',
+        "const {createStartupGuard}=require('./src/extension-startup');const reason=createStartupGuard(process.argv[1]).begin(process.argv[2]);process.exit(reason?1:25)",
+        profile,
+        root,
+      ],
+      { windowsHide: true, cwd: path.resolve(__dirname, '..') }
     );
-    await assert.rejects(apply('1.1.0'), /extension_version_quarantined/);
-    assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), '1.0.0');
+    assert.equal(child.status, 25);
   }
-);
+  const safe = createStartupGuard(profile);
+  assert.equal(safe.begin(root), 'interrupted');
+  const state = await loader.initializeInstalledExtensions({
+    root,
+    publicKey,
+    db: { collection: () => assert.fail('must skip activation') },
+    safeMode: !!safe.reason,
+  });
+  assert.equal(state.safeMode, true);
+  assert.deepEqual(runtime.list(), []);
+  assert.equal(queue.read(root).version, '1.1.0');
+  assert.equal(fs.readFileSync(pointer, 'utf8'), '1.0.0');
+  safe.interfaceReady();
+  safe.cleanQuit();
+  assert.equal(createStartupGuard(profile).begin(root), 'interrupted');
+  queue.cancel({ root, scope });
+  assert.equal(safe.exitSafeMode(), true);
+  const restored = createStartupGuard(profile);
+  assert.equal(restored.begin(root), null);
+  const result = await loader.initializeInstalledExtensions({
+    root,
+    publicKey,
+    safeMode: !!restored.reason,
+  });
+  try {
+    assert.equal(runtime.get(id).version, '1.0.0');
+  } finally {
+    await result.release();
+  }
+  restored.interfaceReady();
+  restored.cleanQuit();
+  assert.equal(fs.existsSync(path.join(profile, '.extension-startup.json')), false);
+});
+test('staging alone, manual safe launch and clean starts do not consume crash attempts', (t) => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-health-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const root = path.join(profile, 'extensions'),
+    marker = path.join(profile, '.extension-startup.json');
+  signed(root, '1.0.0');
+  assert.equal(createStartupGuard(profile).begin(root), null);
+  assert.equal(fs.existsSync(marker), false);
+  fs.writeFileSync(path.join(root, id, 'current'), '1.0.0');
+  assert.equal(createStartupGuard(profile, { manual: true }).begin(root), 'manual');
+  assert.equal(fs.existsSync(marker), false);
+  let alarm;
+  const options = {
+    schedule: (fn, ms) => {
+      assert.equal(ms, 30000);
+      alarm = fn;
+      return 1;
+    },
+    cancel: () => {
+      alarm = null;
+    },
+  };
+  const first = createStartupGuard(profile, options);
+  assert.equal(first.begin(root), null);
+  assert.equal(first.begin(root), null);
+  first.interfaceReady();
+  first.setResponsive(false);
+  assert.equal(alarm, null);
+  first.setResponsive(true);
+  assert.equal(typeof alarm, 'function');
+  first.rendererFailed();
+  assert.equal(alarm, null);
+  first.cleanQuit();
+  assert.equal(JSON.parse(fs.readFileSync(marker)).attempts, 1);
+  const second = createStartupGuard(profile, options);
+  assert.equal(second.begin(root), null);
+  second.interfaceReady();
+  alarm();
+  assert.equal(fs.existsSync(marker), false);
+  fs.writeFileSync(marker, 'corrupt');
+  const damaged = createStartupGuard(profile);
+  assert.equal(damaged.begin(root), 'unavailable');
+  assert.equal(damaged.exitSafeMode(), true);
+  assert.equal(fs.existsSync(marker), false);
+});

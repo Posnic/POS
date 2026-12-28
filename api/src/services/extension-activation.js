@@ -188,12 +188,41 @@ async function activateStagedVersion({
         )
       )
         fail('extension_install_multi_branch_upgrade_required');
-      if (previous)
-        previousDigest = loadVerifiedDirectory(
-          path.join(directory, 'versions', previous),
-          publicKey,
-          capabilities
-        ).packageDigest;
+      if (previous) {
+        try {
+          previousDigest = loadVerifiedDirectory(
+            path.join(directory, 'versions', previous),
+            publicKey,
+            capabilities
+          ).packageDigest;
+        } catch (error) {
+          // Only a disabled, single-shop rollback may replace unreadable files.
+          // Never load their state or treat an unreadable package as verified.
+          const owner = installations[0];
+          const matches = (r) =>
+            String(r.license) === normalized[0].license &&
+            String(r.branch_id) === normalized[0].branchId;
+          if (
+            !requestedByShop ||
+            !/^[a-f0-9]{64}$/.test(rollbackFrom || '') ||
+            normalized.length !== 1 ||
+            installations.length !== 1 ||
+            !matches(owner) ||
+            !owner.enabled ||
+            owner.version !== previous ||
+            owner.packageDigest !== rollbackFrom ||
+            !targetDescriptor.accessPolicy ||
+            !owner.accessHistory?.some(
+              (grant) => grant.packageDigest === verified.packageDigest && !grant.revoked
+            ) ||
+            !namespaces.some(
+              (r) => matches(r) && r.lifecycle?.enabled === false && r.lifecycle.installed !== false
+            )
+          )
+            throw error;
+          previousDigest = owner.packageDigest;
+        }
+      }
       if (
         rollbackFrom !== undefined &&
         (!requestedByShop ||

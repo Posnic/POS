@@ -438,7 +438,14 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
   const actorId = String(objectId(actor.userId));
   const collection = db.collection('extension_namespaces');
   try {
-    await collection.insertOne({ ...key, revision: 0, data: json(descriptor.initialState) });
+    // A manager may need to disable a corrupt package before first use.
+    // Only verified code may supply the initial state when it is re-enabled.
+    const deferred = action === 'disabled' && descriptor.initialState === undefined;
+    await collection.insertOne({
+      ...key,
+      revision: 0,
+      ...(deferred ? {} : { data: json(descriptor.initialState) }),
+    });
   } catch (error) {
     if (error.code !== 11000) throw error;
   }
@@ -481,11 +488,13 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
       ...key,
       pending: { $exists: false },
       lifecycleAuditPending: { $exists: false },
+      ...(enabled && row.data === undefined ? { data: { $exists: false } } : {}),
       'lifecycle.generation':
         row.lifecycle?.generation === undefined ? { $exists: false } : row.lifecycle.generation,
     },
     {
       $set: {
+        ...(enabled && row.data === undefined ? { data: json(descriptor.initialState) } : {}),
         lifecycle: { enabled, installed, generation, actorId, changedAt },
         lifecycleAuditPending: {
           generation,

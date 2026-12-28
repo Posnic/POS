@@ -382,7 +382,9 @@ module.exports = async function startServer(options = {}) {
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.join(__dirname, 'extension-signing-key.pub');
-    app.locals.extensionSafeMode = process.argv.includes('--disable-posnic-extensions');
+    app.locals.extensionSafeReason = options.beginExtensionStartup?.(process.env.POSNIC_EXTENSIONS_ROOT) ||
+      (process.argv.includes('--disable-posnic-extensions') ? 'manual' : null);
+    app.locals.extensionSafeMode = !!app.locals.extensionSafeReason;
     try {
       const result = await require(path.join(apiPath, 'src/services/extension-package-loader'))
         .initializeInstalledExtensions({ db: mongoose.connection.db, safeMode: app.locals.extensionSafeMode });

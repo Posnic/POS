@@ -161,7 +161,14 @@
             justify-content: center;
         }
 
-        body.has-error .error-actions { display: flex; }
+        body.has-error { overflow: auto; height: auto; min-height: 100vh; padding: 22px; }
+        body.has-error .loading-container { width: min(560px, 100%); overflow-wrap: anywhere; }
+        body.has-error .error-actions { display: flex; flex-wrap: wrap; }
+        .error-actions button:nth-child(-n+2) { flex: 1 1 45%; }
+        .error-actions button:nth-child(n+3) { flex: 1 1 29%; }
+        body.has-error .error-actions button.primary { background: var(--w-accent, var(--brand)) !important; color: var(--w-on-accent, white) !important; }
+        body.has-error .status-list { display: none; }
+        body.has-error #recoveryFeedback { margin-top: 16px; }
         body.has-error .spinner-container { display: none; }
         body.has-error .progress-bar { display: none; }
         body.has-error .status-text { color: #dc2626; }
@@ -207,6 +214,7 @@
 
         <div class="error-actions" id="errorActions">
             <button class="primary" id="btnRetry">Restart App</button>
+            <button id="btnWithoutExtensions">Restart without extensions</button>
             <button id="btnHardware">Hardware Manager</button>
             <button id="btnBackup">Backup Manager</button>
             <button id="btnOpenLog">Open Log</button>
@@ -271,6 +279,7 @@
 
         const recoveryActions = {
             btnRetry: () => window.electronAPI.startup.retry(),
+            btnWithoutExtensions: () => window.electronAPI.startup.withoutExtensions(),
             btnHardware: () => window.electronAPI.desktop.open('hardware'),
             btnBackup: () => window.electronAPI.desktop.open('backup'),
             btnOpenLog: () => window.electronAPI.desktop.open('log')
@@ -284,7 +293,7 @@
                 try {
                     const result = await action();
                     if (result === false || result?.success === false || result?.ok === false) throw new Error(result?.error || 'This action is unavailable.');
-                    feedback.textContent = id === 'btnRetry' ? 'Restart requested.' : button.textContent + ' opened.';
+                    feedback.textContent = (id === 'btnRetry' || id === 'btnWithoutExtensions') ? 'Restart requested.' : button.textContent + ' opened.';
                 } catch (error) {
                     feedback.textContent = 'Could not open ' + button.textContent + ': ' + error.message;
                 } finally { button.disabled = false; }

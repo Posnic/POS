@@ -458,7 +458,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1';
       res
         .set('Cache-Control', 'no-store')
-        .json({ extensions, canManage, ...(offlineKit ? { offlineKit: true } : {}) });
+        .json({
+          extensions,
+          canManage,
+          ...(offlineKit ? { offlineKit: true } : {}),
+          ...(req.app?.locals?.extensionSafeReason
+            ? { safeReason: req.app.locals.extensionSafeReason }
+            : {}),
+        });
     } catch (error) {
       respondError(res, error);
     }

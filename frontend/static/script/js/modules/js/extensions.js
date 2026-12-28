@@ -153,7 +153,7 @@
     section.append(body);
     var heading = document.createElement("h5");
     heading.textContent = recovery ? "Recovery" : marketplace ? "Explore extensions" : state.safeMode ? "Extension safe mode" : "Install or update an extension";
-    if (state.safeMode) {
+    if (state.safeMode && !document.getElementById("extensions_safe_notice")) {
       var warning = document.createElement("p");
       warning.textContent = "Extensions and connectors are paused. Review any queued installation before restarting normally from the Posnic tray menu.";
       body.append(warning);
@@ -199,7 +199,7 @@
     }
     var pinnedBranch = openingBranch;
     if (recovery) {
-      note.textContent = "Disable a tool without deleting data or review a previous version. Complete open sales first. If Posnic fails to open, launch with --disable-posnic-extensions.";
+      note.textContent = "Disable a tool without deleting data or review a previous version. Complete open sales first." + (state.safeMode ? "" : " If startup fails, choose Restart without extensions.");
       var inventory = await request("/installation/recovery");
       current();
       if (!inventory.items.length) note.textContent = "No installed extensions need recovery in this shop.";
@@ -210,7 +210,7 @@
         title.textContent = item.id + (item.version ? " · " + item.version : "");
         var message = document.createElement("p");
         message.setAttribute("role","status");
-        message.textContent = item.enabled ? "Enabled" : "Disabled · data retained";
+        message.textContent = item.enabled ? (state.safeMode ? "Paused · enabled on normal startup" : "Enabled") : "Disabled · data retained";
         panel.append(title,message);
         body.append(panel);
         function recoveryAction(label,action) {
@@ -861,10 +861,23 @@
         var recovery = selectedTab === "recovery" && data.canManage;
         var marketplace = selectedTab === "marketplace" && data.canManage;
         if (data.canManage) tab("Marketplace", "marketplace", marketplace);
-        tab("Your extensions (" + data.extensions.length + ")", "installed", !installing && !marketplace && !recovery);
+        tab(data.safeReason ? "Your extensions" : "Your extensions (" + data.extensions.length + ")", "installed", !installing && !marketplace && !recovery);
         if (data.canManage) tab("Install or update", "installation", installing);
         if (data.canManage) tab("Recovery", "recovery", recovery);
         content.append(tabs);
+        if (data.safeReason) {
+          var paused = document.createElement("div");
+          paused.id = "extensions_safe_notice";
+          paused.className = "alert alert-warning";
+          paused.setAttribute("role", "status");
+          paused.textContent = (data.safeReason === "interrupted"
+            ? "Two starts did not finish. Posnic paused extensions and connectors to reopen the till."
+            : data.safeReason === "unavailable"
+              ? "Posnic paused extensions because the startup safety record is unavailable. Check local storage."
+              : "Extensions and connectors are paused for this session.") +
+            (data.canManage ? " Check Recovery and cancel any unwanted update. When ready, choose Exit extension safe mode in the Windows tray." : " Contact your shop manager.");
+          content.append(paused);
+        }
         if (recovery) {
           status("Recover installed extensions without removing shop records.");
           await installationControls(run, false, true);
@@ -883,7 +896,7 @@
         status(
           data.extensions.length
             ? "Extensions available to you in this shop."
-            : "No extensions are enabled for this shop.",
+            : data.safeReason ? "Extensions are paused for this session." : "No extensions are enabled for this shop.",
         );
         var search = document.createElement("input");
         search.type = "search";

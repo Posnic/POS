@@ -16,7 +16,7 @@ The host checks an independent central signature, license, branch, revision, exp
 
 The kit includes at most 20 assignments, 24 MiB per ZIP, 64 MiB combined ZIP bytes and a 1 MiB index. Validity is at most seven days, shortened by catalogue or entitlement expiry. Renew expired kits to complete a pending install. Expiration does not disable an already installed release. A disconnected till cannot know about newer server changes until it receives a new kit or reconnects.
 
-If a tool fails, use Recovery → Disable and retain data. If the app cannot open normally, use Restart without extensions in the tray or start the closed app with --disable-posnic-extensions. Offline setup is skipped in safe mode. Obtain a corrected, newly approved release. A policy change cannot bypass quarantine. Never restore the entire shop database over newer sales to repair an extension.
+If a tool fails, use Recovery → Disable and retain data. If the app cannot open normally, choose Restart without extensions on the startup error page or in the tray, or start the closed app with --disable-posnic-extensions. After two interrupted startups with an active or queued extension, the next launch automatically pauses extensions. Cancel unwanted queued changes and review Recovery before selecting Exit extension safe mode in the tray. Offline setup is skipped in safe mode. Obtain a corrected, newly approved release. A policy change cannot bypass quarantine. Never restore the entire shop database over newer sales to repair an extension.
 
 ## Pilot evidence
 

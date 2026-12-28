@@ -48,7 +48,16 @@ async function recover(db, scope, userId, input) {
   if (state?.lifecycle?.installed === false || state?.pending)
     fail('Resolve pending work or restore the removed extension first.');
   if (input.action === 'disable') {
-    const current = read(config, id, 'current');
+    let current;
+    try {
+      current = read(config, id, 'current');
+    } catch {
+      // A damaged worker cannot supply trusted initial state. An emergency
+      // stop only needs the existing branch installation and its audit identity.
+      if (!row.version || !/^[a-f0-9]{64}$/.test(row.packageDigest))
+        fail('Invalid installation record.');
+      current = { id, version: row.version, packageDigest: row.packageDigest };
+    }
     if (current.packageDigest !== row.packageDigest)
       fail('The installation changed. Reopen Recovery.');
     return namespace.setEnabled(db, scope, current, { userId, permissions: ['manage'] }, false);

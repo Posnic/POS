@@ -583,6 +583,9 @@ let shutdownInProgress = false;
 let relaunchAfterQuit = false;
 const extensionSafeFlag = '--disable-posnic-extensions';
 let restartWithoutExtensions = false;
+const extensionStartup = require('./extension-startup').createStartupGuard(app.getPath('userData'), {
+  manual: process.argv.includes(extensionSafeFlag)
+});
 /* Set once the update IPC is wired. The quit handler needs it to ask whether a
    downloaded update should be applied as this process exits. */
 let updateService = null;
@@ -1161,7 +1164,17 @@ function updateStartupStatus(stage, text, details, progress) {
 }
 
 // Startup-failure actions used by the loading screen's error state
-ipcMain.handle('startup:retry', () => {
+ipcMain.handle('startup:retry', (event, mode) => {
+  if (mode === 'without-extensions') {
+    if (shutdownInProgress || !mainWindow || event.sender !== mainWindow.webContents ||
+        event.senderFrame !== mainWindow.webContents.mainFrame) return false;
+    const page = new URL(event.senderFrame.url);
+    if (page.protocol !== 'file:' || !page.pathname.endsWith('/loading.html')) return false;
+    restartWithoutExtensions = true;
+    relaunchAfterQuit = true;
+    app.quit();
+    return true;
+  }
   app.relaunch();
   app.exit(0);
 });
@@ -2241,7 +2254,19 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
     console.error('[Renderer] Preload script failed:', { preloadPath }, error);
   });
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      const page = new URL(mainWindow.webContents.getURL());
+      if (page.origin === 'http://localhost:' + apiPort() &&
+          ['/public/login.html', '/public/dashboard.html'].includes(page.pathname)) {
+        extensionStartup.interfaceReady();
+      }
+    } catch { /* loading and recovery pages are not readiness signals */ }
+  });
+
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (!shutdownInProgress) extensionStartup.rendererFailed();
     console.error('[Renderer] Render process gone:', details);
   });
 
@@ -2256,12 +2281,14 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
   );
 
   mainWindow.on('unresponsive', () => {
+    extensionStartup.setResponsive(false);
     console.error('[Renderer] Main window became unresponsive', {
       url: mainWindow?.webContents?.getURL()
     });
   });
 
   mainWindow.on('responsive', () => {
+    extensionStartup.setResponsive(true);
     console.log('[Renderer] Main window became responsive again');
   });
 
@@ -2626,6 +2653,7 @@ async function redirectToWizard() {
     mainWindow.focus();
     writeStartupPerformanceSummary('Installation wizard');
     markInterfaceReady('Installation wizard');
+    extensionStartup.interfaceReady();
     console.log('Redirected to installation wizard\n');
 
     // Print setup message
@@ -4397,9 +4425,13 @@ function createTray() {
         { label: 'Posnic Cloud...', click: () => openCloudManager() },
         { type: 'separator' },
         {
-          label: process.argv.includes(extensionSafeFlag) ? 'Exit extension safe mode' : 'Restart without extensions',
+          label: extensionStartup.reason ? 'Exit extension safe mode' : 'Restart without extensions',
           click: () => {
-            restartWithoutExtensions = !process.argv.includes(extensionSafeFlag);
+            restartWithoutExtensions = !extensionStartup.reason;
+            if (extensionStartup.reason && !extensionStartup.exitSafeMode()) {
+              dialog.showErrorBox('Extension safe mode', 'Could not reset the startup safety record. Check profile storage before restarting.');
+              return;
+            }
             relaunchAfterQuit = true;
             app.quit();
           }
@@ -5606,6 +5638,14 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    beginExtensionStartup: (root) => {
+      const reason = extensionStartup.begin(root);
+      if (reason) {
+        console.warn('[Extensions] Safe mode:', reason);
+        try { tray?.rebuildMenu?.(); } catch { /* safe mode does not depend on the tray */ }
+      }
+      return reason;
+    },
     retirementGate: require('./retirement-gate')(app.getPath('userData')),
     maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
       app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(
@@ -5754,7 +5794,7 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!process.argv.includes(extensionSafeFlag) && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
+        if (!extensionStartup.reason && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
           const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
           const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
           if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_KIT_DIR && process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1') {
@@ -5929,6 +5969,7 @@ app.on('before-quit', async event => {
 
   event.preventDefault();
   shutdownInProgress = true;
+  extensionStartup.cleanQuit();
 
   /*
    * Say something, because this takes a while.
