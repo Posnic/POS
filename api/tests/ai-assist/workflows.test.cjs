@@ -21385,6 +21385,7 @@ for (const scenario of [
 }
 
 test('sales calendar preserves leap day, long periods, currency groups and scope without filling gaps',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const start=Date.parse('2024-01-30T18:30:00Z');
   const bill=(offset,sales_total,extra={})=>({...scope,date:new Date(start+offset*86400000),
     sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',currencyCode:'INR',sales_total,...extra});
@@ -53866,6 +53867,17 @@ if (process.env.SUPPLIER_BROWSER_DIR || process.env.SETTLEMENT_PROOF) for(const 
   fs.writeFileSync(path.join(dir,prefix+'chat-browser.json'),JSON.stringify({events,csv,before,after,reply,refreshed,width,operator:String(owner)},null,2));
 });
 
+test('weekday sales manual steps explain the calculation without claiming a winner',async()=>{
+  cloud=false;subscriptionState='community';
+  const questions=["Which day of the week generates the highest sales?","Show sales by weekday","Which weekday has the highest revenue this month?","Compare weekday sales last month","What are sales by day of week?","Weekday sales this week"];
+  for(const question of questions){
+    const r=await ask(question);
+    assert.match(r.answer,/Open Sales History.*\nAdd up sales for each weekday/,question+' '+r.answer);
+    assert.equal(r.link,'#/sales');
+    assert.ok(!r.action&&!r.proposal&&!r.presentation);
+  }
+});
+
 test('weekday revenue and busy checkout hours distinguish recurring peaks from individual dates and receipt size',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
@@ -53877,13 +53889,19 @@ test('weekday revenue and busy checkout hours distinguish recurring peaks from i
     ...scope,date:new Date(date),sales_total,sale_process,items_total,payment_status,currencyCode:'INR',currencyDigits:2
   }));
   await sales.insertMany([...receipts,{...receipts[0],branch_id:new ObjectId()},{...receipts[1],license:new ObjectId()}]);
+  const {salesRequest}=require('../../src/services/ai-assist-employees');
+  assert.equal(salesRequest('Show sales by weekday'),null);
+  assert.equal(salesRequest('Show sales by cashier Weekday').name,'Weekday');
+  assert.equal((await ask('Show sales by weekday')).intent,'weekday_sales');
   const range=' from 2026-11-01 to 2026-11-30';
   const questions=['Which day of the week generates the highest sales?','What are my busiest business hours?'];
   const requests=questions.map(q=>q.slice(0,-1)+range+'?');
   const weekday=await ask(requests[0]);
   assert.equal(weekday.intent,'weekday_sales');
   assert.deepEqual(weekday.presentation.rows,[['Monday',80,2],['Tuesday',75,1],['Thursday',80,1],['Sunday',8,1]]);
-  assert.match(weekday.answer,/Monday, Thursday/);
+  assert.equal(weekday.answer,'Highest sales · Monday, Thursday (INR 80.00 each).\n1 to 30 Nov 2026');
+  assert.match(weekday.presentation.note,/Fully returned sales are excluded/);
+  assert.match(weekday.presentation.note,/Days without sales are omitted/);
   const hours=await ask(requests[1]);
   assert.equal(hours.intent,'busy_hours');
   assert.deepEqual(hours.presentation.rows,[['00:00',2],['08:00',2],['23:00',1]]);
@@ -53903,6 +53921,10 @@ test('weekday revenue and busy checkout hours distinguish recurring peaks from i
   const mixed=await ask(requests[0]),traffic=await ask(requests[1]);
   assert.equal(mixed.presentations.length,2);
   assert.equal(mixed.presentations[1].stats[0][1],'10.123');
+  assert.equal(mixed.answer.split('\n').length,2);
+  assert.match(mixed.answer,/INR 80\.00 each/);
+  assert.match(mixed.answer,/KWD 10\.123/);
+  assert.ok(mixed.presentations.every(p=>p.note.includes('1 to 30 Nov 2026')));
   assert.equal(traffic.presentation.stats[0][1],6);
   assert.equal(traffic.presentation.weekdayCounts[2][6],2);
   if(process.env.TRAFFIC_PROOF)fs.writeFileSync(process.env.TRAFFIC_PROOF,JSON.stringify({receipts,requests,weekday,hours,mixed,traffic},null,2));
@@ -54737,6 +54759,53 @@ const demandQuestions=[
   ['Recommend reorder quantities','reorder_suggestions'],
   ['Recommend purchasing quantities based on expected demand','reorder_suggestions'],
 ];
+
+test('stock cover switches products only for a current, permitted forecast',async t=>{
+  await demandFixture(t);
+  const follow=(base,question)=>post('ask',{question,conversation_id:base.conversation_id});
+  const start=()=>ask('How long will Tea last?');
+  const first=await start();
+  const coffee=await follow(first,'What about Coffee for the last 14 days?');
+  assert.equal(coffee.intent,'stock_cover',coffee.answer);
+  assert.equal(coffee.scope.lookback_days,14);
+  assert.notEqual(coffee.scope.planning_item,first.scope.planning_item);
+  assert.deepEqual(coffee.presentation.rows.map(r=>[r[0],r[2],r[3],r[5]]),[['Coffee',3,30,1.4]]);
+  const next=await follow(coffee,'And Jam instead?');
+  assert.equal(next.scope.lookback_days,14);
+  assert.match(next.answer,/Jam.*\nNo sales in the last 14/);
+  const all=await follow(next,'What about all items?');
+  assert.equal(all.scope.planning_item,undefined);
+  assert.ok(all.presentation.rows.length>1);
+  for(const q of ['And Moved?', 'How about Hidden?', 'Same for Retired?']){
+    const denied=await follow(await start(),q);
+    assert.equal(denied.intent,'clarification',denied.answer);
+    assert.ok(!denied.presentation&&!denied.action);
+  }
+  assert.match((await follow(await start(),'And Coffee using the last 3 days?')).answer,/7 to 90/);
+  const expired=await start();
+  await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},
+    {$set:{'messages.$[].at':new Date(0)}});
+  assert.notEqual((await follow(expired,'What about Coffee?')).intent,'stock_cover');
+  const users=db.collection('users'),auth={bearer:staffToken};
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':true,'access.dashboard.financials':true,'access.sales.session_filter':false}});
+  const live=await post('ask',{question:'How long will Coffee last?'},auth);
+  assert.equal(live.intent,'stock_cover');
+  await users.updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'What about Tea?',conversation_id:live.conversation_id},{...auth,status:403});
+});
+
+test('stock cover manual steps follow one product and a revised sales period',async()=>{
+  cloud=false;subscriptionState='community';
+  const base=await ask('How long will Tea last?');
+  const follow=question=>post('ask',{question,conversation_id:base.conversation_id});
+  for(const [question,name] of [['What about Coffee for the last 14 days?','Coffee'],['And Jam?','Jam']]){
+    const result=await follow(question);
+    assert.ok(result.answer.includes(name),result.answer);
+    assert.match(result.answer,/14 full days/);
+    assert.equal(result.answer.split('\n').length,2);
+    assert.ok(!result.action&&!result.proposal&&!result.presentation);
+  }
+});
 
 test('stock cover manual steps use unit sales without inventing a forecast',async()=>{
   cloud=false;subscriptionState='community';

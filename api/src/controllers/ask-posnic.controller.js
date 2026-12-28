@@ -2280,6 +2280,7 @@ class AskPosnicController {
       const coverProduct = reorder.coverProduct(question);
       let requestedProduct = coverProduct || reorder.productRequest(question);
       const changeProduct = req.body.conversation_id && reorder.productChange(question);
+      const coverSwitch = req.body.conversation_id && reorder.coverSwitch(question);
       const categoryFollowup = require('../services/ai-assist-category-followup');
       const categoryRequest =
         req.assistAccess.cloud &&
@@ -2299,6 +2300,7 @@ class AskPosnicController {
         compareFollowup ||
         categoryRequest ||
         changeProduct ||
+        coverSwitch ||
         requestedProduct?.relative ||
         !!totalPrompt ||
         !!stockChange ||
@@ -2321,7 +2323,8 @@ class AskPosnicController {
               !!categoryRequest ||
               !!totalPrompt ||
               !!requestedProduct?.relative ||
-              !!changeProduct,
+              !!changeProduct ||
+              !!coverSwitch,
           }))
         : null;
       const categoryReply =
@@ -3127,17 +3130,45 @@ class AskPosnicController {
           (contextNeeded || walletPrior.awaiting_name) &&
           loyaltyReport.follow(question, walletPrior)) ||
         loyaltyReport.parse(question);
+      const changingCover =
+        coverSwitch &&
+        priorAnswer?.scope?.branch_id === String(req.tenantContext.branchId) &&
+        ((priorAnswer.intent === 'stock_cover' && priorAnswer.scope.planning_item) ||
+          (priorAnswer.intent === 'help' &&
+            priorAnswer.stock_guide === 'cover' &&
+            !req.assistAccess.cloud));
+      if (
+        changingCover &&
+        coverSwitch.history !== undefined &&
+        (!Number.isInteger(coverSwitch.history) ||
+          coverSwitch.history < 7 ||
+          coverSwitch.history > 90)
+      ) {
+        const conversationId = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = {
+          intent: 'clarification',
+          answer: 'Choose 7 to 90 complete days of sales history.',
+          conversation_id: conversationId,
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
+      if (changingCover) requestedProduct = coverSwitch.item;
       const changingProduct =
         changeProduct &&
         priorAnswer?.intent === 'reorder_suggestions' &&
         priorAnswer.scope?.planning_item &&
         priorAnswer.scope.branch_id === String(req.tenantContext.branchId);
       if (changingProduct) requestedProduct = changeProduct;
-      const questionIntent = changingProduct
-        ? 'reorder_suggestions'
-        : wallet
-          ? 'loyalty_points'
-          : selectedReport?.intent || assistant.intentFrom(question);
+      const questionIntent = changingCover
+        ? 'stock_cover'
+        : changingProduct
+          ? 'reorder_suggestions'
+          : wallet
+            ? 'loyalty_points'
+            : selectedReport?.intent || assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
       const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
       const manualCustomerPrice =
@@ -3556,7 +3587,7 @@ class AskPosnicController {
                     : 'recent_sales'
                   : correction
                     ? 'customer_revenue'
-                    : requestedProduct || questionIntent === 'sales_forecast'
+                    : changingCover || requestedProduct || questionIntent === 'sales_forecast'
                       ? questionIntent
                       : employee
                         ? 'employee_sales'
@@ -4056,10 +4087,24 @@ class AskPosnicController {
         if (
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
           intent === 'stock_cover' &&
-          coverProduct
+          (coverProduct || changingCover)
         ) {
+          const days = changingCover
+            ? (coverSwitch.history ?? priorAnswer.scope.lookback_days)
+            : 30;
+          data.stock_guide = 'cover';
+          data.scope = { branch_id: String(req.tenantContext.branchId), lookback_days: days };
+          const subject =
+            changingCover && !coverSwitch.all && coverSwitch.item.name.length <= 40
+              ? coverSwitch.item.name
+              : 'Each item';
           data.answer = canReadReorderReport(req, preferences)
-            ? 'Divide the item’s stock on hand by its average daily sales in units.\nUse the last 30 full days. With no sales, there’s no estimate.'
+            ? changingCover
+              ? subject +
+                ' · Stock on hand ÷ average units sold per day.\nUse the last ' +
+                days +
+                ' full days. No sales means no estimate.'
+              : 'Divide the item’s stock on hand by its average daily sales in units.\nUse the last 30 full days. With no sales, there’s no estimate.'
             : 'Ask your shop admin for inventory and sales report access.';
         }
         if (data.cloud_offer === 'signup' && intent === 'low_stock') {
@@ -4229,6 +4274,21 @@ class AskPosnicController {
             (data.cloud_offer === 'renew'
               ? '\nRenew Posnic Cloud for live reports in chat.'
               : '\nLive reports in chat require Posnic Cloud.');
+        }
+        if (
+          intent === 'weekday_sales' &&
+          (unverifiedCloud || data.cloud_offer === 'signup') &&
+          platform.capabilityAllowed(preferences, 'help', req.user)
+        ) {
+          const available =
+            dashboardController.canSeeFinancials(req.user) &&
+            require('../services/assist-directory').canNavigate(req.user, 'sales');
+          if (available) {
+            data.link = '#/sales';
+            data.answer =
+              'Open Sales History and choose the date range.\nAdd up sales for each weekday and compare the totals.';
+          } else
+            data.answer = 'Ask your manager for access to Sales History and financial reports.';
         }
         if (byWeekday && (unverifiedCloud || data.cloud_offer === 'signup'))
           data.answer = weekdayReports.guide(followup.weekday, intent);
@@ -5022,13 +5082,21 @@ class AskPosnicController {
           );
         if (window) planning.coverage_days = window.days;
         if (changingProduct) Object.assign(planning, reorder.options(priorAnswer.scope));
+        if (changingCover && intent === 'stock_cover')
+          Object.assign(
+            planning,
+            reorder.options({
+              ...priorAnswer.scope,
+              lookback_days: coverSwitch.history ?? priorAnswer.scope.lookback_days,
+            })
+          );
         let target;
         if (intent === 'reorder_suggestions' || intent === 'stock_cover') {
           const priorId =
             previous?.intent === intent && previous.scope?.branch_id === String(model.branchId)
               ? previous.scope.planning_item
               : undefined;
-          const keep = priorId && followup.planning && !requestedProduct;
+          const keep = priorId && followup.planning && !requestedProduct && !changingCover;
           if (requestedProduct || keep) {
             const id = keep
               ? priorId
