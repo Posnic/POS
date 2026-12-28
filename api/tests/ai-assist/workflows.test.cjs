@@ -64384,6 +64384,67 @@ test('spoken purchase planning keeps rupee suffixes, strict limits and supplier 
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
+test('purchase budget corrections retain the last limit and supplier pack rules without ordering',async t=>{
+  await budgetFixture(t);
+  const base=await ask('Restock from Tea Supply within ₹350, packs of 2, minimum 3 per item');
+  const follow=question=>post('ask',{question,conversation_id:base.conversation_id});
+  const snapshot=()=>Promise.all(['items','stocklogs','purchase_orders','receivings','transaction','sales','assist_proposals'].map(name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  for(const [question,expected] of [
+    ['increase my budget by 100 rupees',45000],['cut the budget by 10%',40500],
+    ['reduce it by ₹5',40000],['raise it by 12.5 percent',45000],['halve it',22500],
+    ['double my budget',45000],['reduce it to 400rs',40000],['add 50rs to the budget',45000],
+    ['actually make that 300',30000],['I can spend another 50 rupees',35000],
+    ['what if I spend ₹50 less?',30000],['make it 50 more',35000],
+    ['no, change the budget to 250 rupees',25000],['cut it by 50%',12500]
+  ]){
+    const r=await follow(question);
+    assert.equal(r.intent,'purchase_budget',question+' '+r.answer);
+    const plan=r.scope.budget;
+    assert.equal(plan.limit,expected,question);
+    assert.equal(plan.supplier,'Tea Supply');
+    assert.deepEqual(plan.lot,{minimum:3,multiple:2});
+    assert.equal(r.presentation.rows.length,1);
+    assert.equal(r.presentation.rows[0][2],expected>=24000?6:expected>=16000?4:0);
+    assert.ok(!r.proposal&&!r.action);
+  }
+  for(const invalid of ['add 50 dollars to the budget','increase it to ₹80','cut it by 100%','reduce it by ₹350','raise it by 0%','halve it']){
+    if(invalid==='halve it')await follow('set the budget to ₹201.01');
+    const r=await follow(invalid);
+    assert.equal(r.intent,'clarification',invalid+' '+r.answer);
+    assert.ok(!r.action&&!r.budget_review&&!r.presentation&&!r.proposal);
+    const retry=await follow('make it ₹210');
+    assert.equal(retry.scope.budget.limit,21000,retry.answer);
+    assert.equal(retry.scope.budget.supplier,'Tea Supply');
+    assert.deepEqual(retry.scope.budget.lot,{minimum:3,multiple:2});
+  }
+  await follow('Show total sales today');
+  const detached=await follow('double it');
+  assert.notEqual(detached.intent,'purchase_budget');
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('purchase budget revisions do not reinterpret quantities or combined operations as spending limits',()=>{
+  const {revision}=require('../../src/services/ai-assist-purchase-budget');
+  for(const q of ['increase Tea by 3','add 2 more milk','order 3 less','add 2 packs to the budget','increase the budget by ₹50 and place the order','halve it for another outlet','discount it by 10%','make it 4 cartons','change the price to 350','add 5% tax to the budget','increase it by 25 per product'])
+    assert.equal(revision(q),undefined,q);
+});
+
+test('purchase budget guidance explains corrections without inventing balances',async()=>{
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    const start=await ask('What can we restock with 350 rupees?');
+    for(const [question,pattern] of [['increase my budget by 100 rupees',/^Add /],['cut it by 10%',/^Multiply your current budget by 0[.]9[.]/],['double it',/^Multiply/],['halve it',/^Divide/],['change the budget to 200',/^Use the new amount/]]){
+      const r=await post('ask',{question,conversation_id:start.conversation_id});
+      assert.equal(r.intent,'help',r.answer);
+      assert.match(r.answer,pattern);
+      assert.match(r.answer,/\nIn Low Stock/);
+      assert.doesNotMatch(r.answer,/INR|₹|350/);
+      assert.ok(!r.action&&!r.presentation&&!r.proposal&&!r.budget_review);
+    }
+  }
+});
+
 test('purchase funding questions reconcile the full cost against the limit, not the proposed spend',async()=>{
   await setMode('ask');
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
