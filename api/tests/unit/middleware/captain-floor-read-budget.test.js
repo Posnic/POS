@@ -89,3 +89,21 @@ test('unpaired, expired, altered, foreign and missing credentials keep the origi
   expect(key(req(signed), crypto.randomBytes(32).toString('hex'))).toBe(perShopKey(req(signed)));
   expect(key(req(signed, { path: '/users/verify' }))).toBe(perShopKey(req(signed)));
 });
+
+test('the real Captain floor POST shares its handset read allowance with GET', () => {
+  const token = jwt.sign(claims, secret, { expiresIn: 900 });
+  const get = req(token, { path: '/sales/getTablesWithActiveOrders' });
+  const post = req(token, { method: 'POST', path: '/sales/getTablesWithActiveOrders' });
+  expect(key(post)).toBe(key(get));
+  expect(key(post)).not.toBe(perShopKey(post));
+  const peer = jwt.sign({ ...claims, device_id: 'captain-peer-0002' }, secret, { expiresIn: 900 });
+  expect(key(post)).not.toBe(key(req(peer, { method: 'POST', path: post.path })));
+  for (const route of ['/captain/v1/tables', '/sales/qrOrder', '/sales/getListKot']) {
+    const write = req(token, { method: 'POST', path: route });
+    expect(key(write)).toBe(perShopKey(write));
+  }
+  for (const invalid of ['', jwt.sign(claims, secret, { expiresIn: -1 })]) {
+    const untrusted = req(invalid, { method: 'POST', path: post.path });
+    expect(key(untrusted)).toBe(perShopKey(untrusted));
+  }
+});

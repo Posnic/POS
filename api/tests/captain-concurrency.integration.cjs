@@ -15,8 +15,8 @@ for (const key of ['JWT_SECRET', 'SESSION_SECRET', 'KIOSK_API_KEY'])
 process.env.ENCRYPTION_KEY = crypto.randomBytes(16).toString('hex');
 process.env.ENCRYPTION_IV = crypto.randomBytes(8).toString('hex');
 const { MongoMemoryServer } = require('mongodb-memory-server');
-const { ObjectId } = require('mongodb');
-const mongoose = require('mongoose');
+const { ObjectId } = apiRequire('mongodb');
+const mongoose = apiRequire('mongoose');
 
 test(
   'independent captains submit and replay orders on one real API',
@@ -407,6 +407,7 @@ test(
                     scenario: 'captain-web',
                     staff: index,
                     endpoint: new URL(r.url()).pathname,
+                    method: r.request().method(),
                     status: r.status(),
                   });
               });
@@ -449,6 +450,18 @@ test(
                 });
             })
           );
+          const pollingPaths = new Set([
+            '/api/sales/getTablesWithActiveOrders', '/api/sales/getListKot',
+            '/api/sales/pendingOnlineOrders', '/api/captain/v1/bill',
+            '/api/captain/v1/kitchen-ready', '/api/captain/v1/tables',
+          ]);
+          const polling = observations.filter((row) =>
+            row.scenario === 'captain-web' && pollingPaths.has(row.endpoint));
+          assert.ok(polling.some((row) =>
+            row.method === 'POST' && row.endpoint === '/api/sales/getTablesWithActiveOrders'),
+            'Exercise the actual Captain read-only POST floor poll');
+          assert.ok(polling.every((row) => row.status === 200),
+            'Normal concurrent Captain floor polling must remain available');
           observations.push({
             scenario: 'captain-web-result',
             revision,
@@ -458,6 +471,40 @@ test(
         } finally {
           for (const context of contexts) await context.close();
         }
+      }
+      if (process.env.CAPTAIN_POST_POLL_CHECK === '1') {
+        const statuses = tokens.map(() => []);
+        for (let round = 0; round < 220; round++) {
+          const polled = await Promise.all(
+            tokens.map((token) =>
+              request(token, '/sales/getTablesWithActiveOrders', { branch_id: String(branch) }, false)
+            )
+          );
+          polled.forEach((response, index) => statuses[index].push(response.status));
+        }
+        const target = {
+          _id: new ObjectId(), branch_id: branch, license,
+          tableorder_value: 'QA-AFTER-POST-POLLS', capacity: 4, max_capacity: 4,
+        };
+        await db.collection('tableorder').insertOne(target);
+        const write = await request(tokens[0], '/sales/qrOrder', {
+          branch: String(branch), kiosk_table_no: target.tableorder_value,
+          kiosk_table_id: String(target._id), person_count: 2,
+          idempotencyKey: crypto.randomUUID(),
+          items: [{ item_id: String(item), item_quantity: 1, item_price: 100 }],
+        });
+        observations.push({
+          scenario: 'concurrent-legacy-floor-posts',
+          requestsPerHandset: 220,
+          statusCounts: statuses.map((values) => ({
+            accepted: values.filter((status) => status === 200).length,
+            limited: values.filter((status) => status === 429).length,
+          })),
+          writeStatus: write.status,
+        });
+        assert.ok(statuses.every((values) => values.every((status) => status === 200)),
+          'Concurrent read-only floor POST polling must not spend a shared write allowance');
+        assert.equal(write.status, 200, 'Floor POST reads must not exhaust order submissions');
       }
       const stressRounds = Number(process.env.CAPTAIN_STRESS_ROUNDS || 0);
       assert.ok(Number.isInteger(stressRounds) && stressRounds >= 0 && stressRounds <= 20);
@@ -523,15 +570,20 @@ test(
         const statuses = [];
         for (let start = 0; start < 1001; start += 5) {
           const batch = await Promise.all(
-            Array.from({ length: Math.min(5, 1001 - start) }, () =>
-              request(tokens[0], '/captain/v1/tables', undefined, false)
+            Array.from({ length: Math.min(5, 1001 - start) }, (_, offset) =>
+              (start + offset) % 2
+                ? request(tokens[0], '/sales/getTablesWithActiveOrders', { branch_id: String(branch) }, false)
+                : request(tokens[0], '/captain/v1/tables', undefined, false)
             )
           );
           statuses.push(...batch.map((r) => r.status));
         }
         assert.ok(statuses.includes(429), 'A single phone must still have a bounded read budget');
         const peers = await Promise.all(
-          tokens.slice(1).map((token) => request(token, '/captain/v1/tables'))
+          tokens.slice(1).flatMap((token) => [
+            request(token, '/captain/v1/tables'),
+            request(token, '/sales/getTablesWithActiveOrders', { branch_id: String(branch) }),
+          ])
         );
         assert.ok(
           peers.every((r) => r.status === 200),
