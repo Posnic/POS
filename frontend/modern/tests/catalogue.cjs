@@ -244,7 +244,103 @@ exports.rtl=async(page,db)=>{
         document.querySelector('.lines').innerText.includes('SKU0020'));
     await exports.checkRange(page,'1–24');
     await photo('scanned');
+    await page.focus('#next-products');
+    await page.keyboard.type('SKU0019');
+    await page.waitForFunction(()=>document.querySelector('.shelf').innerText.includes('SKU0019'));
+    assert.equal(await page.$eval('#product-query',input=>input.value),'SKU0019');
+    await press('Escape');
+    await page.waitForSelector('#pages:not([hidden])');
+    await page.focus('.shelf button');
+    await page.keyboard.down('Alt');
+    try{await press('5');}finally{await page.keyboard.up('Alt');}
+    await page.waitForSelector('.discount input:focus');
+    assert.equal(await page.$eval('#product-query',input=>input.value),'');
+    for(const [index,key] of ['Space','Enter'].entries()){
+        await page.focus('.shelf button');
+        await press(key);
+        await page.waitForFunction(n=>document.querySelectorAll('.lines > div').length===2 &&
+            document.querySelector('#kb-save:enabled') && document.activeElement.id==='product-query' &&
+            document.querySelector('.total output').innerText.includes(n),{},index?'160.00':'100.00');
+    }
+    await photo('deliberate');
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
     console.log('RTL touch and modern paging, search dismissal, exact scan and focus passed');
+};
+
+// Pause one real local catalogue response. The scanner must be usable
+// before the network replies and a cancelled page must not replace a scan.
+exports.interrupt=async(page,db,code,sku,capture)=>{
+    const origin=new URL(page.url()).origin;
+    assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    const press=k=>page.keyboard.press(k);
+    const counts=()=>Promise.all(['sales','stocklogs'].map(name=>db.collection(name).countDocuments()));
+    const before=await counts();
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:12000});
+    const delayed=async task=>{
+        const session=await page.createCDPSession();
+        try{
+            await session.send('Fetch.enable',{patterns:[{urlPattern:origin+'/sales/keyboard-preview*',requestStage:'Response'}]});
+            const [[event]]=await Promise.all([
+                require('node:events').once(session,'Fetch.requestPaused',{signal:AbortSignal.timeout(14000)}),
+                press('Enter')
+            ]);
+            assert.equal(new URL(event.request.url).searchParams.get('offset'),'24');
+            assert.equal(event.responseStatusCode,200);
+            // Let any barcode lookup proceed independently.
+            session.on('Fetch.requestPaused',r=>void session.send('Fetch.continueRequest',{requestId:r.requestId}).catch(()=>{}));
+            await task(async fail=>{
+                const requestId=event.requestId;
+                if(fail)await session.send('Fetch.fulfillRequest',{requestId,responseCode:503,body:''});
+                else await session.send('Fetch.continueRequest',{requestId});
+            });
+        }finally{await session.detach();}
+    };
+    await page.waitForSelector('.keyboard-sale');
+    await page.select('.layout-choice','modern');
+    await wait('#next-products:enabled');
+    await page.focus('#next-products');
+    await delayed(async reply=>{
+        const active=await page.evaluate(()=>document.activeElement.id || document.activeElement.tagName);
+        console.log('STATE focus during page load',active);
+        await page.keyboard.type(code);
+        assert.equal(await page.$eval('#product-query',el=>el.value),code,'keep every digit during a slow page');
+        await press('Enter');
+        await page.waitForFunction(text=>document.querySelector('.lines').innerText.includes(text) &&
+            document.activeElement.id==='product-query',{timeout:9000},sku);
+        await reply(false);
+    });
+    await exports.checkRange(page,'1–24');
+    await capture('seller-start');
+    await page.focus('#next-products');
+    await delayed(reply=>reply(true));
+    await wait('#next-products:focus');
+    await wait('#scan-notice:not(:empty)');
+    await exports.checkRange(page,'1–24');
+    await capture('seller-refusal');
+    await delayed(async reply=>{
+        await press('F2');
+        await wait('#product-query:focus');
+        await reply(false);
+    });
+    await page.waitForFunction(()=>document.querySelector('#pages span').textContent.startsWith('25'));
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query','respect F2 during retry');
+    assert.ok(await page.$('#scan-notice:empty'));
+    assert.equal(await page.$$eval('.lines > div',els=>els.length),1);
+    await capture('corrected-tender');
+    // A barcode can start just after the response focuses a tile. Its
+    // terminator must never accidentally pick that tile.
+    await page.focus('#previous-products');
+    await press('Enter');
+    await exports.checkRange(page,'1–24',true);
+    await page.keyboard.type(code);
+    assert.equal(await page.$eval('#product-query',el=>el.value),code,'barcode from a focused product');
+    await press('Enter');
+    await page.waitForFunction(text=>document.querySelector('.lines').innerText.includes(text) &&
+        document.querySelector('.lines .kb-amount')?.innerText.includes('80.00') &&
+        document.activeElement.id==='product-query',{timeout:12000},sku);
+    assert.equal(await page.$$eval('.lines > div',els=>els.length),1);
+    await capture('corrected-history');
+    assert.deepEqual(await counts(),before);
+    console.log('Slow page, complete scan, stale reply, failed navigation and F2 during retry passed');
 };

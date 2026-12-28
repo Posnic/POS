@@ -666,10 +666,20 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         const length=families(page.products).length;
         range.textContent=length ? number(page.offset+1)+(length>1?'–'+number(page.offset+length):'') : '';
     }
-    async function load(offset, refresh=false) {
+    async function load(offset, refresh=false, touch=false) {
         if (paging || offset===null) return;
         variants.close();
         const token=++searchVersion;
+        // Disabling a focused pager drops keyboard events on the document.
+        // Keep the scanner ready, without summoning a touch keyboard.
+        const anchor=refresh ? null : (autoFocus && !touch ? search : get('#products'));
+        let ownsFocus=!!anchor;
+        const release=()=>{ ownsFocus=false; };
+        const interactions=['keydown','pointerdown','blur'];
+        if(anchor){
+            anchor.focus({preventScroll:true});
+            for(const event of interactions)anchor.addEventListener(event,release,{signal:life.signal});
+        }
         paging=true;
         pager();
         get('#scan-notice').textContent='';
@@ -689,14 +699,17 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             // Touch pages scroll vertically, Modern pages horizontally.
             // Zero is the inline start in both LTR and RTL scroll containers.
             grid.scrollTo({left:0,top:0,behavior:'instant'});
-            (grid.querySelector('button') || search).focus({preventScroll:true});
+            if(ownsFocus && document.activeElement===anchor)
+                (grid.querySelector('button') || search).focus({preventScroll:true});
         } catch (error) {
             if (token===searchVersion && !life.signal.aborted) {
                 get('#scan-notice').textContent=t('lang_could_not_load_try_again','Could not load - try again.');
                 paging=false;
                 pager();
-                if (!refresh) (offset>page.offset ? next : previous).focus();
+                if (ownsFocus && document.activeElement===anchor) (offset>page.offset ? next : previous).focus();
             }
+        } finally {
+            if(anchor)for(const event of interactions)anchor.removeEventListener(event,release);
         }
     }
     function focusPayment() {
@@ -714,8 +727,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     function refreshPrices() {
         if (page && loadTiles && !search.value.trim() && !paging) load(page.offset,true);
     }
-    on(previous,'click',()=>load(page.previous ?? Math.max(0,page.offset-48)));
-    on(next,'click',()=>load(page.next));
+    on(previous,'click',event=>load(page.previous ?? Math.max(0,page.offset-48),false,event.pointerType==='touch'));
+    on(next,'click',event=>load(page.next,false,event.pointerType==='touch'));
     async function selectProduct(product) {
         if (!await addProduct(product,true)) return;
         search.value='';
@@ -2193,6 +2206,21 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             return Number.isFinite(value)?money(value):'';
         }});
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
+    // A page can finish loading just before the scanner sends its first
+    // character. Let configured shortcuts run first and leave Space/Enter
+    // on the tile for deliberate keyboard activation.
+    on(root,'keydown',event=>{
+        const target=event.target;
+        if(target===search || event.defaultPrevented || event.isComposing || event.repeat ||
+            event.ctrlKey || event.altKey || event.metaKey || event.key.length!==1 || event.key===' ' ||
+            (!grid.contains(target) && !pages.contains(target) && target.id!=='products') ||
+            search.disabled || search.readOnly || get('dialog[open]'))return;
+        search.focus({preventScroll:true});
+        if(document.activeElement!==search)return;
+        event.preventDefault();
+        search.value=event.key;
+        search.dispatchEvent(new Event('input',{bubbles:true}));
+    });
     shelf();
     update();
     ready();

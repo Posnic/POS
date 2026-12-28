@@ -99,12 +99,13 @@ async function run(){
             process.argv.includes('--header-branches') && require('./header-branches.cjs');
         if(headerBranches)await headerBranches.seed(fixture.db);
         const outlets=branchReview && await branchReview.seed(fixture.db);
+        const delayedCatalogue=process.argv.includes('--catalogue-delay');
         const rtlCatalogue=process.argv.includes('--catalogue-rtl');
-        const large=rtlCatalogue || process.argv.includes('--large');
+        const large=delayedCatalogue || rtlCatalogue || process.argv.includes('--large');
         const smallSearch=process.argv.includes('--small-search');
         if(smallSearch)await fixture.db.collection('items').updateOne({name:'Croissant'},
             {$set:{barcodes:['8123000001199'],short_code:'BAKE42'}});
-        if(large)await require('./catalogue.cjs').seed(fixture.db,rtlCatalogue?45:1200);
+        if(large)await require('./catalogue.cjs').seed(fixture.db,(rtlCatalogue || delayedCatalogue)?45:1200);
         browser=await puppeteer.launch({headless:true});
         page=await browser.newPage();
         let rosterReady;
@@ -452,6 +453,13 @@ async function run(){
             assert.ok(large,'--first-scan requires --large');
             await page.waitForSelector('.keyboard-sale');
             await require('./first-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(delayedCatalogue){
+            await require('./catalogue.cjs').interrupt(page,fixture.db,'8123000000020','SKU0020',async name=>{
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+            });
             assert.deepEqual(errors,[]);
             return;
         }
