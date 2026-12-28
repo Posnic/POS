@@ -179,7 +179,23 @@
     overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label',value.title||'Document preview');overlay.setAttribute('aria-modal','true');
     overlay.style.cssText='position:fixed;inset:16px;z-index:100000;background:white;box-shadow:0 0 0 40px #0008;display:flex;flex-direction:column;padding:16px;gap:12px';
     var title=document.createElement('strong');title.textContent=String(value.title||'Document preview')+' · '+String(value.orderId||'');bar.appendChild(title);
-    var print=document.createElement('button');print.textContent='Print';print.style.margin='0 12px';print.onclick=function(){frame.contentWindow.postMessage({type:'posnic-print-document'},'*');};bar.appendChild(print);
+    var print=document.createElement('button');print.textContent='Print';print.style.margin='0 12px';bar.appendChild(print);
+    async function checkPrint() {
+      if (typeof value.authorizePrint === 'function') await value.authorizePrint();
+      if (!overlay.isConnected) throw Error('Preview closed.');
+    }
+    print.onclick=async function(){
+      print.disabled=true;
+      try {
+        await checkPrint();
+        frame.contentWindow.postMessage({type:'posnic-print-document'},'*');
+      } catch (error) {
+        var message=bar.querySelector('[role="status"]') || document.createElement('span');
+        message.setAttribute('role','status');
+        message.textContent=error.message;
+        bar.appendChild(message);
+      } finally {print.disabled=false;}
+    };
     // Shipping labels must never inherit the receipt or Windows A4 printer.
     // Keep this device preference on this computer, separate from shop sync.
     var printer=host.electronAPI && host.electronAPI.printer;
@@ -192,7 +208,9 @@
       async function submit(savePdf){
         if (!savePdf && !reserveLabel(feedback)) return;
         print.disabled=true;pdf.disabled=true;feedback.textContent=savePdf?'Preparing PDF…':'Preparing document…';
-        try {var result=typeof value.onPrint === 'function' ? await value.onPrint(savePdf) : await settings.printDocument(profile,safe,savePdf);
+        try {
+          await checkPrint();
+          var result=typeof value.onPrint === 'function' ? await value.onPrint(savePdf) : await settings.printDocument(profile,safe,savePdf);
           if(result && result.cancelled){feedback.textContent='Cancelled. Nothing was submitted.';return;}
           if(!result || !result.success)throw Error(result && result.error || 'Printing did not confirm submission. Check the queue before retrying.');
           feedback.textContent=result.saved?'PDF saved.':'Submitted to the printer. Check the printed output.';
@@ -226,6 +244,7 @@
         if (!reserveLabel(status)) return;
         print.disabled=true;devices.disabled=true;paper.disabled=true;status.textContent='Sending labels to '+name+'…';
         try{
+          await checkPrint();
           var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
           var html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+safe+'<style>@page{size:'+size[0]/1000+'mm '+size[1]/1000+'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
           var result=await printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true});

@@ -185,6 +185,7 @@ test("extension page transports idempotent commands and closes access when branc
     await page.evaluate(() => {
       window.branch = "second-shop";
     });
+    await assert.rejects(page.evaluate(() => window.lastDocument.authorizePrint()), /Workspace changed/);
     assert.match(
       await page.evaluate(async () => {
         try {

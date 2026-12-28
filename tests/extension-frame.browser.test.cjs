@@ -73,6 +73,23 @@ test('desktop labels require an explicit device and paper and remember them sepa
     assert.equal(await page.evaluate(() => submissions.length), 2);
     await page.evaluate(() => completePrint({success:true}));
     assert.match(await page.getByRole('status').innerText(), /Submitted/);
+    await close.click();
+    await page.evaluate(() => {
+      window.pdfCalls = 0;
+      window.restricted = () => PosnicExtensionFrame.showDocument({
+        html:'<div>Reviewed document</div>',
+        authorizePrint:async()=>{throw Error('Access withdrawn');}
+      });
+      PosnicPro.printSettings.printDocument = async () => { pdfCalls++; return {success:true}; };
+      restricted();
+    });
+    await page.getByRole('button', {name:'Save PDF'}).click();
+    assert.match(await page.getByRole('status').innerText(), /Access withdrawn/);
+    assert.equal(await page.evaluate(() => pdfCalls), 0);
+    await close.click();
+    await page.evaluate(() => { delete window.electronAPI; restricted(); });
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /Access withdrawn/);
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
 

@@ -2088,14 +2088,24 @@
                 return perform();
               });
             }
-            if (method === "document") return hostAction(method, function () { return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined })); });
+            function previewDocument() {
+              return PosnicExtensionFrame.showDocument(Object.assign({}, input, {
+                printExtensionId: id, printProfileId: undefined,
+                authorizePrint: function () {
+                  if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))
+                    throw Error('Workspace changed. Reopen the extension.');
+                  return hostAction("document", function () { return true; });
+                }
+              }));
+            }
+            if (method === "document") return hostAction(method, previewDocument);
             if (method === "invoiceDocument") return hostAction("document", function () {
               if (input.printPurpose === 'order-invoice-settings') {
                 window.location.hash = '/settings/print';
                 return {opened:true};
               }
               if (input.printPurpose !== 'order-invoice') throw new Error('Invalid invoice document.');
-              return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined }));
+              return previewDocument();
             });
             if (method === "download") return hostAction(method, function () { return PosnicExtensionFrame.downloadDocument(input); });
             if (method === "sales")
