@@ -1897,13 +1897,9 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       }
     );
     if (!voided.matchedCount) throw new Error('Purchase void needs reconciliation.');
-    return {
-      status: true,
-      message:
-        receiving.add_to_stock === false
-          ? 'Purchase voided. Stock unchanged.'
-          : 'Purchase voided - stock reversed, record kept',
-    };
+    if (receiving.add_to_stock === false)
+      return { status: true, message: 'Purchase voided. Stock unchanged.' };
+    return { status: true, message: 'Purchase voided - stock reversed, record kept' };
   } catch (error) {
     console.error('Error in voidReceiving:', error);
     return { status: false, message: error.message };
