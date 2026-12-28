@@ -1011,7 +1011,7 @@
       var manifest = document.createElement("textarea");
       manifest.className = "form-control mb-2";
       manifest.rows = 3;
-      manifest.maxLength = 32000;
+      manifest.maxLength = 64000;
       manifest.placeholder = "Optional extension manifest or lock JSON for this repository";
       manifest.setAttribute("aria-label", manifest.placeholder);
       var saved = document.createElement("fieldset");
@@ -1067,11 +1067,50 @@
           throw error;
         });
       }
+      function lockButton(label, lockfile) {
+        var save = document.createElement("button");
+        save.textContent = label;
+        save.className = "btn btn-light ml-2";
+        save.onclick = function () {
+          var link = document.createElement("a");
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(lockfile, null, 2)], {type:"application/json"}));
+          link.download = "posnic-extensions.lock.json";
+          link.click();
+          setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+        };
+        return save;
+      }
       function renderReleases(assets, warnings, unresolved) {
         results.textContent = "";
         message.textContent = unresolved ? "No unique approved match for this manifest. Check the requested versions and release files." :
           warnings?.length ? "Other releases use the requested filename. Posnic could not verify their versions against your manifest." :
           assets.length ? "Recent release packages" : "No eligible ZIP files in the latest 20 releases.";
+        // Each refresh starts a fresh selection. Only use pins from verified
+        // server responses for this repository, never pasted manifest fields.
+        var pins = new Map();
+        var progress;
+        if (manifest.value.trim() && !selectedUpdate && assets.length > 1 &&
+            assets.every(function (asset) { return asset.status === "approved"; })) {
+          var group = document.createElement("div");
+          group.className = "border rounded p-3 mb-2";
+          progress = document.createElement("span");
+          progress.setAttribute("role", "status");
+          progress.textContent = "Verify all " + assets.length + " packages to save one lock for this repository.";
+          group.append(progress);
+          results.append(group);
+        }
+        function recordPin(asset, lockfile) {
+          if (!progress || pins.has(asset.id)) return;
+          var pin = lockfile.extensions[asset.id];
+          if (!pin || pin.assetId !== asset.assetId || pin.sha256 !== asset.sha256) return;
+          pins.set(asset.id, pin);
+          progress.textContent = pins.size + " of " + assets.length + " packages verified.";
+          if (pins.size !== assets.length) return;
+          group.append(lockButton("Save repository lock", {
+            schemaVersion: 1,
+            extensions: Object.fromEntries(assets.map(function (a) { return [a.id, pins.get(a.id)]; }))
+          }));
+        }
         (warnings || []).concat(assets).forEach(function (asset) {
           var card = document.createElement("div");
           card.className = "border rounded mb-2 p-3";
@@ -1098,23 +1137,15 @@
           stage.className = "btn btn-primary";
           card.append(stage);
           stage.onclick = async function () {
+            if (connect.disabled) return;
             stage.disabled = true;
             connect.disabled = disconnect.disabled = true;
             try {
               var staged = await githubCall({action:"stage",ref:connection,assetId:asset.assetId,sha256:asset.sha256});
               reviewAccess(staged, card, stage);
               if (staged.lockfile) {
-                var saveLock = document.createElement("button");
-                saveLock.textContent = "Save version lock";
-                saveLock.className = "btn btn-light ml-2";
-                saveLock.onclick = function () {
-                  var link = document.createElement("a");
-                  link.href = URL.createObjectURL(new Blob([JSON.stringify(staged.lockfile, null, 2)], {type:"application/json"}));
-                  link.download = "posnic-extensions.lock.json";
-                  link.click();
-                  setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
-                };
-                card.append(saveLock);
+                card.append(lockButton("Save version lock", staged.lockfile));
+                recordPin(asset, staged.lockfile);
               }
               stage.focus();
             } catch (error) {

@@ -27,6 +27,8 @@ test('partial delivery reports the missing required package and retries only its
   runJourney(t, 'partial'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
   runJourney(t, 'kit'));
+test('repository lock contains all verified packages and replays without a range lookup', (t) =>
+  runJourney(t, 'repository-lock'));
 async function runJourney(t, paired = false) {
   const { MongoMemoryServer } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = require('mongodb');
@@ -101,6 +103,7 @@ async function runJourney(t, paired = false) {
   });
   let lockJSON;
   let tagLookups = 0;
+  let recentLookups = 0;
   let denied = false;
   let assetFailure = 0;
   async function fetcher(url, opts) {
@@ -127,10 +130,14 @@ async function runJourney(t, paired = false) {
         },
       ],
     });
-    if (url === base + '?per_page=20') return Response.json(releases.map(release));
-    if (url === base + '/tags/' + releases[1].tag) {
+    if (url === base + '?per_page=20') {
+      recentLookups++;
+      return Response.json(releases.map(release));
+    }
+    const pinned = releases.find((r) => url === base + '/tags/' + r.tag);
+    if (pinned) {
       tagLookups++;
-      return Response.json(release(releases[1]));
+      return Response.json(release(pinned));
     }
     const asset = releases.find((r) => url === base + '/assets/' + r.assetId);
     assert.ok(asset);
@@ -208,6 +215,72 @@ async function runJourney(t, paired = false) {
     });
     await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
   };
+  if (paired === 'repository-lock') {
+    const secondId = 'example.stock';
+    const bytes = await zip(version, true, false, secondId);
+    files.set(14, bytes);
+    releases.push({
+      ...releases[1], id: secondId, tag: 'stock-1', assetId: 14, asset: 'stock.zip',
+      sha256: AssetUpdater.hash(bytes),
+    });
+    publish(releases);
+    const connect = async (input) => {
+      await open();
+      await page.getByText('Connect a GitHub repository').click();
+      await page.getByLabel('GitHub repository URL').fill(repository);
+      await page.getByLabel(/Optional extension manifest/).fill(input);
+      await button('Connect with GitHub').click();
+      await page.getByText(/DEMO-CODE/).waitFor();
+      clock += 6000;
+      await button('Check authorization').click();
+      await page.getByText(/Verify all 2 packages/).waitFor();
+    };
+    await connect(JSON.stringify({
+      schemaVersion: 1,
+      extensions: {
+        [id]: { repository, version: '^1.0.0', asset: 'orders.zip' },
+        [secondId]: { repository, version: '~1.0.0', asset: 'stock.zip' },
+        'example.other': { repository: repository + '-other', version, asset: 'elsewhere.zip' },
+      },
+    }));
+    const verify = button('Verify and review access');
+    const save = button('Save repository lock');
+    await verify.last().click();
+    await page.getByText('1 of 2 packages verified.').waitFor();
+    assert.equal(await save.count(), 0);
+    await button('Refresh releases').click();
+    await page.getByText(/Verify all 2 packages/).waitFor();
+    await verify.first().click();
+    await page.getByText('1 of 2 packages verified.').waitFor();
+    assert.equal(await save.count(), 0);
+    await verify.last().click();
+    await save.waitFor();
+    assert.equal(await button('Save version lock').count(), 2);
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Repository-lock.png'),
+        fullPage: true,
+      });
+    const saved = (await readDownload(page, save, 'posnic-extensions.lock.json')).toString('utf8');
+    const parsed = require('../api/src/services/extension-dependencies').parse(JSON.parse(saved));
+    assert.deepEqual(parsed.map((p) => [p.id, p.assetId, p.sha256]), [
+      [id, 13, releases[1].sha256], [secondId, 14, releases[2].sha256],
+    ]);
+    assert.ok(!saved.includes('fixture-only') && !saved.includes('DEMO-CODE'));
+    const before = recentLookups;
+    await connect(saved);
+    assert.equal(tagLookups, 2);
+    assert.equal(recentLookups, before);
+    assert.equal(await save.count(), 0);
+    await verify.first().click();
+    await page.getByText('1 of 2 packages verified.').waitFor();
+    await verify.last().click();
+    await save.waitFor();
+    assert.equal(downloads, 5);
+    assert.equal(queue.read(root), null);
+    assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    return;
+  }
   if (paired) {
     const policy = require('../api/src/services/extension-device-policy');
     const sibling = new ObjectId();
