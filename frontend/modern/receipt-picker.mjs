@@ -45,7 +45,7 @@ function refundGroups(lines,renderLine,t,count,locale,zone){
 }
 
 // Recheck access and tender on each opening. Do not fetch payments for a list.
-function paymentDetails(read,t,format,active,denied,legacyCopy){
+function paymentDetails(read,t,format,active,denied,legacyCopy,correct){
     const panel=document.createElement('details');
     panel.className='receipt-payment';
     const label=document.createElement('summary');
@@ -53,7 +53,7 @@ function paymentDetails(read,t,format,active,denied,legacyCopy){
     const body=document.createElement('div');
     panel.append(label,body);
     let attempt=0;
-    async function load(){
+    async function load(updated=false){
         const token=++attempt;
         const live=()=>token===attempt && panel.open && active() && panel.isConnected;
         body.replaceChildren();
@@ -79,7 +79,42 @@ function paymentDetails(read,t,format,active,denied,legacyCopy){
                 show(t('lang_cash_received','Cash received'),result.received);
                 show(t('lang_captain_change_to_return','Change to return'),result.change);
             }
+            if(updated){
+                const notice=document.createElement('div');
+                notice.setAttribute('role','status');
+                notice.textContent=t('lang_retail_updated','Bill updated');
+                body.append(notice);
+            }
+            if(correct && result.canCorrect){
+                const launcher=document.createElement('button');
+                launcher.type='button';
+                launcher.className='history-correct';
+                launcher.setAttribute('aria-haspopup','dialog');
+                launcher.textContent=t('lang_pc_correct_payment_method','Correct payment method');
+                const notice=document.createElement('div');
+                notice.setAttribute('role','alert');
+                launcher.onclick=async()=>{
+                    if(!live() || launcher.hasAttribute('aria-busy'))return;
+                    launcher.focus({preventScroll:true});
+                    launcher.setAttribute('aria-busy','true');
+                    notice.textContent='';
+                    try{
+                        await correct({launcher,active:live,refresh:saved=>{
+                            if(!live())return;
+                            label.focus({preventScroll:true});
+                            return load(!!saved);
+                        }});
+                    }catch(error){
+                        if(active() && denied(error))return;
+                        if(live())notice.textContent=t('lang_retail_reopen',
+                            'Reopen the receipt and check the bill and cash before trying again.');
+                    }finally{launcher.removeAttribute('aria-busy');}
+                };
+                body.append(launcher,notice);
+            }
             if(legacyCopy && result.copyAvailable)body.append(legacyCopy);
+            if(document.activeElement===label)panel.scrollIntoView({block:'nearest'});
+            return result;
         }catch(reason){
             // A revoked history permission invalidates the entire open list,
             // even if the cashier collapsed this payment during the request.
@@ -103,12 +138,12 @@ function paymentDetails(read,t,format,active,denied,legacyCopy){
         }
         if(live() && document.activeElement===label)panel.scrollIntoView({block:'nearest'});
     }
-    panel.ontoggle=load;
+    panel.ontoggle=()=>load();
     return panel;
 }
 
 // Keep the dialog underneath the receipt so Escape restores the row and filters.
-export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction,paymentFor,previewCopy}){
+export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open,returnAction,paymentFor,previewCopy,correctTender}){
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.id='browse-receipts';
@@ -365,7 +400,8 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                                 }
                                 // Older servers signal copy availability only after a tender read.
                                 disclosure=paymentDetails(read,t,value=>amount(record,value),active,denied,
-                                    record.counterCopy===undefined && copy);
+                                    record.counterCopy===undefined && copy,
+                                    correctTender && (options=>correctTender({...options,dialog,record})));
                                 detail.append(disclosure);
                             }
                             const reveal=()=>{

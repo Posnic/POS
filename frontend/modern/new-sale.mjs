@@ -23,6 +23,7 @@ import { mountWeight } from './weight.mjs';
 import { fitsStock, lineKey, mountUnits, remainingBase, showStock, stockAdjustment } from './units.mjs';
 import { mountDrawer } from './drawer.mjs';
 import { mountReceiptPicker } from './receipt-picker.mjs';
+import { mountPaymentCorrection } from './payment-correction.mjs';
 import { mountReceipt } from './receipt.mjs';
 import { mountSaleTime } from './sale-time.mjs';
 import { mountCamera } from './camera.mjs';
@@ -32,7 +33,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { loadBasketFields, displayCheck, branchCountry, readTender, readCopy, historyCorrection, savedPreview, recoverPoints, pendingPoints, pointsReview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, parkedZone, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, readShift, openRegister, resumeRegister, preview, pay, hold, parked, cashRecovery, previewHold, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -295,6 +296,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     let points, memberOffer;
     const billActions=mountBillActions(root,{on,signal:life.signal,t,bindings,
         groupDisplay:!!(couponsEnabled || tipsEnabled || chargesEnabled || browseReceipts || quotationClient || invoiceClient)});
+    let correctingHistory=false,lastPayment;
     if(browseReceipts && !readReceipt){
         const canStartReturn=()=>refund && !refund.find.disabled && !refund.pending &&
             !pending && !uncertain && !cart.size && !life.signal.aborted;
@@ -303,6 +305,29 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             previewCopy:readCopy && ((record,denied)=>{
                 copies??=mountReceipt(root,{on,t,locale,currency,digits,readReceipt:readCopy,denied});
                 copies.openCopy(record);
+            }),
+            correctTender:historyCorrection && (async ({record,launcher,dialog,active,refresh})=>{
+                const info=await historyCorrection.reviewCorrection(record._id,record.sales_id,record.sales_total);
+                // A delayed review must not cover a different receipt or a
+                // newly opened return, nor take focus from a different action.
+                if(!active() || !dialog.open || root.querySelector('#payment-review') ||
+                    root.querySelectorAll('dialog[open]').length!==1 ||
+                    (document.activeElement!==launcher && document.activeElement!==dialog &&
+                        document.activeElement!==document.body))return;
+                const editor=mountPaymentCorrection(root,dialog,{
+                    launcher,t,locale,save:historyCorrection.saveCorrection,
+                    on:(el,event,handler)=>el.addEventListener(event,handler),
+                    onBusy(){correctingHistory=editor.pending;},
+                    changed:async (sale,result)=>{
+                        if(!active())return;
+                        const same=lastPayment?.id===sale._id;
+                        if(same)lastPayment.update(t('lang_retail_check','Check this bill'));
+                        const next=await refresh(result.saved);
+                        if(same && next && lastPayment?.id===sale._id)lastPayment.refreshed(next);
+                    }
+                });
+                editor.offer({_id:record._id,sale_number:record.sales_id},info);
+                await editor.start();
             }),
             paymentFor:record=>readTender && record.currencyCode===currency && record.currencyDigits===digits &&
                 record.sales_total>0 && (()=>readTender(record._id,record.sales_id,record.sales_total)),
@@ -400,7 +425,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
-        if (!uncertain && (refund?.pending || receipt?.pending || deferred || customerEntry?.open || scanning || pending || cart.size || customer.value || discount.value)) {
+        if (!uncertain && (correctingHistory || refund?.pending || receipt?.pending || deferred || customerEntry?.open || scanning || pending || cart.size || customer.value || discount.value)) {
             event.preventDefault();
             event.returnValue = true;
         }
@@ -1918,14 +1943,16 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                         }
                     });
                     const chargeTax=(documented.charges||[]).reduce((sum,charge)=>sum+charge.tax_amount,0);
+                    const refreshed=({payments,change})=>{
+                        const allocation=Object.fromEntries(payments.map(p=>[p.method,p.amount]));
+                        updateSummary(saleConfirmation(t,money,{total,allocation,change,points}));
+                    };
+                    lastPayment={id:saved._id,update:updateSummary,refreshed};
                     savedPreview({saved,basket,tax:priced.tax,chargeTax,shop,status,mobileStatus,total,
                         customer:documented.customer_id || documented.create_customer_on_save
                             ? documented.customer_name : walkIn,
                         open:forcePrint && !saved.duplicate,root,search,t,money,
-                        refreshed({payments,change}){
-                            const allocation=Object.fromEntries(payments.map(p=>[p.method,p.amount]));
-                            updateSummary(saleConfirmation(t,money,{total,allocation,change,points}));
-                        }
+                        refreshed
                     });
                 } catch {
                     status.append(' · '+t('lang_sale_saved','Sale saved')+' · '+t('lang_print_unavailable','Print unavailable'));

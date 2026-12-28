@@ -2,15 +2,15 @@ import { correctionLabels } from './receipt-audit.mjs';
 import { tenderAmounts } from './tender.mjs';
 import { receiptAmount } from './receipt-picker.mjs';
 
-export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,changed,prepare}){
-    const trigger=document.createElement('button');
-    trigger.id='correct-payment';
+export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,changed,prepare,launcher}){
+    const trigger=launcher || document.createElement('button');
+    if(!launcher)trigger.id='correct-payment';
     trigger.type='button';
     trigger.hidden=true;
     trigger.setAttribute('aria-haspopup','dialog');
     const title=t('lang_pc_correct_payment_method','Correct payment method');
     trigger.textContent=title;
-    receipt.querySelector('section').before(trigger);
+    if(!launcher)receipt.querySelector('section').before(trigger);
     const dialog=document.createElement('dialog');
     dialog.id='payment-review';
     dialog.setAttribute('aria-labelledby','payment-review-heading');
@@ -89,7 +89,7 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         confirm.textContent=apply;
         update();
     }
-    on(trigger,'click',async()=>{
+    async function start(){
         if(!info||busy||dialog.open)return;
         if(prepare){
             busy=true;
@@ -153,7 +153,8 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         const first=rows.querySelector('input');
         first.focus();
         first.select();
-    });
+    }
+    if(!launcher)on(trigger,'click',start);
     on(reason,'change',()=>{other.parentElement.hidden=reason.value!=='other';});
     on(edit,'input',()=>{
         clearErrors();
@@ -238,10 +239,11 @@ export function mountPaymentCorrection(root,receipt,{on,t,locale,save,onBusy,cha
         get('.pc-original').replaceChildren();
         other.value='';
         request=null;
+        if(launcher)dialog.remove();
         if(outcome)changed(sale,outcome);
         else if(receipt.open)trigger.focus();
     });
-    return {trigger,dispose(){dialog.remove();},get pending(){return busy;},offer(selected,details){
+    return {trigger,start,dispose(){dialog.remove();},get pending(){return busy;},offer(selected,details){
         sale=selected;
         info=details;
         get('h2').textContent=trigger.textContent=info?.resume?review.textContent:title;

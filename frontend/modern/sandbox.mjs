@@ -375,7 +375,34 @@ async function start(client) {
         if(result.change>0 && (!cash || minor(result.received)-minor(result.change)!==minor(cash)))throw Error();
         return result;
     }
+    const correction=session.canPreview?{
+        async reviewCorrection(id,bill,expectedTotal){
+            check();
+            const data=await new Promise((resolve,reject)=>client.get({
+                url:'sales/payment-correction/'+id,timeout:15000,quietStatuses:[403,404,409,422]
+            },resolve,xhr=>reject(Object.assign(Error(),{status:xhr?.status}))));
+            check();
+            if(!data.enabled || data.saleId!==id || data.bill!==bill ||
+                !data.methods?.length || !data.revision || !data.payments?.length)throw Error();
+            const scale=10**data.money.currencyDigits;
+            const total=data.payments.reduce((n,row)=>n+Math.round(row.amount*scale),0)/scale;
+            if(total!==expectedTotal)throw Error();
+            return {...data,total};
+        },
+        async saveCorrection(id,request){
+            check();
+            try{
+                const result=await post('sales/payment-correction/'+id,request);
+                check();
+                return result;
+            }catch(error){
+                error.uncertain=!error.status || error.status>=500;
+                throw error;
+            }
+        },
+    }:undefined;
     mountSale(root,{
+        historyCorrection:correction,
         readTender:session.canPreview?readTender:undefined,
         readCopy:session.canPreview?async record=>{
             const {data}=await readTender(record._id,record.sales_id,record.sales_total,true);
@@ -409,30 +436,8 @@ async function start(client) {
             return data;
         }:undefined,
         savedPreview:session.canPreview?options=>savedPreview({...options,locale,
-            async reviewCorrection(id){
-                check();
-                const data=await new Promise((resolve,reject)=>client.get({
-                    url:'sales/payment-correction/'+id,timeout:15000,quietStatuses:[403,404,409,422]
-                },resolve,()=>reject(Error())));
-                check();
-                if(!data.enabled || data.saleId!==id || data.bill!==options.saved.sale_number ||
-                    !data.methods?.length || !data.revision || !data.payments?.length)throw Error();
-                const scale=10**data.money.currencyDigits;
-                const total=data.payments.reduce((n,row)=>n+Math.round(row.amount*scale),0)/scale;
-                if(total!==options.total)throw Error();
-                return {...data,total};
-            },
-            async saveCorrection(id,request){
-                check();
-                try{
-                    const result=await post('sales/payment-correction/'+id,request);
-                    check();
-                    return result;
-                }catch(error){
-                    error.uncertain=!error.status || error.status>=500;
-                    throw error;
-                }
-            },
+            reviewCorrection:id=>correction.reviewCorrection(id,options.saved.sale_number,options.total),
+            saveCorrection:correction.saveCorrection,
             async readPayment(){
                 return readTender(options.saved._id,options.saved.sale_number,options.total);
             }

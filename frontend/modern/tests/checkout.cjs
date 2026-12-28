@@ -572,7 +572,8 @@ module.exports=async function checkout(page,db,session){
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     if(process.argv.includes('--correct-receipt')){
         assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
-        const sale=sales[1];
+        const earlier=process.argv.includes('--earlier-sale');
+        const sale=sales[earlier?0:1];
         const other='000000000000000000000000';
         assert.equal(await receiptStatus(sale._id,{expectedUser:other}),409);
         assert.equal(await receiptStatus(sale._id,{expectedBranch:other}),409);
@@ -608,6 +609,70 @@ module.exports=async function checkout(page,db,session){
             await page.select('.layout-choice','keyboard');
             await press('F2');
             console.log('STATE imported sale read-only, Modern and Touch correction cancel and cleanup');
+        }
+        if(process.argv.includes('--history-correction')){
+            const methods=db.collection('payment_method');
+            const alternatives=(await methods.find({branch_id:sale.branch_id,license:sale.license}).toArray())
+                .filter(row=>row.enabled!==false && !/^cash$/i.test(row.payment_value||row.payment_field));
+            const available=id=>page.evaluate(data=>new Promise((resolve,reject)=>window.PosnicPro.post({
+                url:'sales/keyboard-receipt',data:JSON.stringify(data)
+            },result=>resolve(result.canCorrect),()=>reject(Error('Eligibility read failed')))),{
+                saleId:String(id),expectedBranch:session.branch,expectedUser:session.user
+            });
+            assert.ok(alternatives.length);
+            const switched=[];
+            try{
+                for(const method of alternatives){
+                    assert.equal((await methods.updateOne({_id:method._id},{$set:{enabled:false}})).matchedCount,1);
+                    switched.push(method);
+                }
+                assert.equal(await available(sales[0]._id),false);
+                assert.equal(await available(sales[1]._id),true);
+            }finally{
+                for(const method of switched){
+                    const restore=Object.hasOwn(method,'enabled')?{$set:{enabled:method.enabled}}:{$unset:{enabled:''}};
+                    assert.equal((await methods.updateOne({_id:method._id,enabled:false},restore)).matchedCount,1);
+                }
+            }
+            assert.equal(await available(sales[0]._id),true);
+            console.log('Cash-only excludes unchanged cash, retains split correction, restore re-enables Card');
+            if(earlier)await scan();
+            const basket=await page.$eval('.lines',el=>el.innerText);
+            await page.click('.kb-extra summary');
+            await page.click('#browse-receipts');
+            await wait('#receipt-picker input[name=number]:focus');
+            await type(sale.sales_id);await press('Enter');
+            await wait('#receipt-picker li:only-child > button:focus');await press('Enter');
+            const panel='#receipt-picker .receipt-payment';
+            await wait(panel+' summary');await tabTo(panel+' summary');await press('Enter');
+            await editPayment(page,shot,panel+' .history-correct');
+            await wait(panel+' [role=status]:not(:empty)');
+            await wait(panel+' summary:focus');
+            const tender=await page.$eval(panel,el=>el.innerText);
+            assert.match(tender,/Card.*40[.]00/is);
+            assert.doesNotMatch(tender,/cash|change|upi|85[.]00/i);
+            assert.equal(await page.$('#payment-review'),null);
+            await shot('history-corrected');
+            assert.equal(await page.evaluate(()=>window.printAttempts||0),0);
+            await press('Escape');await wait('.kb-extra summary:focus');
+            await press('F2');await wait('#product-query:focus');
+            assert.equal(await page.$eval('.lines',el=>el.innerText),basket);
+            if(earlier){
+                assert.match(basket,/Croissant/);
+                assert.deepEqual(await db.collection('sales').findOne({_id:sales[1]._id}),sales[1]);
+                console.log('Active basket preserved and later split unchanged');
+            }
+            for(const text of await page.$$eval('.sandbox-preview',buttons=>buttons.map(btn=>btn.parentElement.textContent))){
+                assert.match(text,/Card.*40[.]00/);
+                assert.doesNotMatch(text,/15[.]00|85[.]00|UPI/);
+            }
+            assert.equal(await db.collection('sales').countDocuments(),2);
+            assert.equal(await db.collection('stocklogs').countDocuments(),2);
+            const updated=await db.collection('sales').findOne({_id:sale._id});
+            assert.equal(updated.payment_corrections.length,1);
+            assert.equal(updated.multi_payment.Card,40);
+            console.log('One historical correction, Card 40, two sales and two stock logs, no print');
+            return;
         }
         await tabTo('.sandbox-preview');await press('Enter');
         await wait('.sandbox-receipt[open]');
@@ -671,7 +736,7 @@ module.exports=async function checkout(page,db,session){
     console.log('Customer creation, lookup, F7 preview and saved split passed');
 };
 
-async function editPayment(page,shot){
+async function editPayment(page,shot,launcher='#correct-payment'){
     const press=k=>page.keyboard.press(k);
     const wait=s=>page.waitForSelector(s,{visible:true,timeout:6000});
     const tab=async selector=>{
@@ -682,9 +747,9 @@ async function editPayment(page,shot){
         throw Error('Cannot reach '+selector);
     };
     await page.evaluate(()=>{window.print=()=>{window.printAttempts=(window.printAttempts||0)+1;};});
-    await wait('#correct-payment');
+    await wait(launcher);
     await shot('payment-entry');
-    await tab('#correct-payment');await press('Enter');
+    await tab(launcher);await press('Enter');
     await wait('#payment-review[open] input:focus');
     await shot('payment-editor');
     const viewport=page.viewport();
@@ -703,7 +768,7 @@ async function editPayment(page,shot){
         }));
     }finally{await page.setViewport(viewport);}
     await press('Escape');
-    await wait('#correct-payment:focus');
+    await wait(launcher+':focus');
     await press('Enter');await wait('#payment-review[open] input:focus');
     if(process.argv.includes('--full-method')){
         await tab('.pc-rows input[name="Card"]');

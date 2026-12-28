@@ -448,6 +448,9 @@ async function keyboardSale(req, res, next, operation) {
               sales_id: 1,
               sales_total: 1,
               sale_process: 1,
+              payment_status: 1,
+              payment_pending: 1,
+              captain_edit_until: 1,
               currencyCode: 1,
               currencyDigits: 1,
               captain_transfer_allocation: 1,
@@ -473,15 +476,27 @@ async function keyboardSale(req, res, next, operation) {
           if (!data) return res.sendStatus(409);
           return res.json({ bill: sale.sales_id, payments, data });
         }
+        let canCorrect = false;
+        if (
+          payments.length &&
+          [true, 'true'].includes(branch.allow_payment_correction) &&
+          !require('../utils/register-authority').isReplica(sale) &&
+          require('../utils/branch-access').allowed(req.user, 'sales')
+        ) {
+          // Only an opened tender needs methods. A cash-only shop can still
+          // correct an older split, but cannot reallocate an all-cash payment.
+          const methods = await require('../services/payment-correction')
+            .correctionMethods(db, { branchId, license, branch }, sale)
+            .catch(() => []);
+          canCorrect = methods.some(
+            (method) => payments.length > 1 || method.toLowerCase() !== payments[0].method.toLowerCase()
+          );
+        }
         return res.json({
           copyAvailable,
           bill: sale.sales_id,
           corrected: !!sale.payment_corrections?.length,
-          canCorrect:
-            payments.length > 0 &&
-            [true, 'true'].includes(branch.allow_payment_correction) &&
-            !require('../utils/register-authority').isReplica(sale) &&
-            require('../utils/branch-access').allowed(req.user, 'sales'),
+          canCorrect,
           payments,
           received: sale.cash_received,
           change: sale.change_due,
