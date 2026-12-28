@@ -3091,6 +3091,22 @@ describe('SalesService', () => {
       expect(customers.updateOne).not.toHaveBeenCalled();
     });
 
+    test.each(['currency', 'history'])('explains the %s hold only on explicit tender review', async reason => {
+      const { transaction, customers } = walletFixture({ conflict: reason === 'currency' });
+      const data = makeSaleData({ sales_total: 200 });
+      const customer = { _id: data.customer_id, balance: 300 };
+      mockCustomerRepositoryInstance.findById.mockResolvedValue(customer);
+      if (reason === 'history') customers.findOne.mockResolvedValue({ ...customer, wallet_history: { entries: 4 } });
+      const context = makeContext({ counterCheckout: true, branchSettings: { currency: 'INR', cash_register_enable: false } });
+      const scan = await salesService.previewSale(data, { ...context, counterWalletPreview: 'available' });
+      expect(scan.data.walletIssue).toBeUndefined();
+      expect(transaction.findOne).not.toHaveBeenCalled();
+      const review = await salesService.previewSale(data, { ...context, counterWalletPreview: 'review' });
+      expect(review.data).toMatchObject({ wallet: null, walletIssue: reason, walletReview: true });
+      expect(transaction.insertOne).not.toHaveBeenCalled();
+      expect(customers.updateOne).not.toHaveBeenCalled();
+    });
+
     test.each([70, 300])('checks wallet %i only when opening tender and saves the exact reviewed split', async balance => {
       const { transaction } = walletFixture({ balance });
       const data = makeSaleData({ sales_total: 200 });

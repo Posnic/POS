@@ -138,6 +138,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         <span id="cash-progress" role="status" hidden></span><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
         <button type="button" id="payment-note" aria-haspopup="dialog"></button></div>
         <p></p><div class="tender-body"><div class="tender-methods"><button id="use-wallet" aria-pressed="false" hidden></button>
+        <div id="wallet-hold" role="status" dir="auto" hidden></div>
         <button id="split-toggle" aria-expanded="false" aria-controls="split-panel" hidden>Other payment methods</button>
         <div id="split-panel" hidden><div></div><small role="status" dir="auto" id="split-note"></small></div>
         <button id="pay-later" aria-expanded="false" aria-controls="credit-review" hidden>Pay later</button>
@@ -1442,7 +1443,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 if (Number.isFinite(priced?.unitPrice)) line.showPrice(priced.unitPrice);
                 describeDiscount(line,priced);
             });
-            if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=paymentReview;
+            if ((pricing.walletReview || pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=paymentReview;
             const rule = pricing.discountPolicy;
             if (rule) policy.textContent=discountGuidance(rule,locale,t);
             if (rule?.needsApproval) {
@@ -1630,32 +1631,56 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         cashEdited=true;
         checkCash();
     });
+    const walletHold=get('#wallet-hold');
+    function walletWarning(reason) {
+        if(reason==='currency') return t('lang_wallet_currency_hold','Wallet unavailable. Ask the owner to check the wallet currency.');
+        if(reason==='history') return t('lang_wallet_mismatch','Wallet history differs between tills. Check the original till before trying again.');
+        return '';
+    }
     let walletRequest;
+    function stopWalletCheck(){
+        walletRequest=null;
+        walletButton.removeAttribute('aria-busy');
+        walletButton.removeAttribute('aria-disabled');
+        walletButton.disabled=false;
+    }
     async function checkWallet() {
         const current=quote;
         const request=walletRequest={};
         const active=()=>walletRequest===request && current===quote && dialog.open &&
             !pending && !uncertain && !life.signal.aborted;
-        walletButton.hidden=false;
-        walletButton.disabled=true;
-        walletButton.textContent=t('lang_wallet_balance_2','Wallet Balance')+' …';
+        const retryFocused=document.activeElement===walletButton;
+        walletButton.disabled=!retryFocused;
+        walletButton.setAttribute('aria-busy','true');
+        walletButton.setAttribute('aria-disabled','true');
+        renderWallet(false);
         try {
             const fresh=await preview({...current.draft,review_wallet:true});
             if(!active())return;
-            if(fresh.wallet && fresh.header.salesTotalForDoc===current.total &&
+            current.walletWarning=walletWarning(fresh.walletIssue);
+            if(!current.walletWarning && fresh.wallet && fresh.header.salesTotalForDoc===current.total &&
                 walletPayment(current.draft,current.total,fresh.wallet,currency,precision)){
                 current.pricing.wallet=fresh.wallet;
             }
         } catch { /* Cash remains available during an interrupted balance check. */ }
         if(!active())return;
-        walletButton.disabled=false;
+        stopWalletCheck();
         renderWallet(false);
+        if(retryFocused && walletButton.hidden && (document.activeElement===walletButton ||
+            document.activeElement===document.body) && !changePanel.hidden) given.focus();
     }
     function renderWallet(selected) {
         const wallet=quote.pricing.wallet;
-        walletButton.hidden=(!wallet && !quote.pricing.walletReview) || !creditPanel.hidden || !get('#split-panel').hidden;
+        const hidden=!creditPanel.hidden || !get('#split-panel').hidden;
+        walletHold.hidden=hidden || !quote.walletWarning;
+        walletHold.textContent=walletHold.hidden?'':quote.walletWarning;
+        walletButton.hidden=hidden || !!quote.walletWarning || (!wallet && !quote.pricing.walletReview);
         walletButton.setAttribute('aria-pressed',String(selected));
         if(walletButton.hidden)return;
+        if(walletButton.hasAttribute('aria-busy')){
+            walletButton.textContent=t('lang_wallet_balance_2','Wallet Balance')+' …';
+            return;
+        }
         const label=tenderLabel(t,'Wallet');
         walletButton.textContent=wallet ? (selected?t('lang_remove','Remove')+' · '+label:label+' · '+money(wallet.available))
             : t('lang_wallet_check_again','Check wallet again');
@@ -1753,6 +1778,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
     on(walletButton,'click',()=>{
         if (!quote || pending || uncertain || !creditPanel.hidden || !get('#split-panel').hidden) return;
+        if (walletButton.hasAttribute('aria-busy') || quote.walletWarning) return;
         if (!quote.pricing.wallet) return checkWallet();
         showTender(!quote.wallet);
     });
@@ -1844,7 +1870,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                 quote.approval = token;
                 keyboard.approval(false);
                 policy.textContent = t('lang_business_approved_ready','Approved, ready to save');
-                review.textContent = quote.total===0 ? t('lang_ask_review_sale','Review sale') : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? paymentReview : cashReview;
+                review.textContent = quote.total===0 ? t('lang_ask_review_sale','Review sale') : (quote.pricing.walletReview || quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? paymentReview : cashReview;
                 focusPayment();
             },undefined,{draft:current.draft,key:current.key,total:current.pricing.header.salesTotalForDoc ?? current.total});
             return;
@@ -1918,9 +1944,9 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         split.lock(false);
         cashEdited=false;
         given.disabled=later.disabled=received.disabled=false;
-        walletRequest=null;
+        stopWalletCheck();
+        quote.walletWarning='';
         if(quote.pricing.walletReview) delete quote.pricing.wallet;
-        walletButton.disabled=false;
         saleTime?.open(!quote.fromQuotation);
         showTender(false);
         get('#cash [role=alert]').textContent = '';
@@ -2004,6 +2030,10 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             const {draft,total,key,wallet,credit,allocation} = quote;
             split.lock(true);
             later.disabled=received.disabled=true;
+            if(walletRequest){
+                stopWalletCheck();
+                renderWallet(false);
+            }
             walletButton.disabled=true;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
@@ -2055,7 +2085,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
                     fresh.wallet.digits!==wallet.digits)) {
                     dialog.close();
                     await update();
-                    status.textContent=t('lang_wallet_check_again','Check wallet again');
+                    status.textContent=walletWarning(fresh.walletIssue) || t('lang_wallet_check_again','Check wallet again');
                     focusPayment();
                     return;
                 }

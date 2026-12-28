@@ -206,14 +206,14 @@ function walletBillCurrency(bill, outlet) {
 // Direct checkout and later bill settlement use the same branch ledger.
 // Preview only at tender review. Reuse the same eligibility, precision,
 // snapshot and available-funds checks that run again before posting.
-async function counterWalletOffer(db, { license, branchId, customer, currency, total }) {
+async function counterWalletOffer(db, { license, branchId, customer, currency, total, onHold }) {
   const money = require('../utils/currency');
   const available = customer?.balance;
   if (!Number.isFinite(available) || available <= 0 || !Number.isFinite(total) || total <= 0) return null;
   const units = money.toMinor(total, currency);
   if (!Number.isSafeInteger(units) || money.fromMinor(units, currency) !== total) return null;
   const plan = await checkoutWallet(db, {
-    license, branchId, customerId: customer._id, displayed: available, currency, total, paid: total,
+    license, branchId, customerId: customer._id, displayed: available, currency, total, paid: total, onHold,
   });
   if (!plan) return null;
   return {
@@ -223,24 +223,27 @@ async function counterWalletOffer(db, { license, branchId, customer, currency, t
 }
 
 // The amount displayed by the till is a freshness check, never a grant.
-async function checkoutWallet(db, { license, branchId, customerId, displayed, currency, sale, total, paid }) {
+async function checkoutWallet(db, { license, branchId, customerId, displayed, currency, sale, total, paid, onHold }) {
+  // A preview may explain a hold without exposing any ledger entries.
+  const held = reason => { onHold?.(reason); return null; };
   if (!ObjectId.isValid(String(customerId)) || !Number.isFinite(total) || total <= 0 ||
       !Number.isFinite(paid) || paid <= 0) return null;
   const outlet = await walletCurrency(db.collection('branches'), branchId, license);
   if (!outlet || !(outlet.currencyCode || outlet.currencySymbol) ||
       walletBillCurrency(currency, outlet).currencyChanged ||
-      (sale && walletBillCurrency(sale, outlet).currencyChanged)) return null;
+      (sale && walletBillCurrency(sale, outlet).currencyChanged)) return held('currency');
   const key = { _id: new ObjectId(customerId), license, is_deleted: { $ne: true } };
   const customer = await db.collection('customers').findOne(key, {
     projection: { balance: 1, wallet_history: 1, '_syncMeta.src': 1 },
   });
   const ledger = db.collection('transaction');
-  if (!customer || await walletMismatch(customer, ledger, license)) return null;
+  if (!customer) return null;
+  if (await walletMismatch(customer, ledger, license)) return held('history');
   // Preserving a payment on an edit spends no new credit. Still check the
   // original bill and any recorded units without assigning a legacy currency.
   const recordedOnly = sale?.wallet_amount > 0
     ? { customer_id: key._id, license, branch_id: branchId, wallet_unit_v1: true } : undefined;
-  if (await walletUnitConflict(ledger, customerId, license, branchId, outlet, recordedOnly)) return null;
+  if (await walletUnitConflict(ledger, customerId, license, branchId, outlet, recordedOnly)) return held('currency');
   const money = require('../utils/currency');
   // Classic hides the checkbox after credit has been collected. An edit
   // must neither spend today's available balance nor undo the old payment.

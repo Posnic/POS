@@ -1610,7 +1610,8 @@ const processSaleWithWalletAccess = async (
         decisionPricing.wallet = await require('../helpers/customer-wallet').counterWalletOffer(
           await BaseModel.getDb(), { license: licenseId, branchId, customer: pricingCustomer,
             currency: require('../utils/currency').counterPolicy(counterBranch),
-            total: decisionPricing.header.salesTotalForDoc }
+            total: decisionPricing.header.salesTotalForDoc,
+            onHold: reason => { decisionPricing.walletIssue = reason; } }
         );
       }
     }

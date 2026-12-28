@@ -830,6 +830,13 @@
 .modern-sale #points-result:empty { display:none; }
 .modern-sale #points-result { font-weight:600; }
 
+.modern-sale #wallet-hold:not([hidden]) {
+    margin-block-end: 12px;
+    padding-inline-start: 12px;
+    border-inline-start: 3px solid var(--accent);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
 .modern-sale #cash :is(#pay-later,#use-wallet,#split-toggle) {
     margin-block-end: 8px;
     width: 100%;
