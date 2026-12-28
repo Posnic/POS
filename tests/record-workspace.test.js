@@ -209,3 +209,25 @@ test('background settings reads leave the branch dialog open and saves close the
   }
   dom.window.close();
 });
+
+test('adding a second register before the first save installs validation and supports removal', () => {
+  const {w,dom}=fixture();
+  try {
+    const $=w.$;
+    w.eval(read('frontend/static/script/js/jquery.validate.min.js'));
+    const src=read('frontend/static/script/js/modules/js/branches.js');
+    w.eval(src.slice(0,src.indexOf("$('#branch_country').on('change.branchTax'")));
+    const form=$('#branch_add_form');
+    form.find('.register_list').val('East Drawer');
+    form.find('.add-field').first().trigger('click');
+    assert.equal(form.find('.register_list').length,2);
+    const second=form.find('.register_list').last();
+    assert.equal(second.rules().required,true);
+    assert.equal(second.rules().minlength,3);
+    form.find('.remove-field').last().trigger('click');
+    assert.equal(form.find('.register_list').length,1);
+    assert.equal(form.find('.register_list').val(),'East Drawer');
+  } finally {
+    dom.window.close();
+  }
+});

@@ -842,7 +842,9 @@ function validate(input) {
         input.value = '';
 }
 
-$('.register-wrapper').each(function () {
+// Dynamic register rows call rules() before the first click on Save.
+PosnicPro.branches.validForm();
+$('#branch_add_form .register-wrapper').each(function () {
     var $wrapper = $('.register-fields', this);
     var i = 0;
     $(".add-field", $(this)).click(function (e) {
@@ -888,7 +890,6 @@ $('.register-wrapper').each(function () {
 });
 
 $("#branchSubmitForm").one('click', function () {
-    PosnicPro.branches.validForm();
     var $firstChild = $('.register-input:first-child');
     $('.add-field', $firstChild).show();
 });
