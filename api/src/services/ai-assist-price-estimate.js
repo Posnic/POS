@@ -1603,7 +1603,7 @@ async function fromChat(req, question, prefs, selected) {
       intent: 'help',
       answer: stock
         ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
-        : 'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
+        : 'In an empty New Sale, enter each quantity and check the total with tax.\nRemove items after checking prices.',
       conversation_id,
     };
     if (estimate) {
@@ -1627,7 +1627,7 @@ async function fromChat(req, question, prefs, selected) {
         'For a tax-inclusive amount, divide the total by 1 plus the tax rate as a decimal.\nSubtract that result from the total to get the tax.';
     } else if (comparison?.mode === 'percent' || comparison?.mode === 'discount') {
       data.answer =
-        'Check the item tax in New Sale. A bill discount reduces the total after item tax.\nRemove the item when you finish checking.';
+        'In New Sale, a bill discount reduces the total after item tax.\nRemove items after checking prices.';
     } else if (check?.threshold) {
       const gap = check.gap;
       const guide = {

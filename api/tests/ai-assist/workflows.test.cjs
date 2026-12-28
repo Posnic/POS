@@ -84848,3 +84848,19 @@ test('explicit discount and checkout after a quote still requires tender and rev
  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+for(const state of ['community','unknown'])
+test('manual mixed basket guidance checks each quantity and never reports a sale in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ const first=await ask('How much for 2 Coke and 3 Pepsi including tax?');
+ assert.match(first.answer,/New Sale.*each quantity.*total with tax.\nRemove items/);
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const discount=await next('what if i give a 10% discount?');
+ assert.match(discount.answer,/after item tax.\nRemove items/);
+ const reply=await next('Apply a 10% discount and complete the sale.');
+ assert.match(reply.answer,/New Sale.*10%/);
+ assert.match(reply.answer,/Nothing was charged/);
+ if(state==='unknown')assert.match(reply.answer,/Cloud access is unverified/);
+ assert.ok(!reply.action&&!reply.proposal&&!reply.cash_review);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
