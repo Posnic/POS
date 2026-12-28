@@ -2788,7 +2788,9 @@ $("#users_password").on("input", function () {
     $("#check_password").val('yes');
 });
 $(function () {
-    $('#search_user_name').autocomplete({
+    const search = $('#search_user_name');
+    if (!search.length || typeof search.autocomplete !== 'function') return;
+    search.autocomplete({
         deferRequestBy: 120,
         lookup: function (query, done) {
             var result = {};
