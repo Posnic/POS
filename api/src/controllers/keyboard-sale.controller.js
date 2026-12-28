@@ -761,6 +761,7 @@ async function keyboardSale(req, res, next, operation) {
       )
         return res.sendStatus(409);
       return await require('../services/till-cash-return')(req, res, {
+        branch,
         db,
         license,
         branchId,

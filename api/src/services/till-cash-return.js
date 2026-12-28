@@ -6,6 +6,36 @@ const sales = require('../controllers/sales.controller');
 const service = require('./sale.service');
 const { key } = require('../utils/order-line');
 
+// A wallet receipt cannot be refunded by the cash-only command. Explain the
+// original allocation only when it agrees with the stored debit and total.
+// Never expose references, customer data, or a present-day wallet balance.
+function walletReview(sale, digits) {
+  const { toMinor, fromMinor } = require('../utils/currency');
+  const policy = { currencyDigits: digits };
+  const split = sale.multi_payment;
+  if (!split || typeof split !== 'object' || Array.isArray(split) ||
+      Object.keys(split).some(method => !['Cash', 'Wallet'].includes(method)) ||
+      sale.sale_process !== 'Add' || sale.payment_status !== 'Paid' || sale.payment_pending ||
+      sale.items_return?.length || sale.return_refund_transactions?.length ||
+      sale.refund_reconciliation_pending || sale.return_refund_lock || sale.register_review_required ||
+      sale.payment_correction_pending || sale.hold_edit_pending || sale.del_status || sale.is_deleted ||
+      !['Wallet', 'Cash, Wallet', 'Wallet, Cash'].includes(sale.payment_mode)) return;
+  const exact = value => Number.isFinite(value) && value > 0 &&
+    fromMinor(toMinor(value, policy), policy) === value;
+  try {
+    if (!exact(sale.sales_total) || !exact(split.Wallet) || split.Wallet !== sale.wallet_amount) return;
+    const mixed = Object.hasOwn(split, 'Cash');
+    if (mixed !== (sale.payment_mode !== 'Wallet') || (mixed && !exact(split.Cash))) return;
+    if (toMinor(split.Wallet, policy) + toMinor(mixed ? split.Cash : 0, policy) !== toMinor(sale.sales_total, policy))
+      return;
+    const methods = [{ method: 'Wallet', amount: split.Wallet }];
+    if (mixed) methods.push({ method: 'Cash', amount: split.Cash });
+    return { total: sale.sales_total, due: 0, methods };
+  } catch {
+    return;
+  }
+}
+
 // Exact lookup only. Return a small cashier view, never the customer or payment record.
 module.exports = async function tillCashReturn(req, res, context) {
   const { db, license, branchId, register, operation, validId } = context;
@@ -121,13 +151,19 @@ module.exports = async function tillCashReturn(req, res, context) {
     });
   }
   if (operation === 'review' && input.lines === undefined) {
-    if (!eligible)
+    if (!eligible) {
+      const wallet = !points && sale.customer_id && sale.wallet_amount > 0 &&
+        sales.canReviewCounterWallet(req.user, context.branch);
+      const payment = wallet && walletReview(sale, sale.currencyDigits);
       return res.json({
+        ...(wallet && { walletRestricted: true }),
+        ...(payment && { payment }),
         ...info,
         unavailable: true,
         complete: !rows.length && prior > 0,
         loyaltyRestricted: !!points,
       });
+    }
     return res.json({ ...info, lines: availableLines() });
   }
   function availableLines() {

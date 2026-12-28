@@ -136,6 +136,60 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         await press('Escape');
         await wait('#product-query:focus');
         assert.equal(await sales.countDocuments(), initial + 1);
+        if (used) {
+            await page.focus('#find-return');
+            await press('Enter');
+            await wait('#refund-number:focus');
+            await page.keyboard.type(saved.sales_id);
+            const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
+            await press('Enter');
+            const result = await (await lookup).json();
+            await wait('#refund footer button[type=button]:focus');
+            if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/return-' + used + '.png' });
+            assert.equal(result.unavailable, true);
+            assert.equal(result.walletRestricted, true);
+            assert.equal(result.lines, undefined);
+            assert.equal(result.payment.total, 40);
+            assert.ok(!JSON.stringify(result).includes(name));
+            assert.ok(!JSON.stringify(result).includes(String(customer)));
+            assert.ok(await page.$eval('#refund .primary', el => el.hidden));
+            assert.match(await page.$eval('#refund p', el => el.innerText), /wallet/i);
+            const amounts = await page.$$eval('#refund section bdi', els => els.map(el => el.innerText));
+            assert.deepEqual(amounts.sort(), (used === 40 ? ['₹40.00', '₹40.00'] : ['₹15.00', '₹25.00', '₹40.00']).sort());
+            await press('Escape');
+            await wait('#find-return:focus');
+            const request = (path, data) => page.evaluate(({ path, data }) => new Promise(resolve =>
+                window.PosnicPro.post({ url: 'sales/keyboard-return' + path, data: JSON.stringify(data),
+                    quietStatuses: [403, 409] }, resolve, xhr => resolve(xhr.status))), { path, data });
+            const scope = { expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
+                currency: saved.currencyCode, digits: saved.currencyDigits, id: String(saved._id) };
+            assert.equal(await request('', { ...scope, revision: result.revision, count: 0, lines: [] }), 409);
+            const filter = { _id: saved._id };
+            try {
+                await sales.updateOne(filter, { $set: { wallet_amount: used - 1 } });
+                const mismatch = await request('-review', scope);
+                assert.equal(mismatch.walletRestricted, true);
+                assert.equal(mismatch.payment, undefined);
+            } finally {
+                await sales.updateOne(filter, { $set: { wallet_amount: saved.wallet_amount } });
+            }
+            const users = db.collection('users');
+            const cashier = await users.findOne({ _id: saved.user_id });
+            try {
+                await users.updateOne({ _id: cashier._id }, { $set: {
+                    usertype: 'cashier', 'access.pos.refund': true, 'access.dashboard.financials': false,
+                } });
+                const limited = await request('-review', scope);
+                assert.equal(limited.unavailable, true);
+                assert.equal(limited.walletRestricted, undefined);
+                assert.equal(limited.payment, undefined);
+                await users.updateOne({ _id: cashier._id }, { $set: { 'access.customer.read': false } });
+                assert.equal(await request('-review', scope), 403);
+            } finally {
+                await users.updateOne({ _id: cashier._id }, { $set: { usertype: cashier.usertype, access: cashier.access } });
+            }
+            assert.deepEqual(await sales.findOne({ _id: saved._id }), saved);
+        }
         assert.equal(await db.collection('stocklogs').countDocuments({ reference: saved.sales_id }), 1);
         assert.equal((await customers.findOne({ _id: customer })).balance, balance - used);
         assert.deepEqual(await ledger.findOne({ _id: entry._id }), entry);
