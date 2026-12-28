@@ -1381,13 +1381,13 @@ async function propose(
         question,
       });
       const next = holdRequested
-        ? 'In New Sale, choose a customer, add the items and select Park Sale.'
+        ? 'In New Sale, choose a customer, add items and select Park Sale.'
         : reviewOnly
-          ? 'In New Sale, choose a customer and review the items before paying.'
+          ? 'In New Sale, choose a customer and review the items.'
           : 'Open New Sale and choose a customer before adding the items.';
       const guide = {
         intent: 'help',
-        answer: 'No walk-in customer is available. No sale was saved.\n' + next,
+        answer: 'No walk-in customer. No sale saved.\n' + next,
       };
       await platform.saveMessage(req, conversation_id, 'assistant', guide);
       return { ...guide, conversation_id };

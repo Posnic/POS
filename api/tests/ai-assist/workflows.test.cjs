@@ -22802,7 +22802,7 @@ test('walk-in checkout needs a current customer at preview, payment and hold',as
     assert.equal(result.intent,'help');
     assert.match(result.answer,/New Sale/);
     assert.match(result.answer,question===hold?/Park Sale/:/review the items/);
-    assert.match(result.answer,/No sale was saved/);
+    assert.match(result.answer,/No sale saved/);
     assert.match(result.answer,/customer/i);
     assert.equal(result.answer.split('\n').length,2);
     assert(!result.cash_review&&!result.action&&!result.proposal);
