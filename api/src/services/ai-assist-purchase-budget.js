@@ -604,8 +604,12 @@ async function plan(req, model, settings, question, prior) {
     // This is a read-only recomputation, never a reordered approval snapshot.
     lines.sort((a, b) => Number(b.buy < b.need) - Number(a.buy < a.need));
   }
-  const compact =
-    lines.length && !lot && !strict && !supplier && !fast && !unassigned && !result.excluded;
+  const compact = lines.length && !lot && !supplier && !fast && !result.excluded;
+  const supplierNote = unassigned
+    ? unassigned === 1
+      ? 'Assign a supplier to 1 item. '
+      : 'Assign suppliers to ' + unassigned + ' items. '
+    : '';
   const gapSummary = outstanding
     .slice(0, 3)
     .map(
@@ -653,7 +657,8 @@ async function plan(req, model, settings, question, prior) {
             ' remains. No order was created.'
           : 'All current needs fit the plan. No order was created.'
         : compact
-          ? code +
+          ? (strict ? capNote.trimEnd() + '\n' : '') +
+            code +
             ' ' +
             money(limit - left) +
             ' of ' +
@@ -664,6 +669,7 @@ async function plan(req, model, settings, question, prior) {
             (missing
               ? 'Check ' + missing + (missing === 1 ? ' missing cost. ' : ' missing costs. ')
               : '') +
+            supplierNote +
             'No order was created.'
           : lotNote +
             capNote +
@@ -689,9 +695,7 @@ async function plan(req, model, settings, question, prior) {
             ' ' +
             code +
             ' remains. No order was created.' +
-            (unassigned
-              ? ' Assign suppliers to ' + unassigned + ' funded products before ordering them.'
-              : '') +
+            (supplierNote ? ' ' + supplierNote.trimEnd() : '') +
             (missing
               ? ' ' +
                 missing +

@@ -64349,6 +64349,19 @@ test('restocking from low stock keeps the budget, shows gaps and requires a fres
   assert.deepEqual(await snapshot(),before);
 });
 
+test('unassigned restocking products keep a brief spend summary and never suggest a saved order',async()=>{
+  await setMode('ask');
+  await item('TEA',{available_quantity:4,reorder_point:10,company_price:50});
+  const first=await ask('Make a restocking plan for INR 500');
+  assert.equal(first.answer,'INR 300.00 of 500.00 planned · 200.00 left.\nAssign a supplier to 1 item. No order was created.');
+  await item('BISCUITS',{available_quantity:2,reorder_point:3,company_price:20});
+  const next=await ask('Can we replenish stock for under 500 rupees?');
+  assert.equal(next.answer,'To stay under INR 500.00, the maximum is INR 499.99.\nINR 320.00 of 499.99 planned · 179.99 left.\nAssign suppliers to 2 items. No order was created.');
+  assert.equal(next.presentation.rows.length,2);
+  assert.ok(!first.budget_review&&!next.budget_review);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('spoken purchase planning keeps rupee suffixes, strict limits and supplier constraints distinct',async t=>{
   await budgetFixture(t);
   for (const [question,limit] of [
