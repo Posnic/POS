@@ -897,3 +897,103 @@ test('wallet return credits only the original share and rolls back an interrupte
     assert.deepEqual(result.data.refund_allocation, share);
   }
 });
+
+for (const failure of ['none', 'before-drawer', 'before-credit', 'after-credit', 'after-balance']) {
+  test('standalone wallet and drawer recovery ' + failure, {
+    skip: process.env.POSNIC_TEST_REPLICA === '1',
+  }, async t => {
+    const customer_id = new ObjectId();
+    const unit = { currencyCode: 'INR', currencyDigits: 2 };
+    const share = { Wallet: 62.5, Cash: 37.5 };
+    const { stored } = await returned({
+      registerMode: 'valid', expectFailure: failure !== 'none',
+      storedExtra: { ...unit, customer_id, wallet_amount: 125, payment_mode: 'Wallet, Cash',
+        multi_payment: { Wallet: 125, Cash: 75 } },
+      async submit(payload, options) {
+        const license = BaseModel.license, branch_id = BaseModel.currentBranch;
+        const sale_id = new ObjectId(payload.sales_id);
+        const ledger = db.collection('transaction');
+        const customers = db.collection('customers');
+        const scope = { license, branch_id, customer_id, ...unit, wallet_unit_v1: true };
+        await db.collection('branches').updateOne({ _id: branch_id }, { $set: { module_credit_enable: true } });
+        await customers.insertOne({ _id: customer_id, license, branch_id, balance: 0 });
+        await ledger.insertOne({ ...scope, type: 'in', amount: 125 });
+        await ledger.insertOne({ ...scope, type: 'out', sale_id, amount: 125, pending: 0, sale_total: 200 });
+        const preview = await repository.returnSalesOrder(payload, { ...options, preview: true });
+        assert.equal(preview.status, true);
+        const requestId = new ObjectId().toHexString();
+        const params = { saleId: sale_id, license, branchId: branch_id, actor: BaseModel.loggedUser,
+          registerId: payload.return_register_id, requestId };
+        const method = ['after-balance', 'before-drawer'].includes(failure) ? 'updateOne' : 'insertOne';
+        const proto = Object.getPrototypeOf(ledger);
+        const native = proto[method];
+        let interrupted = false;
+        const hook = t.mock.method(proto, method, async function(...args) {
+          if (failure !== 'none' && !interrupted && (method === 'insertOne'
+              ? this.collectionName === 'transaction' && args[0].type === 'in'
+              : failure === 'before-drawer'
+                ? this.collectionName === 'cashregister' && args[1].$push?.refund_postings
+                : this.collectionName === 'customers' && args[1].$set?.balance === 62.5)) {
+            interrupted = true;
+            if (!failure.startsWith('before-')) await native.apply(this, args);
+            throw Error('Simulated interrupted wallet return');
+          }
+          return native.apply(this, args);
+        });
+        const result = await repository.returnSalesOrder(payload, {
+          ...options, expectedVersion: preview.data.receipt_version, expectedRefund: 100,
+          beforeRefund: async () => {}, walletReview: share, tillReturnRequestId: requestId,
+        });
+        hook.mock.restore();
+        const recover = overrides => require('../src/services/credit-return').finishReturn(db, { ...params, ...overrides });
+        if (failure !== 'none') {
+          assert.equal(interrupted, true, JSON.stringify(result));
+          assert.equal(result.status, false);
+          const pending = await db.collection('sales').findOne({ _id: sale_id });
+          assert.equal(pending.refund_reconciliation_pending.wallet_ready, true);
+          assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), failure.startsWith('before-') ? 0 : 1);
+          assert.equal((await customers.findOne({ _id: customer_id })).balance, failure === 'after-balance' ? 62.5 : 0);
+          for (const invalid of [{ actor: new ObjectId() }, { requestId: 'different' },
+            { registerId: null }, { branchId: new ObjectId() }, { license: new ObjectId() }])
+            await assert.rejects(recover(invalid), { status: 409 });
+          if (failure === 'before-drawer') {
+            await assert.rejects(recover(), { status: 409 });
+            const registers = db.collection('cashregister');
+            const session = await registers.findOne({ _id: new ObjectId(params.registerId) });
+            const { recoverRefund } = require('../src/services/business-return-register');
+            const publish = () => recoverRefund({ registers, sales: db.collection('sales') },
+              session, session.refund_locks[0], params.actor, 'test');
+            assert.equal(await publish(), true);
+            assert.equal(await publish(), true);
+            assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), 0);
+          }
+          if (failure === 'after-credit') {
+            const sales = db.collection('sales');
+            const lock = { token: 'abandoned', signature: pending.return_refund_transactions[0].signature,
+              locked_at: new Date(), locked_by: params.actor };
+            await sales.updateOne({ _id: sale_id }, { $set: { return_refund_lock: lock } });
+            await assert.rejects(recover(), { status: 409 });
+            lock.locked_at = new Date(Date.now() - 121000);
+            await sales.updateOne({ _id: sale_id }, { $set: { return_refund_lock: {
+              ...lock, locked_by: new ObjectId(),
+            } } });
+            await assert.rejects(recover(), { status: 409 });
+            await sales.updateOne({ _id: sale_id }, { $set: { return_refund_lock: lock } });
+          }
+          const recovered = await recover();
+          assert.deepEqual(recovered.refund_allocation, share);
+        } else assert.equal(result.status, true, JSON.stringify(result));
+        await assert.rejects(recover(), { status: 409 });
+        assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), 1);
+        assert.equal((await customers.findOne({ _id: customer_id })).balance, 62.5);
+        const drawer = await db.collection('cashregister').findOne({ _id: new ObjectId(params.registerId) });
+        assert.equal(drawer.refund_postings.length, 1);
+        assert.equal(drawer.refund_locks.length, 0);
+        return result;
+      },
+    });
+    assert.equal(stored.items_return.length, 1);
+    assert.equal(stored.return_refund_lock, undefined);
+    assert.equal(stored.refund_reconciliation_pending, undefined);
+  });
+}

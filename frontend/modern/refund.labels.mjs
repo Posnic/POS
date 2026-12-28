@@ -52,6 +52,8 @@ export function refundLabels(t) {
         returnPointsCheck: t('lang_return_points_check', 'Refund saved. Check points, wallet, stock and register before continuing. Do not refund again.'),
         returnPointsIssuer: t('lang_return_points_issuer', 'Check the original points ledger on the issuing till before refunding.'),
         returnPointsPreview: t('lang_return_points_preview', 'Points to remove'),
+        walletInterrupted: t('lang_wallet_return_interrupted', 'Return saved. Finish the wallet update before handing back cash. Do not repeat the return.'),
+        walletFinish: t('lang_wallet_return_finish', 'Finish wallet update'),
         walletCheckAgain: t('lang_wallet_check_again', 'Check wallet again'),
         walletReturnConfirm: t('lang_wallet_return_confirm', 'Recording this refund credits the original customer wallet. Check the amounts before continuing.'),
         walletReturnPending: t('lang_wallet_return_pending', 'Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.'),

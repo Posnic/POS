@@ -6722,6 +6722,13 @@ class SalesController extends BaseController {
     }
   }
 
+  async auditRecoveredWalletReturn(req, id, refund) {
+    await writeSaleAudit(req, 'refund', id, 'Wallet refund recovered', {
+      return_id: refund.return_id, amount: refund.return_amount,
+      refund_allocation: refund.refund_allocation, recovered: true,
+    });
+  }
+
   /**
    * PHP: returnSales()
    * Process sales return

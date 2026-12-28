@@ -33,6 +33,10 @@ test('Return all submits the receipt line once and excludes the empty cart messa
   for (const script of ['moment.js', 'moment-timezone-with-data.min.js']) {
     w.eval(fs.readFileSync('frontend/static/script/js/' + script, 'utf8'));
   }
+  const holdReview = source.indexOf('    reviewChangedHold: function');
+  const tender = source.indexOf('    openTenderModel: function', holdReview);
+  assert.ok(holdReview >= 0 && tender > holdReview);
+  w.eval('Object.assign(PosnicPro.sales, {' + source.slice(holdReview, tender) + '});');
   const checkoutDate = source.indexOf('PosnicPro.sales.checkoutDate = function');
   w.eval(source.slice(checkoutDate, source.indexOf('\n};', checkoutDate) + 3));
   for (const name of ['quantity', 'editSale']) {

@@ -275,6 +275,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                     return await load({checkOnly:true});
                 }
             }
+            if(review.walletRecovery && client.finishWallet){
+                const pending=review.walletRecovery;
+                command={requestId:pending.requestId,confirm:pending.amount};
+                show('walletRecovery',words.walletInterrupted,words.walletFinish);
+                summary(pending.reference,pending.amount);
+                return;
+            }
             if(review.pointsRecovery && client.finishPoints){
                 const pending=review.pointsRecovery;
                 show('points',words.pointsPending,finishLabel);
@@ -448,6 +455,24 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 words.checkRefund);
         } finally { lock(false); back.focus(); }
     }
+    async function finishWallet(){
+        attempted=true;
+        lock(true);
+        try{
+            const result=await client.finishWallet({
+                id:saved._id,revision:review.revision,finishWallet:command.requestId
+            });
+            if(result?.return_id!==review.walletRecovery.reference || result.return_amount!==command.confirm)
+                throw Error();
+            show('done',words.refundRecorded);
+            summary(result.return_id,result.return_amount);
+            breakdown(result.refund_allocation);
+            recorded?.(saved,result);
+            refresh();
+        }catch{
+            show('unknown',words.walletReturnUnknown,words.checkRefund);
+        }finally{lock(false);back.focus();}
+    }
     async function finishPoints(token){
         if(busy || state!=='points')return;
         attempted=true;
@@ -469,6 +494,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     on(get('form'),'submit',event=>{
         event.preventDefault();
         if(busy||submit.hidden)return;
+        if(state==='walletRecovery')return finishWallet();
         if(state==='restart'){
             try{
                 client.acknowledge(saved._id,command.requestId);

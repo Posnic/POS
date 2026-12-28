@@ -11,7 +11,7 @@ function check(ok) {
 
 // Internal reviewed return only. No browser-provided account, currency or
 // tender determines the credit. The existing refund session owns every write.
-async function inspectReturn(db, sale, options = {}) {
+async function inspectReturn(db, sale, options = {}, finishing) {
   check(require('./loyalty-checkout').localCounterPoints());
   const { license, branch_id, multi_payment: split } = sale;
   check(license && branch_id && ObjectId.isValid(String(sale.customer_id)) &&
@@ -44,7 +44,7 @@ async function inspectReturn(db, sale, options = {}) {
   check(!await walletUnitConflict(ledger, customer_id, license, branch_id, unit, scope, options));
   const snapshot = await walletSnapshot(ledger, customer_id, license, null, options);
   const history = account.wallet_history;
-  check(Number.isFinite(account.balance) && minor(snapshot.balance) === minor(account.balance) &&
+  check(Number.isFinite(account.balance) &&
     (!history || (history.entries === snapshot.wallet_history.entries &&
       history.highest === snapshot.wallet_history.highest &&
       (history.manual_v1 === undefined || history.manual_v1 === snapshot.wallet_history.manual_v1))));
@@ -63,7 +63,7 @@ async function inspectReturn(db, sale, options = {}) {
   const debit = entries.find(e => e.type === 'out');
   check(debit && debit.amount === split.Wallet);
   const credits = new Map(entries.filter(e => e !== debit).map(e => [String(e._id), e]));
-  let refunded = 0;
+  let refunded = 0, missing = 0;
   function allocate(amount) {
     check(exact(amount) && refunded + minor(amount) <= minor(sale.sales_total));
     const { allocation } = registerRefundAllocation({ ...sale, items_return_total: major(refunded) },
@@ -84,12 +84,19 @@ async function inspectReturn(db, sale, options = {}) {
       matches(record.refund_allocation, share));
     if (share.Wallet) {
       const credit = credits.get(id);
+      if (!credit && record === finishing && previous.returnObjId instanceof ObjectId) {
+        missing = share.Wallet;
+        continue;
+      }
       check(credit?.type === 'in' && credit.amount === share.Wallet && credit.return_id === previous.returnId);
       credits.delete(id);
     }
   }
   check(!credits.size && major(refunded) === (sale.items_return_total ?? 0));
-  return { allocate, matches, account, ledger, debit, scope, minor, major };
+  const balance = minor(snapshot.balance) + minor(missing);
+  check(Number.isSafeInteger(balance) && (minor(account.balance) === minor(snapshot.balance) ||
+    (finishing && !missing && minor(account.balance) + minor(finishing.refund_allocation.Wallet) === balance)));
+  return { allocate, matches, account, ledger, debit, scope, minor, major, missing, balance };
 }
 
 async function creditReturn(db, sale, row, review, options) {
@@ -97,16 +104,10 @@ async function creditReturn(db, sale, row, review, options) {
   const { allocate, matches, account, ledger, debit, scope, minor, major } =
     await inspectReturn(db, sale, options);
   const { customer_id, license } = scope;
-  const branch_id = sale.branch_id;
   const allocation = allocate(row.itemsTotalAmount);
   check(matches(review, allocation));
   if (allocation.Wallet) {
-    await ledger.insertOne({
-      ...scope, _id: row.returnObjId, branch_id, sale_id: sale._id, return_id: row.returnId,
-      type: 'in', amount: allocation.Wallet, pending: 0, sale_total: sale.sales_total,
-      currencyCode: debit.currencyCode, currencyDigits: debit.currencyDigits, currencySymbol: debit.currencySymbol,
-      wallet_unit_v1: true, description: 'Sale return', updated_date: row.returnDate,
-    }, options);
+    await ledger.insertOne(creditEntry(sale, row, allocation.Wallet, debit, scope), options);
     const balance = major(minor(account.balance) + minor(allocation.Wallet));
     const changed = await db.collection('customers').updateOne(
       { _id: customer_id, license, balance: account.balance, is_deleted: { $ne: true } },
@@ -116,11 +117,83 @@ async function creditReturn(db, sale, row, review, options) {
   return allocation;
 }
 
-// Only offer a credit when the database can also commit the drawer and stock.
+// Match the repository's two-minute lease. Never take over another user's
+// lock or release a replacement that arrived after our read.
+function canResume(sale, actor) {
+  const lock = sale.return_refund_lock;
+  return !lock || (lock.locked_at instanceof Date && lock.locked_at.getTime() < Date.now() - 120000 &&
+    String(lock.locked_by) === String(actor) && lock.signature === sale.return_refund_transactions?.at(-1)?.signature);
+}
+
+// A standalone server cannot group the invoice, drawer and wallet in one
+// transaction. Only the final recorded return can be resumed. The stable
+// credit id survives a lost insert reply, and the balance is never incremented
+// from a retry. Read-only receipt lookups never call this function.
+async function finishReturn(db, { saleId, license, branchId, requestId, actor, registerId, token }) {
+  const sales = db.collection('sales');
+  const filter = {
+    _id: saleId, license, branch_id: branchId,
+    'refund_reconciliation_pending.wallet_ready': true,
+    ...(token && { 'return_refund_lock.token': token }),
+  };
+  const sale = await sales.findOne(filter);
+  check(sale && (token || canResume(sale, actor)));
+  if (!token) filter.return_refund_lock = sale.return_refund_lock
+    ? { $eq: sale.return_refund_lock } : { $exists: false };
+  const record = sale.return_refund_transactions?.at(-1);
+  const row = sale?.items_return?.at(-1)?.returnArray;
+  check(record && row && requestId && actor && record.till_request_id === requestId &&
+    record.return_id === sale.refund_reconciliation_pending.return_id &&
+    String(record.created_by) === String(actor) &&
+    String(record.cashregister_id || '') === String(registerId || '') &&
+    String(row.cashregister_id || '') === String(registerId || ''));
+  if (registerId) {
+    check(record.drawer_settlement?.id && await db.collection('cashregister').findOne({
+      _id: new ObjectId(registerId), license, branch_id: branchId,
+      refund_postings: { $elemMatch: {
+        invoice_id: saleId, refund_id: record.return_id, amount: record.amount,
+        settlement_id: record.drawer_settlement.id, actor: new ObjectId(String(actor)),
+      } },
+    }, { projection: { _id: 1 } }));
+  }
+  const { account, ledger, debit, scope, minor, major, missing, balance } =
+    await inspectReturn(db, sale, {}, record);
+  if (missing) await ledger.insertOne(creditEntry(sale, row, missing, debit, scope));
+  if (minor(account.balance) !== balance) {
+    const changed = await db.collection('customers').updateOne({
+      _id: scope.customer_id, license, is_deleted: { $ne: true }, balance: account.balance,
+    }, { $set: { balance: major(balance), updated_date: new Date() } });
+    check(changed.matchedCount === 1);
+  }
+  // Require complete debit, credits and customer snapshot before publishing
+  // success, including after an interrupted balance write.
+  await inspectReturn(db, sale);
+  const saved = await sales.updateOne({
+    ...filter, 'refund_reconciliation_pending.return_id': record.return_id,
+    return_refund_transactions: { $eq: sale.return_refund_transactions },
+    ...require('../utils/refund-version').writeFilter(sale),
+  }, { $unset: { refund_reconciliation_pending: '', return_refund_lock: '' }, $currentDate: { updated_date: true } });
+  check(saved.matchedCount === 1);
+  return { return_id: record.return_id, return_amount: record.amount, refund_allocation: record.refund_allocation };
+}
+
+function creditEntry(sale, row, amount, debit, scope) {
+  return {
+    ...scope, _id: row.returnObjId, branch_id: sale.branch_id, sale_id: sale._id, return_id: row.returnId,
+    type: 'in', amount, pending: 0, sale_total: sale.sales_total,
+    currencyCode: debit.currencyCode, currencyDigits: debit.currencyDigits, currencySymbol: debit.currencySymbol,
+    wallet_unit_v1: true, description: 'Sale return', updated_date: row.returnDate,
+  };
+}
+
+async function prepareReturn(db, sale, row, review) {
+  const { allocate, matches } = await inspectReturn(db, sale);
+  const allocation = allocate(row.itemsTotalAmount);
+  check(matches(review, allocation));
+  return allocation;
+}
+
 async function reviewReturn(db, sale) {
-  const topology = db.client?.topology?.description;
-  if (topology?.type !== 'Sharded' &&
-      ![...(topology?.servers?.values() || [])].some(server => server.type === 'RSPrimary')) return;
   try {
     const { allocate } = await inspectReturn(db, sale);
     return allocate;
@@ -129,4 +202,4 @@ async function reviewReturn(db, sale) {
   }
 }
 
-module.exports = { creditReturn, reviewReturn };
+module.exports = { creditReturn, reviewReturn, prepareReturn, finishReturn, canResume };

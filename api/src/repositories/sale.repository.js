@@ -5012,6 +5012,7 @@ class SalesRepository {
   ) {
     let returnLockContext = null;
     let refundSession;
+    let standaloneWalletStarted = false;
     const incompleteRefund =
       'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
     const releaseReturnLock = async () => {
@@ -5847,9 +5848,12 @@ class SalesRepository {
             String(BaseModel.license) !== String(licenseId)) {
           throw Object.assign(new Error('Review this wallet refund again.'), { status: 409 });
         }
-        refundAllocation = await require('../services/credit-return').creditReturn(
-          db, saleDocument, itemsReturnData.returnArray, walletReview, refundOptions
-        );
+        const wallet = require('../services/credit-return');
+        if (!refundSession && !tillReturnRequestId)
+          throw Object.assign(new Error('Review this wallet refund again.'), { status: 409 });
+        refundAllocation = refundSession
+          ? await wallet.creditReturn(db, saleDocument, itemsReturnData.returnArray, walletReview, refundOptions)
+          : await wallet.prepareReturn(db, saleDocument, itemsReturnData.returnArray, walletReview);
         itemsReturnData.returnArray.refund_allocation = refundAllocation;
       }
       const drawer =
@@ -5870,6 +5874,7 @@ class SalesRepository {
         ));
       let drawerTotals;
       let fullLoyaltyReturn = false;
+      standaloneWalletStarted = Boolean(refundAllocation && !refundSession);
       const pushReturnResult = await salesCollection.updateOne(
         {
           _id: saleObjectId,
@@ -6419,11 +6424,12 @@ class SalesRepository {
             : {}),
         },
         {
-          $unset: { refund_reconciliation_pending: '' },
-          ...(drawer && !refundSession
+          ...(refundAllocation && !refundSession ? {} : { $unset: { refund_reconciliation_pending: '' } }),
+          ...((drawer || refundAllocation) && !refundSession
             ? {
                 $set: {
-                  'return_refund_transactions.$.drawer_settlement': drawer.settlement(drawerTotals),
+                  ...(drawer && { 'return_refund_transactions.$.drawer_settlement': drawer.settlement(drawerTotals) }),
+                  ...(refundAllocation && { 'refund_reconciliation_pending.wallet_ready': true }),
                 },
               }
             : {}),
@@ -6442,6 +6448,13 @@ class SalesRepository {
               'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
           });
         }
+      }
+
+      if (refundAllocation && !refundSession) {
+        await require('../services/credit-return').finishReturn(db, {
+          saleId: saleObjectId, license: licenseId, branchId, requestId: tillReturnRequestId,
+          actor: BaseModel.loggedUser, registerId: returnRegisterId, token: lockToken,
+        });
       }
 
       const printFlag =
@@ -6506,7 +6519,7 @@ class SalesRepository {
       await releaseReturnLock();
       return {
         status: false,
-        ...(error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
+        ...(standaloneWalletStarted ? { statusCode: 503 } : error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
         data: null,
         message:
           refundSession && error.message === incompleteRefund

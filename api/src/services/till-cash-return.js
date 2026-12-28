@@ -112,6 +112,48 @@ module.exports = async function tillCashReturn(req, res, context) {
       .findOne({ license, sale_id: sale._id }, { projection: { _id: 1 } }));
   const wallet = !points && sale.customer_id && sale.wallet_amount > 0 &&
     sales.canReviewCounterWallet(req.user, context.branch);
+  async function verifyWalletAccess() {
+    const user = await db.collection('users').findOne({
+      _id: sale.user_id, license, activate: true, is_deleted: { $ne: true },
+    }, { projection: { usertype: 1, access: 1, branch_id: 1, branch_access: 1 } });
+    if (!user || !(String(user.branch_id) === String(branchId) ||
+        user.branch_access?.some(entry => String(entry.branch_id) === String(branchId))) ||
+        !sales.canReviewCounterWallet(user, context.branch) || user.access?.sales?.write !== true ||
+        user.access?.customer?.read === false || Number(user.access?.pos?.refund_max_amount) > 0 ||
+        !require('../utils/pos-permission.util').canPos(user, 'refund'))
+      throw Object.assign(new Error('Review refund access.'), { statusCode: 403 });
+  }
+  const pending = sale.refund_reconciliation_pending;
+  const last = sale.return_refund_transactions?.at(-1);
+  const recoverable = wallet && pending?.wallet_ready === true &&
+    require('./credit-return').canResume(sale, sale.user_id) &&
+    last?.return_id === pending.return_id && validId(last.till_request_id) &&
+    String(last.created_by) === input.expectedUser &&
+    String(last.cashregister_id || '') === String(register?._id || '');
+  if (input.finishWallet !== undefined) {
+    if (operation !== 'record' || byNumber || !recoverable || input.finishWallet !== last.till_request_id ||
+        input.revision !== revision || input.lines !== undefined) return res.sendStatus(409);
+    try {
+      await verifyWalletAccess();
+      const data = await require('../helpers/customer-wallet').withWalletWrite(license, sale.customer_id, () =>
+        require('./credit-return').finishReturn(db, {
+          saleId: sale._id, license, branchId, requestId: input.finishWallet,
+          actor: sale.user_id, registerId: register?._id,
+        }));
+      await sales.auditRecoveredWalletReturn(req, info.id, data);
+      return res.json({ data });
+    } catch (error) {
+      if (error.statusCode === 403) return res.sendStatus(403);
+      if (error.status === 409 || error.code === 11000) return res.sendStatus(409);
+      throw error;
+    }
+  }
+  if (operation === 'review' && recoverable && input.lines === undefined &&
+      (input.checkRequest === undefined || input.checkRequest === last.till_request_id)) {
+    return res.json({ ...info, unavailable: true, wallet: true, walletRecovery: {
+      requestId: last.till_request_id, reference: last.return_id, amount: last.amount,
+    } });
+  }
   const allocate = wallet && !sale.return_refund_lock && !sale.refund_reconciliation_pending &&
     !sale.loyalty_redeem_value && !sale.loyalty_redeem_points && !sale.coupon_code &&
     !sale.coupon_discount_value && !sale.external_sale &&
@@ -252,22 +294,15 @@ module.exports = async function tillCashReturn(req, res, context) {
     if (input.allocation?.Wallet !== allocation.Wallet || input.allocation.Cash !== allocation.Cash)
       return res.sendStatus(409);
     req.tillWalletReview = allocation;
-    req.verifyAssistRefund = async () => {
-      const user = await db.collection('users').findOne({
-        _id: sale.user_id, license, activate: true, is_deleted: { $ne: true },
-      }, { projection: { usertype: 1, access: 1, branch_id: 1, branch_access: 1 } });
-      if (!user || !(String(user.branch_id) === String(branchId) ||
-          user.branch_access?.some(entry => String(entry.branch_id) === String(branchId))) ||
-          !sales.canReviewCounterWallet(user, context.branch) || user.access?.sales?.write !== true ||
-          user.access?.customer?.read === false || Number(user.access?.pos?.refund_max_amount) > 0 ||
-          !require('../utils/pos-permission.util').canPos(user, 'refund'))
-        throw Object.assign(new Error('Review refund access.'), { statusCode: 403 });
-    };
+    req.verifyAssistRefund = verifyWalletAccess;
   } else if (input.allocation !== undefined) return res.sendStatus(409);
   req.tillReturnRequestId = input.requestId;
   // Retain the native permission, register, stock, audit and stale-write checks.
   req.body = payload;
   req.assistExpectedRefund = quote.return_amount;
   req.assistRefundVersion = revision;
+  if (allocation) return require('../helpers/customer-wallet').withWalletWrite(
+    license, sale.customer_id, () => sales.returnSales(req, res)
+  );
   return sales.returnSales(req, res);
 };

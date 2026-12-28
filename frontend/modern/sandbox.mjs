@@ -446,6 +446,7 @@ async function start(client) {
         ...(session.canReturn?{refundClient:{
             cashOnly:true,
             review:input=>refundRequest(input),
+            finishWallet:input=>refundRequest(input,true),
             record:recordReturn,pendingReturn,acknowledge
         }}:{}),
         invoiceClient:documentClient(session.invoiceAccess,true),

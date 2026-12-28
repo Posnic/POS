@@ -265,7 +265,11 @@ async function recoverRefund({ registers, sales }, session, pending, actor, reas
       _id: pending.invoice_id,
       license: session.license,
       branch_id: session.branch_id,
-      refund_reconciliation_pending: { $exists: false },
+      $or: [
+        { refund_reconciliation_pending: { $exists: false } },
+        { 'refund_reconciliation_pending.wallet_ready': true,
+          'refund_reconciliation_pending.return_id': pending.refund_id },
+      ],
       return_refund_transactions: { $elemMatch: match },
     },
     { projection: { 'return_refund_transactions.$': 1 } }

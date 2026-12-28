@@ -147,7 +147,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
             await press('Enter');
             const result = await (await lookup).json();
-            if (process.argv.includes('--wallet-returns')) {
+            if (process.argv.includes('--wallet-returns') || process.argv.includes('--wallet-standalone')) {
                 assert.equal(result.wallet, true, JSON.stringify(result));
                 await wait('#refund .refund-line input:focus');
                 await press('ArrowUp');
@@ -193,7 +193,10 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                 const writes = [];
                 const watch = req => { if (new URL(req.url()).pathname === path) writes.push(req); };
                 page.on('request', watch);
-                if (used === 25) await page.evaluate(() => {
+                const interrupted = used === 25 && process.argv.includes('--wallet-standalone');
+                if (interrupted) await db.command({ collMod: 'transaction',
+                    validator: { return_id: { $exists: false } } });
+                if (used === 25 && !interrupted) await page.evaluate(() => {
                     const post = window.PosnicPro.post;
                     window.PosnicPro.post = function(params, done, fail) {
                         if (params.url !== 'sales/keyboard-return') return post.call(this, params, done, fail);
@@ -206,19 +209,41 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                 const write = page.waitForResponse(r => new URL(r.url()).pathname === path);
                 await press('Enter');
                 const response = await write;
-                assert.equal(response.status(), 200, (await response.text()).slice(0, 120));
+                if (interrupted) await db.command({ collMod: 'transaction', validator: {} });
+                assert.equal(response.status(), interrupted ? 503 : 200, (await response.text()).slice(0, 120));
                 await wait(back);
                 if (used === 25) {
                     assert.match(await page.$eval('#refund p', el => el.innerText), /wallet/i);
                     await press('Tab');
                     const recovery = page.waitForResponse(r => new URL(r.url()).pathname === path + '-review');
                     await press('Enter');
-                    assert.deepEqual((await (await recovery).json()).recorded.allocation, share);
+                    const reviewed = await (await recovery).json();
+                    if (interrupted) {
+                        assert.equal(reviewed.walletRecovery.requestId, review.requestId);
+                        await wait(back);
+                        assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
+                        assert.equal((await customers.findOne({ _id: customer })).balance, 0);
+                        assert.match(await page.$eval('#refund p', el => el.innerText), /before handing back cash/i);
+                        if (process.env.BOARD) await capture('interrupted');
+                        await press('Tab');
+                        await wait('#refund .primary:focus');
+                        const finish = page.waitForResponse(r => new URL(r.url()).pathname === path);
+                        await press('Enter');
+                        const completed = await finish;
+                        assert.equal(completed.status(), 200, (await completed.text()).slice(0, 150));
+                        assert.deepEqual((await completed.json()).data.refund_allocation, share);
+                    } else assert.deepEqual(reviewed.recorded.allocation, share);
                     await wait(back);
                 }
                 await check();
                 if (process.env.BOARD) await capture('recorded');
-                assert.equal(writes.length, 1);
+                assert.equal(writes.length, interrupted ? 2 : 1);
+                if (interrupted) {
+                    const recovery = JSON.parse(writes[1].postData());
+                    assert.equal(recovery.finishWallet, review.requestId);
+                    assert.equal(recovery.lines, undefined);
+                    assert.equal((await sales.findOne({ _id: saved._id })).items_return.length, 1);
+                }
                 page.off('request', watch);
                 assert.equal((await customers.findOne({ _id: customer })).balance, balance);
                 const credits = await ledger.find({ sale_id: saved._id, type: 'in' }).toArray();
@@ -229,18 +254,11 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                 console.log('STATE verified original wallet refund', used, 'cash', 40 - used, layout);
                 continue;
             }
-            await wait('#refund footer button[type=button]:focus');
-            if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/return-' + used + '.png' });
-            assert.equal(result.unavailable, true);
-            assert.equal(result.walletRestricted, true);
-            assert.equal(result.lines, undefined);
-            assert.equal(result.payment.total, 40);
+            await wait('#refund .refund-line input:focus');
+            assert.equal(result.wallet, true);
+            assert.equal(result.lines.length, 1);
             assert.ok(!JSON.stringify(result).includes(name));
             assert.ok(!JSON.stringify(result).includes(String(customer)));
-            assert.ok(await page.$eval('#refund .primary', el => el.hidden));
-            assert.match(await page.$eval('#refund p', el => el.innerText), /wallet/i);
-            const amounts = await page.$$eval('#refund section bdi', els => els.map(el => el.innerText));
-            assert.deepEqual(amounts.sort(), (used === 40 ? ['₹40.00', '₹40.00'] : ['₹15.00', '₹25.00', '₹40.00']).sort());
             await press('Escape');
             await wait('#find-return:focus');
             const request = (path, data) => page.evaluate(({ path, data }) => new Promise(resolve =>
@@ -248,7 +266,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
                     quietStatuses: [403, 409] }, resolve, xhr => resolve(xhr.status))), { path, data });
             const scope = { expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
                 currency: saved.currencyCode, digits: saved.currencyDigits, id: String(saved._id) };
-            assert.equal(await request('', { ...scope, revision: result.revision, count: 0, lines: [] }), 409);
+            assert.equal(await request('', { ...scope, revision: result.revision, count: 0, lines: [] }), 400);
             const filter = { _id: saved._id };
             try {
                 await sales.updateOne(filter, { $set: { wallet_amount: used - 1 } });
@@ -280,7 +298,7 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             } finally {
                 await ledger.deleteOne({ _id: extra.insertedId });
             }
-            assert.deepEqual((await request('-review', scope)).payment, result.payment);
+            assert.equal((await request('-review', scope)).wallet, true);
             const users = db.collection('users');
             const cashier = await users.findOne({ _id: saved.user_id });
             try {
