@@ -158,7 +158,9 @@ class BackupManager {
       if (expectedManifest && !raw.equals(Buffer.from(expectedManifest))) return false;
       const manifest = JSON.parse(raw.toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
-          manifest.dataHash !== dataHash || !Array.isArray(manifest.collections) ||
+          manifest.totalDocuments !== collections.reduce((sum, c) => sum + c.documents, 0) ||
+          manifest.dataHash !== dataHash ||
+          !Array.isArray(manifest.collections) ||
           manifest.collections.length !== collections.length) return false;
       const saved = new Map(manifest.collections.map(c => [c.name, c]));
       return collections.every(c => {
