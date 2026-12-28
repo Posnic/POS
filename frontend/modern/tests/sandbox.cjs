@@ -43,6 +43,13 @@ async function run(){
         const paymentEditor=process.argv.includes('--payment-editor');
         const settingsTools=process.argv.includes('--settings-tools');
         const walletTest=process.argv.includes('--customer-wallet');
+        const walletRecovery=process.argv.includes('--wallet-recovery');
+        if(walletRecovery){
+            await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{module_credit_enable:true}});
+            await fixture.db.collection('users').updateOne({username:'bakery'},{$set:{
+                'access.customer':{read:true,write:true},'access.dashboard.financials':true
+            }});
+        }
         if(walletTest){
             await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},{$set:{time_zone:'Asia/Kathmandu'}});
             const account=await fixture.db.collection('users').updateOne(
@@ -889,6 +896,11 @@ async function run(){
         }
         if(process.argv.includes('--preview-paper')){
             await require('./preview-paper.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(walletRecovery){
+            await require('./wallet-recovery.cjs')(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }

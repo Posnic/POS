@@ -1806,11 +1806,17 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         if(!creditPanel.hidden) received.focus();
     });
     on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
-    on(walletButton,'click',()=>{
+    on(walletButton,'click',event=>{
         if (!quote || pending || uncertain || !creditPanel.hidden || !get('#split-panel').hidden) return;
         if (walletButton.hasAttribute('aria-busy') || quote.walletWarning) return;
         if (!quote.pricing.wallet) return checkWallet();
         showTender(!quote.wallet);
+        // Keyboard activation should lead to the next amount or confirmation.
+        // Leave pointer users on the toggle without raising a touch keyboard.
+        if(event.detail===0 && document.activeElement===walletButton){
+            if(!changePanel.hidden) given.focus();
+            else if(!confirm.disabled) confirm.focus();
+        }
     });
     // A quotation opens the same tender review without populating or
     // overwriting the editable basket. Closing it drops this temporary draft.
