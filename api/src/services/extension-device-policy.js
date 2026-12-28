@@ -7,7 +7,7 @@ const access = require('./extension-access');
 const queue = require('./extension-install-queue');
 const runtime = require('./extension-runtime');
 const { readExtensionArchive, MAX_ARCHIVE_BYTES } = require('./extension-archive');
-const { stageExtensionArchive } = require('./extension-installation');
+const installation = require('./extension-installation');
 
 const validId = (value) => typeof value === 'string' && /^[a-z][a-z0-9.-]{2,99}$/.test(value);
 const validScope = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
@@ -277,17 +277,26 @@ async function reconcile(db, row, source, config) {
   const staleAssignment =
     grant?.assignment &&
     !matchesAssignment({ ...row, branch_id: scope.branchId }, grant.assignment);
-  let descriptor = !source.offlineBytes && cachedPackage(config, previous, entry);
+  // The kit reader verifies every supplied archive before reconciling any
+  // assignment. A repeat check can now reuse the same verified files as a paired till.
+  let descriptor = cachedPackage(config, previous, entry);
   if (!descriptor) {
-    const bytes =
-      source.offlineBytes ||
-      (await feed.download(entry.url, MAX_ARCHIVE_BYTES, source.fetcher, source.authorization));
-    if (crypto.createHash('sha256').update(bytes).digest('hex') !== releaseId)
+    let bytes, verified;
+    try {
+      bytes =
+        source.offlineBytes ||
+        (await feed.download(entry.url, MAX_ARCHIVE_BYTES, source.fetcher, source.authorization));
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== releaseId)
+        return save('unavailable', { version });
+      verified = await readExtensionArchive(bytes, {
+        ...config,
+        capabilities: runtime.capabilities,
+      });
+    } catch {
+      // Record the failed delivery against this revision, without touching the
+      // installed version or exposing transport details in the device report.
       return save('unavailable', { version });
-    const verified = await readExtensionArchive(bytes, {
-      ...config,
-      capabilities: runtime.capabilities,
-    });
+    }
     if (
       verified.metadata.id !== id ||
       verified.metadata.version !== version ||
@@ -296,7 +305,7 @@ async function reconcile(db, row, source, config) {
       return save('unavailable', { version });
     if (installed?.quarantinedDigests?.includes(verified.packageDigest))
       return save('quarantined', { version, packageDigest: verified.packageDigest });
-    const staged = await stageExtensionArchive(bytes, config);
+    const staged = await installation.stageExtensionArchive(bytes, config);
     descriptor = {
       ...require('./extension-package-loader').loadVerifiedDirectory(
         staged.directory,

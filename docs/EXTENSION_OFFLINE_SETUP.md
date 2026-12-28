@@ -66,6 +66,14 @@ On a paired Windows till, sign in as a manager, choose the branch and open **Ext
 
 Review required and shop-assigned packages separately. The till reuses an unchanged verified package. It still needs permission approval for new access. Finish open sales before restarting. After startup, check the branch again to confirm the installed status. If you see a queued package, follow the displayed restart or recovery instructions first. Safe mode pauses these checks. Disconnected kit installations use **Check offline setup kit** instead.
 
+### When only some packages arrive
+
+On a paired till, a failed transfer or unreadable archive leaves the requested version **unavailable**. The till records the assignment and sends its status when the reporting service is reachable. Other assignments can still reach **needs approval**. A recommendation stays optional. No permission is granted for the failed download.
+
+Check the connection, then choose **Check branch assignments**. The till retries the failed transfer and reuses unchanged packages after verifying their files and download receipts. If a replacement archive fails verification, the previous working version remains installed. Confirm the running version under **Installed**. If the failure repeats, have the publisher check the signed archive.
+
+For a standalone till, **Check offline setup kit** validates the entire kit before changing an assignment. A damaged kit must be replaced even when the till already has a copy of the extension. An unchanged verified kit can reuse the staged package while it waits for approval. Review and restart for each outstanding activation.
+
 ## Recovery and limits
 
 The host checks an independent central signature, license, branch, revision, expiry, signed publisher catalogue, approved offline distribution flag, compatibility, ZIP hash, package signature and declared access. The signed inventory is checked before importing any entry. Processing is per package. A storage fault can leave a partially staged kit. Check the assignments and retry with intact files. Rechecking the same kit does not create a second installation.

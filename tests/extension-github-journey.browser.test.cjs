@@ -23,6 +23,8 @@ for (const mode of ['required', 'optional', 'mixed'])
   test('a paired manager retries offline startup without repeated downloads · ' + mode, (t) =>
     runJourney(t, mode)
   );
+test('partial delivery reports the missing required package and retries only its download', (t) =>
+  runJourney(t, 'partial'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
   runJourney(t, 'kit'));
 async function runJourney(t, paired = false) {
@@ -209,7 +211,8 @@ async function runJourney(t, paired = false) {
     const base = 'https://example.test/v1/extension-releases/';
     const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
     const offline = paired === 'kit';
-    const mixed = offline || paired === 'mixed';
+    const partial = paired === 'partial';
+    const mixed = offline || paired === 'mixed' || partial;
     const mode = mixed ? 'required' : paired;
     const otherId = 'example.deliveries';
     const otherBytes = mixed && (await zip(version, true, false, otherId));
@@ -297,9 +300,13 @@ async function runJourney(t, paired = false) {
       reports.push(JSON.parse(options.body));
       return Response.json({});
     };
-    download.mock.mockImplementation(async (url) =>
-      mixed && url.includes('/' + otherId + '/') ? otherBytes : files.get(13)
-    );
+    const requests = [];
+    download.mock.mockImplementation(async (url) => {
+      const target = mixed && url.includes('/' + otherId + '/') ? otherId : id;
+      requests.push(target);
+      if (partial && requests.length === 1) throw Error('interrupted transfer');
+      return target === otherId ? otherBytes : files.get(13);
+    });
     publish(
       mixed
         ? [
@@ -376,12 +383,31 @@ async function runJourney(t, paired = false) {
       assert.equal(download.mock.callCount(), 0);
       connected = true;
     }
+    if (partial) {
+      await retry.click();
+      await page.getByText(/Some assignments need attention/).waitFor();
+      await button('Review assigned extension').waitFor();
+      assert.deepEqual(requests, [id, otherId]);
+      assert.deepEqual(
+        reports.map((row) => [row.extensionId, row.state]),
+        [
+          [id, 'unavailable'],
+          [otherId, 'needs-approval'],
+          [suggestedId, 'recommended'],
+        ]
+      );
+      await page.getByText(/example.orders 1.0.1 · Required by Posnic · unavailable/).waitFor();
+      assert.equal(await consent.count(), 0);
+      assert.equal(queue.read(root), null);
+      assert.equal(fs.existsSync(path.join(root, id)), false);
+      assert.equal(await db.collection('extension_installations').countDocuments(), 0);
+    }
     await retry.click();
     await consent.waitFor();
     if (mixed) {
       const assigned = button('Review assigned extension');
       await assigned.waitFor();
-      assert.equal(download.mock.callCount(), offline ? 0 : 2);
+      assert.deepEqual(requests, offline ? [] : partial ? [id, otherId, id] : [id, otherId]);
       feed.configuration.mock.mockImplementation(() => source);
       const boot = async (expected) => {
         await started?.release();
@@ -434,7 +460,7 @@ async function runJourney(t, paired = false) {
           fullPage: true,
         });
       await boot([id, otherId]);
-      assert.equal(download.mock.callCount(), offline ? 0 : 2);
+      assert.deepEqual(requests, offline ? [] : partial ? [id, otherId, id] : [id, otherId]);
       assert.equal(await db.collection('extension_installations').countDocuments(), 2);
       assert.equal(outbound, 0);
       assert.equal(runtime.get(suggestedId), null);
@@ -450,6 +476,40 @@ async function runJourney(t, paired = false) {
           reports.slice(-3).map((x) => x.state),
           ['installed', 'installed', 'recommended']
         );
+      if (partial) {
+        // The transport hash matches this release, but its contents are not a signed ZIP.
+        const key = { license, branch_id: branchId, extensionId: id };
+        const installations = db.collection('extension_installations');
+        const before = await installations.findOne(key);
+        const corrupt = Buffer.from('unreadable package');
+        const hash = AssetUpdater.hash(corrupt);
+        const catalogue = JSON.parse(payload);
+        Object.assign(catalogue.extensions[0], {
+          version: '1.0.2',
+          sha256: hash,
+          url: base + id + '/' + hash + '/bundle',
+        });
+        const changed = JSON.stringify(catalogue);
+        Object.assign(assignment, {
+          revision: 2,
+          releaseId: hash,
+          catalogue: {
+            payload: changed,
+            signature: crypto.sign(null, Buffer.from(changed), privateKey).toString('base64'),
+          },
+        });
+        download.mock.mockImplementation(async () => corrupt);
+        await refresh();
+        await page.getByText(/example.orders 1.0.2 · Required by Posnic · unavailable/).waitFor();
+        assert.equal(await consent.count(), 0);
+        assert.equal(reports.at(-3).state, 'unavailable');
+        assert.equal(reports.at(-3).revision, 2);
+        assert.equal(queue.read(root), null);
+        assert.equal(fs.existsSync(path.join(root, id, 'versions', '1.0.2')), false);
+        await boot([id, otherId]);
+        assert.equal(runtime.get(id).version, version);
+        assert.deepEqual(await installations.findOne(key), before);
+      }
       // Stale pending assignment metadata cannot conceal damage to an installed copy.
       await db
         .collection('extension_device_assignments')

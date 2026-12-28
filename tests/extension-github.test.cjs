@@ -625,8 +625,18 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
   assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
   assert.equal(fs.existsSync(env.POSNIC_EXTENSIONS_ROOT), false);
   fs.writeFileSync(archive, bytes);
+  const staging = t.mock.method(
+    require('../api/src/services/extension-installation'),
+    'stageExtensionArchive'
+  );
   for (let i = 0; i < 2; i++)
     assert.deepEqual(await provision(db, scope), [{ id, state: 'needs-approval' }]);
+  assert.equal(staging.mock.callCount(), 1);
+  // A cached copy never excuses invalid bytes on the supplied kit.
+  fs.writeFileSync(archive, 'invalid');
+  await assert.rejects(provision(db, scope));
+  assert.equal(staging.mock.callCount(), 1);
+  fs.writeFileSync(archive, bytes);
   assert.equal(await db.collection('extension_device_assignments').countDocuments(), 1);
   assert.equal(
     require('../api/src/services/extension-install-queue').read(env.POSNIC_EXTENSIONS_ROOT),
