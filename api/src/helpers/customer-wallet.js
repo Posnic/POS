@@ -110,6 +110,37 @@ async function walletMismatch(customer, transactions, license) {
   return expected.manual_v1 !== await manualDigest(transactions, customer._id, license);
 }
 
+// Read the authorized outlet once per page or settlement, independent of
+// the browser cache. Never use the requested bill amount to infer a currency.
+async function walletCurrency(branches, branchId, license) {
+  const branch = await branches.findOne(
+    { _id: new ObjectId(branchId), license, is_deleted: { $ne: true } },
+    { projection: { currency: 1, currency_type: 1, currency_text: 1, currency_value: 1,
+      currencyCode: 1, currency_code: 1, currencySymbol: 1, currency_symbol: 1,
+      currencyDigits: 1, currency_digits: 1 } }
+  );
+  if (!branch) return null;
+  const { currencyCode, currencyDigits } = require('../utils/currency').counterPolicy(branch);
+  const { currency_type } = require('../utils/currency-label').checkoutCurrency(branch);
+  return { currencyCode, currencyDigits, currencySymbol: currency_type };
+}
+
+// Historical amounts without a recorded precision use the existing bill
+// snapshot rule (hundredths). A bare symbol cannot prove a different ISO code.
+function walletBillCurrency(bill, outlet) {
+  const saved = require('../utils/currency').snapshot(bill);
+  const code = bill.currencyCode || bill.currency_code;
+  const digits = bill.currencyDigits ?? bill.currency_digits;
+  const symbol = saved.currencySymbol;
+  const currencyChanged = !outlet || (!!code && code !== saved.currencyCode) ||
+    (digits != null && digits !== saved.currencyDigits) ||
+    saved.currencyDigits !== outlet.currencyDigits ||
+    (saved.currencyCode ? saved.currencyCode !== outlet.currencyCode :
+      !!symbol && symbol !== outlet.currencySymbol);
+  return { currencyCode: saved.currencyCode, currencyDigits: saved.currencyDigits,
+    currencySymbol: symbol, currencyChanged };
+}
+
 // Settlement debits may share the sale's _id. Retain the original entry
 // inside the sale backup, never as a competing recycle_bin document.
 async function settlementForRemoval(db, sale) {
@@ -148,4 +179,4 @@ async function reverseSettlement(db, sale, entry) {
   });
 }
 
-module.exports = { walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };
+module.exports = { walletCurrency, walletBillCurrency, walletSnapshot, needsWalletCheck, walletMismatch, withWalletWrite, settlementForRemoval, reverseSettlement };

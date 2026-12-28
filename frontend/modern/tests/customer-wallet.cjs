@@ -624,6 +624,8 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     ...sale, customer_id: customerId, customer_name: 'QA Other',
     sales_id: prefix + String(i + 1).padStart(3, '0') + (i === 55 ? '[A.1]' : ''),
     payment_status: 'Partialy Paid', payment_pending: 1, partial_balance: 79,
+    ...(i === 1 ? { currencyCode: 'KWD', currencyDigits: 3, payment_pending: 1.125, partial_balance: 78.875 } : {}),
+    ...(i === 2 ? { currencyCode: 'INR', currencyDigits: 3 } : {}),
   })));
   await page.evaluate(id => hasher.setHash('customerreport/' + id), String(customerId));
   await page.waitForFunction(id => String(PosnicPro.record_id) === id, {timeout: 8000}, String(customerId));
@@ -638,6 +640,12 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   await fullyShown();
   await loaded(25);
   assert.equal(await page.$(billBox + ':checked'), null);
+  const conflicts = await page.$$eval('#listpayment input:disabled', inputs =>
+    inputs.map(input => input.closest('label').textContent));
+  assert.equal(conflicts.length, 2);
+  assert.ok(conflicts[0].includes('KWD 1.125') && conflicts[0].includes('KWD 78.875'));
+  assert.ok(conflicts[1].includes('INR 1.000'));
+  await capture('wallet-currencies');
   await page.focus(billBox);
   await page.keyboard.press('Space');
   await activate('#wallet-more');
@@ -738,6 +746,26 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   assert.equal(await page.$eval('#listpayment input:checked', el => el.value), String(billId));
   assert.match(await page.$eval('#wallet-remaining', el => el.textContent), /2[.]00$/);
   await capture('wallet-reversal');
+  const billFilter = { _id: billId, customer_id: walletId };
+  await sales.updateOne(billFilter, { $set: { currencyCode: 'USD', currencyDigits: 2 } });
+  try {
+    const stale = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sales/salesPaymentClose'),
+      {timeout: 12000}).catch(() => null);
+    await activate('#walletsubmitbutton');
+    const refused = await stale;
+    assert.equal(refused?.status(), 409);
+    assert.equal((await refused.json()).code, 'WALLET_CURRENCY_CHANGED');
+    await page.waitForSelector('#wallet-refresh:focus', {timeout: 5000});
+    assert.equal((await sales.findOne(billFilter)).payment_status, 'Partialy Paid');
+    assert.equal(await ledger.countDocuments({ sale_id: billId }), 0);
+  } finally {
+    await sales.updateOne(billFilter, { $unset: { currencyCode: '', currencyDigits: '' } });
+  }
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(billBox + ':focus', {timeout: 7000});
+  assert.equal(await page.$(billBox + ':checked'), null);
+  await page.keyboard.press('Space');
+  console.log('STATE wallet currency 409, no debit, keyboard refresh and reselection');
   const payment = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sales/salesPaymentClose'),
     {timeout: 12000});
   await activate('#walletsubmitbutton');

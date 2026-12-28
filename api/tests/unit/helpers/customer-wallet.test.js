@@ -1,7 +1,7 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
-const { walletMismatch, walletSnapshot } = require('../../../src/helpers/customer-wallet');
+const { walletBillCurrency, walletMismatch, walletSnapshot } = require('../../../src/helpers/customer-wallet');
 
 const customer = new ObjectId();
 const license = new ObjectId();
@@ -57,4 +57,18 @@ test('incoming entries block spending even before an originating customer has a 
   expect(await walletMismatch(local, tx, license)).toBe(true);
   expect(await walletMismatch({ ...local, balance: 8, wallet_history: { entries: 0, highest: null } }, tx, license)).toBe(true);
   expect(await walletMismatch({ _id: customer, balance: 7 }, tx, license)).toBe(false);
+});
+
+test.each([
+  [{}, false],
+  [{ currency: '₹' }, false],
+  [{ currency: '$' }, true],
+  [{ currency_code: 'INR', currency_digits: 2 }, false],
+  [{ currencyCode: 'USD' }, true],
+  [{ currencyDigits: 9 }, true],
+  [{ currencyCode: 'invalid' }, true],
+])('checks historical bill %j against the outlet', (bill, changed) => {
+  const outlet = { currencyCode: 'INR', currencySymbol: '₹', currencyDigits: 2 };
+  expect(walletBillCurrency(bill, outlet).currencyChanged).toBe(changed);
+  expect(walletBillCurrency(bill, null).currencyChanged).toBe(true);
 });

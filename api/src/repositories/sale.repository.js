@@ -7936,12 +7936,12 @@ class SalesRepository {
 
       // Validate the full selection before the first write. A later stale bill
       // must not leave earlier bills paid. Replays only repair prior postings.
-      const { walletSnapshot } = require('../helpers/customer-wallet');
+      const { walletSnapshot, walletCurrency, walletBillCurrency } = require('../helpers/customer-wallet');
       const money = require('../utils/currency');
       const walletBranch = branch_id && ObjectId.isValid(branch_id) ? branch_id : null;
       const plans = [];
       const seen = new Set();
-      let denomination;
+      let outlet;
       let required = 0;
       for (const saleData of data.sales) {
         // Build query filter
@@ -7983,6 +7983,11 @@ class SalesRepository {
             !['Add', 'Edit', 'PartialReturn'].includes(saleDetails.sale_process)
           )
             throw new Error('order_changed');
+          if (!walletBranch) throw new Error('order_changed');
+          outlet ??= await walletCurrency(db.collection('branches'), walletBranch, license);
+          if (walletBillCurrency(saleDetails, outlet).currencyChanged) {
+            return { status: false, data: null, message: 'WALLET_CURRENCY_CHANGED' };
+          }
           const paid = money.toMinor(
             saleDetails.partial_balance ?? saleDetails.paid_amount ?? 0,
             currency
@@ -8002,9 +8007,6 @@ class SalesRepository {
             money.toMinor(saleData.paidamount ?? 0, currency) !== paid
           )
             throw new Error('order_changed');
-          if (denomination && (denomination.currencyDigits !== currency.currencyDigits ||
-              denomination.currencyCode !== currency.currencyCode)) throw new Error('order_changed');
-          denomination = currency;
           required += due;
           if (!Number.isSafeInteger(required)) throw new Error('order_changed');
           const wallet = money.toMinor(saleDetails.wallet_amount ?? 0, currency);
@@ -8017,7 +8019,7 @@ class SalesRepository {
 
       if (data.id && required > 0) {
         const ledger = await walletSnapshot(transactionCollection, data.id, license, walletBranch);
-        if (money.toMinor(ledger.balance, denomination) < required) {
+        if (money.toMinor(ledger.balance, outlet) < required) {
           return { status: false, data: null, message: 'WALLET_FUNDS_CHANGED' };
         }
       }
@@ -8036,6 +8038,13 @@ class SalesRepository {
               partial_balance: saleDetails.partial_balance ?? null,
               paid_amount: saleDetails.paid_amount ?? null,
               wallet_amount: saleDetails.wallet_amount ?? null,
+              currencyCode: saleDetails.currencyCode ?? null,
+              currency_code: saleDetails.currency_code ?? null,
+              currencyDigits: saleDetails.currencyDigits ?? null,
+              currency_digits: saleDetails.currency_digits ?? null,
+              currencySymbol: saleDetails.currencySymbol ?? null,
+              currency_symbol: saleDetails.currency_symbol ?? null,
+              currency: saleDetails.currency ?? null,
             },
             {
               $set: {

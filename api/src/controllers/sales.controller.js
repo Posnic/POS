@@ -7598,6 +7598,12 @@ class SalesController extends BaseController {
        * rather than on the spelling of a message, so this stays true when
        * somebody rewords it.
        */
+      if (response.message === 'WALLET_CURRENCY_CHANGED') {
+        return res.status(409).json({
+          type: 'error', code: response.message,
+          message: 'Check the receipt currency and decimal places in Sales history.', data: null,
+        });
+      }
       if (response.message === 'WALLET_FUNDS_CHANGED') {
         return res.status(409).json({
           type: 'error',

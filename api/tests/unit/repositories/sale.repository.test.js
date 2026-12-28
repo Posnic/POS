@@ -136,25 +136,29 @@ const FAKE_ITEM = '64f9a1c2e3b4d5e6f7000005';
 describe('wallet settlement', () => {
   test.each([
     ['INR', 2, 5, 3, 3],
+    ['INR', 2, 9, 3, 3, { currencyCode: 'USD' }],
+    ['INR', 2, 9, 3, 3, { currencyDigits: 3 }],
     ['JPY', 0, 500, 250, 251],
     ['KWD', 3, 1.001, 0.501, 0.501],
-  ])('checks the full %s selection before posting a debit', async (currencyCode, currencyDigits, balance, a, b) => {
+  ])('checks the full %s selection before posting a debit', async (currencyCode, currencyDigits, balance, a, b, mismatch = null) => {
     const customers = { findOne: jest.fn().mockResolvedValue({ _id: FAKE_CUSTOMER, balance }), updateOne: jest.fn() };
     const sale = (_id, due) => ({
       _id, customer_id: FAKE_CUSTOMER, currencyCode, currencyDigits, payment_status: 'Unpaid',
       sale_process: 'Add', payment_pending: due,
     });
     const sales = {
-      findOne: jest.fn().mockResolvedValueOnce(sale(FAKE_ID, a)).mockResolvedValueOnce(sale(FAKE_ITEM, b)),
+      findOne: jest.fn().mockResolvedValueOnce(sale(FAKE_ID, a)).mockResolvedValueOnce({ ...sale(FAKE_ITEM, b), ...mismatch }),
       updateOne: jest.fn(),
     };
     const transaction = { aggregate: () => ({ toArray: async () => [{ balance }] }), updateOne: jest.fn() };
-    BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers })[name] });
+    const branches = { findOne: jest.fn().mockResolvedValue({ currency_code: currencyCode, currency_digits: currencyDigits }) };
+    BaseModel.getDb.mockResolvedValueOnce({ collection: name => ({ sales, transaction, customers, branches })[name] });
     const result = await salesRepository.salesPaymentCloseModel({
       id: FAKE_CUSTOMER, license: FAKE_LICENSE, branch_id: FAKE_BRANCH,
       sales: [{ id: FAKE_ID, amount: a }, { id: FAKE_ITEM, amount: b }],
     });
-    expect(result.message).toBe('WALLET_FUNDS_CHANGED');
+    expect(result.message).toBe(mismatch ? 'WALLET_CURRENCY_CHANGED' : 'WALLET_FUNDS_CHANGED');
+    expect(branches.findOne).toHaveBeenCalledTimes(1);
     expect(sales.updateOne).not.toHaveBeenCalled();
     expect(transaction.updateOne).not.toHaveBeenCalled();
     expect(customers.updateOne).not.toHaveBeenCalled();

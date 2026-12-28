@@ -1665,7 +1665,7 @@ PosnicPro.closesalesdetails = {
         let revision = 0;
         let next = null;
         let browsing = false;
-        let startingBalance;
+        let startingBalance, outlet;
         function load({ append = false, focus = false, wait = 0 } = {}) {
             if (!current() || request.saving) return;
             clearTimeout(state.searchDelay);
@@ -1693,13 +1693,17 @@ PosnicPro.closesalesdetails = {
                     if (response.type !== 'success') return failed();
                     const data = response.data;
                     if (data.wallet_mismatch) return state.resetSettlement(true);
-                    if (startingBalance !== undefined && startingBalance !== Number(data.wallet)) {
+                    if (startingBalance !== undefined && (startingBalance !== Number(data.wallet) ||
+                        outlet?.currencyCode !== data.walletCurrency?.currencyCode ||
+                        outlet?.currencyDigits !== data.walletCurrency?.currencyDigits ||
+                        outlet?.currencySymbol !== data.walletCurrency?.currencySymbol)) {
                         state.resetSettlement(false);
                         state.warn(PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance'));
                         $('#wallet-refresh').trigger('focus');
                         return;
                     }
                     startingBalance = Number(data.wallet);
+                    outlet = data.walletCurrency;
                     next = data.next;
                     rows = append ? rows.concat(data.sales) : data.sales;
                     const initial = !browsing;
@@ -1744,9 +1748,9 @@ PosnicPro.closesalesdetails = {
 
         function render(sales, autoSelect) {
             const wallet = startingBalance;
-            const digits = PosnicPro.sales?.currencyDigits ?? 2;
+            const digits = outlet?.currencyDigits ?? PosnicPro.sales?.currencyDigits ?? 2;
             const factor = 10 ** digits;
-            const sign = PosnicPro.local.get('currencySign') || '';
+            const sign = outlet?.currencySymbol ?? PosnicPro.local.get('currencySign') ?? '';
             const format = minor => (sign + ' ' + (minor / factor).toFixed(digits)).trim();
             const minor = value => Math.round(Number(value) * factor);
             const balance = minor(wallet);
@@ -1786,7 +1790,7 @@ PosnicPro.closesalesdetails = {
             }
             for (const row of sales) {
                 const due = minor(row.payment_pending);
-                const eligible = Number.isSafeInteger(due) && due > 0;
+                const eligible = !row.currencyChanged && Number.isSafeInteger(due) && due > 0;
                 const item = { name: row.sales_id || row._id, due,
                     payment: { id: row._id, amount: row.payment_pending, paidamount: row.partial_balance } };
                 if (chosen.has(row._id) && (!eligible || chosen.get(row._id).due !== due ||
@@ -1800,17 +1804,26 @@ PosnicPro.closesalesdetails = {
                 const label = $('<label class="d-flex align-items-center flex-wrap py-3 mb-0 border-bottom">');
                 const input = $('<input type="checkbox" class="mx-2">').val(row._id)
                     .prop('checked', selected).prop('disabled', !eligible)[0];
-                options.push({ input, due });
+                options.push({ input, due, eligible });
                 const bill = $('<span class="flex-grow-1 mx-2">');
                 bill.append($('<strong>').append($('<bdi>').text(row.sales_id || row._id)),
                     $('<bdi class="d-block">').text(PosnicPro.customers.walletDate({date: row.issued_at, string_date: row.date})));
+                if (row.currencyChanged) {
+                    bill.append($('<small class="d-block">').text(state.currencyWarning()));
+                }
                 label.append(input, bill);
                 for (const [key, text, value] of [
-                    ['lang_paid', 'Paid', minor(row.partial_balance)],
-                    ['lang_balance_due_2', 'Amount due', due]
+                    ['lang_paid', 'Paid', row.partial_balance],
+                    ['lang_balance_due_2', 'Amount due', row.payment_pending]
                 ]) {
+                    let amount = '—';
+                    if (Number.isSafeInteger(minor(value))) {
+                        amount = row.currencyChanged
+                            ? ((row.currencyCode || row.currencySymbol || '') + ' ' + Number(value).toFixed(row.currencyDigits)).trim()
+                            : format(minor(value));
+                    }
                     label.append($('<span class="mx-3">').text(PosnicPro.i18n.t(key, text))
-                        .append($('<strong class="d-block">').append($('<bdi dir="ltr">').text(Number.isSafeInteger(value) ? format(value) : '—'))));
+                        .append($('<strong class="d-block">').append($('<bdi dir="ltr">').text(amount))));
                 }
                 input.addEventListener('change', () => {
                     if (input.checked && due > Math.round(state.walletbalance * factor)) {
@@ -1826,10 +1839,13 @@ PosnicPro.closesalesdetails = {
                 list.append($('<li>').append(label));
             }
             update();
-            if (sales.length && !options.some(item => item.due > 0 && item.due <= balance)) {
+            if (options.some(item => item.eligible) && !options.some(item => item.eligible && item.due <= balance)) {
                 state.warn(PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.'));
             }
         }
+    },
+    currencyWarning: function () {
+        return PosnicPro.i18n.t('lang_refund_currency_check', 'Check the receipt currency and decimal places in Sales history.');
     },
     paymentClose: function () {
 
@@ -1874,7 +1890,9 @@ PosnicPro.closesalesdetails = {
             if (xhr.responseJSON?.code === 'WALLET_HISTORY_MISMATCH') return state.resetSettlement(true);
             if (xhr.status === 409) {
                 state.resetSettlement(false);
-                state.warn(xhr.responseJSON?.code === 'WALLET_FUNDS_CHANGED'
+                const code = xhr.responseJSON?.code;
+                if (code === 'WALLET_CURRENCY_CHANGED') state.warn(state.currencyWarning());
+                else state.warn(code === 'WALLET_FUNDS_CHANGED'
                     ? PosnicPro.i18n.t('lang_not_enough_wallet_balance', 'Not enough wallet balance.')
                     : PosnicPro.i18n.t('lang_refresh_balance', 'Refresh balance'));
                 $('#wallet-refresh').trigger('focus');

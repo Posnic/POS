@@ -594,7 +594,7 @@ class CustomerRepository extends BaseModel {
       return { wallet: 0, sales: [] };
     }
 
-    const { needsWalletCheck, walletMismatch } = require('../helpers/customer-wallet');
+    const { needsWalletCheck, walletMismatch, walletCurrency, walletBillCurrency } = require('../helpers/customer-wallet');
     if (needsWalletCheck(customer)) {
       const transactions = await this.getCollection('transaction');
       if (await walletMismatch(customer, transactions, BaseModel.license)) {
@@ -625,12 +625,14 @@ class CustomerRepository extends BaseModel {
     }
     const sales = await salesCollection.find(salesQuery, {
       projection: { sales_id: 1, date: 1, sale_date: 1, created_date: 1, updated_date: 1,
-        payment_pending: 1, partial_balance: 1 },
+        payment_pending: 1, partial_balance: 1, currency: 1, currencyCode: 1, currency_code: 1,
+        currencySymbol: 1, currency_symbol: 1, currencyDigits: 1, currency_digits: 1 },
     }).sort({ _id: 1 }).limit(options.browse ? limit + 1 : limit).toArray();
     const more = sales.length > limit;
     if (more) sales.length = limit;
 
-    // Format sales data
+    const outlet = options.browse && branchId
+      ? await walletCurrency(await this.getCollection('branches'), branchId, BaseModel.license) : null;
     const salesData = sales.map((sale) => {
       const date = sale.updated_date || sale.sale_date || new Date();
       const dateObj = date instanceof Date ? date : new Date(date);
@@ -651,6 +653,7 @@ class CustomerRepository extends BaseModel {
         sales_id: sale.sales_id || '',
         date: formattedDate,
         issued_at: sale.date || sale.sale_date || sale.created_date || sale.updated_date,
+        ...(options.browse ? walletBillCurrency(sale, outlet) : {}),
         payment_pending: sale.payment_pending || 0,
         partial_balance: sale.partial_balance || 0,
       };
@@ -659,7 +662,7 @@ class CustomerRepository extends BaseModel {
     return {
       wallet: walletBalance,
       sales: salesData,
-      ...(options.browse ? { next: more ? salesData[limit - 1]._id : null } : {}),
+      ...(options.browse ? { walletCurrency: outlet, next: more ? salesData[limit - 1]._id : null } : {}),
     };
   }
 
