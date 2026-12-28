@@ -280,15 +280,43 @@
           var info = document.createElement("p");
           info.className = "small mb-2";
           info.setAttribute("role","status");
-          info.textContent = assigned ? "Assigned to " + choices.branch + " tills · " + choice.version :
-            "Offer this version to all linked tills in " + choices.branch + ". Access still needs approval.";
+          var tills = choices.tills || [];
+          var selected = new Set();
+          var picker;
+          function tillName(till) { return till.name + " · " + till.id.slice(-6); }
+          info.textContent = assigned ? "Assigned to " + choices.branch + (choice.targets ? " · " + choice.selectedCount + " selected" : " tills") + " · " + choice.version :
+            "Offer this version to linked tills in " + choices.branch + ". Access still needs approval.";
+          if (assigned && (tills.length || choice.selectedCount)) {
+            var delivery = document.createElement("details");
+            delivery.className = "mb-2 small";
+            var summary = document.createElement("summary");
+            summary.textContent = "Till status";
+            delivery.append(summary);
+            tills.filter(function (t) {return !choice.targets || choice.targets.includes(t.id);}).forEach(function (t) {
+              var report = (choice.reports || []).find(function (v) {return v.till === t.id;});
+              var line = document.createElement("p");
+              line.className = "my-1";
+              var last = report && new Date(report.reportedAt);
+              var stale = last && Date.now() - last.getTime() > 86400000;
+              line.textContent = tillName(t) + " · " + (report ? (stale ? "Last reported " : "") + report.state.replace(/-/g," ") + " · " +
+                last.toLocaleString() : "Awaiting report");
+              if (stale) line.className += " text-muted";
+              delivery.append(line);
+            });
+            if (choice.targets && choice.selectedCount > choice.targets.length)
+              delivery.append(document.createTextNode("Some selected tills have not checked in recently or are no longer linked."));
+            row.append(delivery);
+          }
           var action = document.createElement("button");
           action.className = "btn btn-outline-primary mb-2";
           action.textContent = assigned ? "Stop future delivery" : "Assign to branch tills";
-          action.onclick = function () {
+          function confirmChoice(targeted) {
             action.disabled = true;
+            if (picker) picker.hidden = true;
             info.textContent = assigned ? "Stop delivery to " + choices.branch + "? Existing installations and required releases stay in place." :
               "Assign " + item.id + " " + item.version + " to all linked tills in " + choices.branch + "? Posnic requirements take priority.";
+            if (targeted) info.textContent = "Assign " + item.id + " " + item.version + " in " + choices.branch + " only to " +
+              tills.filter(function(t){return selected.has(t.id);}).map(tillName).join(", ") + "? Posnic requirements take priority.";
             var confirm = document.createElement("button");
             confirm.className = "btn btn-primary mr-2 mb-2";
             confirm.textContent = assigned ? "Confirm stop" : "Confirm assignment";
@@ -301,14 +329,14 @@
                 current();
                 query.disabled = confirm.disabled = cancel.disabled = true;
                 var saved = await request("/installation/till-choices", {
-                  branchId:choices.branchId,id:item.id,assigned:!assigned,
+                  branchId:choices.branchId,id:item.id,assigned:!assigned,targets:targeted ? Array.from(selected) : null,
                   releaseId:assigned ? choice.releaseId : item.sha256,revision:choice ? choice.revision : 0
                 });
                 current();
                 choices.items = choices.items.filter(function (v) {return v.id !== item.id;}).concat(saved);
                 showListings();
                 note.textContent = assigned ? "Future delivery stopped. Existing installations are unchanged." :
-                  "Assignment saved. Eligible tills will check for this release on reconnect.";
+                  "Assignment saved. Eligible tills will check for this release at the next policy check.";
               } catch (error) {
                 info.textContent = error.message;
                 cancel.disabled = false;
@@ -316,8 +344,81 @@
             };
             row.append(confirm,cancel);
             cancel.focus();
-          };
-          row.append(info,action);
+          }
+          action.onclick = function(){confirmChoice(false);};
+          row.prepend(info);
+          row.append(action);
+          if (!assigned && tills.length) {
+            picker = document.createElement("details");
+            var heading = document.createElement("summary");
+            heading.textContent = "Choose specific tills";
+            picker.append(heading);
+            var search = document.createElement("input");
+            search.type = "search";
+            search.className = "form-control my-2";
+            search.placeholder = "Find a till";
+            search.setAttribute("aria-label","Find a till in " + choices.branch);
+            var list = document.createElement("div");
+            list.style.cssText = "max-height:190px;overflow:auto";
+            var count = document.createElement("p");
+            count.className = "my-2 small";
+            count.setAttribute("role","status");
+            var review = document.createElement("button");
+            review.textContent = "Review selected tills";
+            review.className = "btn btn-primary mb-2";
+            review.onclick = function () {confirmChoice(true);};
+            function refreshCount() {
+              count.textContent = selected.size + " selected · up to 100";
+              review.disabled = selected.size === 0 || selected.size > 100;
+            }
+            function filterTills() {
+              list.textContent = "";
+              var term = search.value.trim().toLowerCase();
+              tills.filter(function(t){return tillName(t).toLowerCase().includes(term);}).forEach(function(t) {
+                var label = document.createElement("label");
+                label.className = "d-block py-1";
+                var box = document.createElement("input");
+                box.type = "checkbox";
+                box.checked = selected.has(t.id);
+                box.onchange = function(){
+                  if (box.checked) selected.add(t.id); else selected.delete(t.id);
+                  refreshCount();
+                };
+                label.append(box,document.createTextNode(" " + tillName(t)));
+                list.append(label);
+              });
+              if (!list.childElementCount) list.textContent = "No matching tills.";
+            }
+            search.oninput = filterTills;
+            picker.onkeydown = function (event) {
+              var boxes = Array.from(list.querySelectorAll("input"));
+              var index = boxes.indexOf(event.target);
+              if (event.key === "Escape") {
+                event.preventDefault();
+                picker.open = false;
+                heading.focus();
+              } else if (event.key === "Enter" && index >= 0) {
+                event.preventDefault();
+                boxes[index].click();
+              } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && (index >= 0 || event.target === search)) {
+                event.preventDefault();
+                var next = index + (event.key === "ArrowDown" ? 1 : -1);
+                (next < 0 ? search : boxes[next] || event.target).focus();
+              }
+            };
+            picker.ontoggle = function(){
+              action.hidden = picker.open || selected.size > 0;
+              heading.textContent = !picker.open && selected.size ? "Review selection (" + selected.size + ")" : "Choose specific tills";
+            };
+            var clear = document.createElement("button");
+            clear.textContent = "Clear";
+            clear.className = "btn btn-light ml-2 mb-2";
+            clear.onclick = function(){selected.clear();filterTills();refreshCount();search.focus();};
+            picker.append(search,list,count,review,clear);
+            row.append(picker);
+            refreshCount();
+            filterTills();
+          }
           card.append(row);
         }
         if (choices) choices.items.forEach(function (v) {

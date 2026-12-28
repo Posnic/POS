@@ -36,6 +36,24 @@ test('branch choices are optional, pinned, audited, reversible and isolated', as
   await assert.rejects(choose({ mode: 'required' }), /branch/);
   await assert.rejects(choose({ branchId: String(new ObjectId()) }), /branch/);
   await assert.rejects(choose({ releaseId: 'a'.repeat(64) }), /signed release/);
+  const inventory = db.collection('extension_till_inventory');
+  const key = String(scope.license) + ':' + String(scope.branchId);
+  const good = 'c'.repeat(64),
+    other = 'd'.repeat(64),
+    expired = 'e'.repeat(64);
+  await inventory.insertMany([
+    { _id: good, scopes: [key], seenAt: new Date(), name: 'Counter A' },
+    { _id: other, scopes: [key + '0'], seenAt: new Date(), name: 'Elsewhere' },
+    { _id: expired, scopes: [key], seenAt: new Date(0), name: 'Retired' },
+  ]);
+  assert.deepEqual(
+    (await choices.list(db, scope)).tills.map((t) => t.id),
+    [good]
+  );
+  await assert.rejects(choose({ targets: [] }), /distinct/);
+  await assert.rejects(choose({ targets: [good, good] }), /distinct/);
+  await assert.rejects(choose({ targets: [other] }), /linked tills changed/);
+  await assert.rejects(choose({ targets: [expired] }), /linked tills changed/);
   const concurrent = await Promise.allSettled([choose(), choose()]);
   assert.equal(concurrent.filter((v) => v.status === 'fulfilled').length, 1);
   assert.equal((await choices.list(db, { ...scope, branchId: new ObjectId() })).items.length, 0);

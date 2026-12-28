@@ -12,7 +12,13 @@ Use a kit for a standalone Windows till whose local database already has the int
 
 ## Assign an optional release to linked tills
 
-In the hosted shop, switch to the intended branch and open **Extensions → Marketplace**. Select **Assign to branch tills** and check the exact version and branch before confirming. This targets every eligible linked till in that branch. Each till checks the assignment during setup or its next policy check. Assignment does not approve new permissions or sign in to a provider. Central Posnic requirements always take priority.
+In the hosted shop, switch to the intended branch and open **Extensions → Marketplace**. Select **Assign to branch tills** and check the exact version and branch before confirming. This targets every eligible linked till in that branch, including future registrations. Each till checks the assignment during setup or its next policy check. Assignment does not approve new permissions or sign in to a provider. Central Posnic requirements always take priority.
+
+For selected paired tills, open **Choose specific tills**, browse or search by part of a name, select up to 100 tills and choose **Review selected tills**. Check the branch, version, names and short identifiers before confirming. Arrow keys move between results, Enter selects and Escape closes the list without changing the selection. Clear the selection to return to branch-wide delivery. A re-registered machine has a different identifier and needs a new assignment.
+
+The list shows registrations that checked in during the last 30 days. Open **Till status** for the last report on this assignment. A report older than 24 hours is marked **Last reported**. Awaiting report means there is no matching report to show. These states describe delivery. They do not certify that an external account or connector is working.
+
+A selected-till assignment is only delivered through paired policy checks. Branch-wide offline kits cannot identify a particular machine and exclude these optional ZIPs. Use a branch-wide assignment for a standalone kit only when every eligible till may receive that package.
 
 Choose **Stop future delivery** to withdraw an optional assignment. This keeps installed copies and saved records. Cancel already queued work separately on the till. To change versions, stop the old assignment and select the new release. A disconnected till needs a fresh kit to learn about the change. A release must be entitled and explicitly cleared for offline distribution before it can be included.
 
