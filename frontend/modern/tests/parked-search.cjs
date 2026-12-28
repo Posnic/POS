@@ -411,9 +411,35 @@ module.exports=async(page,{db})=>{
                 {$set:{sale_process:'Add',payment_status:'Paid',updated_date:new Date()}});
             assert.equal(result.modifiedCount,1);
         }
+        const retryResume=process.argv.includes('--parked-retry');
+        let reads=0;
+        const interrupt=req=>{
+            if(req.method()==='GET' && new URL(req.url()).pathname==='/sales/'+chosen && ++reads===1)
+                return req.respond({status:503,contentType:'application/json',body:'{}'});
+            return req.continue();
+        };
+        if(retryResume){
+            await page.setRequestInterception(true);
+            page.on('request',interrupt);
+        }
         await page.focus('#edit-held');
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),press('Enter')]);
         assert.equal(new URL(page.url()).hash,'#/sales/'+chosen+'/hold');
+        if(retryResume){
+            await page.waitForFunction(()=>document.querySelector('#changed-hold[open] button:focus') ||
+                document.querySelector('[id^=touchsale_item_qty]'),{timeout:18000});
+            await snap('resume-failed');
+            assert.equal(reads,1);
+            assert.equal(await page.$('[id^=touchsale_item_qty]'),null);
+            assert.equal(await page.$eval('#changed-hold button:focus',el=>el.textContent),'Retry');
+            await press('Enter');
+            await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===2,{timeout:20000});
+            assert.equal(reads,2);
+            assert.equal(await page.$('#changed-hold[open]'),null);
+            page.off('request',interrupt);
+            await page.setRequestInterception(false);
+            console.log('STATE one failed GET, one manual retry, original hold restored');
+        }
         if(completedElsewhere){
             await page.waitForSelector('#changed-hold[open], [id^=touchsale_item_qty]',{timeout:60000});
             await snap('completed-elsewhere');
@@ -455,6 +481,22 @@ module.exports=async(page,{db})=>{
         assert.deepEqual(await stock(),stockBefore);
         await snap('reopened');
         assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+        if(retryResume){
+            const missing=id();
+            await page.goto(origin+'/public/keyboard-sale.html',{waitUntil:'domcontentloaded'});
+            await page.waitForSelector('#parked',{visible:true});
+            const unavailable=page.waitForResponse(res=>new URL(res.url()).pathname==='/sales/'+missing);
+            await page.goto(origin+'/public/dashboard.html#/sales/'+missing+'/hold',{waitUntil:'domcontentloaded'});
+            assert.equal((await unavailable).status(),404);
+            await page.waitForSelector('#changed-hold[open] button:focus',{visible:true,timeout:10000});
+            assert.equal(await page.$eval('#changed-hold button:focus',el=>el.textContent),'Sales history');
+            assert.doesNotMatch(await page.$eval('#changed-hold',el=>el.innerText),/Retry|payment status/i);
+            await snap('missing-hold');
+            await press('Escape');
+            await page.waitForFunction(()=>location.hash==='#/sales',{timeout:6000});
+            assert.deepEqual(await sales.find().sort({_id:1}).toArray(),before);
+            console.log('STATE missing hold returned 404 and Escape restored history');
+        }
         console.log('Parked search passed');
     }catch(error){
         console.log('STATE issue',await page.evaluate(()=>[location.hash,document.activeElement.id,document.body.innerText.slice(-280)]));

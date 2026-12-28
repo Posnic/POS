@@ -566,33 +566,44 @@ PosnicPro.sales.view = {
             });
         });
     },
-    showSalesEditPage: function (id, { parkedOnly = false } = {}) {
+    showSalesEditPage: function (id, { parkedOnly = false, retryDialog } = {}) {
         var loader = $(".loader-edit-sale");
         const spinner = $("<div class='loadingSpinner'></div>").appendTo(loader);
         const route = location.hash;
-        PosnicPro.get('sales/' + id, function (response) {
-            if (parkedOnly && location.hash !== route) {
-                spinner.remove();
-                return;
+        const request = parkedOnly
+            ? { url: 'sales/' + id, timeout: 15000, quietStatuses: [0, 404, 408, 410, 500, 502, 503, 504] }
+            : 'sales/' + id;
+        const current = () => {
+            spinner.remove();
+            if (parkedOnly && location.hash !== route) return false;
+            if (retryDialog) {
+                if (!retryDialog.open) return false;
+                // A manual retry replaces this warning without taking the
+                // cashier back to history via its normal close handler.
+                retryDialog.onclose = null;
+                retryDialog.close();
+                retryDialog.remove();
             }
+            return true;
+        };
+        const stop = loadIssue => {
+            $('.page_loader').hide();
+            $('#sales_new').show();
+            PosnicPro.sales.clearChangedHold();
+            PosnicPro.sales.editSaleId = id;
+            PosnicPro.sales.EditRecentSaleParams = {
+                sale_process: 'Hold',
+                changedHold: { id, beforeEdit: true, stillParked: false, loadIssue }
+            };
+            PosnicPro.sales.reviewChangedHold();
+        };
+        PosnicPro.get(request, function (response) {
+            if (!current()) return;
+            if (parkedOnly && (response?.type !== 'success' || !response.data)) return stop('unavailable');
             if (response.type === 'success') {
-                // The same ID can now belong to a completed sale. A resume
-                // link must never silently turn into a regular edit.
-                if (parkedOnly && (response.data?.sale_process !== 'Hold' ||
-                    response.data.payment_status !== 'Unpaid')) {
-                    spinner.remove();
-                    $('.page_loader').hide();
-                    // The existing review dialog lives inside this workspace.
-                    $('#sales_new').show();
-                    PosnicPro.sales.clearChangedHold();
-                    PosnicPro.sales.editSaleId = id;
-                    PosnicPro.sales.EditRecentSaleParams = {
-                        sale_process: 'Hold',
-                        changedHold: { id, beforeEdit: true, stillParked: false }
-                    };
-                    PosnicPro.sales.reviewChangedHold();
-                    return;
-                }
+                // A resume link must never silently become a regular edit.
+                if (parkedOnly && (response.data.sale_process !== 'Hold' ||
+                    response.data.payment_status !== 'Unpaid')) return stop();
                 data = response.data;
                 PosnicPro.sales.editSaleId = data._id || data.id || data.sales_document_id || id;
 
@@ -643,15 +654,17 @@ PosnicPro.sales.view = {
 
                     /*New Sales*/
                     PosnicPro.sales.recentMenu.editItems(id, response.data, 'edit');
-                    spinner.remove();
                 } else {
                     $('#edit_sales_' + id).css('pointer-events', 'none');
                     $('#edit_icon_' + id).addClass('sales_icons');
                     hasher.setHash('sales');
                 }
             }
-
-        });
+        }, parkedOnly ? xhr => {
+            if (xhr.status === 401 || !current()) return;
+            const retryable = xhr.status === 0 || xhr.status === 408 || xhr.status >= 500;
+            stop(retryable ? 'retry' : 'unavailable');
+        } : null);
     },
     /*For Sales Return action*/
     returnPage: function (page, id) {

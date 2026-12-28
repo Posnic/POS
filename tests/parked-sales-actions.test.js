@@ -107,8 +107,11 @@ test('parked route ignores late responses and refuses completed or cancelled sal
   const view = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/sales_view.js'), 'utf8');
   const location = { hash: '#/sales/abc/hold' };
   const callbacks = [];
-  PosnicPro.get = (url, done) => {
-    assert.equal(url, 'sales/abc');
+  const failures = [];
+  PosnicPro.get = (url, done, failure) => {
+    failures.push(failure);
+    assert.equal(url.url, 'sales/abc');
+    assert.equal(url.timeout, 15000);
     callbacks.push(done);
   };
   let warned = 0;
@@ -138,5 +141,18 @@ test('parked route ignores late responses and refuses completed or cancelled sal
     assert.equal(sales.editSaleId, 'abc');
   }
   assert.equal(warned, 3);
+  for (const status of [0, 408, 503, 403, 404, 410]) {
+    route.showSalesHoldPage('abc');
+    failures.at(-1)({ status });
+    assert.equal(sales.EditRecentSaleParams.changedHold.loadIssue,
+      [0, 408, 503].includes(status) ? 'retry' : 'unavailable');
+  }
+  assert.equal(warned, 9);
+  sales.view.showSalesEditPage('abc', { parkedOnly: true, retryDialog: { open: false } });
+  callbacks.at(-1)({ type: 'success', data: { sale_process: 'Hold', payment_status: 'Unpaid' } });
+  route.showSalesHoldPage('abc');
+  location.hash = '#/sales';
+  failures.at(-1)({ status: 503 });
+  assert.equal(warned, 9);
   assert.equal($('.loader-edit-sale').children().length, 0);
 });

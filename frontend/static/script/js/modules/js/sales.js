@@ -2347,14 +2347,21 @@ PosnicPro.sales = {
         const route = location.hash;
         const {currencyChanged, parkedCurrency, parkedDigits, outletCurrency, outletDigits, beforeEdit} = bill.changedHold;
         const canReload = !currencyChanged && bill.changedHold.stillParked && route === '#/sales/' + sales.editSaleId + '/hold';
-        dialog.querySelector('strong').textContent = currencyChanged
+        const loadIssue = bill.changedHold.loadIssue;
+        const retry = loadIssue === 'retry';
+        dialog.querySelector('strong').textContent = loadIssue
+            ? text('lang_parked_title','Parked')
+            : currencyChanged
             ? text('lang_currency','Currency') + ' · ' +
                 (parkedCurrency === outletCurrency ? text('lang_format','Format') : text('lang_read_only','Read only'))
             : bill.changedHold.amountChanged
             ? text('lang_total_pending_review','Total pending review')
             : text('lang_held_order_changed','This sale has changed');
         const unavailable = beforeEdit && !bill.changedHold.stillParked;
-        dialog.querySelector('#changed-hold-status').textContent = unavailable
+        dialog.querySelector('#changed-hold-status').textContent = retry
+            ? text('lang_could_not_load_sales_try_again','Could not load sales. Try again.')
+            : loadIssue ? text('lang_unavailable','Unavailable')
+            : unavailable
             ? text('lang_check_payment_status','Check payment status')
             : (beforeEdit ? text('lang_parked_title','Parked') : text('lang_not_saved','Not saved')) +
             ' · ' + (currencyChanged ? text('lang_unpaid','Unpaid') : text('lang_check_payment_status','Check payment status'));
@@ -2409,9 +2416,9 @@ PosnicPro.sales = {
             ? text('lang_refund_currency_check','Check the receipt currency and decimal places in Sales history.')
             : text('lang_discard_unsaved_changes','Discard unsaved changes?');
         // Direct links have no unsaved edits and no usable cart behind the dialog.
-        back.hidden = !!beforeEdit;
-        back.textContent = text('lang_back_title','Back');
-        refresh.textContent = canReload ? text('lang_reload','Reload') : text('lang_sales_history','Sales history');
+        back.hidden = !!beforeEdit && !retry;
+        back.textContent = retry ? text('lang_sales_history','Sales history') : text('lang_back_title','Back');
+        refresh.textContent = retry ? text('lang_retry','Retry') : canReload ? text('lang_reload','Reload') : text('lang_sales_history','Sales history');
         for (const button of [back, refresh]) {
             button.style.cssText = 'min-height:44px;flex:1 1 auto;white-space:normal;outline-offset:3px';
             button.onfocus = () => { button.style.outline = '3px solid var(--theme-text-primary)'; };
@@ -2424,6 +2431,16 @@ PosnicPro.sales = {
         back.onclick = () => dialog.close();
         refresh.onclick = () => {
             if (bill !== sales.EditRecentSaleParams || location.hash !== route) return dialog.close();
+            if (retry) {
+                if (refresh.hasAttribute('aria-busy')) return;
+                refresh.setAttribute('aria-busy', 'true');
+                refresh.setAttribute('aria-disabled', 'true');
+                const status = dialog.querySelector('#changed-hold-status');
+                status.setAttribute('role', 'status');
+                status.textContent = text('lang_loading_3','Loading…');
+                sales.view.showSalesEditPage(sales.editSaleId, { parkedOnly: true, retryDialog: dialog });
+                return;
+            }
             if (canReload) location.reload();
             else { dialog.close(); location.hash = '#/sales'; }
         };
