@@ -9,30 +9,7 @@ const { periodFrom } = require('./ask-posnic.service');
 const { reportWindow, calendarOnly, rollingWindows } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
 
-function splitWindow(question) {
-  const cleaned = question
-    .trim()
-    .replace(/[?.!]+$/, '')
-    .replace(/\s+/g, ' ');
-  // A trailing calendar clause can follow a multi-word item name. Only
-  // detach a complete date or rolling period recognized by the report parser.
-  for (const marker of cleaned.matchAll(/ (?:on|from|during|in|over|for) (?:the )?/gi)) {
-    const when = cleaned.slice(marker.index + marker[0].length);
-    const text = cleaned.slice(0, marker.index);
-    // The first "for" can introduce an item whose name resembles a date.
-    if (/^ for /i.test(marker[0]) && /\b(?:transfers?|movements?|history|ledger)$/i.test(text))
-      continue;
-    if (calendarOnly.test(when))
-      return { text, when: /^ from /i.test(marker[0]) ? 'from ' + when : when };
-    if (/^(?:last|past|previous) /i.test(when) && rollingWindows(when)[0]?.[0] === when)
-      return { text, when };
-  }
-  const suffix =
-    /(?:^| )(today|yesterday|(?:this|last|previous) (?:week|month|year)|all time|(?:past|last|previous) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?)$/i.exec(
-      cleaned
-    );
-  return { text: suffix ? cleaned.slice(0, suffix.index) : cleaned, when: suffix?.[1] };
-}
+const { splitWindow } = require('./ai-assist-report-window');
 
 // Parse a correction separately from a fresh report. Only a recent stock
 // answer in the same outlet may supply the filters that were left out.

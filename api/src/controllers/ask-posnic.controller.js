@@ -3399,6 +3399,7 @@ class AskPosnicController {
           periodList: true,
           customerInvoices: true,
           correctedCustomer: true,
+          profile: correction.profile,
           correctedPhone: correction.phone,
           tender: correction.tender,
           invoiceSelector: correction.selector,
@@ -5084,12 +5085,15 @@ class AskPosnicController {
               : { start_date: null, end_date: new Date(), period: 'all_time', label: 'all time' };
           }
         }
-        if (profile) {
-          if (profile.branch && profile.branch !== String(model.branchId))
+        if (profile || correction?.profile) {
+          if (profile?.branch && profile.branch !== String(model.branchId))
             return res
               .status(403)
               .json({ type: 'error', message: 'Choose a customer in the current outlet.' });
-          if (profile.mode === 'statement' && !receivableReport.canRead(req))
+          if (
+            (profile?.mode || correction?.profile) === 'statement' &&
+            !receivableReport.canRead(req)
+          )
             return res
               .status(403)
               .json({ type: 'error', message: 'Invoice and financial report access required.' });
@@ -5098,6 +5102,8 @@ class AskPosnicController {
               type: 'error',
               message: 'Customer, sales and item read access are required.',
             });
+        }
+        if (profile) {
           if (!profile.name) {
             const data = {
               intent,
@@ -5138,7 +5144,13 @@ class AskPosnicController {
               period: 'all_time',
               label: 'all time',
             };
-          else recentRange = undefined;
+          else {
+            // A name-only reply has no date of its own. Resolve the requested
+            // period in the outlet calendar, independently of the customer's name.
+            recentRange = undefined;
+            recent.customerPeriod = profile.window;
+            period = assistant.periodFrom(profile.window, profile.window);
+          }
         }
         const inheritedTender =
           followup.measure || followup.keepReceiptTender

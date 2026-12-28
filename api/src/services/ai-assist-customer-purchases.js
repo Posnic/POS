@@ -8,7 +8,8 @@ const { branchScope } = require('../utils/item-barcodes');
 const history =
   /\b(?:purchase|buying|order|shopping|product|item)s? (?:history|patterns?|habits?)\b/i;
 const advice = /\b(?:recommend(?:ations?)?|suggest(?:ions?)?|offer|sell)\b/i;
-const period = /\s+((?:this|last|previous) (?:year|month|week)|yesterday|today|all time)$/i;
+const { splitCustomerWindow } = require('./ai-assist-report-window');
+
 function discovery(text) {
   if (
     !/\b(?:customer|shopper|client)\b/i.test(text) ||
@@ -36,22 +37,21 @@ function parse(input, previous) {
     .replace(/[?.!]+$/, '')
     .trim();
   if (/^(?:create|edit|remove|send|add|make|sell|delete|email)\b/i.test(text)) return;
+  const { stem, window } = splitCustomerWindow(text);
   if (
     previous?.awaiting_product_customer &&
-    accountName.test(text) &&
-    /\p{L}/u.test(text) &&
+    accountName.test(stem) &&
+    /\p{L}/u.test(stem) &&
     !/\b(?:show|cancel|today|sales|last|yesterday|report|list|help|what|where|how|when|why|stop|no|yes|open|history|suggest|recommend)\b/i.test(
-      text
+      stem
     )
   )
     return {
-      name: text,
+      name: stem,
       mode: previous.awaiting_product_customer,
       branch: previous.scope?.branch_id,
-      window: previous.customer_window,
+      window: window || previous.customer_window,
     };
-  const window = text.match(period)?.[1];
-  const stem = text.replace(period, '').trim();
   const prior =
     previous?.intent === 'customer_revenue' && previous.customer_id && previous.scope?.branch_id;
   const named = stem.match(
