@@ -1338,6 +1338,60 @@ test('active register and reprint share the outlet calendar, including nested sa
   assert.deepEqual(await rows.findOne(key), before);
 });
 
+test('synced credit informs the balance without creating a second reminder sender', async () => {
+  const Credit = require('../src/services/credit.service');
+  const credit = new Credit();
+  const { branchId, user } = await fixture();
+  const previous = BaseModel.license;
+  BaseModel.license = user.license;
+  try {
+    const customer = new ObjectId();
+    const scope = { license: user.license, branch_id: new ObjectId(branchId), customer_id: customer };
+    await db.collection('customers').insertOne({
+      _id: customer, license: user.license, name: 'Synthetic', phone: '0000',
+    });
+    const sales = db.collection('sales'), ledger = db.collection('transaction');
+    const bill = {
+      ...scope, _id: new ObjectId(), sale_process: 'Add', payment_status: 'Partialy Paid',
+      sales_total: 80, payment_pending: 5, _syncMeta: { src: 'remote' },
+    };
+    await sales.insertOne(bill);
+    await sales.insertMany([
+      { ...bill, _id: new ObjectId(), license: new ObjectId() },
+      { ...bill, _id: new ObjectId(), sale_process: 'Hold' },
+      { ...bill, _id: new ObjectId(), training: true },
+    ]);
+    const list = async () => (await credit.outstanding(branchId)).data;
+    const dry = () => credit.sendReminder(customer, { branchId, dryRun: true });
+    assert.equal(await credit.dueFor(customer), 5);
+    assert.equal((await list())[0].due, 5);
+    assert.equal((await list())[0].canRemind, false);
+    assert.equal((await dry()).data.status, 'skipped_unverified');
+    const row = { ...scope, sale_id: String(bill._id), pending: 5 };
+    await ledger.insertOne(row);
+    assert.equal(await credit.checkoutDue(customer), 5);
+    assert.equal((await dry()).data.status, 'skipped_unverified');
+    await sales.updateOne({ _id: bill._id }, { $unset: { _syncMeta: '' } });
+    assert.equal((await list())[0].canRemind, true);
+    assert.equal((await dry()).data.due, 5);
+    await ledger.updateOne({ _id: row._id }, { $set: { pending: 9 } });
+    assert.equal((await list())[0].due, 5);
+    assert.equal((await dry()).data.status, 'skipped_unverified');
+    await sales.updateOne({ _id: bill._id }, { $set: { payment_status: 'Paid', payment_pending: 0 } });
+    assert.equal(await credit.checkoutDue(customer), 0);
+    assert.deepEqual(await list(), []);
+    assert.equal((await dry()).data.sent, 0);
+    await ledger.insertOne({ ...scope, pending: 3 });
+    await sales.insertOne({ ...bill, _id: new ObjectId(), branch_id: new ObjectId() });
+    assert.equal(await credit.checkoutDue(customer), 8);
+    assert.equal((await list())[0].due, 3);
+    assert.equal((await credit.outstanding(branchId, { minDue: 3 })).data.length, 0);
+    assert.equal(await db.collection('reminder_sends').countDocuments(), 1);
+  } finally {
+    BaseModel.license = previous;
+  }
+});
+
 test('cash collection rejects stale and ambiguous receipts and replaces one pending entry once', async () => {
   const Credit = require('../src/services/credit.service');
   const { sessionId, branchId, user } = await fixture();

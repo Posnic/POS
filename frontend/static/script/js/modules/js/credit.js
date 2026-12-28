@@ -57,8 +57,13 @@ PosnicPro.credit = {
   },
 
   loadOutstanding: function () {
+    var bulk = $('#credit_remind_all,#credit_remind_test').prop('hidden', true);
+    var request = {};
+    PosnicPro.credit.outstandingRequest = request;
     PosnicPro.get('credit/outstanding', function (res) {
+      if (request !== PosnicPro.credit.outstandingRequest) return;
       var rows = (res && res.data) || [];
+      if (rows.some(function (row) { return row.canRemind === true; })) bulk.prop('hidden', false);
       var sign = PosnicPro.credit.sign();
       var body = $('#credit_outstanding_body').empty();
       if (!rows.length) {
@@ -73,8 +78,10 @@ PosnicPro.credit = {
           '<tr>' +
             '<td>' + PosnicPro.credit.esc(r.name) + '</td>' +
             '<td>' + PosnicPro.credit.esc(r.phone || '') + '</td>' +
-            '<td class="text-right text-danger">' + sign + (Number(r.due) || 0).toFixed(2) + '</td>' +
-            '<td class="text-center"><a href="javascript:void(0)" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + r.customer_id + '">Remind</a></td>' +
+            '<td class="text-right text-danger">' + PosnicPro.credit.esc(sign) + (Number(r.due) || 0).toFixed(2) + '</td>' +
+            '<td class="text-center">' + (r.canRemind === true
+              ? '<button type="button" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + PosnicPro.credit.esc(r.customer_id) + '">' + PosnicPro.credit.esc(PosnicPro.i18n.t('lang_payment_reminder', 'Payment Reminder')) + '</button>'
+              : PosnicPro.credit.esc(PosnicPro.i18n.t('lang_read_only', 'Read only'))) + '</td>' +
           '</tr>'
         );
       });

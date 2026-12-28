@@ -383,85 +383,96 @@ class CreditService {
     };
   }
 
+  // Limits span the company. A reminder can only cover this branch and
+  // must be backed by its own ledger, never just by a replicated receipt.
+  async balanceRows({ customerId, branchId } = {}) {
+    const db = await BaseModel.getDb();
+    const scope = {
+      license: BaseModel.license,
+      ...(customerId ? { customer_id: oid(customerId) } : { customer_id: { $ne: null } }),
+      ...(branchId ? { branch_id: oid(branchId) } : {}),
+    };
+    const local = { $eq: [{ $type: '$_syncMeta.src' }, 'missing'] };
+    return db.collection('transaction').aggregate([
+      { $match: { ...scope, pending: { $ne: 0 } } },
+      { $project: {
+        customer_id: 1, name: '$customer_name', pending: 1, local,
+        linked: { $ne: [{ $ifNull: ['$sale_id', null] }, null] },
+        receipt: { $convert: { input: '$sale_id', to: 'objectId', onError: '$sale_id', onNull: '$_id' } },
+      } },
+      // A settlement can reach this till before the ledger catches up.
+      // Only discard an obsolete row when its own customer and shop match.
+      { $lookup: {
+        from: 'sales', localField: 'receipt', foreignField: '_id', as: 'settled',
+        let: { customer: '$customer_id' },
+        pipeline: [
+          { $match: { ...scope, payment_status: 'Paid', payment_pending: 0,
+            $expr: { $eq: ['$customer_id', '$$customer'] } } },
+          { $project: { _id: 1 } },
+        ],
+      } },
+      { $match: { $or: [{ linked: false }, { 'settled.0': { $exists: false } }] } },
+      { $unionWith: {
+        coll: 'sales',
+        pipeline: [
+          { $match: {
+            ...scope, sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
+            status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
+            deleted: { $ne: true }, is_deleted: { $ne: true },
+            training: { $ne: true }, is_training: { $ne: true },
+            payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
+            payment_pending: { $gt: 0 },
+          } },
+          { $project: { customer_id: 1, name: '$customer_name', receipt: '$_id', unpaid: '$payment_pending', local } },
+        ],
+      } },
+      { $group: {
+        _id: { customer: '$customer_id', receipt: '$receipt' }, name: { $first: '$name' },
+        ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' },
+        local: { $min: '$local' }, linked: { $max: '$linked' },
+      } },
+      { $group: {
+        _id: '$_id.customer', name: { $first: '$name' },
+        due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } },
+        canRemind: { $min: { $and: [
+          '$local',
+          { $cond: [
+            { $gt: ['$unpaid', 0] },
+            { $eq: [{ $round: ['$unpaid', 2] }, { $round: ['$ledger', 2] }] },
+            { $not: ['$linked'] },
+          ] },
+        ] } },
+      } },
+      { $sort: { due: -1, _id: 1 } },
+    ]).toArray();
+  }
+
+  async dueFor(customerId, branchId) {
+    if (!customerId) return 0;
+    const [balance] = await this.balanceRows({ customerId, branchId });
+    return balance ? round2(balance.due) : 0;
+  }
+
   async checkoutDue(customerId) {
-    const db = await BaseModel.getDb();
-    const scope = { license: BaseModel.license, customer_id: oid(customerId) };
-    const rows = await db
-      .collection('transaction')
-      .aggregate([
-        { $match: scope },
-        { $project: { pending: 1, receipt: { $toString: { $ifNull: ['$sale_id', '$_id'] } } } },
-        {
-          $unionWith: {
-            coll: 'sales',
-            pipeline: [
-              {
-                $match: {
-                  ...scope,
-                  sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
-                  status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
-                  deleted: { $ne: true },
-                  is_deleted: { $ne: true },
-                  training: { $ne: true },
-                  is_training: { $ne: true },
-                  payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
-                  payment_pending: { $gt: 0 },
-                },
-              },
-              { $project: { receipt: { $toString: '$_id' }, unpaid: '$payment_pending' } },
-            ],
-          },
-        },
-        // Keep standalone ledger entries. For a partial sale with both records,
-        // use the open receipt balance once, even when sale_id is a string.
-        { $group: { _id: '$receipt', ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' } } },
-        { $group: { _id: null, due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } } } },
-      ])
-      .toArray();
-    return rows.length ? round2(rows[0].due) : 0;
+    return this.dueFor(customerId);
   }
 
-  /** A customer's outstanding = sum of `pending` across their ledger rows. */
-  async dueFor(customerId) {
-    const db = await BaseModel.getDb();
-    const rows = await db
-      .collection('transaction')
-      .aggregate([
-        { $match: { customer_id: oid(customerId), license: BaseModel.license } },
-        { $group: { _id: '$customer_id', due: { $sum: '$pending' } } },
-      ])
-      .toArray();
-    return rows.length ? round2(rows[0].due) : 0;
-  }
-
-  /** Customers who owe money, most-owed first, with their phone for reminders. */
   async outstanding(branchId, { minDue = 0 } = {}) {
     const db = await BaseModel.getDb();
-    const grouped = await db
-      .collection('transaction')
-      .aggregate([
-        { $match: { license: BaseModel.license } },
-        {
-          $group: {
-            _id: '$customer_id',
-            name: { $first: '$customer_name' },
-            due: { $sum: '$pending' },
-          },
-        },
-        { $match: { due: { $gt: Math.max(0, Number(minDue) || 0) } } },
-        { $sort: { due: -1 } },
-      ])
-      .toArray();
+    const grouped = await this.balanceRows({ branchId });
+    const minimum = Math.max(0, Number(minDue) || 0);
 
     const custCol = db.collection('customers');
     const list = [];
     for (const g of grouped) {
+      if (round2(g.due) <= minimum) continue;
       const cust = await custCol.findOne({ _id: g._id, license: BaseModel.license });
       list.push({
         customer_id: g._id,
         name: g.name || (cust && cust.name) || '',
         phone: (cust && cust.phone) || '',
         due: round2(g.due),
+        canRemind: g.canRemind === true,
         credit_limit: (cust && Number(cust.creditLimit)) || 0,
       });
     }
@@ -520,8 +531,12 @@ class CreditService {
       .collection('customers')
       .findOne({ _id: oid(customerId), license: BaseModel.license });
     if (!cust) return { status: false, message: 'Customer not found' };
-    const due = await this.dueFor(customerId);
+    const [balance] = await this.balanceRows({ customerId, branchId });
+    const due = balance ? round2(balance.due) : 0;
     if (due <= 0) return { status: true, data: { sent: 0 }, message: 'Nothing outstanding' };
+
+    if (balance.canRemind !== true)
+      return { status: false, data: { status: 'skipped_unverified', due }, message: 'Check the original credit ledger before sending a reminder.' };
 
     const settings = await this.getSettings(branchId);
     const channel = settings.reminder_channel || 'sms';

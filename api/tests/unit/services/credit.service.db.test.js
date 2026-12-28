@@ -147,7 +147,7 @@ describe('CreditService reminders', () => {
         ...over,
       },
     ]);
-    const txn = makeCollection([], [{ _id: new ObjectId(CUST), name: 'Asha', due: 500 }]);
+    const txn = makeCollection([], [{ _id: new ObjectId(CUST), name: 'Asha', due: 500, canRemind: true }]);
     const settings = makeCollection([
       {
         license: 'lic-test',

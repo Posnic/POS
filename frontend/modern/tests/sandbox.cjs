@@ -42,7 +42,9 @@ async function run(){
         }
         const paymentEditor=process.argv.includes('--payment-editor');
         const settingsTools=process.argv.includes('--settings-tools');
-        if(paymentEditor || settingsTools){
+        const creditList=process.argv.includes('--credit-list');
+        if(creditList)await branches.updateOne({branch_name:'Test Bakery'},{$set:{module_credit_enable:true}});
+        if(paymentEditor || settingsTools || creditList){
             const owner=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:'owner'},{$set:{'access.branch':{read:true,write:true}}});
             assert.equal(owner.matchedCount,1);
@@ -170,6 +172,12 @@ async function run(){
             process.env.DEMO_MODE='true';
             await page.reload({waitUntil:'domcontentloaded'});
             return await require('./settings-tools.cjs')(page);
+        }
+        if(creditList){
+            process.env.DEMO_MODE='true';
+            await page.reload({waitUntil:'domcontentloaded'});
+            return await require('./credit-outstanding.cjs')(page,fixture.db,name=>
+                page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
         }
         if(paymentEditor)return await require('./payment-editor.cjs')(page,fixture);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
