@@ -2022,6 +2022,9 @@
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
   ],
+  "Register changed. Refresh and review the cash count before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "Reminders are off": [
     "src/services/credit.service.js"
   ],

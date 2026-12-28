@@ -614,6 +614,28 @@ describe('RegisterRepository', () => {
       expect(r.status).toBe(true);
       expect(r.data.paymentTally.Cash).toBe(120);
     });
+    test('live drawer includes older receipt refunds and fractional collections just like close', async () => {
+      const doc = {
+        _id: FAKE_ID,
+        register_status: 'Opened',
+        currencyDigits: 3,
+        opening_float: 100,
+        register_sales: [
+          { register_paymentmode: 'Cash', register_amount: 42 },
+          { multi_payment: { Cash: 10, Card: 30 }, register_amount: 40 },
+          { register_paymentmode: 'Cash', register_amount: -7, registerItems_return_total: 7 },
+        ],
+        invoice_collections: [{ method: 'Cash', amount: 0.005 }],
+        cashInOutDetail: [{ cashin_amount: 5, cashout_amount: 12 }],
+      };
+      col.findOne.mockResolvedValue(doc);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const r = await repo.cashRegisterOpenManualModel(FAKE_ID);
+      expect(r.data.paymentTally.Cash).toBe(138.005);
+      expect(r.data.paymentTally.Card).toBe(30);
+      expect(r.data.reconciliation.total).toBe(42 + 40 - 7);
+      expect(r.data.paymentTally.Cash).toBe(repo._expectedCashAtClose(doc));
+    });
     test('normalizes Creditcard to Card', async () => {
       const doc = {
         _id: FAKE_ID,

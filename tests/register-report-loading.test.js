@@ -199,3 +199,76 @@ test('cash submission ignores double clicks and retains its ID until the till co
   submit();
   assert.notEqual(key(2), key(1));
 });
+
+test('register counts use drawer precision and distinguish an uncounted drawer from zero', () => {
+  for (const [currencyDigits,expected,value,variance] of [[3,138.005,136.5,'-1.505'],[0,100,0,'-100'],[2,138,136.5,'-1.50']]) {
+    const s = screen();
+    try {
+      s.registers.cashReportRegister('till');
+      respond(s,data({currencyDigits,paymentTally:{Cash:expected,Card:30},countedAmount:[{paymenttype:'cash',value}]}));
+      loaded(s);
+      assert.equal(s.$('#expected_cash_amount').text(),expected.toFixed(currencyDigits));
+      assert.equal(s.$('#counted_cash_amount').text(),value.toFixed(currencyDigits));
+      assert.equal(s.$('#diffrent_cash_amount').text(),variance);
+      assert.equal(s.$('#diffrent_card_amount').text(),'—');
+    } finally { s.dom.window.close(); }
+  }
+});
+
+test('close waits for a confirmed count and ignores a late response after switching tills', () => {
+  const s = screen();
+  const options = {};
+  s.$.fn.editable = function(config) {
+    if(typeof config === 'object') options[this.attr('id')] = config;
+    return this;
+  };
+  try {
+    s.registers.cashReportRegister('till');
+    respond(s, data());
+    options.counted_cash_amount.success(null, '15');
+    s.registers.registercloseFormSubmit();
+    assert.equal(s.writes.length, 1);
+    s.writes[0][1]({type:'success'});
+    s.registers.registercloseFormSubmit();
+    s.registers.registercloseFormSubmit();
+    assert.equal(s.writes.length, 2);
+    assert.deepEqual(JSON.parse(s.writes[1][0].data).reviewed_cash,{expected:15,counted:15});
+    s.registers.cashReportRegister('other');
+    respond(s,data({_id:'other-shift',register_id:'other'}));
+    s.writes[1][1]({type:'success'});
+    assert.equal(s.storage.get('cash_register_id'),'other-shift');
+    loaded(s);
+    s.storage.set('cash_register_id','different-tab');
+    s.registers.registercloseFormSubmit();
+    assert.equal(s.writes.length, 2);
+  } finally {s.dom.window.close();}
+});
+
+test('lost count acknowledgement requires a fresh read before close', () => {
+  const s = screen();
+  let edit;
+  s.$.fn.editable = function(config) {
+    if(typeof config === 'object' && this.attr('id')==='counted_cash_amount') edit = config;
+    return this;
+  };
+  try {
+    s.registers.cashReportRegister('till');
+    respond(s,data());
+    assert.ok(edit.validate('1.002'));
+    edit.success(null,'15');
+    s.writes[0][2]({status:0});
+    failedCount();
+    function failedCount() {
+      assert.equal(s.registers.reportReady,false);
+      assert.match(s.$('.register-load-error').text(),/Count not confirmed/);
+      assert.doesNotMatch(s.$('.register-load-error').text(),/No changes/);
+      s.registers.registercloseFormSubmit();
+      assert.equal(s.writes.length,1);
+    }
+    s.$('.register-load-error button').trigger('click');
+    assert.equal(s.requests.length,2);
+    respond(s,data({countedAmount:[{paymenttype:'cash',value:15}]}));
+    loaded(s);
+    assert.equal(s.$('#diffrent_cash_amount').text(),'0.00');
+  } finally {s.dom.window.close();}
+});

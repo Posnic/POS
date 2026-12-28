@@ -12,6 +12,25 @@ const {
   REGISTER_STATUS,
 } = require('../constants/registers.constants');
 
+const { snapshot, toMinor, fromMinor } = require('../utils/currency');
+const { reconciliation, tender } = require('../helpers/register-tally');
+
+// Never round a physical count or a drawer movement into a different amount.
+function drawerAmount(value, row) {
+  if (!['number', 'string'].includes(typeof value)) return null;
+  const text = String(value).trim();
+  if (text.length > 32 || !/^(?:\d+|\d*\.\d+)$/.test(text)) return null;
+  const money = snapshot(row);
+  if ((text.split('.')[1] || '').slice(money.currencyDigits).match(/[1-9]/)) return null;
+  try {
+    const units = toMinor(text.replace(/^\./, '0.'), money);
+    const amount = fromMinor(units, money);
+    return toMinor(amount, money) === units ? amount : null;
+  } catch {
+    return null;
+  }
+}
+
 const CHECKOUT_TIMEOUT_MS = 120000;
 
 class RegisterRepository {
@@ -788,7 +807,6 @@ class RegisterRepository {
       }
 
       const { currencyCode, currencyDigits } = currency;
-      const { toMinor, fromMinor } = require('../utils/currency');
       // Opening cash is a physical count. Reject precision loss instead of
       // rounding a different amount into the till's permanent opening balance.
       const raw = data.opening_float ?? 0;
@@ -1022,6 +1040,12 @@ class RegisterRepository {
       };
       const row = await collection.findOne(filter);
       if (!row) return conflict;
+      if (
+        [data.in_amount, data.out_amount].some(
+          (value) => value != null && value !== '' && drawerAmount(value, row) === null
+        )
+      )
+        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
       const previous = replay(row);
       if (previous) return previous;
       if (outgoing && outgoing > this._expectedCashAtClose(row) + incoming)
@@ -1103,7 +1127,6 @@ class RegisterRepository {
    * cashRegisterOpenManualModel shows live.
    */
   _expectedCashAtClose(document) {
-    const { snapshot, fromMinor } = require('../utils/currency');
     const money = snapshot(document);
     return fromMinor(
       require('../helpers/register-tally').tally(document, money).get('cash'),
@@ -1244,16 +1267,27 @@ class RegisterRepository {
         journal = this.journalSnapshot(session, [
           'cashInOutDetail',
           'countedAmount',
+          'invoice_collections',
+          'opening_float',
           'register_sales',
         ]);
-        const summary = require('../helpers/register-tally').reconciliation(session);
+        const summary = reconciliation(session);
         const cash = summary.rows.find((row) => row.method === 'cash');
+        if (
+          data.reviewed_cash !== undefined &&
+          (data.reviewed_cash?.expected !== cash.expected ||
+            data.reviewed_cash?.counted !== cash.counted)
+        )
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Register changed. Refresh and review the cash count before closing.',
+          };
         registerCollectionData.closing_reason =
           typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
         registerCollectionData.closing_expected = cash.expected;
         registerCollectionData.closing_counted = cash.counted;
         registerCollectionData.over_short = cash.difference;
-        const { fromMinor, snapshot } = require('../utils/currency');
         const money = snapshot(session);
         registerCollectionData.closing_tenders = Array.from(
           require('../helpers/register-tally').tally(session, money),
@@ -1341,83 +1375,15 @@ class RegisterRepository {
         throw new Error(ERROR_MESSAGES.REGISTER_NOT_OPENED);
       }
 
-      // Calculate payment tally dynamically for all payment methods
-      const paymentTally = {};
-
-      if (document.register_sales && Array.isArray(document.register_sales)) {
-        for (const regSale of document.register_sales) {
-          let hasMultiPayment = false;
-
-          if (regSale.multi_payment) {
-            let multiPayment = regSale.multi_payment;
-
-            // Parse if string
-            if (typeof multiPayment === 'string') {
-              try {
-                multiPayment = JSON.parse(multiPayment);
-              } catch (e) {
-                multiPayment = {};
-              }
-            }
-
-            // Check if multi_payment has any keys (not empty object)
-            if (
-              typeof multiPayment === 'object' &&
-              multiPayment !== null &&
-              Object.keys(multiPayment).length > 0
-            ) {
-              hasMultiPayment = true;
-              for (const [method, amount] of Object.entries(multiPayment)) {
-                const amt = parseFloat(amount) || 0;
-                if (amt > 0) {
-                  const methodKey = method.charAt(0).toUpperCase() + method.slice(1).toLowerCase();
-                  paymentTally[methodKey] = (paymentTally[methodKey] || 0) + amt;
-                }
-              }
-            }
-          }
-
-          // Use single payment mode if no multi_payment
-          if (!hasMultiPayment) {
-            const paymentMode = regSale.register_paymentmode || '';
-            const amount = parseFloat(regSale.register_amount) || 0;
-
-            if (amount > 0 && paymentMode) {
-              let methodKey =
-                paymentMode.charAt(0).toUpperCase() + paymentMode.slice(1).toLowerCase();
-              if (methodKey === 'Creditcard') {
-                methodKey = 'Card';
-              }
-              paymentTally[methodKey] = (paymentTally[methodKey] || 0) + amount;
-            }
-          }
-        }
-      }
-
-      // Add cash in/out to Cash expected (PHP lines 246-260)
-      let cashInAmount = 0;
-      let cashOutAmount = 0;
-      if (document.cashInOutDetail && Array.isArray(document.cashInOutDetail)) {
-        for (const cashInOut of document.cashInOutDetail) {
-          cashInAmount += parseFloat(cashInOut.cashin_amount) || 0;
-          cashOutAmount += parseFloat(cashInOut.cashout_amount) || 0;
-        }
-      }
-
-      const openingFloat = parseFloat(document.opening_float) || 0;
-      if (paymentTally['Cash']) {
-        paymentTally['Cash'] = openingFloat + paymentTally['Cash'] + cashInAmount - cashOutAmount;
-      } else if (openingFloat > 0 || cashInAmount > 0 || cashOutAmount > 0) {
-        paymentTally['Cash'] = openingFloat + cashInAmount - cashOutAmount;
-      }
-
-      // Round all values
-      for (const method in paymentTally) {
-        paymentTally[method] = Math.round(paymentTally[method] * 100) / 100;
-      }
-
+      const summary = reconciliation(document);
       const simplifiedDoc = BaseModel.simplifyFields(document);
-      simplifiedDoc.paymentTally = paymentTally;
+      simplifiedDoc.reconciliation = summary;
+      simplifiedDoc.paymentTally = Object.fromEntries(
+        summary.rows.map(({ method, expected }) => [
+          method.charAt(0).toUpperCase() + method.slice(1),
+          expected,
+        ])
+      );
 
       // Add register_id to response for frontend use
       simplifiedDoc.register_id = id;
@@ -1442,7 +1408,14 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const fields = this.model.getSelectFields(this.model.fields);
 
-      const document = await collection.findOne({ _id: new ObjectId(id) }, { projection: fields });
+      const document = await collection.findOne(
+        {
+          _id: new ObjectId(id),
+          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+        },
+        { projection: fields }
+      );
 
       if (!document) {
         throw new Error(ERROR_MESSAGES.DOCUMENT_NOT_FOUND);
@@ -1468,14 +1441,8 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const filter = this.drawerFilter(data.register_row_Id, data.lock_device_id);
       const paymenttype = data.payment_Type;
-      const value = Number(data.countedAmount);
-      if (
-        typeof paymenttype !== 'string' ||
-        !paymenttype.trim() ||
-        !Number.isFinite(value) ||
-        value < 0
-      )
-        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
+      const invalid = { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
+      if (typeof paymenttype !== 'string' || !paymenttype.trim()) return invalid;
       const row = await collection.findOne(filter);
       const conflict = {
         status: false,
@@ -1483,10 +1450,14 @@ class RegisterRepository {
         message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
       };
       if (!row) return conflict;
+      const value = drawerAmount(data.countedAmount, row);
+      if (value === null) return invalid;
+      const method = tender(paymenttype);
       const amounts = row.countedAmount || [];
-      const existing = amounts.findIndex(
-        (entry) => entry.paymenttype.toLowerCase() === paymenttype.toLowerCase()
-      );
+      if (!Array.isArray(amounts)) return conflict;
+      const matches = amounts.filter((entry) => tender(entry.paymenttype) === method);
+      if (matches.length > 1) return conflict;
+      const existing = amounts.indexOf(matches[0]);
       const result = await collection.updateOne(
         { ...filter, ...this.journalSnapshot(row, ['countedAmount']) },
         {
@@ -1727,8 +1698,7 @@ class RegisterRepository {
         };
       });
 
-      const summary =
-        register.closing_summary || require('../helpers/register-tally').reconciliation(register);
+      const summary = register.closing_summary || reconciliation(register);
       const paymentTally = {};
       for (const row of summary.rows) {
         for (const field of ['expected', 'counted', 'difference'])

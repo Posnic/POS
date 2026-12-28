@@ -71,7 +71,22 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       const row = await shifts.findOne(key);
       assert.equal(row.opening_float, Number(valid));
       assert.equal(row.currencyDigits, currencyDigits);
-      const closed = await repo.registercloseUpdate(fields);
+      const count = countedAmount => repo.registerCountedAmount({
+        register_row_Id: opened.data, lock_device_id: 'precision', payment_Type: 'Cash', countedAmount
+      });
+      assert.equal((await count(valid)).status,true);
+      for(const input of [invalid, '', ' ', false, null, [], '1e2', '0x10', '-1']){
+        assert.equal((await count(input)).statusCode,400, 'invalid count '+JSON.stringify(input));
+      }
+      const movement = await repo.registerInOutDetail({ ...fields, in_amount: invalid, movement_id:'test-precision-movement' });
+      assert.equal(movement.statusCode,400);
+      assert.deepEqual((await shifts.findOne(key)).countedAmount,[{paymenttype:'Cash',value:Number(valid)}]);
+      const stale = await repo.registercloseUpdate({...fields,reviewed_cash:{expected: Number(valid)+1,counted:Number(valid)}});
+      assert.equal(stale.statusCode,409);
+      assert.equal((await shifts.findOne(key)).register_status,'Opened');
+      const closed = await repo.registercloseUpdate({...fields,reviewed_cash:{expected:Number(valid),counted:Number(valid)}});
+      assert.equal(closed.data.closing_counted,Number(valid));
+      assert.equal(closed.data.over_short,0);
       assert.equal(closed.data.closing_expected, Number(valid));
       // The ownership fixtures below independently assert the total collection size.
       assert.equal((await shifts.deleteOne({ ...key, register_status: 'Closed', register_id: id })).deletedCount, 1);
