@@ -1,3 +1,4 @@
+import { historyCustomer } from './customer.mjs';
 import { mountLineFinder } from './line-finder.mjs';
 import { rowTarget } from './row-navigation.mjs';
 import { chargeTotal } from './charges.mjs';
@@ -106,7 +107,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 // Keep the amount aligned with the till, even for a customer
                 // whose name runs in the opposite direction to the interface.
                 const buyer=document.createElement('bdi'),amount=document.createElement('bdi');
-                buyer.textContent=entry.customer_name || t('lang_walk_in_customer','Walk-in customer');
+                buyer.textContent=historyCustomer(entry,t);
                 amount.textContent=parkedMoney(entry)(entry.total_amount);
                 if(entry.currencyCode==='')amount.dataset.unspecified='';
                 amount.className='parked-amount';

@@ -4035,6 +4035,7 @@ const getLatestSales = async (
     // Keep older recent-sales responses unchanged and never convert the amount.
     return {
       ...(paged || preview ? parkedDenomination(sale) : {}),
+      ...(paged || preview ? require('../helpers/receipt-picker').customerLink(sale) : {}),
       ...(preview
         ? {
             ...(plainCashHold(sale) ? {

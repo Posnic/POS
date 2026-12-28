@@ -1,0 +1,109 @@
+const assert=require('node:assert/strict');
+
+// Scoped, synthetic records only. Read the two lists and open the hold for inspection.
+module.exports=async(page,db,snap,desktop=false)=>{
+    assert.ok(['localhost','127.0.0.1'].includes(new URL(page.url()).hostname));
+    const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    assert.ok(branch?.license);
+    const scope={branch_id:branch._id,license:branch.license};
+    const id=()=>new branch._id.constructor();
+    const customer=id(),sales=db.collection('sales'),date=new Date();
+    const prefix='QA3874-';
+    const records=[];
+    for(const process of ['Add','Hold']){
+        for(const [suffix,name,linked] of [['A','',true],['B','',false],['C','Willow',true]]){
+            records.push({...scope,branch:branch._id,_id:id(),sales_id:prefix+process+suffix,
+                customer_id:linked?customer:null,customer_name:name,customer_phone:linked?'2025550189':'',
+                date,created_date:date,updated_date:date,currencyCode:'INR',currencyDigits:2,
+                sale_process:process,payment_status:process==='Hold'?'Unpaid':'Paid',
+                items:[{item_name:'Croissant',item_quantity:1,item_unit:'Pc',total_amount:40}],
+                number_of_items:1,sales_total:40,items_total:40});
+        }
+    }
+    assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
+    const initial=await page.$eval('.layout-choice',el=>el.value);
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
+    const press=key=>page.keyboard.press(key);
+    const read=async(selector,kind,field)=>{
+        await page.waitForFunction((q,prefix)=>{const rows=[...document.querySelectorAll(q)];
+            return rows.length===3 && rows.every(el=>el.textContent.includes(prefix));},
+            {timeout:15000},selector,prefix+kind);
+        const labels=await page.$$eval(selector,(rows,part)=>Object.fromEntries(rows.map(el=>[
+            el.innerText.match(/QA3874-(?:Add|Hold)([ABC])/)[1],el.querySelector(part).textContent
+        ])),field);
+        console.log('History labels',kind,JSON.stringify(labels));
+        return labels;
+    };
+    const checked=new Set(),responses=[];
+    const inspect=response=>{
+        const url=new URL(response.url());
+        const receipt=url.pathname==='/sales' && url.searchParams.get('receipt_picker')==='true';
+        const held=url.pathname==='/sales/getLatestSales' && url.searchParams.get('type')==='hold';
+        if(!receipt && !held)return;
+        responses.push(response.json().then(result=>{
+            const rows=receipt?result.data.list:result.data?JSON.parse(result.data):[];
+            for(const row of rows.filter(r=>r.sales_id?.startsWith(prefix))){
+                const linked=row.sales_id.endsWith('A');
+                const fields=['customer_id','customer_phone','customer_email','customer_address'];
+                if(fields.some(key=>Object.hasOwn(row,key)) || JSON.stringify(row).includes(String(customer)) ||
+                    JSON.stringify(row).includes('2025550189') || row.customer_linked!==(linked?true:undefined))
+                    return false;
+                if(linked)checked.add(receipt?'receipt':url.searchParams.has('holdId')?'preview':'parked');
+            }
+            return true;
+        }).catch(()=>false));
+    };
+    page.on('response',inspect);
+    try{
+        await sales.insertMany(records);
+        await page.setViewport({width:1366,height:768});
+        await page.select('.layout-choice','keyboard');
+        const expected=await page.$eval('.customer-label',el=>el.textContent.trim());
+        const guest=await page.$eval('#choose-customer',el=>el.textContent.trim());
+        await page.click('.kb-extra summary');
+        await wait('#browse-receipts');
+        await page.click('#browse-receipts');
+        const receipt='#receipt-picker input[name=number]';
+        await wait(receipt);
+        await page.type(receipt,prefix);
+        await press('Enter');
+        const receiptLabels=await read('#receipt-picker li > button','Add','bdi:nth-child(3)');
+        await snap('keyboard-list');
+        await press('Escape');
+        await page.waitForSelector('#receipt-picker',{hidden:true,timeout:5000});
+        await page.click('#parked');
+        await wait('#parked-list input');
+        await page.type('#parked-list input',prefix);
+        const row='#parked-list .parked-entry > button:first-child';
+        const heldLabels=await read(row,'Hold','bdi');
+        await snap('grid-list');
+        const linked=await page.evaluateHandle(sel=>[...document.querySelectorAll(sel)]
+            .find(el=>el.innerText.includes('QA3874-HoldA')),row);
+        assert.equal(await linked.asElement().evaluate(el=>el.getAttribute('aria-haspopup')),'dialog');
+        await linked.asElement().click();
+        await wait('#resume-hold[open] #held-customer');
+        const buyer=await page.$eval('#held-customer',el=>el.textContent);
+        console.log('Hold preview label',buyer);
+        await snap('review');
+        for(const labels of [receiptLabels,heldLabels])assert.deepEqual(labels,{A:expected,B:guest,C:'Willow'});
+        assert.ok(buyer.includes(expected)&&!buyer.includes(guest));
+        for(const value of [JSON.stringify(receiptLabels),JSON.stringify(heldLabels),buyer]){
+            assert.ok(!value.includes('0189')&&!value.includes(String(customer)));
+        }
+        assert.ok((await Promise.all(responses)).every(Boolean));
+        assert.deepEqual([...checked].sort(),['parked','preview','receipt']);
+        console.log('Receipt and hold customer classification and minimized responses passed');
+    }finally{
+        page.off('response',inspect);
+        if(desktop){
+            await page.evaluate(()=>document.querySelectorAll('dialog[open]').forEach(el=>el.close()));
+            await page.select('.layout-choice',initial);
+            for(const row of records){
+                assert.deepEqual(await sales.findOne({_id:row._id}),row);
+                assert.equal((await sales.deleteOne(row)).deletedCount,1);
+            }
+            assert.equal(await sales.countDocuments({...scope,sales_id:/^QA3874-/}),0);
+            console.log('Only unchanged synthetic history fixtures removed');
+        }
+    }
+};

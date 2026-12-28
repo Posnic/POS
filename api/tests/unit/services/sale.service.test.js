@@ -3152,6 +3152,25 @@ describe('SalesService', () => {
   // ── getLatestSales ────────────────────────────────────────────────────────
 
   describe('getLatestSales', () => {
+    test('parked pages and review distinguish an unnamed customer without sharing contact data', async () => {
+      const options = { branchId: BRANCH_ID, licenseId: LICENSE_ID, holdOnly: true };
+      salesRepository.aggregate.mockResolvedValue([
+        { customer_id: BRANCH_ID, customer_phone: 'private', customer_name: '  ' },
+        { customer_id: null, customer_name: '' },
+        { customer_id: BRANCH_ID, customer_name: 'Willow' },
+      ]);
+      for (const query of [{ holdBefore: '' }, { holdId: String(BRANCH_ID) }]) {
+        const [linked, guest, named] = await salesService.getLatestSales({ ...options, ...query });
+        expect(linked.customer_linked).toBe(true);
+        expect(linked).not.toHaveProperty('customer_id');
+        expect(linked).not.toHaveProperty('customer_phone');
+        expect(guest).not.toHaveProperty('customer_linked');
+        expect(named).not.toHaveProperty('customer_linked');
+      }
+      const [recent] = await salesService.getLatestSales(options);
+      expect(recent).not.toHaveProperty('customer_linked');
+    });
+
     test.each([
       [{ currencyCode: 'KWD', currencyDigits: 3 }, 'KWD', 3],
       [{ currency_code: 'JPY' }, 'JPY', 0],

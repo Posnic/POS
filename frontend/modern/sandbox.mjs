@@ -1,3 +1,4 @@
+import { historyCustomer } from './customer.mjs';
 import { availableTables } from './available-tables.mjs';
 import { tableOrders } from './table-orders.mjs';
 import { language, direction, checkoutText } from './language.mjs';
@@ -474,7 +475,7 @@ async function start(client) {
                     sale.items.some(item=>!item.item_name || !Number.isFinite(item.item_quantity))){
                     throw Error('Invalid parked sale');
                 }
-                return {id,number:sale.sales_id,customer:sale.customer_name || t('lang_walk_in_customer','Walk-in customer'),
+                return {id,number:sale.sales_id,customer:historyCustomer(sale,t),
                     cashRevision:sale.items.length>0 && sale.cashReview?.currency===session.currency &&
                         sale.cashReview.digits===session.digits?sale.cashReview.revision:null,
                     currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits,

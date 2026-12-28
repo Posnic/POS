@@ -36,9 +36,18 @@ function criteria(query, branch, zone) {
   return clauses;
 }
 
+// History needs to distinguish an unnamed linked customer from a guest.
+// Do not add identifiers or contact details to these sales-only responses.
+function customerLink({ customer_name, customer_id }) {
+  return !String(customer_name || '').trim() && /^[a-f0-9]{24}$/i.test(String(customer_id || ''))
+    ? { customer_linked: true }
+    : {};
+}
+
 function row({
   _id,
   sales_id,
+  customer_id,
   customer_name,
   date,
   sales_total,
@@ -54,6 +63,7 @@ function row({
     _id,
     sales_id,
     customer_name,
+    ...customerLink({ customer_name, customer_id }),
     date,
     sales_total,
     ...(['FullReturn', 'PartialReturn'].includes(sale_process)
@@ -73,4 +83,4 @@ function lines(sale) {
   }));
 }
 
-module.exports = { criteria, row, lines };
+module.exports = { criteria, row, lines, customerLink };

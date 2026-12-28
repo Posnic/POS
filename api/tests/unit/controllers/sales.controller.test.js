@@ -940,6 +940,20 @@ describe('SalesController', () => {
       expect(data.list[0]).not.toHaveProperty('items');
     });
 
+    test('receipt picker exposes only a link indicator for a customer without a name', async () => {
+      require('../../../src/services/sales-history-summary').mockResolvedValue({ count: 1, currencies: [] });
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      salesService.listSales.mockResolvedValue({
+        results: [{ _id: VALID_ID, customer_id: VALID_BRANCH, customer_name: '', customer_phone: 'private' }],
+      });
+      const res = mockRes();
+      await ctrl.getAll(mockReq({ query: pickerQuery }), res, mockNext());
+      const [row] = res.json.mock.calls[0][0].data.list;
+      expect(row.customer_linked).toBe(true);
+      expect(row).not.toHaveProperty('customer_id');
+      expect(row).not.toHaveProperty('customer_phone');
+    });
+
     test('receipt picker rejects missing shift context and a reprint grant withdrawn during lookup', async () => {
       salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
       const shift = mockRes();

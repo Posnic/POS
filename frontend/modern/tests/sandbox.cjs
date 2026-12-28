@@ -792,6 +792,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--history-customer')){
+            await require('./history-customer.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--phone-customer')){
             await require('./phone-customer.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
             assert.deepEqual(errors,[]);

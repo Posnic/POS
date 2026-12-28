@@ -2,6 +2,14 @@ import { customerLabels } from './layout.labels.mjs';
 
 const optionalFields = ['phone','email','date_of_birth','address','city'];
 
+// Keep the historical name when present. A link with no name is still
+// distinct from a walk-in. No live customer lookup is needed here.
+export function historyCustomer(record,t) {
+    const name=String(record.customer_name || '').trim();
+    if (name && name!=='Walk-In-Customer') return name;
+    return record.customer_linked===true ? t('lang_customer','Customer') : t('lang_walk_in_customer','Walk-in');
+}
+
 export function fieldsForCheckout(fields) {
     const result = [{key:'name',required:true}];
     for (const key of optionalFields) {

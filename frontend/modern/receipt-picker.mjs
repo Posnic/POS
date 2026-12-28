@@ -1,3 +1,4 @@
+import { historyCustomer } from './customer.mjs';
 export function receiptAmount(locale,policy,value,digits=2){
     const places=policy.currencyDigits??digits;
     if(!policy.currencyCode)return (policy.currencySymbol?policy.currencySymbol+' ':'')+
@@ -105,7 +106,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                     button.append(state);
                 }
                 total.textContent=amount(sale,sale.sales_total);
-                name.textContent=sale.customer_name;
+                name.textContent=historyCustomer(sale,t);
                 when.textContent=sale.date?date.format(new Date(sale.date)):'—';
                 if(restore===sale._id)button.dataset.restore='true';
                 if(open)button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id},sale.order_revision);
@@ -127,7 +128,7 @@ export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipt
                             const record=fresh.list[0];
                             // A changed or withdrawn sale needs a fresh list and totals.
                             // Retrying its old revision would never succeed.
-                            if(!record || ['_id','sales_id','customer_name','date','order_revision','sales_total',
+                            if(!record || ['_id','sales_id','customer_name','customer_linked','date','order_revision','sales_total',
                                 'sale_process','items_return_total','currencyCode','currencyDigits','currencySymbol']
                                 .some(key=>record[key]!==sale[key])){
                                 const restoreFocus=document.activeElement===button;
