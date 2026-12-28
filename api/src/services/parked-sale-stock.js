@@ -3,6 +3,22 @@ const { ObjectId } = require('mongodb');
 const StockLogs = require('../repositories/stock-log.repository');
 const outbox = require('../sync/outbox');
 
+// An explicit outlet list takes precedence over any legacy branch field.
+// Keep the access condition separate from the stock availability alternatives.
+function itemScope({ license, branch_id }) {
+  return {
+    license,
+    $and: [
+      {
+        $or: [
+          { 'branch_access.branch_id': branch_id },
+          { 'branch_access.0': { $exists: false }, branch_id },
+        ],
+      },
+    ],
+  };
+}
+
 // One net delta per SKU in stock units, even if the sale uses several packs.
 async function plan(db, scope, changes, audit) {
   const quantities = new Map();
@@ -26,7 +42,7 @@ async function plan(db, scope, changes, audit) {
     const item = await db
       .collection('items')
       .findOne(
-        { ...scope, _id: new ObjectId(id) },
+        { ...itemScope(scope), _id: new ObjectId(id) },
         { projection: { track_inventory: 1, name: 1, barcode_id: 1 } }
       );
     if (!item) throw new Error('Check the outlet for the changed item.');
@@ -47,7 +63,7 @@ async function plan(db, scope, changes, audit) {
 // also fences a late reservation that never reached the item.
 async function move(db, scope, line, audit, reverse = false) {
   const items = db.collection('items');
-  const key = { ...scope, _id: line.id };
+  const key = { ...itemScope(scope), _id: line.id };
   const field = 'parked_stock.' + line.forward;
   const amount = ((reverse ? -1 : 1) * line.milli) / 1000;
   const current = '$available_quantity';
@@ -159,7 +175,7 @@ async function retire(db, scope, stock) {
     const field = 'parked_stock.' + line.forward;
     return {
       updateOne: {
-        filter: { ...scope, _id: line.id, [field]: { $exists: true } },
+        filter: { ...itemScope(scope), _id: line.id, [field]: { $exists: true } },
         update: { $unset: { [field]: '' }, $inc: { parked_stock_revision: 1 } },
       },
     };

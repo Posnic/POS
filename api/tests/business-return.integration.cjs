@@ -653,3 +653,37 @@ test('coupon returns use the receipt and reconcile across visits down to the las
   assert.equal(final.items_return.length, 2);
   assert.equal(final.coupon_pricing.paidMinor, 28000);
 });
+
+test('interrupted invoice reservation is retired only after its writer exits', {
+  skip: process.env.POSNIC_TEST_REPLICA === '1',
+}, async (t) => {
+  const service = require('../src/services/business-return-register');
+  const registers = db.collection('cashregister');
+  const sales = db.collection('sales');
+  const proto = require('mongodb').Collection.prototype;
+  const write = proto.updateOne;
+  let active;
+  const recover = (row) => service.recoverRefund(
+    { registers, sales }, row, row.refund_locks[0], BaseModel.loggedUser, 'Review invoice'
+  );
+  t.mock.method(proto, 'updateOne', async function (filter, update, ...args) {
+    if (this.collectionName === 'sales' && update.$push?.return_refund_transactions) {
+      active = await recover(await registers.findOne({ 'refund_locks.invoice_id': filter._id }));
+      throw new Error('Injected stop before invoice write');
+    }
+    return write.call(this, filter, update, ...args);
+  });
+  const f = await returned({ registerMode: 'valid', expectFailure: true });
+  assert.equal(active, false);
+  const where = { _id: new ObjectId(f.registerId) };
+  const row = await registers.findOne(where);
+  assert.equal(row.refund_locks.length, 1);
+  assert.equal(await recover(row), true);
+  assert.equal(await recover(row), false);
+  const saved = await registers.findOne(where);
+  assert.equal(saved.refund_locks.length, 0);
+  assert.equal(saved.refund_postings?.length || 0, 0);
+  assert.equal(saved.refund_cancellations.length, 1);
+  assert.equal(saved.refund_cancellations[0].recovery_reason, 'Review invoice');
+  assert.equal(f.stored.items_return.length, 0);
+});

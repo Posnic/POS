@@ -1168,7 +1168,7 @@ class RegisterRepository {
             status: false,
             statusCode: 409,
             message: recovered
-              ? 'Refund posted. Refresh the register and review the count before closing.'
+              ? 'Refund status updated. Refresh the register and review the count before closing.'
               : 'Check pending refunds before closing this register.',
           };
         }
