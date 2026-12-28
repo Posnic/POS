@@ -10,7 +10,7 @@ const dataSharing = require('../services/data-sharing');
 // The transaction controller derives this from the ledger. Contact edits and
 // imports must not replace it with a stale copy or individual dotted fields.
 function contactData(input) {
-  return Object.fromEntries(Object.entries(input).filter(([key]) => key.split('.')[0] !== 'wallet_history'));
+  return Object.fromEntries(Object.entries(input).filter(([key]) => !['wallet_history', 'creditLimit', 'creditLimitUnit', 'limitReview'].includes(key.split('.')[0])));
 }
 
 /**

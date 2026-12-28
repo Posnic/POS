@@ -24,6 +24,14 @@ function walletHandler(customerField, write) {
   ));
 }
 
+// Expose only a permission-checked review, never the raw approval record.
+function contactView(row) {
+  if (!row || typeof row !== 'object') return row;
+  const visible = { ...row };
+  for (const key of ['creditLimitUnit', 'creditLimit', 'limitReview', 'savedLimit']) delete visible[key];
+  return visible;
+}
+
 // The customer partial_balance flag grants credit. Only receipts and
 // outstanding ledger entries establish a debt. Query one visible page at a time.
 async function withDues(req, rows) {
@@ -177,7 +185,7 @@ class CustomerController extends BaseController {
     if (result.status) {
       // Format response to match frontend expectations
       const responseData = {
-        list: await withDues(req, result.data.data || []),
+        list: (await withDues(req, result.data.data || [])).map(contactView),
         total: result.data.total || 0,
         per_page: result.data.limit || limit,
         current_page: result.data.page || page,
@@ -210,13 +218,17 @@ class CustomerController extends BaseController {
     if (result.status) {
       const [customer] = await withDues(req, [result.data]);
       if (req.query?.includeDues === '1') {
+        const Credit = require('../services/credit.service');
+        const branch = req.tenantContext?.branchId || req.session?.selectedBranchId ||
+          req.session?.branch_id || req.user?.branch_id || req.user?.branch?._id;
+        const limit = await new Credit().customerLimitReview(customer, branch, req.user, { includeSaved: true });
         return this.sendResponse(res, {
-          ...customer,
+          ...contactView(customer), limitReview: limit?.saved ? null : limit, savedLimit: limit?.saved ? limit : null,
           can_view_sales_report: this.checkPermission('report', 'read', req.user),
           can_view_recent_sales: this.checkPermission('sales', 'read', req.user),
         }, result.message, 200);
       }
-      return this.sendResponse(res, customer, result.message, 200);
+      return this.sendResponse(res, contactView(customer), result.message, 200);
     } else {
       return this.sendError(res, result.message, 404, null);
     }
@@ -453,7 +465,7 @@ class CustomerController extends BaseController {
     const result = await this.service.updateCustomer(id, updateData);
 
     if (result.status) {
-      return this.sendResponse(res, result.data, result.message, 200);
+      return this.sendResponse(res, contactView(result.data), result.message, 200);
     } else {
       return this.sendError(res, result.message, 400, null);
     }

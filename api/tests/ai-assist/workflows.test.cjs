@@ -11,6 +11,9 @@ let owner,cashier;
 const secret=crypto.randomBytes(32).toString('hex'),nativeFetch=global.fetch;
 let mongo,server,db,url,cloud,token,staffToken,subscriptionState;
 const scope={license,branch_id:branch};
+function testCreditLimit(amount) {
+  return {creditLimit:amount,creditLimitUnit:{amount,currencyCode:'INR',currencyDigits:2}};
+}
 const assistant='/api/ask-posnic/';
 
 before(async()=>{
@@ -137,6 +140,7 @@ before(async()=>{
   app.use('/api/mobile/v1',require('../../src/routes/mobile-pos.routes'));
   app.use('/api/items',require('../../src/routes/items.routes'));
   app.use('/api/customers',require('../../src/routes/customers.routes'));
+  app.use('/api/credit',require('../../src/routes/credit.routes'));
   app.use('/api/expenses',require('../../src/routes/expenses.routes'));
   app.use('/api/categories',require('../../src/routes/categories.routes'));
   app.use('/api/suppliers',require('../../src/routes/suppliers.routes'));
@@ -39727,7 +39731,7 @@ test('confirmation checks the actual quotation before reporting success or permi
 test('quote funnel follows native draft, issue, partial cash and final settlement without duplicate sales',async t=>{
   const quotes=db.collection('quotes'),invoices=db.collection('invoices'),sales=db.collection('sales');
   const sku=await item('QFUN',{available_quantity:10});
-  const name='Funnel buyer',customer=(await db.collection('customers').insertOne({...scope,name,creditLimit:1000})).insertedId;
+  const name='Funnel buyer',customer=(await db.collection('customers').insertOne({...scope,name,...testCreditLimit(1000)})).insertedId;
   const create='Create a quotation for customer Funnel buyer with 2 x QFUN';
   const proposal=await ask(create);
   assert.ok(proposal.sale_review,proposal.answer);
@@ -40182,7 +40186,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback','
   const prior=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,module_credit_enable:true}},{upsert:true});
   t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
   const product=await item('TABTEST',{negative_stock:false});
-  const customer=(await customers.insertOne({...scope,name:'Tab buyer',creditLimit:150})).insertedId;
+  const customer=(await customers.insertOne({...scope,name:'Tab buyer',...testCreditLimit(150)})).insertedId;
   t.after(()=>customers.deleteOne({_id:customer}));
   await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
   await db.collection('branches').updateOne({_id:branch},{$set:{register:[],cash_register_enable:false,roundOff:false,currency:'INR'}});
@@ -40211,7 +40215,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback','
     if(calls===2 && ['limit','ledger'].includes(stage)){
       during=await inspect();
       if(stage==='ledger')throw Error('Isolated ledger interruption');
-      await customers.updateOne({_id:customer},{$set:{creditLimit:40}});
+      await customers.updateOne({_id:customer},{$set:{...testCreditLimit(40)}});
     }
     const value=await limit.apply(this,args);
     if(calls===1 && stage==='pricing'){during=await inspect();await disable();}
@@ -40223,7 +40227,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback','
     if(['reservation','role','rollback','late limit','late ledger'].includes(stage)){
       during=await inspect();
       if(stage==='role')await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
-      else if(stage==='late limit')await customers.updateOne({_id:customer},{$set:{creditLimit:40}});
+      else if(stage==='late limit')await customers.updateOne({_id:customer},{$set:{...testCreditLimit(40)}});
       else if(stage!=='late ledger')await disable();
     }
     return result;
@@ -40256,7 +40260,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback','
   assert.deepEqual(after,before);
   await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
   await flags.updateOne(scope,{$set:{module_credit_enable:true}});
-  await customers.updateOne({_id:customer},{$set:{creditLimit:150}});
+  await customers.updateOne({_id:customer},{$set:{...testCreditLimit(150)}});
   const saved=await post(route+'/confirm');
   const posted=await inspect();
   const retry=await post(route+'/confirm');
@@ -40276,7 +40280,7 @@ async function creditCheckoutPair(t,mode){
   const prior=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,module_credit_enable:true}},{upsert:true});
   t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
   const product=await item('ONACCOUNT',{negative_stock:false});
-  const customer=(await customers.insertOne({...scope,name:'Credit buyer',creditLimit:150})).insertedId;
+  const customer=(await customers.insertOne({...scope,name:'Credit buyer',...testCreditLimit(150)})).insertedId;
   t.after(()=>customers.deleteOne({_id:customer}));
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':true}});
   await db.collection('branches').updateOne({_id:branch},{$set:{register:[],cash_register_enable:false,roundOff:false,currency:'INR'}});
@@ -40346,7 +40350,7 @@ for(const mode of ['sequential','parallel','native'])test('credit checkout share
   assert.equal(after.receipts[0].payment_pending,100);
   assert.deepEqual([after.stock,after.logs,after.payments],[8,1,0]);
   assert.deepEqual(replay,after);
-  await customers.updateOne({_id:customer},{$set:{creditLimit:200}});
+  await customers.updateOne({_id:customer},{$set:{...testCreditLimit(200)}});
   assert.equal((await submit(second)).status,200);
   const approved=await inspect();
   assert.equal(approved.receipts.length,2);
@@ -40415,7 +40419,7 @@ test('credit checkout recovers interrupted claims during '+fault,async t=>{
     hook.mock.restore();
     if(fault!=='posting'){
       // Restore the exact persisted claim as it would remain after process loss.
-      await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:200}});
+      await db.collection('customers').updateOne({_id:customer},{$set:{...testCreditLimit(200)}});
       proof.raisedLimit=200;
       original.started=new Date(0);
       if(fault==='legacy')delete original.phase;
@@ -40498,7 +40502,7 @@ test('credit checkout reservation recovery handles '+fault,async t=>{
     await claims.updateOne(key,{$set:{started:new Date(Date.now()-121000)}});
     if(fault==='missing')await items.updateOne(where,{$unset:{stock_deduction_proofs:''}});
     if(fault==='overlap')await items.updateOne(where,{$inc:{available_quantity:-3}});
-    if(fault==='changed balance')await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:50}});
+    if(fault==='changed balance')await db.collection('customers').updateOne({_id:customer},{$set:{...testCreditLimit(50)}});
     const eligible=await send(status);
     const prior=await inspect();
     const proof={question,lines,fault,before,stopped,eligible,prior};
@@ -40545,7 +40549,7 @@ test('credit checkout reservation recovery handles '+fault,async t=>{
         proof.restored=await inspect();
         assert.equal(retry.status,400);
         assert.deepEqual(proof.restored,before);
-        await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:150}});
+        await db.collection('customers').updateOne({_id:customer},{$set:{...testCreditLimit(150)}});
         retry=proof.approved=await send(first);
       }
       assert.equal(retry.status,200,JSON.stringify(retry));
@@ -40763,7 +40767,7 @@ test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
     if(stage==='checking')assert.equal(after.phase,null);
     if(stage==='posted'){
       assert.equal(immediate.duplicate,true);
-      await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:200}});
+      await db.collection('customers').updateOne({_id:customer},{$set:{...testCreditLimit(200)}});
       proof.other=await restart.send(second);
       assert.equal(proof.other.status,200);
       proof.final=await snapshot();
@@ -40856,10 +40860,40 @@ test('credit review retries only a verified interrupted '+(reserved?'reservation
   }finally{resume();}
 });
 
+test('review customer credit limit from an authorised branch before changing its currency',async t=>{
+  const branches=db.collection('branches'),customers=db.collection('customers');
+  const old=await branches.findOne({_id:branch});
+  const customer=(await customers.insertOne({...scope,name:'Review buyer',creditLimit:500})).insertedId;
+  t.after(async()=>{
+    await branches.replaceOne({_id:branch},old);
+    await customers.deleteOne({_id:customer});
+  });
+  await branches.updateOne({_id:branch},{$set:{module_credit_enable:true,currency:'INR',currencyCode:'INR',currencyDigits:2}});
+  const detail='/api/customers/'+customer+'?includeDues=1';
+  const endpoint='/api/credit/customer-limit/'+customer;
+  const reviewed=(await call(detail)).limitReview;
+  assert.equal(reviewed.previous,500);
+  assert.equal(reviewed.code,'INR');
+  assert.equal((await call(detail,{bearer:staffToken})).limitReview,null);
+  const body={reviewed,amount:'275.25'};
+  await call(endpoint,{method:'PUT',body,bearer:staffToken,status:403});
+  assert.equal((await customers.findOne({_id:customer})).creditLimit,500);
+  const saved=await call(endpoint,{method:'PUT',body});
+  assert.equal(saved.amount,275.25);
+  const reopened=await call(detail);
+  assert.equal(reopened.limitReview,null);
+  assert.deepEqual(reopened.savedLimit,{saved:true,amount:275.25,code:'INR',digits:2});
+  const restricted=await call(detail,{bearer:staffToken});
+  assert.equal(restricted.savedLimit,null);
+  assert.equal(restricted.creditLimitUnit,undefined);
+  assert.equal(restricted.creditLimit,undefined);
+  await call(endpoint,{method:'PUT',body,status:409});
+});
+
 test('credit checkout counts partial payments once alongside unpaid receipts and independent ledger balances',async t=>{
   const product=await item('PARTTAB',{negative_stock:false});
   const customers=db.collection('customers');
-  const customer=(await customers.insertOne({...scope,name:'Partial buyer',creditLimit:150})).insertedId;
+  const customer=(await customers.insertOne({...scope,name:'Partial buyer',...testCreditLimit(150)})).insertedId;
   t.after(()=>customers.deleteOne({_id:customer}));
   const base={customer_id:String(customer),customer_name:'Partial buyer',payment_mode:'Cash',sales_total:100,
     items:[{item_id:String(product),item_name:'Drink PARTTAB',item_quantity:2,item_price_total:50}]};
@@ -40882,12 +40916,12 @@ test('credit checkout counts partial payments once alongside unpaid receipts and
   const sample={...excluded[0],sale_process:'Add'};
   await sales.insertMany([...excluded,{...sample,training:true},{...sample,deleted:true},{...sample,status:'cancelled'},
     {...sample,license:new ObjectId()},{...sample,customer_id:new ObjectId()}]);
-  await ledger.insertOne({...scope,customer_id:customer,pending:11});
+  await ledger.insertOne({...scope,customer_id:customer,pending:11,currencyCode:'INR',currencyDigits:2});
   const before=await state();
   const denied=await buy(second,400);
   assert.match(denied.message,/outstanding 51/);
   assert.deepEqual(await state(),before);
-  await customers.updateOne({_id:customer},{$set:{creditLimit:151}});
+  await customers.updateOne({_id:customer},{$set:{...testCreditLimit(151)}});
   await buy(second,200);
   const booked=await state();
   assert.equal(booked.stock,6);
@@ -40902,7 +40936,7 @@ test('credit checkout counts partial payments once alongside unpaid receipts and
 
 test('credit checkout waits for a verified limit before booking stock and customer debt',async t=>{
   const product=await item('CREDIT-LIMIT');
-  const customer=await db.collection('customers').insertOne({...scope,name:'Credit Buyer',creditLimit:40});
+  const customer=await db.collection('customers').insertOne({...scope,name:'Credit Buyer',...testCreditLimit(40)});
   const payload={billing_transaction_id:crypto.randomUUID(),customer_id:String(customer.insertedId),
     customer_name:'Credit Buyer',payment_mode:'Cash',unpaid:'true',sales_total:50,
     items:[{item_id:String(product),item_name:'Drink CREDIT-LIMIT',item_quantity:1,item_price_total:50}]};
@@ -40913,7 +40947,7 @@ test('credit checkout waits for a verified limit before booking stock and custom
   });
   await submit(400);
   assert.deepEqual(await state(),{bills:[],stock:10});
-  await db.collection('customers').updateOne({_id:customer.insertedId},{$set:{creditLimit:100}});
+  await db.collection('customers').updateOne({_id:customer.insertedId},{$set:{...testCreditLimit(100)}});
   const credit=t.mock.method(require('../../src/services/credit.service').prototype,'checkCreditLimit',
     async()=>{throw new Error('Test credit ledger unavailable');});
   await submit(503);
@@ -40934,7 +40968,7 @@ test('credit checkout waits for a verified limit before booking stock and custom
 
 test('selected customer credit sale books one unpaid receipt and preserves the named debtor',async()=>{
   const product=await item('KHATA');
-  const customer=(await db.collection('customers').insertOne({...scope,name:'Ravi Credit',creditLimit:150})).insertedId;
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Ravi Credit',...testCreditLimit(150)})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{register:[],roundOff:false,currency:'INR'}});
   const other=(await db.collection('customers').insertOne({...scope,branch_id:otherBranch,name:'Other buyer'})).insertedId;
   const foreign=await post('ask',{question:'Start a credit sale for this customer.',customer_context:String(other)});
@@ -40948,10 +40982,10 @@ test('selected customer credit sale books one unpaid receipt and preserves the n
   assert.equal(review.receipt_summary.total,100);
   const confirm=(body={},status=200)=>post('cash-sales/'+review.cash_review+'/confirm',body,{status});
   await confirm({cash_received:100},400);
-  await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:50}});
+  await db.collection('customers').updateOne({_id:customer},{$set:{...testCreditLimit(50)}});
   await confirm({},400);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
-  await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:150}});
+  await db.collection('customers').updateOne({_id:customer},{$set:{...testCreditLimit(150)}});
   const saved=await confirm();
   assert.equal((await confirm()).duplicate,true);
   const bills=await db.collection('sales').find(scope).toArray();
@@ -40966,7 +41000,7 @@ test('selected customer credit sale books one unpaid receipt and preserves the n
   const transactions=db.collection('transaction');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});
   await db.collection('customers').updateOne({_id:customer},{$set:{balance:150}});
-  await transactions.insertOne({...scope,customer_id:customer,type:'in',amount:150});
+  const deposit=await transactions.insertOne({...scope,customer_id:customer,type:'in',amount:150});
   const snapshot=async()=>({
     sale:await db.collection('sales').findOne({...scope,_id:sale},{projection:{sales_total:1,sales_id:1,payment_status:1,payment_pending:1,partial_balance:1,wallet_amount:1}}),
     balance:(await db.collection('customers').findOne({_id:customer})).balance,
@@ -40975,8 +41009,16 @@ test('selected customer credit sale books one unpaid receipt and preserves the n
   });
   const before=await snapshot();
   assert.equal(before.debits.length,0);
-  const pay=(paidamount,status=200)=>call('/api/sales/salesPaymentClose',{method:'POST',status,body:{
+  const pay=(paidamount,status=200)=>call('/api/sales/salesPaymentClose',{method:'POST',status,envelope:true,body:{
     id:String(customer),sales:[{id:String(sale),amount:100,paidamount}]
+  }});
+  // No historical currency means no settlement. Supply the known fixture
+  // currency before independently testing an inconsistent receipt.
+  const held=await pay(0,409);
+  assert.equal(held.code,'WALLET_UNIT_CONFLICT');
+  assert.deepEqual(await snapshot(),before);
+  await transactions.updateOne({_id:deposit.insertedId},{$set:{
+    wallet_unit_v1:true,currencyCode:'INR',currencyDigits:2,currencySymbol:'₹'
   }});
   // Reproduce an older inconsistent credit receipt and reject even if
   // the caller echoes the inflated amount. Restore only the isolated fixture.

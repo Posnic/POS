@@ -62,6 +62,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     const branches=db.collection('branches'),customers=db.collection('customers'),sales=db.collection('sales');
     assert.equal(await customers.countDocuments({name}),0);
     const branch={branch_name:'Test Bakery'};
+    const {currencyCode,currencyDigits}=require('../../../api/src/utils/currency').counterPolicy(await branches.findOne(branch));
     const enabled=async value=>assert.equal((await branches.updateOne(branch,{$set:{module_credit_enable:value}})).matchedCount,1);
     const hidden=async()=>assert.equal(await page.$eval('#pay-later',e=>e.hidden),true);
     await enabled(true);
@@ -76,7 +77,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
     if(shiftId || process.argv.includes('--shift-roundtrip'))
         assert.ok(await page.$eval('#take-payment',el=>el.hidden && el.disabled));
     await enabled(true);
-    await customers.updateOne({name},{$set:{creditLimit:10}});
+    await customers.updateOne({name},{$set:{creditLimit:10,creditLimitUnit:{amount:10,currencyCode,currencyDigits}}});
     await scan();await review();await later();
     assert.ok(await page.$eval('#confirm',e=>e.disabled));
     await type('0');await press('Enter');await wait('#confirm:focus');
@@ -135,7 +136,7 @@ module.exports=async function creditSale(page,db,{product='Cro',name='Willow Boo
         assert.deepEqual(await sales.findOne({_id:first._id}),first);
         await press('F2');
     }
-    await customers.updateOne({name},{$set:{creditLimit:45}});
+    await customers.updateOne({name},{$set:{creditLimit:45,creditLimitUnit:{amount:45,currencyCode,currencyDigits}}});
     const nextSale=async()=>{
         await scan();
         await page.keyboard.down('Alt');

@@ -50,7 +50,74 @@ function policyAmount(value, outlet) {
   return amount;
 }
 
+function customerLimitMatches(customer, outlet) {
+  const unit = customer.creditLimitUnit;
+  return !!unit && policyMatches(unit, outlet) && unit.amount === customer.creditLimit;
+}
+
+function customerLimitError() {
+  return Object.assign(new Error('Ask the owner to review the credit limit on the customer record.'),
+    { code: 'CUSTOMER_LIMIT_REVIEW' });
+}
+
 class CreditService {
+  // Only the owning outlet can replace an existing, unverified override.
+  // Keep this separate from ordinary contact updates and sales.
+  static canReviewLimit(user) {
+    const { isShopAdmin, canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
+    return isShopAdmin(user) && canSeeFinancials(user) &&
+      moduleAccessAllowed(user, 'customer', 'read') && moduleAccessAllowed(user, 'customer', 'write') &&
+      moduleAccessAllowed(user, 'branch', 'write') && user.access?.customers?.write !== false &&
+      user.access?.customers?.read !== false && require('./loyalty-checkout').localCounterPoints();
+  }
+
+  async customerLimitReview(customer, branchId, user, { includeSaved = false } = {}) {
+    if (!(customer?.creditLimit > 0) || !branchId || String(customer.branch_id) !== String(branchId) ||
+        !CreditService.canReviewLimit(user)) return null;
+    const db = await BaseModel.getDb();
+    const branches = db.collection('branches');
+    const branch = await branches.findOne({ license: BaseModel.license, _id: oid(branchId),
+      module_credit_enable: true, is_deleted: { $ne: true } }, { projection: { branch_name: 1 } });
+    if (!branch) return null;
+    const outlet = await require('../helpers/customer-wallet').walletCurrency(branches, branchId, BaseModel.license);
+    if (!outlet?.currencyCode) return null;
+    if (customerLimitMatches(customer, outlet)) {
+      return includeSaved ? { saved: true, amount: customer.creditLimit, code: outlet.currencyCode,
+        digits: outlet.currencyDigits } : null;
+    }
+    return { customer: String(customer._id), branch: String(branchId), branchName: branch.branch_name || '',
+      code: outlet.currencyCode, digits: outlet.currencyDigits,
+      revision: customer.creditLimitUnit?.revision ?? null, previous: Number(customer.creditLimit),
+      previousCode: customer.creditLimitUnit?.currencyCode || '' };
+  }
+
+  async replaceCustomerLimit(customerId, branchId, user, data) {
+    if (!CreditService.canReviewLimit(user) || !ObjectId.isValid(customerId) ||
+        !ObjectId.isValid(String(user._id)) || !branchId) throw customerLimitError();
+    const db = await BaseModel.getDb();
+    const customers = db.collection('customers');
+    const key = { _id: oid(customerId), branch_id: oid(branchId), license: BaseModel.license,
+      is_deleted: { $ne: true } };
+    const customer = await customers.findOne(key);
+    const current = await this.customerLimitReview(customer, branchId, user);
+    const reviewed = data?.reviewed;
+    if (!reviewedPolicy(current, reviewed) || reviewed.customer !== current.customer ||
+        reviewed.previous !== current.previous || reviewed.previousCode !== current.previousCode)
+      throw customerLimitError();
+    const unit = { currencyCode: current.code, currencyDigits: current.digits };
+    const amount = policyAmount(data.amount, unit);
+    if (amount <= 0) throw customerLimitError();
+    const now = new Date();
+    const result = await customers.updateOne({ ...key, creditLimit: customer.creditLimit,
+      creditLimitUnit: customer.creditLimitUnit ?? null }, { $set: {
+      creditLimit: amount, creditLimitUnit: { ...unit, amount, revision: String(new ObjectId()),
+        reviewedBy: oid(user._id), reviewedAt: now, previous: current.previous, previousCode: current.previousCode },
+      updated_date: now, updated_by_id: oid(user._id),
+    } });
+    if (result.matchedCount !== 1) throw customerLimitError();
+    return { ...unit, amount };
+  }
+
   // Fully unpaid till receipts have no partial-payment ledger to post to.
   // Freeze the original basket, prices, stock and business date during collection.
   static async counterReceipt({
@@ -565,7 +632,7 @@ class CreditService {
       const batch = eligible.slice(offset, offset + batchSize);
       const contacts = await custCol.find(
         { license: BaseModel.license, _id: { $in: batch.map(row => row._id) } },
-        { projection: { name: 1, phone: 1, creditLimit: 1 } }
+        { projection: { name: 1, phone: 1, creditLimit: 1, creditLimitUnit: 1 } }
       ).toArray();
       const byId = new Map(contacts.map(cust => [key(cust._id), cust]));
       for (const row of batch) {
@@ -578,7 +645,7 @@ class CreditService {
           ...(row.currencyReview ? { currencyReview: true } :
             { currencyCode: row.currencyCode, currencyDigits: row.currencyDigits }),
           canRemind: !!cust && row.canRemind === true,
-          credit_limit: Number(cust?.creditLimit) || 0,
+          credit_limit: cust?.creditLimit > 0 && !customerLimitMatches(cust, row) ? null : Number(cust?.creditLimit) || 0,
         });
       }
     }
@@ -600,7 +667,7 @@ class CreditService {
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
     const rows = await this.balanceRows({ customerId, byCurrency: true });
     const open = rows.filter(row => row.due !== 0);
-    if (open.length || (!custLimit && limit > 0)) {
+    if (open.length || limit > 0) {
       const outlet = branchId && await require('../helpers/customer-wallet').walletCurrency(
         db.collection('branches'), branchId, BaseModel.license
       );
@@ -613,6 +680,10 @@ class CreditService {
           unit.digits !== outlet.currencyDigits || !Number.isFinite(open[0].due))) {
         return { allowed: false, code: 'CREDIT_CURRENCY_REVIEW',
           error: 'Check the currency of outstanding bills before adding credit.' };
+      }
+      if (custLimit && !customerLimitMatches(cust, outlet)) {
+        const error = customerLimitError();
+        return { allowed: false, code: error.code, error: error.message };
       }
       // Compare minor units so a three-decimal debt survives and a payment
       // exactly at the limit is not rejected by floating-point addition.

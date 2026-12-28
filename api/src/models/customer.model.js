@@ -144,6 +144,7 @@ class CustomerModel extends BaseModel {
 
       // Credit/Payment Information
       creditLimit: { type: Number, default: 0, min: 0 },
+      creditLimitUnit: { type: Object },
       currentBalance: { type: Number, default: 0 },
       paymentTerms: {
         type: String,

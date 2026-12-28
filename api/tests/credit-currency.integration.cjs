@@ -26,7 +26,7 @@ async function run() {
       assert.equal(result.outstanding, undefined);
     };
     await db.collection('branches').insertMany([home, away].map(_id => ({ _id, license, currency: 'INR' })));
-    await db.collection('customers').insertOne({ _id: customer_id, license, creditLimit: 500 });
+    await db.collection('customers').insertOne({ _id: customer_id, license, creditLimit: 500, creditLimitUnit: { amount: 500, currencyCode: 'INR', currencyDigits: 2 } });
     const sales = db.collection('sales');
     const base = { customer_id, license, branch_id: home, currencyCode: 'INR', currencyDigits: 2,
       payment_pending: 100, payment_status: 'Unpaid', sale_process: 'Add' };
@@ -51,6 +51,9 @@ async function run() {
     await held();
     await sales.updateOne({ license, branch_id: home, customer_id, status: { $exists: false } },
       { $set: { currencyCode: 'KWD', currencyDigits: 3, payment_pending: 100.001 } });
+    assert.equal((await check(400)).code, 'CUSTOMER_LIMIT_REVIEW');
+    await db.collection('customers').updateOne({ _id: customer_id }, { $set: {
+      creditLimitUnit: { amount: 500, currencyCode: 'KWD', currencyDigits: 3 } } });
     assert.equal((await check(400)).allowed, false);
     assert.equal((await check(399.999)).allowed, true);
     console.log('PASS credit currency, precision, tenant isolation, receipt and ledger reconciliation');
@@ -125,6 +128,44 @@ async function run() {
     await db.collection('credit_settings').updateOne({ branch_id: policyBranch }, { $unset: { currencyCode: 1 } });
     assert.equal((await read()).policy_review, true);
     console.log('PASS policy review, stale submissions, reminder hold, precision and explicit replacement');
+    const personal = new ObjectId();
+    const personalKey = { _id: personal, license, branch_id: policyBranch };
+    await db.collection('customers').insertOne({ ...personalKey, creditLimit: 500 });
+    const personalCheck = () => service.checkCreditLimit(personal, 200, policyBranch);
+    console.log('Unstamped customer override after outlet change', await personalCheck());
+    assert.equal((await personalCheck()).code, 'CUSTOMER_LIMIT_REVIEW');
+    const owner = { _id: new ObjectId(), usertype: 'admin' };
+    const cashier = { _id: new ObjectId(), usertype: 'cashier' };
+    const branchKey = { _id: policyBranch, license };
+    const people = db.collection('customers');
+    const review = async user => service.customerLimitReview(await people.findOne(personalKey), policyBranch, user);
+    assert.equal(await review(owner), null);
+    await db.collection('branches').updateOne(branchKey, { $set: { module_credit_enable: true } });
+    assert.equal(await review(cashier), null);
+    const reviewed = await review(owner);
+    assert.equal(reviewed.previous, 500);
+    assert.equal(reviewed.previousCode, '');
+    const replace = (amount, user = owner, branch = policyBranch) =>
+      service.replaceCustomerLimit(personal, branch, user, { reviewed, amount });
+    await assert.rejects(replace('200', cashier));
+    await assert.rejects(replace('200', { ...owner, access: { branch: { write: false } } }));
+    await assert.rejects(replace('200', owner, away));
+    await assert.rejects(replace('0'));
+    await assert.rejects(replace('1.0001'));
+    await db.collection('branches').updateOne(branchKey, { $set: { currency: 'EUR' } });
+    await assert.rejects(replace('200'));
+    await db.collection('branches').updateOne(branchKey, { $set: { currency: 'USD' } });
+    assert.equal((await people.findOne(personalKey)).creditLimit, 500);
+    const attempts = await Promise.allSettled([replace('200.001'), replace('200.001')]);
+    assert.equal(attempts.filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal(await review(owner), null);
+    assert.equal((await personalCheck()).allowed, true);
+    assert.equal((await service.checkCreditLimit(personal, 200.002, policyBranch)).allowed, false);
+    await assert.rejects(replace('201'));
+    assert.equal((await people.findOne(personalKey)).creditLimit, 200.001);
+    await db.collection('branches').updateOne(branchKey, { $set: { currencyDigits: 2 } });
+    assert.equal((await personalCheck()).code, 'CUSTOMER_LIMIT_REVIEW');
+    console.log('PASS owner-only replacement, exact precision, stale branch, concurrent attempts and currency change');
   } finally {
     await client.close();
     await server.stop();

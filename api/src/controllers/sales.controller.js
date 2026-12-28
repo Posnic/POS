@@ -649,7 +649,7 @@ class SalesController extends BaseController {
         return { blocked: true, error: 'Choose a customer available in this outlet.' };
       const ctx = this.buildLoyaltyCtx(req);
       const r = await creditService.checkCreditLimit(customerId, creditAmount, ctx.branchId);
-      if (['CREDIT_POLICY_REVIEW', 'CREDIT_CURRENCY_REVIEW'].includes(r?.code)) {
+      if (['CUSTOMER_LIMIT_REVIEW', 'CREDIT_POLICY_REVIEW', 'CREDIT_CURRENCY_REVIEW'].includes(r?.code)) {
         return { blocked: true, statusCode: 409, error: r.error, data: { code: r.code } };
       }
       if (r && !r.allowed) {
@@ -1256,6 +1256,7 @@ class SalesController extends BaseController {
             const { limit, outstanding } = creditCheck.data || {};
             const factor = require('../utils/currency').policy(context.branchSettings).factor;
             return creditRefusal(creditCheck.statusCode || 400, creditCheck.error,
+              creditCheck.data?.code === 'CUSTOMER_LIMIT_REVIEW' ? { customer_limit_review: true } :
               creditCheck.data?.code === 'CREDIT_POLICY_REVIEW' ? { credit_policy_review: true } :
               creditCheck.data?.code === 'CREDIT_CURRENCY_REVIEW' ? { credit_currency_review: true } :
               Number.isFinite(limit) && Number.isFinite(outstanding)

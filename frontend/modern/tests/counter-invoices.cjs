@@ -273,7 +273,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
     if(issueNamed){
         const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
         await db.collection('customers').insertOne({branch_id:branch._id,license:branch.license,
-            name:'River Books',is_deleted:false,phone:'5550123',creditLimit:due-1});
+            name:'River Books',is_deleted:false,phone:'5550123',creditLimit:due-1,creditLimitUnit:{amount:due-1,currencyCode:session.currency,currencyDigits:session.digits}});
         await page.click('#choose-customer');
         await wait('#customer-picker input:focus');
         await page.keyboard.sendCharacter('River Books');
@@ -432,7 +432,7 @@ async function exerciseDraft(page,db,session,snap,wait,press,api){
         console.log('STATE invoice decline',await page.$eval('#invoice-browser [role=alert]',e=>e.innerText));
         assert.match(await page.$eval('#invoice-browser [role=alert]',e=>e.innerText),/credit limit/i);
         assert.deepEqual(await counts(),before);
-        await db.collection('customers').updateOne({_id:doc.customer_id},{$set:{creditLimit:due}});
+        await db.collection('customers').updateOne({_id:doc.customer_id},{$set:{creditLimit:due,creditLimitUnit:{amount:due,currencyCode:session.currency,currencyDigits:session.digits}}});
         await activate('#invoice-retry');
         await wait('#invoice-issue');
         await page.focus('#invoice-issue');
@@ -1122,13 +1122,13 @@ async function bookSellerDraft(page,db,doc){
     await ledger.replaceOne({_id:doc._id},doc);
     const customers=db.collection('customers'), buyerKey={...scope,_id:buyer.insertedId};
     const claims=db.collection('credit_checkout_claims');
-    await customers.updateOne(buyerKey,{$set:{creditLimit:39}});
+    await customers.updateOne(buyerKey,{$set:{creditLimit:39,creditLimitUnit:{amount:39,currencyCode:doc.currencyCode,currencyDigits:doc.currencyDigits}}});
     assert.equal(await issue(review),400);
     assert.equal(await claims.countDocuments(),0);
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
     assert.deepEqual(await ledger.findOne({_id:doc._id}),doc);
-    await customers.updateOne(buyerKey,{$set:{creditLimit:40}});
+    await customers.updateOne(buyerKey,{$set:{creditLimit:40,creditLimitUnit:{amount:40,currencyCode:doc.currencyCode,currencyDigits:doc.currencyDigits}}});
     // The saved document and the submitted review agree, but the sale lines
     // still add to 40. Recalculate before assigning a sale number or stock.
     const counter=()=>db.collection('counters').findOne({kind:'sales_id'});

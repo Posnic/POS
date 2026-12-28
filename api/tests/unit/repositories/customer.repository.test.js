@@ -581,8 +581,9 @@ describe('CustomerRepository (class, extends BaseModel)', () => {
   // ── update ────────────────────────────────────────────────────────────────
 
   describe('update', () => {
-    test('contact edits cannot change the wallet history checkpoint', async () => {
-      await repository.update(FAKE_ID, { name: 'Cafe', wallet_history: {}, 'wallet_history.entries': 0 });
+    test('contact edits cannot change wallet history or reviewed credit limits', async () => {
+      await repository.update(FAKE_ID, { name: 'Cafe', wallet_history: {}, 'wallet_history.entries': 0,
+        creditLimit: 5000, creditLimitUnit: {}, 'creditLimitUnit.amount': 1, limitReview: {} });
       const patch = mockCollection.findOneAndUpdate.mock.calls[0][1].$set;
       expect(Object.keys(patch).sort()).toEqual(['name', 'updated_date']);
     });

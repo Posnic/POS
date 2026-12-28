@@ -46,6 +46,7 @@ exports.exercise = async (
         name: 'Rounding QA ' + require('node:crypto').randomUUID().slice(0, 8),
         is_deleted: false,
         creditLimit: 500,
+        creditLimitUnit: { amount: 500, currencyCode: session.currency, currencyDigits: session.digits },
         balance: 0,
         status: 'active',
       })

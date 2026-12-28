@@ -245,6 +245,49 @@ PosnicPro.customers = {
             hasher.setHash('customers');
         }
     },
+    reviewLimit: function (id, review) {
+        if (review.customer !== String(id)) return;
+        var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+        var panel = $('<details class="q-block mb-3">').insertAfter('#c_doc_stats');
+        var title = $('<summary>').text(t('lang_customer_limit_title', 'Review customer credit limit')).appendTo(panel);
+        var form = $('<form class="mt-2">').appendTo(panel);
+        var previous = $('<p class="mb-2">').text(t('lang_previous_limit', 'Previous limit') + ' ').appendTo(form);
+        $('<bdi>').text((review.previousCode || t('lang_unavailable', 'Unavailable')) + ' ' + review.previous).appendTo(previous);
+        var label = $('<label class="d-block">').text(t('lang_new_limit', 'New limit') + ' · ').appendTo(form);
+        $('<bdi>').text(review.branchName + ' (' + review.code + ')').appendTo(label);
+        var step = Math.pow(10, -review.digits).toFixed(review.digits);
+        var amount = $('<input type="number" required class="form-control mt-1" inputmode="decimal">')
+            .attr({ min: step, step: step }).appendTo(label);
+        var save = $('<button type="submit" class="btn btn-primary">').text(t('lang_save_limit', 'Save limit')).appendTo(form);
+        var status = $('<div role="status" tabindex="-1" class="mt-2">').appendTo(panel);
+        var busy = false;
+        form.on('keydown', function (e) {
+            if (e.key !== 'Escape' || busy) return;
+            e.preventDefault();
+            e.stopPropagation();
+            panel.prop('open', false);
+            title.trigger('focus');
+        });
+        form.on('submit', function (e) {
+            e.preventDefault();
+            if (busy || PosnicPro.customers._openDocId !== String(id) || !form[0].reportValidity()) return;
+            busy = true;
+            amount.add(save).prop('disabled', true);
+            function finish(res) {
+                if (!panel[0].isConnected || PosnicPro.customers._openDocId !== String(id)) return;
+                if (res && res.type === 'success' && res.data) {
+                    form.remove();
+                    title.text(t('lang_limit_saved', 'Credit limit saved'));
+                    status.text(res.data.currencyCode + ' ' + Number(res.data.amount).toFixed(res.data.currencyDigits));
+                } else {
+                    status.text(t('lang_limit_reopen', 'Reopen the customer to check the limit before trying again.'));
+                }
+                status.trigger('focus');
+            }
+            PosnicPro.put({ url: 'credit/customer-limit/' + encodeURIComponent(id),
+                data: JSON.stringify({ reviewed: review, amount: amount.val() }) }, finish, function () { finish(null); });
+        });
+    },
     renderCustomerDoc: function (d) {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };
@@ -295,6 +338,12 @@ PosnicPro.customers = {
                 + '<div id="c_doc_sales" class="text-muted" style="font-size:13px;"><lang class="lang_loading_4">Loading ...</lang></div>')
             + '</div></div>';
         $('#customers_doc').html(toolbar + strip + body);
+        if (d.limitReview) PosnicPro.customers.reviewLimit(id, d.limitReview);
+        else if (d.savedLimit) {
+            var limit = $('<div class="q-block mb-3">').text(PosnicPro.i18n.t('lang_limit_saved', 'Credit limit saved') + ' · ');
+            $('<bdi>').text(d.savedLimit.code + ' ' + d.savedLimit.amount.toFixed(d.savedLimit.digits)).appendTo(limit);
+            limit.insertAfter('#c_doc_stats');
+        }
         PosnicPro.customers.loadRecentSales(id, d);
         /* loyalty points, when the branch runs the programme */
         if (PosnicPro.loyalty && PosnicPro.loyalty.summary) {

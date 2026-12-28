@@ -93,6 +93,39 @@ test('switching customers ignores late report and receipt replies and respects h
   }
 });
 
+test('a credit limit review stays with its customer and cannot resubmit on a lost reply', t => {
+  const dom = new JSDOM('<div id="c_doc_stats"></div>', { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window, writes = [];
+  const read = file => fs.readFileSync(path.join(__dirname, '../frontend/static/script/js', file), 'utf8');
+  w.eval(read('jquery.min.js'));
+  w.PosnicPro = { i18n: { t: (_, fallback) => fallback }, put: (...args) => writes.push(args) };
+  w.eval(read('modules/js/customers.js'));
+  const view = w.PosnicPro.customers;
+  const review = { customer: 'one', branchName: 'A & B', code: 'USD', digits: 2, previous: 500 };
+  view._openDocId = 'one';
+  view.reviewLimit('one', review);
+  const $ = w.$;
+  assert.equal($('input').val(), '');
+  $('form').trigger('submit');
+  assert.equal(writes.length, 0);
+  $('input').val('25.50');
+  $('form').trigger('submit').trigger('submit');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(writes[0][0].data), { reviewed: review, amount: '25.50' });
+  view._openDocId = 'two';
+  $('details').remove();
+  view.reviewLimit('two', { ...review, customer: 'two' });
+  writes[0][1]({ type: 'success', data: { amount: 25.5, currencyCode: 'USD', currencyDigits: 2 } });
+  assert.equal($('[role=status]').text(), '');
+  $('input').val('15');
+  $('form').trigger('submit');
+  writes[1][2]();
+  assert.match($('[role=status]').text(), /Reopen/);
+  $('form').trigger('submit');
+  assert.equal(writes.length, 2);
+});
+
 function delayedWallet(t) {
   const read = file => fs.readFileSync(path.join(__dirname, '../frontend', file), 'utf8');
   const dom = new JSDOM(read('modals/customer.html'), { runScripts: 'outside-only' });

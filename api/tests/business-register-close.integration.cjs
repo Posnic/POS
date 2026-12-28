@@ -1350,6 +1350,7 @@ test('credit list batches customer details and keeps mixed receipts scoped and o
     const scope = { license: user.license, branch_id: new ObjectId(branchId) };
     const customers = Array.from({ length: 1001 }, (_, i) => ({
       ...scope, _id: new ObjectId(), name: 'Shop ' + i, phone: 'test-' + i, creditLimit: i + 10,
+      creditLimitUnit: { amount: i + 10, currencyCode: 'INR', currencyDigits: 2 },
     }));
     await db.collection('customers').insertMany(customers);
     const sales = customers.map((c, i) => ({

@@ -26,6 +26,19 @@ class CreditController extends BaseController {
     return req.user?.access?.branch?.write !== false;
   }
 
+  async replaceCustomerLimit(req, res) {
+    if (!CreditService.canReviewLimit(req.user)) return this.error(res, 'Unauthorized', 403);
+    try {
+      const result = await this.service.replaceCustomerLimit(req.params.customerId,
+        this._ctx(req).branchId, req.user, req.body);
+      return this.success(res, result, 'Customer credit limit saved');
+    } catch (error) {
+      if (['CREDIT_POLICY_REVIEW', 'CUSTOMER_LIMIT_REVIEW'].includes(error.code))
+        return this.error(res, 'Review the customer and outlet again.', 409);
+      return this.error(res, 'Customer credit limit could not be verified.', 503);
+    }
+  }
+
   /** GET /credit/settings - this branch's credit + reminder rules. */
   async getSettings(req, res) {
     try {

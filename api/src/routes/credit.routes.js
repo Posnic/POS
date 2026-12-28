@@ -15,6 +15,7 @@ router.get('/settings', bindController(creditController.getSettings));
 router.put('/settings', bindController(creditController.saveSettings));
 router.post('/settings', bindController(creditController.saveSettings));
 
+router.put('/customer-limit/:customerId', bindController(creditController.replaceCustomerLimit));
 router.get('/outstanding', bindController(creditController.outstanding));
 router.get('/check-limit', bindController(creditController.checkLimit));
 

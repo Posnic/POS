@@ -125,7 +125,7 @@ describe('CreditService settings + limit', () => {
 
   test('checkCreditLimit blocks over the customer limit, allows under', async () => {
     const customers = makeCollection([
-      { _id: new ObjectId(CUST), license: 'lic-test', name: 'Asha', creditLimit: 10000 },
+      { _id: new ObjectId(CUST), license: 'lic-test', name: 'Asha', creditLimit: 10000, creditLimitUnit: { amount: 10000, currencyCode: 'INR', currencyDigits: 2 } },
     ]);
     const txn = makeCollection([], [debt(6000)]); // outstanding 6000
     BaseModel.getDb = jest
