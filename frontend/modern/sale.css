@@ -1097,6 +1097,27 @@
 .modern-sale #resume-hold li > span { min-inline-size:0; text-align:start; }
 .modern-sale #resume-hold .held-discount { display:block; margin-block-start:3px; }
 .modern-sale #resume-hold li > bdi:last-child { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
+.modern-sale #compare-held { align-self:start; margin-block-start:6px; }
+.modern-sale #held-comparison[open] {
+    display:flex; flex-direction:column; width:min(52rem,95vw); max-block-size:92dvh;
+    overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.modern-sale #held-comparison header { display:flex; justify-content:space-between; gap:12px; padding:0 0 10px; }
+.modern-sale #held-comparison h2 { margin:0; font-size:1.1em; min-inline-size:0; }
+.modern-sale #held-comparison h2 bdi {
+    display:inline-block; max-inline-size:100%; font-size:.9em; font-weight:500; font-variant-numeric:tabular-nums;
+}
+.modern-sale #held-comparison > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:18px; overflow:auto; padding:6px; }
+.modern-sale #held-comparison h3 { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin:0; padding-block-end:8px; border-block-end:var(--edge); }
+.modern-sale #held-comparison section { display:block; padding:0; overflow:visible; min-inline-size:0; }
+.modern-sale #held-comparison section:last-child h3 { border-color:var(--theme-primary-color); }
+.modern-sale #held-comparison section > strong { display:block; margin-block:12px 4px; font-size:.94em; }
+.modern-sale #held-comparison section > bdi { white-space:pre-wrap; }
+.modern-sale #held-comparison ul { margin:0; padding:0; list-style:none; }
+.modern-sale #held-comparison li { display:flex; justify-content:space-between; gap:10px; padding-block:6px; }
+.modern-sale #held-comparison li > bdi { font-weight:600; }
+.modern-sale #held-comparison small { display:block; margin-block-start:3px; }
+.modern-sale #held-comparison .held-codes { display:flex; flex-wrap:wrap; gap:3px 9px; }
 /* Preserve native focus restoration and the scroll anchor in the underlying list. */
 .modern-sale:has(.parked-preview[open]) #parked-list { opacity: 0; }
 .modern-sale .parked-preview::backdrop { background: transparent; }

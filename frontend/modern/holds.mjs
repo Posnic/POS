@@ -399,6 +399,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         <h2 id="resume-title">Resume sale</h2><p id="held-customer"></p>
         <small id="held-time" hidden></small>
         <p id="held-note" hidden><strong></strong> <bdi></bdi></p>
+        <button id="compare-held" type="button" aria-haspopup="dialog" hidden></button>
         <ul></ul><button id="adjust-held">Change quantities</button>
         <form id="held-quantities" hidden><div></div>
         <footer><button type="button" id="cancel-held-edit">Cancel</button>
@@ -464,7 +465,107 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     });
     const finder=mountLineFinder({dialog:detail,area:detail.querySelector('ul'),on,t,locale,
         prefix:'held',selector:'li',label:i=>chosen.info.items[i].item_name,codes:i=>chosen.info.items[i].codes});
+    const quantity=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
+    function heldLine(line,formatAmount){
+        const row=document.createElement('li');
+        const product=document.createElement('span');
+        const label=document.createElement('bdi');
+        label.textContent=[quantity.format(line.item_quantity),line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
+        product.append(label);
+        if(line.codes?.length){
+            const codes=document.createElement('small');
+            codes.className='held-codes';
+            for(const value of line.codes){
+                const code=document.createElement('bdi');
+                code.textContent=value;
+                codes.append(code);
+            }
+            product.append(codes);
+        }
+        const discount=lineDiscountText(line,formatAmount,t,locale);
+        if(discount){
+            const note=document.createElement('small'),value=document.createElement('bdi');
+            note.className='held-discount';
+            value.textContent=discount;
+            note.append(t('lang_discount_title','Discount')+' · ',value);
+            product.append(note);
+        }
+        row.append(product);
+        if(Number.isFinite(line.total_amount)){
+            const price=document.createElement('bdi');
+            price.textContent=formatAmount(line.total_amount);
+            row.append(price);
+        }
+        return row;
+    }
+    const compare=get('#compare-held');
+    compare.textContent=reviewChanges;
+    on(compare,'click',()=>{
+        if(!detail.open || compare.hidden || saving || edit.hasAttribute('aria-busy') || !chosen.previous)return;
+        const {previous,info}=chosen;
+        const dialog=document.createElement('dialog');
+        dialog.id='held-comparison';
+        dialog.setAttribute('aria-labelledby','held-compare-title');
+        dialog.innerHTML='<header><h2 id="held-compare-title"></h2><button type="button" autofocus></button></header><div tabindex="0"></div>';
+        const close=dialog.querySelector('button');
+        close.textContent=t('lang_close','Close');
+        close.onclick=()=>dialog.close();
+        const number=document.createElement('bdi');
+        number.dir='ltr';
+        number.textContent=info.number;
+        dialog.querySelector('h2').append(reviewChanges,' ',number);
+        // Compare complete snapshots as multisets. Repeated products need not
+        // have unique names or codes. Never infer a replacement by position.
+        function unmatched(left,right){
+            if(left.currencyCode!==right.currencyCode || left.currencyDigits!==right.currencyDigits)return left.items;
+            const counts=new Map();
+            for(const line of right.items){
+                const key=JSON.stringify(line);
+                counts.set(key,(counts.get(key)||0)+1);
+            }
+            return left.items.filter(line=>{
+                const key=JSON.stringify(line),count=counts.get(key);
+                if(!count)return true;
+                counts.set(key,count-1);
+                return false;
+            });
+        }
+        const before=unmatched(previous,info),after=unmatched(info,previous);
+        function side(sale,title,items){
+            const column=document.createElement('section'),format=parkedMoney(sale);
+            const append=(tag,value)=>{
+                const node=document.createElement(tag);
+                node.textContent=value;
+                column.append(node);
+                return node;
+            };
+            const heading=append('h3',title);
+            const amount=document.createElement('bdi');
+            amount.textContent=format(sale.total);
+            heading.append(amount);
+            if(previous.customer!==info.customer){
+                append('strong',t('lang_customer','Customer'));
+                append('bdi',sale.customer||'—');
+            }
+            if(previous.note!==info.note){
+                append('strong',t('lang_saledescription_title','Sale note'));
+                append('bdi',sale.note||'—');
+            }
+            if(before.length || after.length){
+                append('strong',t('lang_items_changed','Changed items'));
+                if(items.length)append('ul','').append(...items.map(line=>heldLine(line,format)));
+                else append('bdi','—');
+            }
+            dialog.querySelector('div').append(column);
+        }
+        side(previous,t('lang_previous','Previous'),before);
+        side(info,t('lang_current','Current'),after);
+        dialog.onclose=()=>dialog.remove();
+        root.append(dialog);
+        dialog.showModal();
+    });
     function present(info){
+        compare.hidden=true;
         finder.hide();
         tender.hidden=true;
         given.disabled=collect.disabled=false;
@@ -490,39 +591,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         chosen={info,key:crypto.randomUUID()};
         get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
         const formatAmount=parkedMoney(info);
-        const quantity=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
-        detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
-            const row=document.createElement('li');
-            const product=document.createElement('span');
-            const label=document.createElement('bdi');
-            label.textContent=[quantity.format(line.item_quantity),line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
-            product.append(label);
-            if(line.codes?.length){
-                const codes=document.createElement('small');
-                codes.className='held-codes';
-                for(const value of line.codes){
-                    const code=document.createElement('bdi');
-                    code.textContent=value;
-                    codes.append(code);
-                }
-                product.append(codes);
-            }
-            const discount=lineDiscountText(line,formatAmount,t,locale);
-            if(discount){
-                const note=document.createElement('small'),value=document.createElement('bdi');
-                note.className='held-discount';
-                value.textContent=discount;
-                note.append(t('lang_discount_title','Discount')+' · ',value);
-                product.append(note);
-            }
-            row.append(product);
-            if(Number.isFinite(line.total_amount)){
-                const price=document.createElement('bdi');
-                price.textContent=formatAmount(line.total_amount);
-                row.append(price);
-            }
-            return row;
-        }));
+        detail.querySelector('ul').replaceChildren(...info.items.map(line=>heldLine(line,formatAmount)));
         detail.querySelector('dt').textContent=info.trackingChanged?
             t('lang_hold_parked_total','Parked total'):t('lang_hold_cash_due','Cash due');
         detail.querySelector('dd').textContent=formatAmount(info.total);
@@ -782,6 +851,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             get('#resume-help').textContent=t('lang_have_you_received_the_cash','Have you received the cash?');
         }
         if(previous){
+            chosen.refreshList=true;
+            chosen.previous=previous;
+            compare.hidden=false;
             get('#resume-title').textContent=t('lang_held_order_changed','This sale has changed');
             if(previous.total!==info.total && previous.currencyCode===info.currencyCode &&
                 previous.currencyDigits===info.currencyDigits && !mismatch && info.currencyCode){
@@ -904,7 +976,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 // A failed read invalidates the cash offer. Refresh the
                 // filtered list on dismissal, including keyboard Escape.
                 selected.refreshList=true;
-                edit.hidden=collect.hidden=tender.hidden=true;
+                compare.hidden=edit.hidden=collect.hidden=tender.hidden=true;
                 get('#resume-help').textContent='';
                 get('#resume-title').textContent=t('lang_unavailable','Unavailable');
                 alert.textContent=t('lang_check_payment_status','Check payment status');
@@ -941,9 +1013,11 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             saved(message.join(' · '),!!info.pricing,result,info.cashRevision?info:null);
         }catch(cause){
             if(info.cashRevision){
-                tender.hidden=collect.hidden=edit.hidden=true;
+                compare.hidden=tender.hidden=collect.hidden=edit.hidden=true;
                 get('#resume-help').textContent='';
                 if(cause.status===409 || cause.status===403){
+                    chosen.refreshList=true;
+                    leave.textContent=t('lang_refresh','Refresh');
                     alert.textContent=cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
                         t('lang_about_unavailable','Unavailable');
                 }else{

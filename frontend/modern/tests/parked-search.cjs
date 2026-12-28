@@ -446,6 +446,13 @@ module.exports=async(page,{db})=>{
             await press('Enter');
             await page.waitForSelector('#leave-hold:focus',{visible:true,timeout:6000});
             await snap('revised');
+            await page.click('#compare-held');await page.waitForSelector('#held-comparison[open]');
+            const amounts=await page.$$eval('#held-comparison section',nodes=>nodes.map(node=>node.innerText));
+            assert.match(amounts[0],/150/);
+            assert.match(amounts[1],/190/);
+            assert.match(amounts[1],/Revised at counter/);
+            await snap('revised-details');
+            await press('Escape');await page.waitForSelector('#compare-held:focus');
             assert.match(await page.$eval('#resume-title',el=>el.textContent),/sale has changed/i);
             assert.match(await page.$eval('#resume-hold dt',el=>el.textContent),/150/);
             assert.match(await page.$eval('#resume-hold dd',el=>el.textContent),/190/);

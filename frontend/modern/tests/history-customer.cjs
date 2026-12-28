@@ -498,6 +498,54 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             assert.equal((await sales.updateOne(changed,{$set:{'items.7.barcode_id':'000125'}})).modifiedCount,1);
         }
         console.log('Parked exact code outranked prefix, navigation preserved order and changed code stopped preview');
+        await replaceSearch('000125');
+        await press('Enter');await wait(row+':focus');await press('Enter');
+        await wait('#resume-hold[open] #leave-hold:focus');
+        assert.equal(await page.$('#compare-held:not([hidden])'),null);
+        const revision={'items.7.item_sku':'TEA+08.1','items.7.barcode_id':'000126',sales_description:'No sugar'};
+        assert.equal((await sales.updateOne(original,{$set:revision})).modifiedCount,1);
+        try{
+            await page.focus('#edit-held');await press('Enter');
+            await wait('#compare-held:not([hidden])');
+            await wait('#leave-hold:focus');
+            await page.focus('#compare-held');await press('Enter');
+            await wait('#held-comparison[open] button:focus');
+            const columns=await page.$$eval('#held-comparison section',nodes=>nodes.map(n=>({
+                lines:n.querySelectorAll('li').length,total:n.querySelector('h3 bdi').textContent,text:n.innerText
+            })));
+            assert.deepEqual(columns.map(c=>c.lines),[1,1]);
+            assert.equal(columns[0].total,columns[1].total);
+            assert.match(columns[0].text,/TEA\+07\.2/);
+            assert.match(columns[1].text,/TEA\+08\.1/);
+            assert.match(columns[1].text,/No sugar/);
+            assert.ok(columns.every(c=>!c.text.includes('TEA+07.1')));
+            for(const width of [360,1366]){
+                await page.setViewport({width,height:width===360?640:768});
+                assert.ok(await page.$eval('#held-comparison',el=>el.scrollWidth<=el.clientWidth+1 &&
+                    el.lastElementChild.scrollWidth<=el.lastElementChild.clientWidth+1 &&
+                    [...el.querySelectorAll('section')].every(section=>section.scrollHeight<=section.clientHeight+1) &&
+                    [...el.querySelectorAll('.held-codes')].every(code=>{
+                        const r=code.getBoundingClientRect();
+                        return code.contains(document.elementFromPoint(r.left+4,r.top+r.height/2));
+                    })),'both revised codes fit without an inner column scroll');
+                assert.ok(await page.$eval('#held-compare-title bdi',el=>{
+                    const range=document.createRange();
+                    range.selectNodeContents(el);
+                    return el.textContent==='QA3874-HoldC' && getComputedStyle(el).direction==='ltr' &&
+                        new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1;
+                }),'complete order number stays together');
+                await snap('compare-'+width);
+            }
+            await press('Escape');await wait('#compare-held:focus');
+            assert.equal(await page.$('#held-comparison[open]'),null);
+            await press('Escape');await wait(field+':focus');await wait(ready);
+            assert.equal(await page.$eval(field,el=>el.value),'000125');
+            assert.equal(await page.$eval(row+' .parked-match',el=>el.textContent),'Tea · 0001250');
+            await page.setViewport({width:360,height:640});
+        }finally{
+            assert.equal((await sales.updateOne(changed,{$set:{'items.7':held.items[7]},$unset:{sales_description:1}})).modifiedCount,1);
+        }
+        console.log('Same-total revision isolated the changed Tea and note, restored focus and refreshed the filtered list');
         await replaceSearch('uM + f');
         await snap('collect');
         assert.deepEqual(await page.$$eval(row,buttons=>buttons.map(b=>[

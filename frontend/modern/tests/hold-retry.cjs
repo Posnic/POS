@@ -185,9 +185,16 @@ module.exports=async(page,{db},reload=false)=>{
             assert.equal((await sales.findOne({})).payment_status,'Unpaid');
             assert.equal(attempts,1);
             if(shift)assert.deepEqual(await registers.findOne({_id:shift._id}),shift);
+            assert.equal(await page.$eval('#leave-hold',el=>el.innerText),'Refresh');
+            const refresh=page.waitForResponse(r=>r.url().includes('/sales/getLatestSales') && !r.url().includes('holdId='));
             await page.click('#leave-hold');
+            assert.equal((await refresh).status(),200);
+            await wait('#parked-list input:focus');
+            await wait(inspect);
+            assert.equal(attempts,1);
             await page.click(inspect);
             await wait('#collect-held');
+            assert.match(await page.$eval('#held-note',el=>el.innerText),/Collect Monday/);
             await snap('ready');
             const overpay=process.argv.includes('--held-change');
             if(overpay){
