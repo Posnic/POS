@@ -81,6 +81,13 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       const movement = await repo.registerInOutDetail({ ...fields, in_amount: invalid, movement_id:'test-precision-movement' });
       assert.equal(movement.statusCode,400);
       assert.deepEqual((await shifts.findOne(key)).countedAmount,[{paymenttype:'Cash',value:Number(valid)}]);
+      assert.equal((await count(Number(valid) + 1)).status, true);
+      for (const closing_reason of [' ', 'x'.repeat(501)]) {
+        const refused = await repo.registercloseUpdate({ ...fields, require_close_reason: true, closing_reason });
+        assert.equal(refused.statusCode, 409);
+        assert.equal((await shifts.findOne(key)).register_status, 'Opened');
+      }
+      assert.equal((await count(valid)).status, true);
       const stale = await repo.registercloseUpdate({...fields,reviewed_cash:{expected: Number(valid)+1,counted:Number(valid)}});
       assert.equal(stale.statusCode,409);
       assert.equal((await shifts.findOne(key)).register_status,'Opened');

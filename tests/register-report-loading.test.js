@@ -293,3 +293,35 @@ test('uncounted cash editor opens blank and accepts keyboard input inline', asyn
     assert.equal(s.$('#diffrent_cash_amount').text(),'-15.00');
   } finally {s.dom.window.close();}
 });
+
+test('cash difference requires a reason and approval follows the reviewed session', () => {
+  const s = screen();
+  const app = s.dom.window.PosnicPro;
+  let approve;
+  app.alert = () => {};
+  app.posCan = () => false;
+  app.requireManagerApproval = (action, context, accepted) => {
+    assert.equal(action, 'register_close');
+    approve = accepted;
+  };
+  try {
+    s.registers.cashReportRegister('till');
+    respond(s, data({ countedAmount: [{ paymenttype: 'cash', value: 0 }] }));
+    s.registers.registercloseFormSubmit();
+    assert.equal(s.writes.length, 0);
+    assert.equal(approve, undefined);
+    assert.equal(s.$('#register_close_reason').attr('aria-invalid'), 'true');
+    s.$('#register_close_reason').val(' Recounted ');
+    s.registers.registercloseFormSubmit();
+    assert.equal(s.writes.length, 0);
+    approve({ approval_token: 'synthetic' });
+    const payload = JSON.parse(s.writes[0][0].data);
+    assert.equal(payload.closing_reason, 'Recounted');
+    assert.equal(payload.approval_token, 'synthetic');
+    s.registers.cashReportRegister('other');
+    respond(s, data({ _id: 'next', register_id: 'other' }));
+    approve({ approval_token: 'old' });
+    assert.equal(s.writes.length, 1);
+    assert.equal(s.$('#register_close_reason').val(), '');
+  } finally { s.dom.window.close(); }
+});
