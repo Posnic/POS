@@ -83682,7 +83682,10 @@ test('Default tax directions distinguish setup from a rate lookup or an edit',as
   const restricted=await post('ask',{question:q},{bearer:staffToken});
   assert.match(restricted.answer,/Ask your shop admin/);
  }
- for(const question of ['What is my default tax rate?', 'Set my default tax to 5%', 'How do I set tax on one invoice line?', 'How do I change the default tax for Coke?'])
+ const lineGuide=directory.pageDirections('How do I set tax on one invoice line?');
+ assert.match(lineGuide,/Invoices.*draft.*custom line/);
+ assert.doesNotMatch(lineGuide,/Tax Defaults|new items/);
+ for(const question of ['What is my default tax rate?', 'Set my default tax to 5%', 'How do I change the default tax for Coke?'])
    assert.equal(directory.pageDirections(question),null,question);
 });
 test('Basket questions price and check quantities without preparing or posting an order',async()=>{
@@ -83810,6 +83813,42 @@ test('Checkout guidance keeps payment and print instructions separate from actio
   for(const name of ['sales','transaction','stocklogs'])assert.equal(await db.collection(name).countDocuments({}),0);
 });
 
+test('Invoice line tax directions distinguish custom lines, catalogue items and issued invoices',async()=>{
+  const directory=require('../../src/services/assist-directory');
+  const prompts=[
+    'Can I change the tax on a single invoice line?',
+    'How can we edit the GST rate for one item on a draft invoice?',
+    'Where do I select tax for a custom invoice line?',
+    'Could I adjust tax on an issued invoice line?',
+  ];
+  const snapshot=()=>Promise.all(['invoices','sales','items','grouptax','assist_proposals'].map(
+    name=>db.collection(name).find({license}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  for(const [enabled,state] of [[true,'active'],[false,'community'],[false,'unknown']]){
+    cloud=enabled;
+    subscriptionState=state;
+    for(const question of prompts){
+      const data=await ask(question);
+      assert.equal(data.mode,'directory',question);
+      assert.equal(data.intent,'help',question);
+      assert.match(data.answer,/draft.*custom line/i,question);
+      assert.match(data.answer,/catalog.*issued/i,question);
+      assert.equal(data.answer.split('\n').length,2);
+      assert.ok(data.answer.split('\n').every(line=>line.length<=60));
+      assert.ok(!data.action&&!data.proposal&&!data.cash_review&&!data.item_review);
+    }
+  }
+  assert.deepEqual(await snapshot(),before);
+  const viewer={usertype:'staff',access:{sales:{read:true,write:false}}};
+  assert.match(directory.pageDirections(prompts[0],viewer),/sales edit access/i);
+  assert.match(directory.pageDirections(prompts[0],viewer,{invoices_enable:false}),/turned off/);
+  assert.match(directory.pageDirections(prompts[0],{usertype:'staff',access:{sales:{read:false,write:false}}}),/access to Invoices/);
+  for(const q of ['Set invoice line tax to 18%', 'Can I change tax on a supplier invoice line?',
+    'How do I change the default tax on items?', 'Change tax on a single invoice line',
+    'How do I edit tax on invoice 104 line 2?', 'Can I change tax on an invoice line and send it?']){
+    assert.doesNotMatch(directory.pageDirections(q,viewer)||'',/sales edit access|custom line/i,q);
+  }
+});
 test('Catalog guide concepts resolve paraphrases without starting an edit or sale',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await setMode('ask');
