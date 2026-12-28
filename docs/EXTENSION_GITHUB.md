@@ -14,6 +14,12 @@ The access panel compares the selected release with the verified package and act
 
 If the previous approval cannot be verified, review the full list. A comparison describes declared access only. It does not approve or apply a release, and it does not compare the extension’s code. Other branches review their own access separately.
 
+## When approval changes before restart
+
+If **Installation paused** appears, check the queued version and the installed version shown for this branch. Posnic rechecks release approval before activation. An unavailable or withdrawn approval leaves the update unapplied. Cancel the queued installation or withdraw this branch’s approval for a shared update. Review the release again after the publisher resolves the issue and Posnic approves it.
+
+If an installed update breaks a workflow, finish open sales, choose **Recovery → Disable and retain data**, then **Review previous version** when available. Review the prior version’s access before restoring on restart. The restored extension remains disabled. Check the saved records and resolve the cause before enabling it again.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

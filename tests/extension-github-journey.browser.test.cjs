@@ -1,0 +1,294 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { AssetUpdater } = require('../src/asset-updater');
+const { createSource } = require('../api/src/services/extension-github');
+const review = require('../api/src/services/extension-release-review');
+const {
+  privateKey,
+  publicKey,
+  id,
+  version,
+  repository,
+  clientId,
+  zip,
+} = require('./helpers/extension-github-fixture.cjs');
+test('GitHub browser installation, restart, withdrawal and approved retry use the same branch pin', async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const express = require('express');
+  const { createRouter } = require('../api/src/routes/extensions.routes');
+  const github = require('../api/src/services/extension-github');
+  const queue = require('../api/src/services/extension-install-queue');
+  const runtime = require('../api/src/services/extension-runtime');
+  const loader = require('../api/src/services/extension-package-loader');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'private-journey-'));
+  let mongo, client, server, browser, started;
+  t.after(async () => {
+    await browser?.close();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await started?.release();
+    runtime.clear();
+    await client?.close();
+    await mongo?.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  mongo = await MongoMemoryServer.create();
+  client = await MongoClient.connect(mongo.getUri());
+  const db = client.db('github_journey');
+  const license = new ObjectId(),
+    branchId = new ObjectId(),
+    actor = new ObjectId();
+  await db.collection('branches').insertOne({ _id: branchId, license, branch_name: 'Test outlet' });
+  const config = { root, publicKey };
+  const releases = [];
+  const files = new Map();
+  for (const [assetId, v] of [
+    [12, '1.0.0'],
+    [13, version],
+  ]) {
+    const bytes = await zip(v, true);
+    files.set(assetId, bytes);
+    releases.push({
+      id,
+      version: v,
+      assetId,
+      repository: 'example/orders',
+      asset: 'orders.zip',
+      tag: 'v' + v,
+      sha256: AssetUpdater.hash(bytes),
+      status: 'approved',
+    });
+  }
+  let records,
+    clock = 0,
+    downloads = 0;
+  function publish(entries) {
+    const payload = JSON.stringify({
+      kind: 'posnic-extension-reviews-v1',
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+      releases: entries,
+    });
+    records = {
+      payload,
+      signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
+    };
+  }
+  publish([releases[0]]);
+  t.mock.method(review, 'approvals', () => review.verifyReview(records, publicKey, Date.now()));
+  t.mock.method(queue, 'configuration', () => config);
+  t.mock.method(require('../api/src/services/extension-updates'), 'check', async () => []);
+  async function fetcher(url, opts) {
+    if (url.endsWith('/device/code'))
+      return Response.json({
+        device_code: 'synthetic',
+        user_code: 'DEMO-CODE',
+        interval: 5,
+        expires_in: 900,
+      });
+    if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture-only' });
+    assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
+    const base = 'https://api.github.com/repos/example/orders/releases';
+    if (url === base + '?per_page=20')
+      return Response.json(
+        releases.map((r) => ({
+          tag_name: r.tag,
+          assets: [
+            {
+              name: r.asset,
+              id: r.assetId,
+              size: files.get(r.assetId).length,
+              state: 'uploaded',
+              digest: 'sha256:' + r.sha256,
+            },
+          ],
+        }))
+      );
+    const asset = releases.find((r) => url === base + '/assets/' + r.assetId);
+    assert.ok(asset);
+    downloads++;
+    return new Response(files.get(asset.assetId));
+  }
+  t.mock.method(github, 'createSource', () =>
+    createSource({ clientId, fetcher, now: () => clock })
+  );
+  const app = express();
+  app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
+  app.use(
+    '/extensions/v1',
+    express.json(),
+    createRouter({
+      authenticate(req, res, next) {
+        req.db = db;
+        req.tenantContext = { licenseId: license, branchId };
+        req.user = { _id: actor, usertype: 'owner' };
+        next();
+      },
+    })
+  );
+  server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  page.setDefaultTimeout(5000);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  await page.route('**/*', (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(origin + '/')
+      ? route.continue()
+      : route.abort()
+  );
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const open = async () => {
+    await page.goto(origin);
+    await page.addStyleTag({ path: path.resolve('frontend/static/style/css/bootstrap.min.css') });
+    await page.evaluate((branch) => {
+      window.$ = (selector) => ({
+        hide() {
+          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
+        },
+        show() {
+          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
+        },
+      });
+      window.PosnicPro = {
+        i18n: { t: (key, fallback) => fallback },
+        HideSideBarModal() {},
+        local: { get: () => branch },
+        async request(p, done, fail) {
+          const res = await fetch('/' + p.url, {
+            method: p.method,
+            headers: { 'Content-Type': 'application/json' },
+            body: p.data,
+          });
+          const data = await res.json();
+          if (res.ok) done(data);
+          else fail({ responseJSON: data });
+        },
+      };
+    }, String(branchId));
+    await page.addScriptTag({
+      path: path.resolve('frontend/static/script/js/modules/js/extensions.js'),
+    });
+    await page.evaluate(() => PosnicPro.extensions.showDataTablePage('installation'));
+  };
+  const restart = async () => {
+    await started?.release();
+    started = await loader.initializeInstalledExtensions({ ...config, db });
+    assert.deepEqual(started.loaded, [id], JSON.stringify(started.failures));
+  };
+  const install = async (first) => {
+    await open();
+    await page.getByText('Connect a GitHub repository').click();
+    if (first) await page.getByLabel('GitHub repository URL').fill(repository);
+    else await button('Check updates for ' + id).click();
+    await button('Connect with GitHub').click();
+    await page.getByText(/DEMO-CODE/).waitFor();
+    clock += 6000;
+    await button('Check authorization').click();
+    await page.getByText(first ? /Not reviewed by Posnic/ : /Update from 1.0.0/).waitFor();
+    await button('Verify and review access').click();
+    await button('Apply on next restart').waitFor();
+    if (!first) await page.getByText(/Compared with version 1.0.0/).waitFor();
+    assert.equal(queue.read(root), null);
+    await button('Apply on next restart').click();
+    await page.getByText(/is ready to install/).waitFor();
+    const pending = queue.read(root);
+    assert.equal(pending.reviewedSource, true);
+    assert.equal(pending.version, first ? '1.0.0' : version);
+    assert.equal(pending.branchId, String(branchId));
+    return pending.packageDigest;
+  };
+  const current = await install(true);
+  assert.equal(runtime.get(id), null);
+  await restart();
+  assert.deepEqual(started.failures, []);
+  assert.equal(runtime.get(id).packageDigest, current);
+  publish(releases);
+  const key = { license, branch_id: branchId, extensionId: id };
+  const states = db.collection('extension_namespaces');
+  const data = { records: ['saved-order'] };
+  await require('../api/src/services/extension-namespace').setEnabled(
+    db,
+    { license, branchId },
+    runtime.get(id),
+    { userId: String(actor), permissions: ['manage'] },
+    true
+  );
+  await states.updateOne(key, { $set: { data } });
+  const candidate = await install(false);
+  assert.notEqual(current, candidate);
+  publish([releases[0]]);
+  await restart();
+  assert.match(started.failures[0].code, /approval unavailable|review_changed/);
+  assert.equal(runtime.get(id).packageDigest, current);
+  await open();
+  await page.getByText(/The queued version has not been applied/).waitFor();
+  assert.equal(await page.getByText(/is ready to install|choose Restart App/i).count(), 0);
+  await page.getByText('example.orders 1.0.1 · Installation paused').waitFor();
+  await page.getByText('Installed in this branch · 1.0.0').waitFor();
+  assert.deepEqual((await states.findOne(key)).data, data);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-private-withdrawal.png'),
+      fullPage: true,
+    });
+  await button('Cancel queued installation').click();
+  await page.getByText('Connect a GitHub repository').waitFor();
+  assert.equal(queue.read(root), null);
+  publish(releases);
+  assert.equal(await install(false), candidate);
+  await restart();
+  assert.deepEqual(started.failures, []);
+  assert.equal(runtime.get(id).packageDigest, candidate);
+  assert.equal(queue.read(root), null);
+  const row = await db
+    .collection('extension_installations')
+    .findOne({ license, branch_id: branchId, extensionId: id });
+  assert.equal(row.previousApprovedDigest, current);
+  assert.equal(row.accessConsent.packageDigest, candidate);
+  assert.deepEqual(row.accessConsent.permissions, ['orders.read']);
+  assert.equal(downloads, 3);
+  await open();
+  await page.getByText('Connect a GitHub repository').click();
+  await page.getByText('example/orders · Installed ' + version, { exact: false }).waitFor();
+  assert.deepEqual((await states.findOne(key)).data, data);
+  await button('Recovery').click();
+  await button('Disable and retain data').click();
+  await button('Check for repair').waitFor();
+  await button('Review previous version').click();
+  await button('Restore on next restart').click();
+  await page.getByText(/is ready to install/).waitFor();
+  await restart();
+  assert.deepEqual(started.failures, []);
+  assert.equal(runtime.get(id).packageDigest, current);
+  const restored = await states.findOne(key);
+  assert.equal(restored.lifecycle.enabled, false);
+  assert.deepEqual(restored.data, data);
+  const restoredInstall = await db.collection('extension_installations').findOne(key);
+  assert.ok(restoredInstall.quarantinedDigests.includes(candidate));
+  assert.equal(downloads, 3);
+  await open();
+  await button('Recovery').click();
+  await page.getByText(/Disabled · data retained/).waitFor();
+  await page.getByText('example.orders · 1.0.0').waitFor();
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-private-restored.png'),
+      fullPage: true,
+    });
+  assert.equal(
+    JSON.stringify(await db.collection('extension_release_pins').find().toArray()).includes(
+      'fixture-only'
+    ),
+    false
+  );
+});

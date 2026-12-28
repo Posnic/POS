@@ -136,7 +136,7 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  async function installationControls(run, marketplace, recovery) {
+  async function installationControls(run, marketplace, recovery, directory) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
     if (run !== generation) return;
@@ -188,8 +188,26 @@
       if (state.queueStatus === "waiting-setup")
         note.textContent = "Finish setting up this till and its extension source, then restart Posnic to confirm the assignment.";
       if (state.queueStatus === "review-required") {
-        note.textContent = "Release approval changed or could not be verified. Check the till assignment and review status. The queued version has not been applied. " +
-          (state.withdrawal ? "Withdraw your approval and review the release again." : "Cancel the queued installation and review the release again.");
+        note.replaceChildren();
+        var queued = state.pending || state.withdrawal;
+        var installed = queued && (directory || []).find(function (item) {
+          return item.id === queued.id && item.installed !== false && item.version;
+        });
+        note.className = "alert alert-warning";
+        if (queued) {
+          var blockedRelease = document.createElement("strong");
+          blockedRelease.className = "d-block mb-2";
+          blockedRelease.textContent = queued.id + " " + queued.version + " · Installation paused";
+          note.append(blockedRelease);
+        }
+        if (installed) {
+          var previous = document.createElement("span");
+          previous.className = "d-block mb-2";
+          previous.textContent = "Installed in this branch · " + installed.version;
+          note.append(previous);
+        }
+        note.append("Release approval changed or could not be verified. The queued version has not been applied. " +
+          (state.withdrawal ? "Withdraw your approval and review the release again." : "Cancel the queued installation and review the release again."));
       }
       if (state.pending || state.withdrawal) {
         var cancel = document.createElement("button");
@@ -1403,17 +1421,17 @@
         }
         if (recovery) {
           status("Recover installed extensions without removing shop records.");
-          await installationControls(run, false, true);
+          await installationControls(run, false, true, data.extensions);
           return;
         }
         if (marketplace) {
           status("Browse published extensions for this shop.");
-          await installationControls(run, true);
+          await installationControls(run, true, false, data.extensions);
           return;
         }
         if (installing) {
           status("Check for updates to your installed extensions.");
-          await installationControls(run);
+          await installationControls(run, false, false, data.extensions);
           return;
         }
         status(

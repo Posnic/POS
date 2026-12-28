@@ -8,58 +8,15 @@ const crypto = require('node:crypto');
 const { AssetUpdater } = require('../src/asset-updater');
 const { createSource } = require('../api/src/services/extension-github');
 const review = require('../api/src/services/extension-release-review');
-const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-const id = 'example.orders';
-const version = '1.0.1';
-const repository = 'https://github.com/example/orders';
-const clientId = 'Iv' + '1'.repeat(18);
-async function zip(version = '1.0.1') {
-  const metadata = {
-    id,
-    version,
-    manifestVersion: 1,
-    apiVersion: 1,
-    entrypoint: 'worker.js',
-    initialState: 'state.json',
-    commands: { read: ['read'] },
-    requiredCapabilities: ['access.consent.v1'],
-    accessPolicy: {
-      version: 1,
-      permissions: [{ id: 'orders.read', required: true, purpose: 'Read saved orders' }],
-      commands: { read: ['orders.read'] },
-      connectorOperations: {},
-      destinations: [],
-    },
-  };
-  const files = {
-    'extension.json': JSON.stringify(metadata),
-    'worker.js': 'module.exports = {};',
-    'state.json': '{}',
-  };
-  const manifest = {
-    kind: 'extension:' + id,
-    version,
-    files: Object.entries(files).map(([path, v]) => ({
-      path,
-      sha256: AssetUpdater.hash(Buffer.from(v)),
-    })),
-  };
-  manifest.signature = crypto
-    .sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey)
-    .toString('base64');
-  const archive = require('archiver')('zip');
-  const chunks = [];
-  archive.on('data', (chunk) => chunks.push(chunk));
-  const done = require('node:events').once(archive, 'end');
-  for (const [name, content] of Object.entries({
-    ...files,
-    'manifest.json': JSON.stringify(manifest),
-  }))
-    archive.append(content, { name });
-  await archive.finalize();
-  await done;
-  return Buffer.concat(chunks);
-}
+const {
+  privateKey,
+  publicKey,
+  id,
+  version,
+  repository,
+  clientId,
+  zip,
+} = require('./helpers/extension-github-fixture.cjs');
 test('empty shops see only opt-in listings and a reviewed ZIP stages without automatic activation', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'marketplace-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
