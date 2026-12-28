@@ -26,6 +26,19 @@ async function listenLocalApi(server, { port, userDataPath, env = process.env, w
     if (error.code !== 'EADDRINUSE') throw error;
     actual = await bind(server, 0);
   }
+  // Chromium can open a connection speculatively without sending a request.
+  // Node's idle HTTP sweep can miss these sockets before the first header.
+  const connections = new Set();
+  server.on('connection', socket => {
+    connections.add(socket);
+    socket.once('close', () => connections.delete(socket));
+  });
+  server.closeUnusedPreconnections = () => {
+    if (server.listening) return;
+    for (const socket of connections) {
+      if (socket.bytesRead === 0 && socket.bytesWritten === 0 && !socket.destroyed) socket.destroy();
+    }
+  };
   env.PORT = String(actual);
   if (actual !== Number(port)) {
     const file = path.join(userDataPath, '.ports.json');

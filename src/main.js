@@ -806,7 +806,10 @@ function closeApiServer() {
       const deadline = Date.now() + SHUTDOWN_TIMEOUTS.apiServer;
       idleTimer = setInterval(() => {
         if (Date.now() >= deadline) clearInterval(idleTimer);
-        else server.closeIdleConnections();
+        else {
+          server.closeIdleConnections();
+          server.closeUnusedPreconnections?.();
+        }
       }, 100);
       idleTimer.unref();
     }

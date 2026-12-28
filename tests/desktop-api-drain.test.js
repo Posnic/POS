@@ -57,3 +57,35 @@ test('desktop finishes an active write and closes its newly idle socket', async 
     })]);
   } finally { clearTimeout(timer); }
 });
+
+test('desktop releases an unused browser preconnection but finishes a partially received request', async t => {
+  const net = require('node:net');
+  const bus = require('../api/src/realtime/event-bus');
+  const { listenLocalApi } = require('../src/listen-local-api');
+  const server = http.createServer((req, res) => res.end('received'));
+  const listen = server.listen.bind(server);
+  server.listen = port => listen(port, '127.0.0.1');
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'drain-'));
+  t.after(() => fs.rmdirSync(dir));
+  const port = await listenLocalApi(server, { port: 0, env: {}, userDataPath: dir, warn() {} });
+  const idle = net.connect(port, '127.0.0.1');
+  const active = net.connect(port, '127.0.0.1');
+  t.after(() => { idle.destroy(); active.destroy(); server.close(); bus.resetForTests(); });
+  const firstBytes = new Promise(resolve => server.on('connection', socket => socket.once('data', resolve)));
+  await Promise.all([once(idle, 'connect'), once(active, 'connect')]);
+  active.write('POST /checkout HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n');
+  await firstBytes;
+  const stopped = stopDesktop(server);
+  const reply = once(active, 'data');
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(active.destroyed, false);
+  active.end('Content-Length: 0\r\n\r\n');
+  assert.match((await reply)[0].toString(), /received/);
+  let timer;
+  try {
+    await Promise.race([stopped, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('unused connection held the API open')), 1200);
+    })]);
+  } finally { clearTimeout(timer); }
+});
