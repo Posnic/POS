@@ -278,3 +278,82 @@ async function checkCopyPaper(page,html){
         assert.deepEqual(preview,file,'Preview should center the same content as the saved file');
     }finally{await proof.close();}
 }
+
+// A blocked preview must not create a sale or consume the basket.
+module.exports.recover=async function recover(page,db){
+    const press=key=>page.keyboard.press(key);
+    const chord=async(mod,key)=>{
+        await page.keyboard.down(mod);
+        try{await press(key);}finally{await page.keyboard.up(mod);}
+    };
+    const photo=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    await page.waitForSelector('.keyboard-sale');
+    await press('F2');
+    await page.keyboard.sendCharacter('Croissant');
+    await press('Enter');
+    await page.waitForSelector('#kb-save:enabled');
+    await chord('Alt','9');
+    await page.waitForSelector('#line-discount[open] input:focus');
+    await page.keyboard.sendCharacter('15%');
+    await page.waitForSelector('#line-discount input[aria-invalid=true]');
+    assert.match(await page.$eval('#line-result',el=>el.textContent),/10%.*approval/i);
+    assert.ok(await page.$('#line-discount [type=submit]:disabled'));
+    await photo('line-blocked');
+    await press('Escape');
+    await chord('Alt','5');
+    await page.waitForSelector('.discount input:focus');
+    await page.keyboard.sendCharacter('15%');
+    await page.waitForSelector('.discount input[aria-invalid=true]');
+    assert.match(await page.$eval('#discount-policy',el=>el.textContent),/10%.*approval.*edit/i);
+    assert.ok(await page.$('#kb-save:disabled'));
+    await chord('Shift','F9');
+    assert.equal(await page.$('dialog[open]'),null);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.match(await page.$eval('#sale-cart .total',el=>el.innerText),/Preview.*34[.]00/s);
+    await photo('order-blocked');
+    for(const [layout,width,height] of [['modern',1024,768],['grid',800,480],['keyboard',1366,768]]){
+        await page.setViewport({width,height});
+        await page.select('.layout-choice',layout);
+        if(layout==='grid' && await page.$eval('#open-cart',el=>!!el.getClientRects().length))await page.click('#open-cart');
+        await page.waitForSelector('#discount-policy',{visible:true});
+        assert.ok(await page.$('#review:disabled'));
+        assert.equal(await page.$eval('.discount input',el=>el.value),'15%');
+        assert.match(await page.$eval('#sale-cart .total',el=>el.innerText),/Preview.*34[.]00/s);
+        assert.ok(await page.$eval('#discount-policy',el=>el.scrollWidth<=el.clientWidth+1));
+        if(layout==='grid'){
+            await chord('Alt','5');
+            await page.waitForSelector('.discount input:focus');
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+            await photo('touch-focus');
+            console.log('STATE discount',await page.evaluate(()=>['#sale-cart','.discount input','#discount-policy','#sale-cart .total output'].map(s=>{
+                const el=document.querySelector(s),r=el.getBoundingClientRect();
+                return [s,r.top,r.bottom,el.scrollTop,el.scrollHeight,el.closest('[data-view]')?.dataset.view];
+            })));
+            for(const selector of ['.discount input','#discount-policy','#sale-cart .total output','#review']){
+                assert.ok(await page.$eval(selector,el=>{
+                    const r=el.getBoundingClientRect(),cart=document.querySelector('#sale-cart').getBoundingClientRect();
+                    return r.top>=cart.top && r.bottom<=Math.min(innerHeight,cart.bottom) && r.height>0;
+                }),selector+' should remain visible while correcting a discount');
+            }
+        }
+        await photo('blocked-'+layout);
+    }
+    await chord('Alt','5');
+    assert.equal(await page.$eval('.discount input',el=>el.value.slice(el.selectionStart,el.selectionEnd)),'15%');
+    await page.keyboard.sendCharacter('10%');
+    await page.waitForSelector('#kb-save:enabled');
+    assert.equal(await page.$('.discount input[aria-invalid=true]'),null);
+    assert.equal(await page.$eval('#sale-cart .total output',el=>el.innerText),'₹36.00');
+    assert.match(await page.$eval('#sale-cart .total',el=>el.innerText),/Total.*36[.]00/s);
+    await photo('corrected');
+    await chord('Shift','F9');
+    await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount && document.activeElement.id==='product-query');
+    const sales=await db.collection('sales').find().toArray();
+    assert.equal(sales.length,1);
+    assert.equal(Number(sales[0].sales_total),36);
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    assert.equal(await page.$eval('#discount-policy',el=>el.textContent),'');
+    console.log('Rejected 15% line and order, Alt+5 replaced with 10%, paid 36 once, scan focus restored');
+};

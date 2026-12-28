@@ -29,6 +29,19 @@ export function lineFields(value) {
     } : {};
 }
 
+// The service checks the highest line, order and combined discount.
+// The cap is a ceiling, never a suggested replacement for this field.
+export function discountGuidance(rule,locale,t){
+    const parts=[];
+    if(rule?.cap>0 && rule.cap<100){
+        const label=t('lang_max_discount','Max discount %').replace(/(?:\([%٪％]\)|[%٪％])\s*$/u,'').trim();
+        const cap=new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100);
+        parts.push(label+' \u2068'+cap+'\u2069');
+    }
+    if(rule?.needsApproval)parts.push(t('lang_needs_manager_approval','Needs manager approval'));
+    return parts.join(' · ');
+}
+
 export function mountLineDiscount(root,{on,t,money,currency,locale,digits,signal}) {
     const dialog=document.createElement('dialog');
     dialog.id='line-discount';
@@ -88,8 +101,9 @@ export function mountLineDiscount(root,{on,t,money,currency,locale,digits,signal
                 const {due}=pricing;
                 if (!Number.isFinite(due) || due<0) throw Error(t('lang_invoice_money_invalid','Check the discount and amount due.'));
                 result.textContent=(catalog?catalogLabel+' · ':'')+totalLabel+' '+money(due)+
-                    (pricing.discountPolicy?.needsApproval?' · '+t('lang_needs_manager_approval','Manager approval required'):'');
+                    (pricing.discountPolicy?.needsApproval?' · '+discountGuidance(pricing.discountPolicy,locale,t):'');
                 save.disabled=!!pricing.discountPolicy?.needsApproval && !current.approvalAvailable;
+                if(save.disabled && !catalog)input.setAttribute('aria-invalid','true');
             } catch (error) {
                 if (id===version) result.textContent=error.message;
             }

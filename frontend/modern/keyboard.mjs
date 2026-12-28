@@ -98,7 +98,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     action(tools,'qty',t('lang_quantity','Quantity'),'Alt+Y',quantity);
     const discount=get('.discount input');
-    action(tools,'discount',lineDiscount?t('lang_modern_order_discount',t('lang_discount_title','Order discount')):t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
+    action(tools,'discount',lineDiscount?t('lang_modern_order_discount',t('lang_discount_title','Order discount')):t('lang_discount_title','Discount'),'Alt+5',()=>{
+        discount.focus();
+        if(discount.getAttribute('aria-invalid')==='true')discount.select();
+    });
     const payment=action(tools,'review',t('lang_payment_2','Payment'),'F9',()=>review.click());
     const noteHint=make('kbd','');
     noteHint.dir='ltr';

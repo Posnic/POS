@@ -14,7 +14,7 @@ import { mountLoyalty, outcome, offerPointsRecovery, mountPendingPoints } from '
 import { mountBillActions } from './bill-actions.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
-import { lineDiscountText, lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
+import { discountGuidance, lineDiscountText, lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
 import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
@@ -180,7 +180,8 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
     get('.customer-label').textContent = t('lang_customer', 'Customer');
-    get('.total').firstChild.nodeValue = t('lang_total_title', 'Total') + ' ';
+    const totalCaption=get('.total').firstChild, totalTitle=t('lang_total_title','Total')+' ';
+    totalCaption.nodeValue=totalTitle;
     get('#credit-review label').firstChild.nodeValue = t('lang_modern_cash_today', 'Cash received today');
     get('#change-panel label').firstChild.nodeValue = t('lang_cash_received', 'Cash received');
     get('#split-due span').textContent = cashText.due;
@@ -431,6 +432,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
         }
     });
     function amountDue(text) {
+        if(totalCaption.nodeValue!==totalTitle)totalCaption.nodeValue=totalTitle;
         output.textContent = text;
         openCart.querySelector('b').textContent = text;
     }
@@ -1349,13 +1351,21 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             });
             if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=paymentReview;
             const rule = pricing.discountPolicy;
-            if (rule?.cap > 0 && rule.cap < 100) policy.textContent = 'Your limit is ' +
-                new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
+            if (rule) policy.textContent=discountGuidance(rule,locale,t);
             if (rule?.needsApproval) {
-                policy.textContent += 'Manager approval required. You can also reduce or remove the discount.';
-                if (!requestApproval) return;
-                review.textContent = 'Request manager approval';
+                if (!requestApproval) {
+                    // The price is only a preview while the discount is blocked.
+                    totalCaption.nodeValue=t('lang_preview','Preview')+' ';
+                    if(Number(draft.extra_discount)>0){
+                        discount.setAttribute('aria-invalid','true');
+                        policy.append(' · '+t('lang_edit_discount_value','Edit discount value'));
+                    }
+                    revealDiscount();
+                    return;
+                }
+                review.textContent = t('lang_manager_approval','Manager approval');
             }
+            if (discounted) revealDiscount();
             if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
             if (stockCorrection()) return;
             quote = { draft, pricing, total, key: crypto.randomUUID() };
@@ -1386,6 +1396,24 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             }
         }
     }
+    // A short touch cart can grow below the fold as the note and policy
+    // appear. Keep the amount in view without moving focus or the shop page.
+    function revealDiscount(){
+        if(root.dataset.view!=='touch' || document.activeElement!==discount)return;
+        const panel=get('#sale-cart');
+        if(panel.scrollHeight<=panel.clientHeight)return;
+        const bounds=panel.getBoundingClientRect();
+        const available=discount.getBoundingClientRect().top-bounds.top-8;
+        const bottom=Math.min(innerHeight,bounds.bottom);
+        const payment=review.getBoundingClientRect().bottom-bottom+4;
+        const needed=payment>available ? output.getBoundingClientRect().bottom-bottom+8 : payment;
+        if(needed>0 && available>0)panel.scrollTop+=Math.min(needed,available);
+    }
+    function scheduleDiscountView(){
+        if(document.activeElement===discount)requestAnimationFrame(revealDiscount);
+    }
+    on(discount,'focus',scheduleDiscountView);
+    on(window,'resize',scheduleDiscountView);
     function mode(value, typing=false) {
         selectedPercent=value;
         percentage = selectedPercent || hasPercent(discount.value);
@@ -1679,7 +1707,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             if (quote.draft.extra_discount) summary.push(discountCaption+' · '+
                 (percentage ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(quote.draft.extra_discount/100) + ' · ' : '')+money(quote.pricing.header.salesExtraDiscount));
             if (quote.pricing.tip) summary.push(tipLabel(t,quote.pricing.tip.collect)+' '+money(quote.pricing.tip.amount));
-            summary.push('Total '+money(quote.total));
+            summary.push(t('lang_sale_total','Sale total')+' '+money(quote.total));
             requestApproval(summary.join(' · '), token=>{
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
@@ -2039,7 +2067,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             if (!quote.fromQuotation && !error.uncertain && error.status === 403 && quote.approval) {
                 quote.approval = undefined;
                 dialog.close();
-                review.textContent = 'Request manager approval';
+                review.textContent = t('lang_manager_approval','Manager approval');
                 policy.textContent = 'Sale declined. Check permissions and request approval again.';
                 focusPayment();
                 return;
@@ -2147,6 +2175,7 @@ export function mountSale(root, { loadBasketFields, displayCheck, branchCountry,
             return {kind:cart.size?'pending':'empty'};
         }
     });
+    on(get('.layout-choice'),'change',scheduleDiscountView);
     refreshBasketDetails=mountBasketFinder(root,{on,t,locale,number,cart,showCart,compact,revealLine,loadBasketFields,
         signal:life.signal,lineTotal(i){
             const value=quote?.pricing.items[i]?.total;

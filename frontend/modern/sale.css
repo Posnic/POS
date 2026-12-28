@@ -313,6 +313,16 @@
 .modern-sale #discount-reason[hidden], .modern-sale #discount-policy:empty { display: none; }
 .modern-sale :is(#cash-reason, #discount-policy) { overflow-wrap: anywhere; }
 .modern-sale #discount-policy { font-weight: 600; }
+.modern-sale #sale-cart > .discount label { column-gap:12px; }
+.modern-sale :is(.discount,.line-mode) input[aria-invalid=true] {
+    border:2px dashed var(--ink);
+}
+.modern-sale :is(.discount:has(input[aria-invalid=true]) + #discount-policy,
+    .line-mode:has(input[aria-invalid=true]) + #line-result) {
+    border-inline-start:3px solid var(--ink);
+    padding-inline-start:10px;
+    margin-block:6px;
+}
 .modern-sale .discount label { flex: 1; min-width: 0; }
 .modern-sale [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
 .modern-sale .total { justify-content: space-between; font-weight: 700; font-size: 1.4em; }

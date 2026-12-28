@@ -332,7 +332,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             if (id === 'F4' || id === 'F9' || id === 'Alt+C' || id === 'F3' || id === 'Alt+7') get('#back-products').focus();
         }
         if (id === 'F4' || id === 'F9' || id === 'F3' || id === 'Alt+7' || id === 'Alt+B' || target.matches('.edit-weight,.edit-quantity,#save-invoice,#save-quotation') || target.id === 'choose-customer') target.click();
-        else target.focus();
+        else {
+            target.focus();
+            if(id==='Alt+5' && target.getAttribute('aria-invalid')==='true')target.select();
+        }
     });
     if(keyboard){
         on(get('.layout-choice'),'change',refresh);

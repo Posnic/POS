@@ -72,7 +72,7 @@ async function run(){
         }
         if(optionalTeam)await require('./seller.cjs').seed(fixture.db,true,'optional');
         const scanSeller=process.argv.includes('--seller-scanner');
-        const limit=process.argv.includes('--line-limit');
+        const limit=process.argv.includes('--line-limit') || process.argv.includes('--cap-recovery');
         const denied=process.argv.includes('--line-denied');
         const quickEditOff=process.argv.includes('--line-disabled');
         if(limit || denied)await fixture.db.collection('users').updateOne({username:'bakery'},{$set:{
@@ -418,6 +418,11 @@ async function run(){
         }
         if(couponTest){
             await require('./coupon-flow.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--cap-recovery')){
+            await require('./line-discount.cjs').recover(page,fixture.db);
             assert.deepEqual(errors,[]);
             return;
         }
