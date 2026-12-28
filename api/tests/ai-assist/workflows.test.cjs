@@ -84044,7 +84044,8 @@ test('Negative product margins use period revenue and recorded cost per product,
  const local=await ask(questions[0]);
  assert.ok(!local.ranking_export&&!local.presentations);
  assert.doesNotMatch(local.answer,/Tea|Coffee|INR|Net profit margin/);
- if(process.env.NEGATIVE_MARGIN_WEB)fs.writeFileSync(path.join(process.env.NEGATIVE_MARGIN_WEB,'community.json'),JSON.stringify({answer:local.answer,intent:local.intent}));
+ assert.equal(local.intent,'help');
+ assert.match(local.answer,/Posnic Cloud/i);
  assert.deepEqual(await sales.find({}).toArray(),before);
 });
 
