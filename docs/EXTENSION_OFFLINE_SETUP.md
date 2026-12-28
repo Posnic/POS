@@ -37,6 +37,12 @@ A new desktop activation for an assigned package checks the current assignment b
 
 These checks apply to new assignment approvals. They do not initiate a download or provider operation. Existing installations, independent ZIP uploads and recovery of a switch that already started retain their existing behavior.
 
+### Check the source before another restart
+
+If **Install or update** shows **Installation paused**, confirm the package name and version. A manager for the branch that queued a single-branch installation can choose **Check connection** on a paired till or **Check signed kit** after reconnecting its offline kit. Shared updates and safe mode do not offer this check.
+
+The check reads the current assignment and signed catalogue. It leaves the queue and active extensions unchanged. **Pending restart** means the assignment matched at the time of the check. Finish open sales and choose **Restart App** from the Posnic tray menu. Startup verifies the assignment again. If the source disappears a second time, the package stays queued. If the assignment changed, reopen Extensions and review the current assignment before proceeding.
+
 ## Review or dismiss a recommendation
 
 Open **Extensions → Install or update** on the paired till. A recommendation is optional. Receiving, dismissing or restoring it does not download the package, create an installation or grant access.

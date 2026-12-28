@@ -187,7 +187,9 @@
         note.textContent = "The offline setup kit could not be verified. Restore a valid signed kit and restart Posnic.";
       if (state.queueStatus === "waiting-setup")
         note.textContent = "Finish setting up this till and its extension source, then restart Posnic to confirm the assignment.";
-      if (state.queueStatus === "review-required") {
+      var waiting = state.queueStatus === "waiting-network" || state.queueStatus === "waiting-kit";
+      if (waiting || state.queueStatus === "waiting-setup" || state.queueStatus === "review-required") {
+        var explanation = note.textContent;
         note.replaceChildren();
         var queued = state.pending || state.withdrawal;
         var installed = queued && (directory || []).find(function (item) {
@@ -206,8 +208,49 @@
           previous.textContent = "Installed in this branch · " + installed.version;
           note.append(previous);
         }
-        note.append("Release approval changed or could not be verified. The queued version has not been applied. " +
+        if (state.queueStatus !== "review-required") {
+          var result = document.createElement("span");
+          result.textContent = explanation;
+          note.append(result);
+        }
+        else note.append("Release approval changed or could not be verified. The queued version has not been applied. " +
           (state.withdrawal ? "Withdraw your approval and review the release again." : "Cancel the queued installation and review the release again."));
+      }
+      if (waiting && state.pending && !state.safeMode && !state.sharedQueue) {
+        var check = document.createElement("button");
+        check.className = "btn btn-primary mr-2";
+        check.textContent = state.queueStatus === "waiting-kit" ? "Check signed kit" : "Check connection";
+        check.onclick = async function () {
+          if (run !== generation || openingBranch !== String(PosnicPro.local.get("branch_id_set") || "")) {
+            result.textContent = "The shop changed. Reopen Extensions.";
+            return;
+          }
+          check.disabled = cancel.disabled = true;
+          note.className = "alert alert-warning";
+          blockedRelease.textContent = queued.id + " " + queued.version + " · Installation paused";
+          result.textContent = "Checking the queued assignment…";
+          try {
+            var reply = await request("/installation/check-paused-assignment", state.pending);
+            if (run !== generation || openingBranch !== String(PosnicPro.local.get("branch_id_set") || "")) {
+              result.textContent = "The shop changed. Reopen Extensions.";
+              return;
+            }
+            if (reply.state === "confirmed") {
+              blockedRelease.textContent = queued.id + " " + queued.version + " · Pending restart";
+              note.className = "alert alert-success";
+            }
+            result.textContent = reply.state === "confirmed"
+              ? "Assignment confirmed. Finish open sales and choose Restart App from the Posnic tray menu. Posnic will check again before installation."
+              : reply.state === "offline" ? "Still offline. Check the till’s connection and pairing before restarting."
+              : reply.state === "missing-kit" ? "Kit unavailable. Reconnect the signed kit for this branch before restarting."
+              : "The assignment could not be confirmed. Reopen Extensions and review the queued package.";
+          } catch (error) {
+            result.textContent = error.message;
+          } finally {
+            check.disabled = cancel.disabled = false;
+          }
+        };
+        body.append(check);
       }
       if (state.pending || state.withdrawal) {
         var cancel = document.createElement("button");
@@ -219,11 +262,16 @@
             return;
           }
           cancel.disabled = true;
+          if (check) check.disabled = true;
           try {
             await request(state.withdrawal ? "/installation/withdraw-shared" : "/installation/cancel", state.withdrawal || {});
             if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
           } catch (error) {
-            note.textContent = error.message;
+            if (check) {
+              check.disabled = false;
+              note.className = "alert alert-warning";
+              result.textContent = error.message;
+            } else note.textContent = error.message;
             cancel.disabled = false;
           }
         };

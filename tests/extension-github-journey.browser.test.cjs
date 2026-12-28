@@ -413,7 +413,8 @@ async function runJourney(t, paired = false) {
       await assigned.waitFor();
       assert.deepEqual(requests, offline ? [] : partial ? [id, otherId, id] : [id, otherId]);
       feed.configuration.mock.mockImplementation(() => source);
-      const boot = async (expected) => {
+      const boot = async (expected, hold) => {
+        const queued = queue.read(root);
         await started?.release();
         const pairedFetch = offline ? null : t.mock.method(global, 'fetch', gateway);
         try {
@@ -425,9 +426,9 @@ async function runJourney(t, paired = false) {
         } finally {
           pairedFetch?.mock.restore();
         }
-        assert.deepEqual(started.failures, []);
+        assert.deepEqual(started.failures, hold ? [{ code: hold }] : []);
         assert.deepEqual(started.loaded.sort(), expected.slice().sort());
-        assert.equal(queue.read(root), null);
+        assert.deepEqual(queue.read(root), hold ? queued : null);
       };
       const approve = async (buttonToUse, expected) => {
         await buttonToUse.click();
@@ -451,6 +452,70 @@ async function runJourney(t, paired = false) {
       await refresh();
       await page.getByText(/example.orders 1.0.1 · Required by Posnic · installed/).waitFor();
       await approve(assigned, otherId);
+      if (!partial) {
+        // Lose the source after approval but before the activation restart.
+        const savedKit = process.env.POSNIC_EXTENSION_KIT_DIR;
+        const active = runtime.get(id).packageDigest;
+        const before = requests.slice();
+        if (offline) process.env.POSNIC_EXTENSION_KIT_DIR = path.join(root, '.unplugged');
+        else connected = false;
+        try {
+          await boot([id], offline ? 'extension_assignment_kit_unavailable' : 'extension_assignment_offline');
+          assert.equal(runtime.get(id).packageDigest, active);
+          assert.equal(runtime.get(otherId), null);
+          assert.deepEqual(requests, before);
+          await open();
+          await page.getByText(offline ? /offline setup kit could not be verified/ : /Waiting for assignment confirmation/).waitFor();
+          await page.getByText(otherId + ' ' + version + ' · Installation paused').waitFor();
+          assert.equal(await page.getByText(/is ready to install/).count(), 0);
+          await button('Cancel queued installation').waitFor();
+          const check = button(offline ? 'Check signed kit' : 'Check connection');
+          const pending = queue.read(root);
+          assert.equal(
+            await queue.checkPausedAssignment(db, root, { license, branchId: sibling }, pending),
+            'changed'
+          );
+          assert.equal(
+            await queue.checkPausedAssignment(db, root, { license, branchId }, { id, version }),
+            'changed'
+          );
+          const pairedFetch = offline ? null : t.mock.method(global, 'fetch', gateway);
+          try {
+            await check.click();
+            await page.getByText(offline ? /Kit unavailable/ : /Still offline/).waitFor();
+            if (offline) process.env.POSNIC_EXTENSION_KIT_DIR = savedKit;
+            else {
+              connected = true;
+              second.ownerRevision++;
+              await check.click();
+              await page.getByText(/assignment could not be confirmed/).waitFor();
+              second.ownerRevision--;
+            }
+            await check.click();
+            await page.getByText(/Assignment confirmed/).waitFor();
+            assert.equal(await page.getByText(/Waiting for assignment confirmation|offline setup kit could not be verified/).count(), 0);
+            assert.deepEqual(queue.read(root), pending);
+            assert.equal(runtime.get(otherId), null);
+            assert.deepEqual(requests, before);
+          } finally {
+            pairedFetch?.mock.restore();
+          }
+          if (process.env.PRINT_EVIDENCE_DIR)
+            await page.screenshot({
+              path: path.join(process.env.PRINT_EVIDENCE_DIR, offline ? 'Paused-kit.png' : 'Paused-pairing.png'),
+              fullPage: true,
+            });
+          // A successful preview cannot authorize installation after a second outage.
+          if (offline) process.env.POSNIC_EXTENSION_KIT_DIR = path.join(root, '.unplugged');
+          else connected = false;
+          await boot([id], offline ? 'extension_assignment_kit_unavailable' : 'extension_assignment_offline');
+          assert.equal(runtime.get(id).packageDigest, active);
+          assert.deepEqual(queue.read(root), pending);
+        } finally {
+          if (offline) process.env.POSNIC_EXTENSION_KIT_DIR = savedKit;
+          else connected = true;
+        }
+      }
       if (partial) {
         await button('Recovery').click();
         const panel = page.getByRole('group', { name: 'Recovery for ' + id });

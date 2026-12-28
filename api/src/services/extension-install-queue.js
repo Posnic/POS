@@ -184,6 +184,46 @@ async function reviewPending(db, root, request) {
     return 'review-required';
   }
 }
+// A manager may check the source before interrupting sales with a restart.
+// Never clear the hold or reuse the result as activation authority.
+async function checkPausedAssignment(db, root, scope, target) {
+  const pending = read(root);
+  if (
+    !pending ||
+    pending.sharedPlan ||
+    pending.license !== String(scope.license) ||
+    pending.branchId !== String(scope.branchId) ||
+    pending.id !== target?.id ||
+    pending.version !== target?.version
+  )
+    return 'changed';
+  const hold = await reviewPending(db, root, pending);
+  if (hold !== 'waiting-network' && hold !== 'waiting-kit') return 'changed';
+  const row = await db.collection('extension_installations').findOne(
+    {
+      ...require('./extension-access').key(scope, pending),
+      'pendingAccessConsent.packageDigest': pending.packageDigest,
+    },
+    { projection: { license: 1, branch_id: 1, pendingAccessConsent: 1 } }
+  );
+  const grant = row?.pendingAccessConsent;
+  if (!grant?.assignment) return 'changed';
+  try {
+    await require('./extension-device-policy').verifyStartup(
+      db,
+      pending,
+      [{ row, grant }],
+      hold === 'waiting-network' ? 'paired' : 'kit'
+    );
+  } catch (error) {
+    if (error.code === 'extension_assignment_offline') return 'offline';
+    if (error.code === 'extension_assignment_kit_unavailable') return 'missing-kit';
+    return 'changed';
+  }
+  const latest = read(root);
+  if (JSON.stringify(latest) !== JSON.stringify(pending)) return 'changed';
+  return 'confirmed';
+}
 async function apply({ root, publicKey, db, desktopPolicy }) {
   const request = read(root);
   if (!request) return null;
@@ -236,4 +276,5 @@ module.exports = {
   checkSource,
   assertCancellable,
   reviewPending,
+  checkPausedAssignment,
 };

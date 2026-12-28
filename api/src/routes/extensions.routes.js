@@ -346,6 +346,23 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       updateError(res, error);
     }
   });
+  installer.post(
+    '/check-paused-assignment',
+    rateLimit({ windowMs: 60000, limit: 6, standardHeaders: 'draft-8', legacyHeaders: false }),
+    async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      if (req.app?.locals?.extensionSafeMode) return res.status(409).json({ state: 'paused' });
+      try {
+        const queue = require('../services/extension-install-queue');
+        const state = await queue.checkPausedAssignment(
+          req.db, queue.configuration().root, req.installScope, req.body
+        );
+        res.json({ state });
+      } catch {
+        res.status(409).json({ error: { message: 'Cannot check the assignment. Reopen Extensions.' } });
+      }
+    }
+  );
   installer.get('/status', async (req, res) => {
     try {
       const queue = require('../services/extension-install-queue'),
@@ -385,6 +402,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1' &&
           !req.app?.locals?.extensionSafeMode,
         pending: owned ? { id: pending.id, version: pending.version } : null,
+        sharedQueue: !!(owned && pending.sharedPlan),
         busy: !!pending,
       });
     } catch {
