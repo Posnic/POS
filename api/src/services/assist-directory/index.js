@@ -190,9 +190,20 @@ function matchedGuide(topic, purchases) {
   const matches = helpWorkflows.filter(
     (w) =>
       (w.page === 'purchaseorders') === purchases &&
+      !w.excludeTerms?.some((term) => padded.includes(' ' + term + ' ')) &&
       w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
   );
   return matches.length === 1 ? matches[0].aliases[0] : null;
+}
+function alternateSupplier(topic) {
+  return (
+    /^(?:(?:where|how) (?:do|can|should) (?:i|we)|how to|can (?:i|we)) (?:add|use|link|assign|select|choose) (?:another|a second|a different|an alternate|an alternative|multiple|two) (?:supplier|vendor)s? (?:for|to|on) [a-z0-9 ]+$/.test(
+      topic
+    ) &&
+    !/\b(?:and|then|invoice|bill|return|order|payment|price|cost|compare|contact|email|send|delete|customer|report)\b/.test(
+      topic
+    )
+  );
 }
 // Handle general supplier instructions before sales returns or customer names
 // can absorb the words "return" and "purchase history".
@@ -206,7 +217,9 @@ function purchaseDirections(req, question) {
     )
   )
     return null;
-  const destination = matchedGuide(topic, true);
+  const destination = alternateSupplier(topic)
+    ? 'alternate item supplier'
+    : matchedGuide(topic, true);
   return destination
     ? pageDirections(question, req.user, req.assistFeatureValues, destination)
     : null;
@@ -214,6 +227,7 @@ function purchaseDirections(req, question) {
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
+  if (alternateSupplier(topic)) return 'alternate item supplier';
   const guideTopic = checkoutDirections(topic) || workflowDirections(topic);
   if (guideTopic) return guideTopic;
   const task = topic.replace(
@@ -442,8 +456,38 @@ function productGuide(req, question, env = process.env) {
   };
 }
 
+async function trackingDirections(req, workflow) {
+  const { branchId, licenseId } = req.tenantContext;
+  const branch = await req.db
+    .collection('branches')
+    .findOne(
+      { _id: branchId, license: licenseId },
+      { projection: { stock_management: 1, stock_management_log: 1 } }
+    );
+  if (!branch) return 'Check your current outlet before opening stock records.';
+  if (branch.stock_management === false) {
+    const { moduleAccessAllowed } = require('../../utils/access-resolver');
+    return (
+      'Stock tracking is off at this outlet.\n' +
+      (['read', 'write'].every((verb) => moduleAccessAllowed(req.user, 'setting', verb))
+        ? 'Open Core Settings → Inventory and turn on Track Inventory.'
+        : 'Ask your shop admin to turn on Track Inventory.')
+    );
+  }
+  if (workflow.page === 'stocklogs' && branch.stock_management_log === false)
+    return 'Stock logging is off at this outlet.\nInventory logs may be missing recent adjustments.';
+  return workflow.guide;
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  const destination = workflowDirections(directionQuestion(question));
+  const trackingGuide =
+    destination && helpWorkflows.find((w) => w.requiresTracking && w.aliases.includes(destination));
+  if (trackingGuide) {
+    const guide = pageDirections(question, req.user, req.assistFeatureValues, destination);
+    return guide === trackingGuide.guide ? trackingDirections(req, trackingGuide) : guide;
+  }
   if (
     req.assistAccess?.state === 'community' &&
     !req.assistAccess.cloud &&
