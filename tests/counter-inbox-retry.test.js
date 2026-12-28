@@ -25,7 +25,7 @@ function inbox(t) {
     counterInboxEnabled: true, bellFeed: feed,
     i18n: { t(key, fallback) { return fallback; } },
     get(args, ok, fail) { calls.push({ args, ok, fail }); },
-    request() { assert.fail('Reading history must not send a response'); },
+    request(args, ok, fail) { calls.push({ args, ok, fail }); },
   };
   w.Function('$dd', source.slice(start, end))($('#bell'));
   $('#bell').trigger('shown.bs.dropdown');
@@ -78,3 +78,57 @@ for (const change of [401, 403, 404, 'switch', 'reset']) {
     assert.equal($('section').text(), '');
   });
 }
+
+test('a temporary badge failure preserves the open inbox', t => {
+  const { $, calls, answer, feed } = inbox(t);
+  answer(0, 'Current');
+  feed.checkCounters(false);
+  calls[1].fail({ status: 503 });
+  assert.equal($('section p').text(), 'Current');
+});
+
+for (const status of [401, 403, 404]) {
+  test('dismiss the inbox when a response is denied with ' + status, t => {
+    const { $, calls, answer } = inbox(t);
+    answer(0, 'Current');
+    $('button:contains("Acknowledge")').trigger('click');
+    calls[1].fail({ status });
+    assert.equal($('section').text(), '');
+    assert.equal($('section').prop('hidden'), true);
+  });
+}
+
+test('a late denied response cannot clear a replacement cashier inbox', t => {
+  const { $, calls, answer, feed } = inbox(t);
+  answer(0, 'Old');
+  $('button:contains("Close")').trigger('click');
+  feed.checkCounters(true);
+  calls[2].ok({ data: { session: 'till-b', pending: 1 } });
+  $('#bell').trigger('shown.bs.dropdown');
+  answer(3, 'Replacement', 'till-b');
+  calls[1].fail({ status: 403 });
+  assert.equal($('section p').text(), 'Replacement');
+});
+
+test('denial also discards results while a page load is pending', t => {
+  const { $, calls, answer } = inbox(t);
+  answer(0, 'Old', 'till-a', 'older');
+  $('button:contains("Close")').trigger('click');
+  $('button:contains("Load more")').trigger('click');
+  calls[1].fail({ status: 403 });
+  answer(2, 'Old page');
+  assert.equal($('section').text(), '');
+});
+
+test('closing the menu before a recorded response still refreshes the badge', t => {
+  const { $, calls, answer, feed } = inbox(t);
+  answer(0, 'Current');
+  feed._counterCount = 1;
+  $('button:contains("Close")').trigger('click');
+  $('#bell').trigger('hidden.bs.dropdown');
+  calls[1].ok({ data: { recorded: true } });
+  assert.equal(calls[2].args.data.pending, '1');
+  calls[2].ok({ data: { session: 'till-a', pending: 0 } });
+  assert.equal(feed._counterCount, 0);
+  assert.equal($('section').text(), '');
+});

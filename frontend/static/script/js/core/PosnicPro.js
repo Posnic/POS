@@ -1948,15 +1948,22 @@ PosnicPro = {
             if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.init();
             var counterBox = $('<section class="px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
             var generation = 0, currentSession, lastCheck = 0, lastRequest = 0;
-            var quiet = [0, 403, 404, 500, 502, 503, 504];
+            var transientStatuses = [0, 500, 502, 503, 504];
+            var quiet = transientStatuses.concat([403, 404]);
+            function isTemporary(xhr) {
+                return xhr && transientStatuses.indexOf(xhr.status) !== -1;
+            }
+            function denyInbox() {
+                lastRequest++;
+                clearInbox();
+                feed._counterCount = 0;
+                feed._badge();
+            }
             var feed = PosnicPro.bellFeed;
             // Piggyback on ordinary signed-in traffic. No timer to extend idle sessions.
             feed.checkCounters = function (reset) {
                 if (reset) {
-                    lastRequest++;
-                    clearInbox();
-                    feed._counterCount = 0;
-                    feed._badge();
+                    denyInbox();
                     lastCheck = 0;
                 }
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length || document.hidden || Date.now()-lastCheck < 30000) return;
@@ -1969,7 +1976,9 @@ PosnicPro = {
                     feed._badge();
                 }
                 PosnicPro.get({url:'registers/counterMessages',data:{pending:'1'},quietStatuses:quiet,timeout:5000},
-                    function(reply){update(reply.data || {});},function(){update({});});
+                    function(reply){update(reply.data || {});}, function (xhr) {
+                        if (request === lastRequest && !isTemporary(xhr)) denyInbox();
+                    });
             };
             function clearInbox() {
                 currentSession = null;
@@ -2004,12 +2013,15 @@ PosnicPro = {
                             $('<button type="button" class="btn btn-sm btn-light mr-1">').text(label).appendTo(row).on('click', function (event) {
                                 event.stopPropagation();
                                 row.find('button').prop('disabled', true);
-                                function failed() {
+                                function failed(xhr) {
+                                    if (currentSession !== data.session) return;
+                                    if (xhr && !isTemporary(xhr)) return denyInbox();
                                     row.find('button').prop('disabled', false);
                                     state.text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
                                 }
                                 PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
                                     data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
+                                    if (currentSession && currentSession !== data.session) return;
                                     if (!answer.data || (!answer.data.recorded && !answer.data.queued)) return failed();
                                     row.find('button').remove();
                                     lastCheck = 0;
@@ -2027,7 +2039,7 @@ PosnicPro = {
                     if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
                 }, function (xhr) {
                     if (version !== generation) return;
-                    if (!xhr || [0, 500, 502, 503, 504].indexOf(xhr.status) < 0) return clearInbox();
+                    if (!isTemporary(xhr)) return denyInbox();
                     if (!before) {
                         currentSession = null;
                         counterBox.empty().prop('hidden', false).append($('<strong class="d-block">').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
