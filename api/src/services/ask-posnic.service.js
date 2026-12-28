@@ -1111,12 +1111,20 @@ function money(value, digits = 2) {
   return Number(value || 0).toFixed(digits);
 }
 
-function answerHelp(intent) {
+function answerHelp(intent, user) {
+  if (
+    intent === 'receipt_help' &&
+    !require('../utils/access-resolver').moduleAccessAllowed(user, 'branch', 'write')
+  )
+    return {
+      answer: 'Ask your shop admin to change the receipt settings.',
+      source: 'Posnic settings',
+    };
   const answers = {
     receipt_help: {
       answer:
-        'Open Manage, then Receipt Designer to change the receipt layout. Printer and paper settings are available from Print settings.',
-      link: '#/receiptdesigner',
+        'Open Core Settings → Print.\nChoose Printer Settings for paper and printing, or Receipt Design for the layout.',
+      link: '#/settings/printers',
       source: 'Posnic settings',
     },
     offline_help: {

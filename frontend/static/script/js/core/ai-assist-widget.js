@@ -5382,7 +5382,7 @@ $(function () {
             });
             return;
         }
-        if(['open_registers','stale_registers','cash_balance','register_variance','tender_reconciliation','register_outliers'].includes(report.intent) && report.link==='#/registerreport'){
+        if(['open_registers','stale_registers','cash_balance','register_variance','tender_reconciliation','register_outliers','till_paid_outs'].includes(report.intent) && report.link==='#/registerreport'){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,report.link,'View register report');
             if(report.register_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
