@@ -64267,6 +64267,29 @@ test('customer recommendation widget resolves a Tamil name after the original qu
   fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify({name,trace,link,product}));
 });
 
+test('customer report dates guide Community users to bills without claiming live results',async()=>{
+  cloud=false;
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.customer.read':true,'access.sales.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{invoices_enable:true}},{upsert:true});
+  for(const [q,action] of [
+    ['Show customer purchase history for last month',/items and quantities/],
+    ['What did Maya West buy yesterday?',/items and quantities/],
+    ['Recommend products for a customer for this month',/repeat purchases/],
+    ['Show customer statement for last month',/amount due/],
+  ]){
+    const reply=await ask(q);
+    assert.equal(reply.link,'#/sales',reply.answer);
+    assert.match(reply.answer,/^Open Sales History.*phone and date/);
+    assert.match(reply.answer,action);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert(!reply.presentation&&!reply.proposal&&!reply.action&&!reply.cloud_offer);
+  }
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+  const denied=await ask('Show customer purchase history for last month');
+  assert(!denied.link&&!denied.presentation);
+  assert.match(denied.answer,/access/);
+});
+
 test('customer product history and recommendations share scoped receipts and require current stock',async t=>{
   const moment=require('moment-timezone');
   const who=new ObjectId(),other=new ObjectId();

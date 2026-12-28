@@ -4059,6 +4059,27 @@ class AskPosnicController {
         }
         if (byWeekday && (unverifiedCloud || data.cloud_offer === 'signup'))
           data.answer = weekdayReports.guide(followup.weekday, intent);
+        if (
+          profile &&
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          platform.capabilityAllowed(preferences, 'help', req.user)
+        ) {
+          const available =
+            customerPurchases.allowed(req.user) &&
+            require('../services/assist-directory').canNavigate(req.user, 'sales') &&
+            (profile.mode !== 'statement' || receivableReport.canRead(req));
+          delete data.cloud_offer;
+          if (available) {
+            data.link = '#/sales';
+            data.answer =
+              'Open Sales History and filter by phone and date.\n' +
+              (profile.mode === 'statement'
+                ? 'Check each bill for returns, payments and the amount due.'
+                : profile.mode === 'recommend'
+                  ? 'Look for repeat purchases and check stock before suggesting items.'
+                  : 'Open a bill to see the items and quantities.');
+          } else data.answer = 'Ask your manager for access to customer sales records.';
+        }
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
