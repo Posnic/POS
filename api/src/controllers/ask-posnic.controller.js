@@ -2393,6 +2393,20 @@ class AskPosnicController {
                       : 'check stock received in chat'
               ),
             };
+        if (
+          ['incoming', 'outgoing', 'both'].includes(movement?.direction) &&
+          (data.cloud_offer === 'signup' || unverifiedCloud)
+        ) {
+          const activity =
+            movement.direction === 'both'
+              ? 'Transfer'
+              : movement.direction === 'incoming'
+                ? 'Transfer In'
+                : 'Transfer Out';
+          data.answer = stockMovements.canRead(req)
+            ? 'Open Stock Logs and choose the date range.\nSearch Activity for “' + activity + '”.'
+            : 'Ask your shop admin for access to Stock Logs.';
+        }
         if (movement?.direction === 'damage' && (data.cloud_offer === 'signup' || unverifiedCloud))
           data.answer = stockMovements.canRead(req)
             ? 'Open Stock Logs and choose the date range.\nCheck damage entries and their notes for the affected items.'

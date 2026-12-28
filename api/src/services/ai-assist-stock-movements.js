@@ -28,6 +28,9 @@ function refinement(question) {
   const sku = /(?:^| )(?:for )?sku ([\w.-]+)$/i.exec(phrase);
   const filter = (sku ? phrase.slice(0, sku.index) : phrase).toLowerCase();
   if (!filter && sku) return { item: sku[1], when };
+  const transfer = /^(?:(?:stock|inventory) )?transfers (.+)$/.exec(filter);
+  const flow = transfer && transferDirection(transfer[1]);
+  if (flow) return { filter: flow, item: sku?.[1], when };
   const direction = /^(incoming|outgoing|both)(?: (?:stock )?transfers)?$/.exec(filter);
   if (direction) return { filter: direction[1], item: sku?.[1], when };
   if (['both directions', 'transfers', 'all movements'].includes(filter))
@@ -52,6 +55,40 @@ function refine(change, previous, branch) {
   };
 }
 
+// Only a complete current-outlet phrase can be dropped. A named counterparty
+// needs its own filter and must never be reported as the whole outlet.
+function transferDirection(phrase) {
+  const local = phrase.replace(
+    / (?:this|our|my|the current|the active) (?:outlet|branch|store|shop)$/i,
+    ''
+  );
+  if (
+    /^(?:out|outbound|outgoing)$/i.test(phrase) ||
+    (local !== phrase && /^(?:out of|from)$/i.test(local))
+  )
+    return 'outgoing';
+  if (
+    /^(?:in|inbound|incoming)$/i.test(phrase) ||
+    (local !== phrase && /^(?:in|into|to)$/i.test(local))
+  )
+    return 'incoming';
+}
+
+function transferHistory(text) {
+  const report = text.replace(
+    /^(?:please )?(?:(?:show|list|find|display)(?: me)?|which|what) (?:all |the )?/i,
+    ''
+  );
+  const sku = / for sku ([\w.-]+)$/i.exec(report);
+  const stem = sku ? report.slice(0, sku.index) : report;
+  const movement =
+    /^(?:stock|inventory|items|products|goods|skus) (?:(?:(?:was|were|has been|have been) )?(?:transferred|moved)|did (?:we|i) transfer) (.+)$/i.exec(
+      stem
+    ) || /^(?:stock|inventory) transfers (.+)$/i.exec(stem);
+  const direction = movement && transferDirection(movement[1]);
+  if (direction) return { direction, item: sku?.[1] || '' };
+}
+
 function query(question) {
   const { text, when } = splitWindow(question);
   if (
@@ -62,6 +99,8 @@ function query(question) {
     return { item: '', direction: 'damage', when: when || 'today' };
   const review = require('./ai-assist-stock-outliers').parse(text);
   if (review) return { ...review, when: when || 'today' };
+  const history = transferHistory(text);
+  if (history) return { ...history, when: when || 'today' };
   const transfer =
     /^(?:(?:please )?(?:show|list)(?: me)? )?(?:the )?(?:(incoming|outgoing) )?(?:stock|inventory) transfers?(?: (?:for|of) (.+))?$/i.exec(
       text
@@ -422,13 +461,12 @@ async function answer(
     filter,
     !direction && !!item && tracking
   );
-  const periodLabel =
-    direction === 'damage' && ['week', 'month', 'year'].includes(range.label)
-      ? 'this ' + range.label
-      : range.label;
+  const periodLabel = ['week', 'month', 'year'].includes(range.label)
+    ? 'this ' + range.label
+    : range.label;
   const coverage = tracking
     ? ''
-    : direction === 'damage'
+    : direction
       ? '\nStock management or logging is off. Entries may be missing.'
       : ' Stock management or logging is off for this outlet. Some quantity changes may have no ledger entry.';
   if (!logs.length)

@@ -83713,3 +83713,55 @@ test('Stock audit directions separate counting, scanning and history from stock 
  for(const q of ['Start a stock count','Show stock count discrepancies','How many stock counts did we start?','How do I delete an inventory adjustment log?','Can I scan a product during checkout?','Where is my stock adjustment log for yesterday?'])
   assert.doesNotMatch(directory.pageDirections(q)||'',/Start stock audit|Inventory logs|New stock/,q);
 });
+
+test('Transfer history wording scopes actual movements, dates, follow-ups and manual guidance',async()=>{
+ const ledger=require('../../src/services/ai-assist-stock-movements');
+ const now=require('moment-timezone').tz('Asia/Kolkata');
+ const sku=await item('OUT-TEA');
+ const logs=db.collection('stocklogs');
+ const entries=[
+  [branch,license,'Transfer Out',18,14,now],
+  [branch,license,'Transfer In',14,17,now],
+  [branch,license,'Loss',17,15,now],
+  [new ObjectId(),license,'Transfer Out',100,10,now],
+  [branch,new ObjectId(),'Transfer Out',100,20,now],
+  [branch,license,'Transfer Out',33,22,now.clone().subtract(1,'month')]
+ ];
+ await logs.insertMany(entries.map(([branch_id,license,process,opening_balance,closing_balance,date])=>({
+  license,branch_id,date:date.toDate(),process,opening_balance,closing_balance,view_item_id:sku,item_name:'Tea'
+ })));
+ const before=await logs.find({}).toArray();
+ const out='Show stock transferred out of this outlet this month.';
+ const incoming='Which products were transferred into our branch this month?';
+ const steps=[];
+ let conversation_id;
+ for(const [question,expected,follow] of [
+   [out,0],['What about transfers in?',1,true],['Outgoing only',0,true],
+   [incoming,1],['List inventory moved out of the current store this month',0],
+   ['What stock did we transfer in this month?',1],
+   ['Show stock transferred out for SKU OUT-TEA this month',0],
+   ['Show stock transfers from this branch last month',5],
+ ]){
+   const r=await post('ask',{question,...(follow?{conversation_id}:{})});
+   assert.equal(r.intent,'stock_movements',question+' '+r.answer);
+   const [,,process,a,b]=entries[expected];
+   assert.match(r.answer,expected===5?/last month/:/this month/);
+   assert.deepEqual(r.presentation?.rows.map(row=>row.slice(2)),[[process,a,b,b-a]],question);
+   assert.ok(!r.action&&!r.proposal&&!r.transfer_review);
+   conversation_id=r.conversation_id;
+   steps.push({question,answer:r.answer,intent:r.intent,direction:r.stock_direction,period:r.stock_window,rows:r.presentation.rows,expected:[process,a,b,b-a]});
+ }
+ await post('ask',{question:out},{bearer:staffToken,status:403});
+ for(const q of ['Show transfers from this branch','Transfer 4 Tea to Outlet 2','Move stock out of this branch','Show stock transferred to North this month','What stock should we transfer out?','Show inventory moved out of this outlet to North','Show stock transferred in and out of North','Which stock moved out due to damage?','Show transfers from this branch to South','Show stock transferred out of this outlet and create a purchase order']){
+   assert.equal(ledger.query(q),null,q);
+ }
+ cloud=false;subscriptionState='community';
+ for(const [question,activity] of [[out,'Transfer Out'],[incoming,'Transfer In']]){
+   const r=await ask(question);
+   assert.match(r.answer,/Stock Logs.*\n.*Activity/);
+   assert.ok(r.answer.includes(activity)&&!r.presentation&&!r.proposal&&!r.action);
+ }
+ assert.match((await post('ask',{question:out},{bearer:staffToken})).answer,/shop admin/);
+ assert.deepEqual(await logs.find({}).toArray(),before);
+ if(process.env.ASSIST_HISTORY_PROOF)fs.writeFileSync(process.env.ASSIST_HISTORY_PROOF,JSON.stringify({steps,unchanged:true},null,2));
+});
