@@ -523,7 +523,13 @@ async function answer(
     result.ledger_export = { ...selection, count: rows.length, check, digest: hash };
     if (exportData) Object.assign(exportData, { check, columns, rows });
   }
-  let summary = direction === 'damage' ? 'See Stock Logs for reversals.' : 'Rows are newest first.';
+  // A single row has no sort order to explain. Keep the coverage warning visible.
+  let summary =
+    direction === 'damage'
+      ? 'See Stock Logs for reversals.'
+      : direction && logs.length === 1
+        ? ''
+        : 'Rows are newest first.';
   let stats;
   if (balances) {
     if (balances.gaps === 0) {
@@ -563,7 +569,7 @@ async function answer(
       ' for ' +
       (item ? item + ' · ' : '') +
       periodLabel +
-      '. ' +
+      (summary ? '. ' : '.') +
       (logs.length > 50
         ? 'Showing the latest 50' + (balances ? ' of ' + balances.count : '') + '. '
         : '') +

@@ -83746,6 +83746,7 @@ test('Transfer history wording scopes actual movements, dates, follow-ups and ma
    assert.equal(r.intent,'stock_movements',question+' '+r.answer);
    const [,,process,a,b]=entries[expected];
    assert.match(r.answer,expected===5?/last month/:/this month/);
+   assert.doesNotMatch(r.answer,/newest first/);
    assert.deepEqual(r.presentation?.rows.map(row=>row.slice(2)),[[process,a,b,b-a]],question);
    assert.ok(!r.action&&!r.proposal&&!r.transfer_review);
    conversation_id=r.conversation_id;
