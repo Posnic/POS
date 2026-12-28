@@ -206,7 +206,7 @@ const enrichSaleContext = async (context = {}) => {
  */
 const processSale = (data, id, process, context, options) => {
   const submit = () => processSaleWithWalletAccess(data, id, process, context, options);
-  if (String(data?.wallet_check) !== 'true' || options?.preview) return submit();
+  if (options?.preview || (!id && String(data?.wallet_check) !== 'true')) return submit();
   return require('../helpers/customer-wallet').withWalletWrite(context?.licenseId, data.customer_id, submit);
 };
 
@@ -1926,8 +1926,9 @@ const processSaleWithWalletAccess = async (
     }
 
     let walletPlan;
-    if (String(data.wallet_check) === 'true' && process !== 'Hold') {
-      if (partialCheck && paymentStatus !== 'Unpaid' && (!id || existingSale)) {
+    const preservingWallet = existingSale?.wallet_amount > 0;
+    if (preservingWallet || (String(data.wallet_check) === 'true' && process !== 'Hold')) {
+      if ((preservingWallet || partialCheck) && process !== 'Hold' && paymentStatus !== 'Unpaid' && (!id || existingSale)) {
         walletPlan = await require('../helpers/customer-wallet').checkoutWallet(await BaseModel.getDb(), {
           license: licenseId, branchId, customerId: data.customer_id, displayed: data.customer_current_balance,
           currency: currencyPolicy, sale: existingSale, total: finalSaleTotAmount, paid: partialBalance,
@@ -2837,6 +2838,8 @@ const processSaleWithWalletAccess = async (
         // Bind the write to the first read, even if a later edit keeps the same total.
         ...(existingSale?.sale_process === 'Hold' ? ['updated_date', 'sales_description'] : []),
         'payment_correction_pending',
+        'wallet_amount',
+        ...(preservingWallet ? ['customer_id', 'currencyCode', 'currencyDigits'] : []),
         'cashregister_id',
         'payment_corrections',
         'payment_status',
@@ -3161,7 +3164,27 @@ const processSaleWithWalletAccess = async (
 
     // A parked order has no tender. For a committed partial payment use
     // only the debit verified before posting, including on bill edits.
-    if (process !== 'Hold' && String(partialCheck) === 'true') {
+    if (walletPlan?.preserved) {
+      // Only the unpaid portion can change here. Preserve the original
+      // amount, tender description and payment timestamp on note edits.
+      if (paymentPending !== walletPlan.pending || finalSaleTotAmount !== walletPlan.saleTotal) {
+        const review = {
+          status: false, stockUncertain: true, savedNumber: salePrefixedId,
+          message: 'Sale saved. Check wallet history before continuing. Do not take payment again.',
+        };
+        try {
+          const db = await BaseModel.getDb();
+          const changed = await db.collection('transaction').updateOne({
+            _id: walletPlan.entryId, sale_id: saleId, branch_id: branchId, license: licenseId,
+            customer_id: new ObjectId(data.customer_id), type: 'out', amount: walletPlan.amount,
+            pending: walletPlan.pending ?? null, sale_total: walletPlan.saleTotal ?? null,
+          }, { $set: { pending: paymentPending, sale_total: finalSaleTotAmount, updated_date: new Date() } });
+          if (changed.matchedCount !== 1) return review;
+        } catch {
+          return review;
+        }
+      }
+    } else if (process !== 'Hold' && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
       const transactions = db.collection('transaction');
       const key = {

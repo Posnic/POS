@@ -2157,6 +2157,8 @@ describe('SalesService', () => {
           new mongoose.Schema(
             {
               partial_balance: { type: Number, default: 0 },
+              currencyCode: String,
+              currencyDigits: Number,
             },
             { strict: false }
           ),
@@ -2166,6 +2168,71 @@ describe('SalesService', () => {
       afterAll(async () => {
         await connection?.close();
         await server?.stop();
+      });
+
+      test.each([
+        ['note', {}, true],
+        ['prior wallet still checked', { wallet_check: 'true' }, true],
+        ['additional cash', { partial_balance: '70' }, true],
+        ['complete with cash', { partial_check: 'false' }, true],
+        ['larger basket', { items: [makeItemPayload({ item_quantity: '3' })], sales_total: '300' }, true],
+        ['reduce below paid', { partial_balance: '30' }, false],
+        ['unpaid', { unpaid: 'true' }, false],
+        ['change customer', { customer_id: ITEM_ID }, false],
+        ['missing debit', {}, false],
+        ['duplicate debit', {}, false],
+        ['changed currency', {}, false],
+        ['changed while open', {}, false],
+      ])('wallet edit protects the existing payment on %s', async (scenario, changes, allowed) => {
+        await connection.db.dropDatabase();
+        const { ObjectId } = require('mongodb');
+        const db = connection.db;
+        const scope = { branch_id: new ObjectId(BRANCH_ID), license: new ObjectId(LICENSE_ID) };
+        const buyer = new ObjectId(makeSaleData().customer_id);
+        const sale = {
+          ...scope, _id: new ObjectId(SALE_ID), customer_id: buyer, sales_id: 'QA-W',
+          payment_status: 'Partialy Paid', sale_process: 'Add', sales_total: 200, payment_mode: 'Cash',
+          wallet_amount: 40, partial_balance: 50, payment_pending: 150, partial_check: true,
+          currencyCode: 'INR', currencyDigits: 2, items: [],
+        };
+        const entry = { ...scope, customer_id: buyer, sale_id: sale._id, amount: 40,
+          type: 'out', pending: 150, sale_total: 200, updated_date: new Date() };
+        await db.collection('branches').insertOne({ _id: scope.branch_id, license: scope.license,
+          currency: scenario === 'changed currency' ? 'USD' : 'INR' });
+        await db.collection('customers').insertOne({ ...scope, _id: buyer, balance: 0 });
+        await db.collection('sales').insertOne(sale);
+        const ledger = db.collection('transaction');
+        if (scenario !== 'missing debit') await ledger.insertOne({ ...entry });
+        if (scenario === 'duplicate debit') await ledger.insertOne({ ...entry });
+        const before = await ledger.find().toArray();
+        BaseModel.getDb.mockResolvedValue(db);
+        salesRepository.getById.mockImplementation(() => Model.findById(SALE_ID));
+        salesRepository.save.mockImplementationOnce(async document => {
+          if (scenario === 'changed while open') {
+            await db.collection('sales').updateOne({ _id: sale._id }, { $set: { wallet_amount: 30 } });
+          }
+          return document.save();
+        });
+        const result = await salesService.processSale(makeSaleData({
+          partial_check: 'true', partial_balance: '50', wallet_check: 'false', customer_current_balance: '0',
+          sales_description: 'Keep payment', ...changes,
+        }), SALE_ID, 'Edit', makeContext({ branchSettings: { currency: 'INR' } }));
+        salesRepository.save.mockReset();
+        expect(result.status).toBe(allowed);
+        const saved = await db.collection('sales').findOne({ _id: sale._id });
+        expect(saved.sales_description).toBe(allowed ? 'Keep payment' : undefined);
+        expect(saved.wallet_amount).toBe(scenario === 'changed while open' ? 30 : 40);
+        const after = await ledger.find().toArray();
+        if (['additional cash', 'complete with cash', 'larger basket'].includes(scenario)) {
+          const due = { 'additional cash': 130, 'complete with cash': 0, 'larger basket': 250 }[scenario];
+          expect(saved.payment_pending).toBe(due);
+          expect(after[0].updated_date.getTime()).toBeGreaterThanOrEqual(before[0].updated_date.getTime());
+          expect(after).toEqual([{ ...before[0], pending: due, sale_total: scenario === 'larger basket' ? 300 : 200,
+            updated_date: after[0].updated_date }]);
+        } else {
+          expect(after).toEqual(before);
+        }
+        expect((await db.collection('customers').findOne({ _id: buyer })).balance).toBe(0);
       });
 
       test('removing a paid Captain item and paying UPI cannot replace the collected total', async () => {

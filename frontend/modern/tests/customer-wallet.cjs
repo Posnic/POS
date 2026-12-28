@@ -845,8 +845,11 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
   );
   // Only the disposable browser fixture allows a stock-changing sale.
   if (process.argv.includes('--wallet-checkout')) {
-    const item = await db.collection('items').findOne({ ...scope, name: 'Croissant' });
-    assert.ok(item.selling_price > 2);
+    const item = await db.collection('items').findOne({
+      ...scope, name: { $in: ['Croissant', 'Cinnamon Roll', 'Danish Pastry', 'Sourdough'] },
+      selling_price: { $gt: 2 }, available_quantity: { $gte: 2 }, track_inventory: true,
+    }, { sort: { selling_price: 1, _id: 1 } });
+    assert.ok(item, 'The synthetic bakery needs a stocked product for the wallet edit test');
     const team = branch.sales_team_enable && await db.collection('settings').findOne({ ...scope, kind: 'sales_team' });
     const seller = team?.people?.find(person => person.active);
     if (team?.mode === 'required') assert.ok(seller?.code);
@@ -855,7 +858,7 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
       idempotencyKey: require('node:crypto').randomUUID(),
       customer_id: String(walletId), customer_current_balance: '2', partial_check: 'true',
       wallet_check: 'true', partial_balance: '2', payment_mode: 'Cash', sales_total: item.selling_price,
-      items: [{ item_id: String(item._id), item_quantity: '1', item_price_total: String(item.selling_price) }],
+      items: [{ item_id: String(item._id), item_name: item.name, item_quantity: '1', item_price_total: String(item.selling_price) }],
     };
     const submit = () => page.evaluate(data => new Promise(resolve => {
       PosnicPro.request({ method: 'POST', url: 'sales', data: JSON.stringify(data) },
@@ -878,6 +881,27 @@ module.exports = async function walletCheck(page, db, capture, restricted = fals
     assert.equal(withdrawals[0].currencyCode, 'INR');
     assert.equal((await db.collection('items').findOne({ _id: item._id })).available_quantity, item.available_quantity - 1);
     console.log('STATE wallet checkout replay, one bill, one debit, balance zero and one stock movement');
+    // Classic hides the wallet checkbox on edit and displays the prior debit.
+    const { idempotencyKey, ...edit } = payload;
+    const editBill = changes => page.evaluate(({ id, data }) => new Promise(resolve => {
+      PosnicPro.request({ method: 'PUT', url: 'sales/' + id, quietStatuses: [400, 409], data: JSON.stringify(data) },
+        response => resolve({ ok: response.type === 'success', message: response.message }),
+        xhr => resolve({ ok: false, status: xhr.status, message: xhr.responseJSON?.message }));
+    }), { id: String(bills[0]._id), data: { ...edit, wallet_check: 'false', customer_current_balance: '0',
+      sales_description: 'Keep original wallet payment', ...changes } });
+    const edited = await editBill({});
+    assert.ok(edited.ok, edited.message);
+    const editedBill = await sales.findOne({ _id: bills[0]._id });
+    assert.equal(editedBill.wallet_amount, 2);
+    assert.equal(editedBill.sales_description, 'Keep original wallet payment');
+    assert.equal((await ledger.findOne({ _id: withdrawals[0]._id })).amount, 2);
+    for (const change of [{ customer_id: String(next.insertedId) }, { partial_balance: '1' }]) {
+      const refusedEdit = await editBill(change);
+      assert.equal(refusedEdit.ok, false);
+      assert.deepEqual(await sales.findOne({ _id: bills[0]._id }), editedBill);
+    }
+    assert.equal((await customers.findOne({ _id: walletId })).balance, 0);
+    console.log('STATE edit kept debit 2, customer transfer and lower paid amount refused');
     const post = (url, data) => page.evaluate((url, data) => new Promise(resolve => {
       PosnicPro.request({ method: 'POST', url, data: JSON.stringify(data) },
         response => resolve(response.type), xhr => resolve(xhr.status));

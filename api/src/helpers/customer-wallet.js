@@ -144,9 +144,15 @@ async function walletUnitConflict(collection, customerId, license, branchId, out
 // Historical amounts without a recorded precision use the existing bill
 // snapshot rule (hundredths). A bare symbol cannot prove a different ISO code.
 function walletBillCurrency(bill, outlet) {
-  const saved = require('../utils/currency').snapshot(bill);
+  // Mongoose exposes fields through accessors. Copy the currency fields
+  // explicitly so an edit sees the same snapshot as a native ledger read.
   const code = bill.currencyCode || bill.currency_code;
   const digits = bill.currencyDigits ?? bill.currency_digits;
+  const saved = require('../utils/currency').snapshot({
+    currencyCode: code, currencyDigits: digits,
+    currencySymbol: bill.currencySymbol ?? bill.currency_symbol,
+    currency: bill.currency, currency_type: bill.currency_type, currency_text: bill.currency_text,
+  });
   const symbol = saved.currencySymbol;
   const currencyChanged = !outlet || (!!code && code !== saved.currencyCode) ||
     (digits != null && digits !== saved.currencyDigits) ||
@@ -174,6 +180,24 @@ async function checkoutWallet(db, { license, branchId, customerId, displayed, cu
   if (!customer || await walletMismatch(customer, ledger, license) ||
       await walletUnitConflict(ledger, customerId, license, branchId, outlet)) return null;
   const money = require('../utils/currency');
+  // Classic hides the checkbox after credit has been collected. An edit
+  // must neither spend today's available balance nor undo the old payment.
+  if (sale?.wallet_amount > 0) {
+    const amount = Number(sale.wallet_amount);
+    const received = Number(sale.partial_balance ?? sale.paid_amount);
+    if (String(sale.customer_id) !== String(customerId) ||
+        String(sale.branch_id) !== String(branchId) || String(sale.license) !== String(license) ||
+        !Number.isFinite(received) || received < amount || paid < received || paid > total ||
+        money.fromMinor(money.toMinor(amount, outlet), outlet) !== amount) return null;
+    const entries = await ledger.find({ sale_id: sale._id, license, branch_id: branchId }, {
+      projection: { customer_id: 1, type: 1, amount: 1, pending: 1, sale_total: 1 },
+    }).limit(2).toArray();
+    const [entry] = entries;
+    if (entries.length !== 1 || entry.type !== 'out' || entry.amount !== amount ||
+        String(entry.customer_id) !== String(customerId)) return null;
+    return { preserved: true, amount, entryId: entry._id, previous: amount,
+      pending: entry.pending, saleTotal: entry.sale_total };
+  }
   const available = (await walletSnapshot(ledger, customerId, license, branchId)).balance;
   const units = money.toMinor(available, outlet);
   if (!Number.isFinite(customer.balance) || units <= 0 ||
