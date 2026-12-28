@@ -1797,6 +1797,8 @@ const form = document.getElementById('installForm');
             errorBox.style.display = 'none';
             progress.style.display = 'block';
             progressText.textContent = browser && !resumeCloudDownload ? 'Waiting for browser approval…' : 'Connecting and preparing cloud sync…';
+            document.getElementById('cloudProgressSub').textContent = '';
+            document.getElementById('cloudProgBar').style.width = '2%';
             let poll;
             function failed(message) {
                 clearTimeout(poll);
@@ -1832,6 +1834,12 @@ const form = document.getElementById('installForm');
               try {
                 const status = await window.electronAPI.cloud.status();
                 const sync = status && status.sync;
+                if (sync && !sync.cloudPaused && (sync.registerConflict || sync.failureKind === 'register_conflict')) {
+                    failed(sync.registerConflict?.incompatible
+                        ? 'Register sync needs a compatible service.'
+                        : 'Register conflict. Review the shift before resuming.');
+                    return;
+                }
                 if (sync && sync.initialSyncComplete) {
                     clearTimeout(poll);
                     // Guard: an empty cloud account (no store yet) must not
@@ -1862,15 +1870,23 @@ const form = document.getElementById('installForm');
                         'Resolve the conflict and retry. Reference: ' + (conflict.documentId || 'unknown'));
                     return;
                 }
+                document.getElementById('cloudProgressSub').textContent = '';
+                document.getElementById('cloudProgBar').style.width = '2%';
                 if (sync && sync.lastError) {
                     progressText.textContent = 'Waiting for connection… (' + sync.lastError + ')';
                 } else if (sync && sync.initialProgress) {
                     const p = sync.initialProgress;
-                    document.getElementById('cloudProgBar').style.width = Math.max(2, p.percent) + '%';
-                    progressText.textContent = 'Downloading your data… ' + p.percent + '%';
-                    const mb = p.cloudBytes ? ' (~' + (p.cloudBytes / 1048576).toFixed(1) + ' MB total)' : '';
-                    document.getElementById('cloudProgressSub').textContent =
-                        p.localDocs.toLocaleString() + ' of ' + p.cloudDocs.toLocaleString() + ' records' + mb;
+                    if (Number.isSafeInteger(p.localDocs) && p.localDocs >= 0 &&
+                        Number.isSafeInteger(p.cloudDocs) && p.localDocs < p.cloudDocs &&
+                        Number.isFinite(p.percent) && p.percent >= 0 && p.percent < 100) {
+                        document.getElementById('cloudProgBar').style.width = Math.max(2, p.percent) + '%';
+                        progressText.textContent = 'Downloading your data… ' + p.percent + '%';
+                        const mb = p.cloudBytes ? ' (~' + (p.cloudBytes / 1048576).toFixed(1) + ' MB total)' : '';
+                        document.getElementById('cloudProgressSub').textContent =
+                            p.localDocs.toLocaleString() + ' of ' + p.cloudDocs.toLocaleString() + ' records' + mb;
+                    } else {
+                        progressText.textContent = 'Connected. Downloading your data from the cloud…';
+                    }
                 } else if (sync && sync.last_batch) {
                     progressText.textContent = 'Downloading your data… (' + ((sync.last_batch.pulled || 0) + (sync.last_realtime?.pulled || 0)) + ' records so far)';
                 }
