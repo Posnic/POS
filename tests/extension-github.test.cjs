@@ -222,3 +222,86 @@ test('GitHub authorization and release approval are independent and a new digest
   await source.run('shop', { action: 'disconnect', ref });
   await assert.rejects(list(), /Connect/);
 });
+test('paired assignment pins a signed package, preserves emergency disable and never grants shop consent', async (t) => {
+  const { MongoMemoryServer } = require('mongodb-memory-server');
+  const { MongoClient, ObjectId } = require('mongodb');
+  const policy = require('../api/src/services/extension-device-policy');
+  const queue = require('../api/src/services/extension-install-queue');
+  const feed = require('../src/extension-update-feed');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'assignment-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const mongo = await MongoMemoryServer.create();
+  t.after(() => mongo.stop());
+  const client = await MongoClient.connect(mongo.getUri());
+  t.after(() => client.close());
+  const db = client.db('fixture');
+  const license = new ObjectId(),
+    branchId = new ObjectId(),
+    scope = { license, branchId };
+  await db.collection('branches').insertOne({ _id: branchId, license });
+  const bytes = await zip(),
+    releaseId = AssetUpdater.hash(bytes),
+    origin = 'https://example.test/v1/extension-releases/';
+  const source = { publicKey, authorization: { url: origin + 'catalogue', token: 'fixture' } };
+  const payload = JSON.stringify({
+    schemaVersion: 1,
+    extensions: [
+      {
+        id,
+        version,
+        sha256: releaseId,
+        posnicVersions: '*',
+        url: origin + id + '/' + releaseId + '/bundle',
+      },
+    ],
+    appReleases: [],
+    expiresAt: new Date(Date.now() + 60000),
+  });
+  const row = {
+    license: String(license),
+    branchId: String(branchId),
+    extensionId: id,
+    revision: 2,
+    mode: 'required',
+    releaseId,
+    catalogue: {
+      payload,
+      signature: crypto.sign(null, Buffer.from(payload), privateKey).toString('base64'),
+    },
+  };
+  t.mock.method(feed, 'download', async () => bytes);
+  const reconcile = (values = {}) =>
+    policy.reconcile(db, { ...row, ...values }, source, { root, publicKey });
+  await assert.rejects(reconcile({ branchId: String(new ObjectId()) }), /branch_not_linked/);
+  assert.equal(await reconcile(), 'needs-approval');
+  assert.equal(queue.read(root), null);
+  assert.equal(await policy.required(db, scope, id), true);
+  assert.equal(await policy.required(db, { license, branchId: new ObjectId() }, id), false);
+  const review = await policy.review(db, scope, id);
+  assert.equal(review.accessReview.permissions[0].id, 'orders.read');
+  await assert.rejects(policy.assertPinned(db, scope, { id, packageDigest: 'x' }), /assigned/);
+  await policy.assertPinned(db, scope, review);
+  assert.equal(await reconcile({ revision: 1, mode: 'optional' }), 'conflict');
+  const key = { license, branch_id: branchId, extensionId: id };
+  const descriptor = require('../api/src/services/extension-package-loader').loadVerifiedDirectory(
+    path.join(root, id, 'versions', version),
+    publicKey
+  ).descriptor;
+  const grant = {
+    permissions: ['orders.read'],
+    policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
+    packageDigest: review.packageDigest,
+  };
+  await db.collection('extension_installations').insertOne({ ...key, pendingAccessConsent: grant });
+  assert.equal(await reconcile(), 'queued');
+  assert.equal(queue.read(root).packageDigest, review.packageDigest);
+  queue.cancel({ root, scope });
+  await db
+    .collection('extension_installations')
+    .updateOne(key, { $set: { quarantinedDigests: [review.packageDigest] } });
+  assert.equal(await reconcile(), 'quarantined');
+  await db.collection('extension_namespaces').insertOne({ ...key, lifecycle: { enabled: false } });
+  assert.equal(await reconcile(), 'disabled');
+  assert.equal(await reconcile({ revision: 3, mode: 'optional' }), 'optional');
+  assert.equal(await policy.required(db, scope, id), false);
+});

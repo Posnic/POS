@@ -78,7 +78,7 @@ test('safe launch skips the queue and shared activation cannot switch a second b
   const db = {
     collection(name) {
       return {
-        findOne: async () => ({}),
+        findOne: async () => (name === 'extension_device_assignments' ? null : {}),
         find: () => ({ toArray: async () => (name === 'extension_installations' ? branches : []) }),
         updateMany: async () => writes++,
         updateOne: async () => writes++,

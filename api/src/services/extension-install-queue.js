@@ -136,6 +136,8 @@ async function apply({ root, publicKey, db }) {
   );
   if (verified.packageDigest !== request.packageDigest)
     throw new Error('extension_install_digest_changed');
+  if (!request.rollbackFrom)
+    await require('./extension-device-policy').assertPinned(db, request, request);
   await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
     root,

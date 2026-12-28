@@ -162,6 +162,7 @@
     "extension_stock_commands": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
     "extension_namespaces": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
     "extension_hardware_claims": "Exclusive delivery claims belong to the installation owning the printer or terminal.",
+    "extension_device_assignments": "Tenant and branch assignments come from authenticated central delivery and never from business data sync.",
     "extension_release_pins": "Private repository release identities are local to the installation that verified the package.",
     "extension_installations": "Signed package activation and its audit history belong to the installation holding the verified package files.",
     "extension_lifecycle_events": "Signed package activation and its audit history belong to the installation holding the verified package files.",

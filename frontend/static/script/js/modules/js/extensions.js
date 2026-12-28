@@ -394,6 +394,36 @@
     note.textContent =
       "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
     checkUpdates.onclick();
+    if (state.assignments) {
+      var assignments = document.createElement("div");
+      body.append(assignments);
+      request("/installation/assignments").then(function (result) {
+        current();
+        result.items.forEach(function (item) {
+          var row = document.createElement("div");
+          row.className = "border rounded p-3 mb-2";
+          var label = document.createElement("p");
+          label.textContent = item.id + " · " + (item.mode === "required" ? "Required by Posnic" : "Recommended") + " · " + item.state.replace(/-/g, " ");
+          row.append(label);
+          if (item.state === "needs-approval") {
+            var consent = document.createElement("button");
+            consent.className = "btn btn-primary";
+            consent.textContent = "Review required extension";
+            consent.onclick = async function () {
+              try {
+                current();
+                consent.disabled = true;
+                var staged = await request("/installation/assignments", {id:item.id});
+                current();
+                reviewAccess(staged, row, consent);
+              } catch (error) { label.textContent = error.message; consent.disabled = false; }
+            };
+            row.append(consent);
+          }
+          assignments.append(row);
+        });
+      }).catch(function () { assignments.textContent = "Assignments unavailable. Your installed versions are unchanged."; });
+    }
     if (state.github) {
       var sourcePanel = document.createElement("details");
       sourcePanel.className = "border rounded p-3 my-3";

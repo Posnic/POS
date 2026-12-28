@@ -63,6 +63,34 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       }
     }
   );
+  installer.get('/assignments', async (req, res) => {
+    try {
+      const items = await require('../services/extension-device-policy').pending(
+        req.db,
+        req.installScope
+      );
+      res.set('Cache-Control', 'no-store').json({ items });
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  installer.post('/assignments', async (req, res) => {
+    try {
+      const staged = await require('../services/extension-device-policy').review(
+        req.db,
+        req.installScope,
+        req.body?.id
+      );
+      res.set('Cache-Control', 'no-store').json(staged);
+    } catch {
+      res.status(409).json({
+        error: {
+          code: 'extension_assignment_unavailable',
+          message: 'No pending assignment for this shop.',
+        },
+      });
+    }
+  });
   installer.get('/recovery', async (req, res) => {
     try {
       const items = await require('../services/extension-recovery').list(req.db, req.installScope);
@@ -210,6 +238,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,
+        assignments: process.env.POSNIC_EXTENSION_POLICY_SYNC === '1',
         pending: owned ? { id: pending.id, version: pending.version } : null,
         busy: !!pending,
       });
@@ -258,6 +287,12 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             .findOne(extensionAccess.key(req.installScope, descriptor));
           if (prior?.quarantinedDigests?.includes(descriptor.packageDigest))
             access.fail('This version is quarantined. Choose a different release.', 409);
+          if (req.body?.recovery !== true)
+            await require('../services/extension-device-policy').assertPinned(
+              req.db,
+              req.installScope,
+              descriptor
+            );
           let rollbackFrom;
           if (req.body?.recovery === true) {
             const recovery = await require('../services/extension-recovery').recover(
@@ -419,6 +454,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       if (req.isApiKey || !access.allowed(req.user, 'extensions', 'manage'))
         access.fail('Extension management permission required.', 403);
+      if (
+        req.body?.installed === false &&
+        (await require('../services/extension-device-policy').required(
+          req.db,
+          await access.context(req),
+          req.params.extensionId
+        ))
+      )
+        access.fail('This extension is required by Posnic. Use Recovery in an emergency.', 409);
       if (req.body?.retainData !== true)
         access.fail('Removal preserves business data. Confirm retainData.', 422);
       const descriptor = registry.get(req.params.extensionId);
@@ -451,6 +495,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       if (req.isApiKey || !access.allowed(req.user, 'extensions', 'manage'))
         access.fail('Extension management permission required.', 403);
+      if (
+        req.body?.enabled === false &&
+        (await require('../services/extension-device-policy').required(
+          req.db,
+          await access.context(req),
+          req.params.extensionId
+        ))
+      )
+        access.fail('This extension is required by Posnic. Use Recovery in an emergency.', 409);
       const descriptor = registry.get(req.params.extensionId);
       if (!descriptor) access.fail('Extension is not installed on this host.', 404);
       const scope = await access.context(req);
