@@ -6439,5 +6439,6 @@
   "lang_wallet_return_unknown": "在采取任何进一步行动之前，请检查退款历史记录和客户钱包。不要重复存款。",
   "lang_refund_currency_check": "请在销售历史记录中核对收据的币种和小数位数。",
   "lang_sl_label_position": "第 {current} 张标签，共 {total} 张",
-  "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。"
+  "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。",
+  "lang_po_converted_copy": "PDF 文件最多 20 页。系统仅保存转换后的副本。请保留原件。"
 }

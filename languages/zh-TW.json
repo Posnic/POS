@@ -6439,5 +6439,6 @@
   "lang_wallet_return_unknown": "在採取任何進一步行動之前，請檢查退款歷史記錄和客戶錢包。不要用兩次信用。",
   "lang_refund_currency_check": "請在銷售紀錄中核對收據的幣別和小數位數。",
   "lang_sl_label_position": "第 {current} 張標籤，共 {total} 張",
-  "lang_sl_pending": "列印工作正在等候。請先檢查印表機和列印佇列，再重新列印。"
+  "lang_sl_pending": "列印工作正在等候。請先檢查印表機和列印佇列，再重新列印。",
+  "lang_po_converted_copy": "PDF 檔案最多 20 頁。系統僅儲存轉換後的副本。請保留原始檔案。"
 }

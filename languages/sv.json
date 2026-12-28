@@ -6436,5 +6436,6 @@
   "lang_wallet_return_unknown": "Kontrollera återbetalningshistoriken och kundplånboken innan du vidtar ytterligare åtgärder. Kreditera inte två gånger.",
   "lang_refund_currency_check": "Kontrollera kvittots valuta och antal decimaler i försäljningshistoriken.",
   "lang_sl_label_position": "Etikett {current} av {total}",
-  "lang_sl_pending": "Utskriftsjobbet väntar. Kontrollera skrivaren och kön innan du skriver ut igen."
+  "lang_sl_pending": "Utskriftsjobbet väntar. Kontrollera skrivaren och kön innan du skriver ut igen.",
+  "lang_po_converted_copy": "PDF-filer på upp till 20 sidor. Endast en konverterad kopia sparas. Behåll originalet."
 }
