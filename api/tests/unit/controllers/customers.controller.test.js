@@ -183,6 +183,40 @@ describe('CustomerController — normalizeExportIds', () => {
 describe('CustomerController — getCustomers', () => {
   const makeReq = (query = {}) => mockRequest({ query });
 
+  it('loads branch dues once for the visible IDs and never treats permission as money', async () => {
+    const Credit = require('../../../src/services/credit.service');
+    const balances = jest.spyOn(Credit.prototype, 'balanceRows').mockResolvedValue([{ _id: VALID_ID, due: 5 }]);
+    try {
+      const rows = [{ _id: VALID_ID, partial_balance: false }, { _id: CATEGORY_ID, partial_balance: true }];
+      service.getAllCustomers.mockResolvedValue({ status: true, data: { data: rows } });
+      const req = makeReq({ includeDues: '1', branch_id: CATEGORY_ID });
+      req.user = { ...adminUser, usertype: 'admin' };
+      req.session.selectedBranchId = BRANCH_ID;
+      const res = mockResponse();
+      await ctrl.getCustomers(req, res);
+      expect(balances).toHaveBeenCalledTimes(1);
+      expect(balances).toHaveBeenCalledWith({ branchId: BRANCH_ID, customerIds: [VALID_ID, CATEGORY_ID] });
+      expect(res.json.mock.calls[0][0].data.list.map(row => row.credit_due)).toEqual([5, 0]);
+      expect(rows[0]).not.toHaveProperty('credit_due');
+    } finally {
+      balances.mockRestore();
+    }
+  });
+
+  it.each([[true, false], [false, true]])('omits dues without both customer and financial access (%s, %s)', async (read, financials) => {
+    const row = { _id: VALID_ID, partial_balance: true };
+    service.getAllCustomers.mockResolvedValue({ status: true, data: { data: [row] } });
+    service.getCustomerById.mockResolvedValue({ status: true, data: row });
+    const req = makeReq({ includeDues: '1' });
+    req.user = { usertype: 'staff', branch_id: BRANCH_ID, access: { customer: { read }, dashboard: { financials } } };
+    req.params.id = VALID_ID;
+    const list = mockResponse(), detail = mockResponse();
+    await ctrl.getCustomers(req, list);
+    await ctrl.getCustomer(req, detail);
+    expect(list.json.mock.calls[0][0].data.list[0]).not.toHaveProperty('credit_due');
+    expect(detail.json.mock.calls[0][0].data).not.toHaveProperty('credit_due');
+  });
+
   it('returns 400 when validation fails', async () => {
     withValidationErrors();
     const req = makeReq();

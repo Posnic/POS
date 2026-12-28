@@ -42,6 +42,13 @@ async function run(){
         }
         const paymentEditor=process.argv.includes('--payment-editor');
         const settingsTools=process.argv.includes('--settings-tools');
+        const walletTest=process.argv.includes('--customer-wallet');
+        if(walletTest){
+            const account=await fixture.db.collection('users').updateOne(
+                {username:'bakery',usertype:restricted?'cashier':'owner'},
+                {$set:{'access.customer':{read:true,write:!restricted},'access.dashboard.financials':!restricted}});
+            assert.equal(account.matchedCount,1);
+        }
         const creditList=process.argv.includes('--credit-list');
         if(creditList)await branches.updateOne({branch_name:'Test Bakery'},{$set:{module_credit_enable:true}});
         if(paymentEditor || settingsTools || creditList){
@@ -172,6 +179,12 @@ async function run(){
             process.env.DEMO_MODE='true';
             await page.reload({waitUntil:'domcontentloaded'});
             return await require('./settings-tools.cjs')(page);
+        }
+        if(walletTest){
+            process.env.DEMO_MODE='true';
+            await page.reload({waitUntil:'domcontentloaded'});
+            return await require('./customer-wallet.cjs')(page,fixture.db,name=>
+                page.screenshot({path:process.env.BOARD+'/'+name+'.png'}),restricted);
         }
         if(creditList){
             process.env.DEMO_MODE='true';

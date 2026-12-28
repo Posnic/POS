@@ -6073,6 +6073,8 @@
   "lang_waiting": "Waiting",
   "lang_walk_in_customer": "Walk-in customer",
   "lang_walk_in_customer_2": "Walk-In-Customer",
+  "lang_wallet_entry": "Wallet entry",
+  "lang_wallet_mismatch": "Wallet history does not match the synced balance. Check the original till before trying again.",
   "lang_wallet": "Wallet :",
   "lang_wallet_amount": "Wallet Amount",
   "lang_wallet_balance": "Wallet Balance :",

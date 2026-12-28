@@ -53,9 +53,26 @@ async function walletMismatch(customer, transactions, license) {
   return !Number.isFinite(stored) || stored !== local;
 }
 
+// The customer partial_balance flag grants credit. Only receipts and
+// outstanding ledger entries establish a debt. Query one visible page at a time.
+async function withDues(req, rows) {
+  if (req.query?.includeDues !== '1' || !rows.length) return rows;
+  const { canSeeFinancials, moduleAccessAllowed } = require('../utils/access-resolver');
+  if (!canSeeFinancials(req.user) || !moduleAccessAllowed(req.user, 'customer', 'read')) return rows;
+  const branchId = req.tenantContext?.branchId || req.session?.selectedBranchId ||
+    req.session?.branch_id || req.user?.branch_id || req.user?.branch?._id;
+  const customerIds = rows.map(row => row._id).filter(Boolean);
+  if (!branchId || !customerIds.length) return rows;
+  const Credit = require('../services/credit.service');
+  const balances = await new Credit().balanceRows({ branchId, customerIds });
+  const due = new Map(balances.map(row => [String(row._id), row.due]));
+  return rows.map(row => ({ ...row, credit_due: due.get(String(row._id)) ?? 0 }));
+}
+
 function walletConflict(res) {
   return res.status(409).json({
     type: 'error',
+    code: 'WALLET_HISTORY_MISMATCH',
     message: 'Wallet history does not match the synced balance. Check the original till before trying again.',
     data: null,
   });
@@ -176,7 +193,7 @@ class CustomerController extends BaseController {
     if (result.status) {
       // Format response to match frontend expectations
       const responseData = {
-        list: result.data.data || [],
+        list: await withDues(req, result.data.data || []),
         total: result.data.total || 0,
         per_page: result.data.limit || limit,
         current_page: result.data.page || page,
@@ -207,7 +224,15 @@ class CustomerController extends BaseController {
     const result = await this.service.getCustomerById(id);
 
     if (result.status) {
-      return this.sendResponse(res, result.data, result.message, 200);
+      const [customer] = await withDues(req, [result.data]);
+      if (req.query?.includeDues === '1') {
+        return this.sendResponse(res, {
+          ...customer,
+          can_view_sales_report: this.checkPermission('report', 'read', req.user),
+          can_view_recent_sales: this.checkPermission('sales', 'read', req.user),
+        }, result.message, 200);
+      }
+      return this.sendResponse(res, customer, result.message, 200);
     } else {
       return this.sendError(res, result.message, 404, null);
     }

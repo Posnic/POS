@@ -393,11 +393,11 @@ class CreditService {
 
   // Limits span the company. A reminder can only cover this branch and
   // must be backed by its own ledger, never just by a replicated receipt.
-  async balanceRows({ customerId, branchId } = {}) {
+  async balanceRows({ customerId, customerIds, branchId } = {}) {
     const db = await BaseModel.getDb();
     const scope = {
       license: BaseModel.license,
-      ...(customerId ? { customer_id: oid(customerId) } : { customer_id: { $ne: null } }),
+      customer_id: customerId ? oid(customerId) : customerIds ? { $in: customerIds.map(oid) } : { $ne: null },
       ...(branchId ? { branch_id: oid(branchId) } : {}),
     };
     const local = { $eq: [{ $type: '$_syncMeta.src' }, 'missing'] };

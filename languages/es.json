@@ -3116,6 +3116,8 @@
   "lang_walk_in": "Cliente ocasional",
   "lang_walk_in_customer": "Cliente ocasional",
   "lang_walk_in_customer_click_to_choose_or_add": "Cliente ocasional. Haga clic para elegir o añadir",
+  "lang_wallet_entry": "Movimiento de monedero",
+  "lang_wallet_mismatch": "El historial del monedero no coincide con el saldo sincronizado. Revise la caja original antes de volver a intentarlo.",
   "lang_wallet": "Monedero :",
   "lang_wallet_amount": "Importe del monedero",
   "lang_wallet_balance": "Saldo del monedero :",

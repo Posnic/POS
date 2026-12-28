@@ -3127,6 +3127,8 @@
   "lang_walk_in": "Client de passage",
   "lang_walk_in_customer": "Client de passage",
   "lang_walk_in_customer_click_to_choose_or_add": "Client de passage. Cliquez pour choisir ou ajouter",
+  "lang_wallet_entry": "Opération sur le portefeuille",
+  "lang_wallet_mismatch": "L’historique du portefeuille ne correspond pas au solde synchronisé. Vérifiez la caisse d’origine avant de réessayer.",
   "lang_wallet": "Portefeuille :",
   "lang_wallet_amount": "Montant du portefeuille",
   "lang_wallet_balance": "Solde du portefeuille :",

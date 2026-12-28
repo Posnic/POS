@@ -3122,6 +3122,8 @@
   "lang_walk_in": "Laufkunde",
   "lang_walk_in_customer": "Laufkunde",
   "lang_walk_in_customer_click_to_choose_or_add": "Laufkunde. Klicken, um zu wählen oder hinzuzufügen",
+  "lang_wallet_entry": "Wallet-Buchung",
+  "lang_wallet_mismatch": "Die Buchungen stimmen nicht mit dem synchronisierten Guthaben überein. Prüfen Sie zuerst die ursprüngliche Kasse.",
   "lang_wallet": "Wallet-Guthaben :",
   "lang_wallet_amount": "Wallet-Betrag",
   "lang_wallet_balance": "Wallet-Guthaben :",

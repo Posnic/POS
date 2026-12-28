@@ -113,7 +113,7 @@ PosnicPro.customers = {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         PosnicPro.listFilter.request('customers', {
             url: 'customers',
-            data: { page: self._page, limit: self.PAGE_SIZE, filters: JSON.stringify(filters) }
+            data: { page: self._page, limit: self.PAGE_SIZE, includeDues: 1, filters: JSON.stringify(filters) }
         }, function (response) {
             var data = (response && response.data) || {};
             var list = data.list || [];
@@ -126,11 +126,14 @@ PosnicPro.customers = {
                 $('#customers_list_paging').html('');
                 return;
             }
+            var showDues = list.some(function (row) { return row.credit_due != null; });
             var html = '<div class="table-responsive"><table class="table table-borderless">'
                 + '<thead><tr><th><lang class="lang_name_title">Name</lang></th><th class="c-col-phone"><lang class="lang_phone_title">Phone</lang></th>'
-                + '<th class="c-col-email"><lang class="lang_email_title">Email</lang></th><th class="c-col-address"><lang class="lang_address_title">Address</lang></th><th class="text-center"><lang class="lang_dues">Dues</lang></th></tr></thead><tbody>';
+                + '<th class="c-col-email"><lang class="lang_email_title">Email</lang></th><th class="c-col-address"><lang class="lang_address_title">Address</lang></th>'
+                + (showDues ? '<th class="text-center"><lang class="lang_dues">Dues</lang></th>' : '')
+                + '</tr></thead><tbody>';
             list.forEach(function (r) {
-                var due = Number(r.partial_balance) > 0
+                var due = r.credit_due == null ? '<lang class="lang_unavailable">Unavailable</lang>' : Number(r.credit_due) > 0
                     ? '<span class="rs-pill unpaid"><lang class="lang_due">Due</lang></span>'
                     : '<span class="q-muted">-</span>';
                 html += '<tr class="md-row customers-row highlight-select' + (self._openDocId === String(r._id) ? ' is-active' : '') + '"'
@@ -139,7 +142,7 @@ PosnicPro.customers = {
                     + '<td class="c-col-phone">' + esc(r.phone || '-') + '</td>'
                     + '<td class="c-col-email">' + esc(r.email || '-') + '</td>'
                     + '<td class="c-col-address">' + esc(r.address || '-') + '</td>'
-                    + '<td class="text-center">' + due + '</td>'
+                    + (showDues ? '<td class="text-center">' + due + '</td>' : '')
                     + '</tr>';
             });
             html += '</tbody></table></div>';
@@ -217,14 +220,19 @@ PosnicPro.customers = {
             hasher.setHash('customers/' + id);
         }
         $('#customers_doc').html('<div class="text-center text-muted" style="padding:60px;"><lang class="lang_loading_4">Loading ...</lang></div>');
-        PosnicPro.get('customers/' + id, function (response) {
+        PosnicPro.get('customers/' + id + '?includeDues=1', function (response) {
+            if (self._openDocId !== String(id)) return;
             if (response.type !== 'success') {
                 $('#customers_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_customer">Could not open this customer.</lang></div>');
                 return;
             }
             PosnicPro.customers.renderCustomerDoc(response.data);
             PosnicPro.ACLForModule('customer');
+            $('#customers_doc .p-doc-toolbar .btn-group').each(function () {
+                if (!$(this).find('.dropdown-item').length) $(this).remove();
+            });
         }, function () {
+            if (self._openDocId !== String(id)) return;
             $('#customers_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_customer">Could not open this customer.</lang></div>');
         });
     },
@@ -245,15 +253,14 @@ PosnicPro.customers = {
         var toolbar = '<div class="p-doc-toolbar">'
             + '<button type="button" class="btn btn-sm btn-light" title="Show or hide the list" data-t-title="lang_show_or_hide_the_list" aria-label="Show or hide the list" data-t-aria-label="lang_show_or_hide_the_list" onclick="PosnicPro.masterDetail.toggleRail(\'#customers_split\');"><i class="feather icon-sidebar"></i></button>'
             + '<span class="p-doc-title">' + esc(d.name) + '</span>'
-            + (Number(d.partial_balance) > 0 ? '<span class="rs-pill unpaid">Dues ' + PosnicPro.local.get('currencySign') + '&nbsp;' + Number(d.partial_balance).toFixed(2) + '</span>' : '')
             + '<span class="ml-auto"></span>'
-            + (Number(d.partial_balance) > 0
-                ? '<button type="button" class="btn btn-sm btn-primary" data-module="customer" data-access="write" onclick="hasher.setHash(\'customers/' + esc(id) + '/transaction\');"><i class="feather icon-credit-card mr-1"></i>Settle dues</button>'
-                : '')
-            + '<button type="button" class="btn btn-sm btn-light" data-module="customer" data-access="write" onclick="hasher.setHash(\'customers/' + esc(id) + '/edit\');"><i class="feather icon-edit-2 mr-1"></i>Edit</button>'
+            + '<button type="button" class="btn btn-sm btn-light" data-module="customer" data-access="write" onclick="hasher.setHash(\'customers/' + esc(id) + '/edit\');"><i class="feather icon-edit-2 mr-1"></i><lang class="lang_edit_title">Edit</lang></button>'
             + '<div class="btn-group">'
             + '<button type="button" class="btn btn-sm btn-light dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><lang class="lang_tab_more">More</lang></button>'
             + '<div class="dropdown-menu dropdown-menu-right">'
+            + (Number(d.partial_balance) > 0
+                ? '<button type="button" class="dropdown-item" data-module="customer" data-access="write" onclick="hasher.setHash(\'customers/' + esc(id) + '/transaction\');"><i class="feather icon-credit-card mr-2"></i><lang class="lang_wallet_entry">Wallet entry</lang></button>'
+                : '')
             + '<a class="dropdown-item text-danger" data-module="customer" data-access="delete" href="javascript:void(0)" onclick="PosnicPro.customers.deleteAsk();"><i class="feather icon-trash mr-2"></i>Delete</a>'
             + '</div></div>'
             + '<button type="button" class="btn btn-sm btn-light" title="Close and show the full list" data-t-title="lang_close_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.customers.closeDoc();"><i class="feather icon-x"></i></button>'
@@ -276,22 +283,23 @@ PosnicPro.customers = {
                 + '</div>'
             : '';
         var record = '<div class="q-block"><div class="q-label"><lang class="lang_on_record">On record</lang></div>'
-            + (d.created_date ? '<div class="q-muted">Added ' + esc(PosnicPro.convertDate(d.created_date)) + '</div>' : '')
-            + (d.updated_date ? '<div class="q-muted">Updated ' + esc(PosnicPro.convertDate(d.updated_date)) + '</div>' : '')
+            + (d.created_date ? '<div class="q-muted"><lang class="lang_added">Added</lang> ' + esc(PosnicPro.convertDate(d.created_date)) + '</div>' : '')
+            + (d.updated_date ? '<div class="q-muted"><lang class="lang_last_updated">Last updated</lang> ' + esc(PosnicPro.convertDate(d.updated_date)) + '</div>' : '')
             + '<div class="q-muted" id="c_doc_loyalty"></div>'
             + '</div>';
         var body = '<div class="s-doc-body"><div class="q-sheet s-sheet">'
             + '<div class="s-doc-stats" id="c_doc_stats"></div>'
             + '<div class="s-doc-grid">' + contact + tax + record + '</div>'
-            + '<div class="q-label" style="margin-top:18px;"><lang class="lang_recent_sales">Recent sales</lang></div>'
-            + '<div id="c_doc_sales" class="text-muted" style="font-size:13px;"><lang class="lang_loading_4">Loading ...</lang></div>'
+            + (d.can_view_recent_sales === false ? '' :
+                '<div class="q-label" style="margin-top:18px;"><lang class="lang_recent_sales">Recent sales</lang></div>'
+                + '<div id="c_doc_sales" class="text-muted" style="font-size:13px;"><lang class="lang_loading_4">Loading ...</lang></div>')
             + '</div></div>';
         $('#customers_doc').html(toolbar + strip + body);
         PosnicPro.customers.loadRecentSales(id, d);
         /* loyalty points, when the branch runs the programme */
         if (PosnicPro.loyalty && PosnicPro.loyalty.summary) {
             PosnicPro.loyalty.summary(id, function (sum) {
-                if (sum && sum.enabled) {
+                if (PosnicPro.customers._openDocId === id && sum && sum.enabled) {
                     $('#c_doc_loyalty').text('Loyalty: ' + (sum.points != null ? sum.points + ' points' : '')
                         + (sum.tier ? ' \u00b7 ' + sum.tier : ''));
                 }
@@ -307,36 +315,42 @@ PosnicPro.customers = {
     loadRecentSales: function (id, d) {
         var cur = PosnicPro.local.get('currencySign');
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
-        var dues = Number(d && d.partial_balance) || 0;
-        PosnicPro.get({
-            url: 'sales/customerSalesReportTable',
-            data: { page: 1, limit: 1, starting_date: '', ending_date: '', branch: PosnicPro.local.get('branch_id_set'), field_input: id }
-        }, function (r) {
-            var row = ((r.data || {}).list || [])[0] || {};
-            $('#c_doc_stats').html(
-                '<div class="s-stat"><div class="s-stat-value">' + cur + '&nbsp;' + (Number(row.sales_payment) || 0).toFixed(2) + '</div>'
-                + '<div class="s-stat-label"><lang class="lang_lifetime_sales">Lifetime sales</lang></div></div>'
-                + '<div class="s-stat"><div class="s-stat-value">' + (Number(row.sales_count) || 0) + '</div>'
-                + '<div class="s-stat-label">' + (Number(row.sales_count) === 1 ? PosnicPro.i18n.t('lang_newsale_title', 'Sale') : PosnicPro.i18n.t('lang_rgrp_sales', 'Sales')) + '</div></div>'
-                + '<div class="s-stat"><div class="s-stat-value">' + cur + '&nbsp;' + (Number(row.sales_avg) || 0).toFixed(2) + '</div>'
-                + '<div class="s-stat-label"><lang class="lang_average_sale">Average sale</lang></div></div>'
-                + (Number(row.refund_payment) > 0
-                    ? '<div class="s-stat"><div class="s-stat-value">' + cur + '&nbsp;' + Number(row.refund_payment).toFixed(2) + '</div>'
-                        + '<div class="s-stat-label"><lang class="lang_refunded">Refunded</lang></div></div>'
-                    : '')
-                + (dues > 0
+        var dues = Number(d.credit_due);
+        var current = function () { return PosnicPro.customers._openDocId === String(id); };
+        var dueStat = (dues > 0
                     ? '<div class="s-stat"><div class="s-stat-value" style="color: var(--theme-danger-color, #c0392b);">' + cur + '&nbsp;' + dues.toFixed(2) + '</div>'
                         + '<div class="s-stat-label"><lang class="lang_dues">Dues</lang></div></div>'
-                    : '')
-            );
-        }, function () { $('#c_doc_stats').html(''); });
-        /* the latest documents - matched by the exact customer name the
-           sales carry (the list endpoint takes the same blob as the page) */
-        var nameExact = String((d && d.name) || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    : '');
+        $('#c_doc_stats').html(dueStat);
+        if (d.can_view_sales_report !== false) {
+            PosnicPro.get({
+                url: 'sales/customerSalesReportTable',
+                data: { page: 1, limit: 1, starting_date: '', ending_date: '', branch: PosnicPro.local.get('branch_id_set'), field_input: id }
+            }, function (r) {
+                if (!current()) return;
+                var row = ((r.data || {}).list || [])[0] || {};
+                $('#c_doc_stats').html(
+                    '<div class="s-stat"><div class="s-stat-value">' + cur + '&nbsp;' + (Number(row.sales_payment) || 0).toFixed(2) + '</div>'
+                    + '<div class="s-stat-label"><lang class="lang_lifetime_sales">Lifetime sales</lang></div></div>'
+                    + '<div class="s-stat"><div class="s-stat-value">' + (Number(row.sales_count) || 0) + '</div>'
+                    + '<div class="s-stat-label">' + (Number(row.sales_count) === 1 ? PosnicPro.i18n.t('lang_newsale_title', 'Sale') : PosnicPro.i18n.t('lang_rgrp_sales', 'Sales')) + '</div></div>'
+                    + '<div class="s-stat"><div class="s-stat-value">' + cur + '&nbsp;' + (Number(row.sales_avg) || 0).toFixed(2) + '</div>'
+                    + '<div class="s-stat-label"><lang class="lang_average_sale">Average sale</lang></div></div>'
+                    + (Number(row.refund_payment) > 0
+                        ? '<div class="s-stat"><div class="s-stat-value">' + cur + '&nbsp;' + Number(row.refund_payment).toFixed(2) + '</div>'
+                            + '<div class="s-stat-label"><lang class="lang_refunded">Refunded</lang></div></div>'
+                        : '')
+                    + dueStat
+                );
+            }, function () { if (current()) $('#c_doc_stats').html(dueStat); });
+        }
+        if (d.can_view_recent_sales === false) return;
+        // Names can change or be shared by unrelated customers.
         PosnicPro.get({
             url: 'sales',
-            data: { page: 1, limit: 5, filters: JSON.stringify({ customer_name: { $regex: '^' + nameExact + '$', $options: 'i' } }) }
+            data: { page: 1, limit: 5, customerLookup: id }
         }, function (response) {
+            if (!current()) return;
             var list = ((response && response.data) || {}).list || [];
             var total = Number((response.data || {}).total) || list.length;
             if (!list.length) {
@@ -347,13 +361,16 @@ PosnicPro.customers = {
                 + '<th><lang class="lang_sale">Sale #</lang></th><th><lang class="lang_userstatus">Status</lang></th><th class="text-right"><lang class="lang_date_title">Date</lang></th><th class="text-right"><lang class="lang_total_title">Total</lang></th>'
                 + '</tr></thead><tbody>';
             list.forEach(function (r) {
-                var unpaid = String(r.payment_status || '').toLowerCase() === 'unpaid' || Number(r.partial_balance) > 0;
+                var unpaid = Number(r.payment_pending) > 0 || /^(unpaid|pending|partial|partial[l]?y paid)$/i.test(r.payment_status);
+                var partial = /^partial(l?y paid)?$/i.test(r.payment_status) && unpaid;
                 var refunded = /return/i.test(String(r.sale_process || ''));
                 var pill = refunded
                     ? '<span class="rs-pill hold">' + esc(r.sale_process) + '</span>'
-                    : unpaid
-                        ? '<span class="rs-pill unpaid"><lang class="lang_unpaid">Unpaid</lang></span>'
-                        : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
+                    : partial
+                        ? '<span class="rs-pill unpaid"><lang class="lang_partially_paid_2">Partially paid</lang></span>'
+                        : unpaid
+                            ? '<span class="rs-pill unpaid"><lang class="lang_unpaid">Unpaid</lang></span>'
+                            : '<span class="rs-pill paid"><lang class="lang_paid">Paid</lang></span>';
                 html += '<tr>'
                     + '<td>' + esc(r.sales_id || '') + '</td>'
                     + '<td>' + pill + '</td>'
@@ -368,6 +385,7 @@ PosnicPro.customers = {
             }
             $('#c_doc_sales').html(html);
         }, function () {
+            if (!current()) return;
             $('#c_doc_sales').html('<div class="text-muted"><lang class="lang_sales_history_unavailable">Sales history unavailable.</lang></div>');
         });
     },
@@ -760,12 +778,21 @@ PosnicPro.customers = {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    walletError: function (xhr) {
+        var response = xhr.responseJSON || {};
+        var message = response.code === 'WALLET_HISTORY_MISMATCH'
+            ? PosnicPro.i18n.t('lang_wallet_mismatch', response.message)
+            : response.message || PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
+        PosnicPro.alert('error', message);
+    },
     showTransaction: function (id) {
         // Never carry an amount or attachment into a different wallet.
         if ($('#customerTransaction_id').val() !== String(id)) {
             PosnicPro.customers.transanctionClearForm();
             $('#transaction_image, #transaction_value_check, #get_transaction_image_value, #upload_file_transaction').val('');
         }
+        var title = PosnicPro.customers._openDocId === String(id) ? $('#customers_doc .p-doc-title').text() : '';
+        $('#transaction_title').text(title || PosnicPro.i18n.t('lang_newcustomer_title', 'Customer'));
         $("#customerTransaction_id").val(id);
         $("#infobar-settings-sidebar-transaction").addClass("sidebarshow");
         $("#transactionSubmitForm").removeAttr("disabled");
@@ -788,10 +815,7 @@ PosnicPro.customers = {
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }, PosnicPro.customers.walletError);
         return false;
     },
 
@@ -1355,6 +1379,9 @@ PosnicPro.transactiondetails = {
                     PosnicPro.alert(response.type, response.message);
                 }
                 PosnicPro.transactiondetails.deleteConfirmation = false;
+            }, function (xhr) {
+                PosnicPro.transactiondetails.deleteConfirmation = false;
+                PosnicPro.customers.walletError(xhr);
             });
         } else {
             PosnicPro.transactiondetails.callbackRegistry = {
