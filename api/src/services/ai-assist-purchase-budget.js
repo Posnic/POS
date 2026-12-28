@@ -21,6 +21,131 @@ function sentence(text) {
 function followAmount(text) {
   return follow.test(sentence(text));
 }
+// Bind relative amounts only to the immediately preceding plan. Parse the
+// whole utterance, so a product, supplier or payment cannot become a cap.
+function revision(question) {
+  const text = sentence(question)
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:actually|no|instead|please),? /, '')
+    .replace(/ please$/, '');
+  const scale =
+    /^(double|halve) (?:it|that|(?:(?:my|our|the) )?(?:purchase |restocking )?budget)$/.exec(text);
+  if (scale) return { operation: scale[1] };
+  const change =
+    /^(increase|raise|reduce|lower|cut|decrease|change|set|make) (?:it|that|(?:(?:my|our|the) )?(?:purchase |restocking )?budget) (?:(to|by) )?(.+)$/.exec(
+      text
+    );
+  const adjustment =
+    /^(add|subtract|take off) (.+?) (to|from) (?:it|that|(?:(?:my|our|the) )?budget)$/.exec(text);
+  const more = /^(?:i|we) can spend (?:another|an extra) (.+)$/.exec(text);
+  const difference = /^(?:(?:what if (?:i|we) spend|make (?:it|that)) )(.+?) (more|less)$/.exec(
+    text
+  );
+  let operation, amount;
+  if (difference) {
+    operation = difference[2] === 'more' ? 'add' : 'subtract';
+    amount = difference[1];
+  } else if (change) {
+    const [, verb, preposition, value] = change;
+    if (['change', 'set', 'make'].includes(verb)) {
+      if (preposition === 'by' || (!preposition && verb !== 'make')) return;
+      operation = 'set';
+    } else {
+      if (!preposition) return;
+      const increase = verb === 'increase' || verb === 'raise';
+      operation =
+        preposition === 'by' ? (increase ? 'add' : 'subtract') : increase ? 'raiseTo' : 'lowerTo';
+    }
+    amount = value;
+  } else if (adjustment) {
+    const increase = adjustment[1] === 'add';
+    if (increase !== (adjustment[3] === 'to')) return;
+    operation = increase ? 'add' : 'subtract';
+    amount = adjustment[2];
+  } else if (more) {
+    operation = 'add';
+    amount = more[1];
+  } else return;
+  const percent = /^(\d{1,6})(?:\.(\d{1,2}))?\s*(?:%|percent|per cent)$/.exec(amount);
+  if (percent)
+    return {
+      operation,
+      points: Number(percent[1]) * 100 + Number((percent[2] || '').padEnd(2, '0')),
+    };
+  const normalized = amount
+    .replace(/(\d)\s*rs\.?$/, '$1 rupees')
+    .replace(/(\d)(inr|dollars?|rupees?|euros?|pounds?)$/, '$1 $2');
+  if (
+    /^(?:₹|rs\.?|inr|usd|eur|gbp|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|inr|dollars?|euros?|pounds?))?$/.test(
+      normalized
+    )
+  )
+    return { operation, amount: normalized };
+}
+
+function revisionGuide({ operation, points }) {
+  if (points !== undefined) {
+    if (
+      !points ||
+      (operation !== 'add' && operation !== 'subtract') ||
+      (operation === 'subtract' && points >= 10000)
+    )
+      return 'Use a positive total budget in the outlet currency.\nCheck item quantities and costs in Low Stock.';
+    const multiplier = (10000 + (operation === 'add' ? points : -points)) / 10000;
+    return (
+      'Multiply your current budget by ' +
+      multiplier +
+      '.\nIn Low Stock, check quantities and costs against the new limit.'
+    );
+  }
+  const instruction =
+    {
+      add: 'Add the extra amount to your current budget.',
+      subtract: 'Subtract the amount from your current budget.',
+      double: 'Multiply your current budget by two.',
+      halve: 'Divide your current budget by two.',
+    }[operation] || 'Use the new amount as your total budget.';
+  return instruction + '\nIn Low Stock, check quantities and costs against the new limit.';
+}
+
+function revisedLimit(change, previous, currency) {
+  const code = currency.currencyCode;
+  const invalid = {
+    error:
+      'Enter the new total budget in ' + code + '. Use one positive amount in the outlet currency.',
+  };
+  if (!previous || !code || previous.currency !== code) return invalid;
+  if (change.operation === 'set' && change.amount) return parse(change.amount, currency);
+  if (!Number.isSafeInteger(previous.limit) || previous.limit <= 0) return invalid;
+  const { operation, points, amount } = change;
+  const old = BigInt(previous.limit);
+  let result;
+  if (operation === 'double') result = old * 2n;
+  else if (operation === 'halve') {
+    if (old % 2n) return invalid;
+    result = old / 2n;
+  } else {
+    let delta;
+    if (points !== undefined) {
+      if (!points || !['add', 'subtract'].includes(operation)) return invalid;
+      const scaled = old * BigInt(points);
+      if (scaled % 10000n) return invalid;
+      delta = scaled / 10000n;
+    } else {
+      const value = parse(amount, currency);
+      if (value.error || !value.limit) return invalid;
+      delta = BigInt(value.limit);
+    }
+    if ((operation === 'raiseTo' && delta <= old) || (operation === 'lowerTo' && delta >= old))
+      return invalid;
+    result = operation === 'add' ? old + delta : operation === 'subtract' ? old - delta : delta;
+  }
+  return result > 0n && result <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? { limit: Number(result) }
+    : invalid;
+}
+
 // A budget reply must name money or spending. A bare number after
 // inventory could just as easily be an item count or reorder point.
 const spending =
@@ -516,7 +641,8 @@ async function plan(req, model, settings, question, prior) {
   const currency = policy(branch),
     code = currency.currencyCode;
   const previous = prior?.budget || prior?.pendingBudget;
-  const rules = lotScope(question, previous);
+  const change = previous && revision(question);
+  const rules = lotScope(change ? '' : question, previous);
   if (!rules)
     return {
       intent: 'clarification',
@@ -530,11 +656,27 @@ async function plan(req, model, settings, question, prior) {
     strict,
     error,
     missing: needsAmount,
-  } = parse(request.text, currency, prior?.budget);
+  } = change
+    ? revisedLimit(change, previous, currency)
+    : parse(request.text, currency, prior?.budget);
   const clarify = (answer) => ({ intent: 'clarification', answer, source: 'Purchase planning' });
   if (prior?.budget && budgetMeasure(question) && /\brupees\b/i.test(question) && code !== 'INR')
     return clarify('This plan uses ' + code + '. Check the budget in the outlet currency.');
   if (error) {
+    if (change && previous.currency === code) {
+      // A failed adjustment is never a new limit or an order review. Keep
+      // the filters so the owner can answer with an absolute replacement.
+      const pendingBudget = {
+        currency: code,
+        fast: previous.fast,
+        ...(lot ? { lot } : {}),
+        ...(request.supplier ? { supplier: request.supplier } : {}),
+      };
+      return {
+        ...clarify(error),
+        scope: { ...settings, branch_id: String(branchId), pendingBudget },
+      };
+    }
     if (needsAmount) {
       const fast = velocity.test(request.text);
       const pendingBudget = {
@@ -753,6 +895,8 @@ module.exports = {
   select,
   stockList,
   spendingReply,
+  revision,
+  revisionGuide,
   budgetQuestion,
   shortfallRequest,
   budgetMeasure,
