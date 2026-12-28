@@ -173,6 +173,13 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   assert.ok(await button('View details').evaluate((node) => node === document.activeElement));
   assert.equal(await page.evaluate(() => window.posts), 0);
   const search = page.getByLabel('Search marketplace');
+  const hint = () => search.evaluate((el) => getComputedStyle(el, '::placeholder').color);
+  assert.equal(await hint(), 'rgb(83, 103, 122)');
+  await page.addStyleTag({ path: 'frontend/static/style/css/theme-variables.css' });
+  assert.equal(await hint(), 'rgb(58, 68, 89)');
+  await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+  assert.equal(await hint(), 'rgb(224, 224, 224)');
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
   await search.fill('REORDER POINT');
   assert.equal(await page.locator('article').count(), 1);
   await button('Details').click();
