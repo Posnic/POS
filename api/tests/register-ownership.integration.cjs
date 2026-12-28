@@ -58,11 +58,13 @@ test('local shift ownership and simultaneous till handoff', async (t) => {
       const id = new ObjectId();
       await users.updateOne({ _id: actor }, { $push: { registers: id } });
       await branches.updateOne({ _id: branchId }, { $set: { currencyCode, currencyDigits } });
-      const start = opening_float => repo.registeraddInsert({
+      const start = (opening_float, may_open) => repo.registeraddInsert({ may_open,
         register_Id: String(id), opening_float, lock_device_id: 'precision',
       });
       for (const value of [invalid, '-5', '10x']) assert.equal((await start(value)).statusCode, 400);
+      assert.equal((await start(valid, false)).statusCode, 403);
       const opened = await start(valid);
+      assert.equal((await start('900', false)).data, opened.data);
       assert.equal(opened.status, true);
       assert.equal((await start('900')).data, opened.data);
       const key = { _id: new ObjectId(opened.data) };

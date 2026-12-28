@@ -1320,3 +1320,28 @@ describe('response format integrity (PHP-compatible { type, message, data })', (
     expect(payload).not.toHaveProperty('success');
   });
 });
+
+describe('drawer action permissions', () => {
+  test.each([
+    ['registerInDetail', 'registerInOutDetail'],
+    ['deleteCashInOut', 'deleteCashInOut'],
+  ])('rejects %s before a restricted movement', async (action, service) => {
+    const user = adminUser({ usertype: 'cashier', access: { pos: { cash_in_out: false } } });
+    ctrl.service[service] = jest.fn();
+    const res = mockRes();
+    await ctrl[action](mockReq({ user, body: {} }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(ctrl.service[service]).not.toHaveBeenCalled();
+  });
+
+  test('uses the signed-in role when deciding whether a new shift may start', async () => {
+    const user = adminUser({ usertype: 'cashier', access: { pos: { register_open: false } } });
+    ctrl.service.registeraddInsert = jest
+      .fn()
+      .mockResolvedValue({ status: false, statusCode: 403 });
+    await ctrl.registerAdd(mockReq({ user, body: { may_open: true } }), mockRes());
+    expect(ctrl.service.registeraddInsert).toHaveBeenCalledWith(
+      expect.objectContaining({ may_open: false })
+    );
+  });
+});

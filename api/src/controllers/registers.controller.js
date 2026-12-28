@@ -281,6 +281,7 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      req.body.may_open = canPos(req.user, 'register_open');
       const result = await this.service.registeraddInsert(req.body);
 
       if (result.status === true) {
@@ -324,6 +325,8 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      if (!canPos(req.user, 'cash_in_out'))
+        return this.error(res, 'Cash movement permission required.', 403);
       const result = await this.service.registerInOutDetail(req.body);
       if (result.duplicate) return this.success(res, result.data, result.message);
 
@@ -366,6 +369,8 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      if (!canPos(req.user, 'cash_in_out'))
+        return this.error(res, 'Cash movement permission required.', 403);
       const result = await this.service.deleteCashInOut(req.body);
 
       if (result.status === true) {

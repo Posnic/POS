@@ -716,6 +716,8 @@ class RegisterRepository {
         };
       }
 
+      if (data.may_open === false)
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const { currencyCode, currencyDigits } = currency;
       // Opening cash is a physical count. Reject precision loss instead of
       // rounding a different amount into the till's permanent opening balance.
