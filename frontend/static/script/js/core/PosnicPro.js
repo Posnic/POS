@@ -6322,6 +6322,26 @@ $(".infobar-settings-close").on("click", function (e) {
         hasher.replaceHash('sales/new');
     }
     var customer = 'sales/customers/new';
+    // The customer form overlays a live sale. Dispatching sales/new here
+    // would reapply branch defaults and discard the cashier's typed details.
+    if (currentHash === customer && $(this).data('id') === 'customer' &&
+        $('#sales_new').is(':visible') && !PosnicPro.returnTo) {
+        e.preventDefault();
+        const active = hasher.changed.active;
+        hasher.changed.active = false;
+        try {
+            hasher.replaceHash('sales/new');
+            currentHash = 'sales/new';
+        } finally {
+            hasher.changed.active = active;
+        }
+        $('#infobar-settings-sidebar-customer').removeClass('sidebarshow').find('.error').hide();
+        $('.infobar-settings-sidebar-overlay').css({ background: 'transparent', position: 'initial' });
+        PosnicPro.customers.saleFields(false);
+        PosnicPro.sales.updateCustomerChip();
+        $('#sales_new_item_name').trigger('focus');
+        return;
+    }
     if (currentHash === customer) {
         hasher.changed.active = true;
         hasher.replaceHash('sales/new');

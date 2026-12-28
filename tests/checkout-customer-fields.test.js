@@ -58,6 +58,13 @@ test('sale opens full form, requires DOB, excludes hidden details and restores n
     assert.equal($('#customer_name').val(), '');
     assert.equal($('#customer_phone').val(), '');
     $('#sales_new_customer_id').val('');
+    $('#sales_new_customer_name').val('Walk-In-Customer');
+    c.triggerModules();
+    assert.equal($('#customer_name').val(), '');
+    $('#sales_new_customer_name').val('+1 555 0100');
+    c.triggerModules();
+    assert.equal($('#customer_name').val(), '');
+    assert.equal($('#customer_phone').val(), '+1 555 0100');
     $('#sales_new_customer_name').val('Ana Silva');
     $('#sales_new_customer_email').val('old@example.test');
     c.triggerModules();
@@ -218,4 +225,28 @@ test('customer state excludes missing defaults but keeps saved regions and ignor
     load(3,'oneChange');
     reply();
     assert.equal(state.value,'');
+});
+
+test('closing the checkout customer editor keeps the sale without dispatching another sale',()=>{
+    const dom=new JSDOM('<section id="sales_new"><input id="sales_new_item_name"></section>'+
+        '<div id="infobar-settings-sidebar-customer" class="sidebarshow"><button data-id="customer" class="infobar-settings-close"></button></div>',
+        {runScripts:'outside-only'});
+    const w=dom.window, $=w.$=jquery(w);
+    const events=[];
+    w.currentHash='sales/customers/new';
+    w.hasher={changed:{active:true},replaceHash(hash){events.push([hash,this.changed.active]);}};
+    w.PosnicPro={customers:{saleFields(value){events.push(['fields',value]);}},sales:{updateCustomerChip(){events.push('chip');}}};
+    Object.defineProperty($('#sales_new')[0],'offsetWidth',{value:550});
+    const src=read('static/script/js/core/PosnicPro.js');
+    const start=src.indexOf('$(".infobar-settings-close").on("click"');
+    const end=src.indexOf('$(".infobar-denom-close")',start);
+    assert.ok(start>0 && end>start);
+    w.eval(src.slice(start,end));
+    $('.infobar-settings-close').trigger('click');
+    assert.deepEqual(events,[['sales/new',false],['fields',false],'chip']);
+    assert.equal(w.currentHash,'sales/new');
+    assert.equal(w.hasher.changed.active,true);
+    assert.equal(w.document.activeElement.id,'sales_new_item_name');
+    assert.equal($('.sidebarshow').length,0);
+    dom.window.close();
 });

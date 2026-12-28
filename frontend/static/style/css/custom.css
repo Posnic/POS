@@ -9278,6 +9278,15 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
     }
 }
 
+/* Closed drawers are translated offscreen but still participate in layout.
+   Only skip their contents while the modal seller search owns focus. */
+@media screen {
+    body:has(#classic-salesperson > dialog.seller-search[open])
+        > .infobar-settings-sidebar:not(.sidebarshow, .sidebarview) {
+        content-visibility: hidden;
+    }
+}
+
 /* Classic keeps its toolbar. The roster uses the same search semantics as the other tills. */
 #classic-salesperson dialog.seller-search {
     inset: 0;

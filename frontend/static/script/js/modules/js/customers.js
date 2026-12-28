@@ -474,7 +474,10 @@ PosnicPro.customers = {
         PosnicPro.showAddModal('customer');
         PosnicPro.customers.addCustomerButton();
         const fresh = !$('#sales_new_customer_id').val() && $('#sales_new_customer_name').val() !== $('.default-customer-name').first().val();
-        const typed = fresh ? String($('#sales_new_customer_name').val() || '').trim() : '';
+        // Modern parks unlinked walk-ins with a fixed receipt label. Never
+        // seed a new customer name with it, even before branch defaults load.
+        const name = fresh ? String($('#sales_new_customer_name').val() || '').trim() : '';
+        const typed = name === 'Walk-In-Customer' ? '' : name;
         const phone = /^\+?[0-9][0-9 ()-]{5,}$/.test(typed);
         $('#customer_name').val(phone ? '' : typed);
         PosnicPro.customers.setPhone(phone ? typed : fresh ? $('#sales_new_customer_phone').val() : '');

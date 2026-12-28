@@ -32,6 +32,11 @@ async function run(){
         if(process.argv.includes('--quote-charges'))await fixture.db.collection('branches')
             .updateOne({branch_name:'Test Bakery'},{$set:{custom_charges_enable:true}});
         if(documentLines)await require('./document-lines.cjs').seed(fixture.db,quotes[0],invoices[0]);
+        if(process.argv.includes('--checkout-entry') && !process.argv.includes('--no-customers')){
+            const owner=await fixture.db.collection('users').updateOne(
+                {username:'bakery',usertype:'owner'},{$set:{'access.customer':{read:true,write:true}}});
+            assert.equal(owner.matchedCount,1);
+        }
         const paymentEditor=process.argv.includes('--payment-editor');
         const settingsTools=process.argv.includes('--settings-tools');
         if(paymentEditor || settingsTools){
@@ -125,6 +130,10 @@ async function run(){
         if(process.argv.includes('--history-choices'))return await require('./history-choices.cjs')(page,fixture);
         if(process.argv.includes('--recovered-register'))return await require('./recovered-register.cjs')(page,fixture);
         if(process.argv.includes('--receipt-currencies'))return await require('./receipt-currencies.cjs')(page,fixture);
+        if(process.argv.includes('--checkout-entry')){
+            await page.waitForFunction(()=>location.hash==='#/dashboard');
+            return await require('./checkout-entry.cjs')(page,fixture.db,name=>page.screenshot({path:process.env.BOARD+'/'+name+'.png'}));
+        }
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
         if(headerBranches)return await headerBranches(page);
