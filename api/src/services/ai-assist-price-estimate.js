@@ -1463,6 +1463,8 @@ async function fromChat(req, question, prefs, selected) {
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const quoteProfit = require('./ai-assist-quote-profit');
+  if (quoteProfit.requested(text)) return quoteProfit.answer(req, question, prefs);
   const coverage = readPrice && orderCoverage(text);
   const estimate = readPrice && estimateOnly(text);
   const target = coverage || (readPrice && stockTarget(text));
@@ -1806,7 +1808,7 @@ async function fromChat(req, question, prefs, selected) {
   const stockLanguage = local?.language || selected?.stockLanguage;
   const labels = onHand && inventoryLanguage.labels(req, prefs, stockLanguage);
   const threshold = follow?.threshold || selected?.threshold;
-  let response, context, basket_picker, replacements;
+  let response, context, basket_picker, replacements, basis;
   try {
     if (follow?.kind === 'sale')
       return await require('./ai-assist-cash-sales').reviewSelection(
@@ -2012,6 +2014,8 @@ async function fromChat(req, question, prefs, selected) {
       context = draft.lines.map(({ item_id, qty }) => ({ id: item_id, qty }));
       const quote = priceBasket(branch, draft.lines);
       const { currency, header, tax, rows } = quote;
+      if (!comparison && draft.lines.length === 1)
+        basis = quoteBasis(branch, draft.lines[0], currency);
       const label = currency.currencyCode || branch.currency || '';
       const money = require('../utils/currency');
       const format = (value) =>
@@ -2200,6 +2204,7 @@ async function fromChat(req, question, prefs, selected) {
       ? {
           ...response,
           basket_context: context,
+          ...(basis ? { quote_basis: basis } : {}),
           ...(follow?.taxReview &&
           response.intent === 'price_estimate' &&
           !comparison &&
