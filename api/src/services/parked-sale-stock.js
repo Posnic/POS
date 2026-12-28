@@ -78,7 +78,12 @@ async function move(db, scope, line, audit, reverse = false) {
       {
         ...scope,
         _id: audit.document,
-        'parked_checkout_locks.attempt': audit.attempt,
+        ...(audit.checkoutRelease
+          ? {
+              checkout_locks: { $elemMatch: { attempt: audit.attempt, phase: 'releasing' } },
+              ...require('../utils/register-authority').localRegister,
+            }
+          : { 'parked_checkout_locks.attempt': audit.attempt }),
       },
       { projection: { _id: 1 } }
     );
