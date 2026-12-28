@@ -41,7 +41,7 @@ class BackupManager {
     // Default config
     this.defaultConfig = {
       enabled: false,
-      path: this._getDefaultBackupPath(),
+      path: this._getDefaultBackupPath(options.getDocumentsPath),
       frequency: 'daily',     // 'hourly' | 'daily' | 'weekly'
       time: '02:00',          // HH:MM (24h format)
       dayOfWeek: 0,           // 0-6, 0=Sunday (only for weekly)
@@ -56,10 +56,10 @@ class BackupManager {
 
   // ============== CONFIG MANAGEMENT ==============
 
-  _getDefaultBackupPath() {
+  _getDefaultBackupPath(getDocumentsPath) {
     try {
-      const homeDir = require('os').homedir();
-      const root = path.join(homeDir, 'Documents', 'Posnic-Backups');
+      const documents = getDocumentsPath ? getDocumentsPath() : path.join(require('os').homedir(), 'Documents');
+      const root = path.join(documents, 'Posnic-Backups');
       // A secondary shop must not inherit the original till's default list.
       if (path.basename(path.dirname(this.userDataPath)) === 'shop-profiles') {
         return path.join(root, 'shops', path.basename(this.userDataPath));
