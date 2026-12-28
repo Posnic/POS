@@ -750,7 +750,7 @@ async function checkReportGrants(t,role,target){
     item:['lowStock','stockCover','stockHealth','stockAgeing'],
     report:['cashFlow','settlementReview','tax','tillBalance'],
     expense:['expenseCategories','expenseComparison','expenseOutliers','netProfit','netMargin','financialSummary'],
-    register:['openTillReview','tillVariance','tillBalance'],
+    register:['openTillStatus','openTillReview','tillVariance','tillBalance'],
     user:['staffSchedule','openTimecards','shiftCoverage','employeeLeader','staffAttendance'],
     supplier:['supplierTerms','alternativeSuppliers'],branchWrite:['adjustmentOutliers'],
     financials:['total','grossProfit','salesByTender','netProfit','shiftCoverage'],
@@ -1202,6 +1202,8 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.ok((await get()).reports.some(x=>x.name==='tax'));
   const granted=await get({},'?version=2');
   const grantedV3=await contracts({},granted);
+  assert.ok(grantedV3.reports.some(r=>r.name==='openTillStatus'));
+  assert.ok(!staff.reports.some(r=>r.name==='openTillStatus'));
   assert.ok(grantedV3.reports.some(r=>r.name==='openTillReview'));
   assert.ok(!staff.reports.some(r=>r.name==='openTillReview'));
   assert.deepEqual(granted.reports.find(r=>r.name==='employee').parameters.required,['report','employeeName']);
@@ -57094,6 +57096,7 @@ test('register report permissions follow the current employee across questions, 
     cash_balance:"Show today's cash balance.",
     register_variance:'Find discrepancies in the cash register today',
     tender_reconciliation:"Reconcile today's cash, card and UPI payments.",
+    open_registers:'Which cash registers are open right now?',
     stale_registers:'Which tills were left open?',
     register_outliers:'Identify unusual cash register discrepancies yesterday'
   };
@@ -57102,6 +57105,7 @@ test('register report permissions follow the current employee across questions, 
     cash_balance:['100.00'],
     register_variance:['100.00','112.00','Over 12.00'],
     tender_reconciliation:['100.00','112.00','Over 12.00'],
+    open_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open'],
     stale_registers:[day.clone().subtract(12,'days').format('DD MMM YYYY HH:mm Z'),'Open 24h+'],
     register_outliers:['Over 12.00','0.00',8,'Unusual']
   };
@@ -70773,9 +70777,24 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
    await page.screenshot({path:base+'-attention.png'});
  }
  const question='Pause my daily sales email';
- await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
+ const guides=['How can I pause a daily report?', 'How do I change the recipient of my weekly report?'];
  const selector='.assist-record-actions a[href="#/settings/ai"]';
- await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,process.env.ASSIST_TRIAGE_WEB?2:1);
+ const initial=process.env.ASSIST_TRIAGE_WEB?2:1;
+ await page.type('#ai-assist-chat form textarea',question);await page.keyboard.press('Enter');
+ await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,initial);
+ for(const [i,guide] of guides.entries()){
+  await page.type('#ai-assist-chat form textarea',guide);await page.keyboard.press('Enter');
+  await page.waitForFunction((s,n)=>document.querySelectorAll(s).length===n,{},selector,initial+i+1);
+  const reply=await page.$eval('#ai-assist-chat',el=>el.innerText);
+  assert.match(reply,i?/Email or phone/:/Select Pause/);
+  const lines=await page.$eval('#ai-assist-chat',el=>{
+   const node=[...el.querySelectorAll('*')].reverse().find(n=>n.innerText?.startsWith('Manage schedules →'));
+   if(!node)return 0;
+   const range=document.createRange();range.selectNodeContents(node);
+   return new Set([...range.getClientRects()].filter(r=>r.width>0&&r.height>0).map(r=>Math.round(r.top))).size;
+  });
+  assert.ok(lines>0&&lines<=3,guide+' lines '+lines);
+ }
  const link=(await page.$$(selector)).at(-1);
  assert.equal(await link.evaluate(e=>e.innerText),'Manage schedules');
  await page.screenshot({path:base+'-chat.png'});
@@ -70791,7 +70810,15 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
  assert.deepEqual(await schedules.findOne({_id:before._id}),before);
  assert.deepEqual(errors,[]);
  await page.screenshot({path:base+'-tab.png'});
- fs.writeFileSync(base+'.json',JSON.stringify({question,width,activeTab:'schedules',changed:false,errors}));
+ await page.click('.assist-schedule-row button[aria-label^="Edit "]');
+ await page.waitForSelector('#ask_schedule_editor[open]',{visible:true});
+ assert.equal(await page.$eval('#ask_schedule_destination',el=>el.value),before.destination);
+ await page.screenshot({path:base+'-editor.png'});
+ await page.click('#ask_schedule_cancel');
+ await page.waitForSelector('#ask_schedule_editor[open]',{hidden:true});
+ assert.deepEqual(await schedules.findOne({_id:before._id}),before);
+ assert.deepEqual(errors,[]);
+ fs.writeFileSync(base+'.json',JSON.stringify({question,guides,width,activeTab:'schedules',changed:false,errors}));
 });
 
 async function openScheduleFixture(page){
@@ -83765,4 +83792,199 @@ test('Transfer history wording scopes actual movements, dates, follow-ups and ma
  assert.match((await post('ask',{question:out},{bearer:staffToken})).answer,/shop admin/);
  assert.deepEqual(await logs.find({}).toArray(),before);
  if(process.env.ASSIST_HISTORY_PROOF)fs.writeFileSync(process.env.ASSIST_HISTORY_PROOF,JSON.stringify({steps,unchanged:true},null,2));
+});
+
+test('Current till status includes fresh sessions without widening overdue alerts or exporting cash',async t=>{
+ await useReportTestZone(t,'Asia/Kolkata');
+ const store=db.collection('cashregister');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
+ const at=Date.now();
+ const till=(register_name,hours,extra={})=>({...scope,register_name,register_status:'Opened',register_opendate:new Date(at-hours*3600000),register_closedate:'',opening_balance:849321,...extra});
+ const fresh=till('Window',1);
+ const old=till('Counter',36);
+ const hidden=[{branch_id:otherBranch},{license:new ObjectId()},{deleted:true},{training:true},{is_training:true},{is_deleted:true},{register_status:'Closed'}];
+ await store.insertMany([fresh,old,till('Uncertain',2,{register_opendate:null}),...hidden.map(extra=>till('Excluded',1,extra))]);
+ const before=await store.find({}).toArray();
+ const q='Are any tills still open?';
+ let params;
+ for(const question of [q,'Are there any open tills?', 'Which cash registers are open right now?', 'List open drawers','How many tills are currently open?']){
+  const r=await ask(question);
+  assert.equal(r.intent,'open_registers',question+' '+r.answer);
+  assert.deepEqual(r.presentation.stats,[['Open tills','2'],['Unverified','1']]);
+  assert.deepEqual(r.presentation.rows.map(x=>x[0]).sort(),['Counter','Uncertain','Window']);
+  assert.match(r.answer,/2 tills.*open.*1 session/i);
+  assert.ok(r.scope.asOf&&!r.scope.hours&&!r.action&&!r.proposal);
+  assert.doesNotMatch(JSON.stringify(r),/849321|Excluded|24 hours/);
+  params={report_branch:String(branch),from:r.scope.from,to:r.scope.to,period:r.period,intent:r.intent,check:r.register_export};
+  const verified=await post('reports/registers',params);
+  assert.deepEqual(verified.view.rows,r.presentation.rows);
+ }
+ const delayed=await ask('Which tills were left open?');
+ assert.equal(delayed.intent,'stale_registers');
+ assert.equal(delayed.scope.hours,24);
+ assert.deepEqual(delayed.presentation.rows.map(r=>r[0]).sort(),['Counter','Uncertain']);
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+ await post('reports/registers',params,{bearer:staffToken,status:403});
+ assert.deepEqual(await store.find({}).toArray(),before);
+ await store.updateOne({_id:fresh._id},{$set:{register_status:'Closed',register_closedate:new Date()}});
+ await post('reports/registers',params,{status:409});
+ const one=await ask(q);
+ assert.match(one.answer,/1 till is open/i);
+ await store.updateMany({register_name:{$in:['Counter','Uncertain']}},{$set:{register_status:'Closed',register_closedate:new Date()}});
+ const none=await ask(q);
+ assert.match(none.answer,/no open tills/i);
+ assert.ok(!none.presentation&&!none.register_export);
+ cloud=false;subscriptionState='community';
+ const manual=await ask(q);
+ assert.match(manual.answer,/live till status.*\nAsk each cashier/);
+ assert.ok(!manual.presentation&&!manual.register_export&&!manual.proposal&&!manual.action);
+ const registers=require('../../src/services/ai-assist-registers');
+ for(const question of ['Open a till','Close every open register','Are any tills open for 12 hours?','Monitor tills still open daily','Show open tills yesterday','Show the cash balance of open tills'])
+   assert.notEqual(registers.intentFrom(question),'open_registers',question);
+});
+
+test('Branch switch guidance stays separate from branch edits and never changes outlet or register state',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const q='How do I switch my active branch?';
+ const snapshot=async()=>Promise.all(['branches','cashregister','users'].map(async name=>{
+  const filter=name==='users'?{_id:{$in:[owner,cashier]}}:{license};
+  const opts=name==='users'?{projection:{branch_access:1,branch_id:1,active_branch:1}}:{};
+  return db.collection(name).find(filter,opts).sort({_id:1}).toArray();
+ }));
+ const before=await snapshot();
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   [q,/top bar.*\n.*assigned outlet/i],
+   ['Where can we change to another outlet?',/top bar/i],
+   ['How to switch between branches?',/top bar/i],
+   ['Where is the outlet selector?',/top bar/i],
+   ['How can I select a different branch in Posnic?',/top bar/i],
+   ['Why is the branch switcher missing?',/two assigned.*\n.*billing window/i],
+   ['Why can’t I switch outlets?',/two assigned.*\n.*register/i],
+   ['Can I change branches with an open register?',/open register.*\n.*switch/i]
+  ]){
+    const r=await ask(question);
+    assert.match(r.answer,expected,question+' '+r.answer);
+    assert.equal(r.mode,'directory');
+    assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation&&!r.link&&!r.metrics);
+  }
+  const staff=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(staff.answer,/assigned outlet/);
+  assert.doesNotMatch(staff.answer,/Test outlet|Destination|Outlet 2/);
+ }
+ for(const question of ['Switch to South branch','How do I change the branch address?','Can I move stock between branches?','Switch my active branch','Where do I change my default branch for receipts?','How can I change the branch on a paid bill?','How do I switch between users?']){
+   assert.doesNotMatch(directory.productGuide({body:{}},question)?.answer||'',/top bar|assigned outlet|billing window/,question);
+ }
+ assert.deepEqual(await snapshot(),before);
+});
+
+test('Shift attendance guidance distinguishes clocking out from closing a drawer without changing either',async t=>{
+ const shifts=db.collection('shifts'),tills=db.collection('cashregister'),branches=db.collection('branches');
+ const at=new Date(Date.now()-3600000);
+ await shifts.insertMany([owner,cashier].map(user_id=>({...scope,user_id,status:'open',clock_in:at,clock_out:null})));
+ await tills.insertMany([owner,cashier].map((current_user_id,i)=>({...scope,current_user_id,register_name:'Test till '+i,register_status:'Opened',register_opendate:at})));
+ const snapshot=async()=>Promise.all([shifts,tills,db.collection('assist_proposals')].map(c=>c.find({}).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ const q='How do I end the shift without closing another register?';
+ const directory=require('../../src/services/assist-directory');
+ for(const question of ['Clock me out','How do I close another register?','How do I clock out another cashier?','How do I edit the shift time?','How can I clock out and close the register?']){
+   const answer=await directory.answer({body:{},user:{}},question);
+   assert.doesNotMatch(answer||'',/clock icon/,question);
+ }
+ const old=await branches.findOneAndUpdate({_id:branch},{$set:{staff_shifts_enable:true}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ for(const edition of [true,false]){
+   cloud=edition;if(!edition)subscriptionState='community';
+   for(const [question,button] of [[q,'Clock Out'],['How do I finish my shift?','Clock Out'],['Where can I clock out without closing my till?','Clock Out'],['How do I clock in?','Clock In'],['Where do I start my shift?','Clock In']]){
+    const r=await ask(question);
+    assert.match(r.answer,/clock icon.*\n.*registers/i,question+' '+r.answer);
+    assert.ok(r.answer.split('\n')[0].endsWith(button+'.'),r.answer);
+    assert.ok(!r.action&&!r.proposal&&!r.presentation&&!r.metrics&&!r.tool);
+   }
+   const staff=await post('ask',{question:q},{bearer:staffToken});
+   assert.match(staff.answer,/Clock Out/);
+   assert.doesNotMatch(staff.answer,/Test till/);
+ }
+ await branches.updateOne({_id:branch},{$set:{staff_shifts_enable:false}});
+ const off=await ask(q);
+ assert.match(off.answer,/off at this outlet/);
+ assert.doesNotMatch(off.answer,/clock icon/i);
+ assert.deepEqual(await snapshot(),before);
+});
+
+test('Employee branch access guides distinguish assignment from deletion and respect user access',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const users=db.collection('users');
+ const snapshot=()=>users.find({license},{projection:{branch_access:1,access:1,deleted:1}}).sort({_id:1}).toArray();
+ const q='How do I remove a staff member from a branch?';
+ await users.updateOne({_id:owner},{$set:{'access.user.read':true,'access.user.write':true}});
+ const before=await snapshot();
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   [q,/deselect.*keep at least one/i],
+   ['Where can we revoke outlet access for an employee?',/deselect/i],
+   ['How can I assign a cashier to another outlet?',/select.*branch/i],
+   ['How do I give an employee access to multiple branches?',/select.*branch/i]
+  ]){
+   const r=await ask(question);
+   assert.match(r.answer,expected,question+' '+r.answer);
+   assert.match(r.answer,/Employees.*Edit.*Choose Branch.*\n.*Save/);
+   assert.equal(r.mode,'directory');
+   assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation);
+  }
+  const denied=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(denied.answer,/shop admin|employee write access/i);
+  assert.doesNotMatch(denied.answer,/Choose Branch/);
+ }
+ assert.deepEqual(await snapshot(),before);
+ assert.match(directory.pageDirections(q,{access:{user:{read:true,write:false}}}),/employee write access/i);
+ for(const question of ['Remove Sam from this branch','How do I give an employee branch discounts?',
+  'How can I add an employee at my branch?','How to add a branch employee?','How to remove staff from branch payroll?',
+  'How do I assign a customer to a cashier at my branch?','How can I remove a branch from an employee report?',
+  'How do I delete an employee at my branch?','How do I change my own branch access?',
+  'How can I give a cashier access to branch sales reports?','How do I remove an employee discount at a branch?',
+  'Can I remove an employee from a branch and delete their login?','How can I assign a register to an employee at this branch?']){
+  assert.doesNotMatch(directory.pageDirections(question)||'',/Choose Branch/,question);
+ }
+});
+
+test('Saved report directions explain the next action with or without schedules and never execute it',async()=>{
+ const schedules=db.collection('ask_posnic_schedules');
+ const questions=[
+  ['How can I pause a daily report?',/Pause.*confirm/i],
+  ['How do I change the recipient of my weekly report?',/Edit.*Email or phone.*Save schedule/],
+  ['Where can we resume a paused report schedule?',/Resume.*confirm/i],
+  ['How to change the delivery time for a monthly report?',/Edit.*Time.*Save schedule/],
+  ['How do I delete a scheduled report?',/Delete.*cannot be undone/i]
+ ];
+ for(const populated of [false,true]){
+  if(populated)await schedules.insertOne({license:String(license),branch_id:String(branch),user_id:String(owner),
+   frequency:'daily',enabled:true,report:'sales',destination:'private@example.invalid'});
+  const before=await schedules.find().toArray();
+  for(const [question,pattern] of questions){
+   const reply=await ask(question);
+   assert.equal(reply.intent,'schedule_management',question);
+   assert.match(reply.answer,pattern,question+' '+reply.answer);
+   assert.match(reply.answer,/Manage schedules/);
+   assert.equal(reply.link,'#/settings/ai');
+   assert.equal(reply.schedule_owner.user_id,String(owner));
+   assert.equal(reply.schedule_owner.branch_id,String(branch));
+   assert.ok(reply.answer.split('\n').length<=3&&!reply.presentation&&!reply.action&&!reply.proposal&&!reply.schedule_setup);
+   assert.doesNotMatch(JSON.stringify(reply),/@|request_id|revision/);
+   await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  assert.deepEqual(await schedules.find().toArray(),before);
+ }
+ for(const q of ['Pause my daily report','How many weekly reports are paused?','How can I pause and delete a scheduled report?','Which schedules are retrying?']){
+  const r=await ask(q);assert.doesNotMatch(r.answer,/Manage schedules →/,q);
+ }
+ cloud=false;subscriptionState='community';
+ for(const [q,pattern] of questions){
+  const r=await ask(q);
+  assert.match(r.answer,/Posnic Cloud/);
+  assert.match(r.answer,pattern);
+  assert.ok(!r.schedule_owner&&!r.link&&!r.schedule_setup&&!r.action);
+ }
 });

@@ -1,5 +1,35 @@
 [
   {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee branch assignment"],
+    "helpTerms": [
+      ["assign", "add", "grant", "give", "link"],
+      ["staff", "employee", "employees", "cashier", "cashiers", "user", "users"],
+      ["branch", "branches", "outlet", "outlets"],
+      ["to", "branch access", "outlet access"]
+    ],
+    "contextWords": ["access", "member", "members", "existing", "another", "other", "additional", "different", "second", "single", "one", "multiple", "specific", "selected", "current", "their", "this", "our", "for", "from", "to"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to update the assigned branches.",
+    "guide": "Open Employees → Edit → Choose Branch.\nSelect the additional branch, keep existing assignments and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee branch removal"],
+    "helpTerms": [
+      ["remove", "unassign", "revoke", "unlink"],
+      ["staff", "employee", "employees", "cashier", "cashiers", "user", "users"],
+      ["branch", "branches", "outlet", "outlets"],
+      ["from", "branch access", "outlet access"]
+    ],
+    "contextWords": ["access", "member", "members", "existing", "another", "other", "additional", "different", "second", "single", "one", "multiple", "specific", "selected", "current", "their", "this", "our", "for", "from", "to"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to update the assigned branches.",
+    "guide": "Open Employees → Edit → Choose Branch.\nDeselect the branch, keep at least one assigned and select Save."
+  },
+  {
     "page": "inventorycounts",
     "aliases": ["physical inventory worksheet"],
     "requiresTracking": true,
