@@ -18,7 +18,7 @@ test('extension update UI checks published versions and queues one update withou
           window.withdrawal=JSON.parse(p.data);done({cancelled:true});
         }else if(p.url.endsWith('/installation/updates')){
           if(p.method==='POST' && window.needsReview){
-            done({id:'example.deliveries',version:'1.1.0',packageDigest:'signed',accessRevision:3,shared:window.shared,
+            done({id:'example.deliveries',version:'1.1.0',packageDigest:'signed',accessRevision:3,shared:window.shared,rollbackUnavailable:!!window.shared,
               accessReview:{digest:'policy',permissions:[
                 {id:'state.read',label:'Read records',required:true,purpose:'Show records.'},
                 {id:'state.write',label:'Edit records',required:false,purpose:'Update records.'}
@@ -49,6 +49,7 @@ test('extension update UI checks published versions and queues one update withou
     await page.getByRole('button',{name:'Update',exact:true}).click();
     const apply=page.getByRole('button',{name:'Apply on next restart',exact:true});
     await apply.waitFor({timeout:5000});
+    assert.equal(await page.getByText(/restore the current version/).count(),0);
     assert.equal(await page.evaluate(()=>pending),null);
     assert.ok(await page.getByRole('checkbox',{name:/Read records/}).isDisabled());
     assert.equal(await page.getByRole('checkbox',{name:/Edit records/}).isChecked(),false);
@@ -59,6 +60,8 @@ test('extension update UI checks published versions and queues one update withou
     await page.evaluate(()=>{pending=null;window.shared={plan:'scope',branch:'North',count:3};return PosnicPro.extensions.showDataTablePage('installation');});
     await page.getByRole('button',{name:'Update',exact:true}).click();
     await page.getByText(/3 branches must approve/).waitFor({timeout:5000});
+    await page.getByRole('alert').filter({hasText:/restore the current version/}).waitFor({timeout:5000});
+    assert.equal(await page.evaluate(()=>pending),null);
     if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'Local-shared-update.png'),fullPage:true});
     await page.getByRole('button',{name:'Approve for this branch'}).click();
     await page.getByText(/Waiting for 2 more branch approvals/).waitFor({timeout:5000});

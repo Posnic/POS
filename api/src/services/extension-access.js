@@ -10,6 +10,14 @@ function key(scope, descriptor) {
     extensionId: descriptor.id,
   };
 }
+// Only a current, approved installation can become a recovery candidate.
+function approvedDigest(row) {
+  return row.enabled &&
+    row.accessConsent?.packageDigest === row.packageDigest &&
+    !row.accessConsent?.revoked
+    ? row.packageDigest || null
+    : null;
+}
 function valid(descriptor, grant) {
   return !!(
     descriptor.accessPolicy &&
@@ -304,6 +312,7 @@ function guardedExecutor(executor, db, extension) {
 }
 module.exports = {
   key,
+  approvedDigest,
   valid,
   authorize,
   authorizeStaff,

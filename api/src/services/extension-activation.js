@@ -298,12 +298,7 @@ async function activateStagedVersion({
             accessConsent: grant,
             ...(row.packageDigest !== verified.packageDigest
               ? {
-                  previousApprovedDigest:
-                    row.enabled &&
-                    row.accessConsent?.packageDigest === row.packageDigest &&
-                    !row.accessConsent?.revoked
-                      ? row.packageDigest || null
-                      : null,
+                  previousApprovedDigest: consentService.approvedDigest(row),
                 }
               : {}),
           },

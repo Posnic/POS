@@ -981,6 +981,16 @@
       legend.textContent = "Access for this shop";
       legend.className = "h6";
       permissionPanel.append(legend);
+      if (staged.rollbackUnavailable && !staged.recovery) {
+        var warning = document.createElement("p");
+        warning.className = "alert alert-warning mb-3";
+        warning.setAttribute("role", "alert");
+        warning.textContent =
+          "You won’t be able to restore the current version after this update. " +
+          "If the update fails, disable the extension in Recovery to keep your records. " +
+          "You’ll need a corrected package to resume.";
+        permissionPanel.append(warning);
+      }
       var choices = staged.accessReview.permissions.map(function (permission) {
         var label = document.createElement("label");
         label.className = "d-block mb-2";

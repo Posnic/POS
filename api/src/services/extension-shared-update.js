@@ -52,10 +52,15 @@ function assertStopped(state) {
       { status: 409, code: 'extension_shared_stop_required' }
     );
 }
-async function inspect(db, scope, target, rollbackFrom) {
-  const rows = affected(
-    await db.collection('extension_installations').find({ extensionId: target.id }).toArray()
+async function installations(db, id) {
+  return affected(
+    await db.collection('extension_installations').find({ extensionId: id }).toArray()
   );
+}
+async function inspect(db, scope, target, rollbackFrom) {
+  return inspectRows(db, scope, target, rollbackFrom, await installations(db, target.id));
+}
+async function inspectRows(db, scope, target, rollbackFrom, rows) {
   const own = rows.find(
     (r) =>
       String(r.license) === String(scope.license) && String(r.branch_id) === String(scope.branchId)
@@ -87,12 +92,22 @@ async function inspect(db, scope, target, rollbackFrom) {
 }
 async function attach(req, result) {
   if (result.accessReview) {
-    const shared = await inspect(
+    const rows = await installations(req.db, result.id);
+    const shared = await inspectRows(
       req.db,
       req.installScope,
       result,
-      result.recovery ? result.currentDigest : undefined
+      result.recovery ? result.currentDigest : undefined,
+      rows
     );
+    if (
+      !result.recovery &&
+      rows.some(
+        (row) =>
+          row.enabled && row.packageDigest !== result.packageDigest && !access.approvedDigest(row)
+      )
+    )
+      result.rollbackUnavailable = true;
     if (shared) result.shared = shared;
   }
   return result;

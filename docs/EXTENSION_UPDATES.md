@@ -157,6 +157,19 @@ state. Mixed versions, archived installation records and
 legacy packages require separate host maintenance. Do not force the pointer
 or distribute a private package to another shop.
 
+## Check recovery before approving an update
+
+The access review warns when an installed version lacks a current approval for
+its exact package digest. This includes the first upgrade from a legacy package
+and shared updates where any affected branch lacks approval. The warning does
+not name other shops. It appears before approval and does not queue the update.
+
+If the warning appears, plan to disable the extension and retain its records if
+the update fails. Arrange a compatible signed repair with the publisher before
+rollout. Never use a legacy build to bypass permission review. Even without a
+warning, recovery still needs compatible files, a valid signature, a permitted
+source and fresh approval. Reconcile uncertain transactions before restarting.
+
 ## Restoring a shared release
 
 1. Complete or reconcile pending work in each affected branch. In **Recovery**

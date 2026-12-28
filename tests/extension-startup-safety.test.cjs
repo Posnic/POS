@@ -56,6 +56,27 @@ function signed(root, version, withAccess = false) {
     fs.writeFileSync(path.join(folder, name), v);
   return loader.loadVerifiedDirectory(folder, publicKey).packageDigest;
 }
+test('single-shop recovery warning distinguishes legacy upgrades from new installs and restores', async () => {
+  const shared = require('../api/src/services/extension-shared-update');
+  const rows = [];
+  const db = { collection: () => ({ find: () => ({ toArray: async () => rows }) }) };
+  const review = (extra = {}) =>
+    shared.attach(
+      { db, installScope: scope },
+      { id, packageDigest: 'b'.repeat(64), accessReview: {}, ...extra }
+    );
+  assert.equal((await review()).rollbackUnavailable, undefined);
+  const old = 'a'.repeat(64);
+  const row = { license: scope.license, branch_id: scope.branchId, enabled: true, packageDigest: old };
+  rows.push(row);
+  assert.equal((await review()).rollbackUnavailable, true);
+  assert.equal((await review({ packageDigest: old })).rollbackUnavailable, undefined);
+  assert.equal((await review({ recovery: true, currentDigest: old })).rollbackUnavailable, undefined);
+  row.accessConsent = { packageDigest: 'c'.repeat(64) };
+  assert.equal((await review()).rollbackUnavailable, true);
+  row.accessConsent = { packageDigest: old };
+  assert.equal((await review()).rollbackUnavailable, undefined);
+});
 test('safe launch skips the queue and shared activation cannot switch a second branch', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-branches-'));
   t.after(() => {
@@ -410,7 +431,40 @@ test(
       assert.equal(res.status, status, JSON.stringify(data));
       return data;
     };
+    // The signed ZIP must show the same recovery risk to every affected branch
+    // without revealing which shop lacks a current approval.
+    const archive = require('archiver')('zip');
+    const chunks = [];
+    archive.on('data', (chunk) => chunks.push(chunk));
+    const finished = require('node:events').once(archive, 'end');
+    const directory = path.join(root, id, 'versions', version);
+    for (const name of fs.readdirSync(directory))
+      archive.append(fs.readFileSync(path.join(directory, name)), { name });
+    await archive.finalize();
+    await finished;
+    const stage = async () => {
+      const res = await fetch('http://127.0.0.1:' + server.address().port + '/installation/stage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: Buffer.concat(chunks),
+      });
+      const data = await res.json();
+      assert.equal(res.status, 200, JSON.stringify(data));
+      return data;
+    };
+    assert.equal((await stage()).rollbackUnavailable, undefined);
+    const owner = { branch_id: shops[2].branchId };
+    const { accessConsent } = await installations.findOne(owner);
+    await installations.updateOne(owner, { $unset: { accessConsent: '' } });
+    const warning = await stage();
+    assert.equal(warning.rollbackUnavailable, true);
+    assert.equal(JSON.stringify(warning).includes(String(shops[2].branchId)), false);
+    await installations.updateOne(owner, { $set: { accessConsent: { ...accessConsent, revoked: true } } });
+    assert.equal((await stage()).rollbackUnavailable, true);
+    await installations.updateOne(owner, { $set: { accessConsent } });
+    assert.equal(queue.read(root), null);
     const impact = (await shared.attach({ db, installScope: active }, target)).shared;
+    assert.equal(target.rollbackUnavailable, undefined);
     assert.deepEqual(Object.keys(impact).sort(), [
       'approved',
       'branch',

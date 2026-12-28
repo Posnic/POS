@@ -374,6 +374,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         await sharedUpdate.attach(req, staged);
         res.json({
           shared: staged.shared,
+          rollbackUnavailable: staged.rollbackUnavailable,
           id: staged.id,
           version: staged.version,
           packageDigest: staged.packageDigest,
