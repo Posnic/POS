@@ -502,6 +502,20 @@
   },
   {
     "page": "invoices",
+    "aliases": ["invoice line tax options"],
+    "helpTerms": [
+      ["invoice", "invoices"],
+      ["line", "lines", "item", "items", "row"],
+      ["tax", "gst", "vat"],
+      ["change", "edit", "select", "choose", "set", "adjust", "update", "remove"]
+    ],
+    "contextWords": ["one", "single", "just", "individual", "only", "on", "for", "in", "of", "rate", "my", "custom", "catalog", "catalogue", "draft", "issued", "per", "each", "different"],
+    "actionAccess": [["sales", "write"]],
+    "readOnlyGuide": "You need sales edit access to change a draft.\nOnly custom lines have a tax selector.",
+    "guide": "Invoices → Edit draft → choose tax on a custom line.\nCatalog lines and issued invoices have no tax selector."
+  },
+  {
+    "page": "invoices",
     "operation": "post_invoices_id_payment",
     "directions": "Open Invoices and select the invoice to see its payments.",
     "aliases": ["invoice payment", "collect invoice payment", "record payment against invoice"],
