@@ -84063,6 +84063,10 @@ test('counter shorthand checks GST and MRP separately and posts a cash receipt o
     assert.match(r.answer,i<4?/94\.40/:/47\.20/,q);
     assert.ok(!r.proposal&&!r.cash_review&&!r.action);
   }
+  assert.match((await chat('total for 2 pls')).answer,/94\.40/);
+  assert.match((await chat('what is its selling price with gst?')).answer,/47\.20/);
+  assert.match((await chat('how much if i take two?')).answer,/94\.40/);
+  assert.match((await chat('rate with tax?')).answer,/47\.20/);
   assert.deepEqual(await read(),initial);
   await items.updateOne({_id:initial._id},{$set:{mrp_price:55}});
   const mrp=await chat('What is the MRP of Coke?');

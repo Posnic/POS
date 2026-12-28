@@ -1604,6 +1604,8 @@ function shortProductRead(text) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:and|so) /, '')
     .replace(/ (?:right now|now|please|pls)$/, '');
+  // Let the existing unit-price path reset a previous multi-unit quote.
+  if (priceReference(phrase).unit) return;
   const amount = /^(?:total for|how much if (?:i|we) (?:take|buy)) (.+)$/.exec(phrase);
   if (amount) {
     const n = standaloneQuantity(amount[1]);
@@ -1615,7 +1617,9 @@ function shortProductRead(text) {
       phrase
     )
   )
-    return { query: 'How much for it including tax', unit: true };
+    return /\b(?:selling price|rate|its price)\b/.test(phrase)
+      ? { query: 'How much for 1 of them including tax', unit: true, qty: 1 }
+      : { query: 'How much for it including tax', unit: true };
   if (
     /^how many(?: (?:units|pieces))?(?: of (?:these|those|them|it))? (?:do (?:we|i) (?:still )?have(?: left| in stock| on hand| in hand)?|(?:are )?in hand|can (?:we|i) sell)$/.test(
       phrase
