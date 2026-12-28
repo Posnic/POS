@@ -5657,5 +5657,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "第一个门槛为零佣金。",
   "lang_automatically_send_whatsapp_receipts_after": "付款后自动通过 WhatsApp 发送收据",
   "lang_could_not_save_whatsapp_receipt_settings": "无法保存 WhatsApp 收据设置。",
-  "lang_manage_whatsapp_templates": "管理 WhatsApp 模板"
+  "lang_manage_whatsapp_templates": "管理 WhatsApp 模板",
+  "lang_po_converted_copy": "PDF 文件最多 20 页。系统仅保存转换后的副本。请保留原件。"
 }

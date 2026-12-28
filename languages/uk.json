@@ -5654,5 +5654,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Нульова комісія до першого порогу.",
   "lang_automatically_send_whatsapp_receipts_after": "Автоматично надсилати чеки через WhatsApp після оплати",
   "lang_could_not_save_whatsapp_receipt_settings": "Не вдалося зберегти налаштування чеків WhatsApp.",
-  "lang_manage_whatsapp_templates": "Керувати шаблонами WhatsApp"
+  "lang_manage_whatsapp_templates": "Керувати шаблонами WhatsApp",
+  "lang_po_converted_copy": "PDF-файли до 20 сторінок. Зберігається лише перетворена копія. Збережіть оригінал у себе."
 }

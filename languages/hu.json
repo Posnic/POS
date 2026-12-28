@@ -5654,5 +5654,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Nulla jutalék az első küszöbértékig.",
   "lang_automatically_send_whatsapp_receipts_after": "Nyugták automatikus küldése WhatsAppon fizetés után",
   "lang_could_not_save_whatsapp_receipt_settings": "A WhatsApp-nyugták beállításait nem sikerült menteni.",
-  "lang_manage_whatsapp_templates": "WhatsApp-sablonok kezelése"
+  "lang_manage_whatsapp_templates": "WhatsApp-sablonok kezelése",
+  "lang_po_converted_copy": "Legfeljebb 20 oldalas PDF-fájlok. Csak az átalakított példányt mentjük. Őrizze meg az eredetit."
 }

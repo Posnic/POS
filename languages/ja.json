@@ -5657,5 +5657,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "最初の基準額までは手数料はゼロ。",
   "lang_automatically_send_whatsapp_receipts_after": "支払い後にWhatsAppでレシートを自動送信",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsAppのレシート設定を保存できませんでした。",
-  "lang_manage_whatsapp_templates": "WhatsAppテンプレートの管理"
+  "lang_manage_whatsapp_templates": "WhatsAppテンプレートの管理",
+  "lang_po_converted_copy": "PDFは20ページまでです。変換後のコピーのみが保存されます。元のファイルは保管してください。"
 }

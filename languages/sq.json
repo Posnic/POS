@@ -5654,5 +5654,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Komision zero deri në pragun e parë.",
   "lang_automatically_send_whatsapp_receipts_after": "Dërgo automatikisht faturat me WhatsApp pas pagesës",
   "lang_could_not_save_whatsapp_receipt_settings": "Cilësimet e faturave të WhatsApp nuk u ruajtën.",
-  "lang_manage_whatsapp_templates": "Menaxho shabllonet e WhatsApp"
+  "lang_manage_whatsapp_templates": "Menaxho shabllonet e WhatsApp",
+  "lang_po_converted_copy": "Skedarë PDF deri në 20 faqe. Ruhet vetëm një kopje e konvertuar. Mbajeni origjinalin."
 }

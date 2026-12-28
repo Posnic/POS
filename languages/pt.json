@@ -5735,5 +5735,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Comissão zero até o primeiro limite.",
   "lang_automatically_send_whatsapp_receipts_after": "Enviar recibos automaticamente pelo WhatsApp após o pagamento",
   "lang_could_not_save_whatsapp_receipt_settings": "Não foi possível guardar as configurações de recibos do WhatsApp.",
-  "lang_manage_whatsapp_templates": "Gerir modelos do WhatsApp"
+  "lang_manage_whatsapp_templates": "Gerir modelos do WhatsApp",
+  "lang_po_converted_copy": "PDFs de até 20 páginas. Apenas uma cópia convertida é salva. Guarde o original."
 }

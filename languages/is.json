@@ -5654,5 +5654,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "Núll þóknun upp að fyrsta þröskuldi.",
   "lang_automatically_send_whatsapp_receipts_after": "Senda kvittanir sjálfkrafa með WhatsApp eftir greiðslu",
   "lang_could_not_save_whatsapp_receipt_settings": "Ekki tókst að vista stillingar fyrir WhatsApp-kvittanir.",
-  "lang_manage_whatsapp_templates": "Stjórna WhatsApp-sniðmátum"
+  "lang_manage_whatsapp_templates": "Stjórna WhatsApp-sniðmátum",
+  "lang_po_converted_copy": "PDF-skrár með allt að 20 síðum. Aðeins umbreytt afrit er vistað. Geymdu frumritið."
 }

@@ -5735,5 +5735,6 @@
   "lang_zero_commission_up_to_the_first_threshold": "पहली सीमा तक जीरो कमीशन।",
   "lang_automatically_send_whatsapp_receipts_after": "भुगतान के बाद WhatsApp पर रसीदें अपने आप भेजें",
   "lang_could_not_save_whatsapp_receipt_settings": "WhatsApp रसीद की सेटिंग सेव नहीं हो सकी।",
-  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें"
+  "lang_manage_whatsapp_templates": "WhatsApp टेम्पलेट प्रबंधित करें",
+  "lang_po_converted_copy": "अधिकतम 20 पृष्ठों की PDF। केवल परिवर्तित प्रति सहेजी जाती है। मूल फ़ाइल अपने पास रखें।"
 }
