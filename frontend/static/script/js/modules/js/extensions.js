@@ -1090,6 +1090,30 @@
           "You’ll need a corrected package to resume.";
         permissionPanel.append(warning);
       }
+      var changes = staged.accessReview.changes;
+      if (changes) {
+        var baseline = document.createElement("p");
+        baseline.className = changes.unavailable ? "alert alert-warning" : "small mb-2";
+        baseline.textContent = changes.unavailable ?
+          "Previous access could not be verified. Review every permission and destination before continuing." :
+          "Compared with version " + changes.version + " in this branch. Select any optional access you want to allow again.";
+        permissionPanel.append(baseline);
+        if (changes.unavailable) changes = null;
+      }
+      function changeNote(parent, value, previousPurpose) {
+        var line = document.createElement("strong");
+        line.className = "d-block small font-weight-bold mt-1";
+        line.textContent = value;
+        parent.append(line);
+        if (previousPurpose) {
+          var old = document.createElement("small");
+          old.className = "d-block text-muted";
+          old.textContent = "Previous purpose · " + previousPurpose;
+          parent.append(old);
+        }
+      }
+      var reasons = {added:"New permission", ungranted:"Previously off", required:"Now required",
+        optional:"Now optional", purpose:"Purpose changed"};
       var choices = staged.accessReview.permissions.map(function (permission) {
         var label = document.createElement("label");
         label.className = "d-block mb-2";
@@ -1103,6 +1127,8 @@
         purpose.className = "d-block text-muted";
         purpose.textContent = permission.purpose;
         label.append(purpose);
+        var change = changes && changes.permissions.find(function (item) { return item.id === permission.id; });
+        if (change) changeNote(label, change.reasons.map(function (reason) { return reasons[reason]; }).join(" · "), change.previousPurpose);
         permissionPanel.append(label);
         return { id: permission.id, checkbox: checkbox };
       });
@@ -1110,8 +1136,14 @@
         var text = document.createElement("p");
         text.className = "small mb-1";
         text.textContent = destination.origin + " — " + destination.purpose;
+        var update = changes && changes.destinations.find(function (item) { return item.origin === destination.origin; });
+        if (update) changeNote(text, update.reason === "added" ? "New destination" : "Destination purpose changed", update.previousPurpose);
         permissionPanel.append(text);
       });
+      if (changes) {
+        changes.removed.forEach(function (label) { changeNote(permissionPanel, "No longer requested · " + label); });
+        changes.removedOrigins.forEach(function (origin) { changeNote(permissionPanel, "Destination removed · " + origin); });
+      }
       panel.insertBefore(permissionPanel, apply);
       note.textContent =
         "Verified: " +

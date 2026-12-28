@@ -65,7 +65,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           const filter = extensionAccess.key(scope, result);
           const installation = await req.db.collection('extension_installations').findOne(filter);
           result.accessRevision = installation?.accessRevision || 0;
-          await sharedUpdate.attach(req, result);
+          await sharedUpdate.attach(req, result, registry);
           const pin = { ...filter, packageDigest: result.packageDigest };
           await req.db
             .collection('extension_release_pins')
@@ -121,7 +121,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         String(req.user._id || req.user.id),
         req.body
       );
-      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result));
+      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result, registry));
     } catch (error) {
       updateError(res, error);
     }
@@ -133,7 +133,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope,
         req.body?.id
       );
-      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, staged));
+      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, staged, registry));
     } catch {
       res.status(409).json({
         error: {
@@ -191,7 +191,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         actor,
         req.body
       );
-      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result));
+      res.set('Cache-Control', 'no-store').json(await sharedUpdate.attach(req, result, registry));
     } catch (error) {
       if (!error.status)
         return res.status(409).json({
@@ -251,7 +251,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       if (!download && installation?.enabled)
         access.fail('Use the installed extension update workflow.', 409);
       const result = await require('../services/extension-marketplace').acquire(input, download);
-      if (!download) await sharedUpdate.attach(req, result);
+      if (!download) await sharedUpdate.attach(req, result, registry);
       if (!download) result.accessRevision = installation?.accessRevision || 0;
       res.set('Cache-Control', 'no-store').json(result);
     } catch (error) {
@@ -320,7 +320,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         req.installScope,
         registry
       );
-      await sharedUpdate.attach(req, result);
+      await sharedUpdate.attach(req, result, registry);
       if (result.accessReview) result.accessRevision = row.accessRevision || 0;
       res.json(result);
     } catch (error) {
@@ -383,7 +383,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         const installation = await req.db
           .collection('extension_installations')
           .findOne(extensionAccess.key(req.installScope, { id: staged.id }));
-        await sharedUpdate.attach(req, staged);
+        await sharedUpdate.attach(req, staged, registry);
         res.json({
           shared: staged.shared,
           rollbackUnavailable: staged.rollbackUnavailable,

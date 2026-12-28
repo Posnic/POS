@@ -56,6 +56,95 @@ function signed(root, version, withAccess = false) {
     fs.writeFileSync(path.join(folder, name), v);
   return loader.loadVerifiedDirectory(folder, publicKey).packageDigest;
 }
+test('access comparisons use the verified branch grant and ignore pending or sibling approvals', async () => {
+  const shared = require('../api/src/services/extension-shared-update');
+  const policy = require('../src/extension-access-policy');
+  const old = 'a'.repeat(64);
+  const read = { id: 'state.read', required: false, purpose: 'Open records' };
+  const write = { id: 'state.write', required: true, purpose: 'Save records' };
+  const previous = policy.normalize(
+    {
+      version: 1,
+      permissions: [read, write, { id: 'reports.read', required: true, purpose: 'Reports' }],
+      destinations: [
+        { origin: 'https://old.example', purpose: 'Records' },
+        { origin: 'https://stay.example', purpose: 'Records' },
+      ],
+    },
+    {}
+  );
+  const next = policy.normalize(
+    {
+      version: 1,
+      permissions: [
+        { ...read, required: true, purpose: 'View deliveries' },
+        { ...write, required: false },
+        { id: 'orders.read', required: false, purpose: 'View orders' },
+      ],
+      destinations: [
+        { origin: 'https://new.example', purpose: 'Reports' },
+        { origin: 'https://stay.example', purpose: 'Deliveries' },
+      ],
+    },
+    {}
+  );
+  const current = { id, version: '1.0.0', packageDigest: old, accessPolicy: previous };
+  const grant = {
+    packageDigest: old,
+    policyDigest: policy.digest(previous),
+    permissions: ['state.write', 'reports.read'],
+  };
+  const own = {
+    license: scope.license,
+    branch_id: scope.branchId,
+    enabled: true,
+    packageDigest: old,
+    accessConsent: grant,
+  };
+  const sibling = {
+    ...own,
+    branch_id: '3'.repeat(24),
+    accessConsent: { ...grant, permissions: [...grant.permissions, 'state.read'] },
+  };
+  const rows = [sibling, own];
+  const db = { collection: () => ({ find: () => ({ toArray: async () => rows }) }) };
+  const review = async () => {
+    const result = await shared.attach(
+      { db, installScope: scope },
+      { id, version: '1.1.0', packageDigest: 'b'.repeat(64), accessReview: policy.review(next) },
+      { get: () => current }
+    );
+    assert.equal(result.accessReview.digest, policy.digest(next));
+    return result.accessReview.changes;
+  };
+  assert.deepEqual(await review(), {
+    version: '1.0.0',
+    permissions: [
+      { id: 'orders.read', reasons: ['added'] },
+      {
+        id: 'state.read',
+        reasons: ['ungranted', 'required', 'purpose'],
+        previousPurpose: 'Open records',
+      },
+      { id: 'state.write', reasons: ['optional'] },
+    ],
+    destinations: [
+      { origin: 'https://new.example', reason: 'added' },
+      { origin: 'https://stay.example', reason: 'purpose', previousPurpose: 'Records' },
+    ],
+    removed: [policy.permissions['reports.read']],
+    removedOrigins: ['https://old.example'],
+  });
+  rows.shift();
+  own.pendingAccessConsent = sibling.accessConsent;
+  own.accessConsent = { ...grant, revoked: true };
+  assert.deepEqual(await review(), { unavailable: true });
+  own.accessConsent = grant;
+  current.packageDigest = 'c'.repeat(64);
+  assert.deepEqual(await review(), { unavailable: true });
+  rows.pop();
+  assert.equal(await review(), undefined);
+});
 test('single-shop recovery warning distinguishes legacy upgrades from new installs and restores', async () => {
   const shared = require('../api/src/services/extension-shared-update');
   const rows = [];

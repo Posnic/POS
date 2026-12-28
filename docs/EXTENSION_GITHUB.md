@@ -8,6 +8,12 @@ Open **Extensions → Install or update → Connect a GitHub repository**. A man
 
 Only a newer approved release for the selected extension offers **Verify and review access**. A matching version or older release remains visible for comparison. Use **Recovery** for rollback. If the installed package changes during the check, reopen Extensions. A missing shortcut can mean the installed package has no matching GitHub release record, the extension was removed or the host has no GitHub App configured.
 
+## Review changes before applying
+
+The access panel compares the selected release with the verified package and active approval for this branch. Look for new permissions, previously disabled permissions, changes to required status or purpose, and added or removed external destinations. A previously granted permission that the release drops appears under **No longer requested**. Optional permissions start unchecked each time. Select the ones this branch still needs.
+
+If the previous approval cannot be verified, review the full list. A comparison describes declared access only. It does not approve or apply a release, and it does not compare the extension’s code. Other branches review their own access separately.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

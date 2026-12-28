@@ -90,7 +90,62 @@ async function inspectRows(db, scope, target, rollbackFrom, rows) {
     approved: approved(own, plan, target),
   };
 }
-async function attach(req, result) {
+// The baseline comes from the verified runtime and this branch's active grant.
+// Pending consent and other branches never describe the manager's current access.
+function compareAccess(row, target, registry) {
+  if (!row?.enabled || !row.packageDigest || row.packageDigest === target.packageDigest) return;
+  const current = registry.get(target.id);
+  if (
+    !current ||
+    current.packageDigest !== row.packageDigest ||
+    !access.valid(current, row.accessConsent)
+  )
+    return { unavailable: true };
+  const previous = require('../../../src/extension-access-policy').review(current.accessPolicy);
+  const next = target.accessReview;
+  const granted = new Set(row.accessConsent.permissions);
+  const changes = {
+    version: current.version,
+    permissions: [],
+    destinations: [],
+    removed: [],
+    removedOrigins: [],
+  };
+  for (const item of next.permissions) {
+    const old = previous.permissions.find((p) => p.id === item.id);
+    const reasons = [];
+    if (!old) reasons.push('added');
+    else {
+      if (!granted.has(item.id)) reasons.push('ungranted');
+      if (item.required !== old.required) reasons.push(item.required ? 'required' : 'optional');
+      if (item.purpose !== old.purpose) reasons.push('purpose');
+    }
+    if (reasons.length)
+      changes.permissions.push({
+        id: item.id,
+        reasons,
+        ...(reasons.includes('purpose') ? { previousPurpose: old.purpose } : {}),
+      });
+  }
+  for (const item of previous.permissions)
+    if (granted.has(item.id) && !next.permissions.some((p) => p.id === item.id))
+      changes.removed.push(item.label);
+  const destinations = next.destinations || [];
+  for (const item of destinations) {
+    const old = previous.destinations.find((d) => d.origin === item.origin);
+    if (!old || old.purpose !== item.purpose)
+      changes.destinations.push({
+        origin: item.origin,
+        reason: old ? 'purpose' : 'added',
+        ...(old ? { previousPurpose: old.purpose } : {}),
+      });
+  }
+  for (const item of previous.destinations)
+    if (!destinations.some((d) => d.origin === item.origin))
+      changes.removedOrigins.push(item.origin);
+  return changes;
+}
+async function attach(req, result, registry = require('./extension-runtime')) {
   if (result.accessReview) {
     const rows = await installations(req.db, result.id);
     const shared = await inspectRows(
@@ -108,6 +163,13 @@ async function attach(req, result) {
       )
     )
       result.rollbackUnavailable = true;
+    const own = rows.find(
+      (row) =>
+        String(row.license) === String(req.installScope.license) &&
+        String(row.branch_id) === String(req.installScope.branchId)
+    );
+    const changes = compareAccess(own, result, registry);
+    if (changes) result.accessReview = { ...result.accessReview, changes };
     if (shared) result.shared = shared;
   }
   return result;

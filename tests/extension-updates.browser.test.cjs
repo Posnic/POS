@@ -19,7 +19,11 @@ test('extension update UI checks published versions and queues one update withou
         }else if(p.url.endsWith('/installation/updates')){
           if(p.method==='POST' && window.needsReview){
             done({id:'example.deliveries',version:'1.1.0',packageDigest:'signed',accessRevision:3,shared:window.shared,rollbackUnavailable:!!window.shared,
-              accessReview:{digest:'policy',permissions:[
+              accessReview:{digest:'policy',changes:window.shared ? {unavailable:true} : {
+                version:'1.0.0',permissions:[{id:'state.read',reasons:['ungranted','required','purpose'],previousPurpose:'Display delivery totals.'},{id:'state.write',reasons:['added']}],
+                destinations:[{origin:'https://delivery.example',reason:'added'}],
+                removed:['Read sales history and report data'],removedOrigins:['https://old.example']
+              },destinations:[{origin:'https://delivery.example',purpose:'Send delivery requests.'}],permissions:[
                 {id:'state.read',label:'Read records',required:true,purpose:'Show records.'},
                 {id:'state.write',label:'Edit records',required:false,purpose:'Update records.'}
               ]}});
@@ -53,12 +57,17 @@ test('extension update UI checks published versions and queues one update withou
     assert.equal(await page.evaluate(()=>pending),null);
     assert.ok(await page.getByRole('checkbox',{name:/Read records/}).isDisabled());
     assert.equal(await page.getByRole('checkbox',{name:/Edit records/}).isChecked(),false);
-    if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'review.png'),fullPage:true});
+    for(const label of ['Compared with version 1.0.0','Previously off · Now required · Purpose changed','Previous purpose · Display delivery totals.','New permission','New destination',
+      'No longer requested · Read sales history and report data','Destination removed · https://old.example'])
+      assert.equal(await page.getByText(label,{exact:false}).count(),1);
+    if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'Local-access-changes.png'),fullPage:true});
     await apply.click();
     await page.getByText(/is ready to install/).waitFor({timeout:5000});
     assert.deepEqual(await page.evaluate(()=>activation.approval),{packageDigest:'signed',policyDigest:'policy',expectedRevision:3,permissions:['state.read']});
     await page.evaluate(()=>{pending=null;window.shared={plan:'scope',branch:'North',count:3};return PosnicPro.extensions.showDataTablePage('installation');});
     await page.getByRole('button',{name:'Update',exact:true}).click();
+    await page.getByText(/Previous access could not be verified/).waitFor({timeout:5000});
+    assert.equal(await page.getByText('New permission').count(),0);
     await page.getByText(/3 branches must approve/).waitFor({timeout:5000});
     await page.getByRole('alert').filter({hasText:/restore the current version/}).waitFor({timeout:5000});
     assert.equal(await page.evaluate(()=>pending),null);
