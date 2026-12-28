@@ -2935,7 +2935,7 @@ class AskPosnicController {
       const cashSales = require('../services/ai-assist-cash-sales');
       const creditSale = await cashSales.creditRequest(req, question);
       if (creditSale) return res.json({ type: 'success', data: creditSale });
-      if (req.assistAccess.cloud) {
+      if (req.assistAccess.cloud && !purchasing.budgetQuestion(question)) {
         const revised = await cashSales.reviseFromChat(req, question);
         if (revised) return res.json({ type: 'success', data: revised });
       }

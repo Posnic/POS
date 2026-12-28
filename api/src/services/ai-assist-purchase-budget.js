@@ -112,7 +112,26 @@ function spendingReply(text) {
     return followAmount(amount) && (moneyMention(amount) || /\b(?:spend|budget)\b/i.test(value));
   return followAmount(value) && moneyMention(value);
 }
+// Extract a single stated cap only from a complete, unqualified planning
+// question. Preserve strict comparisons for the minor-unit conversion below.
+function spokenCap(text) {
+  const request = sentence(text).replace(/\s+/g, ' ');
+  const amount =
+    /^(?:what|which (?:items|products|skus)) (?:can|should) (?:i|we) (?:reorder|restock|replenish|buy|purchase) (?:for|if (?:i|we) (?:only )?have) (.+)$/i.exec(
+      request
+    )?.[1] ||
+    /^(?:can (?:i|we) (?:replenish|restock) (?:stock|inventory)|(?:make|prepare|suggest) (?:a )?(?:restocking|replenishment|purchasing) plan) for (.+)$/i.exec(
+      request
+    )?.[1] ||
+    /^(?:i|we) (?:only )?have (.+?) for (?:restocking|replenishment|purchases)[,?.!]? what (?:can|should) (?:i|we) (?:buy|order|purchase)$/i.exec(
+      request
+    )?.[1];
+  if (!amount) return;
+  const normalized = amount.replace(/(\d)\s*rs\.?$/i, '$1 rupees');
+  if (moneyMention(normalized) && followAmount(normalized)) return normalized;
+}
 function budgetQuestion(text) {
+  if (spokenCap(text)) return true;
   if (!moneyMention(text)) return false;
   const request = sentence(text);
   const parts = request.split(/[.!?]\s+|,\s+(?=what\b)/i);
@@ -122,11 +141,7 @@ function budgetQuestion(text) {
     /^what (?:can|should) (?:i|we) (?:order|reorder|restock|buy|purchase)$/i.test(parts[1])
   )
     return true;
-  const match =
-    /^(?:what|which (?:items|products|skus)) (?:can|should) (?:i|we) (?:reorder|restock|replenish|buy|purchase) for (.+)$/i.exec(
-      request
-    );
-  return !!match && followAmount(match[1]);
+  return false;
 }
 // Money and a replenishment goal disambiguate an allocation from a stock count.
 function allocationTopic(text) {
@@ -161,7 +176,7 @@ function matches(text) {
 function parse(text, currency, previous) {
   const code = currency.currencyCode;
   if (!code) return { error: 'Set the outlet currency before planning purchases.' };
-  const clean = (budgetQuestion(text) ? text.replace(/ for (?=\S)/i, ' with ') : text)
+  const clean = (spokenCap(text) || text)
     .replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i, 'prepare ')
     .replace(velocity, 'all products')
     .replace(/\b(?:for\s+)?(?:the\s+)?(?:next|last|past|previous)\s+\d+\s+(?:days?|weeks?)\b/gi, '')
@@ -734,6 +749,7 @@ module.exports = {
   select,
   stockList,
   spendingReply,
+  budgetQuestion,
   shortfallRequest,
   budgetMeasure,
   allocationTopic,
