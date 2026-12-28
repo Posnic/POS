@@ -333,6 +333,25 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    // The browser can retain a session from before the outlet disabled tills.
+    // Resolve the order before locking that session. Paid edits keep their original checks.
+    const existingSale = id !== '' ? await salesRepository.getById(id) : null;
+    const paymentBranch = existingSale
+      ? await getBranchById(existingSale.branch_id || context.branchId)
+      : null;
+    const pendingCounterOrder =
+      context.counterCheckout &&
+      existingSale?.payment_status === 'Unpaid' &&
+      ['Hold', 'KOT', 'Add', 'Edit'].includes(existingSale.sale_process);
+    if (
+      (pendingCounterOrder && paymentBranch?.cash_register_enable === false) ||
+      (context.counterCheckout &&
+        id === '' &&
+        ['Add', 'Hold'].includes(process) &&
+        context.branchSettings?.cash_register_enable === false)
+    ) {
+      data = { ...data, register_id: '' };
+    }
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
@@ -389,10 +408,56 @@ const processSale = async (
     const oldItemsData = {};
 
     // Fetch Existing Sale if Edit
-    let existingSale = null;
     if (id !== '') {
-      existingSale = await salesRepository.getById(id);
       if (existingSale) {
+        if (pendingCounterOrder) {
+          const message = await registerRepository.checkParkedAttempt({
+            saleId: id,
+            registerId: existingSale.get?.('parked_checkout_locks')?.length
+              ? null
+              : data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            readOnly: preview || preparePaidEdit,
+          });
+          if (message) return { status: false, message };
+        }
+        if (
+          existingSale.parked_checkout_attempt &&
+          existingSale.payment_status !== 'Unpaid' &&
+          !preparePaidEdit
+        ) {
+          if (
+            !preview &&
+            ['Paid', 'Partialy Paid'].includes(existingSale.payment_status) &&
+            String(existingSale.cashregister_id || '') === String(data.register_id || '')
+          ) {
+            try {
+              await registerRepository.reconcileParkedPayment({
+                saleId: id,
+                attempt: existingSale.parked_checkout_attempt,
+                registerId: data.register_id,
+                branchId,
+                licenseId,
+                userId,
+                deviceId: context.deviceId,
+              });
+            } catch {
+              return {
+                status: false,
+                message:
+                  'Payment was saved. Do not collect again. Check the register and stock before closing.',
+              };
+            }
+          }
+          return {
+            status: false,
+            message:
+              'Payment was saved. Review the receipt and use payment correction for changes.',
+          };
+        }
         if (existingSale.payment_correction_pending)
           return { status: false, message: 'Finish the pending payment correction first.' };
         if (existingSale.extension_stock_operation)
@@ -401,7 +466,6 @@ const processSale = async (
           return { status: false, message: 'Review the paid bill correction before saving.' };
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
-        const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
         if (
           !preparePaidEdit &&
           (require('../utils/captain-payment-enabled')(paymentBranch) ||
@@ -1287,6 +1351,34 @@ const processSale = async (
      */
     const settlingTheBill =
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
+    if (settlingTheBill && pendingCounterOrder) {
+      if (!paymentBranch || context.outletUnavailable) {
+        return {
+          status: false,
+          billRejected: true,
+          message: 'Could not verify outlet settings. Check the connection and retry.',
+        };
+      }
+      if (
+        require('node:process').env.POSNIC_MANAGED_PROFILE &&
+        (!data.register_id || paymentBranch.cash_register_enable === false)
+      ) {
+        return {
+          status: false,
+          message: 'Select an assigned register for this computer before checkout.',
+        };
+      }
+      if (
+        !data.register_id &&
+        paymentBranch.cash_register_enable !== false &&
+        (existingSale.cashregister_id || paymentBranch.register?.length)
+      ) {
+        return {
+          status: false,
+          message: 'Open or resume a register at this outlet before taking payment.',
+        };
+      }
+    }
     if (saleMethod === 'Table-Order') {
       saleProcess = 'KOT';
       wasKotProceeded = true;
@@ -1815,6 +1907,7 @@ const processSale = async (
     // The payment coordinator persists it before asking a terminal to charge.
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
     let checkout;
+    let settlement;
     const registerEntry = data.register_id
       ? {
           date: mongo_date,
@@ -2026,6 +2119,45 @@ const processSale = async (
         }
       }
       doc.set(updateData);
+      if (settlingTheBill && pendingCounterOrder && data.register_id) {
+        settlement = await registerRepository.beginParkedCheckout({
+          registerId: data.register_id,
+          branchId,
+          licenseId,
+          userId,
+          deviceId: context.deviceId,
+          saleId: id,
+          previous: existingSale.parked_checkout_attempt,
+          sourceProcess: existingSale.sale_process,
+          sourceRegisterId: existingSale.cashregister_id,
+          partial: paymentStatus === 'Partialy Paid',
+          editToken: finishCaptainEdit?.token,
+          stock: await require('./parked-sale-stock').plan(
+            await BaseModel.getDb(),
+            { branch_id: branchId, license: licenseId },
+            changes_items,
+            {
+              enabled: Boolean(context.stockManagement),
+              reference: existingSale.sales_id,
+              userId,
+              userName,
+            }
+          ),
+          entry: {
+            sales_id: new ObjectId(id),
+            sale_no: existingSale.sales_id,
+            date: mongo_date,
+            register_amount: registerEntry.register_amount,
+            register_discount: sale_discount_amount,
+            register_tax: sale_tax_amount,
+            registerItems_return_total: 0,
+            register_paymentmode: updateData.payment_mode,
+            multi_payment: data.multi_payment || [],
+          },
+        });
+        doc.$where.parked_checkout_attempt = existingSale.parked_checkout_attempt || null;
+        doc.set('parked_checkout_attempt', settlement.attempt);
+      }
       result = await salesRepository.save(doc);
     }
 
@@ -2133,7 +2265,7 @@ const processSale = async (
           }
         }
       }
-    } else {
+    } else if (!settlement) {
       // EDIT
       // PHP Logic: loop through new items, calculate diff against old items carried in logic?
       // Actually PHP loop says `foreach (($data['items']) as $items_update)`
@@ -2201,7 +2333,20 @@ const processSale = async (
         }
       }
     }
-    if (registerEntry && id !== '') {
+    if (settlement) {
+      try {
+        await settlement.finish();
+      } catch {
+        return {
+          status: false,
+          stockUncertain: true,
+          savedNumber: salePrefixedId,
+          message:
+            'Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.',
+        };
+      }
+    }
+    if (registerEntry && !settlement && id !== '') {
       await registerRepository.updateSaleRegisterEntry({
         saleId: id,
         licenseId,

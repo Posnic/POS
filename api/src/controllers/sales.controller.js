@@ -1046,6 +1046,7 @@ class SalesController extends BaseController {
       // Delegate Edit business logic to salesService.processSale (PHP
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
+      context.counterCheckout = true;
       context = await salesService.enrichSaleContext(context);
       context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);

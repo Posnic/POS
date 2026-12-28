@@ -292,6 +292,7 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    parked_checkout_attempt: String,
     billing_transaction_id: {
       type: String,
       trim: true,
