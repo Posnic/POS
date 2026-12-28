@@ -58,6 +58,11 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         records.push({...shortHold,_id:id(),sales_id:'QA4113-'+i,
             items:[{...shortHold.items[0],item_sku:'P-105'}]});
     }
+    const counter={...shortHold,_id:id(),sales_id:'QA-CASH-CHANGE',channel:'pos',sale_method:'Live-Order',
+        customer_name:'Walk-In-Customer',payment_pending:40,user_id:cashier._id,created_by_id:cashier._id,
+        idempotency_key:String(id()),items:[{...shortHold.items[0],item_name:'Toast',item_sku:'TOAST-040',item_price:40,unit_price:40,
+            sale_inline_item_price:40,pricing:{source:'catalogue'},unit_conversion:{factor:1,base_unit:'Pc'}}]};
+    records.push(counter);
     const initial=await page.$eval('.layout-choice',el=>el.value);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:15000});
     const press=key=>page.keyboard.press(key);
@@ -435,7 +440,54 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             await wait(ready);
         };
         const match='#resume-hold li[data-match]';
+        // Deliberately change only this synthetic order before submission.
+        // A refused request must never be replayed while inspecting the change.
+        await replaceSearch(counter.sales_id);
+        assert.equal((await page.$$(row)).length,1);
+        await page.click(row);
+        await wait('#held-given');
+        assert.match(await page.$eval('#held-given',el=>el.value),/^(40[.٫]00|٤٠[.٫]٠٠)$/);
+        await page.focus('#held-given');
+        await page.keyboard.type('100');
+        const revised=new Date(+date+1000);
+        const changedOrder={updated_date:revised,payment_pending:80,sales_total:80,items_total:80,
+            items:[{...counter.items[0],item_quantity:2,total_amount:80}]};
+        assert.equal((await sales.updateOne({_id:counter._id,updated_date:date},{$set:changedOrder})).modifiedCount,1);
+        let submissions=0;
+        const path='/sales/keyboard-held-cash/'+counter._id;
+        const countCash=r=>{if(new URL(r.url()).pathname===path)submissions++;};
+        page.on('request',countCash);
+        try{
+            const refused=page.waitForResponse(r=>new URL(r.url()).pathname===path,{timeout:12000});
+            await press('Enter');await wait('#collect-held:focus');await press('Enter');
+            assert.equal((await refused).status(),409);
+            await wait('#leave-hold:focus');await press('Enter');
+            await wait(field+':focus');await wait(ready);
+            assert.equal(await page.$eval(field,el=>el.value),counter.sales_id);
+            await page.click(row);
+            await wait('#compare-held:focus');
+            assert.equal(await page.$eval('#held-given',el=>el.value),'');
+            assert.ok(await page.$('#collect-held:disabled'));
+            await snap('cash-reopen');
+            await press('Enter');await wait('#held-comparison[open] button:focus');
+            const totals=await page.$$eval('#held-comparison h3 bdi',els=>els.map(el=>el.textContent));
+            assert.match(totals[0],/40|٤٠/);assert.match(totals[1],/80|٨٠/);
+            await snap('cash-diff');
+            await press('Escape');await wait('#held-given:focus');
+            await press('Enter');assert.ok(await page.$('#held-given:focus'));
+            await page.keyboard.type('100');
+            assert.match(await page.$eval('#held-change',el=>el.textContent),/20|٢٠/);
+            await press('Escape');await wait(field+':focus');await wait(ready);
+            assert.equal(submissions,1);
+            assert.deepEqual(await sales.findOne({_id:counter._id}),{...counter,...changedOrder});
+            console.log('Refused 40 to 80 cash comparison, blank entry, 20 change, one request and unpaid');
+        }finally{
+            page.off('request',countCash);
+            const restore=Object.fromEntries(Object.keys(changedOrder).map(key=>[key,counter[key]]));
+            assert.equal((await sales.updateOne({_id:counter._id,updated_date:revised,payment_status:'Unpaid'},{$set:restore})).modifiedCount,1);
+        }
         await replaceSearch('p-097');
+        assert.equal((await page.$$(row)).length,1);
         await page.click(row);
         await wait('#resume-hold[open] #leave-hold:focus');
         assert.ok(await page.$eval(match,el=>el.innerText.includes('P-097')));

@@ -195,8 +195,23 @@ module.exports=async(page,{db},reload=false)=>{
             await page.click(inspect);
             await wait('#collect-held');
             assert.match(await page.$eval('#held-note',el=>el.innerText),/Collect Monday/);
+            await wait('#compare-held:focus');
+            assert.equal(await page.$eval('#held-given',el=>el.value),'');
+            assert.ok(await page.$('#collect-held:disabled'));
             await snap('ready');
+            await page.keyboard.press('Enter');
+            await wait('#held-comparison[open] button:focus');
+            assert.match(await page.$eval('#held-comparison section:last-child',el=>el.innerText),/Collect Monday/);
+            assert.equal(await page.$('#held-comparison li'),null);
+            await snap('cash-comparison');
+            await page.keyboard.press('Escape');
+            await wait('#held-given:focus');
+            await page.keyboard.press('Enter');
+            assert.equal(attempts,1);
+            assert.equal((await sales.findOne({})).payment_status,'Unpaid');
+            console.log('STATE refused cash reopened on note-only comparison without any tender or replay');
             const overpay=process.argv.includes('--held-change');
+            if(!overpay)await page.keyboard.type('40');
             if(overpay){
                 await page.focus('#held-given');
                 await page.keyboard.type('30');

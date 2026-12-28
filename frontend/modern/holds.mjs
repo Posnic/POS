@@ -434,6 +434,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
     const pendingLabel=t('lang_hold_release_pending','Cancellation unconfirmed. Do not take payment. Check with the till that parked this sale.');
     cancel.textContent=t('lang_hold_cancel_action','Cancel hold');
     let chosen,original;
+    // One refused preview, in memory only for this visit to Parked. It is
+    // never a payment request. Uncertain submissions use cashRecovery.
+    let refused;
+    on(list,'close',()=>{refused=undefined;});
     const tender=get('#held-tender'),given=get('#held-given'),feedback=get('#held-change');
     tender.querySelector('label').textContent=t('lang_cash_received','Cash received');
     const count=cashRecovery && loadDenominations && cashCount?.({
@@ -560,7 +564,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         }
         side(previous,t('lang_previous','Previous'),before);
         side(info,t('lang_current','Current'),after);
-        dialog.onclose=()=>dialog.remove();
+        const selected=chosen;
+        dialog.onclose=()=>{
+            dialog.remove();
+            if(selected===chosen && chosen.recheckCash && detail.open && !tender.hidden &&
+                !given.value && document.activeElement===compare)given.focus();
+        };
         root.append(dialog);
         dialog.showModal();
     });
@@ -823,8 +832,14 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         search.focus();
         load();
     });
-    function showPreview(info,previous,itemQuery=''){
+    function changedPreview(fresh,info){
+        return fresh.parkedAt!==info.parkedAt || fresh.total!==info.total || fresh.note!==info.note ||
+            fresh.customer!==info.customer || fresh.currencyCode!==info.currencyCode ||
+            fresh.currencyDigits!==info.currencyDigits || JSON.stringify(fresh.items)!==JSON.stringify(info.items);
+    }
+    function showPreview(info,previous,itemQuery='',recheckCash=false){
         present({...info,eligible:false,canCancel:false});
+        chosen.recheckCash=recheckCash;
         detail.classList.add('parked-preview');
         detail.querySelector('ul').scrollTop=0;
         get('#resume-title').textContent=info.items.length?t('lang_item_details','Item Details'):t('lang_no_items','No items');
@@ -844,9 +859,17 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
             collect.textContent=t('lang_cash_received','Cash received')+' · '+money(info.total);
             if(amounts && cashRecovery){
                 tender.hidden=false;
-                given.value=amounts.format(info.total);
                 collect.textContent=t('lang_modern_confirm_cash','Confirm cash')+' · '+money(info.total);
-                checkTender();
+                if(recheckCash){
+                    // A changed ticket cannot establish how much cash was handed over.
+                    given.value='';
+                    given.removeAttribute('aria-invalid');
+                    feedback.textContent='';
+                    collect.disabled=true;
+                }else{
+                    given.value=amounts.format(info.total);
+                    checkTender();
+                }
             }
             get('#resume-help').textContent=t('lang_have_you_received_the_cash','Have you received the cash?');
         }
@@ -862,7 +885,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 prior.append(t('lang_previous','Previous')+' ',amount);
                 detail.querySelector('dt').replaceChildren(t('lang_current','Current'),prior);
             }
-        }else detail.showModal();
+        }
+        if(!detail.open)detail.showModal();
         if(info.items.length>=6 || itemQuery)finder.show(itemQuery);
         detail.scrollTop=0;
         const lines=detail.querySelector('ul');
@@ -870,7 +894,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         const note=get('#held-note');
         note.scrollTop=0;
         note.tabIndex=note.scrollHeight>note.clientHeight?0:-1;
-        leave.focus({preventScroll:true});
+        if(recheckCash && !compare.hidden)compare.focus();
+        else if(recheckCash && !tender.hidden)given.focus();
+        else leave.focus({preventScroll:true});
     }
     async function inspectHold(id,trigger,matchedItem,matchedCode){
         if(!list.open || open.disabled || !rows.contains(trigger) || reload.disabled || detail.open || trigger.hasAttribute('aria-busy'))return;
@@ -891,7 +917,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 reload.focus();
                 return;
             }
-            showPreview(info,null,sameItem?search.value.trim():'');
+            const prior=refused?.id===info.id && !pendingCash.has(info.id)?refused:null;
+            showPreview(info,prior && changedPreview(info,prior)?prior:null,sameItem?search.value.trim():'',!!prior);
         }catch{
             if(request===sequence && list.open)message.textContent=words.load_failed;
         }finally{
@@ -962,10 +989,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 const fresh=await previewHold(info.id);
                 if(chosen!==selected || !detail.open || activeBasket || inspectOnly || !detail.isConnected ||
                     open.disabled || pendingCash.has(info.id))return;
-                if(fresh.parkedAt!==info.parkedAt || fresh.total!==info.total || fresh.note!==info.note ||
-                    fresh.customer!==info.customer || fresh.currencyCode!==info.currencyCode ||
-                    fresh.currencyDigits!==info.currencyDigits || JSON.stringify(fresh.items)!==JSON.stringify(info.items)){
-                    showPreview(fresh,info);
+                const changed=changedPreview(fresh,info);
+                if(changed || fresh.cashRevision!==info.cashRevision){
+                    showPreview(fresh,changed?info:null,'',selected.recheckCash);
                     return;
                 }
             }
@@ -1016,6 +1042,7 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 compare.hidden=tender.hidden=collect.hidden=edit.hidden=true;
                 get('#resume-help').textContent='';
                 if(cause.status===409 || cause.status===403){
+                    refused=cause.status===409?{...info,received:undefined}:undefined;
                     chosen.refreshList=true;
                     leave.textContent=t('lang_refresh','Refresh');
                     alert.textContent=cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
