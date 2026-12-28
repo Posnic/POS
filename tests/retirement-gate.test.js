@@ -22,10 +22,12 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   fs.writeFileSync(identity,JSON.stringify({managed:true,tenantDb,deviceId:msg.deviceId,devicePolicy:{mode:'selected',revision:2}}));
   Object.assign(process.env,values);
   let gate=gateFor(dir),dirty,copy={success:true},current=true;
+  const ready={initialSyncComplete:true,replicaReady:{deviceId:msg.deviceId,revision:msg.revision}};
+  let status=ready;
   const command=(phase,overrides)=>gate.command({...msg,phase,...overrides},()=>current,async()=>copy,
-    {collection:name=>({findOne:async()=>dirty===name?{}:null})});
+    {collection:name=>({findOne:async query=>query._id==='__status'?status:dirty===name?{}:null})});
   let finish,started;
-  const ready=new Promise(resolve=>{started=resolve;});
+  const saleStarted=new Promise(resolve=>{started=resolve;});
   const server=http.createServer((req,res)=>{
     if(!gate.admit(req,res))return;
     if(req.url==='/sale'){finish=()=>res.end();started();}else res.end();
@@ -34,7 +36,7 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   t.after(()=>server.close());
   const post=async route=>(await fetch('http://127.0.0.1:'+server.address().port+route,{method:'POST'})).status;
   const sale=post('/sale');
-  await ready;
+  await saleStarted;
   assert.equal(await command('hold'),'busy');
   finish();
   assert.equal(await sale,200);
@@ -54,6 +56,19 @@ test('desktop and LAN admissions, verified copy, retained data and restart', asy
   assert.equal(await command('backup'),'backup_failed');
   assert.equal(await post('/lan'),200);
   copy.verifiedAtCreation=true;
+  for(const late of [{...ready,registerConflict:{incompatible:true}},
+    {...ready,failureKind:'register_conflict'},null,{...ready,initialSyncComplete:false},
+    {...ready,replicaReady:{deviceId:msg.deviceId,revision:3}},
+    {...ready,replicaReady:{deviceId:'other',revision:2}}]){
+    assert.equal(await command('hold'),'held');
+    assert.equal(await command('backup'),'verified');
+    status=late;
+    assert.equal(await command('commit'),'blocked');
+    assert.equal(fs.existsSync(path.join(dir,'retired-v1.lock')),false);
+    assert.equal(await post('/lan'),200);
+    assert.equal(await post('/desktop'),200);
+    status=ready;
+  }
   assert.equal(await command('hold'),'held');
   assert.equal(await command('backup'),'verified');
   dirty='sync_outbox';
