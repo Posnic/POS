@@ -11,8 +11,8 @@ function check(ok) {
 
 // Internal reviewed return only. No browser-provided account, currency or
 // tender determines the credit. The existing refund session owns every write.
-async function creditReturn(db, sale, row, review, options) {
-  check(options.session?.inTransaction() && require('./loyalty-checkout').localCounterPoints());
+async function inspectReturn(db, sale, options = {}) {
+  check(require('./loyalty-checkout').localCounterPoints());
   const { license, branch_id, multi_payment: split } = sale;
   check(license && branch_id && ObjectId.isValid(String(sale.customer_id)) &&
     !sale._syncMeta?.src && !sale.wallet_settlement && !sale.payment_pending &&
@@ -52,7 +52,7 @@ async function creditReturn(db, sale, row, review, options) {
   const prior = sale.items_return ?? [];
   const journal = sale.return_refund_transactions ?? [];
   check(Array.isArray(prior) && Array.isArray(journal) && prior.length === journal.length &&
-    sale.sale_process === (prior.length ? 'PartialReturn' : 'Add'));
+    (prior.length ? ['PartialReturn', 'FullReturn'].includes(sale.sale_process) : sale.sale_process === 'Add'));
   const entries = await ledger.find({ license, sale_id: sale._id }, {
     ...options, projection: { type: 1, customer_id: 1, branch_id: 1, amount: 1, wallet_unit_v1: 1,
       currencyCode: 1, currencyDigits: 1, currencySymbol: 1, pending: 1, sale_total: 1, return_id: 1 },
@@ -89,6 +89,15 @@ async function creditReturn(db, sale, row, review, options) {
     }
   }
   check(!credits.size && major(refunded) === (sale.items_return_total ?? 0));
+  return { allocate, matches, account, ledger, debit, scope, minor, major };
+}
+
+async function creditReturn(db, sale, row, review, options) {
+  check(options.session?.inTransaction() && sale.sale_process !== 'FullReturn');
+  const { allocate, matches, account, ledger, debit, scope, minor, major } =
+    await inspectReturn(db, sale, options);
+  const { customer_id, license } = scope;
+  const branch_id = sale.branch_id;
   const allocation = allocate(row.itemsTotalAmount);
   check(matches(review, allocation));
   if (allocation.Wallet) {
@@ -107,4 +116,17 @@ async function creditReturn(db, sale, row, review, options) {
   return allocation;
 }
 
-module.exports = { creditReturn };
+// Only offer a credit when the database can also commit the drawer and stock.
+async function reviewReturn(db, sale) {
+  const topology = db.client?.topology?.description;
+  if (topology?.type !== 'Sharded' &&
+      ![...(topology?.servers?.values() || [])].some(server => server.type === 'RSPrimary')) return;
+  try {
+    const { allocate } = await inspectReturn(db, sale);
+    return allocate;
+  } catch (error) {
+    if (error.status !== 409) throw error;
+  }
+}
+
+module.exports = { creditReturn, reviewReturn };

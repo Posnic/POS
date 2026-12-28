@@ -6782,6 +6782,7 @@ class SalesController extends BaseController {
                 }
               : {}),
             amount: refundAmount,
+            ...(refund.refund_allocation && { refund_allocation: refund.refund_allocation }),
             reason: refundReason,
             items: returnedItems,
           },
@@ -6790,6 +6791,7 @@ class SalesController extends BaseController {
       const result = await salesService.returnSalesOrder(data, {
         mobileReviewId: req.mobileReviewId,
         tillReturnRequestId: req.tillReturnRequestId,
+        walletReview: req.tillWalletReview,
         expectedRefund: req.assistExpectedRefund,
         expectedVersion: req.assistRefundVersion,
         beforeRefund: req.verifyAssistRefund,

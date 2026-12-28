@@ -110,12 +110,25 @@ module.exports = async function tillCashReturn(req, res, context) {
     (await db
       .collection('loyalty_ledger')
       .findOne({ license, sale_id: sale._id }, { projection: { _id: 1 } }));
+  const wallet = !points && sale.customer_id && sale.wallet_amount > 0 &&
+    sales.canReviewCounterWallet(req.user, context.branch);
+  const allocate = wallet && !sale.return_refund_lock && !sale.refund_reconciliation_pending &&
+    !sale.loyalty_redeem_value && !sale.loyalty_redeem_points && !sale.coupon_code &&
+    !sale.coupon_discount_value && !sale.external_sale &&
+    await require('./credit-return').reviewReturn(db, sale);
+  if (allocate) {
+    info.wallet = true;
+    history.forEach((entry, i) => {
+      entry.allocation = sale.return_refund_transactions[i].refund_allocation;
+    });
+  }
+  const cash = sale.payment_mode === 'Cash' && !sale.wallet_amount &&
+    sale.multi_payment?.Cash === sale.sales_total && Object.keys(sale.multi_payment).length === 1;
   const eligible =
     sale.sale_process === (prior ? 'PartialReturn' : 'Add') &&
     sale.payment_status === 'Paid' &&
-    sale.payment_mode === 'Cash' &&
+    (cash || allocate) &&
     !sale.payment_pending &&
-    !sale.wallet_amount &&
     !sale.loyalty_redeem_value &&
     !sale.loyalty_redeem_points &&
     !points &&
@@ -128,8 +141,6 @@ module.exports = async function tillCashReturn(req, res, context) {
     !sale.is_deleted &&
     !sale.del_status &&
     sale.sales_total > 0 &&
-    sale.multi_payment?.Cash === sale.sales_total &&
-    Object.keys(sale.multi_payment).length === 1 &&
     history.length === prior &&
     rows.length > 0 &&
     available.size === rows.length &&
@@ -147,7 +158,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     );
     const hit = hits.length === 1 && hits[0];
     const verified =
-      hit &&
+      hit && (!sale.wallet_amount || allocate) &&
       !sale.refund_reconciliation_pending &&
       !sale.return_refund_lock &&
       !sale.register_review_required &&
@@ -160,13 +171,12 @@ module.exports = async function tillCashReturn(req, res, context) {
     return res.json({
       ...info,
       unavailable: true,
-      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount } } : {}),
+      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount,
+        ...(allocate && { allocation: hit.refund_allocation }) } } : {}),
     });
   }
   if (operation === 'review' && input.lines === undefined) {
     if (!eligible) {
-      const wallet = !points && sale.customer_id && sale.wallet_amount > 0 &&
-        sales.canReviewCounterWallet(req.user, context.branch);
       const payment = wallet && await walletReview(db, sale, sale.currencyDigits);
       return res.json({
         ...(wallet && { walletRestricted: true }),
@@ -224,8 +234,10 @@ module.exports = async function tillCashReturn(req, res, context) {
     !(quote.return_amount > 0)
   )
     return res.sendStatus(409);
+  const allocation = allocate && allocate(quote.return_amount);
   if (operation === 'review') {
     return res.json({
+      ...(allocation && { allocation }),
       ...info,
       amount: quote.return_amount,
       confirm: quote.return_amount,
@@ -235,6 +247,23 @@ module.exports = async function tillCashReturn(req, res, context) {
   }
   if (operation !== 'record' || input.confirm !== quote.return_amount || !validId(input.requestId))
     return res.sendStatus(409);
+  if (allocation) {
+    // The display echo can reject a stale quote, never choose a tender or account.
+    if (input.allocation?.Wallet !== allocation.Wallet || input.allocation.Cash !== allocation.Cash)
+      return res.sendStatus(409);
+    req.tillWalletReview = allocation;
+    req.verifyAssistRefund = async () => {
+      const user = await db.collection('users').findOne({
+        _id: sale.user_id, license, activate: true, is_deleted: { $ne: true },
+      }, { projection: { usertype: 1, access: 1, branch_id: 1, branch_access: 1 } });
+      if (!user || !(String(user.branch_id) === String(branchId) ||
+          user.branch_access?.some(entry => String(entry.branch_id) === String(branchId))) ||
+          !sales.canReviewCounterWallet(user, context.branch) || user.access?.sales?.write !== true ||
+          user.access?.customer?.read === false || Number(user.access?.pos?.refund_max_amount) > 0 ||
+          !require('../utils/pos-permission.util').canPos(user, 'refund'))
+        throw Object.assign(new Error('Review refund access.'), { statusCode: 403 });
+    };
+  } else if (input.allocation !== undefined) return res.sendStatus(409);
   req.tillReturnRequestId = input.requestId;
   // Retain the native permission, register, stock, audit and stale-write checks.
   req.body = payload;

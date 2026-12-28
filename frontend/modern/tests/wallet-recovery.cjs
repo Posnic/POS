@@ -137,6 +137,9 @@ module.exports = async function walletRecovery(page, { db, origin }) {
         await wait('#product-query:focus');
         assert.equal(await sales.countDocuments(), initial + 1);
         if (used) {
+            const layout = process.argv.includes('--wallet-layouts') ? (used === 25 ? 'grid' : 'modern') : 'keyboard';
+            await page.select('.layout-choice', layout);
+            await wait('#find-return');
             await page.focus('#find-return');
             await press('Enter');
             await wait('#refund-number:focus');
@@ -144,6 +147,88 @@ module.exports = async function walletRecovery(page, { db, origin }) {
             const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
             await press('Enter');
             const result = await (await lookup).json();
+            if (process.argv.includes('--wallet-returns')) {
+                assert.equal(result.wallet, true, JSON.stringify(result));
+                await wait('#refund .refund-line input:focus');
+                await press('ArrowUp');
+                const quote = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/keyboard-return-review');
+                await press('Enter');
+                const review = await (await quote).json();
+                const share = used === 40 ? { Wallet: 40 } : { Wallet: 25, Cash: 15 };
+                assert.deepEqual(review.allocation, share);
+                const back = '#refund footer button[type=button]:focus';
+                await wait(back);
+                const capture = stage => page.screenshot({ path: process.env.BOARD + '/wallet-' + stage + '-' + used + '.png' });
+                if (process.env.BOARD) await capture('review');
+                const check = async () => {
+                    const text = await page.$eval('#refund', el => el.innerText);
+                    assert.match(text, /wallet/i);
+                    assert.ok(text.includes('₹' + used + '.00'));
+                    if (used < 40) assert.ok(text.includes('₹15.00'));
+                };
+                await check();
+                const path = '/sales/keyboard-return';
+                const attempt = allocation => page.evaluate(data => new Promise(resolve =>
+                    window.PosnicPro.post({ url: 'sales/keyboard-return', data: JSON.stringify(data),
+                        quietStatuses: [403, 409] }, () => resolve(200), xhr => resolve(xhr.status))), {
+                    id: result.id, requestId: review.requestId, revision: result.revision, count: 0,
+                    confirm: review.confirm, lines: [{ key: result.lines[0].key, quantity: 1 }], allocation,
+                    expectedBranch: String(saved.branch_id), expectedUser: String(saved.user_id),
+                    currency: saved.currencyCode, digits: saved.currencyDigits,
+                });
+                assert.equal(await attempt({ Wallet: 1, Cash: 39 }), 409);
+                assert.equal(await attempt(undefined), 409);
+                const users = db.collection('users');
+                const cashier = await users.findOne({ _id: saved.user_id });
+                try {
+                    await users.updateOne({ _id: cashier._id }, { $set: {
+                        usertype: 'cashier', 'access.pos.refund': true, 'access.dashboard.financials': false,
+                    } });
+                    assert.ok([403, 409].includes(await attempt(share)));
+                } finally {
+                    await users.updateOne({ _id: cashier._id }, { $set: { usertype: cashier.usertype, access: cashier.access } });
+                }
+                assert.equal((await customers.findOne({ _id: customer })).balance, balance - used);
+                assert.deepEqual(await sales.findOne({ _id: saved._id }), saved);
+                const writes = [];
+                const watch = req => { if (new URL(req.url()).pathname === path) writes.push(req); };
+                page.on('request', watch);
+                if (used === 25) await page.evaluate(() => {
+                    const post = window.PosnicPro.post;
+                    window.PosnicPro.post = function(params, done, fail) {
+                        if (params.url !== 'sales/keyboard-return') return post.call(this, params, done, fail);
+                        window.PosnicPro.post = post;
+                        return post.call(this, params, () => fail({ status: 0 }), fail);
+                    };
+                });
+                await press('Tab');
+                await wait('#refund .primary:focus');
+                const write = page.waitForResponse(r => new URL(r.url()).pathname === path);
+                await press('Enter');
+                const response = await write;
+                assert.equal(response.status(), 200, (await response.text()).slice(0, 120));
+                await wait(back);
+                if (used === 25) {
+                    assert.match(await page.$eval('#refund p', el => el.innerText), /wallet/i);
+                    await press('Tab');
+                    const recovery = page.waitForResponse(r => new URL(r.url()).pathname === path + '-review');
+                    await press('Enter');
+                    assert.deepEqual((await (await recovery).json()).recorded.allocation, share);
+                    await wait(back);
+                }
+                await check();
+                if (process.env.BOARD) await capture('recorded');
+                assert.equal(writes.length, 1);
+                page.off('request', watch);
+                assert.equal((await customers.findOne({ _id: customer })).balance, balance);
+                const credits = await ledger.find({ sale_id: saved._id, type: 'in' }).toArray();
+                assert.deepEqual(credits.map(row => row.amount), [used]);
+                assert.deepEqual((await sales.findOne({ _id: saved._id })).return_refund_transactions[0].refund_allocation, share);
+                await press('Escape');
+                await wait('#product-query:focus');
+                console.log('STATE verified original wallet refund', used, 'cash', 40 - used, layout);
+                continue;
+            }
             await wait('#refund footer button[type=button]:focus');
             if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/return-' + used + '.png' });
             assert.equal(result.unavailable, true);

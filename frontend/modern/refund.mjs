@@ -140,9 +140,14 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     }
     function breakdown(pair) {
         if(!pair)return;
-        if(pair.Cash || pair.Wallet===undefined)summary(t('lang_cash','Cash'),pair.Cash);
-        if(pair.Wallet!==undefined)summary(walletLabel,pair.Wallet);
-        else summary(t('lang_card','Card'),pair.Card);
+        // The last row is emphasized. Put the amount to hand back there.
+        if(pair.Wallet!==undefined){
+            if(pair.Wallet)summary(walletLabel,pair.Wallet);
+            if(pair.Cash)summary(t('lang_cash','Cash'),pair.Cash);
+            return;
+        }
+        summary(t('lang_cash','Cash'),pair.Cash);
+        summary(t('lang_card','Card'),pair.Card);
     }
     function history(info) {
         if (!info.history.length) return;
@@ -244,7 +249,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const checkRequest=checkOnly && client.cashOnly && command?.requestId;
             review=await client.review(number?{number}:{id:saved._id,...(checkRequest?{checkRequest,revision:command.revision,count:command.count}:{})});
             if(checkRequest && review.reviewAgain){
-                show('restart',words.refundCheckCash,
+                show('restart',review.wallet?words.walletReturnUnknown:words.refundCheckCash,
                     words.returnItems);
                 history(review);
                 return;
@@ -253,6 +258,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 const result=review.recorded;
                 show('done',words.refundRecorded);
                 summary(result.return_id,result.return_amount);
+                breakdown(result.allocation);
                 recorded?.(saved,result);
                 refresh();
                 return;
@@ -378,7 +384,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 return;
             }
             if(!result.confirm) { await load(); return; }
-            command={...input,confirm:result.confirm,...(client.cashOnly?{requestId:result.requestId}:{})};
+            command={...input,confirm:result.confirm,...(client.cashOnly?{requestId:result.requestId,...(result.wallet?{allocation:result.allocation}:{})}:{})};
             show('confirm',result.allocation?.Wallet>0?
                 words.walletReturnConfirm:
                 result.manualCard?

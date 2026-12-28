@@ -1,7 +1,7 @@
 // Run only in a fresh process with the local frontend assets already built.
 const {randomBytes} = require('node:crypto');
 const api = require('node:module').createRequire(require.resolve('../../../api/package.json'));
-const {MongoMemoryServer} = api('mongodb-memory-server');
+const {MongoMemoryServer, MongoMemoryReplSet} = api('mongodb-memory-server');
 const mongoose = api('mongoose');
 const {ObjectId} = api('mongodb');
 
@@ -12,7 +12,9 @@ exports.start = async function ({restricted=false}={}) {
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
         process.env[key] = randomBytes(length).toString('hex');
     const walletRemoval = process.argv.includes('--wallet-sale-removal');
-    const mongo = await MongoMemoryServer.create({instance:{launchTimeout:60000}});
+    const mongo = process.argv.includes('--wallet-returns')
+        ? await MongoMemoryReplSet.create({replSet:{count:1}})
+        : await MongoMemoryServer.create({instance:{launchTimeout:60000}});
     process.env.MONGODB_URI = mongo.getUri('new_sale_review');
     let server,packages,release;
     async function close() {
