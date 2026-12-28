@@ -335,7 +335,7 @@ async function run(){
             console.log('One sale module per cold load, 503 retry and four locales passed');
             return;
         }
-        if(rtlCatalogue || process.argv.includes('--quote-split-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+        if(rtlCatalogue || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
         if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due') || process.argv.includes('--scan-draft'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);
@@ -785,6 +785,10 @@ async function run(){
             return;
         }
         if(process.argv.includes('--ask-quantity')){
+            const opening=await fixture.db.collection('items').findOne({name:'Croissant'});
+            const arabic=process.argv.includes('--quantity-ar');
+            if(arabic)assert.equal(await page.evaluate(()=>document.documentElement.dir),'rtl');
+            const formatted=n=>arabic?page.evaluate(n=>new Intl.NumberFormat('ar').format(n),n):String(n);
             for(const [i,layout] of ['grid','modern','keyboard'].entries()){
                 await page.select('.layout-choice',layout);
                 await page.keyboard.press('F2');
@@ -797,13 +801,15 @@ async function run(){
                 await page.waitForSelector('#quantity-value[aria-invalid=true]',{timeout:3000});
                 await page.keyboard.sendCharacter(['१','๑','１'][i]);
                 await page.click('#quantity-more');
-                assert.equal(await page.$eval('#quantity-value',e=>e.value),'2');
+                assert.equal(await page.$eval('#quantity-value',e=>e.value),await formatted(2));
                 if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
                 await page.keyboard.press(i===1?'Enter':'Tab');
-                await page.waitForFunction(expected=>document.querySelector('.lines .edit-quantity')?.textContent===String(expected),{timeout:4000},2*(i+1));
+                await page.waitForFunction(expected=>document.querySelector('.lines .edit-quantity')?.textContent===String(expected),{timeout:4000},await formatted(2*(i+1)));
                 console.log('STATE manual quantity',layout,2*(i+1));
             }
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            if(process.argv.includes('--quantity-receipt'))
+                await require('./quantity-receipt.cjs')(page,fixture.db,opening);
             assert.deepEqual(errors,[]);
             return;
         }
