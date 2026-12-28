@@ -1,6 +1,61 @@
 [
   {
     "page": "sales/new",
+    "aliases": ["scan into cart"],
+    "helpTerms": [
+      ["scan", "scanner", "scanning"],
+      ["cart", "basket", "new sale", "bill"],
+      ["item", "items", "product", "products", "barcode"]
+    ],
+    "guide": "In New Sale, click the item search box.\nScan the barcode and check the cart quantity."
+  },
+  {
+    "page": "items",
+    "aliases": ["barcode conflict"],
+    "helpTerms": [
+      ["barcode", "barcodes"],
+      ["duplicate", "duplicates", "two", "multiple", "same", "shared"],
+      ["fix", "correct", "resolve", "remove", "change"]
+    ],
+    "guide": "In Items, check both labels against the products.\nFix Barcode under Codes & variants and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Check both products in Items against their labels.\nAsk someone with item edit access to correct the barcode."
+  },
+  {
+    "page": "items",
+    "aliases": ["weighed products"],
+    "helpTerms": [
+      ["weight", "weighing scale", "weighed", "weigh"],
+      ["charge", "charging", "sell", "selling", "price", "pricing", "set up", "enable"]
+    ],
+    "guide": "Items → Stock & pricing. Set the unit and price.\nEnable Weighing scale and save. Missing? Ask your admin.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item edit access to set up weight pricing.\nConfirm the unit and selling price with them."
+  },
+  {
+    "page": "items",
+    "aliases": ["item photo editing"],
+    "helpTerms": [
+      ["product", "products", "item", "items"],
+      ["photo", "photos", "image", "images", "picture", "pictures"],
+      ["change", "update", "replace", "upload", "edit", "add"]
+    ],
+    "guide": "In Items, edit the product → Photos & details.\nChoose the new image, check the preview and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "You can view products in Items.\nAsk someone with item edit access to update the photo."
+  },
+  {
+    "page": "items",
+    "aliases": ["catalog price export"],
+    "helpTerms": [
+      ["product", "products", "item", "items", "catalog"],
+      ["price", "prices", "pricing"],
+      ["export", "exported", "download", "csv"]
+    ],
+    "guide": "Items → Export → Everything matching the filter.\nThe CSV includes selling prices."
+  },
+  {
+    "page": "sales/new",
     "aliases": ["parked receipt guidance"],
     "guide": "A parked bill has no paid receipt yet. Find it under New Sale → Parked.\nFor a paid receipt, resume the sale and print after payment."
   },

@@ -172,11 +172,28 @@ function checkoutDirections(topic) {
     return 'partial sale payment';
   return null;
 }
+// Match complete concepts, not a single keyword. If two guides qualify,
+// leave the question for the ordinary multi-step or clarification path.
+const helpWorkflows = workflows.filter((w) => w.helpTerms);
+function workflowDirections(topic) {
+  if (
+    !/^(?:how|where|can (?:i|we)|could (?:i|we)|is there a way)\b/.test(topic) ||
+    /\d|\b(?:not|cannot|failed|missing|error|broken|offline|supplier|purchase|receipt|refund|yesterday|today|profit|cost|costs|online|report|orders|sales history|shipping|parcel|delivery|discount|tax|fails|without)\b/.test(
+      topic
+    )
+  )
+    return null;
+  const padded = ' ' + topic + ' ';
+  const matches = helpWorkflows.filter((w) =>
+    w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
+  );
+  return matches.length === 1 ? matches[0].aliases[0] : null;
+}
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
-  const checkout = checkoutDirections(topic);
-  if (checkout) return checkout;
+  const guideTopic = checkoutDirections(topic) || workflowDirections(topic);
+  if (guideTopic) return guideTopic;
   const task = topic.replace(
     /^(?:where (?:do|can|should) (?:i|we)|how (?:to|(?:do|can|should) (?:i|we))|(?:in )?which (?:section|page|screen) (?:do|can) (?:i|we)) /,
     ''
