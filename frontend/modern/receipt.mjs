@@ -45,8 +45,11 @@ function receiptFrame(html,format,title){
     frame.setAttribute('sandbox','');
     // The saved receipt language can differ from the current cashier's UI.
     const documentHtml=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'"><body dir="auto">`+html;
+    // Match the file preview to the balanced PDF insets. Print heads need
+    // their own edge allowance, so leave the original print HTML untouched.
     frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;max-width:100%;width:'+format.width+'mm;'+
-        (format.height?'padding:12mm!important;':'')+'}</style>';
+        (format.height?'padding:12mm!important;':'')+'}'+
+        '.rd-document[data-receipt-design="80"][data-roll-insets]{padding-inline:2mm!important;}</style>';
     return frame;
 }
 

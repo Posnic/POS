@@ -158,6 +158,7 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
             if(!frame.matches?.('iframe[title="Receipt print"]'))return;
             frame.contentWindow.focus=()=>{};
             frame.contentWindow.print=()=>{
+                window.copyPrintMarkup=frame.srcdoc;
                 window.printedCopies.push(frame.contentDocument.body.innerText);
                 frame.contentWindow.dispatchEvent(new Event('afterprint'));
             };
@@ -177,6 +178,7 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     assert.equal((await refresh).status(),200);
     await page.waitForFunction(()=>window.printedCopies.length===1,{timeout:15000});
     const [printed]=await page.evaluate(()=>window.printedCopies);
+    await checkCopyPaper(page,html);
     assert.match(printed,/Croissant/);
     assert.match(printed,/96[.]00/);
     console.log('One checked historical print dialog, customer copy INR 96');
@@ -189,3 +191,29 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     console.log('Selected line, preview, cancel, saved discounted total and stock passed');
 };
+
+async function checkCopyPaper(page,html){
+    const proof=await page.browser().newPage();
+    try{
+        const measure=()=>proof.evaluate(()=>{
+            const receipt=document.querySelector('.rd-document[data-roll-insets]');
+            const style=getComputedStyle(receipt);
+            return [style.paddingLeft,style.paddingRight].map(value=>Math.round(parseFloat(value)*25.4/96*10)/10);
+        });
+        await proof.setViewport({width:303,height:640});
+        await proof.setContent(html);
+        const preview=await measure();
+        // Exercise the same fit function as the desktop file path, without
+        // invoking a printer, drawer or native file picker.
+        await proof.setContent(await page.evaluate(()=>window.copyPrintMarkup));
+        assert.deepEqual(await measure(),[1,3],'Keep the printer edge allowance');
+        const {fitDocument}=require('../../../src/receipt-page-layout.js');
+        const paper=await proof.evaluate('('+fitDocument.toString()+")(document,{savePdf:true,roll:'80'})");
+        assert.equal(paper.width,72000);
+        const file=await measure();
+        console.log('80 mm insets (mm)',{preview,file});
+        assert.deepEqual(file,[2,2]);
+        if(process.env.BOARD)await proof.pdf({path:process.env.BOARD+'/saved-copy.pdf',preferCSSPageSize:true,printBackground:true});
+        assert.deepEqual(preview,file,'Preview should center the same content as the saved file');
+    }finally{await proof.close();}
+}
