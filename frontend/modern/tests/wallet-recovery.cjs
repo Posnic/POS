@@ -414,6 +414,13 @@ async function verifyClosedShift({ page, db, open, registerPost, wait, press, sa
     const next = await registerPost('registerAdd', { register_name: open.register_name,
         register_Id: String(open.register_id), opening_float: 50 });
     assert.equal(next.status, 200, JSON.stringify(next));
+    const arabic = process.argv.includes('--wallet-rtl');
+    const locale = arabic ? 'ar' : process.argv.includes('--wallet-tamil') ? 'ta' : '_english';
+    const labels = require('../../../languages/' + locale + '.json');
+    if (locale !== '_english') {
+        await page.evaluate(code => localStorage.setItem('language_code', code), locale);
+        await page.setViewport({ width: 1024, height: 768 });
+    }
     await page.evaluate(id => localStorage.setItem('cash_register_id', id), next.data);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.layout-choice', { visible: true, timeout: 30000 });
@@ -431,9 +438,13 @@ async function verifyClosedShift({ page, db, open, registerPost, wait, press, sa
     assert.equal(prior.walletRecovery?.earlierShift, true, JSON.stringify(prior));
     await wait(back);
     const before = await page.$eval('#refund', el => el.innerText);
-    assert.match(before, /closed shift/i);
-    assert.match(before, /Do not pay out cash/i);
-    assert.ok(before.includes('₹25.00') && !before.includes('₹15.00'));
+    assert.equal(await page.evaluate(() => document.documentElement.dir), arabic ? 'rtl' : 'ltr');
+    assert.ok(before.includes(labels.lang_wallet_earlier_shift), before);
+    assert.equal(await page.$eval('#refund .primary', el => el.textContent), labels.lang_wallet_return_finish);
+    const amounts = async () => page.$$eval('#refund section bdi', els => els.map(el => el.textContent
+        .replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632)).replace(/[^0-9]/g, '')));
+    assert.deepEqual(await amounts(), ['2500']);
+    assert.equal(await page.$eval('#refund h2 bdi', el => el.dir), 'ltr');
     assert.equal(await ledger.countDocuments({ sale_id: saved._id, type: 'in' }), 0);
     if (process.env.BOARD) await capture('prior');
     const badAmount = await page.evaluate(data => new Promise(resolve =>
@@ -477,8 +488,8 @@ async function verifyClosedShift({ page, db, open, registerPost, wait, press, sa
         console.log('STATE recovered closed shift confirmation without replay');
     }
     const after = await page.$eval('#refund', el => el.innerText);
-    assert.match(after, /Both drawers are unchanged/);
-    assert.ok(after.includes('₹25.00') && !after.includes('₹15.00'));
+    assert.ok(after.includes(labels.lang_wallet_earlier_done), after);
+    assert.deepEqual(await amounts(), ['2500']);
     if (process.env.BOARD) await capture('prior-done');
     const retry = await page.evaluate(data => new Promise(resolve =>
         window.PosnicPro.post({ url: 'sales/keyboard-return', data, quietStatuses: [409] },
