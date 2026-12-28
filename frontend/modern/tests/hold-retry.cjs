@@ -597,5 +597,49 @@ module.exports.checkTenderLanguage=async page=>{
         await assertLabels(status,action);
         assert.deepEqual(await draft(),saved);
     }
+    await module.exports.checkTenderContrast(page);
     console.log('Arabic, English, Arabic paid and save labels preserved 100 tendered, total and seller');
+};
+
+module.exports.checkTenderContrast=async page=>{
+    const results=await page.evaluate(()=>{
+        const manager=PosnicPro.themeManager;
+        const initial=manager.getCurrentSettings();
+        const states=Object.keys(manager.presets).map(preset=>({preset,overrides:{}}));
+        states.push({preset:'custom',overrides:{cardBg:'#fff9ed',textPrimary:'#22352b'}});
+        const light=color=>{
+            const channels=color.match(/[0-9.]+/g).map(Number);
+            if(channels.length!==3)throw Error('Expected opaque RGB, got '+color);
+            return channels.reduce((sum,n,i)=>{
+                const v=n/255;
+                return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+            },0);
+        };
+        const panel=document.querySelector('#infobar-settings-sidebar-tender-details');
+        const still=document.createElement('style');
+        still.textContent='html,body,#infobar-settings-sidebar-tender-details,#infobar-settings-sidebar-tender-details *{transition:none!important}';
+        document.head.append(still);
+        try{
+            return states.map(state=>{
+                manager.applyTheme(state);
+                // The lang child uses display: contents. Measure the painted parent.
+                const ratios=['#payment_status_label','.tendered_total','#tendered_balance'].map(selector=>{
+                    const el=[...panel.querySelectorAll(selector)].find(node=>node.offsetWidth);
+                    if(!el?.offsetWidth)throw Error('Missing '+selector);
+                    const ink=light(getComputedStyle(el).color);
+                    const paper=light(getComputedStyle(el.closest('.badge,#payment_status_label')).backgroundColor);
+                    return (Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05);
+                });
+                return [state.preset,Math.min(...ratios),getComputedStyle(panel.querySelector('#payment_status_label')).backgroundColor];
+            });
+        }finally{
+            manager.applyTheme(initial);
+            still.remove();
+        }
+    });
+    console.log('Tender contrast',JSON.stringify(results));
+    const backgrounds=Object.fromEntries(results.map(([name,,color])=>[name,color]));
+    assert.notEqual(backgrounds.dark,backgrounds.default);
+    assert.equal(backgrounds.custom,'rgb(255, 249, 237)');
+    assert.ok(results.length>1 && results.every(([,ratio])=>ratio>=4.5));
 };

@@ -1020,6 +1020,18 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
 #infobar-settings-sidebar-tender-details:not(.sidebarview) {
     visibility: hidden;
 }
+/* Payment status, amount due and change are essential bill text. Use the
+   theme's reading pair instead of pastel success and secondary badges. */
+#infobar-settings-sidebar-tender-details :is(#payment_status_label, .badge:has(.tendered_total, #tendered_balance)) {
+    background: var(--theme-card-bg) !important;
+    color: var(--theme-text-primary) !important;
+    font-variant-numeric: tabular-nums;
+}
+#infobar-settings-sidebar-tender-details .badge:has(#tendered_balance) {
+    font-size: 1.4rem;
+    border-inline-start: 3px solid var(--theme-btn-primary-bg);
+    padding-inline: .5em;
+}
 #infobar-settings-sidebar-tender-details .offset-md-2:has(#Partial_amount) {
     margin-inline: 0;
     max-width: 100%;
