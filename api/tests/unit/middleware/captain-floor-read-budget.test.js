@@ -90,7 +90,6 @@ test('unpaired, expired, altered, foreign and missing credentials keep the origi
   expect(key(req(signed, { path: '/users/verify' }))).toBe(perShopKey(req(signed)));
 });
 
-
 test('the real Captain floor POST shares its handset read allowance with GET', () => {
   const token = jwt.sign(claims, secret, { expiresIn: 900 });
   const get = req(token, { path: '/sales/getTablesWithActiveOrders' });
