@@ -168,6 +168,35 @@ module.exports=async function laterShift(page,db,register,bill,capture,onShift,p
     await page.waitForSelector('#balance [role=alert]:not(:empty)',{timeout:6000});
     await capture('collect-recovery');
     assert.equal(await page.evaluate(()=>window.cashWrites),1);
+    // Probe the authenticated recovery endpoint before allowing a retry.
+    const paid=await db.collection('sales').findOne({_id:bill._id});
+    const check=()=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.get({
+        url:'sales/keyboard-preview',data,quietStatuses:[409],timeout:10000
+    },result=>resolve(result.paid===true?200:0),xhr=>resolve(xhr.status))),{
+        register_id:next,paged:'true',kind:'held-cash-status',saleId:String(bill._id),
+        expectedUser:String(paid.updated_by_id),expectedBranch:String(paid.branch_id)
+    });
+    assert.equal(await check(),200);
+    assert.equal(String(paid.cashregister_id),next);
+    const drawer=await registers.findOne({_id:new bill._id.constructor(next)});
+    const index=drawer.register_sales.findIndex(row=>String(row.sales_id)===String(bill._id));
+    assert.ok(index>=0);
+    const key='register_sales.'+index;
+    const original=drawer.register_sales[index];
+    for(const change of [{multi_payment:{Card:40}},{register_pending:5},{currencyCode:'XXX'},
+        {currencyDigits:3},{multi_payment:'{'}]){
+        const altered={...original,...change};
+        try{
+            assert.equal((await registers.updateOne({_id:drawer._id,[key]:original},
+                {$set:{[key]:altered}})).modifiedCount,1);
+            assert.equal(await check(),409,JSON.stringify(change));
+        }finally{
+            assert.equal((await registers.updateOne({_id:drawer._id,[key]:altered},
+                {$set:{[key]:original}})).modifiedCount,1);
+        }
+    }
+    assert.equal(await check(),200);
+    console.log('STATE conflicting drawer entries refused, original cash verified');
     if(restart || process.argv.includes('--collect-reload')){
         const writes=[],checks=[];
         const record=request=>{

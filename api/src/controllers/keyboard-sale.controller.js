@@ -255,7 +255,7 @@ async function keyboardSale(req, res, next, operation) {
         { $and: [filter, {
           _id: id, license, branch_id: branchId, updated_by_id: new ObjectId(scope.userId),
           cashregister_id: { $in: register ? [register._id, String(register._id)] : [null, ''] },
-          sale_process: 'Edit', payment_status: 'Paid', payment_mode: 'Cash',
+          sale_process: 'Edit', payment_status: 'Paid', payment_mode: 'Cash', payment_pending: { $in: [0, null] },
           currencyCode, currencyDigits: money.currencyDigits,
           is_deleted: { $ne: true },
           status: { $nin: [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED] },
@@ -273,21 +273,42 @@ async function keyboardSale(req, res, next, operation) {
       if (rows.length !== 1 || rows[0].method !== 'Cash' || rows[0].amount !== sale.sales_total)
         return res.sendStatus(409);
       if (register) {
+        const ids = [id, saleId];
+        const matching = {
+          $filter: {
+            input: { $ifNull: ['$register_sales', []] }, as: 'row',
+            cond: { $or: [{ $in: ['$$row.sales_id', ids] }, { $in: ['$$row.sale_id', ids] }] },
+          },
+        };
         const matched = await db.collection('cashregister').findOne(
           { _id: register._id, license, branch_id: branchId, ...localRegister,
             register_status: 'Opened', lock_device_id: scope.deviceId,
             current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
-            'parked_checkout_locks.sale': { $ne: id },
-            $expr: { $eq: [1, { $size: { $filter: {
-              input: { $ifNull: ['$register_sales', []] }, as: 'row',
-              cond: { $in: [{ $ifNull: ['$$row.sales_id', '$$row.sale_id'] }, [id, saleId]] },
-            } } }] },
-            register_sales: { $elemMatch: {
-              sales_id: id, register_amount: sale.sales_total, register_paymentmode: 'Cash',
-            } } },
-          { projection: { _id: 1 } }
+            'parked_checkout_locks.sale': { $nin: ids },
+          },
+          { projection: { currencyCode: 1, currencyDigits: 1, currency_digits: 1,
+            rows: { $slice: [matching, 2] } } }
         );
-        if (!matched) return res.sendStatus(409);
+        if (matched?.rows?.length !== 1 ||
+            (matched.currencyCode && matched.currencyCode !== currencyCode) ||
+            (matched.currencyDigits ?? matched.currency_digits ?? 2) !== money.currencyDigits)
+          return res.sendStatus(409);
+        const [row] = matched.rows;
+        if (!(row.sales_id instanceof ObjectId) || !id.equals(row.sales_id) || (row.sale_id != null && !id.equals(row.sale_id)) ||
+            (row.sale_no != null && row.sale_no !== sale.sales_id) ||
+            row.register_paymentmode !== 'Cash' || row.register_amount !== sale.sales_total)
+          return res.sendStatus(409);
+        // The close tally uses the split before the tender label. Both must
+        // agree before a lost payment acknowledgement can be cleared.
+        try {
+          const { tally } = require('../helpers/register-tally');
+          const { toMinor } = require('../utils/currency');
+          const totals = tally({ register_sales: [row] }, money);
+          if (totals.size !== 1 || totals.get('cash') !== toMinor(sale.sales_total, money))
+            return res.sendStatus(409);
+        } catch {
+          return res.sendStatus(409);
+        }
       }
       // Match the receipt reader's creator restriction. Never replay the settlement
       // or send the full sale, customer fields or internal notes to the client.
