@@ -1,3 +1,4 @@
+import { lineDiscountText } from './line-discount.mjs';
 import { historyCustomer } from './customer.mjs';
 import { mountLineFinder } from './line-finder.mjs';
 import { rowTarget } from './row-navigation.mjs';
@@ -22,8 +23,14 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         <input type="search" maxlength="120" autocomplete="off" autofocus dir="auto"><p aria-live="polite"></p><div></div>
         <footer><button id="more-parked" hidden></button><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
     const open=get('#parked'), search=list.querySelector('input');
-    search.placeholder=[t('lang_customer','Customer'),t('lang_invoice','Invoice'),t('lang_item','Item'),'SKU',t('lang_barcode_title','Barcode')].join(' · ');
-    search.setAttribute('aria-label',t('lang_search','Search')+' · '+search.placeholder);
+    // Native placeholders truncate the last search targets on small tills.
+    const hint=document.createElement('span');
+    hint.className='parked-search-hint';
+    hint.setAttribute('aria-hidden','true');
+    hint.textContent=[t('lang_customer','Customer'),t('lang_invoice','Invoice'),t('lang_item','Item'),'SKU',t('lang_barcode_title','Barcode')].join(' · ');
+    search.placeholder=' ';
+    search.setAttribute('aria-label',t('lang_search','Search')+' · '+hint.textContent);
+    search.after(hint);
     list.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(list);
     get('#close-parked').textContent=t('lang_back_title','Back');
@@ -486,8 +493,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         const quantity=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
             const row=document.createElement('li');
-            const product=document.createElement('bdi');
-            product.textContent=[quantity.format(line.item_quantity),line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
+            const product=document.createElement('span');
+            const label=document.createElement('bdi');
+            label.textContent=[quantity.format(line.item_quantity),line.item_unit,'×',line.item_name].filter(Boolean).join(' ');
+            product.append(label);
             if(line.codes?.length){
                 const codes=document.createElement('small');
                 codes.className='held-codes';
@@ -497,6 +506,14 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                     codes.append(code);
                 }
                 product.append(codes);
+            }
+            const discount=lineDiscountText(line,formatAmount,t,locale);
+            if(discount){
+                const note=document.createElement('small'),value=document.createElement('bdi');
+                note.className='held-discount';
+                value.textContent=discount;
+                note.append(t('lang_discount_title','Discount')+' · ',value);
+                product.append(note);
             }
             row.append(product);
             if(Number.isFinite(line.total_amount)){

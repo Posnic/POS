@@ -3263,8 +3263,8 @@ describe('SalesService', () => {
       const sale = {
         sales_id: 'H-105',
         items: [
-          { item_name: 'Tea', item_sku: '0001250' },
-          { item_name: 'Tea', item_sku: 'Tea+B.', barcode_id: '000125', supplier_id: 'private' },
+          { item_name: 'Tea', item_sku: '0001250', sale_inline_discount_value: 1.25, sale_inline_discount_pervalue: 8 },
+          { item_name: 'Tea', item_sku: 'Tea+B.', barcode_id: '000125', sale_inline_discount_pervalue: 20, supplier_id: 'private' },
         ],
       };
       salesRepository.aggregate.mockResolvedValue([sale]);
@@ -3281,6 +3281,10 @@ describe('SalesService', () => {
       });
       const [detail] = await salesService.getLatestSales({ ...options, holdId: 'a'.repeat(24) });
       expect(detail.items[1].codes).toEqual(['Tea+B.', '000125']);
+      expect(detail.items[0].discountAmount).toBe(1.25);
+      expect(detail.items[0]).not.toHaveProperty('discountPercent');
+      expect(detail.items[1].discountPercent).toBe(20);
+      expect(JSON.stringify(hit)).not.toContain('discount');
       expect(JSON.stringify(detail)).not.toContain('private');
       const [classic] = await salesService.getLatestSales({ ...options, holdBefore: undefined, holdSearch: '000125' });
       expect(classic).not.toHaveProperty('matched_code');

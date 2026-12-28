@@ -454,6 +454,7 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await press('Enter');await wait(row+':focus');
         assert.equal(await page.$('#resume-hold[open]'),null);
         assert.equal(await page.$eval(row+' .parked-match',el=>el.textContent),'Tea · 000125');
+        assert.equal(await page.$eval('.parked-search-hint',el=>getComputedStyle(el).visibility),'hidden');
         await snap('park-code');
         await press('Enter');await wait('#resume-hold[open] #leave-hold:focus');
         const verifyLine=async(index,code)=>{
@@ -464,6 +465,20 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
             },index,code),'highlight the right saved product and show its code');
         };
         await verifyLine(7,'TEA+07.2');
+        assert.ok(await page.$eval('.held-find output bdi',el=>{
+            const x=i=>{
+                const range=document.createRange();
+                range.setStart(el.firstChild,i);range.setEnd(el.firstChild,i+1);
+                return range.getBoundingClientRect().left;
+            };
+            return x(0)<x(el.textContent.length-1);
+        }),'current position precedes match count in RTL too');
+        assert.ok(await page.$eval(match,li=>{
+            const range=document.createRange();
+            range.selectNodeContents(li.querySelector('span > bdi'));
+            const edge=getComputedStyle(li).direction==='rtl'?'right':'left';
+            return Math.abs(li.firstElementChild.getBoundingClientRect()[edge]-range.getBoundingClientRect()[edge])<2;
+        }),'align the product to the reading edge independently of its language');
         await snap('park-preview');
         await page.keyboard.down('Control');await press('f');await page.keyboard.up('Control');
         await wait('#held-find:focus');
@@ -501,6 +516,11 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
         await wait(row+':focus');
         await press('Enter');
         await wait('#resume-hold[open] #leave-hold:focus');
+        const reductions=await page.$$eval('#resume-hold .held-discount bdi',els=>
+            els.map(el=>el.textContent.replace(/[٠-٩]/g,x=>x.charCodeAt(0)-1632)));
+        assert.equal(reductions.length,2);
+        assert.match(reductions[0],/1[.٫]25/);
+        assert.match(reductions[1].replace(/[\u061c\u200e\u200f]/g,''),/^20\s*[%٪]$/);
         await snap('paid');
         assert.ok(await page.$eval('#resume-hold ul',ul=>{
             const line=ul.querySelector('li[data-match]');

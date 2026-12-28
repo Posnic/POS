@@ -4030,7 +4030,7 @@ const getLatestSales = async (
 
   if (forCash) return preview ? sales.filter(plainCashHold) : [];
 
-  const { savedCodes } = require('../helpers/receipt-picker');
+  const { savedCodes, lineDiscount } = require('../helpers/receipt-picker');
   function itemHint(sale) {
     if (!itemSearch || !Array.isArray(sale.items)) return {};
     const matches = (value) => typeof value === 'string' && itemSearch.test(value);
@@ -4079,6 +4079,7 @@ const getLatestSales = async (
             items: (Array.isArray(sale.items) ? sale.items : []).map((line) => ({
               item_name: typeof line?.item_name === 'string' ? line.item_name : '',
               ...savedCodes(line),
+              ...lineDiscount(line),
               item_unit: typeof line?.item_unit === 'string' ? line.item_unit : '',
               item_quantity: Number(line?.item_quantity),
               total_amount: line?.total_amount == null ? null : Number(line.total_amount),

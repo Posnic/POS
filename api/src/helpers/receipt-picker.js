@@ -121,6 +121,7 @@ function row({
 // The sale service stores a fixed reduction per sold unit, with precedence
 // over a percentage. A legacy line's aggregate discount is not a unit price.
 function lineDiscount(item) {
+  if (!item) return {};
   const fixed = item.sale_inline_discount_value;
   const percent = item.sale_inline_discount_pervalue;
   if (fixed != null && fixed !== 0) {
@@ -243,5 +244,5 @@ function paymentAudit(sale, branch) {
 }
 
 module.exports = {
-  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, savedCodes, codeFields,
+  criteria, row, lines, returnedMatches, customerLink, copyDocument, counterCopyCandidate, paymentAudit, savedCodes, codeFields, lineDiscount,
 };

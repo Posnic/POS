@@ -32,7 +32,10 @@ export function mountLineFinder({dialog,area,on,t,locale,prefix,selector,label,c
             return;
         }
         index=(index+delta+matches.length)%matches.length;
-        position.textContent=number(index+1)+' / '+number(matches.length);
+        const count=document.createElement('bdi');
+        count.dir='ltr';
+        count.textContent=number(index+1)+' / '+number(matches.length);
+        position.replaceChildren(count);
         const row=matches[index];
         row.setAttribute('data-match','');
         reveal(row);

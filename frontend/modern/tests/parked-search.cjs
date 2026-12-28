@@ -83,6 +83,11 @@ module.exports=async(page,{db})=>{
                     await page.evaluate(()=>document.fonts.ready);
                     const metrics=await page.evaluate(()=>{
                         const dialog=document.querySelector('#parked-list'), scroller=dialog.querySelector('div');
+                        const hint=dialog.querySelector('.parked-search-hint'),input=dialog.querySelector('input');
+                        const boundsHint=hint.getBoundingClientRect(),field=input.getBoundingClientRect();
+                        if(!hint.innerText.includes('SKU') || hint.scrollWidth>hint.clientWidth+1 ||
+                            boundsHint.top<field.top-1 || boundsHint.bottom>field.bottom+1 ||
+                            document.elementFromPoint(field.x+22,field.y+18)!==input)throw Error('parked search hint');
                         const rows=[...scroller.children], first=rows[0], action=first.lastElementChild;
                         const range=document.createRange();
                         range.selectNodeContents(action.querySelector('.parked-amount'));
