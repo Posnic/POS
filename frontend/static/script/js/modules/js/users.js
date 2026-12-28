@@ -1286,28 +1286,27 @@ PosnicPro.users = {
                     $(event.target).closest('.select2-results__option[aria-selected]').trigger('mouseenter');
                 });
                 dropdown.addEventListener('mousedown', function () { navigating = false; });
-                // Select2 4.0.6 refocuses the selection a second time on a timer.
-                // A fast Tab between those two focus calls must keep its destination.
+                // Select2 4.0.6 focuses its selection on close, then repeats
+                // that call on a timer. Never blur a field the cashier has
+                // already moved to. Restoring focus later can lose digits.
+                // Scope the guard to this picker's jQuery object only. Native
+                // Tab, Shift+Tab and pointer focus remain untouched.
+                var instance = $sel.data('select2');
+                var selection = instance.selection.$selection;
+                var focus = selection.focus;
+                var closing = 0;
+                selection.focus = function () {
+                    if (closing && !arguments.length && document.activeElement !== document.body &&
+                        document.activeElement !== this[0]) return this;
+                    return focus.apply(this, arguments);
+                };
+                $sel.on('select2:closing.registerPicker', function () {
+                    clearTimeout(closing);
+                    closing = 0;
+                });
                 $sel.on('select2:close.registerPicker', function () {
                     navigating = false;
-                    var next = null;
-                    var remember = function (event) {
-                        if (event.target !== $selection[0]) next = event.target;
-                    };
-                    document.addEventListener('focusin', remember);
-                    setTimeout(function () {
-                        document.removeEventListener('focusin', remember);
-                        if (!next || !next.isConnected || !current() || document.activeElement !== $selection[0]) return;
-                        // Numeric fields select all on focus. A digit entered before
-                        // Select2's deferred focus must keep its caret or selection.
-                        if (next !== $float[0] || next.selectionStart == null) {
-                            next.focus();
-                            return;
-                        }
-                        var start = next.selectionStart, end = next.selectionEnd, direction = next.selectionDirection;
-                        next.focus();
-                        if (document.activeElement === next) next.setSelectionRange(start, end, direction);
-                    }, 0);
+                    closing = setTimeout(function () { closing = 0; }, 0);
                 });
                 $sel.on('select2:open.registerPicker', function () {
                     keepHighlight();

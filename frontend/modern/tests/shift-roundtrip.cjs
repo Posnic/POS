@@ -30,11 +30,17 @@ module.exports = async function verifyShift(page, { origin, db }) {
                 const field=document.querySelector('#opening_float');
                 field.focus();
                 field.select();
+                window.floatBlurs=0;
+                field.addEventListener('blur',()=>window.floatBlurs++,{once:true});
                 document.execCommand('insertText',false,'1');
             }));
         });
         await press('Enter');
         await page.waitForSelector('#opening_float:focus',{timeout:4000});
+        // Wait past the queued close handlers. A temporary blur can swallow
+        // a real keystroke even when focus and the caret eventually return.
+        await page.evaluate(()=>new Promise(done=>setTimeout(done,0)));
+        assert.equal(await page.evaluate(()=>window.floatBlurs),0,'Closing the picker stole focus from opening cash');
         const state=await page.$eval('#opening_float',el=>[el.value,el.selectionStart,el.selectionEnd]);
         console.log('STATE fast opening digit',state);
         assert.deepEqual(state,['1',1,1]);
@@ -47,9 +53,11 @@ module.exports = async function verifyShift(page, { origin, db }) {
             await press('Tab');
             await page.waitForSelector('#opening_float:focus',{timeout:3000});
             await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
-            await page.keyboard.type('100');
+            // Distinct values detect missed input even after a successful pass.
+            const amount=String(101+pass);
+            await page.keyboard.type(amount);
             const value=await page.$eval('#opening_float',el=>el.value);
-            assert.equal(value,'100');
+            assert.equal(value,amount);
         }
         console.log('STATE 25 register choices with immediate float passed');
         await page.focus(picker);
