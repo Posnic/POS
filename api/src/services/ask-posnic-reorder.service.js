@@ -233,6 +233,35 @@ function productChange(question) {
   return { name: match[1].trim() };
 }
 
+// A name-only refinement belongs to the immediately preceding forecast.
+function coverSwitch(question) {
+  const match = /^(?:what about|how about|and|same for) (.{1,180}?)$/i.exec(
+    question
+      .trim()
+      .replace(/[?.!]+$/, '')
+      .replace(/\s+/g, ' ')
+  );
+  if (!match) return;
+  const history = salesHistory(
+    match[1].toLowerCase().replace(/ for (?:the )?(?=(?:last|past|previous) )/, ' from the ')
+  );
+  const subject = (history ? match[1].slice(0, history.rest.length) : match[1]).replace(
+    / instead$/i,
+    ''
+  );
+  const all = /^(?:all|all (?:the )?(?:items|products|skus)|everything)$/i.test(subject);
+  const item = all ? null : productChange('and ' + subject);
+  if (
+    !all &&
+    (!item ||
+      /\b(?:order|reorder|buy|sell|add|delete|change|remove|show|discount|profit|tax|revenue|returns?|payments?|invoices?|expenses?|bills?|units?|quantity|report|now|tomorrow|within)\b/i.test(
+        subject
+      ))
+  )
+    return;
+  return { item, all, history: history?.days };
+}
+
 async function productTarget(model, request, reference, cover = false) {
   const filter =
     typeof reference === 'string' && /^[a-f0-9]{24}$/.test(reference)
@@ -1011,6 +1040,7 @@ function planningExport(result, intent, operator) {
 
 module.exports = {
   outletForecast,
+  coverSwitch,
   coverProduct,
   productRequest,
   productChange,
