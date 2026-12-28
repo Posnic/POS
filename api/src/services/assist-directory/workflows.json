@@ -1,5 +1,43 @@
 [
   {
+    "page": "inventorycounts",
+    "aliases": ["physical inventory worksheet"],
+    "requiresTracking": true,
+    "helpTerms": [
+      ["start", "begin", "perform", "conduct", "carry out", "open", "launch", "set up"],
+      ["stock count", "inventory count", "stock audit", "inventory audit", "stocktake", "stock take", "physical inventory"]
+    ],
+    "excludeTerms": ["how many", "how much", "delete", "cancel", "undo", "reopen", "difference", "differences", "discrepancies", "last", "and", "scan", "scanner", "barcode"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item write access to start the audit in Stock Counts.",
+    "guide": "Open Stock Counts → Start stock audit. Check the branch first.\nEnter the quantities you counted in New stock, then select Review changes."
+  },
+  {
+    "page": "inventorycounts",
+    "aliases": ["audit product search"],
+    "requiresTracking": true,
+    "helpTerms": [
+      ["scan", "scanner", "scanning", "barcode", "barcodes"],
+      ["stock count", "inventory count", "stock audit", "inventory audit", "stocktake", "stock take", "physical inventory"]
+    ],
+    "excludeTerms": ["how many", "how much", "delete", "checkout", "last", "cancel"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item write access to open the stock audit and check the SKU.",
+    "guide": "In Start stock audit, scan into Search product / SKU if the code matches the SKU.\nEnter the count in New stock. Scanning doesn’t increase it automatically."
+  },
+  {
+    "page": "stocklogs",
+    "aliases": ["stock adjustment ledger"],
+    "requiresTracking": true,
+    "helpTerms": [
+      ["stock", "inventory"],
+      ["adjustment", "adjustments"],
+      ["log", "logs", "history", "ledger", "records"]
+    ],
+    "excludeTerms": ["how many", "how much", "delete", "clear", "erase", "remove", "undo", "edit", "export", "cancel", "last", "this month", "this week", "and"],
+    "guide": "Open Stock Counts → Inventory logs.\nSearch by item or reference and open the movement to check the adjustment."
+  },
+  {
     "page": "purchaseorders",
     "aliases": ["alternate item supplier"],
     "guide": "An item saves one supplier. For another supplier, open Purchases → Receive stock.\nChoose the supplier for this delivery, then add the item.",

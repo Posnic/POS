@@ -83677,3 +83677,39 @@ test('Alternate supplier guidance distinguishes an item from a delivery',async()
  for(const question of ['Add another supplier for Tea','How can I compare supplier prices for Tea?', 'Where do I add another supplier for an invoice?', 'Can I add another supplier for Tea and send an order?'])
    assert.doesNotMatch(directory.pageDirections(question)||'',/one supplier/,question);
 });
+test('Stock audit directions separate counting, scanning and history from stock changes',async(t)=>{
+ const directory=require('../../src/services/assist-directory');
+ const start='How do I start a physical stock count?';
+ const scan='Can I scan items while doing a stock count?';
+ const history='Where is the inventory adjustment log?';
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,match] of [
+    [start,/Start stock audit.*\n.*New stock.*Review changes/],
+    ['Where can we begin a stocktake?',/Start stock audit/],
+    [scan,/SKU.*\n.*New stock.*automatically/],
+    ['How do I use a barcode scanner during an inventory audit?',/SKU.*\n.*New stock/],
+    [history,/Inventory logs.*\n.*item.*reference/],
+    ['How do I find stock adjustment history?',/Inventory logs/]
+  ]){
+   const r=await ask(question);
+   assert.equal(r.mode,'directory',question+' '+r.answer);
+   assert.match(r.answer,match,question);
+   assert.ok(!r.proposal&&!r.action&&!r.metrics&&!r.presentation);
+  }
+ }
+ const branches=db.collection('branches');
+ const previous=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:false}});
+ t.after(()=>branches.replaceOne({_id:branch},previous));
+ assert.match((await ask(start)).answer,/tracking is off.*\n.*Track Inventory/);
+ await branches.updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:false}});
+ assert.match((await ask(history)).answer,/logging is off/);
+ const restricted=question=>post('ask',{question},{bearer:staffToken});
+ assert.match((await restricted(history)).answer,/shop admin/);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':true,'access.item.write':false}});
+ try{
+  for(const q of [start,scan])assert.match((await restricted(q)).answer,/item write access/);
+ }finally{await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});}
+ for(const q of ['Start a stock count','Show stock count discrepancies','How many stock counts did we start?','How do I delete an inventory adjustment log?','Can I scan a product during checkout?','Where is my stock adjustment log for yesterday?'])
+  assert.doesNotMatch(directory.pageDirections(q)||'',/Start stock audit|Inventory logs|New stock/,q);
+});
