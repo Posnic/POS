@@ -183,11 +183,33 @@ function workflowDirections(topic) {
     )
   )
     return null;
+  return matchedGuide(topic, false);
+}
+function matchedGuide(topic, purchases) {
   const padded = ' ' + topic + ' ';
-  const matches = helpWorkflows.filter((w) =>
-    w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
+  const matches = helpWorkflows.filter(
+    (w) =>
+      (w.page === 'purchaseorders') === purchases &&
+      w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
   );
   return matches.length === 1 ? matches[0].aliases[0] : null;
+}
+// Handle general supplier instructions before sales returns or customer names
+// can absorb the words "return" and "purchase history".
+function purchaseDirections(req, question) {
+  if (privateCredentialQuestion(question)) return null;
+  const topic = directionQuestion(question);
+  if (
+    !/^(?:how|where|can (?:i|we)|could (?:i|we)|is it possible|what can i do)\b/.test(topic) ||
+    /\d|\b(?:customer|sales|sold|latest|last|today|yesterday|this week|number|ref|send to|email|delete|cancel|refund|pay|payment|paid|unpaid|amount|total|match|compare|edit|change)\b/.test(
+      topic
+    )
+  )
+    return null;
+  const destination = matchedGuide(topic, true);
+  return destination
+    ? pageDirections(question, req.user, req.assistFeatureValues, destination)
+    : null;
 }
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
@@ -573,6 +595,7 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  purchaseDirections,
   expiryDirections,
   productGuide,
   answer,
