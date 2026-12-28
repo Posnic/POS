@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Beðið er eftir staðfestingu á greiðslu. Ekki innheimta aftur.",
   "lang_ecb_source": "Seðlabanki Evrópu",
   "lang_quantity_whole_unit": "Sláðu inn heiltölu fyrir þessa einingu.",
-  "lang_till_measurement_changed": "Sölueiningin hefur breyst. Fjarlægðu vöruna úr körfunni og skannaðu hana aftur."
+  "lang_till_measurement_changed": "Sölueiningin hefur breyst. Fjarlægðu vöruna úr körfunni og skannaðu hana aftur.",
+  "lang_hold_unit_changed": "Sölueiningin hefur breyst.",
+  "lang_hold_verify_cash": "Athugaðu reiðufé sem þú hefur þegar tekið við."
 }

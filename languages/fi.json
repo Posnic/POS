@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Odotetaan maksun vahvistusta. Älä veloita uudelleen.",
   "lang_ecb_source": "Euroopan keskuspankki",
   "lang_quantity_whole_unit": "Anna tälle yksikölle kokonaisluku.",
-  "lang_till_measurement_changed": "Myyntiyksikkö on muuttunut. Poista tuote ostoskorista ja skannaa se uudelleen."
+  "lang_till_measurement_changed": "Myyntiyksikkö on muuttunut. Poista tuote ostoskorista ja skannaa se uudelleen.",
+  "lang_hold_unit_changed": "Myyntiyksikkö on muuttunut.",
+  "lang_hold_verify_cash": "Tarkista jo vastaanottamasi käteinen."
 }

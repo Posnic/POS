@@ -6647,5 +6647,7 @@
   "lang_register_previously_billed": "Gefactureerd in een eerdere dienst",
   "lang_ecb_source": "Europese Centrale Bank",
   "lang_quantity_whole_unit": "Voer voor deze eenheid een geheel getal in.",
-  "lang_till_measurement_changed": "De verkoopeenheid is gewijzigd. Verwijder het artikel uit de winkelwagen en scan het opnieuw."
+  "lang_till_measurement_changed": "De verkoopeenheid is gewijzigd. Verwijder het artikel uit de winkelwagen en scan het opnieuw.",
+  "lang_hold_unit_changed": "De verkoopeenheid is gewijzigd.",
+  "lang_hold_verify_cash": "Controleer het al ontvangen contante geld."
 }

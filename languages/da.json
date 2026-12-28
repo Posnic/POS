@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Afventer bekræftelse af betalingen. Opkræv ikke beløbet igen.",
   "lang_ecb_source": "Den Europæiske Centralbank",
   "lang_quantity_whole_unit": "Angiv et helt tal for denne enhed.",
-  "lang_till_measurement_changed": "Salgsenheden er ændret. Fjern varen fra kurven, og scan den igen."
+  "lang_till_measurement_changed": "Salgsenheden er ændret. Fjern varen fra kurven, og scan den igen.",
+  "lang_hold_unit_changed": "Salgsenheden er ændret.",
+  "lang_hold_verify_cash": "Kontrollér de kontanter, du allerede har modtaget."
 }

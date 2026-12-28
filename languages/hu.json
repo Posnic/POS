@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "A fizetés megerősítésre vár. Ne kérje el újra az összeget.",
   "lang_ecb_source": "Európai Központi Bank",
   "lang_quantity_whole_unit": "Ehhez az egységhez egész számot adjon meg.",
-  "lang_till_measurement_changed": "Megváltozott az értékesítési egység. Távolítsa el a terméket a kosárból, majd olvassa be újra."
+  "lang_till_measurement_changed": "Megváltozott az értékesítési egység. Távolítsa el a terméket a kosárból, majd olvassa be újra.",
+  "lang_hold_unit_changed": "Megváltozott az értékesítési egység.",
+  "lang_hold_verify_cash": "Ellenőrizze a már átvett készpénzt."
 }

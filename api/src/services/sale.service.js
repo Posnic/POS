@@ -1,4 +1,4 @@
-const { matchesMeasurement, measurementReview } = require('../helpers/counter-measurement');
+const { parkedQuantity, matchesParkedMeasurement, weighed, matchesMeasurement, measurementReview } = require('../helpers/counter-measurement');
 const { stockBalance } = require('../helpers/selling-units');
 const { parkedDenomination, parkedCurrencyConflict } = require('../helpers/parked-currency');
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
@@ -837,6 +837,9 @@ const processSaleWithWalletAccess = async (
       const previousLine = existingSale?.items?.find(
         (line) => String(line.line_id || line.item_id) === String(item.line_id || itemId)
       );
+      if (context.exactParkedCash && (!previousLine || !matchesParkedMeasurement(previousLine, document)))
+        return { status: false, message: 'Review the parked sale in Classic.',
+          data: { code: 'hold_changed', stillParked: true, measurementChanged: true } };
       let unitConversion;
       try {
         unitConversion = require('../helpers/selling-units').resolve(
@@ -847,6 +850,8 @@ const processSaleWithWalletAccess = async (
       } catch (error) {
         return { status: false, message: error.message };
       }
+      if (counterHold && data.counter_money !== undefined && !reviewedQuote && weighed(document))
+        unitConversion.measured = true;
       if (unitConversion.factor !== 1 && (outlet || priceList || extensionStock))
         return {
           status: false,
@@ -3943,8 +3948,7 @@ function plainCashBasket(sale) {
     sale.items.every(line => line?.pricing?.source === 'catalogue' &&
       !line.pricing.modifier_delta && !line.item_description && !line.item_status &&
       !line.return && !line.tax && !line.sale_inline_discount_value && !line.item_discount &&
-      line.unit_conversion?.factor === 1 && line.unit_conversion.base_unit === line.item_unit &&
-      Number.isSafeInteger(line.item_quantity) && line.item_quantity > 0 &&
+      parkedQuantity(line) &&
       line.unit_price > 0 && line.item_price === line.unit_price &&
       line.sale_inline_item_price === line.unit_price && Number.isFinite(line.total_amount));
 }

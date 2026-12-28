@@ -6514,5 +6514,7 @@
   "lang_invoice_pending_payment": "In attesa di conferma del pagamento. Non riscuotere di nuovo.",
   "lang_ecb_source": "Banca centrale europea",
   "lang_quantity_whole_unit": "Questa unità richiede un numero intero.",
-  "lang_till_measurement_changed": "L’unità di vendita è cambiata. Rimuovi l’articolo dal carrello e scansionalo di nuovo."
+  "lang_till_measurement_changed": "L’unità di vendita è cambiata. Rimuovi l’articolo dal carrello e scansionalo di nuovo.",
+  "lang_hold_unit_changed": "L’unità di vendita è cambiata.",
+  "lang_hold_verify_cash": "Verifica i contanti già ricevuti."
 }

@@ -6514,5 +6514,7 @@
   "lang_invoice_pending_payment": "Menunggu konfirmasi pembayaran. Jangan menagih lagi.",
   "lang_ecb_source": "Bank Sentral Eropa",
   "lang_quantity_whole_unit": "Masukkan bilangan bulat untuk satuan ini.",
-  "lang_till_measurement_changed": "Satuan penjualan berubah. Hapus barang dari keranjang lalu pindai lagi."
+  "lang_till_measurement_changed": "Satuan penjualan berubah. Hapus barang dari keranjang lalu pindai lagi.",
+  "lang_hold_unit_changed": "Satuan penjualan berubah.",
+  "lang_hold_verify_cash": "Periksa uang tunai yang sudah diterima."
 }

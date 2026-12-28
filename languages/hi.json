@@ -6516,5 +6516,7 @@
   "lang_invoice_pending_payment": "भुगतान की पुष्टि बाकी है। दोबारा पैसे न लें।",
   "lang_ecb_source": "यूरोपीय केंद्रीय बैंक",
   "lang_quantity_whole_unit": "इस इकाई के लिए पूर्ण संख्या दर्ज करें।",
-  "lang_till_measurement_changed": "बिक्री की इकाई बदल गई है। सामान को कार्ट से हटाकर दोबारा स्कैन करें।"
+  "lang_till_measurement_changed": "बिक्री की इकाई बदल गई है। सामान को कार्ट से हटाकर दोबारा स्कैन करें।",
+  "lang_hold_unit_changed": "बिक्री की इकाई बदल गई है।",
+  "lang_hold_verify_cash": "पहले से मिली नकदी जाँचें।"
 }

@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Čeká se na potvrzení platby. Nevybírejte platbu znovu.",
   "lang_ecb_source": "Evropská centrální banka",
   "lang_quantity_whole_unit": "Pro tuto jednotku zadejte celé číslo.",
-  "lang_till_measurement_changed": "Prodejní jednotka se změnila. Odeberte položku z košíku a znovu ji naskenujte."
+  "lang_till_measurement_changed": "Prodejní jednotka se změnila. Odeberte položku z košíku a znovu ji naskenujte.",
+  "lang_hold_unit_changed": "Prodejní jednotka se změnila.",
+  "lang_hold_verify_cash": "Zkontrolujte již přijatou hotovost."
 }

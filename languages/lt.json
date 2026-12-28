@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Laukiama mokėjimo patvirtinimo. Neimkite pinigų dar kartą.",
   "lang_ecb_source": "Europos Centrinis Bankas",
   "lang_quantity_whole_unit": "Šiam vienetui įveskite sveikąjį skaičių.",
-  "lang_till_measurement_changed": "Pasikeitė pardavimo vienetas. Pašalinkite prekę iš krepšelio ir nuskaitykite ją iš naujo."
+  "lang_till_measurement_changed": "Pasikeitė pardavimo vienetas. Pašalinkite prekę iš krepšelio ir nuskaitykite ją iš naujo.",
+  "lang_hold_unit_changed": "Pasikeitė pardavimo vienetas.",
+  "lang_hold_verify_cash": "Patikrinkite jau gautus grynuosius pinigus."
 }

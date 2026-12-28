@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "Menunggu pengesahan bayaran. Jangan kutip bayaran sekali lagi.",
   "lang_ecb_source": "Bank Pusat Eropah",
   "lang_quantity_whole_unit": "Masukkan nombor bulat untuk unit ini.",
-  "lang_till_measurement_changed": "Unit jualan berubah. Keluarkan barang daripada troli dan imbas semula."
+  "lang_till_measurement_changed": "Unit jualan berubah. Keluarkan barang daripada troli dan imbas semula.",
+  "lang_hold_unit_changed": "Unit jualan berubah.",
+  "lang_hold_verify_cash": "Semak wang tunai yang telah diterima."
 }

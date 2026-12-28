@@ -6514,5 +6514,7 @@
   "lang_invoice_pending_payment": "Inasubiri uthibitisho wa malipo. Usipokee malipo tena.",
   "lang_ecb_source": "Benki Kuu ya Ulaya",
   "lang_quantity_whole_unit": "Weka nambari kamili kwa kipimo hiki.",
-  "lang_till_measurement_changed": "Kipimo cha mauzo kimebadilika. Ondoa bidhaa kwenye kikapu na uichanganue tena."
+  "lang_till_measurement_changed": "Kipimo cha mauzo kimebadilika. Ondoa bidhaa kwenye kikapu na uichanganue tena.",
+  "lang_hold_unit_changed": "Kipimo cha mauzo kimebadilika.",
+  "lang_hold_verify_cash": "Kagua pesa taslimu ulizopokea tayari."
 }

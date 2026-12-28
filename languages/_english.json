@@ -2422,6 +2422,7 @@
   "lang_hold_tracking_cash": "Inventory tracking changed. Payment was not saved. Check any cash received.",
   "lang_hold_tracking_review": "Check item availability and inventory tracking with a manager before taking payment.",
   "lang_hold_unavailable": "Hold unavailable. Refresh Parked and try again.",
+  "lang_hold_unit_changed": "Selling unit changed.",
   "lang_hold_unknown": "Hold status unknown. Retry this hold before starting another sale.",
   "lang_hold_unpaid": "No payment taken",
   "lang_hold_verify_cash": "Check any cash already received.",

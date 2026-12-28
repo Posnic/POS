@@ -443,6 +443,11 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
     // One refused preview, in memory only for this visit to Parked. It is
     // never a payment request. Uncertain submissions use cashRecovery.
     const sellerHelp=t('lang_choose_a_valid_salesperson_before_payment','Choose a valid salesperson before payment.');
+    const measurementHelp=()=>[
+        t('lang_hold_unit_changed','Selling unit changed.'),
+        t('lang_payment','PAYMENT')+' · '+t('lang_not_saved','Not saved'),
+        t('lang_hold_verify_cash','Check any cash already received.')
+    ].join(' ');
     let refused;
     on(list,'close',()=>{refused=undefined;});
     const tender=get('#held-tender'),given=get('#held-given'),feedback=get('#held-change');
@@ -895,6 +900,8 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
         if(pendingCash.has(info.id)){
             edit.hidden=true;
             alert.textContent=t('lang_check_payment_status','Check payment status');
+        }else if(recheckCash && refused?.measurementIssue && refused.id===info.id && refused.cashRevision===info.cashRevision){
+            alert.textContent=measurementHelp();
         }else if(recheckCash && refused?.sellerIssue && refused.id===info.id && refused.cashRevision===info.cashRevision){
             alert.textContent=sellerHelp;
         }else if(info.items.length && !recoveryUnavailable && !edit.hidden && info.cashRevision && settleHold){
@@ -1086,11 +1093,12 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,offerC
                 get('#resume-help').textContent='';
                 if(cause.status===409 || cause.status===403){
                     const sellerIssue=cause.status===409 && cause.response?.data?.issue==='seller';
-                    refused=cause.status===409?{...info,received:undefined,sellerIssue}:undefined;
+                    const measurementIssue=cause.status===409 && cause.response?.data?.measurementChanged===true;
+                    refused=cause.status===409?{...info,received:undefined,sellerIssue,measurementIssue}:undefined;
                     if(sellerIssue)edit.hidden=!!(inspectOnly || activeBasket);
                     chosen.refreshList=true;
                     leave.textContent=t('lang_refresh','Refresh');
-                    alert.textContent=sellerIssue?sellerHelp:cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
+                    alert.textContent=measurementIssue?measurementHelp():sellerIssue?sellerHelp:cause.status===409?t('lang_product_ticket_changed','The sale or shop changed. Reopen the ticket.'):
                         t('lang_about_unavailable','Unavailable');
                 }else{
                     pendingCash.set(info.id,info);

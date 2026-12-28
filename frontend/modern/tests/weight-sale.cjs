@@ -185,13 +185,64 @@ exports.exercise=async(page,{db},session)=>{
             assert.equal(await page.$eval('.edit-weight',el=>el.innerText),'0.305 kg');
             console.log('STATE stale measurements refused, unaffected line retained');
         }
-        await press('F7');
-        await wait('.sandbox-receipt[open] section:not([hidden])');
-        const receipt=await page.$eval('.sandbox-receipt',el=>el.innerText);
-        assert.match(receipt,/0\.305 kg/);
-        if(tamil)assert.ok(receipt.includes(tamil.lang_cash) && receipt.includes('₹122.00'));
-        else assert.match(receipt,/Cash\s*₹122\.00/);
-        await shot('receipt');
+        if(process.argv.includes('--weight-park')){
+            await press('F4');
+            await wait('#park-confirm:focus');
+            await press('Enter');
+            await wait('#product-query:focus');
+            const parked=await db.collection('sales').findOne();
+            assert.equal(parked.sale_process,'Hold');
+            assert.equal(parked.items[0].unit_conversion.measured,true);
+            assert.equal(parked.items[0].item_quantity,.305);
+            assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,.195);
+            const openHeld=async()=>{
+                await wait('#parked:enabled');
+                await page.focus('#parked');
+                await press('Enter');
+                const row='#parked-list .parked-entry > button:first-child';
+                await wait(row);
+                await page.focus(row);
+                await press('Enter');
+                await wait('#resume-hold[open]');
+                await wait('#collect-held:enabled');
+                assert.match(await page.$eval('#resume-hold li',el=>el.innerText),/0\.305 kg/);
+            };
+            const pay=async()=>{
+                await page.focus('#collect-held');
+                await press('Enter');
+            };
+            await openHeld();
+            await shot('parked-weight');
+            if(process.argv.includes('--park-unit-change')){
+                const change=unit=>db.collection('items').updateOne({name:'Croissant'},{$set:{unit}});
+                await change('g');
+                await pay();
+                await wait('#leave-hold:focus');
+                const message=await page.$eval('#held-alert',el=>el.innerText);
+                assert.ok(message.includes(tamil?.lang_hold_unit_changed||'Selling unit changed.'),message);
+                assert.ok(message.includes(tamil?.lang_hold_verify_cash||'Check any cash already received.'),message);
+                assert.equal(await page.$eval('#collect-held',el=>el.hidden),true);
+                await shot('parked-changed');
+                assert.equal((await db.collection('sales').findOne()).sale_process,'Hold');
+                assert.equal(await db.collection('stocklogs').countDocuments(),1);
+                assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,.195);
+                await change('kg');
+                await page.reload({waitUntil:'domcontentloaded'});
+                await openHeld();
+                console.log('STATE changed parked unit refused, original hold and stock intact');
+            }
+            await pay();
+            await page.waitForSelector('#resume-hold[open]',{hidden:true,timeout:7000});
+            assert.equal(String((await db.collection('sales').findOne())._id),String(parked._id));
+        }else{
+            await press('F7');
+            await wait('.sandbox-receipt[open] section:not([hidden])');
+            const receipt=await page.$eval('.sandbox-receipt',el=>el.innerText);
+            assert.match(receipt,/0\.305 kg/);
+            if(tamil)assert.ok(receipt.includes(tamil.lang_cash) && receipt.includes('₹122.00'));
+            else assert.match(receipt,/Cash\s*₹122\.00/);
+            await shot('receipt');
+        }
         assert.equal(await count(),1);
         const sale=await db.collection('sales').findOne();
         assert.equal(Number(sale.sales_total),122);

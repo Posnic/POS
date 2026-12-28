@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Väntar på att betalningen ska bekräftas. Ta inte betalt igen.",
   "lang_ecb_source": "Europeiska centralbanken",
   "lang_quantity_whole_unit": "Ange ett heltal för den här enheten.",
-  "lang_till_measurement_changed": "Försäljningsenheten har ändrats. Ta bort varan från korgen och skanna den igen."
+  "lang_till_measurement_changed": "Försäljningsenheten har ändrats. Ta bort varan från korgen och skanna den igen.",
+  "lang_hold_unit_changed": "Försäljningsenheten har ändrats.",
+  "lang_hold_verify_cash": "Kontrollera de kontanter du redan har tagit emot."
 }

@@ -6552,5 +6552,7 @@
   "lang_invoice_pending_payment": "Pendiente de confirmación del pago. No vuelva a cobrar.",
   "lang_ecb_source": "Banco Central Europeo",
   "lang_quantity_whole_unit": "Esta unidad requiere un número entero.",
-  "lang_till_measurement_changed": "Cambió la unidad de venta. Quita el artículo del carrito y vuelve a escanearlo."
+  "lang_till_measurement_changed": "Cambió la unidad de venta. Quita el artículo del carrito y vuelve a escanearlo.",
+  "lang_hold_unit_changed": "Cambió la unidad de venta.",
+  "lang_hold_verify_cash": "Comprueba el efectivo que ya hayas recibido."
 }

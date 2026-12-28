@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
+  parkedQuantity,
+  matchesParkedMeasurement,
   matchesMeasurement,
   measurementReview,
 } = require('../api/src/helpers/counter-measurement');
@@ -43,4 +45,27 @@ test('the counter and server agree on how to recover in every available language
     if (fs.existsSync(server))
       assert.equal(JSON.parse(fs.readFileSync(server, 'utf8'))[message], label, file);
   }
+});
+
+test('parked cash requires a verified base measurement, including whole weights', () => {
+  const product = { unit: 'kg', item_weight_machine_based: true };
+  const unit = { factor: 1, unit: 'kg', base_unit: 'kg', measured: true };
+  const line = { item_quantity: 0.305, item_unit: 'kg', unit_conversion: unit };
+  for (const item_quantity of [0.305, 1]) {
+    const saved = { ...line, item_quantity };
+    assert.equal(matchesParkedMeasurement(saved, product), true);
+    assert.equal(matchesParkedMeasurement(saved, { unit: 'kg' }), false);
+    assert.equal(matchesParkedMeasurement(saved, { ...product, unit: 'g' }), false);
+  }
+  for (const change of [{ factor: 1000 }, { base_unit: 'g' }, { unit: 'g' }, { unit: undefined },
+    { measured: undefined }, { measured: false }, { measured: 'true' }])
+    assert.equal(parkedQuantity({ ...line, unit_conversion: { ...unit, ...change } }), false);
+  for (const item_quantity of [0, -1, 0.1234, '0.305', Infinity, 100001])
+    assert.equal(parkedQuantity({ ...line, item_quantity }), false);
+  const old = { ...line, item_quantity: 2, unit_conversion: { ...unit, measured: undefined } };
+  assert.equal(matchesParkedMeasurement(old, { unit: 'kg' }), true);
+  assert.equal(matchesParkedMeasurement(old, product), false);
+  const legacy = { ...old, unit_conversion: { factor: 1, base_unit: 'kg' } };
+  assert.equal(parkedQuantity(legacy), true);
+  assert.equal(parkedQuantity({ ...legacy, item_quantity: 0.305 }), false);
 });

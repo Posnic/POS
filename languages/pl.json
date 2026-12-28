@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Oczekiwanie na potwierdzenie płatności. Nie pobieraj opłaty ponownie.",
   "lang_ecb_source": "Europejski Bank Centralny",
   "lang_quantity_whole_unit": "Dla tej jednostki wpisz liczbę całkowitą.",
-  "lang_till_measurement_changed": "Jednostka sprzedaży uległa zmianie. Usuń produkt z koszyka i zeskanuj go ponownie."
+  "lang_till_measurement_changed": "Jednostka sprzedaży uległa zmianie. Usuń produkt z koszyka i zeskanuj go ponownie.",
+  "lang_hold_unit_changed": "Jednostka sprzedaży uległa zmianie.",
+  "lang_hold_verify_cash": "Sprawdź już przyjętą gotówkę."
 }

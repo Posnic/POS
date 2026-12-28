@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Tiek gaidīts maksājuma apstiprinājums. Neiekasējiet maksu vēlreiz.",
   "lang_ecb_source": "Eiropas Centrālā banka",
   "lang_quantity_whole_unit": "Šai mērvienībai ievadiet veselu skaitli.",
-  "lang_till_measurement_changed": "Pārdošanas vienība ir mainīta. Izņemiet preci no groza un skenējiet to vēlreiz."
+  "lang_till_measurement_changed": "Pārdošanas vienība ir mainīta. Izņemiet preci no groza un skenējiet to vēlreiz.",
+  "lang_hold_unit_changed": "Pārdošanas vienība ir mainīta.",
+  "lang_hold_verify_cash": "Pārbaudiet jau saņemto skaidro naudu."
 }

@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "ચુકવણીની પુષ્ટિ બાકી છે. ફરીથી પૈસા લેશો નહીં.",
   "lang_ecb_source": "યુરોપિયન સેન્ટ્રલ બેંક",
   "lang_quantity_whole_unit": "આ એકમ માટે પૂર્ણ સંખ્યા દાખલ કરો.",
-  "lang_till_measurement_changed": "વેચાણનું એકમ બદલાયું છે. ટોપલીમાંથી વસ્તુ દૂર કરીને ફરીથી સ્કૅન કરો."
+  "lang_till_measurement_changed": "વેચાણનું એકમ બદલાયું છે. ટોપલીમાંથી વસ્તુ દૂર કરીને ફરીથી સ્કૅન કરો.",
+  "lang_hold_unit_changed": "વેચાણનું એકમ બદલાયું છે.",
+  "lang_hold_verify_cash": "પહેલેથી મળેલી રોકડ તપાસો."
 }

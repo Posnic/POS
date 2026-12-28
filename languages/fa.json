@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "در انتظار تأیید پرداخت. مبلغ را دوباره دریافت نکنید.",
   "lang_ecb_source": "بانک مرکزی اروپا",
   "lang_quantity_whole_unit": "برای این واحد عدد صحیح وارد کنید.",
-  "lang_till_measurement_changed": "واحد فروش تغییر کرده است. کالا را از سبد حذف و دوباره اسکن کنید."
+  "lang_till_measurement_changed": "واحد فروش تغییر کرده است. کالا را از سبد حذف و دوباره اسکن کنید.",
+  "lang_hold_unit_changed": "واحد فروش تغییر کرده است.",
+  "lang_hold_verify_cash": "وجه نقدی را که قبلاً دریافت کرده‌اید بررسی کنید."
 }

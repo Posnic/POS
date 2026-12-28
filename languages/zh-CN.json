@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "正在等待付款确认。请勿重复收款。",
   "lang_ecb_source": "欧洲中央银行",
   "lang_quantity_whole_unit": "此单位需输入整数。",
-  "lang_till_measurement_changed": "销售单位已更改。请从购物车中移除该商品并重新扫描。"
+  "lang_till_measurement_changed": "销售单位已更改。请从购物车中移除该商品并重新扫描。",
+  "lang_hold_unit_changed": "销售单位已更改。",
+  "lang_hold_verify_cash": "请核对已收的现金。"
 }

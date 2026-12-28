@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Čakamo na potrditev plačila. Ne zaračunajte znova.",
   "lang_ecb_source": "Evropska centralna banka",
   "lang_quantity_whole_unit": "Za to enoto vnesite celo število.",
-  "lang_till_measurement_changed": "Prodajna enota se je spremenila. Odstranite izdelek iz košarice in ga znova skenirajte."
+  "lang_till_measurement_changed": "Prodajna enota se je spremenila. Odstranite izdelek iz košarice in ga znova skenirajte.",
+  "lang_hold_unit_changed": "Prodajna enota se je spremenila.",
+  "lang_hold_verify_cash": "Preverite že prejeto gotovino."
 }

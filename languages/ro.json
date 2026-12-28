@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Se așteaptă confirmarea plății. Nu încasați din nou.",
   "lang_ecb_source": "Banca Centrală Europeană",
   "lang_quantity_whole_unit": "Introduceți un număr întreg pentru această unitate.",
-  "lang_till_measurement_changed": "Unitatea de vânzare s-a schimbat. Scoateți produsul din coș și scanați-l din nou."
+  "lang_till_measurement_changed": "Unitatea de vânzare s-a schimbat. Scoateți produsul din coș și scanați-l din nou.",
+  "lang_hold_unit_changed": "Unitatea de vânzare s-a schimbat.",
+  "lang_hold_verify_cash": "Verificați numerarul deja primit."
 }

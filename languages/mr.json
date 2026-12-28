@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "पेमेंटची पुष्टी बाकी आहे. पुन्हा पैसे घेऊ नका.",
   "lang_ecb_source": "युरोपियन सेंट्रल बँक",
   "lang_quantity_whole_unit": "या एककासाठी पूर्ण संख्या प्रविष्ट करा.",
-  "lang_till_measurement_changed": "विक्रीचे एकक बदलले आहे. वस्तू कार्टमधून काढून पुन्हा स्कॅन करा."
+  "lang_till_measurement_changed": "विक्रीचे एकक बदलले आहे. वस्तू कार्टमधून काढून पुन्हा स्कॅन करा.",
+  "lang_hold_unit_changed": "विक्रीचे एकक बदलले आहे.",
+  "lang_hold_verify_cash": "आधीच मिळालेली रोकड तपासा."
 }

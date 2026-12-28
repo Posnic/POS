@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "Ödeme onayı bekleniyor. Tekrar tahsilat yapmayın.",
   "lang_ecb_source": "Avrupa Merkez Bankası",
   "lang_quantity_whole_unit": "Bu birim için tam sayı girin.",
-  "lang_till_measurement_changed": "Satış birimi değişti. Ürünü sepetten çıkarıp yeniden tarayın."
+  "lang_till_measurement_changed": "Satış birimi değişti. Ürünü sepetten çıkarıp yeniden tarayın.",
+  "lang_hold_unit_changed": "Satış birimi değişti.",
+  "lang_hold_verify_cash": "Daha önce aldığınız nakit tutarını kontrol edin."
 }

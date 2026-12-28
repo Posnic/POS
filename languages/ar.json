@@ -6563,5 +6563,7 @@
   "lang_register_previously_billed": "فُوتر في وردية سابقة",
   "lang_ecb_source": "البنك المركزي الأوروبي",
   "lang_quantity_whole_unit": "تتطلب هذه الوحدة عددًا صحيحًا.",
-  "lang_till_measurement_changed": "تغيّرت وحدة البيع. أزل الصنف من السلة وامسحه ضوئيًا مرة أخرى."
+  "lang_till_measurement_changed": "تغيّرت وحدة البيع. أزل الصنف من السلة وامسحه ضوئيًا مرة أخرى.",
+  "lang_hold_unit_changed": "تغيّرت وحدة البيع.",
+  "lang_hold_verify_cash": "تحقّق من أي مبلغ نقدي استلمته بالفعل."
 }

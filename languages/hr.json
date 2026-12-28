@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Čeka se potvrda plaćanja. Nemojte ponovno naplatiti.",
   "lang_ecb_source": "Europska središnja banka",
   "lang_quantity_whole_unit": "Za ovu jedinicu unesite cijeli broj.",
-  "lang_till_measurement_changed": "Prodajna jedinica je promijenjena. Uklonite artikl iz košarice i ponovno ga skenirajte."
+  "lang_till_measurement_changed": "Prodajna jedinica je promijenjena. Uklonite artikl iz košarice i ponovno ga skenirajte.",
+  "lang_hold_unit_changed": "Prodajna jedinica je promijenjena.",
+  "lang_hold_verify_cash": "Provjerite već primljenu gotovinu."
 }

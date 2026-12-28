@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "支払いの確認待ちです。再度代金を受け取らないでください。",
   "lang_ecb_source": "欧州中央銀行",
   "lang_quantity_whole_unit": "この単位では整数を入力してください。",
-  "lang_till_measurement_changed": "販売単位が変更されました。商品をカートから削除し、もう一度スキャンしてください。"
+  "lang_till_measurement_changed": "販売単位が変更されました。商品をカートから削除し、もう一度スキャンしてください。",
+  "lang_hold_unit_changed": "販売単位が変更されました。",
+  "lang_hold_verify_cash": "すでに受け取った現金を確認してください。"
 }

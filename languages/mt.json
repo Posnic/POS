@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "Qed nistennew il-konferma tal-ħlas. Terġax tiġbor il-ħlas.",
   "lang_ecb_source": "Bank Ċentrali Ewropew",
   "lang_quantity_whole_unit": "Daħħal numru sħiħ għal din l-unità.",
-  "lang_till_measurement_changed": "L-unità tal-bejgħ inbidlet. Neħħi l-oġġett mill-basket u skennjah mill-ġdid."
+  "lang_till_measurement_changed": "L-unità tal-bejgħ inbidlet. Neħħi l-oġġett mill-basket u skennjah mill-ġdid.",
+  "lang_hold_unit_changed": "L-unità tal-bejgħ inbidlet.",
+  "lang_hold_verify_cash": "Iċċekkja l-flus kontanti li diġà rċevejt."
 }

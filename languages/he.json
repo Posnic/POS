@@ -6433,5 +6433,7 @@
   "lang_invoice_pending_payment": "ממתינים לאישור התשלום. אין לגבות שוב.",
   "lang_ecb_source": "הבנק המרכזי האירופי",
   "lang_quantity_whole_unit": "יש להזין מספר שלם עבור יחידה זו.",
-  "lang_till_measurement_changed": "יחידת המכירה השתנתה. יש להסיר את הפריט מהסל ולסרוק אותו שוב."
+  "lang_till_measurement_changed": "יחידת המכירה השתנתה. יש להסיר את הפריט מהסל ולסרוק אותו שוב.",
+  "lang_hold_unit_changed": "יחידת המכירה השתנתה.",
+  "lang_hold_verify_cash": "יש לבדוק את המזומן שכבר התקבל."
 }

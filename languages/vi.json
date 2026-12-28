@@ -6436,5 +6436,7 @@
   "lang_invoice_pending_payment": "Đang chờ xác nhận thanh toán. Không thu tiền lần nữa.",
   "lang_ecb_source": "Ngân hàng Trung ương châu Âu",
   "lang_quantity_whole_unit": "Nhập số nguyên cho đơn vị này.",
-  "lang_till_measurement_changed": "Đơn vị bán đã thay đổi. Xóa mặt hàng khỏi giỏ rồi quét lại."
+  "lang_till_measurement_changed": "Đơn vị bán đã thay đổi. Xóa mặt hàng khỏi giỏ rồi quét lại.",
+  "lang_hold_unit_changed": "Đơn vị bán đã thay đổi.",
+  "lang_hold_verify_cash": "Kiểm tra số tiền mặt đã nhận."
 }
