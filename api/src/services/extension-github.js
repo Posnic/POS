@@ -122,7 +122,12 @@ function createSource({
   function check(key, s) {
     if (sessions.get(key) !== s || s.expires <= now()) fail('Connection expired. Connect again.');
   }
-  async function run(key, input, config, installed = async () => []) {
+  async function run(key, input, config, installed = async () => [], history = async () => []) {
+    async function assertNotQuarantined(asset) {
+      const rows = await history([asset.id]);
+      if (rows.some((row) => review.quarantined(config?.root, row, asset)))
+        fail('This release was rolled back in this branch. Choose a different release.');
+    }
     async function current(update, repo) {
       if (!update) return;
       const row = (await installed()).find(
@@ -209,6 +214,8 @@ function createSource({
         const recent = review.releases(s.repo, releases, reviews());
         const assets = s.manifest ? dependencies.resolve(s.manifest, s.repo, recent) : recent;
         const update = await current(s.update, s.repo);
+        const ids = [...new Set(assets.filter((a) => a.status === 'approved').map((a) => a.id))];
+        const rows = ids.length ? await history(ids) : [];
         check(key, s);
         s.assets = update
           ? assets
@@ -223,6 +230,12 @@ function createSource({
                 };
               })
           : assets;
+        s.assets = s.assets.map((asset) =>
+          asset.status === 'approved' &&
+          rows.some((row) => review.quarantined(config?.root, row, asset))
+            ? { ...asset, status: 'quarantined' }
+            : asset
+        );
         return { assets: s.assets };
       }
       const asset = s.assets?.find((a) => a.assetId === input.assetId);
@@ -236,6 +249,7 @@ function createSource({
       if (s.update && asset.change !== 'newer')
         fail('Choose a newer approved release. Use Recovery to restore a previous version.');
       await current(s.update, s.repo);
+      await assertNotQuarantined(asset);
       function recheck() {
         check(key, s);
         const current = review.verdict(reviews(), asset);
@@ -276,6 +290,7 @@ function createSource({
         !verified.metadata.accessPolicy
       )
         fail('Package identity or access declaration is invalid.');
+      await assertNotQuarantined({ ...asset, packageDigest: verified.packageDigest });
       recheck();
       if (asset.lockedDigest && asset.lockedDigest !== verified.packageDigest)
         fail('Locked package identity changed.');

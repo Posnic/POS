@@ -6,7 +6,7 @@ const id = 'example.orders';
 const version = '1.0.1';
 const repository = 'https://github.com/example/orders';
 const clientId = 'Iv' + '1'.repeat(18);
-async function zip(version = '1.0.1', withView = false) {
+async function zip(version = '1.0.1', withView = false, store = false) {
   const metadata = {
     id,
     version,
@@ -44,7 +44,7 @@ async function zip(version = '1.0.1', withView = false) {
   manifest.signature = crypto
     .sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey)
     .toString('base64');
-  const archive = require('archiver')('zip');
+  const archive = require('archiver')('zip', { store });
   const chunks = [];
   archive.on('data', (chunk) => chunks.push(chunk));
   const done = require('node:events').once(archive, 'end');

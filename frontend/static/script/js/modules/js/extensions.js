@@ -688,7 +688,13 @@
           var title = document.createElement('p');
           title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version : item.published === false ? ' · No published update' : ' · Up to date');
           row.append(title);
-          if (item.version && item.compatible) {
+          if (item.quarantinedVersion) {
+            title.textContent = (item.displayName || item.id) + " · Installed " + item.currentVersion;
+            var blocked = document.createElement("p");
+            blocked.className = "alert alert-warning mb-0";
+            blocked.textContent = "Version " + item.quarantinedVersion + " was rolled back in this branch. Wait for a corrected release.";
+            row.append(blocked);
+          } else if (item.version && item.compatible) {
             var update = document.createElement('button');
             update.className = 'btn btn-primary';
             update.textContent = 'Update';
@@ -921,6 +927,7 @@
           var approved = asset.status === "approved";
           badge.className = approved ? "text-success" : "alert alert-warning mt-2";
           badge.textContent = approved ? "Approved by Posnic · " + asset.id + " " + asset.version :
+            asset.status === "quarantined" ? "Rolled back in this branch · " + asset.id + " " + asset.version + ". Choose a different release." :
             asset.status === "blocked" ? "Blocked · This release was withdrawn or its file changed." :
             asset.status === "unreviewed" ? "Not reviewed by Posnic. Installation is unavailable." :
             "Approval unavailable. Check with your administrator before installing.";

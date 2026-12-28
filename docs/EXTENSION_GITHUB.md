@@ -20,6 +20,12 @@ If **Installation paused** appears, check the queued version and the installed v
 
 If an installed update breaks a workflow, finish open sales, choose **Recovery → Disable and retain data**, then **Review previous version** when available. Review the prior version’s access before restoring on restart. The restored extension remains disabled. Check the saved records and resolve the cause before enabling it again.
 
+## After a rollback
+
+A Posnic approval applies to the release. Each branch also keeps its own record of packages replaced during recovery. If a published update or GitHub asset matches the branch’s saved receipt for a rolled-back package, the screen explains why the release is unavailable. A repair request cannot reinstall it. Select a corrected release and review its access separately.
+
+A repackaged ZIP may have an unfamiliar file fingerprint. In that case Posnic must download and verify it before comparing its signed contents with the branch’s rollback record. If they match, Posnic stops before staging. A rollback in one branch does not revoke the publisher’s approval in other shops.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

@@ -59,7 +59,11 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           key,
           req.body,
           require('../services/extension-install-queue').configuration(),
-          () => require('../services/extension-github').installedSources(req.db,scope)
+          () => require('../services/extension-github').installedSources(req.db, scope),
+          (ids) => req.db.collection('extension_installations').find(
+            { license: scope.license, branch_id: scope.branchId, extensionId: { $in: ids } },
+            { projection: { extensionId: 1, quarantinedDigests: 1 } }
+          ).toArray()
         );
         if (result.source) {
           const filter = extensionAccess.key(scope, result);
@@ -286,7 +290,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             )
         );
       res.set('Cache-Control', 'no-store').json({
-        updates: await require('../services/extension-updates').check({ list: () => local }),
+        updates: await require('../services/extension-updates').check({ list: () => local }, rows),
       });
     } catch (error) {
       updateError(res, error);
@@ -318,7 +322,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       const result = await require('../services/extension-updates').install(
         req.body.id,
         req.installScope,
-        registry
+        registry,
+        row
       );
       await sharedUpdate.attach(req, result, registry);
       if (result.accessReview) result.accessRevision = row.accessRevision || 0;

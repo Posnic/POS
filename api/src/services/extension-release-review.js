@@ -168,7 +168,24 @@ function releases(repo, items, records) {
   }
   return assets;
 }
+// A ZIP digest identifies the download. A package digest identifies the
+// verified contents. Local staging receipts link them across delivery channels.
+function quarantined(root, row, asset) {
+  if (!row || row.extensionId !== asset.id || !Array.isArray(row.quarantinedDigests)) return false;
+  if (!/^[a-z][a-z0-9.-]{2,99}$/.test(asset.id)) return false;
+  return row.quarantinedDigests.some(
+    (digest) =>
+      /^[a-f0-9]{64}$/.test(digest) &&
+      (digest === asset.packageDigest ||
+        (root &&
+          /^[a-f0-9]{64}$/.test(asset.sha256) &&
+          require('node:fs').existsSync(
+            path.join(root, asset.id, '.archive-receipts', digest, asset.sha256)
+          )))
+  );
+}
 module.exports = {
+  quarantined,
   archiveStatus,
   checkArchive,
   checkReceipt,

@@ -82,7 +82,14 @@ test('GitHub browser installation, restart, withdrawal and approved retry use th
   publish([releases[0]]);
   t.mock.method(review, 'approvals', () => review.verifyReview(records, publicKey, Date.now()));
   t.mock.method(queue, 'configuration', () => config);
-  t.mock.method(require('../api/src/services/extension-updates'), 'check', async () => []);
+  const feed = require('../src/extension-update-feed');
+  let published = [];
+  t.mock.method(feed, 'configuration', () => ({ publicKey }));
+  t.mock.method(feed, 'read', async () => ({ data: { extensions: published } }));
+  t.mock.method(feed, 'cache', () => {});
+  const download = t.mock.method(feed, 'download', async () => {
+    throw new Error('Unexpected download');
+  });
   async function fetcher(url, opts) {
     if (url.endsWith('/device/code'))
       return Response.json({
@@ -285,6 +292,100 @@ test('GitHub browser installation, restart, withdrawal and approved retry use th
       path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-private-restored.png'),
       fullPage: true,
     });
+  published = [{ ...releases[1], posnicVersions: '*' }];
+  const endpoint = origin + '/extensions/v1/installation/';
+  const post = (name, body) =>
+    fetch(endpoint + name, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const repair = await post('updates', { id, repair: true });
+  assert.equal(repair.status, 409);
+  assert.match((await repair.json()).error.message, /rolled back/);
+  assert.equal(download.mock.callCount(), 0);
+  await require('../api/src/services/extension-namespace').setEnabled(
+    db,
+    { license, branchId },
+    runtime.get(id),
+    { userId: String(actor), permissions: ['manage'] },
+    true
+  );
+  await open();
+  await page.getByText(/Version 1.0.1 was rolled back/).waitFor();
+  assert.equal(await button('Update').count(), 0);
+  await page.getByText('Connect a GitHub repository').click();
+  await button('Check updates for ' + id).click();
+  await button('Connect with GitHub').click();
+  await page.getByText(/DEMO-CODE/).waitFor();
+  clock += 6000;
+  await button('Check authorization').click();
+  await page.getByText(/Rolled back in this branch · example.orders 1.0.1/).waitFor();
+  assert.equal(await button('Verify and review access').count(), 0);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'Local-rollback-block.png'),
+      fullPage: true,
+    });
+  const fixed = await zip('1.0.2', true);
+  files.set(14, fixed);
+  releases.push({
+    ...releases[1],
+    assetId: 14,
+    tag: 'v1.0.2',
+    version: '1.0.2',
+    sha256: AssetUpdater.hash(fixed),
+  });
+  publish(releases);
+  await button('Refresh releases').click();
+  await page.getByText(/example.orders 1.0.2 · Update from/).waitFor();
+  assert.equal(await button('Verify and review access').count(), 1);
+  assert.equal(downloads, 3);
+  // Manual repository entry must also respect the branch rollback.
+  const start = await (await post('github', { action: 'start', repository })).json();
+  clock += 6000;
+  const ref = start.ref;
+  const list = await (await post('github', { action: 'list', ref })).json();
+  assert.equal(list.assets.find((a) => a.assetId === 13).status, 'quarantined');
+  assert.equal(list.assets.find((a) => a.assetId === 14).status, 'approved');
+  const rejected = await post('github', {
+    action: 'stage',
+    ref,
+    assetId: 13,
+    sha256: releases[1].sha256,
+  });
+  assert.equal(rejected.status, 409);
+  assert.equal(downloads, 3);
+  // A different ZIP container can hold the identical signed package.
+  const repacked = await zip(version, true, true);
+  const sha256 = AssetUpdater.hash(repacked);
+  assert.notEqual(sha256, releases[1].sha256);
+  files.set(13, repacked);
+  releases[1] = { ...releases[1], sha256 };
+  publish(releases);
+  const refreshed = await (await post('github', { action: 'list', ref })).json();
+  assert.equal(refreshed.assets.find((a) => a.assetId === 13).status, 'approved');
+  const duplicate = await post('github', { action: 'stage', ref, assetId: 13, sha256 });
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).error.message, /rolled back/);
+  assert.equal(downloads, 4);
+  published = [{ ...releases[1], posnicVersions: '*' }];
+  download.mock.mockImplementation(async () => repacked);
+  const duplicateFeed = await post('updates', { id });
+  assert.equal(duplicateFeed.status, 409);
+  assert.match((await duplicateFeed.json()).error.message, /rolled back/);
+  assert.equal(download.mock.callCount(), 1);
+  assert.equal(runtime.get(id).packageDigest, current);
+  assert.deepEqual((await states.findOne(key)).data, data);
+  const replacement = await post('github', {
+    action: 'stage',
+    ref,
+    assetId: 14,
+    sha256: releases[2].sha256,
+  });
+  assert.equal(replacement.status, 200);
+  assert.equal((await replacement.json()).version, '1.0.2');
+  assert.equal(queue.read(root), null);
   assert.equal(
     JSON.stringify(await db.collection('extension_release_pins').find().toArray()).includes(
       'fixture-only'
