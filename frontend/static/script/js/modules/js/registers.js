@@ -382,13 +382,24 @@ PosnicPro.registers = {
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
                             '</tr>';
 
-                        $('#payment_tally_tbody').append(trow);
+                        var tally = $('#payment_tally_tbody');
+                        var header = tally.siblings('thead').children('tr').addClass('d-none d-md-table-row');
+                        var row = $(trow).addClass('d-block d-md-table-row').appendTo(tally);
+                        row.children('th,td').addClass('d-block d-md-table-cell text-wrap').each(function (index) {
+                            if (!index) return;
+                            // Reuse the translated column names when the row stacks on small screens.
+                            header.find('th').eq(index).children('lang').clone()
+                                .addClass('d-block d-md-none small font-weight-bold mb-1')
+                                .prependTo(this);
+                        });
 
                         // Initialize editable for counted amount with backend save
                         $('#counted_' + methodId + '_amount').editable({
                             type: 'text',
                             pk: 1,
-                            emptytext: '..',
+                            mode: 'inline',
+                            showbuttons: 'bottom',
+                            emptytext: '—',
                             title: PosnicPro.i18n.t('lang_enter', 'Enter ') + method + ' Amount',
                             inputclass: 'form-control form-control-sm',
                             validate: function (value) {
@@ -433,9 +444,19 @@ PosnicPro.registers = {
                                     }
                                 }, onCountFailure);
                             }
+                        }).on('shown', function () {
+                            var editor = $(this).parent().find('.editableform');
+                            editor.find('input').attr({
+                                'aria-label': PosnicPro.i18n.t('lang_counted', 'Counted') + ' ' + method,
+                                inputmode: digits ? 'decimal' : 'numeric'
+                            }).css('width', '10em');
+                            editor.find('.editable-submit').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
+                            editor.find('.editable-cancel').text(PosnicPro.i18n.t('lang_cancel_title', 'Cancel'));
+                            editor.find('.editable-error-block').attr('role', 'alert').css({
+                                'white-space': 'normal', 'max-width': '15em'
+                            });
                         });
-
-                        if (countedAmount !== null) $('#counted_' + methodId + '_amount').editable('setValue', countedAmount.toFixed(digits));
+                        $('#counted_' + methodId + '_amount').editable('setValue', countedAmount === null ? null : countedAmount.toFixed(digits));
 
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {

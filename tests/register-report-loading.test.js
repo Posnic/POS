@@ -272,3 +272,24 @@ test('lost count acknowledgement requires a fresh read before close', () => {
     assert.equal(s.$('#diffrent_cash_amount').text(),'0.00');
   } finally {s.dom.window.close();}
 });
+
+test('uncounted cash editor opens blank and accepts keyboard input inline', async () => {
+  const s = screen(true);
+  try {
+    s.registers.cashReportRegister('till');
+    respond(s,data());
+    loaded(s);
+    s.$('#counted_cash_amount').trigger('click');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const input = s.$('#payment_tally_tbody .editableform input');
+    assert.equal(input.length,1);
+    assert.equal(input.val(),'');
+    assert.equal(input.attr('inputmode'),'decimal');
+    input.val('0').trigger('input');
+    s.$('#payment_tally_tbody .editable-submit').trigger('click');
+    assert.equal(s.writes.length,1);
+    assert.equal(Number(JSON.parse(s.writes[0][0].data).countedAmount),0);
+    s.writes[0][1]({type:'success'});
+    assert.equal(s.$('#diffrent_cash_amount').text(),'-15.00');
+  } finally {s.dom.window.close();}
+});
