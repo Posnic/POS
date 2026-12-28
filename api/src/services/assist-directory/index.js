@@ -185,14 +185,36 @@ function workflowDirections(topic) {
     return null;
   return matchedGuide(topic, false);
 }
-function matchedGuide(topic, purchases) {
-  const padded = ' ' + topic + ' ';
-  const matches = helpWorkflows.filter(
-    (w) =>
-      (w.page === 'purchaseorders') === purchases &&
-      !w.excludeTerms?.some((term) => padded.includes(' ' + term + ' ')) &&
-      w.helpTerms.every((group) => group.some((term) => padded.includes(' ' + term + ' ')))
+// Some instructions concern access changes. Require the full task to fit
+// the guide so a reference to payroll or another record cannot redirect it.
+const guideVocabulary = new Map(
+  helpWorkflows
+    .filter((w) => w.contextWords)
+    .map((w) => [w, new Set([...w.contextWords, ...w.helpTerms.flat().join(' ').split(' ')])])
+);
+function guideTask(w, topic) {
+  const vocabulary = guideVocabulary.get(w);
+  if (!vocabulary) return topic;
+  const task = topic.replace(
+    /^(?:(?:how|where) (?:(?:do|can|should) (?:i|we)|to)|is there a way to) /,
+    ''
   );
+  if (
+    task === topic ||
+    !task.split(' ').every((word) => /^(?:an?|the)$/.test(word) || vocabulary.has(word))
+  )
+    return null;
+  return task;
+}
+function matchedGuide(topic, purchases) {
+  const matches = helpWorkflows.filter((w) => {
+    if ((w.page === 'purchaseorders') !== purchases) return false;
+    const task = guideTask(w, topic);
+    if (!task) return false;
+    const padded = ' ' + task + ' ';
+    const contains = (term) => padded.includes(' ' + term + ' ');
+    return !w.excludeTerms?.some(contains) && w.helpTerms.every((group) => group.some(contains));
+  });
   return matches.length === 1 ? matches[0].aliases[0] : null;
 }
 function alternateSupplier(topic) {

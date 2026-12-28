@@ -83887,3 +83887,40 @@ test('Shift attendance guidance distinguishes clocking out from closing a drawer
  assert.doesNotMatch(off.answer,/clock icon/i);
  assert.deepEqual(await snapshot(),before);
 });
+
+test('Employee branch access guides distinguish assignment from deletion and respect user access',async()=>{
+ const directory=require('../../src/services/assist-directory');
+ const users=db.collection('users');
+ const snapshot=()=>users.find({license},{projection:{branch_access:1,access:1,deleted:1}}).sort({_id:1}).toArray();
+ const q='How do I remove a staff member from a branch?';
+ await users.updateOne({_id:owner},{$set:{'access.user.read':true,'access.user.write':true}});
+ const before=await snapshot();
+ for(const edition of [true,false]){
+  cloud=edition;if(!edition)subscriptionState='community';
+  for(const [question,expected] of [
+   [q,/deselect.*keep at least one/i],
+   ['Where can we revoke outlet access for an employee?',/deselect/i],
+   ['How can I assign a cashier to another outlet?',/select.*branch/i],
+   ['How do I give an employee access to multiple branches?',/select.*branch/i]
+  ]){
+   const r=await ask(question);
+   assert.match(r.answer,expected,question+' '+r.answer);
+   assert.match(r.answer,/Employees.*Edit.*Choose Branch.*\n.*Save/);
+   assert.equal(r.mode,'directory');
+   assert.ok(!r.action&&!r.tool&&!r.proposal&&!r.presentation);
+  }
+  const denied=await post('ask',{question:q},{bearer:staffToken});
+  assert.match(denied.answer,/shop admin|employee write access/i);
+  assert.doesNotMatch(denied.answer,/Choose Branch/);
+ }
+ assert.deepEqual(await snapshot(),before);
+ assert.match(directory.pageDirections(q,{access:{user:{read:true,write:false}}}),/employee write access/i);
+ for(const question of ['Remove Sam from this branch','How do I give an employee branch discounts?',
+  'How can I add an employee at my branch?','How to add a branch employee?','How to remove staff from branch payroll?',
+  'How do I assign a customer to a cashier at my branch?','How can I remove a branch from an employee report?',
+  'How do I delete an employee at my branch?','How do I change my own branch access?',
+  'How can I give a cashier access to branch sales reports?','How do I remove an employee discount at a branch?',
+  'Can I remove an employee from a branch and delete their login?','How can I assign a register to an employee at this branch?']){
+  assert.doesNotMatch(directory.pageDirections(question)||'',/Choose Branch/,question);
+ }
+});
