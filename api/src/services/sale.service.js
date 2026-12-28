@@ -1869,6 +1869,24 @@ const processSale = async (
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
         if (registerEntry) {
+          // Only a new, ordinary cash bill can be released without a separate coordinator.
+          const recoverable =
+            !finalSaleData._id &&
+            !beforeStockCommit &&
+            !beforeCommit &&
+            !extensionStock &&
+            !useSeating &&
+            paymentStatus === 'Paid' &&
+            registerEntry.register_paymentmode === 'Cash' &&
+            Object.keys(registerEntry.multi_payment).every((key) => key === 'Cash') &&
+            [...stockReservations.values()].every(({ quantity }) => {
+              const n = quantity * 1000;
+              return (
+                Number.isSafeInteger(Math.round(n)) &&
+                Math.round(n) > 0 &&
+                Math.abs(n - Math.round(n)) <= 1e-6
+              );
+            });
           finalSaleData._id = finalSaleData._id || new ObjectId();
           checkout = await registerRepository.reserveCheckout({
             registerId: data.register_id,
@@ -1878,15 +1896,25 @@ const processSale = async (
             deviceId: context.deviceId,
             sale: finalSaleData._id,
             entry: registerEntry,
+            reservedStock: recoverable ? Array.from(stockReservations.values()) : undefined,
           });
           if (!checkout)
             throw new Error('Register changed before payment. Refresh the register and try again.');
         }
-        result = await salesRepository.createSaleUnique(finalSaleData, async () => {
-          const pv = context.salesPrefix || 'INV';
-          return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
-        });
+        result = await salesRepository.createSaleUnique(
+          finalSaleData,
+          async () => {
+            return salesRepository.generateSalesIdForBranch(branchId, {
+              fallbackPrefix: context.salesPrefix ?? 'S',
+              reseed: true,
+            });
+          },
+          { beforeInsert: checkout?.beginInsert }
+        );
       } catch (error) {
+        // A failed reply may follow a durable reservation. Recovery owns these debits.
+        if (error.checkoutUncertain || (checkout?.beginInsert && error.reservationInterrupted))
+          return uncertainRelease();
         if (checkout) {
           if (error.code === 11000 || error.code === 121 || error.name === 'ValidationError') {
             await checkout.cancel();

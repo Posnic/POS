@@ -358,3 +358,103 @@ for (const mode of ['revoked', 'missing', 'lost debit reply', 'lost release repl
     assert.equal(shift.checkout_locks, undefined);
   });
 }
+
+for (const phase of ['before invoice', 'during insert']) {
+  test('recover delayed register checkout ' + phase, async t => {
+    const license = BaseModel.license, branch_id = new ObjectId(), drawer = new ObjectId();
+    const prior = BaseModel.currentBranch;
+    BaseModel.currentBranch = branch_id;
+    t.after(() => { BaseModel.currentBranch = prior; });
+    await db.collection('branches').insertOne({ _id: branch_id, license, sales_prefix: 'TR',
+      cash_register_enable: true, register: [{ register_id: drawer }] });
+    const deviceId = 'test-revocation', session = new ObjectId(), actor = { _id: new ObjectId() };
+    const shifts = db.collection('cashregister'), products = db.collection('items');
+    const staff = db.collection('users');
+    const cashier = actor._id;
+    await staff.insertOne({ ...actor, license, activate: true, usertype: 'cashier',
+      branch_access: [{ branch_id }], registers: [drawer] });
+    await shifts.insertOne({ _id: session, license, branch_id, register_status: 'Opened',
+      register_sales: [], current_user_id: actor._id, lock_device_id: deviceId, register_id: drawer });
+    const records = [1, 2].map(i => ({ _id: new ObjectId(), license, branch_id,
+      name: 'Till access change ' + i, unit: 'qty', selling_price: 45, company_price: 12,
+      quantity: 12, available_quantity: 12, track_inventory: true, negative_stock: false,
+      item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive' }));
+    await products.insertMany(records);
+    const Register = require('../src/repositories/register.repository');
+    const repo = new Register({branchId: branch_id, licenseId:license, user: {...actor, usertype:'cashier'},
+      getCollection: async name => db.collection(name)});
+    const key = { _id: session };
+    const read = () => shifts.findOne(key);
+    const close = (device = deviceId) => repo.registercloseUpdate({
+      cash_register_id:String(session), lock_device_id:device,
+    });
+    const quantities = () => Promise.all(records.map(async ({ _id }) =>
+      (await products.findOne({ _id })).available_quantity));
+    const bill = { billing_transaction_id: 'test-delayed-register-' + phase };
+    await products.updateOne({_id:records[0]._id},{$set:{'_syncMeta.src':'remote'}});
+    const writer = require('../src/repositories/sale.repository');
+    const sibling = new ObjectId();
+    const prefix = 'R2';
+    const issued = [];
+    for (let n = 1; n <= 8; n++) {
+      issued.push({ license, branch_id:sibling, sales_id:await writer.buildSalesId(prefix, n) });
+    }
+    if (phase === 'during insert') await db.collection('sales').insertMany(issued);
+    const method = phase === 'before invoice' ? 'createSaleUnique' : 'create';
+    const original = writer[method];
+    let observed;
+    t.mock.method(writer, method, async function (...args) {
+      const start = await read();
+      const current = start.checkout_locks[0].phase;
+      await shifts.updateOne(key, { $set: { 'checkout_locks.0.started': new Date(0) } });
+      const before = await read();
+      const refused = await close('other');
+      const same = await read();
+      if (phase === 'before invoice') {
+        // Stop halfway through restoration and retry from two close requests.
+        await products.updateOne({_id:records[1]._id},{$set:{track_inventory:false}});
+      }
+      const first = await close();
+      const mid = await quantities();
+      await products.updateOne({_id:records[1]._id},{$set:{track_inventory:true}});
+      await Promise.all([close(), close()]);
+      observed = {current, refused, same, before, first, mid, after:await quantities()};
+      return original.apply(this,args);
+    });
+    const reply = await sales.processSale({ ...bill, sales_total: '180', payment_mode: 'Cash',
+      cash_received: '180', multi_payment: { Cash: 180 }, register_id: String(session),
+      customer_name: 'Walk-In-Customer', items: records.map(({ _id }) => ({
+        item_id: String(_id), item_quantity: '2', sale_inline_item_price: '45', item_price_total: '90',
+      })),
+    }, '', 'Add', { ...context, salesPrefix:prefix, branchId: String(branch_id), userId: String(cashier), deviceId, counterCheckout: true });
+    assert.ok(observed, reply.message);
+    assert.equal(observed.refused.statusCode,409);
+    assert.deepEqual(observed.same,observed.before);
+    assert.equal(observed.first.statusCode,409);
+    const stored = await read();
+    const abandoned = phase === 'before invoice';
+    assert.equal(observed.current, abandoned ? 'prepared' : 'writing');
+    assert.deepEqual(observed.mid, abandoned ? [12,10] : [10,10]);
+    assert.deepEqual(observed.after, abandoned ? [12,12] : [10,10]);
+    assert.deepEqual(await quantities(),observed.after);
+    assert.equal(reply.status,!abandoned);
+    assert.equal(stored.checkout_locks.length,0);
+    assert.equal(stored.register_sales.length,abandoned ? 0 : 1);
+    assert.equal(await db.collection('sales').countDocuments({cashregister_id:String(session)}),abandoned ? 0 : 1);
+    if (!abandoned) {
+      const saved = await db.collection('sales').findOne({cashregister_id:String(session)});
+      assert.equal(saved.sales_id, await writer.buildSalesId(prefix,9));
+      assert.equal(stored.register_sales[0].sale_no, saved.sales_id);
+      assert.equal(await db.collection('sales').countDocuments({branch_id:sibling}),8);
+    }
+    if (abandoned) {
+      assert.equal(reply.stockUncertain,true);
+      assert.equal(stored.checkout_recoveries.length,1);
+      assert.deepEqual(stored.parked_stock_cleanup,[]);
+      const restored = await products.findOne({_id:records[0]._id});
+      assert.equal(restored.parked_stock_revision,1);
+      assert.deepEqual(restored.parked_stock,{});
+      assert.equal(restored._syncMeta.src,'remote');
+    }
+  });
+}

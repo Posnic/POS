@@ -250,6 +250,9 @@
   "Bill correction saved.": [
     "src/services/paid-bill-edit.js"
   ],
+  "Bill saved. Do not collect again. Check Sales History, stock and the register.": [
+    "src/services/sale.service.js"
+  ],
   "Birthday sending permission required": [
     "src/services/customer-messaging-options.js"
   ],
@@ -451,6 +454,12 @@
   "Changes Retrieved": [
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
+  ],
+  "Check Sales History and the register before retrying this payment.": [
+    "src/services/sale.service.js"
+  ],
+  "Check pending sales and refresh the register before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
@@ -1983,6 +1992,9 @@
   "Referrals off": [
     "src/services/loyalty.service.js"
   ],
+  "Refresh the register and verify totals before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
   ],
@@ -2213,6 +2225,9 @@
   ],
   "Stock counts": [
     "src/repositories/inventory-count.repository.js"
+  ],
+  "Stock release could not be verified. Check inventory and Sales History before retrying.": [
+    "src/services/sale.service.js"
   ],
   "Store details not found": [
     "src/models/setting.model.js"
