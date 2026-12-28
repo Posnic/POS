@@ -9,7 +9,20 @@ const { stageExtensionArchive } = require('./extension-installation');
 function fail(message) {
   throw Object.assign(new Error(message), { status: 409, code: 'extension_github_error' });
 }
+function reconnect(message) {
+  throw Object.assign(new Error(message), { status: 409, code: 'extension_github_reconnect' });
+}
 async function bounded(response, max) {
+  if (
+    response.status === 429 ||
+    (response.status === 403 &&
+      (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0'))
+  )
+    fail('GitHub is limiting requests. Wait before trying again.');
+  if (response.status === 401 || response.status === 403 || response.status === 404)
+    reconnect(
+      'GitHub could not provide this repository or release. Check the URL and selected repository access, then reconnect.'
+    );
   if (response.status !== 200 || Number(response.headers.get('content-length')) > max)
     fail('GitHub data unavailable or too large. Check access and try again.');
   const buffers = [];
@@ -120,7 +133,10 @@ function createSource({
     }
   }
   function check(key, s) {
-    if (sessions.get(key) !== s || s.expires <= now()) fail('Connection expired. Connect again.');
+    if (sessions.get(key) !== s || s.expires <= now()) {
+      if (sessions.get(key) === s) forget(key);
+      reconnect('Connection expired. Connect again.');
+    }
   }
   async function listAssets(key, s) {
     const base = 'https://api.github.com/repos/' + s.repo + '/releases';
@@ -223,7 +239,7 @@ function createSource({
       return { ref, code: codes.user_code, retry: interval };
     }
     const s = sessions.get(key);
-    if (!s || input.ref !== s.ref) fail('Connect to GitHub again.');
+    if (!s || input.ref !== s.ref) reconnect('Connect to GitHub again.');
     check(key, s);
     if (action === 'disconnect') {
       forget(key);
@@ -247,7 +263,7 @@ function createSource({
           }
           if (!result.access_token) {
             forget(key);
-            fail('GitHub authorization declined or expired.');
+            reconnect('GitHub authorization declined or expired. Connect again.');
           }
           s.token = result.access_token;
           delete s.device;
@@ -349,6 +365,9 @@ function createSource({
         ),
         lockfile,
       };
+    } catch (error) {
+      if (error.code === 'extension_github_reconnect' && sessions.get(key) === s) forget(key);
+      throw error;
     } finally {
       s.busy = false;
     }
@@ -359,7 +378,7 @@ function createSource({
       try {
         return await run(...args);
       } catch (e) {
-        if (e.code === 'extension_github_error') throw e;
+        if (e.code === 'extension_github_error' || e.code === 'extension_github_reconnect') throw e;
         fail(
           'Could not verify this GitHub release. Check repository access and package compatibility.'
         );

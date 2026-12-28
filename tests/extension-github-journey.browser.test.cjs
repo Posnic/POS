@@ -101,6 +101,8 @@ async function runJourney(t, paired = false) {
   });
   let lockJSON;
   let tagLookups = 0;
+  let denied = false;
+  let assetFailure = 0;
   async function fetcher(url, opts) {
     if (url.endsWith('/device/code'))
       return Response.json({
@@ -109,7 +111,8 @@ async function runJourney(t, paired = false) {
         interval: 5,
         expires_in: 900,
       });
-    if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture-only' });
+    if (url.endsWith('/access_token'))
+      return Response.json(denied ? { error: 'access_denied' } : { access_token: 'fixture-only' });
     assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
     const base = 'https://api.github.com/repos/example/orders/releases';
     const release = (r) => ({
@@ -131,6 +134,7 @@ async function runJourney(t, paired = false) {
     }
     const asset = releases.find((r) => url === base + '/assets/' + r.assetId);
     assert.ok(asset);
+    if (assetFailure) return new Response(null, { status: assetFailure });
     downloads++;
     return new Response(files.get(asset.assetId));
   }
@@ -690,6 +694,44 @@ async function runJourney(t, paired = false) {
     true
   );
   await states.updateOne(key, { $set: { data } });
+  // An early check retains the prompt. A denied grant or lost repository
+  // access resets the form without changing this installation.
+  await open();
+  await page.getByText('Connect a GitHub repository').click();
+  await button('Check updates for ' + id).click();
+  await button('Connect with GitHub').click();
+  await button('Check authorization').click();
+  await page.getByText(/DEMO-CODE.*Wait 5 seconds/).waitFor();
+  clock += 6000;
+  denied = true;
+  await button('Check authorization').click();
+  await page.getByText(/authorization declined or expired/).waitFor();
+  assert.equal(await page.getByText(/DEMO-CODE/).count(), 0);
+  denied = false;
+  await button('Connect with GitHub').click();
+  await page.getByText(/DEMO-CODE/).waitFor();
+  clock += 6000;
+  await button('Check authorization').click();
+  await page.getByText(/Update from 1.0.0/).waitFor();
+  assetFailure = 429;
+  await button('Verify and review access').click();
+  await page.getByText(/limiting requests/).waitFor();
+  assetFailure = 404;
+  await button('Verify and review access').click();
+  await page.getByText(/selected repository access/).waitFor();
+  assert.equal(await button('Verify and review access').count(), 0);
+  assert.equal(await button('Connect with GitHub').isEnabled(), true);
+  assert.equal(await page.getByLabel('GitHub repository URL').isEnabled(), true);
+  assert.equal(await page.getByLabel('GitHub repository URL').inputValue(), repository);
+  assert.equal(queue.read(root), null);
+  assert.equal(runtime.get(id).packageDigest, current);
+  assert.deepEqual((await states.findOne(key)).data, data);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({
+      path: path.join(process.env.PRINT_EVIDENCE_DIR, 'GitHub-reconnect.png'),
+      fullPage: true,
+    });
+  assetFailure = 0;
   const candidate = await install(false);
   assert.notEqual(current, candidate);
   publish([releases[0]]);

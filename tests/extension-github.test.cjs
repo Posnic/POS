@@ -129,6 +129,49 @@ test('strict repository URL and independent signed approval expiry', () => {
   assert.throws(() => review.verifyReview(envelope, publicKey, 10000));
   assert.throws(() => review.verifyReview({ ...envelope, payload: payload + ' ' }, publicKey, 1));
 });
+test('private release checks distinguish lost access, temporary limits and expired authorization', async () => {
+  let clock = 0;
+  let status = 200;
+  let limited = false;
+  let calls = 0;
+  const source = createSource({
+    clientId,
+    now: () => clock,
+    reviews: () => [],
+    fetcher: async (url) => {
+      if (url.endsWith('/device/code'))
+        return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 60 });
+      if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture' });
+      calls++;
+      return Response.json([], {
+        status,
+        headers: limited ? { 'x-ratelimit-remaining': '0' } : {},
+      });
+    },
+  });
+  const start = async () => {
+    const { ref } = await source.run('shop', { action: 'start', repository });
+    clock += 6000;
+    return () => source.run('shop', { action: 'list', ref });
+  };
+  const lost = { code: 'extension_github_reconnect' };
+  for (status of [401, 403, 404]) {
+    const list = await start();
+    await assert.rejects(list(), lost);
+    const before = calls;
+    await assert.rejects(list(), lost);
+    assert.equal(calls, before);
+  }
+  status = 403;
+  limited = true;
+  const list = await start();
+  await assert.rejects(list(), /limiting requests/);
+  status = 200;
+  limited = false;
+  assert.deepEqual(await list(), { assets: [] });
+  clock += 60000;
+  await assert.rejects(list(), lost);
+});
 test('GitHub authorization and release approval are independent and a new digest needs review', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'github-release-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

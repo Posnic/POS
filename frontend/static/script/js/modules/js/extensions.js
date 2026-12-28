@@ -951,12 +951,22 @@
       };
       sourcePanel.append(summary, instructions, saved, repo, manifest, connect, disconnect, message, results);
       body.append(sourcePanel);
-      var connection;
+      var connection, devicePrompt;
+      function resetGitHub() {
+        connection = devicePrompt = null;
+        results.textContent = "";
+        disconnect.hidden = true;
+        saved.disabled = repo.disabled = manifest.disabled = false;
+        connect.textContent = "Connect with GitHub";
+      }
       function githubCall(payload) {
         current();
         return request("/installation/github", payload).then(function (result) {
           current();
           return result;
+        }).catch(function (error) {
+          if (error.code === "extension_github_reconnect") resetGitHub();
+          throw error;
         });
       }
       function renderReleases(assets) {
@@ -1047,16 +1057,18 @@
             var start = await githubCall(input);
             connection = start.ref;
             disconnect.hidden = false;
-            message.textContent = "Open https://github.com/login/device in your browser. Confirm the Posnic app and enter this one-time code only on GitHub: " + start.code;
+            message.textContent = devicePrompt = "Open https://github.com/login/device in your browser. Confirm the Posnic app and enter this one-time code only on GitHub: " + start.code;
             connect.textContent = "Check authorization";
           } else {
             results.textContent = "";
             message.textContent = "Checking GitHub releases…";
             var response = await githubCall({action:"list",ref:connection});
             if (response.retry) {
-              connect.textContent = "Try again in " + Math.ceil(response.retry/1000) + " seconds";
+              message.textContent = devicePrompt + " Wait " + Math.ceil(response.retry/1000) + " seconds before checking again.";
+              connect.textContent = "Check authorization";
               return;
             }
+            devicePrompt = null;
             connect.textContent = "Refresh releases";
             renderReleases(response.assets);
           }
@@ -1072,10 +1084,8 @@
           await githubCall({action:"disconnect",ref:connection});
           message.textContent = "Disconnected. Revoke app permissions separately in GitHub settings.";
         } catch (error) { message.textContent = error.message; }
-        connection = null;
-        disconnect.hidden = true;
-        connect.disabled = saved.disabled = repo.disabled = manifest.disabled = false;
-        connect.textContent = "Connect with GitHub";
+        resetGitHub();
+        connect.disabled = false;
       };
     }
     var manual = document.createElement('details');

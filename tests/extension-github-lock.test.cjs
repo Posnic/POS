@@ -119,8 +119,14 @@ test('missing, withdrawn, draft, changed and ambiguous tag replies invalidate pr
   const good = f.release;
   f.recent = [good];
   await f.start();
+  // GitHub may conceal lost private access behind a missing tag. Discard
+  // the connection and the prior selection even when the feed has a copy.
+  await f.list();
+  f.release = null;
+  await assert.rejects(f.list(), { code: 'extension_github_reconnect' });
+  await assert.rejects(f.stage(), { code: 'extension_github_reconnect' });
+  await f.start();
   for (const release of [
-    null,
     { ...good, tag_name: 'different' },
     { ...good, draft: true },
     { ...good, prerelease: true },
