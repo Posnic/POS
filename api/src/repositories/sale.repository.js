@@ -5001,6 +5001,7 @@ class SalesRepository {
       preview = false,
       expectedRefund,
       expectedVersion,
+      walletReview,
       mobileReviewId,
       tillReturnRequestId,
       recordRefundAudit,
@@ -5213,6 +5214,13 @@ class SalesRepository {
             require('../utils/refund-version').writeFilter(saleDocument),
           ]
         : [];
+      if (walletReview !== undefined) {
+        reviewedSale.push({
+          return_refund_transactions: Object.hasOwn(saleDocument, 'return_refund_transactions')
+            ? { $eq: saleDocument.return_refund_transactions }
+            : { $exists: false },
+        });
+      }
       const checkRefundAccess = async () => {
         try {
           await beforeRefund();
@@ -5832,6 +5840,18 @@ class SalesRepository {
         refundSession.startTransaction({ writeConcern: { w: 'majority' } });
       }
       const refundOptions = refundSession ? { session: refundSession } : {};
+      let refundAllocation;
+      if (walletReview !== undefined) {
+        if (!expectedVersion || expectedRefund === undefined || !beforeRefund ||
+            !BaseModel.loggedUser || String(BaseModel.currentBranch) !== String(branchId) ||
+            String(BaseModel.license) !== String(licenseId)) {
+          throw Object.assign(new Error('Review this wallet refund again.'), { status: 409 });
+        }
+        refundAllocation = await require('../services/credit-return').creditReturn(
+          db, saleDocument, itemsReturnData.returnArray, walletReview, refundOptions
+        );
+        itemsReturnData.returnArray.refund_allocation = refundAllocation;
+      }
       const drawer =
         returnRegisterId &&
         (await require('../services/business-return-register').reserveRefund(
@@ -5880,6 +5900,7 @@ class SalesRepository {
               return_refund_transactions: {
                 ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
                 ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
+                ...(refundAllocation ? { refund_allocation: refundAllocation } : {}),
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
@@ -6012,6 +6033,7 @@ class SalesRepository {
               preview,
               expectedRefund,
               expectedVersion,
+              walletReview,
               mobileReviewId,
               tillReturnRequestId,
               recordRefundAudit,
@@ -6434,6 +6456,7 @@ class SalesRepository {
         return_id: itemsReturnData.returnArray.returnId,
         currencyDigits,
         return_amount: round(returnItemsTotalAmount, currencyDigits),
+        ...(refundAllocation ? { refund_allocation: refundAllocation } : {}),
         returned_items: itemsReturn.map((item) => ({
           ...(item.refund_condition
             ? { condition: item.refund_condition, restocked_quantity: 0 }

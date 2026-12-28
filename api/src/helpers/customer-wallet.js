@@ -133,7 +133,7 @@ async function walletUnitConflict(...args) {
 }
 
 // Return only display-safe units from one conflicting entry, never ledger data.
-async function walletUnitDifference(collection, customerId, license, branchId, outlet, filters) {
+async function walletUnitDifference(collection, customerId, license, branchId, outlet, filters, options = {}) {
   if (!outlet) return {};
   const scope = filters || { customer_id: new ObjectId(customerId), license, branch_id: new ObjectId(branchId) };
   const different = {
@@ -144,7 +144,7 @@ async function walletUnitDifference(collection, customerId, license, branchId, o
     ],
   };
   const legacy = { wallet_unit_v1: { $ne: true }, amount: { $ne: 0 } };
-  const fields = { projection: { wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1, _id: 0 } };
+  const fields = { ...options, projection: { wallet_unit_v1: 1, currencyCode: 1, currencyDigits: 1, _id: 0 } };
   let conflict = await collection.findOne({ $and: [scope], $or: [different, legacy] }, fields);
   if (conflict && conflict.wallet_unit_v1 !== true) {
     // Never assign today's currency to an old balance. Fully offset historical
@@ -164,7 +164,7 @@ async function walletUnitDifference(collection, customerId, license, branchId, o
       } },
       { $match: { $or: [{ invalid: 1 }, { $expr: { $ne: ['$incoming', '$outgoing'] } }] } },
       { $limit: 1 }, { $project: { _id: 0, invalid: 1 } },
-    ]).toArray();
+    ], options).toArray();
     if (unresolved.length) return {
       unverified: true, entry: { code: null, digits: null }, outlet: displayWalletUnit(outlet),
     };

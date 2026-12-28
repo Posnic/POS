@@ -808,3 +808,92 @@ test('coupon returns use the receipt and reconcile across visits down to the las
   assert.equal(final.items_return.length, 2);
   assert.equal(final.coupon_pricing.paidMinor, 28000);
 });
+
+test('wallet return credits only the original share and rolls back an interrupted refund', async () => {
+  const replica = process.env.POSNIC_TEST_REPLICA === '1';
+  const customer_id = new ObjectId();
+  const unit = { currencyCode: 'INR', currencyDigits: 2 };
+  const share = { Wallet: 62.5, Cash: 37.5 };
+  const { stored, result } = await returned({
+    registerMode: 'valid',
+    expectFailure: !replica,
+    storedExtra: { ...unit, customer_id, wallet_amount: 125, payment_mode: 'Wallet, Cash',
+      multi_payment: { Wallet: 125, Cash: 75 } },
+    async submit(payload, options) {
+      const license = BaseModel.license, branch_id = BaseModel.currentBranch;
+      const sale_id = new ObjectId(payload.sales_id);
+      const ledger = db.collection('transaction');
+      const customers = db.collection('customers');
+      const scope = { license, branch_id, customer_id, ...unit, wallet_unit_v1: true };
+      await db.collection('branches').updateOne({ _id: branch_id }, { $set: { module_credit_enable: true } });
+      await customers.insertOne({ _id: customer_id, license, branch_id, balance: 0 });
+      const deposit = await ledger.insertOne({ ...scope, type: 'in', amount: 125 });
+      await ledger.insertOne({ ...scope, type: 'out', sale_id, amount: 125, pending: 0, sale_total: 200 });
+      const preview = await repository.returnSalesOrder(payload, { ...options, preview: true });
+      assert.equal(preview.status, true);
+      const reviewed = { ...options, expectedVersion: preview.data.receipt_version,
+        expectedRefund: 100, beforeRefund: async () => {}, walletReview: share };
+      const submit = overrides => repository.returnSalesOrder(payload, { ...reviewed, ...overrides });
+      async function verifyZero() {
+        assert.equal((await customers.findOne({ _id: customer_id })).balance, 0);
+        assert.equal(await ledger.countDocuments({ sale_id }), 1);
+        const sale = await db.collection('sales').findOne({ _id: sale_id });
+        assert.equal(sale.items_return.length, 0);
+        assert.ok(!sale.return_refund_lock);
+        assert.equal((await db.collection('items').findOne({ license })).available_quantity, 10);
+        const drawer = await db.collection('cashregister').findOne({ license, register_status: 'Opened' });
+        assert.equal(drawer.refund_postings?.length || 0, 0);
+      }
+      if (!replica) {
+        const failed = await submit();
+        assert.equal(failed.statusCode, 409);
+        await verifyZero();
+        return failed;
+      }
+      for (const overrides of [{ walletReview: { Wallet: 100, Cash: 0 } }, { beforeRefund: undefined }]) {
+        assert.equal((await submit(overrides)).statusCode, 409);
+        await verifyZero();
+      }
+      for (const currencyCode of [null, 'USD']) {
+        await ledger.updateOne({ _id: deposit.insertedId }, { $set: { currencyCode } });
+        assert.equal((await submit()).statusCode, 409);
+        await verifyZero();
+      }
+      await ledger.updateOne({ _id: deposit.insertedId }, { $set: unit });
+      let staged;
+      const failed = await submit({ async recordRefundAudit(data, { session }) {
+        staged = (await customers.findOne({ _id: customer_id }, { session })).balance;
+        throw new Error('Interrupted before audit');
+      } });
+      assert.equal(staged, 62.5, JSON.stringify(failed));
+      assert.equal(failed.statusCode, 503);
+      await verifyZero();
+      const posted = await submit();
+      assert.equal(posted.status, true, JSON.stringify(posted));
+      assert.equal((await submit()).status, false);
+      assert.equal((await customers.findOne({ _id: customer_id })).balance, 62.5);
+      assert.equal(await ledger.countDocuments({ sale_id, type: 'in' }), 1);
+      const next = { ...payload, items: [], expected_return_count: 1 };
+      const second = await repository.returnSalesOrder(next, { ...options, preview: true });
+      assert.equal(second.status, true, JSON.stringify(second));
+      const finish = () => repository.returnSalesOrder(next, {
+        ...reviewed, expectedVersion: second.data.receipt_version,
+      });
+      const credit = { sale_id, type: 'in' };
+      await ledger.updateOne(credit, { $set: { return_id: 'wrong' } });
+      assert.equal((await finish()).statusCode, 409);
+      await ledger.updateOne(credit, { $set: { return_id: posted.data.return_id } });
+      const attempts = await Promise.all([finish(), finish()]);
+      assert.equal(attempts.filter(x => x.status).length, 1, JSON.stringify(attempts));
+      assert.equal(attempts.find(x => !x.status).statusCode, 409);
+      assert.equal((await customers.findOne({ _id: customer_id })).balance, 125);
+      assert.equal(await ledger.countDocuments(credit), 2);
+      return posted;
+    },
+  });
+  if (replica) {
+    assert.deepEqual(stored.items_return[0].returnArray.refund_allocation, share);
+    assert.deepEqual(stored.return_refund_transactions[0].refund_allocation, share);
+    assert.deepEqual(result.data.refund_allocation, share);
+  }
+});
