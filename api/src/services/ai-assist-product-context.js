@@ -75,7 +75,8 @@ module.exports = { productForRead, productForEdit, savedProduct };
 // This never resolves an ambiguous singular product reference for an edit.
 module.exports.quotedBasket = function quotedBasket(req, last) {
   const rows = last?.basket_context;
-  const basis = last?.quote_basis;
+  const basis = last?.quote_basis?.lines;
+  const rate = last?.quote_basis?.rate;
   if (
     last?.intent !== 'price_estimate' ||
     last.taxReviewId ||
@@ -87,6 +88,9 @@ module.exports.quotedBasket = function quotedBasket(req, last) {
     !Array.isArray(rows) ||
     rows.length < 2 ||
     rows.length > 30 ||
+    !Number.isFinite(rate) ||
+    rate < 0 ||
+    rate > 100 ||
     !Array.isArray(basis) ||
     basis.length !== rows.length ||
     rows.some(

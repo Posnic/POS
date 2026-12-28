@@ -40,9 +40,11 @@ async function answer(req, question, prefs) {
   const basket = require('./ai-assist-product-context').quotedBasket(req, previous);
   const refs = basket || (quote && previous.basket_context);
   const ref = refs?.[0];
-  const basis = ref?.quote
-    ? ref.quote.mode === 'discount' && ref.quote.basis
-    : previous?.quote_basis;
+  const basis = basket
+    ? previous.quote_basis.lines
+    : ref?.quote
+      ? ref.quote.mode === 'discount' && ref.quote.basis
+      : previous?.quote_basis;
   async function help(answer) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -106,7 +108,11 @@ async function answer(req, question, prefs) {
     'pos',
     { requireStock: false }
   );
-  const { currency, header, tax } = priceBasket(branch, lines, ref.quote?.rate ?? 0);
+  const { currency, header, tax } = priceBasket(
+    branch,
+    lines,
+    basket ? previous.quote_basis.rate : (ref.quote?.rate ?? 0)
+  );
   if (
     lines.length !== refs.length ||
     !isDeepStrictEqual(

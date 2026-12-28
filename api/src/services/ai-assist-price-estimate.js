@@ -1012,7 +1012,9 @@ async function followUp(req, text, subject, local) {
     kind,
     shortagesOnly,
     ...(checkout && sale ? { method: checkout.method } : {}),
-    ...(checkout?.basket ? { discountQuote: { basis: prior.quote_basis, rate: 0 } } : {}),
+    ...(checkout?.basket
+      ? { discountQuote: { basis: prior.quote_basis.lines, rate: prior.quote_basis.rate } }
+      : {}),
     ...(discount && !catalog && sale ? { discountQuote: discount } : {}),
     ...(quoted && revision && kind === 'price' && quoted.mode !== 'gross'
       ? { comparison: { mode: quoted.mode, rate: quoted.rate } }
@@ -2039,7 +2041,7 @@ async function fromChat(req, question, prefs, selected) {
         basis =
           draft.lines.length === 1
             ? quoteBasis(branch, draft.lines[0], currency)
-            : basketBasis(branch, draft.lines, currency);
+            : { lines: basketBasis(branch, draft.lines, currency), rate: 0 };
       const label = currency.currencyCode || branch.currency || '';
       const money = require('../utils/currency');
       const format = (value) =>
@@ -2054,6 +2056,12 @@ async function fromChat(req, question, prefs, selected) {
       const total = format(header.salesTotalForDoc);
       if (comparison) {
         response = taxComparison.report(branch, draft.lines, comparison, format, quote);
+        if (
+          response.intent === 'price_estimate' &&
+          context.length > 1 &&
+          comparison.mode === 'discount'
+        )
+          basis = { lines: basketBasis(branch, draft.lines, currency), rate: comparison.rate };
         if (
           response.intent === 'price_estimate' &&
           context.length === 1 &&

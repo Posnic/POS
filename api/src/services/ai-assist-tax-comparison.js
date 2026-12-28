@@ -55,7 +55,9 @@ function parse(input, allowChoice = false) {
     if (!allowChoice && mode !== 'rate') return;
     scenario = { mode, rate: Number(rate[1]) };
   }
-  let target = price?.slice(1, 5).find(Boolean) || 'it';
+  // An unspecified bill discount applies to all quoted lines. Singular
+  // references still require a selection when several products were quoted.
+  let target = price?.slice(1, 5).find(Boolean) || (scenario.mode === 'discount' ? 'them' : 'it');
   if (/^(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)$/i.test(target))
     target += ' of them';
   return { prompt: 'How much for ' + target + ' including tax', scenario };
@@ -75,6 +77,8 @@ function suggestion(scenario, target) {
 }
 function report(branch, lines, scenario, format, current) {
   const line = lines[0];
+  if (lines.length > 1 && scenario.mode === 'discount')
+    return clarification.percentage(branch, lines, scenario, current, format);
   if (lines.length !== 1)
     return {
       intent: 'price_estimate_help',

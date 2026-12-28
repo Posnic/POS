@@ -120,14 +120,15 @@ function split(branch, scenario, line) {
 
 function percentage(branch, line, scenario, current, format) {
   const { rate } = scenario;
-  const item = line.qty + ' × ' + line.item_name;
+  const lines = Array.isArray(line) ? line : [line];
+  const item = lines.length > 1 ? lines.length + ' lines' : line.qty + ' × ' + line.item_name;
   if (scenario.mode === 'percent') {
     return {
       ...help(item + ' · Does ' + rate + '% mean tax or a discount?'),
       suggestions: ['Compare ' + rate + '% as tax', 'Compare ' + rate + '% as discount'],
     };
   }
-  const { header } = priceBasket(branch, [line], rate);
+  const { header } = priceBasket(branch, lines, rate);
   const total = format(header.salesTotalForDoc);
   const saved = format(header.salesExtraDiscount);
   const answer =
