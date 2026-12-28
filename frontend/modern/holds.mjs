@@ -468,6 +468,9 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
         adjust.hidden=!info.eligible;
         detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=false;
         get('#resume-title').textContent=info.pricing?reviewChanges:t('lang_resume_this_sale','Resume this sale');
+        // The dialog is reused. A pending read belongs only to the order
+        // that started it, even when the cashier reopens the same hold.
+        edit.removeAttribute('aria-busy');
         chosen={info,key:crypto.randomUUID()};
         get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
         const formatAmount=parkedMoney(info);
@@ -865,8 +868,10 @@ export function mountHolds(root,{notes,unfinishedSearch,showPaymentStatus,recove
                 leave.focus();
             }
         }finally{
-            if(chosen===selected)edit.textContent=label;
-            edit.removeAttribute('aria-busy');
+            if(chosen===selected){
+                edit.textContent=label;
+                edit.removeAttribute('aria-busy');
+            }
         }
     });
     on(collect,'click',async()=>{

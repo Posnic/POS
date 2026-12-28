@@ -114,8 +114,15 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 url.searchParams.get('type')==='hold' && url.searchParams.get('search')===prefix+'Hold';
             let attempts=0,release;
             const delayed=new Promise(resolve=>{release=resolve;});
+            const pending=[];
+            let delayEdit=false;
             const interrupt=async req=>{
-                if(match(new URL(req.url()))){
+                const url=new URL(req.url());
+                if(delayEdit && url.pathname==='/sales/getLatestSales' && url.searchParams.has('holdId')){
+                    delayEdit=false;
+                    await new Promise(done=>pending.push({id:url.searchParams.get('holdId'),done}));
+                }
+                if(match(url)){
                     if(++attempts===1)return req.abort('failed');
                     await delayed;
                 }
@@ -142,7 +149,79 @@ module.exports=async(page,db,snap,desktop=false,routeHistory)=>{
                 await press('ArrowUp');
                 await wait(field+':focus');
                 await snap('recovery');
+
+                // Hold both Edit reads in flight and release the older one first.
+                // A previous dialog must never block or unlock the next order.
+                const edit='#edit-held';
+                const openNext=async()=>{
+                    await press('ArrowDown');
+                    await wait(row+':focus');
+                    await press('Enter');
+                    await wait('#leave-hold:focus');
+                    const label=await page.$eval('#held-customer',el=>el.textContent);
+                    await press('Tab');
+                    await wait(edit+':focus');
+                    return label;
+                };
+                const startRead=async()=>{
+                    delayEdit=true;
+                    await press('Enter');
+                    await wait(edit+'[aria-busy=true]');
+                };
+                const finishRead=async index=>{
+                    const {id,done}=pending[index];
+                    const reply=page.waitForResponse(r=>new URL(r.url()).searchParams.get('holdId')===id,{timeout:6000});
+                    done();
+                    await (await reply).json();
+                    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+                };
+                const first=await openNext();
+                await startRead();
+                await press('Escape');
+                await wait(row+':focus');
+                const second=await openNext();
+                assert.notEqual(first,second);
+                await snap('modern-list');
+                assert.equal(await page.$eval(edit,el=>el.hasAttribute('aria-busy')),false,'Previous edit still blocks next hold');
+                await startRead();
+                await finishRead(0);
+                assert.equal(pending.length,2);
+                assert.notEqual(pending[0].id,pending[1].id);
+                assert.ok(await page.$(edit+'[aria-busy=true]:focus'));
+                assert.equal(await page.$eval('#held-customer',el=>el.textContent),second);
+                await snap('modern-review');
+                await press('Escape');
+                await wait(row+':focus');
+                await finishRead(1);
+                assert.ok(await page.$('#parked-list[open]'));
+                assert.equal(await page.$('#resume-hold[open]'),null);
+                console.log('STATE delayed Edit isolated across two orders, Escape cancelled both');
+
+                // Now finish in reverse order while a fresh preview of the
+                // first record is open. IDs alone cannot identify this view.
+                await press('Home');
+                await press('ArrowUp');
+                await wait(field+':focus');
+                for(const label of [first,second]){
+                    assert.equal(await openNext(),label);
+                    await startRead();
+                    await press('Escape');
+                    await wait(row+':focus');
+                }
+                await press('Home');
+                await press('ArrowUp');
+                await wait(field+':focus');
+                assert.equal(await openNext(),first);
+                assert.equal(pending.length,4);
+                await finishRead(3);
+                await finishRead(2);
+                assert.ok(await page.$(edit+':focus:not([aria-busy])'));
+                assert.equal(await page.$eval('#held-customer',el=>el.textContent),first);
+                await press('Escape');
+                await wait(row+':focus');
+                console.log('STATE reverse completion preserved reopened preview and focus');
             }finally{
+                for(const request of pending)request.done();
                 release();
                 if(routeHistory)routeHistory(null);
                 else{
