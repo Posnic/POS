@@ -326,9 +326,12 @@ function productCondition(input, count = false) {
     (match && /^(?:that )?(?:we have|we've got) no stock (?:left )?of$/.test(condition))
   )
     return { report: 'depletedStock' };
-  if (/^negative (?:stock|inventory|quantities)$/.test(condition))
+  const balance = condition
+    .replace(/^a (?=(?:negative|zero|0) )/, '')
+    .replace(/ (?:stock|inventory) (?:count|balance|level|quantity)$/, ' stock');
+  if (/^negative (?:stock|inventory|quantit(?:y|ies)|balances?)$/.test(balance))
     return { report: 'negativeStock' };
-  if (/^(?:exactly )?(?:zero|0) (?:stock|inventory|units(?: left| on hand)?)$/.test(condition))
+  if (/^(?:exactly )?(?:zero|0) (?:stock|inventory|units(?: left| on hand)?)$/.test(balance))
     return { report: 'zeroStock' };
   if (match) {
     const comparison = 'which products are ' + condition;

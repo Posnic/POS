@@ -45242,6 +45242,9 @@ test('out-of-stock catalog shows actual depleted items and exports every matchin
     ['Show me only products that are sold out.','out_of_stock',[-2,0]],
     ['Display just the items we have no stock of.','out_of_stock',[-2,0]],
     ['Can you list the SKUs with no stock left?','out_of_stock',[-2,0]],
+    ['Display the products with a negative inventory count.','negative_stock',[-2]],
+    ['Show items that have negative stock.','negative_stock',[-2]],
+    ['List the SKUs with a zero stock balance','zero_stock',[0]],
     ['List only items with negative stock','negative_stock',[-2]],
     ['Show just the products with exactly zero units on hand','zero_stock',[0]],
   ]){
